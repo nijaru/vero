@@ -107,7 +107,7 @@ ordinary record; generated cleanup and affinity need no Text-specific route.
 There is no package discovery, source initialization, or alternate evaluator.
 
 The loader also includes `std.alloc` in the prelude. Its ordinary checked
-`Bytes.try_reserve` method and nominal `AllocationError` use the same receiver,
+`Bytes.reserve` method and nominal `AllocationError` use the same receiver,
 Result, and cleanup rules as user declarations. `Bytes.try_extend_from_slice` and
 `Bytes.try_push` are ordinary source over that reservation and the checked push, so
 bulk append and fallible insertion need no new intrinsic or effect privilege. Bytes' member namespace belongs

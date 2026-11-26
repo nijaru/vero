@@ -9,7 +9,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn update(data:mut Bytes,index:int)->void{data.set(index,b'A')}",
         "fn slices(data:ref Bytes,view:ByteView,text:TextView,owned:ref Text,start:int,end:int)->void{let _=data.slice(start,end);let _=view.try_slice(start,end);let _=text.try_slice(start,end);let _=owned.try_slice(start,end)}",
         "import std.process\nfn io(index:int,limit:int)->Result[void,IoError]{let path=process.args().get(index).ok_or(IoError.Argument)?;let _=read_file(path.view(),limit)?;Ok(())}",
-        "fn reserve(data:mut Bytes,additional:int)->Result[void,AllocationError]{data.try_reserve(additional)}",
+        "fn reserve(data:mut Bytes,additional:int)->Result[void,AllocationError]{data.reserve(additional)}",
         "fn offset(error:Utf8Error)->int{match error{Utf8Error.InvalidSequence(offset)=>{offset}}}",
     ] {
         check_source(&format!("import std.text\nimport std.alloc\ntype Text=text.Text\ntype AllocationError=alloc.AllocationError\n{source}")).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -24,7 +24,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn wrong(data:ByteView,start:u64)->void{let _=data.slice(start,start)}",
         "import std.process\nfn wrong(index:u64)->void{let _=process.args().get(index)}",
         "fn wrong(limit:u64)->void{let _=read_file(b\"missing\",limit)}",
-        "fn wrong(data:mut Bytes,additional:u64)->void{let _=data.try_reserve(additional)}",
+        "fn wrong(data:mut Bytes,additional:u64)->void{let _=data.reserve(additional)}",
     ] {
         let error = check_source(&format!("import std.alloc\n{source}"))
             .err()

@@ -141,7 +141,7 @@ impl [origin a, V] ByteMap[origin a, V] {
 
     fn reserve_entry(self: mut ByteMap[origin a, V]) -> Result[void, AllocationError] {
         if self.entries.len() < self.slots.len() / 2 {
-            return self.entries.try_reserve(1)
+            return self.entries.reserve(1)
         }
         let capacity = if self.slots.len() == 0 {
             8
@@ -149,7 +149,7 @@ impl [origin a, V] ByteMap[origin a, V] {
             self.slots.len() * 2
         }
         var replacement = List[int].new()
-        replacement.try_reserve(capacity)?
+        replacement.reserve(capacity)?
         while replacement.len() < capacity {
             replacement.push(0)
         }
@@ -158,7 +158,7 @@ impl [origin a, V] ByteMap[origin a, V] {
             place(mut replacement, self.entries[id].hash, id)
             id = id + 1
         }
-        self.entries.try_reserve(1)?
+        self.entries.reserve(1)?
         self.slots = replacement
         Ok(())
     }

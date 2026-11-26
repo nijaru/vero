@@ -41,37 +41,40 @@ fn main() {
 #[test]
 fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     for source in [
-        "fn main()->i64{var b=Bytes.new();let _=b.try_reserve(8);0}",
-        "import std.alloc\nfn grow[origin a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow(mut b)}",
-        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();Buffer.try_reserve(mut b,0)}",
+        "fn main()->i64{var b=Bytes.new();let _=b.reserve(8);0}",
+        "import std.alloc\nfn grow[origin a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow(mut b)}",
+        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();Buffer.reserve(mut b,0)}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    for constructor in ["Bytes.new()", "List[u8].new()"] {
+        let source = format!("fn main(){{var storage={constructor};let _=storage.try_reserve(0)}}");
+        let error = vero::check_source(&source).err().expect("retired method");
+        assert_eq!(error.code, "N002", "{error:?}");
+        assert!(error.message.contains("try_reserve"), "{error:?}");
     }
     // Reservation requires exclusive access even when it would do no work or
     // fail at runtime. A body/constant-specific exception must not bypass loans.
     for (source, code) in [
         (
-            "fn main()->i64{let b=Bytes.new();let _=b.try_reserve(0);0}",
+            "fn main()->i64{let b=Bytes.new();let _=b.reserve(0);0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();let v=b.view();let _=b.try_reserve(int.MAX);i64.from(v.len())}",
+            "fn main()->i64{var b=Bytes.new();let v=b.view();let _=b.reserve(int.MAX);i64.from(v.len())}",
             "B",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();let r=ref b;let _=r.try_reserve(0);0}",
+            "fn main()->i64{var b=Bytes.new();let r=ref b;let _=r.reserve(0);0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();let n:i64=8;let _=b.try_reserve(n);0}",
+            "fn main()->i64{var b=Bytes.new();let n:i64=8;let _=b.reserve(n);0}",
             "T",
         ),
+        ("fn main()->i64{var b=Bytes.new();b.reserve(0);0}", "T003"),
         (
-            "fn main()->i64{var b=Bytes.new();b.try_reserve(0);0}",
-            "T003",
-        ),
-        (
-            "fn main()->i64{var b=Bytes.new();let _=Bytes[origin static].try_reserve(b,0);0}",
+            "fn main()->i64{var b=Bytes.new();let _=Bytes[origin static].reserve(b,0);0}",
             "T",
         ),
         (
@@ -83,7 +86,7 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N",
         ),
         (
-            "impl Bytes{fn try_reserve(self:mut Bytes,n:int)->void{let _=n}}\nfn main()->i64{0}",
+            "impl Bytes{fn reserve(self:mut Bytes,n:int)->void{let _=n}}\nfn main()->i64{0}",
             "T",
         ),
         (
@@ -116,7 +119,7 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
     let directory = Directory::new();
     directory.write(
         "grow.vro",
-        "import std.alloc as memory\npub fn grow(b:mut Bytes)->Result[void,memory.AllocationError]{b.try_reserve(1)}",
+        "import std.alloc as memory\npub fn grow(b:mut Bytes)->Result[void,memory.AllocationError]{b.reserve(1)}",
     );
     let binary = directory.build(
         "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow.grow(mut b)}",
@@ -240,7 +243,7 @@ fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     );
     for additional in ["-1", "int.MIN"] {
         let source = format!(
-            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=Bytes.new();b.push(65);let _=b.try_reserve(additional());0}}"
+            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=Bytes.new();b.push(65);let _=b.reserve(additional());0}}"
         );
         let binary = directory.build(&source, "negative-capacity");
         expect(

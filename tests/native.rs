@@ -2148,11 +2148,11 @@ fn main() -> Result[i64, AllocationError] {
         Err(refusal) => { return Err(refusal.error) }
     }
     let maximum: int = 9223372036854775807
-    match values.try_reserve(maximum) {
+    match values.reserve(maximum) {
         Err(AllocationError.CapacityOverflow) => {},
         _ => { return Ok(1) }
     }
-    values.try_reserve(8)?
+    values.reserve(8)?
     assert(values.len() == 1 and values[0].at(0) == 77)
     Ok(0)
 }

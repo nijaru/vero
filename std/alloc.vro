@@ -14,7 +14,7 @@ impl Bytes {
         _bytes_new()
     }
 
-    pub fn try_reserve(self: mut Bytes, additional: int) -> Result[void, AllocationError] {
+    pub fn reserve(self: mut Bytes, additional: int) -> Result[void, AllocationError] {
         # Negative counts trap. Nonnegative requests return 0 (success), 1
         # (allocator refusal), or 2 (count/layout overflow).
         let status = _bytes_try_reserve(self, additional)
@@ -30,7 +30,7 @@ impl Bytes {
     }
 
     pub fn try_extend_from_slice(self: mut Bytes, source: ByteView) -> Result[void, AllocationError] {
-        match self.try_reserve(source.len()) {
+        match self.reserve(source.len()) {
             Ok(unit) => {
             },
             Err(error) => {
@@ -46,7 +46,7 @@ impl Bytes {
     }
 
     pub fn try_push(self: mut Bytes, value: u8) -> Result[void, PushError[u8]] {
-        match self.try_reserve(1) {
+        match self.reserve(1) {
             Ok(unit) => {
             },
             Err(error) => {

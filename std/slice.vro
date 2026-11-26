@@ -1,7 +1,7 @@
 import std.alloc.{AllocationError, PushError}
 
 impl [T] List[T] {
-    pub fn try_reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
+    pub fn reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
         let status = self._list_try_reserve(additional)
         if status == 0 {
             Ok(())
@@ -15,7 +15,7 @@ impl [T] List[T] {
     }
 
     pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
-        match self.try_reserve(1) {
+        match self.reserve(1) {
             Ok(_) => {
             },
             Err(error) => {
@@ -29,7 +29,7 @@ impl [T] List[T] {
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
     -> Result[void, AllocationError] where T: Copy {
         let length = source.len()
-        self.try_reserve(length)?
+        self.reserve(length)?
         var index: int = 0
         while index < length {
             self.push(source[index])

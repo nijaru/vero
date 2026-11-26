@@ -210,7 +210,7 @@ the combined int byte extent before growth and reports overflow at the embedded
 source site. Allocation remains the hosted fatal convenience; neither helper
 revalidates text.
 
-`Bytes.try_reserve` is checked source from `std.alloc`. Its private primitive
+`Bytes.reserve` is checked source from `std.alloc`. Its private primitive
 lowers to `k_rt_bytes_try_reserve(owner_slot, additional: i64, site, site_len) -> i64`:
 negative additional counts trap at the embedded source site; 0 is success, 1 is
 allocator refusal, and 2 is positive count/layout overflow. The library

@@ -1944,7 +1944,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
-| try_reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
+| reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
 | try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[u8 or T]], returning the uninserted item on refusal |
@@ -2078,9 +2078,9 @@ must also fit the target's allocation layout. Negative or out-of-range indices a
 at/set arguments trap before element address formation or mutation. Empty sequences
 provide no element permission, including when the element is zero-sized.
 
-Bytes.try_reserve is ordinary checked std.alloc source over a private runtime primitive.
+Bytes.reserve is ordinary checked std.alloc source over a private runtime primitive.
 Fallible incremental growth is amortized; no exact capacity or growth factor is promised.
-Negative additional counts violate a precondition and trap, including try_reserve;
+Negative additional counts violate a precondition and trap, including reserve;
 they are not CapacityOverflow refusal. Positive requests beyond the remaining count
 or layout limit return CapacityOverflow before allocation. OutOfMemory/CapacityOverflow
 refusal preserves owner/content/capacity. Success changes no length and guarantees
@@ -2088,7 +2088,7 @@ room for the requested additional byte insertions without another allocation,
 including metadata. Zero reservation allocates nothing but still
 requires exclusive receiver access. OS process termination is not recoverable refusal.
 
-List.try_reserve(additional) uses the same typed errors, bounds the logical count
+List.reserve(additional) uses the same typed errors, bounds the logical count
 and element layout, and reserves any owner metadata as well as element storage.
 It leaves length unchanged and preserves contents and capacity on failure.
 Successful reservation admits that many additional pushes without another allocation,
@@ -2112,12 +2112,12 @@ Bytes.try_push reserves one insertion before mutating. Success appends the byte;
 refusal preserves owner, length, contents, and capacity and returns the actual
 uninserted byte in an ordinary public-field PushError record
 `{ item: u8, error: AllocationError }`. Packaging the error allocates and destroys
-nothing, and PushError has no Drop. Refusal inherits try_reserve's tested
+nothing, and PushError has no Drop. Refusal inherits reserve's tested
 allocator/OOM contract, but native fault injection into a Vero program is not
 available, so Vero-level refusal is not runtime-injected.
 
 Both methods are the current Bytes specialization of the design's `List[T]` contracts,
-written as ordinary std.alloc source over try_reserve and push; they grant no
+written as ordinary std.alloc source over reserve and push; they grant no
 private-body or builtin effect privilege. Other infallible byte operations, List
 growth, and Text growth remain fatal on allocation failure. Generic List growth/
 bulk copying with default refusal and rejected-item recovery are not yet implemented; the intended API cannot require Copy to conceal missing family support.

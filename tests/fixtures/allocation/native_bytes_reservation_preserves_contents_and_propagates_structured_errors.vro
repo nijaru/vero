@@ -6,16 +6,16 @@ fn fail()->Result[void,alloc.AllocationError]{
     let _guard=Guard{number:99}
     var b=Bytes.new()
     b.push(90)
-    b.try_reserve(int.MAX)?
+    b.reserve(int.MAX)?
     Ok(())
 }
 fn main()->Result[void,alloc.AllocationError]{
     var b=Bytes.new()
-    Bytes.try_reserve(mut b,0)?
-    b.try_reserve(3)?
+    Bytes.reserve(mut b,0)?
+    b.reserve(3)?
     let _=print_int(b.len())
     b.push(65);b.push(66);b.push(67)
-    match b.try_reserve(int.MAX-1){
+    match b.reserve(int.MAX-1){
         Ok(_)=>{return Err(alloc.AllocationError.OutOfMemory)},
         Err(error)=>{match error{
             alloc.AllocationError.OutOfMemory=>{return Err(error)},
@@ -24,7 +24,7 @@ fn main()->Result[void,alloc.AllocationError]{
     }
     let _=print_view(b.view())
     let _=print_int(b.len())
-    b.try_reserve(32)?
+    b.reserve(32)?
     b.push(68)
     let _=print_view(b.view())
     fail()
