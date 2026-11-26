@@ -286,6 +286,20 @@ impl BuiltinHeader {
                             ],
                         )
                     }
+                    Builtin::TrySlice if matches!(receiver, Ty::Slice(_)) => (
+                        result(
+                            Ty::Reference {
+                                origin: Origin::adjustment(function, span),
+                                access: ir::loans::Access::Shared,
+                                referent: Box::new(receiver.clone()),
+                            },
+                            Ty::BuiltinEnum(ir::BuiltinEnum::Slice),
+                        ),
+                        vec![
+                            Ty::Integer(ir::IntegerType::Int),
+                            Ty::Integer(ir::IntegerType::Int),
+                        ],
+                    ),
                     Builtin::View if *receiver == Ty::Bytes => {
                         (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }

@@ -146,8 +146,18 @@ impl Emitter<'_, '_> {
     fn sliced_descriptor(&mut self, data: &str, start: &str, end: &str, ty: &Ty) -> Value {
         // Construct pointers only on the checked success edge. Neither bounds
         // failure nor a non-boundary endpoint can produce a TextView.
+        let offset = if let Ty::Reference { referent, .. } = ty {
+            let Ty::Slice(item) = referent.as_ref() else {
+                unreachable!("checked slice descriptor")
+            };
+            let size = self.module.types.entries[self.module.ty(item)].size;
+            let size = self.constant(size as i64);
+            self.op(format!("arith.muli {start}, {size} : i64"))
+        } else {
+            start.to_owned()
+        };
         let data = self.op(format!(
-            "llvm.getelementptr {data}[{start}] : ({PTR}, i64) -> {PTR}, i8"
+            "llvm.getelementptr {data}[{offset}] : ({PTR}, i64) -> {PTR}, i8"
         ));
         let len = self.op(format!("arith.subi {end}, {start} : i64"));
         self.view(&data, &len, ty)

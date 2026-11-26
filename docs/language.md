@@ -1839,6 +1839,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | view() | Bytes -> borrowed ByteView; shared List -> ref Slice[T] |
 | view_mut() | Exclusive List -> mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
+| try_slice(start,end) | Shared `Slice[T]` referent -> `Result[ref Slice[T], SliceError]` |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
@@ -1882,6 +1883,14 @@ slots remain protected after both carriers end. Without displacement, a child st
 retains the continuing receiver's lease; a suspended parent cannot be reinstalled.
 This qualifies the finite declared frontier, not general opaque-family lending or
 nested resource publication.
+
+Slice `try_slice(start, end)` borrows the referent and returns a shared,
+end-exclusive window without copying or dropping elements. It returns
+`Err(SliceError.Bounds)` if `0 <= start <= end <= len` does not hold; that
+branch retains no result loan. Empty windows are valid. A successful subslice
+keeps the backing borrow and any inherited lease, not an independent local
+view binding. Generic `Slice[T]` currently supports the checked method form,
+not a trapping `slice` or a first-class `try_slice` method item.
 
 Slice `split_at_mut(mid)` checks `0 <= mid <= len` before forming child addresses,
 then returns jointly usable exclusive references to [0,mid) and [mid,len).

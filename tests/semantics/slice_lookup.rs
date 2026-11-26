@@ -22,6 +22,97 @@ fn native_lookup_bounds_source_methods_and_closed_function_values() {
     );
 }
 
+const GENERIC_WINDOW: &str = r#"
+fn window['a, T](data: ref[a] Slice[T], start: int, end: int)
+    -> Result[ref[a] Slice[T], SliceError] {
+    data.try_slice(start, end)
+}
+"#;
+
+#[test]
+fn native_generic_window_and_indirect_lookup_preserve_the_backing_loan() {
+    let source = format!(
+        "{GENERIC_WINDOW}{}",
+        r#"
+struct Row { id: I64, contents: Bytes }
+impl Drop for Row {
+    fn drop(self: mut Row) { let _ = print_i64(self.id) }
+}
+fn element['a, T](data: ref[a] Slice[T], index: int) -> Option[ref[a] T] {
+    let get: fnptr(ref[a] Slice[T], int) -> Option[ref[a] T] = Slice[T].get
+    get(data, index)
+}
+fn main() -> Result[I64, SliceError] {
+    var rows: List[Row] = list()
+    rows.push(Row {id: 7, contents: bytes()})
+    rows.push(Row {id: 9, contents: bytes()})
+    let row = {
+        let local = rows.view()
+        let tail = window(local, 1, 2)?
+        match element(tail, 0) { Some(value) => value, .None => { return Ok(1) } }
+    }
+    assert(row.id == 9)
+    assert(window(rows.view(), 2, 2)?.len() == 0)
+    for_bounds(rows.view())?
+    var units: List[void] = list()
+    units.push(())
+    units.push(())
+    assert(window(units.view(), 1, 2)?.len() == 1)
+    let never: List[Never] = list()
+    assert(window(never.view(), 0, 0)?.len() == 0)
+    let rejected = window(rows.view(), -1, 0)
+    match rejected {
+        Err(SliceError.Bounds) => { rows.push(Row {id: 11, contents: bytes()}) },
+        _ => { return Ok(2) },
+    }
+    Ok(0)
+}
+fn for_bounds[T](data: ref Slice[T]) -> Result[void, SliceError] {
+    match window(data, -1, 0) { Err(SliceError.Bounds) => {}, _ => { assert(false) } }
+    match window(data, 2, 1) { Err(SliceError.Bounds) => {}, _ => { assert(false) } }
+    match window(data, 0, int.MAX) { Err(SliceError.Bounds) => {}, _ => { assert(false) } }
+    Ok(())
+}
+"#,
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&source, "generic-slice-window");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n9\n11\n",
+        b"",
+    );
+}
+
+#[test]
+fn generic_window_cannot_outlive_backing_storage() {
+    let growth = "values.push(30)";
+    rejected_at(
+        &format!(
+            "{GENERIC_WINDOW}fn main()->Result[I64,SliceError] {{ {ITEMS}let tail=window(values.view(),1,2)?;{growth};assert(tail[0]==20);Ok(0)}}"
+        ),
+        "B002",
+        "live loan",
+        growth,
+    );
+    let bind = "let tail=fresh().view().try_slice(0,0)?";
+    rejected_at(
+        &format!(
+            "fn fresh()->List[int]{{list()}};fn main()->Result[I64,SliceError] {{ {bind};assert(tail.len()==0);Ok(0)}}"
+        ),
+        "B003",
+        "temporary",
+        bind,
+    );
+    rejected_at(
+        "fn invalid['slot,'data,T](data:mut[slot] mut[data] Slice[T])->Result[ref[data] Slice[T],SliceError] {data.try_slice(0,0)}",
+        "B003",
+        "origin",
+        "data.try_slice(0,0)",
+    );
+}
+
 #[test]
 fn list_lookup_composes_without_an_explicit_view() {
     let source = r#"
