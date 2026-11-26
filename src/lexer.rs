@@ -17,7 +17,7 @@ pub(crate) enum Kind<'a> {
     For,
     Pub,
     MustUse,
-    CopyAttribute,
+    Derive,
     Struct,
     Enum,
     Type,
@@ -116,8 +116,14 @@ fn scan<'a>(
             lexer.offset += 1;
             continue;
         }
-        let attribute = text[start..].starts_with("#[");
-        if byte == b'#' && !attribute {
+        if byte == b'#' {
+            if text[start..].starts_with("#[") {
+                return Err(lexer.error(
+                    start,
+                    start + 2,
+                    "`#[...]` attributes are retired; use `@derive(Copy)` or `@must_use`",
+                ));
+            }
             while lexer.offset < text.len()
                 && !matches!(text.as_bytes()[lexer.offset], b'\n' | b'\r')
             {
@@ -128,7 +134,7 @@ fn scan<'a>(
             }
             continue;
         }
-        let kind = if attribute {
+        let kind = if byte == b'@' {
             lexer.attribute()?
         } else if byte == b'b' && text.as_bytes().get(lexer.offset + 1) == Some(&b'\'') {
             Kind::Byte(lexer.byte()?)
@@ -306,32 +312,29 @@ struct Lexer<'a> {
 impl<'a> Lexer<'a> {
     fn attribute(&mut self) -> Result<Kind<'a>> {
         let start = self.offset;
-        self.offset += 2; // #[ is reserved, never a line comment.
+        self.offset += 1;
         let name_start = self.offset;
-        while self.offset < self.text.len()
-            && !matches!(self.text.as_bytes()[self.offset], b']' | b'\n' | b'\r')
+        let bytes = self.text.as_bytes();
+        if !bytes
+            .get(name_start)
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+        {
+            return Err(self.error(
+                start,
+                self.offset,
+                "expected an ASCII attribute name after '@'",
+            ));
+        }
+        while bytes
+            .get(self.offset)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
         {
             self.offset += 1;
         }
-        let name_end = self.offset;
-        if !self.take(b']') {
-            return Err(self.error(start, self.offset, "unterminated attribute; expected ']'"));
-        }
-        let name = self.text[name_start..name_end].trim_matches([' ', '\t']);
-        let valid_name = name
-            .as_bytes()
-            .first()
-            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-        if !valid_name {
-            return Err(self.error(start, self.offset, "malformed attribute; expected #[name]"));
-        }
-        match name {
+        match &self.text[name_start..self.offset] {
             "must_use" => Ok(Kind::MustUse),
-            "copy" => Ok(Kind::CopyAttribute),
-            _ => Err(self.error(start, self.offset, format!("unknown attribute #[{name}]"))),
+            "derive" => Ok(Kind::Derive),
+            name => Err(self.error(start, self.offset, format!("unknown attribute @{name}"))),
         }
     }
 

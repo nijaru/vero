@@ -326,7 +326,7 @@ mod tests {
     fn shared_element_data_covers_every_member_without_presence_or_peer_authority() {
         use crate::ir::borrowing::Component::{Element, Variant};
         let program = crate::check_source(r#"
-#[copy]
+@derive(Copy)
 enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
 fn empty['a](anchor:ref[a] I64)->List[ref[a] I64]{list()}
 fn forward['a](input:List[ref[a] I64])->List[ref[a] I64]{move input}
@@ -415,7 +415,7 @@ fn main()->I64{0}
         // Ghost producers are checker-only: no nonreturning program is executed.
         let program = crate::check_source(
             r#"
-#[copy]
+@derive(Copy)
 enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
 struct Rows['a]{values:List[Choice['a]]}
 fn none['a](anchor:ref[a] I64)->List[Choice['a]]{
@@ -495,7 +495,7 @@ fn main()->I64{0}
         use crate::ir::borrowing::Component::{Element, Variant};
         // These hypothetical recursive producers are checker-only.
         let program = crate::check_source(r#"
-#[copy]
+@derive(Copy)
 enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
 fn unknown_choice['a](anchor:ref[a] I64)->List[Choice['a]]{unknown_choice(anchor)}
 fn unknown['a](anchor:ref[a] I64)->List[ref[a] I64]{unknown(anchor)}
@@ -548,7 +548,7 @@ fn main()->I64{0}
         // executions; source-less weak ancestors remain a separate obligation.
         let program = crate::check_source(r#"
 struct Row['a]{values:List[ref[a] I64]}
-#[copy]
+@derive(Copy)
 enum Opt['a]{None,Some(ref[a] I64)}
 fn ghost['a](v:ref[a] List[ref[a] I64])->ref[a] List[ref[a] I64]{ghost(v)}
 fn ghost_row['a](v:ref[a] Row['a])->ref[a] Row['a]{ghost_row(v)}
@@ -659,7 +659,7 @@ fn main()->I64{0}
     fn verified_absence_does_not_manufacture_static_provenance() {
         let program = crate::check_source(
             r#"
-#[copy]
+@derive(Copy)
 enum Opt['a]{None,Some(ref[a] I64)}
 fn unwrap['a](v:Opt['a])->ref[a] I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
 fn choose['a](unused:ref[a] I64,v:Opt['a])->ref[a] I64{unwrap(v)}
@@ -740,7 +740,7 @@ fn main()->I64{0}
     #[test]
     fn finite_conditional_data_preserves_absence_without_publishing_authority() {
         let program=crate::check_source(r#"
-#[copy]
+@derive(Copy)
 enum Opt['a]{None,Some(ref[a] I64)}
 fn identity['a](v:Opt['a])->Opt['a]{v}
 fn forward['a](v:Opt['a])->Opt['a]{identity(v)}
@@ -805,7 +805,7 @@ fn main()->I64{0}
     #[test]
     fn conditional_slot_readiness_does_not_publish_unestablished_evidence() {
         let program = crate::check_source(
-            "#[copy] enum Opt['a]{None,Some(ref[a] I64)}\nfn ghost()->ref[static] I64{ghost()}\nfn install(v:mut Opt['static])->void{deref v=Opt.Some(ghost())}\nfn main()->I64{0}",
+            "@derive(Copy) enum Opt['a]{None,Some(ref[a] I64)}\nfn ghost()->ref[static] I64{ghost()}\nfn install(v:mut Opt['static])->void{deref v=Opt.Some(ghost())}\nfn main()->I64{0}",
         )
         .unwrap();
         let id = program

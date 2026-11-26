@@ -146,7 +146,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
     cases!(u64, "U64");
     cases!(i64, "int");
     cases!(u64, "uint");
-    source.push_str("let minimum:I8=-(128)\nprint_i64(I64.from(minimum%(-1)))?\nprint_i64(I64.from(minimum.wrapping_div(-1)))?\nprint_i64(I64.from(minimum.saturating_div(-1)))?\nprint_i64(I64.from(minimum.saturating_neg()))?\nlet byte:U8=7\nprint_i64(I64.from(byte.saturating_neg()))?\nstructural(zero)?\nOk(0)}\n#[copy]\nstruct Row{small:I8,large:U64,tail:U16}\nfn structural(zero:I64)->Result[void,IoError]{let input=Row{small:-128,large:U64.wrapping_from(zero).wrapping_sub(1),tail:65535};var values:List[Row]=list();values.push(input);let row=values[0];print_i64(I64.from(row.small))?;print_i64(I64.wrapping_from(row.large))?;print_i64(I64.from(row.tail))?;Ok(())}\n");
+    source.push_str("let minimum:I8=-(128)\nprint_i64(I64.from(minimum%(-1)))?\nprint_i64(I64.from(minimum.wrapping_div(-1)))?\nprint_i64(I64.from(minimum.saturating_div(-1)))?\nprint_i64(I64.from(minimum.saturating_neg()))?\nlet byte:U8=7\nprint_i64(I64.from(byte.saturating_neg()))?\nstructural(zero)?\nOk(0)}\n@derive(Copy)\nstruct Row{small:I8,large:U64,tail:U16}\nfn structural(zero:I64)->Result[void,IoError]{let input=Row{small:-128,large:U64.wrapping_from(zero).wrapping_sub(1),tail:65535};var values:List[Row]=list();values.push(input);let row=values[0];print_i64(I64.from(row.small))?;print_i64(I64.wrapping_from(row.large))?;print_i64(I64.from(row.tail))?;Ok(())}\n");
     expected.push_str("0\n-128\n127\n127\n0\n-128\n-1\n65535\n");
     let binary = directory.build(&source, "policies");
     expect(

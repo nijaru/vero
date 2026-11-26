@@ -1,5 +1,5 @@
 
-#[copy]
+@derive(Copy)
 struct Counter { value: I64 }
 fn bump(counter: mut Counter) -> I64 {
     counter.value = counter.value + 1

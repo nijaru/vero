@@ -329,7 +329,7 @@ fn alias_arguments_insert_complete_independent_invocation_frames() {
 
 #[test]
 fn nominal_owners_keep_pointer_domains_private_and_later_nominal_inputs_supply_real_facts() {
-    let program = checked("type Checked[T:Copy]=I64\n#[copy] struct Holder[T]{callback:fnptr(Checked[T])->Bool}\n#[copy] enum Choice[T]{Some(fnptr(Checked[T])->Bool),None}").unwrap();
+    let program = checked("type Checked[T:Copy]=I64\n@derive(Copy) struct Holder[T]{callback:fnptr(Checked[T])->Bool}\n@derive(Copy) enum Choice[T]{Some(fnptr(Checked[T])->Bool),None}").unwrap();
     assert!(program.records[0].type_requirements.is_empty());
     assert!(program.enums[0].type_requirements.is_empty());
     for ty in [
@@ -358,7 +358,7 @@ fn nominal_owners_keep_pointer_domains_private_and_later_nominal_inputs_supply_r
 #[test]
 fn nominal_copy_proof_is_structural_but_requires_the_positive_marker() {
     interface(
-        "#[copy] struct Wrapper[T]{value:T}",
+        "@derive(Copy) struct Wrapper[T]{value:T}",
         "type Checked[T:Copy]=I64\nfn f[T](p:fnptr(Checked[T])->Checked[Wrapper[T]])->I64{0}",
     )
     .unwrap();
@@ -369,7 +369,7 @@ fn nominal_copy_proof_is_structural_but_requires_the_positive_marker() {
     .unwrap_err();
     assert_eq!(error.code, "T001");
     interface(
-        "#[copy] struct Phantom[T]{}",
+        "@derive(Copy) struct Phantom[T]{}",
         "type Checked[T:Copy]=I64\nfn f(p:fnptr()->Checked[Phantom[Bytes]])->I64{0}",
     )
     .unwrap();
@@ -407,7 +407,7 @@ fn real_header_invalid_generic_pointer_reports_copy_not_a_signature_panic() {
 
 #[test]
 fn aliases_wait_for_final_nominal_fields_and_keep_identical_erased_shapes_distinct() {
-    checked("type Checked[T:Copy]=I64\ntype P=fnptr()->Checked[Later]\n#[copy] struct Later{value:I64}\nfn value()->I64{7}\nfn main()->I64{let f:P=value;f()}").unwrap();
+    checked("type Checked[T:Copy]=I64\ntype P=fnptr()->Checked[Later]\n@derive(Copy) struct Later{value:I64}\nfn value()->I64{7}\nfn main()->I64{let f:P=value;f()}").unwrap();
     let program = checked("struct Need['a,'b] where 'a:'b {}\ntype Erase[T]=I64\ntype P['a,'b]=fnptr(Erase[Need['a,'b]])->I64\nfn f['a,'b,'c,'d](p:P['a,'b],q:P['c,'d])->I64{0}").unwrap();
     let signature = &program.signatures[0];
     assert_eq!(signature.bounds.iter().count(), 0);

@@ -210,7 +210,7 @@ fn relay['a](input:Result[mut[a] I64,Rejected[mut[a] I64]])->mut[a] I64{{recover
 fn produce['a](good:Bool,left:mut[a] I64,right:mut[a] I64)->Result[mut[a] I64,Rejected[mut[a] I64]]{{
     if good{{let _=right;Ok(left)}}else{{Err(Rejected{{item:left,state:right}})}}
 }}
-#[copy] struct CopyRejected[T]{{item:T,state:T}}
+@derive(Copy) struct CopyRejected[T]{{item:T,state:T}}
 fn copy_recover[T](input:Result[T,CopyRejected[T]])->T{{input catch CopyRejected{{item,state}}=>{{let _=state;item}}}}
 fn read['a](input:ref Result[ref[a] I64,CopyRejected[ref[a] I64]])->ref[a] I64{{copy_recover(deref input)}}
 fn main()->Result[I64,IoError]{{

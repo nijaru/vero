@@ -81,16 +81,17 @@ impl<'a> Parser<'a> {
         self.at(kind).then(|| self.bump().span)
     }
 
+    fn attribute_name(&self) -> Option<&'static str> {
+        match self.peek().kind {
+            Kind::MustUse => Some("@must_use"),
+            Kind::Derive => Some("@derive"),
+            _ => None,
+        }
+    }
+
     fn error(&self, message: impl Into<String>) -> Diagnostic {
-        let message = if matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
-            format!(
-                "#[{}] requires a struct or enum declaration, before pub when present",
-                if self.at(&Kind::MustUse) {
-                    "must_use"
-                } else {
-                    "copy"
-                }
-            )
+        let message = if let Some(name) = self.attribute_name() {
+            format!("{name} requires a struct or enum declaration, before pub when present")
         } else {
             message.into()
         };
@@ -481,32 +482,18 @@ impl<'a> Parser<'a> {
                 });
             } else {
                 let start = self.peek().span;
-                let mut must_use = false;
-                let mut copy = false;
-                while matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
-                    let (flag, name) = if self.at(&Kind::MustUse) {
-                        (&mut must_use, "must_use")
-                    } else {
-                        (&mut copy, "copy")
-                    };
-                    if *flag {
-                        return Err(Diagnostic::new(
-                            self.peek().span,
-                            "parse",
-                            format!("duplicate #[{name}] attribute"),
-                        ));
-                    }
-                    *flag = true;
-                    self.bump();
-                    self.newlines();
-                }
+                let attribute = self.attribute_name();
+                let (must_use, copy) = self.nominal_attributes()?;
                 let public = self.eat(&Kind::Pub).is_some();
                 self.newlines();
-                if (must_use || copy) && !matches!(self.peek().kind, Kind::Struct | Kind::Enum) {
-                    let name = if copy { "copy" } else { "must_use" };
-                    return Err(
-                        self.error(format!("#[{name}] requires a struct or enum declaration"))
-                    );
+                if let Some(name) = attribute
+                    && !matches!(self.peek().kind, Kind::Struct | Kind::Enum)
+                {
+                    return Err(Diagnostic::new(
+                        start,
+                        "parse",
+                        format!("{name} requires a struct or enum declaration"),
+                    ));
                 }
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public)?),
@@ -525,6 +512,66 @@ impl<'a> Parser<'a> {
             self.statement_end(&Kind::Eof)?;
         }
         Ok(module)
+    }
+
+    fn nominal_attributes(&mut self) -> Result<(bool, bool)> {
+        let mut must_use = false;
+        let mut copy = false;
+        while let Some(name) = self.attribute_name() {
+            let derive = self.at(&Kind::Derive);
+            let flag = if derive { &mut copy } else { &mut must_use };
+            let marker = self.bump().span;
+            if *flag {
+                return Err(Diagnostic::new(
+                    marker,
+                    "parse",
+                    format!("duplicate {name} attribute"),
+                ));
+            }
+            *flag = true;
+            self.newlines();
+            if derive {
+                self.derives()?;
+            } else if self.at(&Kind::LParen) {
+                return Err(self.error("@must_use does not take arguments"));
+            }
+            self.newlines();
+        }
+        Ok((must_use, copy))
+    }
+
+    fn derives(&mut self) -> Result<()> {
+        self.expect(&Kind::LParen, "'(' after @derive")?;
+        self.newlines();
+        let mut copy = false;
+        loop {
+            let Kind::Ident(name) = self.peek().kind else {
+                return Err(self.error("expected a derive entry (Copy, Equal, or Debug)"));
+            };
+            let span = self.bump().span;
+            let message = match name {
+                "Copy" if !copy => {
+                    copy = true;
+                    None
+                }
+                "Copy" => Some("duplicate derive entry Copy".into()),
+                "Equal" | "Debug" => Some(format!("derive {name} is not implemented yet")),
+                _ => Some(format!("unknown derive entry {name}")),
+            };
+            if let Some(message) = message {
+                return Err(Diagnostic::new(span, "parse", message));
+            }
+            self.newlines();
+            if self.eat(&Kind::Comma).is_none() {
+                break;
+            }
+            self.newlines();
+            if self.at(&Kind::RParen) {
+                break;
+            }
+        }
+        self.expect(&Kind::RParen, "',' or ')' after derive entry")?;
+        Ok(())
     }
 
     fn implementation(&mut self, start: Span) -> Result<Decl> {
@@ -2552,7 +2599,7 @@ mod tests {
         for source in [
             "pub impl Counter {}",
             "impl Counter {struct C{}}",
-            "impl Counter {#[must_use] fn new()->Counter{loop{}}}",
+            "impl Counter {@must_use fn new()->Counter{loop{}}}",
         ] {
             assert!(parse(source, 0).is_err(), "{source}");
         }
@@ -3281,7 +3328,7 @@ pub fn handle(var
 
     #[test]
     fn must_use_attributes_preserve_nominal_visibility_and_spans() {
-        let text = "#[must_use]\n# λ\npub struct Ticket{}\n#[ must_use\t] enum Ack{Empty}\n# [other] not an attribute\nstruct Plain{}";
+        let text = "@must_use\n# λ\npub struct Ticket{}\n@must_use enum Ack{Empty}\n# [other] not an attribute\nstruct Plain{}";
         let module = parse(text, 7).unwrap();
         assert_eq!(module.declarations.len(), 3);
         let Decl::Record {
@@ -3297,7 +3344,7 @@ pub fn handle(var
         assert_eq!(span.source, 7);
         assert_eq!(
             &text[span.start..span.end],
-            "#[must_use]\n# λ\npub struct Ticket{}"
+            "@must_use\n# λ\npub struct Ticket{}"
         );
         let Decl::Enum {
             public,
@@ -3309,10 +3356,7 @@ pub fn handle(var
             panic!()
         };
         assert!(!*public && *must_use);
-        assert_eq!(
-            &text[span.start..span.end],
-            "#[ must_use\t] enum Ack{Empty}"
-        );
+        assert_eq!(&text[span.start..span.end], "@must_use enum Ack{Empty}");
         let Decl::Record { must_use, .. } = &module.declarations[2] else {
             panic!()
         };

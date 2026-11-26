@@ -224,7 +224,7 @@ fn tuple_copy_is_componentwise_but_nominal_affinity_and_generic_transfers_remain
     ] {
         rejected_at(source, "B001", "moved", operation);
     }
-    let source = "#[must_use] struct Marked{};fn f()->void{(Marked{},);()}";
+    let source = "@must_use struct Marked{};fn f()->void{(Marked{},);()}";
     let program = check_source(source).unwrap();
     assert_eq!(
         program
@@ -326,8 +326,8 @@ fn tuple_syntax_depth_and_nested_type_binding_validation_use_the_existing_guards
 #[test]
 fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privileges() {
     check_source("fn copy[T](value:T)->void where (T,):Copy{let a=value;let b=value;()}").unwrap();
-    check_source("#[copy] struct Wrap[T]{value:(T,)};fn copy[T](value:Wrap[T])->void where T:Copy{let a=value;let b=value;()}").unwrap();
-    rejected("#[copy] struct Wrap{value:(Bytes,)}", "T001", "Copy");
+    check_source("@derive(Copy) struct Wrap[T]{value:(T,)};fn copy[T](value:Wrap[T])->void where T:Copy{let a=value;let b=value;()}").unwrap();
+    rejected("@derive(Copy) struct Wrap{value:(Bytes,)}", "T001", "Copy");
     rejected(
         "struct Secret{};pub fn leak()->(Secret,){(Secret{},)}",
         "N003",

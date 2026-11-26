@@ -78,7 +78,7 @@ for those interfaces and the difference between storage and data dependencies.
 A value position copies when the type is Copy and otherwise transfers. Integers
 are Copy; Bytes is not. A shared descriptor copies the descriptor, not the object
 it refers to. Nominal records/enums are affine unless marked with the checked
-`#[copy]` promise; custom Drop prevents that promise. Copy does not run a user-defined
+`@derive(Copy)` promise; custom Drop prevents that promise. Copy does not run a user-defined
 cloning hook. See [values and acquisition](language.md#types-and-access).
 
 ## Binding writability and reference access are different

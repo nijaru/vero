@@ -10,7 +10,7 @@ fn record_predicates_cover_products_and_wait_for_ordinary_width_inference() {
         "struct R{a:Bool,b:Bool};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,b:true})=>{1},Ok(R{b:false,a:true})=>{2},Ok(R{a:false,b:true})=>{3},Ok(R{a:false,b:false})=>{4}}}",
         "struct R{n:U8};fn f(v:Result[R,I64])->I64{match v{Ok(R{n:0..=9})=>{1},_=>{2}}}",
         "struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn f()->I64{let v=make(Pair{a:7,b:8});match v{Ok(Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807})=>{1},Ok(_)=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(ref v);result}",
+        "@derive(Copy) struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(ref v);result}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .unwrap_or_else(|error| panic!("{source}\n{error:?}"));

@@ -44,17 +44,18 @@ to the body. Alias targets
 may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 
-`#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
-on a single line, with optional spaces/tabs around the name. `#[copy]` and
-`#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. The accepted design instead uses @-prefixed attributes, including the closed
-`@derive(Copy, Equal, Debug)` list; its syntax and Equal/Debug derivations are not
-current support. Current
-checking implements the accepted shallow must-use rule and the general unused-value
-warning: an unused inhabited non-void, non-Never expression statement reports W001,
-and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
-attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
-forms remain line comments, so `# #[other]` is a comment.
+`@derive(Copy)` and `@must_use` apply to structs and enums, before `pub` when present.
+They may appear in either order. `@derive` takes a nonempty comma-separated list of
+distinct entries; only `Copy` is implemented. `Equal` and `Debug` are recognized but
+not yet supported. `@must_use` takes no arguments. An unused expression statement of
+a marked nominal type (or an alias of one) is an error; the marker does not propagate
+through fields or generic substitution. Other unused inhabited non-void,
+non-Never expression statements report W001. Use `let _ =` to explicitly discard
+the result, or bind it for later use.
+
+Unknown, malformed, duplicate, and misplaced attributes diagnose in checking and
+formatting. The retired `#[...]` syntax is an error, not a comment. Other `#` forms
+still start line comments, so `# #[other]` is a comment.
 
 W002 warns when a let/var declaration with else has an irrefutable pattern under
 the definition's public type facts. Known initializer values and later generic
@@ -763,7 +764,7 @@ and void types. The same tuple/void expressions used as runtime List/Slice
 indices reject: indexing still requires native int.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
-default, including empty and scalar-only records. `#[copy]` publishes a conditional
+default, including empty and scalar-only records. `@derive(Copy)` publishes a conditional
 structural promise: all actual stored fields/payloads must be Copy and custom Drop
 is forbidden. Known inherently affine fields reject the declaration. An unknown
 stored T contributes its Copy predicate without requiring every application to use
@@ -2286,7 +2287,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Local and pattern target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
-| Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
+| Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |

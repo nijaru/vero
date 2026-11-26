@@ -8,12 +8,12 @@ use vero::check_source;
 fn conditional_copy_validation_reuses_shared_stored_type_templates() {
     // Each level has two identical stored types. Marker validation must traverse
     // the type DAG, not expand the exponentially larger hypothetical value tree.
-    let mut source = String::from("#[copy] struct Leaf[T]{value:T}\n");
+    let mut source = String::from("@derive(Copy) struct Leaf[T]{value:T}\n");
     let mut previous = String::from("Leaf");
     for level in 0..24 {
         let name = format!("Level{level}");
         source.push_str(&format!(
-            "#[copy] struct {name}[T]{{left:{previous}[T],right:{previous}[T]}}\n"
+            "@derive(Copy) struct {name}[T]{{left:{previous}[T],right:{previous}[T]}}\n"
         ));
         previous = name;
     }
@@ -24,13 +24,13 @@ fn conditional_copy_validation_reuses_shared_stored_type_templates() {
 #[test]
 fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
     for source in [
-        "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
-        "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a:Hold[_]=Hold{value:7};let b=a;a.value+b.value}",
+        "@derive(Copy) struct Hold[T]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
+        "@derive(Copy) struct Hold[T]{value:T}\nfn main()->I64{let a:Hold[_]=Hold{value:7};let b=a;a.value+b.value}",
         "struct Hold[T]{value:T}\nfn use8(x:Hold[U8])->void{}\nfn main()->I64{let a=Hold{value:7};use8(a);0}",
         "struct Hold[T]{value:T}\nfn use8(x:Hold[List[U8]])->void{}\nfn main()->I64{let a=Hold{value:list()};use8(a);0}",
         "enum Maybe[T]{Some(T),None}\nfn f(x:Maybe[Never])->I64{match x{Maybe[Never].None=>{1}}}\nfn main()->I64{f(Maybe[Never].None)}",
-        "#[copy] struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
-        "#[copy] struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
+        "@derive(Copy) struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
+        "@derive(Copy) struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
         "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
         "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[mut[static] ref[static] I64]]{};0}",
         "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[mut[static] mut[static] I64]]{};0}",
@@ -55,7 +55,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "T003",
-            "#[must_use]\nstruct Empty[T]{}\nfn main()->I64{Empty[I64]{};0}",
+            "@must_use\nstruct Empty[T]{}\nfn main()->I64{Empty[I64]{};0}",
         ),
         (
             "T001",

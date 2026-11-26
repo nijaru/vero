@@ -175,7 +175,7 @@ type Same[T:Copy,'a]=Erase[Requirements[T,'a],G[T,'a]] where T:'a
 impl['x,U] Drop for Same[U,'x]{
     fn drop(self:mut Same[U,'x])->void{let duplicate=self.value}
 }
-#[copy] struct Wrapper[T]{value:T}
+@derive(Copy) struct Wrapper[T]{value:T}
 struct H[T] where Wrapper[T]:Copy {value:T}
 type SameH[T]=H[T] where Result[T,void]:Copy
 impl[T] Drop for SameH[T]{fn drop(self:mut SameH[T])->void{let duplicate=self.value}}

@@ -1,4 +1,4 @@
-#[copy]
+@derive(Copy)
 pub enum AllocationError {
     OutOfMemory,
     CapacityOverflow

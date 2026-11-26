@@ -143,7 +143,7 @@ fn record_shorthand_uses_ordinary_lookup_acquisition_and_loans() {
 fn native_record_shorthand_preserves_copy_transfer_cleanup_and_field_order() {
     let directory = Directory::new();
     let source = r#"
-#[copy]
+@derive(Copy)
 struct CopyValue { n: I64 }
 struct Item { n: I64 }
 impl Drop for Item {
@@ -433,7 +433,7 @@ fn inferred_acquisition_never_repairs_invalid_ownership_or_authority() {
 struct Item { n: I64 }
 impl Drop for Item { fn drop(self: mut Item) -> void {} }
 impl Item { fn take(self: Item) -> I64 { self.n } }
-#[copy]
+@derive(Copy)
 struct Counter { n: I64 }
 impl Counter { fn take(self: Counter) -> I64 { self.n } }
 fn number(n: I64) -> I64 { n }
@@ -529,11 +529,11 @@ fn explicit_move_invalidates_copy_sources_in_value_positions() {
             "let again = value",
         ),
         (
-            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:Pair)->I64{let acquired=move value.left;let again = value.left;acquired}",
+            "@derive(Copy) struct Pair{left:I64,right:I64};fn bad(value:Pair)->I64{let acquired=move value.left;let again = value.left;acquired}",
             "let again = value.left",
         ),
         (
-            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:Pair)->Pair{let acquired=move value.left;let again = value;again}",
+            "@derive(Copy) struct Pair{left:I64,right:I64};fn bad(value:Pair)->Pair{let acquired=move value.left;let again = value;again}",
             "let again = value",
         ),
         (
@@ -583,7 +583,7 @@ fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
             "move deref value",
         ),
         (
-            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:ref Pair)->I64{move value.left}",
+            "@derive(Copy) struct Pair{left:I64,right:I64};fn bad(value:ref Pair)->I64{move value.left}",
             "borrowed storage",
             "move value.left",
         ),
@@ -621,7 +621,7 @@ fn forced_copy_transfers_preserve_backing_loans_and_descriptor_storage_guards() 
         "move pointer",
     );
     crate::rejected_at(
-        "#[copy] struct Pair{left:I64,right:I64};fn bad()->I64{let pair=Pair{left:1,right:2};let observed=ref pair.left;let acquired=move pair.left;deref observed+acquired}",
+        "@derive(Copy) struct Pair{left:I64,right:I64};fn bad()->I64{let pair=Pair{left:1,right:2};let observed=ref pair.left;let acquired=move pair.left;deref observed+acquired}",
         "B002",
         "loan",
         "move pair.left",
@@ -632,7 +632,7 @@ fn forced_copy_transfers_preserve_backing_loans_and_descriptor_storage_guards() 
 fn forced_copy_transfers_execute_reinitialization_generics_and_fresh_forwarding() {
     let directory = Directory::new();
     let source = r#"
-#[copy]
+@derive(Copy)
 struct Pair { left: I64, right: I64 }
 struct Item { id: I64 }
 impl Drop for Item {

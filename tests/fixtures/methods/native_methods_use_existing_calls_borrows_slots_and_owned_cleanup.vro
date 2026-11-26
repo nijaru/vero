@@ -1,5 +1,5 @@
 
-#[copy]
+@derive(Copy)
 pub struct Counter { value:I64 }
 pub type Count=Counter
 impl Counter {

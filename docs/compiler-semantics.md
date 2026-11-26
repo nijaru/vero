@@ -156,13 +156,13 @@ representation. void retains its existing identity.
 
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
 are separate, memoized nominal properties. Tuples combine their components'
-Copy, inhabitation, cleanup and borrowing facts; they do not propagate must-use. Nominals are affine unless `#[copy]`
+Copy, inhabitation, cleanup and borrowing facts; they do not propagate must-use. Nominals are affine unless `@derive(Copy)`
 publishes a conditional structural promise. Applied types intersect that promise
 with the Copy predicates of actual stored fields/payloads, excluding phantoms.
 Declaration validation rejects a known affine stored type or custom Drop; unknown
 parameters remain conditional rather than acquiring Copy evidence. The same
 known-Copy check rejects impossible generic/alias bounds on unmarked nominals.
-The `#[must_use]` attribute marks
+The `@must_use` attribute marks
 records and enums; only a direct marked nominal or alias is must-use. Owned
 field/payload and List-element classification does not propagate it, and Result's
 built-in marker applies only when Result is the value's own type. References do not

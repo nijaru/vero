@@ -1,7 +1,7 @@
 import std.alloc.AllocationError
 import std.bytes.equal
 
-#[copy]
+@derive(Copy)
 struct Row {
     key_start: int
     key_end: int
@@ -13,19 +13,19 @@ pub struct Index {
     rows: List[Row]
 }
 
-#[copy]
+@derive(Copy)
 pub struct Entry[T] {
     pub key: T
     pub value: T
 }
 
-#[copy]
+@derive(Copy)
 pub enum Lookup[T] {
     Found(T)
     Missing
 }
 
-#[copy]
+@derive(Copy)
 pub enum ParseError {
     InvalidByte(int)
     MissingEquals(int)

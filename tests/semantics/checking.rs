@@ -254,21 +254,49 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
-fn bracket_attributes_fail_closed_in_checking_and_formatting() {
-    for (attribute, message) in [
-        ("#[other]", "unknown attribute"),
-        ("#[no_copy]", "unknown attribute"),
-        ("#[must_ues]", "unknown attribute"),
-        ("#[]", "malformed attribute"),
-        ("#[must_use(extra)]", "malformed attribute"),
-        ("#[must_use", "unterminated attribute"),
-        ("#[é]", "malformed attribute"),
+fn attributes_fail_closed_in_checking_and_formatting() {
+    for (attribute, code, highlighted, message) in [
+        ("#[copy]", "lex", "#[", "retired"),
+        ("#[must_use]", "lex", "#[", "retired"),
+        ("#[", "lex", "#[", "retired"),
+        ("@copy", "lex", "@copy", "unknown attribute"),
+        ("@must_ues", "lex", "@must_ues", "unknown attribute"),
+        ("@é", "lex", "@", "expected an ASCII attribute name"),
+        ("@derive", "parse", "struct", "after @derive"),
+        ("@derive()", "parse", ")", "expected a derive entry"),
+        ("@derive(Copy", "parse", "struct", "after derive entry"),
+        (
+            "@derive(Copy, Copy)",
+            "parse",
+            "Copy",
+            "duplicate derive entry",
+        ),
+        (
+            "@derive(Copy) @derive(Copy)",
+            "parse",
+            "@derive",
+            "duplicate @derive",
+        ),
+        ("@derive(copy)", "parse", "copy", "unknown derive entry"),
+        ("@derive(Clone)", "parse", "Clone", "unknown derive entry"),
+        (
+            "@derive(Copy, Equal)",
+            "parse",
+            "Equal",
+            "not implemented yet",
+        ),
+        ("@derive(Debug)", "parse", "Debug", "not implemented yet"),
+        ("@must_use(extra)", "parse", "(", "does not take arguments"),
     ] {
         let source = format!("# λ\r\n{attribute}\r\nstruct Plain{{}}\nfn main()->I64{{0}}");
         let error = check_source(&source).err().expect("attribute must reject");
-        assert_eq!(error.code, "lex", "{attribute}: {}", error.message);
-        assert!(error.message.contains(message), "{}", error.message);
-        assert_eq!(&source[error.span.start..error.span.end], attribute);
+        assert_eq!(error.code, code, "{attribute}: {}", error.message);
+        assert!(
+            error.message.contains(message),
+            "{attribute}: {}",
+            error.message
+        );
+        assert_eq!(&source[error.span.start..error.span.end], highlighted);
         let formatting = vero::format_source(&source).unwrap_err();
         assert_eq!(formatting.code, error.code);
         assert_eq!(formatting.span, error.span);
@@ -279,14 +307,14 @@ fn bracket_attributes_fail_closed_in_checking_and_formatting() {
 #[test]
 fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
     for source in [
-        "#[copy] struct Value{n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
-        "#[copy] enum Choice{Value(I64),Empty}\nfn main()->I64{let a=Choice.Value(7);let b=a;let _=a;match b{Choice.Value(n)=>{n},Choice.Empty=>{0}}}",
-        "#[copy] struct Hold[T]{value:T}\nfn duplicate[T:Copy](value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{let a=duplicate(Hold{value:7});let b=a;a.value+b.value}",
-        "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a=Hold{value:bytes()};let b=a;let _=b;0}",
-        "#[copy] struct Phantom[T]{}\nfn main()->I64{let a=Phantom[Bytes]{};let b=a;let _=a;let _=b;0}",
-        "#[copy] struct Inner[T]{value:T}\n#[copy] struct Outer[T]{inner:Inner[T]}\nfn main()->I64{let a=Outer{inner:Inner{value:7}};let b=a;a.inner.value+b.inner.value}",
-        "#[copy] #[must_use] pub struct Value{pub n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
-        "#[must_use] #[copy] struct Value{n:I64}\nfn main()->I64{let _=Value{n:7};0}",
+        "@derive(Copy) struct Value{n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
+        "@derive(Copy) enum Choice{Value(I64),Empty}\nfn main()->I64{let a=Choice.Value(7);let b=a;let _=a;match b{Choice.Value(n)=>{n},Choice.Empty=>{0}}}",
+        "@derive(Copy) struct Hold[T]{value:T}\nfn duplicate[T:Copy](value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{let a=duplicate(Hold{value:7});let b=a;a.value+b.value}",
+        "@derive(Copy) struct Hold[T]{value:T}\nfn main()->I64{let a=Hold{value:bytes()};let b=a;let _=b;0}",
+        "@derive(Copy) struct Phantom[T]{}\nfn main()->I64{let a=Phantom[Bytes]{};let b=a;let _=a;let _=b;0}",
+        "@derive(Copy) struct Inner[T]{value:T}\n@derive(Copy) struct Outer[T]{inner:Inner[T]}\nfn main()->I64{let a=Outer{inner:Inner{value:7}};let b=a;a.inner.value+b.inner.value}",
+        "@derive(Copy) @must_use pub struct Value{pub n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
+        "@must_use @derive(Copy) struct Value{n:I64}\nfn main()->I64{let _=Value{n:7};0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -296,7 +324,7 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
     for source in [
         "struct Value{n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
         "struct Empty{}\nfn main()->I64{let a=Empty{};let b=a;let _=a;let _=b;0}",
-        "#[copy] struct Hold[T]{value:T}\nfn duplicate[T](value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{0}",
+        "@derive(Copy) struct Hold[T]{value:T}\nfn duplicate[T](value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{0}",
     ] {
         rejects(source, "B001");
     }
@@ -310,13 +338,13 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
     ] {
         rejects(
             &format!(
-                "struct Plain{{n:I64}}\n#[copy] struct Hold[T]{{value:T}}\n#[copy] struct Bad{{{fields}}}\nfn main()->I64{{0}}"
+                "struct Plain{{n:I64}}\n@derive(Copy) struct Hold[T]{{value:T}}\n@derive(Copy) struct Bad{{{fields}}}\nfn main()->I64{{0}}"
             ),
             "T001",
         );
     }
     rejects(
-        "#[copy] struct Bad{}\nimpl Drop for Bad{fn drop(self:mut Bad)->void{}}\nfn main()->I64{0}",
+        "@derive(Copy) struct Bad{}\nimpl Drop for Bad{fn drop(self:mut Bad)->void{}}\nfn main()->I64{0}",
         "T001",
     );
     rejects(
@@ -324,19 +352,19 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
         "T001",
     );
     rejects(
-        "#[copy] #[must_use] struct Value{}\nfn main()->I64{Value{};0}",
+        "@derive(Copy) @must_use struct Value{}\nfn main()->I64{Value{};0}",
         "T003",
     );
     rejects(
-        "#[copy] struct View['a]{value:ByteView['a]}\nfn main()->I64{var data=bytes();let a=View{value:data.view()};let b=a;data.push(65);I64.from(b.value.len())}",
+        "@derive(Copy) struct View['a]{value:ByteView['a]}\nfn main()->I64{var data=bytes();let a=View{value:data.view()};let b=a;data.push(65);I64.from(b.value.len())}",
         "B002",
     );
     for source in [
-        "#[copy] #[copy] struct Value{}\nfn main()->I64{0}",
-        "#[copy] fn main()->I64{0}",
-        "#[copy] type Value=I64\nfn main()->I64{0}",
-        "pub #[copy] struct Value{}\nfn main()->I64{0}",
-        "struct Value{#[copy] n:I64}\nfn main()->I64{0}",
+        "@derive(Copy) @derive(Copy) struct Value{}\nfn main()->I64{0}",
+        "@derive(Copy) fn main()->I64{0}",
+        "@derive(Copy) type Value=I64\nfn main()->I64{0}",
+        "pub @derive(Copy) struct Value{}\nfn main()->I64{0}",
+        "struct Value{@derive(Copy) n:I64}\nfn main()->I64{0}",
     ] {
         assert_eq!(check_source(source).err().unwrap().code, "parse");
         assert_eq!(vero::format_source(source).err().unwrap().code, "parse");
@@ -348,48 +376,48 @@ fn must_use_nominals_preserve_copyability_and_are_shallow() {
     for source in [
         "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
         "fn f()->I64{loop{break bytes()};0}\nfn main()->I64{f()}",
-        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[ref[static] Ticket]=list();items;0}",
-        "#[copy] #[must_use] struct Ticket{}\nfn ignore[T:Copy](value:T)->void{value;}\nfn main()->I64{ignore(Ticket{});0}",
-        "#[copy] #[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
-        "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
-        "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
+        "@must_use struct Ticket{}\nfn main()->I64{let items:List[ref[static] Ticket]=list();items;0}",
+        "@derive(Copy) @must_use struct Ticket{}\nfn ignore[T:Copy](value:T)->void{value;}\nfn main()->I64{ignore(Ticket{});0}",
+        "@derive(Copy) @must_use\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
+        "@must_use enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
+        "@must_use struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
         "struct Wrapper{result:Result[I64,IoError]}\nfn f()->Wrapper{Wrapper{result:Ok(3)}}\nfn main()->I64{let w=f();match w.result{Ok(n)=>{n},Err(e)=>{0}}}",
-        "#[must_use] struct Ticket{}\nstruct Borrowed['a]{p:ref[a] Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:ref ticket};0}",
+        "@must_use struct Ticket{}\nstruct Borrowed['a]{p:ref[a] Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:ref ticket};0}",
         "# #[other] stays a comment\nstruct Plain{}\n# [other] is still a comment\nfn main()->I64{let _=b\"#[other]\";Plain{};0}",
-        "#[must_use] enum Empty{}\nfn stop()->Empty{loop{}}\nfn main()->I64{stop()}",
+        "@must_use enum Empty{}\nfn stop()->Empty{loop{}}\nfn main()->I64{stop()}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
     for source in [
-        "#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}",
-        "#[must_use] struct Ticket{}\nfn id[T](value:T)->T{value}\nfn main()->I64{id(Ticket{});0}",
-        "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{Ack.Empty;0}",
-        "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Alias{}}\nfn main()->I64{issue();0}",
-        "#[must_use] struct Ticket{}\nfn main()->I64{let t=Ticket{};if true{t}else{t};0}",
-        "#[must_use] struct Ticket{}\nfn main()->I64{loop{break Ticket{}};0}",
+        "@must_use struct Ticket{}\nfn main()->I64{Ticket{};0}",
+        "@must_use struct Ticket{}\nfn id[T](value:T)->T{value}\nfn main()->I64{id(Ticket{});0}",
+        "@must_use enum Ack{Ready(I64),Empty}\nfn main()->I64{Ack.Empty;0}",
+        "@must_use struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Alias{}}\nfn main()->I64{issue();0}",
+        "@must_use struct Ticket{}\nfn main()->I64{let t=Ticket{};if true{t}else{t};0}",
+        "@must_use struct Ticket{}\nfn main()->I64{loop{break Ticket{}};0}",
     ] {
         rejects(source, "T003");
     }
     for (source, message) in [
-        ("#[must_use] fn main()->I64{0}", "requires a struct or enum"),
+        ("@must_use fn main()->I64{0}", "requires a struct or enum"),
         (
-            "#[must_use] type Ticket=I64\nfn main()->I64{0}",
+            "@must_use type Ticket=I64\nfn main()->I64{0}",
             "requires a struct or enum",
         ),
         (
-            "#[must_use]\n#[must_use] struct Ticket{}\nfn main()->I64{0}",
-            "duplicate #[must_use]",
+            "@must_use\n@must_use struct Ticket{}\nfn main()->I64{0}",
+            "duplicate @must_use",
         ),
         (
-            "fn main()->I64{#[must_use] let x=0;x}",
+            "fn main()->I64{@must_use let x=0;x}",
             "requires a struct or enum",
         ),
         (
-            "pub #[must_use] struct Ticket{}\nfn main()->I64{0}",
+            "pub @must_use struct Ticket{}\nfn main()->I64{0}",
             "before pub",
         ),
         (
-            "struct Ticket{#[must_use] n:I64}\nfn main()->I64{0}",
+            "struct Ticket{@must_use n:I64}\nfn main()->I64{0}",
             "requires a struct or enum",
         ),
     ] {
@@ -444,7 +472,7 @@ fn unused_values_warn_without_must_use_propagation() {
     assert_eq!(program.warnings().len(), 1);
     assert_eq!(program.warnings()[0].code, "W001");
 
-    let error = check_source("#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}")
+    let error = check_source("@must_use struct Ticket{}\nfn main()->I64{Ticket{};0}")
         .err()
         .unwrap();
     assert_eq!(error.code, "T003");
@@ -2275,11 +2303,11 @@ fn main()->Result[I64,IoError] {
 #[test]
 fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
     for source in [
-        "#[copy] struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
+        "@derive(Copy) struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
         "struct Owned{a:Bytes,b:Bytes}\nfn main()->I64{var p=Owned{a:bytes(),b:bytes()};let Owned{b:_,a}=move p;p=Owned{a:bytes(),b:bytes()};I64.from(a.len()+p.b.len())}",
         "struct Both['a]{p:mut[a] I64,c:mut[a] I64}\nfn main()->I64{var n=1;var m=2;let p=mut n;let c=mut m;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;deref child=3;deref parent}",
         "struct Handle['a]{p:mut[a] I64}\nfn f['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=mut n;deref p}\nfn main()->I64{0}",
-        "#[copy] struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
+        "@derive(Copy) struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
         "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
         "struct Inner{a:Bytes}\nstruct Outer{p:Inner}\nfn main()->I64{let o=Outer{p:Inner{a:bytes()}};let Inner{a}=move o.p;I64.from(a.len())}",
     ] {

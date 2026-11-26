@@ -12,7 +12,7 @@ fn record_match_checks_products_inference_and_uninhabited_heads() {
         "struct R{};fn f(v:R)->I64{match v{R{}=>{4}}}",
         "struct R{b:Bool,never:Never};fn f(v:R)->I64{match v{R{b:true,..}=>{false}}};fn empty(v:R)->Never{match v{}}",
         "struct Pair[A,B]{a:A,b:B};fn f()->I64{let v=Pair{a:7,b:8};match v{Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807}=>{1},_=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(ref v);out}",
+        "@derive(Copy) struct Pair[A,B]{a:A,b:B};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(ref v);out}",
         "struct Box[T]{n:T};fn empty[T]()->Box[List[T]]{Box{n:list()}};fn identity[T](v:T)->T{v};fn f()->I64{match identity(empty()){Box[List[U8]]{n}=>{I64.from(n.len())}}}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))

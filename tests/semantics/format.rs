@@ -59,10 +59,25 @@ fn cli_formats_directory_sources_in_order_without_following_symlinks() {
 }
 
 #[test]
+fn formatting_keeps_derive_lists_and_attribute_comments() {
+    let source = "@derive (\nCopy, # property\n) # derive\n@must_use pub struct Row{}";
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(
+        formatted,
+        "@derive(\n    Copy, # property\n) # derive\n@must_use\npub struct Row {\n}\n"
+    );
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+
+    let source = "@derive (Copy)@must_use struct Row{}";
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(formatted, "@derive(Copy)\n@must_use\nstruct Row {\n}\n");
+}
+
+#[test]
 fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     let source = concat!(
         "# UTF-8 é; #[must_use] in a comment\r\n",
-        "#[must_use]pub struct Row['a]{pub value:ref[a] I64, count:I64}\n",
+        "@must_use pub struct Row['a]{pub value:ref[a] I64, count:I64}\n",
         "type Read['a]=ref ref[a] I64\n",
         "fn f['a](var x:ref[a] I64)->ref[a] I64 where 'a:'static {x}\n",
         "fn main()->I64{let raw=\"#not a comment é\\0\";",
@@ -71,7 +86,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     );
     let formatted = vero::format_source(source).unwrap();
     assert!(
-        formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n#[must_use]\npub struct Row")
+        formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n@must_use\npub struct Row")
     );
     assert!(formatted.contains("value: ref[a] I64"));
     assert!(formatted.contains("var x: ref[a] I64"));
@@ -251,7 +266,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
 fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects() {
     let directory = Directory::new();
     let source = r#"
-#[must_use]struct Resource{n:I64}
+@must_use struct Resource{n:I64}
 impl Resource{fn new(n:I64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n);}}
 fn forward['a](x:ref[a] I64)->ref[a] I64{x}

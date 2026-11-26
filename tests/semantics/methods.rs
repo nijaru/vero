@@ -6,7 +6,7 @@ use support::{Directory, expect};
 #[test]
 fn inherent_members_resolve_headers_and_receiver_contracts_without_overloading() {
     let declarations = r#"
-#[copy]
+@derive(Copy)
 struct Counter { value:I64 }
 impl Counter {
     fn new(value:I64)->Counter { Counter{value:value} }

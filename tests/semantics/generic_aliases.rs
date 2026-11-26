@@ -152,7 +152,7 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
         "type CopyId[T]=T where T:Copy\nfn main()->I64{let n:CopyId[_]=7;n}",
         "type Inner[T:Copy]=T\ntype Outer[T]=Inner[Result[T,void]]\nfn main()->I64{let r:Outer[I64]=Ok(7);let s=r;match s{Ok(n)=>{n},Err(u)=>{0}}}",
         "type Gate['a,T:Copy]=ref[a] T where T:'a\nfn main()->I64{let n=7;let p:Gate=ref n;deref p}",
-        "type CopyId[T:Copy]=T\n#[copy] struct S{n:I64}\nfn main()->I64{let s:S=CopyId{n:7};s.n}",
+        "type CopyId[T:Copy]=T\n@derive(Copy) struct S{n:I64}\nfn main()->I64{let s:S=CopyId{n:7};s.n}",
         "type CopyId[T:Copy]=T\nstruct Ex['a]{p:mut[a] I64}\nfn read['a](p:CopyId[ref[a] Ex['a]])->void{}\nfn main()->I64{0}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));

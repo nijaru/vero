@@ -338,7 +338,7 @@ pub(super) fn nominals(
             return Err(Diagnostic::new(
                 *span,
                 "T001",
-                "#[copy] requires Copy fields and payloads and forbids custom Drop",
+                "@derive(Copy) requires Copy fields and payloads and forbids custom Drop",
             ));
         }
     }

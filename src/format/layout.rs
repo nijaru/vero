@@ -20,6 +20,7 @@ enum Class {
     Semi,
     Operator,
     Attribute,
+    Derive,
     Newline,
     Eof,
 }
@@ -124,6 +125,8 @@ impl Tokens {
         let mut source_newlines: usize = 0;
         let mut import_prefix = false;
         let mut relative_dots = false;
+        let mut deriving = false;
+        let mut after_attribute = false;
         for token in &self.tokens {
             while comments
                 .peek()
@@ -144,7 +147,7 @@ impl Tokens {
                 }
                 source_newlines = 0;
             }
-            if plan.before.contains(&token.span.start) {
+            if std::mem::take(&mut after_attribute) || plan.before.contains(&token.span.start) {
                 writer.newline();
             }
             for _ in 0..plan.open.get(&token.span.start).copied().unwrap_or(0) {
@@ -164,6 +167,16 @@ impl Tokens {
             );
             import_prefix = spelling == "import";
             relative_dots = is_relative_dot;
+            match token.class {
+                Class::Derive => deriving = true,
+                // A validated derive list has no nested delimiters.
+                Class::Close(')') if deriving => {
+                    deriving = false;
+                    after_attribute = true;
+                }
+                Class::Attribute => after_attribute = true,
+                _ => {}
+            }
             for _ in 0..plan.close.get(&token.span.end).copied().unwrap_or(0) {
                 writer.token(Class::Close(')'), ")", false);
             }
@@ -202,7 +215,8 @@ fn class(kind: &Kind<'_>) -> Class {
         Kind::Semi => Class::Semi,
         Kind::Newline => Class::Newline,
         Kind::Eof => Class::Eof,
-        Kind::MustUse | Kind::CopyAttribute => Class::Attribute,
+        Kind::MustUse => Class::Attribute,
+        Kind::Derive => Class::Derive,
         Kind::Arrow
         | Kind::DotDotEq
         | Kind::FatArrow
@@ -347,9 +361,6 @@ impl Writer {
         ));
         if let Class::Open(_) = class {
             self.depth += 1;
-        }
-        if class == Class::Attribute {
-            self.newline();
         }
     }
 }

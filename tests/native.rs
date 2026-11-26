@@ -153,12 +153,12 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     directory.write(
         "library.vro",
         r#"
-        #[copy]
-        #[must_use]
+        @derive(Copy)
+        @must_use
         pub struct Receipt{pub number:I64}
-        #[copy] #[must_use] pub enum Ack{Ready(Receipt),Empty}
+        @derive(Copy) @must_use pub enum Ack{Ready(Receipt),Empty}
         pub type Ticket=Receipt
-        #[copy] pub struct Envelope{pub result:Result[Ticket,IoError]}
+        @derive(Copy) pub struct Envelope{pub result:Result[Ticket,IoError]}
         pub enum Carrier{Full(Envelope),Empty}
         pub struct Opaque{hidden:Result[I64,IoError]}
         pub fn issue(number:I64)->Ticket{Receipt{number:number}}

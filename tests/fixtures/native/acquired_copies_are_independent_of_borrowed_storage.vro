@@ -1,9 +1,9 @@
 
-#[copy]
+@derive(Copy)
 struct Row { count: I64 }
 struct Flags { enabled: Bool }
 struct Packet { data: Bytes, count: I64 }
-#[copy]
+@derive(Copy)
 enum Choice { Value(Row), Empty }
 fn and_flag(flag: mut Bool) -> Bool { true and deref flag }
 fn or_field(flags: ref Flags) -> Bool { false or flags.enabled }

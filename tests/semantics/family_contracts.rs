@@ -134,7 +134,7 @@ fn main() -> I64 {
 fn readonly_copy_suppliers_do_not_restore_embedded_exclusive_access() {
     let source = r#"
 struct Cell['a] { ptr: mut[a] I64 }
-#[copy]
+@derive(Copy)
 struct View['a] { cell: ref[a] Cell['a] }
 fn copied[T: Copy](value: ref T) -> T { deref value }
 

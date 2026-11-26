@@ -1,4 +1,4 @@
-#[copy]
+@derive(Copy)
 pub enum Separator {
     Comma,
     Line,
@@ -11,7 +11,7 @@ pub enum InvalidField {
     ExpectedSeparator(int)
 }
 
-#[copy]
+@derive(Copy)
 pub struct Field['a] {
     body: ByteView['a],
     pub next: int,
