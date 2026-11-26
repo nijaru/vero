@@ -28,12 +28,12 @@ struct Token {{ id:i64 }}
 impl Drop for Token {{ fn drop(self:mut Token)->void{{let _=print_i64(self.id)}} }}
 fn propagate[T](error:i64)->Result[T,i64]{{let _=relay[T,i64](error)?;loop{{}}}}
 fn vacant_carriers[T:Sized]()->void{{
-    var rows:List[Result[T,i64]]=list()
+    var rows:List[Result[T,i64]]=List[_].new()
     rows.push(empty[T,i64](0))
     rows.push(empty[T,i64](1))
 }}
 fn carrier_cleanup[T](value:T,keep:bool)->void{{
-    var rows:List[Result[T,i64]]=list()
+    var rows:List[Result[T,i64]]=List[_].new()
     rows.push(empty[T,i64](0))
     rows.push(empty[T,i64](1))
     if keep{{rows.push(Ok(value))}}
@@ -133,12 +133,12 @@ fn empty[T]()->Result[T,i64]{Err(0)}
 struct Node{children:List[Result[Node,i64]],id:i64}
 impl Drop for Node{fn drop(self:mut Node)->void{let _=print_i64(self.id)}}
 fn wrap(count:i64)->void{
-    var forest:List[Result[Node,i64]]=list()
+    var forest:List[Result[Node,i64]]=List[_].new()
     forest.push(empty[Node]())
     var remaining=count
     while remaining>0{
         let previous=move forest
-        forest=list()
+        forest=List[_].new()
         forest.push(Ok(Node{children:move previous,id:remaining}))
         remaining=remaining-1
     }

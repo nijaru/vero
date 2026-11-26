@@ -6,13 +6,13 @@ enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
 fn read(packet:ref Packet)->ref Bytes{match packet{Packet.Data(data)=>{data}}}
 fn edit(packet:mut Packet)->mut Bytes{match mut deref packet{Packet.Data(data)=>{data}}}
 fn inspect(data:ref Bytes)->i64{i64.from(data.len())}
-fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
-fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
+fn factory()->Packet{var data=Bytes.new();data.push(67);Packet.Data(move data)}
+fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:Bytes.new()})}
 fn failed()->Result[i64,void]{
 match factory(){Packet.Data(data)=>{let result:Result[i64,void]=Err(());let value=result?;Ok(value)}}
 }
 fn main()->Result[i64,IoError]{
-var b=bytes()
+var b=Bytes.new()
 b.push(65)
 var packet=Packet.Data(move b)
 print_i64(i64.from(match ref packet{Packet.Data(data)=>{data.len()}}))?
@@ -32,7 +32,7 @@ print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?
 let copied=match envelope(owned.view()){Envelope.Data(payload)=>{payload.label}}
 print_view(copied)?
 print_view(b"\n")?
-var released=bytes()
+var released=Bytes.new()
 released.push(88)
 var choice=Choice.Left(released.view())
 match mut choice{Choice.Left(view)=>{deref view=b"fixed"},Choice.Right(view)=>{deref view=b"fixed"}}

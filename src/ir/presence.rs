@@ -348,30 +348,30 @@ mod tests {
         let program = crate::check_source(
             r#"
 fn grow['a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value)}
-fn empty['a](value:ref[a] i64)->List[ref[a] i64]{list()}
+fn empty['a](value:ref[a] i64)->List[ref[a] i64]{List[_].new()}
 struct Saved['a]{items:List[ref[a] i64]}
 fn probe['a](value:ref[a] i64,flag:bool)->void{
-    let fresh:List[ref[a] i64]=list()
+    let fresh:List[ref[a] i64]=List[_].new()
     let moved=move fresh
-    var changed:List[ref[a] i64]=list()
+    var changed:List[ref[a] i64]=List[_].new()
     changed.push(value)
     let pushed=move changed
-    var nested:List[List[ref[a] i64]]=list()
-    nested.push(list())
+    var nested:List[List[ref[a] i64]]=List[_].new()
+    nested.push(List[_].new())
     let nested_pushed=move nested
-    var target:List[ref[a] i64]=list()
+    var target:List[ref[a] i64]=List[_].new()
     grow(mut target,value)
     let mutated=move target
     let returned=empty(value)
-    let both:List[ref[a] i64]=if flag{list()}else{list()}
-    let mixed:List[ref[a] i64]=if flag{list()}else{empty(value)}
-    let record:Saved['a]=Saved{items:list()}
+    let both:List[ref[a] i64]=if flag{List[_].new()}else{List[_].new()}
+    let mixed:List[ref[a] i64]=if flag{List[_].new()}else{empty(value)}
+    let record:Saved['a]=Saved{items:List[_].new()}
     let Saved{items:field}=move record
     let field_moved=move field
-    var looped:List[ref[a] i64]=list()
+    var looped:List[ref[a] i64]=List[_].new()
     while flag{looped.push(value)}
     let after_loop=move looped
-    let choice:Result[List[ref[a] i64],void]=if flag{Ok(list())}else{Err(())}
+    let choice:Result[List[ref[a] i64],void]=if flag{Ok(List[_].new())}else{Err(())}
 }
 fn main()->i64{0}
 "#,
@@ -461,18 +461,18 @@ fn main()->i64{0}
 enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
 fn change['a](values:mut List[Choice['a]],anchor:ref[a] i64)->void{values.push(Choice.A(anchor))}
 fn probe['a](anchor:ref[a] i64,flag:bool)->void{
-    var one:List[Choice['a]]=list()
+    var one:List[Choice['a]]=List[_].new()
     one.push(Choice.Empty)
     while flag{one.push(Choice.B(anchor))}
     let repeated=move one
-    var two:List[Choice['a]]=list()
+    var two:List[Choice['a]]=List[_].new()
     two.push(Choice.A(anchor));two.push(Choice.B(anchor))
     let mixed=move two
     let joined=if flag{move repeated}else{move mixed}
-    var nested:List[List[Choice['a]]]=list()
-    nested.push(list())
+    var nested:List[List[Choice['a]]]=List[_].new()
+    nested.push(List[_].new())
     let empty_members=move nested
-    var unknown:List[Choice['a]]=list()
+    var unknown:List[Choice['a]]=List[_].new()
     unknown.push(Choice.B(anchor))
     change(mut unknown,anchor)
     let opaque=move unknown
@@ -481,8 +481,8 @@ struct Leaf{n:i64}
 impl Drop for Leaf{fn drop(self:mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
 fn recursive(flag:bool)->void{
-    var forest:List[Node]=list()
-    while flag{let previous=move forest;forest=list();forest.push(Node.Many(move previous))}
+    var forest:List[Node]=List[_].new()
+    while flag{let previous=move forest;forest=List[_].new();forest.push(Node.Many(move previous))}
     let bounded=move forest
 }
 fn main()->i64{0}
@@ -568,15 +568,15 @@ fn main()->i64{0}
             r#"
 fn lazy['a,'slot](target:mut[slot] List[ref[a] i64],flag:bool)->int
 where 'a:'slot{
-    if flag{deref target=list()}
+    if flag{deref target=List[_].new()}
     target.len()
 }
 fn pick['a,'slot](flag:bool,left:mut[slot] List[ref[a] i64],
     right:mut[slot] List[ref[a] i64])->mut[slot] List[ref[a] i64]
 where 'a:'slot{if flag{left}else{right}}
 fn probe['a](value:ref[a] i64,flag:bool)->void{
-    var left:List[ref[a] i64]=list()
-    var right:List[ref[a] i64]=list()
+    var left:List[ref[a] i64]=List[_].new()
+    var right:List[ref[a] i64]=List[_].new()
     right.push(value)
     let selected=pick(flag,mut left,mut right)
     let length=selected.len()
@@ -718,7 +718,7 @@ fn main()->i64{0}
     #[test]
     fn enclosing_retention_survives_derived_field_views() {
         let source = r#"
-fn make()->Bytes{var b=bytes();b.push(65);b}
+fn make()->Bytes{var b=Bytes.new();b.push(65);b}
 struct Inner{head:i64,payload:Bytes}
 struct Outer{inner:Inner,padding:i64}
 fn get(value:ref Outer)->ref Inner{ref value.inner}
@@ -747,7 +747,7 @@ fn first(value:ref Node)->ref Node{
     match value{Node.Empty=>{value},Node.Many(nodes)=>{ref nodes[0]},Node.Full(leaf)=>{value}}
 }
 fn probe()->i64{
-    var children:List[Node]=list()
+    var children:List[Node]=List[_].new()
     children.push(Node.Full(Leaf{n:1}))
     let node=Node.Many(move children)
     let selected=first(ref node)

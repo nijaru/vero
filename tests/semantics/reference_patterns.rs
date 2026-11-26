@@ -12,7 +12,7 @@ fn deep['s,'d](layer:ref Layer['s,'d])->i64{let Layer{value:Holder{pair:Pair{lef
 struct Box[T]{item:T}
 type Boxed=Box[i64]
 type BorrowBox['a]=Box[ref[a] i64]
-fn empty[T]()->Box[List[T]]{Box{item:list()}}
+fn empty[T]()->Box[List[T]]{Box{item:List[_].new()}}
 fn identity[T](value:T)->T{value}
 struct Cell['a]{value:mut[a] i64}
 fn identity_record()->i64{

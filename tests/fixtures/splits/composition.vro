@@ -11,7 +11,7 @@ fn tokens(data: mut Slice[Token], mid: int) -> (mut Slice[Token], mut Slice[Toke
 }
 
 fn main() -> i64 {
-    var items: List[int] = list()
+    var items: List[int] = List[_].new()
     items.push(1)
     items.push(2)
     items.push(3)
@@ -39,7 +39,7 @@ fn main() -> i64 {
     let _ = print_int(a[0] + b[0] + c[0])
     let _ = print_int(items[0] + items[1] + items[2] + items[3])
 
-    var owned: List[Token] = list()
+    var owned: List[Token] = List[_].new()
     owned.push(Token { n: 71 })
     owned.push(Token { n: 72 })
     let f: for[origin a] fnptr(mut[a] Slice[Token], int) -> (mut[a] Slice[Token], mut[a] Slice[Token]) = tokens
@@ -53,7 +53,7 @@ fn main() -> i64 {
     let _ = owned
 
     var key = 7
-    var rows: List[Row] = list()
+    var rows: List[Row] = List[_].new()
     rows.push(Row { key: ref key, value: 1 })
     rows.push(Row { key: ref key, value: 2 })
     rows.push(Row { key: ref key, value: 3 })

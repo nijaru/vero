@@ -136,12 +136,14 @@ fn nominal_substitution_budget_applies_before_expanding_fields_and_payloads() {
             format!("enum Box[T] {{ Value(P[{arguments}]), Empty }}"),
         ),
     ] {
-        let finite =
-            format!("{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T4]]=list();0}}");
+        let finite = format!(
+            "{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T4]]=List[_].new();0}}"
+        );
         let binary = directory.build(&finite, &format!("{name}-finite"));
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
-        let source =
-            format!("{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T10]]=list();0}}");
+        let source = format!(
+            "{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T10]]=List[_].new();0}}"
+        );
         check_source(&source).unwrap();
         let path = directory.write(&format!("{name}.vro"), source);
         let output = Command::new(env!("CARGO_BIN_EXE_vero"))
@@ -175,7 +177,7 @@ fn deep_nominal_layouts_build_in_either_declaration_order() {
             };
             source.push_str(&format!("struct R{id} {{ x: {field} }}\n"));
         }
-        source.push_str("fn main()->i64{let empty:List[R0]=list();0}");
+        source.push_str("fn main()->i64{let empty:List[R0]=List[_].new();0}");
         let binary = directory.build(
             &source,
             if reverse {

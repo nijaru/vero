@@ -2,7 +2,7 @@ pub struct Cursor[T] { slots: List[Result[T, void]], index: int }
 pub struct Failure[T] { pub state: List[T], pub item: T, pub remaining: Cursor[T] }
 
 pub fn cursor[T]() -> Cursor[T] {
-    Cursor { slots: list(), index: 0 }
+    Cursor { slots: List[_].new(), index: 0 }
 }
 
 impl[T] Cursor[T] {

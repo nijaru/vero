@@ -10,15 +10,15 @@ fn print_line(view: ByteView) -> Result[void, IoError] {
 }
 
 pub fn run() -> Result[i64, IoError] {
-    var a = bytes()
+    var a = Bytes.new()
     a.push(65)
-    var b = bytes()
+    var b = Bytes.new()
     b.push(66)
     let saved = {
         var first = pool.Pool.new(a.view())
         var second = pool.Pool.new(b.view())
         let saved = {
-            var leases: List[pool.Lease[ByteView]] = list()
+            var leases: List[pool.Lease[ByteView]] = List[_].new()
             let left = match first.checkout() {
                 Ok(lease) => {
                     lease

@@ -183,13 +183,13 @@ fn abandon(var values: List[int]) -> i64 {
     fill(mut values, { return i64.from(values.len()) })
 }
 fn main() -> i64 {
-    var rows: List[int] = list()
+    var rows: List[int] = List[_].new()
     rows.push(0)
     let call: fnptr(mut Slice[int], int) -> void = fill
     call(mut rows, rows.len())
     assert(rows[0] == 1)
 
-    var other: List[int] = list()
+    var other: List[int] = List[_].new()
     other.push(3)
     var parent = mut rows
     fill(mut deref parent, { parent = mut other; 5 })
@@ -238,7 +238,7 @@ fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
         ("fill(ref rows,1)", "T001", "expected mut", "ref rows"),
     ] {
         let source = format!(
-            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->i64{{var rows:List[int]=list();rows.push(0);{body};0}}"
+            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->i64{{var rows:List[int]=List[_].new();rows.push(0);{body};0}}"
         );
         crate::rejected_at(&source, code, reason, operation);
     }
@@ -295,26 +295,29 @@ fn only_immediate_addresses_defer_exclusive_activation() {
 #[test]
 fn builtin_receivers_share_the_reservation_lifecycle() {
     for body in [
-        "var values:List[int]=list();values.push(values.len());i64.from(values[0])",
-        "var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
-        "var bytes=bytes();let view=bytes.view();bytes.push(u8.from(view.len()));i64.from(bytes.len())",
-        "var bytes=bytes();let p=mut bytes;p.push(u8.from(p.len()));i64.from(p.len())",
-        "var bytes=bytes();let p=mut bytes;p.push({return 8})",
+        "var values:List[int]=List[_].new();values.push(values.len());i64.from(values[0])",
+        "var bytes=Bytes.new();bytes.push(7);bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
+        "var bytes=Bytes.new();let view=bytes.view();bytes.push(u8.from(view.len()));i64.from(bytes.len())",
+        "var bytes=Bytes.new();let p=mut bytes;p.push(u8.from(p.len()));i64.from(p.len())",
+        "var bytes=Bytes.new();let p=mut bytes;p.push({return 8})",
     ] {
         vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for (body, code) in [
         (
-            "var bytes=bytes();let view=bytes.view();bytes.push(1);i64.from(view.len())",
+            "var bytes=Bytes.new();let view=bytes.view();bytes.push(1);i64.from(view.len())",
             "B002",
         ),
-        ("var bytes=bytes();bytes.push({bytes.push(1);2});0", "B002"),
         (
-            "var bytes=bytes();(mut bytes).push(u8.from(bytes.len()));0",
+            "var bytes=Bytes.new();bytes.push({bytes.push(1);2});0",
             "B002",
         ),
-        ("var bytes=bytes();let p=ref bytes;p.push(1);0", "B004"),
+        (
+            "var bytes=Bytes.new();(mut bytes).push(u8.from(bytes.len()));0",
+            "B002",
+        ),
+        ("var bytes=Bytes.new();let p=ref bytes;p.push(1);0", "B004"),
     ] {
         let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()

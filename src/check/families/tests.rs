@@ -44,7 +44,7 @@ fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
 fn unpack[T](values:Pair[T])->Pair[T]{values}
 fn either[T](value:Either[T])->Either[T]{value}
 fn optional_input[T](value:Result[T,i64])->T{match value{Ok(item)=>{item},Err(_)=>{loop{}}}}
-fn with_list[T](value:T)->Packet[T]{Packet{item:value,extra:list()}}
+fn with_list[T](value:T)->Packet[T]{Packet{item:value,extra:List[_].new()}}
 fn tagged[T](value:T,_flag:bool)->T{value}
 fn extra_population[T,U](a:T,b:T,_extra:List[U])->Pair[T]{Pair{left:a,right:b}}
 fn extra_optional[T,U](a:T,b:T,_extra:Result[U,i64])->Pair[T]{Pair{left:a,right:b}}
@@ -90,7 +90,7 @@ fn choose[T](first:T,second:T)->T{let _=second;first}
 fn choice_controls[T](_flag:bool,first:T,_offset:i64,second:T)->T{second}
 fn choice_reference[T](first:T,second:T,_slot:mut i64)->T{first}
 fn choice_owner[T](first:T,second:T,_bytes:Bytes)->T{second}
-fn population[T](values:List[T])->List[T]{let _=values;list()}
+fn population[T](values:List[T])->List[T]{let _=values;List[_].new()}
 fn optional[T](value:T)->Result[T,i64]{let _=value;Err(0)}
 fn optional_controls[T](_flag:bool,value:T,_offset:i64)->Result[i64,T]{Err(value)}
 fn nominal_optional[T](value:T)->Maybe[T]{Maybe.Kept(value)}
@@ -120,7 +120,7 @@ fn optional_choice_other_family[T,U](left:T,right:T,_other:U)->Result[T,i64]{let
 fn optional_choice_alternate_reference[T](left:T,right:T)->Result[T,ref[static] i64]{let _=right;Ok(left)}
 fn optional_choice_three_variants[T](left:T,right:T)->Three[T]{let _=right;Three.Kept(left)}
 fn optional_reference[T](value:T,_slot:mut i64)->Result[T,i64]{Ok(value)}
-fn optional_owner[T](value:T)->Result[T,Bytes]{let _=value;Err(bytes())}
+fn optional_owner[T](value:T)->Result[T,Bytes]{let _=value;Err(Bytes.new())}
 fn optional_copy[T](value:T)->Result[T,i64] where T:Copy{Ok(value)}
 fn copied[T](value:T)->T where T:Copy{value}
 fn reborrowed[T](value:T)->T{{let _=ref value};value}

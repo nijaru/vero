@@ -83,7 +83,10 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
         ("struct Bad{values:List[]}", "wrong number"),
         ("fn bad()->Result[i64]{loop{}}", "wrong number"),
         ("fn bad(value:ref Slice[])->void{}", "wrong number"),
-        ("fn bad()->void{let values:List[]=list()}", "cannot infer"),
+        (
+            "fn bad()->void{let values:List[]=List[_].new()}",
+            "cannot infer",
+        ),
         ("fn bad()->void{phantom[]()}", "cannot infer"),
         ("fn bad()->void{let _:Erased[]=()}", "cannot infer"),
         ("fn bad()->void{let _=duplicate[](Affine{})}", "Copy"),
@@ -99,7 +102,7 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
             "Sized",
         ),
         (
-            "fn bad()->void{let _:List['static]=list()}",
+            "fn bad()->void{let _:List['static]=List[_].new()}",
             "expected a type",
         ),
         (

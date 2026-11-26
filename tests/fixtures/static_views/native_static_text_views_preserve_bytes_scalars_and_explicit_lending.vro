@@ -5,7 +5,7 @@ fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{let _=raw; te
 fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
 fn main()->Result[i64,IoError]{
     let row=Row{text:mark()}
-    var raw=bytes()
+    var raw=Bytes.new()
     let text=choose(row.text,ref raw)
     raw.push(255)
     print_i64(i64.from(text.len()))?

@@ -1,7 +1,7 @@
 
 import "rows.vro"
 fn escaped() -> ByteView['static] {
-    var input = bytes()
+    var input = Bytes.new()
     input.push(107)
     input.push(61)
     input.push(118)

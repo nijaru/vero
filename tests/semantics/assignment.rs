@@ -7,25 +7,25 @@ use vero::check_source;
 fn assignment_context_does_not_read_the_destination_before_the_rhs() {
     for source in [
         "struct Row{n:i64}\nfn main()->i64{var a=Row{n:1};var b=Row{n:2};var p=mut a;let q=move p;(deref p).n={p=mut b;7};q.n+b.n}",
-        "struct Row{n:i64,b:Bytes}\nfn main()->i64{var a=Row{n:1,b:bytes()};let old=move a;a=Row{n:7,b:bytes()};a.n+old.n}",
-        "struct Row{n:i64,b:Bytes}\nfn main()->i64{var a=Row{n:1,b:bytes()};let old=move a;a.n={a=Row{n:2,b:bytes()};7};a.n+old.n}",
+        "struct Row{n:i64,b:Bytes}\nfn main()->i64{var a=Row{n:1,b:Bytes.new()};let old=move a;a=Row{n:7,b:Bytes.new()};a.n+old.n}",
+        "struct Row{n:i64,b:Bytes}\nfn main()->i64{var a=Row{n:1,b:Bytes.new()};let old=move a;a.n={a=Row{n:2,b:Bytes.new()};7};a.n+old.n}",
         "struct Row{n:i64}\nfn main()->i64{var a=Row{n:1};var p=mut a;let q=move p;(deref p).n={return 7}}",
         "fn pick(flag:bool)->i64{if flag{var n=0;deref {let unused=mut n;move unused}={return 1}}else{let live=2;live}}\nfn main()->i64{pick(false)}",
-        "fn stop()->never{stop()}\nfn f()->never{var b=bytes();let v=b.view();var n=0;deref {let _=v.len();mut n}={b.push(66);stop()}}\nfn main()->i64{0}",
+        "fn stop()->never{stop()}\nfn f()->never{var b=Bytes.new();let v=b.view();var n=0;deref {let _=v.len();mut n}={b.push(66);stop()}}\nfn main()->i64{0}",
         "fn slot['a](p:mut[a] Result[i8,void])->mut[a] Result[i8,void]{move p}\nfn main()->i64{var r:Result[i8,void]=Ok(1);deref slot(mut r)=Err(());match (r){Ok(v)=>{i64.from(v)},Err(_)=>{9}}}",
         "struct Flag['a]{n:i8}\nimpl['a] Flag['a]{fn slot['b](p:mut[b] Flag['a])->mut[b] Flag['a]{move p}}\nfn main()->i64{var f:Flag['static]=Flag{n:1};deref Flag['static].slot(mut f)=Flag{n:7};i64.from(f.n)}",
-        "fn main()->i64{var n=0;var b=bytes();b.push(0);var p=mut n;deref p={b.push(deref p);1};n=255;i64.from(n)}",
+        "fn main()->i64{var n=0;var b=Bytes.new();b.push(0);var p=mut n;deref p={b.push(deref p);1};n=255;i64.from(n)}",
         "struct Ticket['a,'b]{n:i64}\nimpl['x,'y] Drop for Ticket['y,'x]{fn drop(self:mut Ticket['y,'x])->void{let _=print_i64(self.n)}}\nfn reset['a,'b](slot:mut Ticket['a,'b])->void{deref slot=Ticket{n:41}}\nfn main()->i64{var ticket:Ticket['static,'static]=Ticket{n:40};reset(mut ticket);0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }
     for (body, code) in [
         (
-            "var a=Row{n:1,b:bytes()};var p=mut a;let q=move p;(deref p).n=7; q.n",
+            "var a=Row{n:1,b:Bytes.new()};var p=mut a;let q=move p;(deref p).n=7; q.n",
             "B001",
         ),
         (
-            "var a=Row{n:1,b:bytes()};let old=move a;a.n=7;old.n",
+            "var a=Row{n:1,b:Bytes.new()};let old=move a;a.n=7;old.n",
             "B001",
         ),
         (
@@ -33,7 +33,7 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
             "T001",
         ),
         (
-            "var a=bytes();a.push(65);let v=a.view();var slot:ByteView=b\"A\";deref {a.push(66);mut slot}=v;0",
+            "var a=Bytes.new();a.push(65);let v=a.view();var slot:ByteView=b\"A\";deref {a.push(66);mut slot}=v;0",
             "B002",
         ),
     ] {
@@ -49,7 +49,7 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
 #[test]
 fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
     for body in [
-        "let seed=bytes();let data=bytes();var saved:ref Bytes=ref seed;saved=data;i64.from(saved.len()+data.len())",
+        "let seed=Bytes.new();let data=Bytes.new();var saved:ref Bytes=ref seed;saved=data;i64.from(saved.len()+data.len())",
         "let zero:i64=0;let n:i64=7;var saved:ref i64=ref zero;saved=n;deref saved+n",
         "let zero:i64=0;var n:i64=7;let parent=mut n;var saved:ref i64=ref zero;saved=parent;let snapshot=deref saved;deref parent=8;snapshot+deref parent",
         "let zero:i64=0;let n:i64=7;let p=ref n;let q=ref p;var saved:ref i64=ref zero;saved=q;deref saved",
@@ -58,7 +58,7 @@ fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
         check_source(&source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
 
-    let source = "fn main()->i64{let seed=bytes();var data=bytes();var saved:ref Bytes=ref seed;deref {data.push(66);mut saved}=data;i64.from(saved.len())}";
+    let source = "fn main()->i64{let seed=Bytes.new();var data=Bytes.new();var saved:ref Bytes=ref seed;deref {data.push(66);mut saved}=data;i64.from(saved.len())}";
     let error = check_source(source)
         .err()
         .expect("RHS loan is already active");
@@ -67,11 +67,11 @@ fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
 
     for (body, code) in [
         (
-            "let seed=bytes();var saved:ref Bytes=ref seed;saved=bytes();i64.from(saved.len())",
+            "let seed=Bytes.new();var saved:ref Bytes=ref seed;saved=Bytes.new();i64.from(saved.len())",
             "B003",
         ),
         (
-            "let seed=bytes();let data=bytes();var saved:ref Bytes=ref seed;deref {let _=data.len();mut saved}=move data;0",
+            "let seed=Bytes.new();let data=Bytes.new();var saved:ref Bytes=ref seed;deref {let _=data.len();mut saved}=move data;0",
             "B001",
         ),
     ] {
@@ -155,7 +155,7 @@ fn compound_assignment_rejects_conflicts_and_nonprimitive_targets() {
             "x = 7",
         ),
         (
-            "fn bad() { var xs: List[int] = list(); xs[0] += { xs.push(1); 2 } }",
+            "fn bad() { var xs: List[int] = List[_].new(); xs[0] += { xs.push(1); 2 } }",
             "B002",
             "protects reserved storage",
             "xs.push(1)",
@@ -205,7 +205,7 @@ fn compound_assignment_rejects_conflicts_and_nonprimitive_targets() {
 fn native_compound_assignment_traps_at_the_place_before_rhs_and_checks_overflow() {
     for (source, stdout, trap) in [
         (
-            "fn main() -> Result[void, IoError] { var xs: List[int] = list(); xs[0] += { print_i64(99)?; 2 }; Ok(()) }",
+            "fn main() -> Result[void, IoError] { var xs: List[int] = List[_].new(); xs[0] += { print_i64(99)?; 2 }; Ok(()) }",
             b"".as_slice(),
             "vero trap: index out of bounds",
         ),
@@ -253,10 +253,10 @@ fn borrowed_local_targets_do_not_grant_new_permissions_or_extend_temporaries() {
             "p; let _",
         ),
         (
-            "fn bad() { let ref a = bytes(); let _ = a.len() }",
+            "fn bad() { let ref a = Bytes.new(); let _ = a.len() }",
             "B003",
             "cannot retain a temporary owner",
-            "bytes()",
+            "Bytes.new()",
         ),
         (
             "fn bad() { var n: int = 1; let ref a = n; a += 1 }",

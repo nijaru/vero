@@ -46,7 +46,7 @@ impl ['a, V] ByteMap['a, V] {
     }
 
     pub fn empty() -> ByteMap['a, V] {
-        ByteMap {entries: list(), slots: list()}
+        ByteMap {entries: List[Entry['a, V]].new(), slots: List[int].new()}
     }
 
     pub fn len(self: ref ByteMap['a, V]) -> int {
@@ -148,7 +148,7 @@ impl ['a, V] ByteMap['a, V] {
         } else {
             self.slots.len() * 2
         }
-        var replacement: List[int] = list()
+        var replacement = List[int].new()
         replacement.try_reserve(capacity)?
         while replacement.len() < capacity {
             replacement.push(0)

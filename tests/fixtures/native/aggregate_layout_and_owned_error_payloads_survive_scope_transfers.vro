@@ -2,20 +2,20 @@
 struct Bundle { mark: bool, data: Bytes, spare: List[Bytes] }
 enum Failure { Input(Bytes), Other }
 fn make() -> Bundle {
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
-    var spare: List[Bytes] = list()
-    spare.push(bytes())
+    var spare: List[Bytes] = List[_].new()
+    spare.push(Bytes.new())
     Bundle { mark: true, data: move data, spare: move spare }
 }
 fn choose(flag: bool) -> Bundle { if flag { make() } else { make() } }
 fn read(data: ref Bytes) -> i64 { i64.from(data.len()) }
 fn fail(effects: mut i64) -> Result[List[Bytes], Failure] {
     deref effects = deref effects + 1
-    Err(Failure.Input(bytes()))
+    Err(Failure.Input(Bytes.new()))
 }
 fn partial(effects: mut i64) -> Result[Bundle, Failure] {
-    Ok(Bundle { mark: true, data: bytes(), spare: fail(mut deref effects)? })
+    Ok(Bundle { mark: true, data: Bytes.new(), spare: fail(mut deref effects)? })
 }
 fn early(keep: Bundle, effects: mut i64) -> Result[Bundle, Failure] {
     let _ = fail(mut deref effects)?
@@ -23,7 +23,7 @@ fn early(keep: Bundle, effects: mut i64) -> Result[Bundle, Failure] {
 }
 fn main() -> i64 {
     var sum = read(ref make().data)
-    var bundles: List[Bundle] = list()
+    var bundles: List[Bundle] = List[_].new()
     var index = 0
     while index < 4 {
         bundles.push(choose(index % 2 == 0))
@@ -32,7 +32,7 @@ fn main() -> i64 {
         }
         index = index + 1
     }
-    var units: List[void] = list()
+    var units: List[void] = List[_].new()
     units.push(())
     units.push(())
     units.push(())

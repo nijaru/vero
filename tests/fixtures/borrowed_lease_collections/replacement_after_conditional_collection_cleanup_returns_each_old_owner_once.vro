@@ -9,7 +9,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{
         {
             var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[mut i64]]=list()
+            var items:List[pool.Lease[mut i64]]=List[_].new()
             if keep{items.push(right);items.push(left)}
             dispose(items)
             left=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}

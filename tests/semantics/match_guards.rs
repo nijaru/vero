@@ -174,7 +174,7 @@ fn selected_cleanup_cannot_invalidate_an_implicit_arm_result() {
         "guard=>{guard.p.view()}",
     ] {
         let source = format!(
-            "struct Clear['a]{{p:mut[a] Bytes}};impl['a] Drop for Clear['a]{{fn drop(self:mut Clear['a])->void{{deref self.p=bytes()}}}};fn bad['a](p:mut[a] Bytes)->ByteView['a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->i64{{0}}"
+            "struct Clear['a]{{p:mut[a] Bytes}};impl['a] Drop for Clear['a]{{fn drop(self:mut Clear['a])->void{{deref self.p=Bytes.new()}}}};fn bad['a](p:mut[a] Bytes)->ByteView['a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->i64{{0}}"
         );
         let error = check_source(&source)
             .err()
@@ -269,7 +269,7 @@ fn main()->Result[i64,IoError]{
     print_i64(histories(false))?
     print_i64(match failure(Ok(Trace{n:91})){Ok(n)|Err(n)=>{n}})?
     print_i64(looped())?
-    var bytes=bytes()
+    var bytes=Bytes.new()
     bytes.push(65);bytes.push(66)
     print_i64(byte_guard(bytes))?
     var number=8

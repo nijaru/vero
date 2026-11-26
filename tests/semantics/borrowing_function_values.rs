@@ -7,7 +7,7 @@ fn pointer_inputs_bind_fresh_origins_and_outputs_preserve_their_relations() {
     for source in [
         "fn read(value:ref i64)->i64{deref value}\nfn main()->i64{let f:fnptr(ref i64)->i64=read;let left=3;let _=f(ref left);let right=7;f(ref right)}",
         "type Inspect=fnptr(ref i64)->i64\nfn read(value:ref i64)->i64{deref value}\nfn main()->i64{let f:Inspect=read;let n=7;f(ref n)}",
-        "fn view(data:ref Bytes)->ByteView{data.view()}\nfn main()->i64{let f:fnptr(ref Bytes)->ByteView=view;var data=bytes();data.push(65);let part=f(ref data);i64.from(part.len())}",
+        "fn view(data:ref Bytes)->ByteView{data.view()}\nfn main()->i64{let f:fnptr(ref Bytes)->ByteView=view;var data=Bytes.new();data.push(65);let part=f(ref data);i64.from(part.len())}",
         "fn first['a,'b](left:ref[a] i64,right:ref[b] i64)->ref[a] i64{left}\nfn main()->i64{let f:for[origin a,origin b] fnptr(ref[a] i64,ref[b] i64)->ref[a] i64=first;let left=7;let result={let right=9;f(ref left,ref right)};deref result}",
         "fn less['a](left:ref[a] i64,right:ref[a] i64)->bool{deref left<deref right}\nfn main()->i64{let f:fnptr(ref i64,ref i64)->bool=less;let left=3;let right=7;if f(ref left,ref right){0}else{1}}",
         "struct Row['data]{key:ByteView['data],rank:i64}\ntype Compare=fnptr(ref Row,ref Row)->bool\nfn less(left:ref Row,right:ref Row)->bool{left.rank<right.rank}\nfn main()->i64{let f:Compare=less;let left=Row{key:b\"a\",rank:3};let right=Row{key:b\"b\",rank:7};if f(ref left,ref right){0}else{1}}",
@@ -29,7 +29,7 @@ fn indirect_borrowing_keeps_direct_call_retention_and_fixed_origins() {
     for (declarations, body) in [
         (
             "fn view(data:ref Bytes)->ByteView{data.view()}",
-            "var data=bytes();let part=CALL(ref data);data.push(65);let _=print_view(part);0",
+            "var data=Bytes.new();let part=CALL(ref data);data.push(65);let _=print_view(part);0",
         ),
         (
             "fn exclusive(value:mut i64)->mut i64{value}",

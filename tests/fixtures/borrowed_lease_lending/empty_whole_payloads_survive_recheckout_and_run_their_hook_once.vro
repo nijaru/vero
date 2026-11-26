@@ -4,7 +4,7 @@ struct Observe[T]{item:T}
 impl[T] Drop for Observe[T]{fn drop(self:mut Observe[T])->void{let _=print_i64(909)}}
 fn main()->Result[i64,IoError]{
     {
-        let items:List[i64]=list()
+        let items:List[i64]=List[_].new()
         var input=pool.Pool.new(Observe{item:items})
         {let lease=match input.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}};print_i64(i64.from(lease.get().item.len()))?}
         {let lease=match input.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}};print_i64(i64.from(lease.get().item.len()))?}

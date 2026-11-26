@@ -11,7 +11,7 @@ struct Handle['slot,'data] {
 fn id[T](value: T) -> T { value }
 fn inspect[T](value: mut T) -> void {}
 fn readonly[T](value: ref T) -> void {}
-fn empty[T](values:List[T])->List[T]{let _=values;list()}
+fn empty[T](values:List[T])->List[T]{let _=values;List[_].new()}
 fn keep[T,U](value:T,_discarded:U)->T{value}
 "#;
 
@@ -51,7 +51,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "let handle = id(Handle { slot: mut pointer, backup: ref m })",
         "var handle = Handle { slot: mut pointer, backup: ref m }; inspect(mut handle)",
         "let handle = keep(0,Handle{slot:mut pointer,backup:ref m})",
-        "var handles:List[Handle]=list();handles.push(Handle{slot:mut pointer,backup:ref m});let handle=empty(handles)",
+        "var handles:List[Handle]=List[_].new();handles.push(Handle{slot:mut pointer,backup:ref m});let handle=empty(handles)",
     ] {
         let source = format!(
             "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",

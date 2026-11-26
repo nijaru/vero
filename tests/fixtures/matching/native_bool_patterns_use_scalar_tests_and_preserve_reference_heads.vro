@@ -8,7 +8,7 @@ fn nested(value:ref ref bool)->i64{match value{true=>{31},false=>{37}}}
 fn input(count:mut i64)->bool{deref count=deref count+1;false}
 fn choose[T](flag:bool,left:T,right:T)->T{match flag{true=>{left},false=>{right}}}
 fn unreachable_tail(value:bool)->i64{
-    match value{true=>{41},false=>{43},whole=>{bytes()}}
+    match value{true=>{41},false=>{43},whole=>{Bytes.new()}}
 }
 struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}

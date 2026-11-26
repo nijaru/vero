@@ -12,9 +12,9 @@ fn exchange[T](slot: mut T, incoming: T) -> T {replace(slot, incoming)}
 fn discard[T](value: T) -> void {}
 fn consume_list[T](values: List[T]) -> void {}
 fn run(mode: i64) -> Result[i64, IoError] {
-    var a = bytes()
+    var a = Bytes.new()
     a.push(65)
-    var b = bytes()
+    var b = Bytes.new()
     b.push(66)
     {
         var second = Slot {item: mut b}
@@ -42,7 +42,7 @@ fn run(mode: i64) -> Result[i64, IoError] {
                 print_view(b"\n")?
                 consume(pair(left, old))
             } else {
-                var values = list()
+                var values = List[_].new()
                 values.push(left)
                 values.push(right)
                 consume_list(values)

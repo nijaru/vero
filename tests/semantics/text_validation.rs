@@ -20,29 +20,29 @@ fn main()->i64{0}"#,
 fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{Valid.validate(raw)}
 fn main()->Result[i64,Utf8Error]{let text=decode(b"é")?;Ok(i64.from(text.count_scalars()))}"#,
         r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
-fn main()->i64{var raw=bytes();raw.push(65);let result=decode(ref raw);let _=result;raw.push(66);0}"#,
+fn main()->i64{var raw=Bytes.new();raw.push(65);let result=decode(ref raw);let _=result;raw.push(66);0}"#,
         r#"struct Row['a]{text:TextView['a]}
 fn decode['a](raw:ByteView['a])->Result[Row['a],Utf8Error]{Ok(Row{text:TextView.validate(raw)?})}
-fn main()->Result[i64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=list();saved.push(row.text);Ok(i64.from(saved[0].count_scalars()))}"#,
-        r#"fn main()->i64{var raw=bytes();raw.push(255);match TextView.validate(raw.view()){
+fn main()->Result[i64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=List[_].new();saved.push(row.text);Ok(i64.from(saved[0].count_scalars()))}"#,
+        r#"fn main()->i64{var raw=Bytes.new();raw.push(255);match TextView.validate(raw.view()){
 Ok(text)=>{i64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{i64.from(offset)}}}}}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
-fn main()->i64{var raw=bytes();let text=match decode(ref raw){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.push(255);i64.from(text.count_scalars())}"#,
-        r#"fn main()->i64{let result=TextView.validate(bytes().view());match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->i64{var raw=bytes();let result=TextView.validate(raw.view());raw.push(65);match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->i64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.set(0,255);i64.from(text.count_scalars())}"#,
-        r#"fn main()->i64{var raw=bytes();let text={let local=bytes();match TextView.validate(local.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}}};let _=raw;i64.from(text.len())}"#,
-        r#"fn main()->i64{var raw=bytes();let parent=mut raw;let text=match TextView.validate(parent.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};parent.push(255);i64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=Bytes.new();let text=match decode(ref raw){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.push(255);i64.from(text.count_scalars())}"#,
+        r#"fn main()->i64{let result=TextView.validate(Bytes.new().view());match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let result=TextView.validate(raw.view());raw.push(65);match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.set(0,255);i64.from(text.count_scalars())}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let text={let local=Bytes.new();match TextView.validate(local.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}}};let _=raw;i64.from(text.len())}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let parent=mut raw;let text=match TextView.validate(parent.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};parent.push(255);i64.from(text.count_scalars())}"#,
         // Either input is a legitimate text supplier now. Private body choice
         // cannot exempt compatible raw storage from conservative retention.
         r#"fn choose['a](text:TextView['a],raw:ref[a] Bytes)->TextView['a]{text}
-fn main()->i64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=Bytes.new();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
         r#"fn choose['a](text:TextView['a],raw:ByteView['a])->TextView['a]{text}
-fn main()->i64{var raw=bytes();let text=choose("é",raw.view());raw.push(255);i64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=Bytes.new();let text=choose("é",raw.view());raw.push(255);i64.from(text.count_scalars())}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -55,7 +55,7 @@ fn main()->i64{0}"#,
         r#"fn bad['a](raw:ByteView['a])->Result[TextView['static],Utf8Error]{TextView.validate(raw)}
 fn main()->i64{0}"#,
         r#"fn main()->i64{let _=TextView.validate("é");0}"#,
-        r#"fn main()->i64{let _=TextView.validate(bytes());0}"#,
+        r#"fn main()->i64{let _=TextView.validate(Bytes.new());0}"#,
         r#"type StaticText=TextView['static]
 fn bad['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{StaticText.validate(raw)}
 fn main()->i64{0}"#,
@@ -111,7 +111,7 @@ fn main()->Result[i64,Utf8Error]{{
     report(b"Aé🌍\0é")
     report(b"\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xed\x9f\xbf\xee\x80\x80\xef\xbf\xbf\xf0\x90\x80\x80\xf4\x8f\xbf\xbf")
     report(b"prefixé\xff".slice(6,9))
-    var raw=bytes()
+    var raw=Bytes.new()
     raw.push(195)
     raw.push(169)
     let row=Row{{text:from_owner(ref raw)?}}

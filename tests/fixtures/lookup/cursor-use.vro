@@ -1,7 +1,7 @@
 import "cursor.vro" as lending
 
 fn main() -> i64 {
-    var values: List[int] = list()
+    var values: List[int] = List[_].new()
     values.push(10)
     values.push(20)
     values.push(30)

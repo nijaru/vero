@@ -11,21 +11,21 @@ fn try_cut['a](text:TextView['a])->Result[TextView['a],SliceError]{text.try_slic
 fn main()->Result[i64,SliceError]{let text=try_cut(cut("é"))?;Ok(i64.from(text.count_scalars()))}"#,
         r#"type Failure=SliceError
 fn cut['a](raw:ref[a] Bytes)->Result[ByteView['a],Failure]{raw.try_slice(0,raw.len())}
-fn main()->i64{var raw=bytes();match cut(ref raw){Ok(part)=>{i64.from(part.len())},Err(error)=>{raw.push(255);match error{Failure.Bounds=>{1},Failure.Boundary(offset)=>{i64.from(offset)}}}}}"#,
+fn main()->i64{var raw=Bytes.new();match cut(ref raw){Ok(part)=>{i64.from(part.len())},Err(error)=>{raw.push(255);match error{Failure.Bounds=>{1},Failure.Boundary(offset)=>{i64.from(offset)}}}}}"#,
         r#"struct Row['a]{part:TextView['a]}
-fn main()->Result[i64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=list();saved.push(row.part);Ok(i64.from(saved[0].count_scalars()))}"#,
+fn main()->Result[i64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=List[_].new();saved.push(row.part);Ok(i64.from(saved[0].count_scalars()))}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
-        r#"fn main()->i64{var raw=bytes();let result=raw.try_slice(0,0);raw.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let result=raw.try_slice(0,0);raw.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
         r#"fn cut['a](raw:ref[a] Bytes)->Result[ByteView['a],SliceError]{raw.try_slice(0,raw.len())}
-fn main()->i64{var raw=bytes();let result=cut(ref raw);raw.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->i64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let part=text.slice(0,0);raw.push(255);i64.from(part.count_scalars())}"#,
-        r#"fn main()->i64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let result=text.try_slice(0,0);raw.push(255);match result{Ok(part)=>{i64.from(part.count_scalars())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->i64{let result=bytes().try_slice(0,0);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->i64{let part={let raw=bytes();match raw.try_slice(0,0){Ok(part)=>{part},Err(error)=>{let _=error;return 0}}};i64.from(part.len())}"#,
-        r#"fn main()->i64{var raw=bytes();let parent=mut raw;let result=parent.try_slice(0,0);parent.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+fn main()->i64{var raw=Bytes.new();let result=cut(ref raw);raw.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let part=text.slice(0,0);raw.push(255);i64.from(part.count_scalars())}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let result=text.try_slice(0,0);raw.push(255);match result{Ok(part)=>{i64.from(part.count_scalars())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{let result=Bytes.new().try_slice(0,0);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{let part={let raw=Bytes.new();match raw.try_slice(0,0){Ok(part)=>{part},Err(error)=>{let _=error;return 0}}};i64.from(part.len())}"#,
+        r#"fn main()->i64{var raw=Bytes.new();let parent=mut raw;let result=parent.try_slice(0,0);parent.push(255);match result{Ok(part)=>{i64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -36,7 +36,7 @@ fn main()->i64{var raw=bytes();let result=cut(ref raw);raw.push(255);match resul
         r#"fn main()->i64{let part:ByteView="é".slice(0,2);let _=part;0}"#,
         r#"fn main()->i64{let part:Result[TextView,SliceError]=b"é".try_slice(0,2);let _=part;0}"#,
         r#"fn main()->i64{let offset:i64=1;let _=b"a".try_slice(0,offset);0}"#,
-        r#"fn main()->i64{let xs:List[u8]=list();let _=xs.try_slice(0,0);0}"#,
+        r#"fn main()->i64{let xs:List[u8]=List[_].new();let _=xs.try_slice(0,0);0}"#,
         r#"fn main()->i64{let _=SliceError.Boundary();0}"#,
     ] {
         assert_eq!(
@@ -109,7 +109,7 @@ fn main()->Result[i64,SliceError]{{
     let _=print_i64(byte_outcome(b"",0,0))
     let _=print_view(text.slice(1,7).as_bytes())
     let _=print_view(b"\xc0\x80".try_slice(0,2)?)
-    var raw=bytes()
+    var raw=Bytes.new()
     raw.push(195);raw.push(169)
     let whole=from_owner(ref raw)?
     let part=validated(whole).try_slice(0,2)?

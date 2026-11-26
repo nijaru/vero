@@ -118,7 +118,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "custom Drop",
         ),
         (
-            "struct Clear['a]{p:mut[a] Bytes};impl['a] Drop for Clear['a]{fn drop(self:mut Clear['a])->void{deref self.p=bytes()}};fn f['a](p:mut[a] Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
+            "struct Clear['a]{p:mut[a] Bytes};impl['a] Drop for Clear['a]{fn drop(self:mut Clear['a])->void{deref self.p=Bytes.new()}};fn f['a](p:mut[a] Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
             "B002",
             "live loan",
         ),

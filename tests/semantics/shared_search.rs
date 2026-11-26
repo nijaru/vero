@@ -27,19 +27,19 @@ fn shared_list_projection_checks_lifetimes_access_and_joint_element_types() {
     use crate::rejected_at;
 
     rejected_at(
-        "fn fresh(_flag:bool)->List[int]{list()};fn escaped()->ref[static] Slice[int]{fresh(true)}",
+        "fn fresh(_flag:bool)->List[int]{List[_].new()};fn escaped()->ref[static] Slice[int]{fresh(true)}",
         "B003",
         "origin",
         "fresh(true)",
     );
     rejected_at(
-        "fn len(v:ref Slice[int],n:int)->int{v.len()+n};fn main()->i64{var values:List[int]=list();i64.from(len(values,{values.push(1);0}))}",
+        "fn len(v:ref Slice[int],n:int)->int{v.len()+n};fn main()->i64{var values:List[int]=List[_].new();i64.from(len(values,{values.push(1);0}))}",
         "B002",
         "overlapping call arguments",
         "values.push(1)",
     );
     rejected_at(
-        "fn id[T](value:T)->T{value};fn main()->i64{let values:List[int]=list();let owned=id(values);i64.from(values.len())}",
+        "fn id[T](value:T)->T{value};fn main()->i64{let values:List[int]=List[_].new();let owned=id(values);i64.from(values.len())}",
         "B001",
         "moved",
         "values.len()",
@@ -47,7 +47,7 @@ fn shared_list_projection_checks_lifetimes_access_and_joint_element_types() {
 
     for pair in ["ints, wide", "wide, ints"] {
         let source = format!(
-            "fn len[T](a:ref Slice[T],b:ref Slice[T])->int{{a.len()+b.len()}};fn main()->i64{{let ints:List[int]=list();let wide:List[i64]=list();i64.from(len({pair}))}}"
+            "fn len[T](a:ref Slice[T],b:ref Slice[T])->int{{a.len()+b.len()}};fn main()->i64{{let ints:List[int]=List[_].new();let wide:List[i64]=List[_].new();i64.from(len({pair}))}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -82,7 +82,7 @@ fn before(row:ref Row,key:ref int)->bool{deref row.key<deref key}
                 format!("    {use_result}\n    {mutation}")
             };
             let source = format!(
-                "{prelude}\nfn main()->i64{{\n    var key:int=2\n    var rows:List[Row]=list()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows,ref 2,before)\n{steps}\n    0\n}}\n"
+                "{prelude}\nfn main()->i64{{\n    var key:int=2\n    var rows:List[Row]=List[_].new()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows,ref 2,before)\n{steps}\n    0\n}}\n"
             );
             let main = directory.write("tests/fixtures/shared_search/main.vro", &source);
             let result = vero::compile(&main);

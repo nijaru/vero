@@ -9,7 +9,7 @@ fn main()->Result[i64,IoError]{
         Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(1)}}},
         Err(_)=>{return Ok(2)}
     }
-    let empty:List[mut[static] i64]=list()
+    let empty:List[mut[static] i64]=List[_].new()
     match keeper.relay(true,empty){
         Ok(value)=>{print_i64(if value.len()==0{0}else{9})?},
         Err(_)=>{return Ok(3)}

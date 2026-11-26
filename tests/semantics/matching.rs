@@ -16,7 +16,7 @@ fn exclusive_packet(packet:mut Packet)->i64{
     match mut deref packet{Packet.Data(data)=>{data.push(66);i64.from(data.len())},Packet.Empty=>{0}}
 }
 fn take_packet(packet:Packet)->Bytes{
-    match packet{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}
+    match packet{Packet.Data(data)=>{data},Packet.Empty=>{Bytes.new()}}
 }
 fn first(pair:ref Pair)->ref i64{match pair{Pair.One(n)=>{n},Pair.Two(n)=>{n}}}
 fn read_wrap['a](wrapped:ref Wrap['a])->i64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
@@ -24,7 +24,7 @@ fn write_wrap['a](wrapped:mut Wrap['a])->i64{match mut deref wrapped{Wrap.Wrap(v
 fn take_pick['a](value:Pick['a])->i64{match value{Pick.Empty=>{0},Pick.Full(v)=>{deref v}}}
 fn touch(value:ref Packet)->i64{0}
 fn same['a](value:ref[a] Packet)->ref[a] Packet{match value{whole=>{whole}}}
-fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}}}}
+fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{Bytes.new()}}}}}
 "#;
 
 #[test]
@@ -35,7 +35,7 @@ fn native_matching_defaults_to_consuming_and_borrows_explicitly() {
             r#"
 {TYPES}
 fn main()->Result[i64,IoError]{{
-    var packet=Packet.Data(bytes())
+    var packet=Packet.Data(Bytes.new())
     match mut packet{{Packet.Data(data)=>{{data.push(65);()}},Packet.Empty=>{{()}}}}
     let alias=same(ref packet)
     print_i64(shared_packet(alias))?;
@@ -88,7 +88,7 @@ fn dispose(value:Traced)->void{{
     match value{{Traced.First(_)=>{{()}},whole=>{{let _=whole}}}}
 }}
 fn fallback(packet:Packet)->Bytes{{
-    match packet{{Packet.Empty=>{{bytes()}},whole=>{{take_packet(whole)}}}}
+    match packet{{Packet.Empty=>{{Bytes.new()}},whole=>{{take_packet(whole)}}}}
 }}
 fn remaining['a](value:mut[a] Pair)->mut[a] Pair{{
     match value{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
@@ -101,7 +101,7 @@ fn keep_shared['a,T](value:ref[a] Result[T,i64])->ref[a] Result[T,i64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
 fn main()->Result[i64,IoError]{{
-    var data=bytes()
+    var data=Bytes.new()
     data.push(65)
     let data=fallback(Packet.Data(data))
     print_view(data.view())?
@@ -159,7 +159,7 @@ fn native_bool_patterns_use_scalar_tests_and_preserve_reference_heads() {
         b"",
     );
     check_source(
-        "fn later()->i64{var values=list();let n=match values[0]{true=>{1},false=>{0}};values.push(true);n}\nfn main()->i64{0}",
+        "fn later()->i64{var values=List[_].new();let n=match values[0]{true=>{1},false=>{0}};values.push(true);n}\nfn main()->i64{0}",
     )
     .unwrap();
 }
@@ -219,11 +219,11 @@ fn bool_patterns_require_complete_typed_coverage_and_ordinary_borrowing() {
 fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
     for (source, code) in [
         (
-            "enum E{A(Bytes),B}\nfn main()->i64{let e=E.A(bytes());match e{_=>{()}};let moved=e;0}",
+            "enum E{A(Bytes),B}\nfn main()->i64{let e=E.A(Bytes.new());match e{_=>{()}};let moved=e;0}",
             "B001",
         ),
         (
-            "enum E{A(Bytes),B}\nfn touch(e:ref E)->i64{0}\nfn main()->i64{let e=E.A(bytes());let f=ref e;match e{_=>{()}};touch(f)}",
+            "enum E{A(Bytes),B}\nfn touch(e:ref E)->i64{0}\nfn main()->i64{let e=E.A(Bytes.new());let f=ref e;match e{_=>{()}};touch(f)}",
             "B002",
         ),
         (

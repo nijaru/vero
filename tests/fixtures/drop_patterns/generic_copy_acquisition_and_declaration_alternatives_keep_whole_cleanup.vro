@@ -13,7 +13,7 @@ impl Drop for Single {
 }
 fn main() -> i64 {
     let _ = print_i64(extract(Tagged { value: 4 }))
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
     let view = extract(Tagged { value: data.view() })
     let _ = print_view(view)

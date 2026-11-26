@@ -14,7 +14,7 @@ fn append(var values: List[i64]) -> List[i64] {
 }
 
 fn main() -> Result[i64, IoError] {
-    var values: List[i64] = list()
+    var values = List[i64].new()
     values.push(10)
     values.push(20)
     print_i64(total(ref values))?

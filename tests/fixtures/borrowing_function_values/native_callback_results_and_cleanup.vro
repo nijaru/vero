@@ -24,7 +24,7 @@ fn main()->Result[void,IoError]{
     var value=4
     {let f:fnptr(mut i64)->mut i64=exclusive;let p=f(mut value);deref p=deref p+1}
     print_i64(value)?
-    var data=bytes()
+    var data=Bytes.new()
     data.push(65)
     let get:for[origin slot,origin data] fnptr(ref[slot] Row['data])->ByteView['data]=key
     let view={let row=Row{key:data.view()};get(ref row)}

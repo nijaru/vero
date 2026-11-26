@@ -13,9 +13,9 @@ fn replace_row['data](row: Row['data], spare: ByteView['data]) -> Result[Row['da
 }
 
 fn exercise(replace: bool) -> Result[void, IoError] {
-    var label = bytes()
+    var label = Bytes.new()
     label.push(b'A')
-    var spare = bytes()
+    var spare = Bytes.new()
     spare.push(b'Z')
     let step: Step = if replace { replace_row } else { refuse }
     let outcome = step(Row { label: label.view(), token: Token { id: 20 } }, spare.view())

@@ -1,7 +1,7 @@
 
 import "rows.vro"
 fn main() -> i64 {
-    var entries: List[rows.Entry[ByteView]] = list()
+    var entries: List[rows.Entry[ByteView]] = List[_].new()
     entries.push(rows.Entry { key: b"k", value: b"v" })
     entries.push(entries[0])
     let _ = print_int(entries.len())

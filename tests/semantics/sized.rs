@@ -7,9 +7,9 @@ fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
     for source in [
         "fn reorder[T](a:mut T,b:mut T)->void{swap(a,b)}\nfn main()->i64{0}",
         "fn need[T:Sized](value:ref T)->void{}\nfn caller[T](value:ref T)->void{need(value)}\nfn main()->i64{0}",
-        "fn caller[T](value:ref T)->void{var values:List[T]=list()}\nfn main()->i64{0}",
+        "fn caller[T](value:ref T)->void{var values:List[T]=List[_].new()}\nfn main()->i64{0}",
         "fn caller[T](value:ref T)->void{let never:T=loop{}}\nfn main()->i64{0}",
-        "fn empty[T]()->List[T]{list()}\nfn caller[T]()->void{let _=empty[T]()}\nfn main()->i64{0}",
+        "fn empty[T]()->List[T]{List[_].new()}\nfn caller[T]()->void{let _=empty[T]()}\nfn main()->i64{0}",
         "fn need[T:Sized]()->bool{true}\nfn caller[T]()->void{let f:for[where T:Sized] fnptr()->bool=need[T]}\nfn main()->i64{0}",
     ] {
         let error = check_source(source)
@@ -41,7 +41,7 @@ struct Token{id:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn reorder[T:Sized](a:mut T,b:mut T)->void{swap(a,b)}
 fn put[T](slot:mut T,next:T)->T{replace(slot,next)}
-fn empty[T]()->List[T]{list()}
+fn empty[T]()->List[T]{List[_].new()}
 type Done[T:Sized]=void
 fn erased[T]()->Done[T]{}
 fn ready[T:Sized]()->bool{true}

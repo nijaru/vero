@@ -2,9 +2,9 @@ import "ops.vro"
 import "pool.vro"
 
 pub fn run(mode: i64) -> Result[i64, IoError] {
-    var a = bytes()
+    var a = Bytes.new()
     a.push(65)
-    var b = bytes()
+    var b = Bytes.new()
     b.push(66)
     {
         var first = pool.Pool.new(mut a)

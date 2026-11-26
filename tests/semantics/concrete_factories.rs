@@ -7,11 +7,11 @@ use vero::check_source;
 const DECLARATIONS: &str = r#"
 struct Edit['a]{value:mut[a] i64}
 impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1}}
-fn empty['a]()->List[Edit['a]]{list()}
+fn empty['a]()->List[Edit['a]]{List[_].new()}
 fn relay['a]()->List[Edit['a]]{empty()}
 fn forward['a](values:List[Edit['a]])->List[Edit['a]]{values}
 struct Mixed['a]{items:List[ref[a] i64],counter:mut[a] i64}
-fn empty_shared['a]()->List[ref[a] i64]{list()}
+fn empty_shared['a]()->List[ref[a] i64]{List[_].new()}
 fn mixed['a](counter:mut[a] i64)->Mixed['a]{Mixed{items:empty_shared['a](),counter}}
 fn ref_error['a]()->Result[mut[a] i64,i64]{Err(0)}
 fn no_edit['a]()->Result[Edit['a],i64]{Err(7)}

@@ -3816,7 +3816,7 @@ pub fn handle(var
 
     #[test]
     fn value_type_applications_preserve_nested_types_and_newline_boundaries() {
-        let text = "replace[\nResult[Bytes,IoError],\n](slot,Ok(bytes()))";
+        let text = "replace[\nResult[Bytes,IoError],\n](slot,Ok(Bytes.new()))";
         let source = format!("fn f()->void{{{text}}}");
         let Decl::Function(function) = parse(&source, 0).unwrap().declarations.remove(0) else {
             panic!("function")

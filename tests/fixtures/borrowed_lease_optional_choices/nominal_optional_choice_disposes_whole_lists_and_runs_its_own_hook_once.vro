@@ -11,8 +11,8 @@ fn exercise(keep:bool,first:bool)->Result[i64,IoError]{
             let two=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             let three=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             let four=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-            var left:List[pool.Lease[mut i64]]=list();left.push(one);left.push(two)
-            var right:List[pool.Lease[mut i64]]=list();right.push(three);right.push(four)
+            var left:List[pool.Lease[mut i64]]=List[_].new();left.push(one);left.push(two)
+            var right:List[pool.Lease[mut i64]]=List[_].new();right.push(three);right.push(four)
             let result=chooser.nominal(keep,left,first,right,first)
             match ref result{
                 chooser.Maybe.Kept(values)=>{print_i64(deref deref values[0].get())?;print_i64(deref deref values[1].get())?},

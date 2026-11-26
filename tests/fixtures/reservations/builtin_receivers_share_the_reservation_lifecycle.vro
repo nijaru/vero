@@ -1,9 +1,9 @@
 
-fn escape()->i64{var values:List[int]=list();values.push({return 9})}
+fn escape()->i64{var values:List[int]=List[_].new();values.push({return 9})}
 fn main()->i64{
-    var values:List[int]=list();values.push(values.len());values.push(values.len());
+    var values:List[int]=List[_].new();values.push(values.len());values.push(values.len());
     let _=print_int(values[0]);let _=print_int(values[1]);
-    var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);
+    var bytes=Bytes.new();bytes.push(7);bytes.set(0,bytes.at(0)+1);
     let _=print_u64(u64.from(bytes.at(0)));
     let view=bytes.view();bytes.push(u8.from(view.len()));
     let _=print_int(bytes.len());let _=print_i64(escape());0

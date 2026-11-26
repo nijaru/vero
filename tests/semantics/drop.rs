@@ -99,7 +99,7 @@ fn main()->Result[i64,IoError] {{
     deref pair.first=11
     deref pair.second=22
     print_i64(a+b)?
-    var owner=bytes()
+    var owner=Bytes.new()
     owner.push(65)
     print_i64(add(Pending{{guard:Log{{n:5}},reference:ref owner}}.value(),{{let taken=move owner;0}}))?
     Ok(0)
@@ -212,7 +212,7 @@ fn main()->i64{{
     make();
     let _=print_i64(94)
     match early(){{Ok(_)=>{{}},Err(n)=>{{let _=print_i64(n)}}}}
-    var items:List[Log]=list()
+    var items:List[Log]=List[_].new()
     items.push(Log{{n:10}})
     items.push(Log{{n:11}})
     items;
@@ -285,7 +285,7 @@ fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
             "ViewGuard{view:data.view()}"
         };
         let source = format!(
-            "{VIEW_GUARD}\nstruct Outer['a]{{inner:ViewGuard['a]}}\nenum Branch{{First,Second}}\nfn exercise(first:bool)->void{{var data=bytes();data.push(65);let guard={guard};{branch};{access}}}\nfn main()->i64{{exercise(false);0}}"
+            "{VIEW_GUARD}\nstruct Outer['a]{{inner:ViewGuard['a]}}\nenum Branch{{First,Second}}\nfn exercise(first:bool)->void{{var data=Bytes.new();data.push(65);let guard={guard};{branch};{access}}}\nfn main()->i64{{exercise(false);0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -297,7 +297,7 @@ fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
 
 #[test]
 fn conditional_moves_do_not_make_source_reads_available() {
-    let source = "fn exercise(first:bool)->int{var data=bytes();if first{let _=data}else{};data.len()}\nfn main()->i64{0}";
+    let source = "fn exercise(first:bool)->int{var data=Bytes.new();if first{let _=data}else{};data.len()}\nfn main()->i64{0}";
     let error = vero::check_source(source).err().unwrap();
     assert_eq!(error.code, "B001", "{error:?}");
     assert_eq!(error.span.start, source.rfind("data").unwrap());
@@ -311,7 +311,7 @@ fn native_conditional_cleanup_and_replacement_destroy_only_initialized_owners() 
 {LOG}
 {VIEW_GUARD}
 fn observe(first:bool)->void{{
-    var data=bytes();data.push(65)
+    var data=Bytes.new();data.push(65)
     let guard=ViewGuard{{view:data.view()}}
     if first{{let _=guard}}else{{}}
     let _=print_i64(9)
@@ -479,7 +479,7 @@ fn main()->i64{{
     {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(mut second,Log{{n:10}});swap(mut first,mut second)}}
     {{let parent=Parent{{b:Log{{n:12}},a:Log{{n:11}}}}}}
     {{let one=Choice.Item(Log{{n:15}});let empty=Choice.None}}
-    {{var zeros:List[Zero]=list();zeros.push(Zero{{}});zeros.push(Zero{{}})}}
+    {{var zeros:List[Zero]=List[_].new();zeros.push(Zero{{}});zeros.push(Zero{{}})}}
     0
 }}
 "#),"order");

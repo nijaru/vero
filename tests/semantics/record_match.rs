@@ -13,7 +13,7 @@ fn record_match_checks_products_inference_and_uninhabited_heads() {
         "struct R{b:bool,never:never};fn f(v:R)->i64{match v{R{b:true,..}=>{false}}};fn empty(v:R)->never{match v{}}",
         "struct Pair[A,B]{a:A,b:B};fn f()->i64{let v=Pair{a:7,b:8};match v{Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807}=>{1},_=>{false}}}",
         "@derive(Copy) struct Pair[A,B]{a:A,b:B};fn witness(v:ref Pair[u8,u16])->void{};fn f()->i64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(ref v);out}",
-        "struct Box[T]{n:T};fn empty[T]()->Box[List[T]]{Box{n:list()}};fn identity[T](v:T)->T{v};fn f()->i64{match identity(empty()){Box[List[u8]]{n}=>{i64.from(n.len())}}}",
+        "struct Box[T]{n:T};fn empty[T]()->Box[List[T]]{Box{n:List[_].new()}};fn identity[T](v:T)->T{v};fn f()->i64{match identity(empty()){Box[List[u8]]{n}=>{i64.from(n.len())}}}",
     ] {
         check_source(&format!("{source}\nfn main()->i64{{0}}"))
             .unwrap_or_else(|error| panic!("{source}\n{error:?}"));

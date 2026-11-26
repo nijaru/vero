@@ -69,7 +69,7 @@ impl Index {
 }
 
 pub fn parse(input: Bytes) -> Result[Index, ParseError] {
-    var rows = list()
+    var rows = List[Row].new()
     var start = 0
     var cursor = 0
     var equals = 0

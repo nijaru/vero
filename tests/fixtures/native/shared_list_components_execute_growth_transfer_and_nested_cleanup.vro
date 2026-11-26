@@ -4,9 +4,9 @@ fn first['a](saved:ref List[ByteView['a]])->ByteView['a]{saved[0]}
 fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
 fn append_number(saved:mut List[i64])->void{saved.push(9)}
 fn main()->Result[i64,IoError]{
-var data=bytes()
+var data=Bytes.new()
 data.push(65)
-var saved:List[ByteView]=list()
+var saved:List[ByteView]=List[_].new()
 append(mut saved,data.view())
 let view=first(ref saved)
 saved.push(b"second\n")
@@ -14,26 +14,26 @@ print_view(view)?
 print_view(b"\n")?
 let relocated=forward(move saved)
 print_view(relocated[1])?
-let after={var local:List[ByteView]=list()
+let after={var local:List[ByteView]=List[_].new()
 local.push(data.view())
 local[0]}
 print_view(after)?
 print_view(b"\n")?
 let n=7
-var refs:List[ref i64]=list()
+var refs:List[ref i64]=List[_].new()
 refs.push(ref n)
 print_i64(deref refs[0])?
-var wrapped:List[Result[ByteView,void]]=list()
+var wrapped:List[Result[ByteView,void]]=List[_].new()
 wrapped.push(Ok(b"wrapped\n"))
 wrapped.push(Err(()))
 match wrapped[0]{Ok(v)=>{print_view(v)?},Err(e)=>{()}}
-var inner:List[ByteView]=list()
+var inner:List[ByteView]=List[_].new()
 inner.push(data.view())
-var outer:List[List[ByteView]]=list()
+var outer:List[List[ByteView]]=List[_].new()
 outer.push(move inner)
 print_view(outer[0][0])?
 print_view(b"\n")?
-var numbers:List[i64]=list()
+var numbers:List[i64]=List[_].new()
 append_number(mut numbers)
 print_i64(numbers[0])?
 Ok(0)

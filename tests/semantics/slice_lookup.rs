@@ -5,13 +5,13 @@ use crate::{
 use std::process::Command;
 use vero::check_source;
 
-const ITEMS: &str = "var values:List[int]=list();values.push(10);values.push(20);";
+const ITEMS: &str = "var values:List[int]=List[_].new();values.push(10);values.push(20);";
 
 #[test]
 fn native_lookup_bounds_source_methods_and_closed_function_values() {
     let directory = Directory::new();
     let binary = directory.build(
-        "fn present[T](data:ref Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->i64{var values:List[int]=list();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(mut[s] Slice[int],int)->Option[mut[s] int]=Slice[int].get_mut;let _=match get(mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[never]=list();let _=print_int(present(empty.view(),0));var units:List[void]=list();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
+        "fn present[T](data:ref Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->i64{var values:List[int]=List[_].new();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(mut[s] Slice[int],int)->Option[mut[s] int]=Slice[int].get_mut;let _=match get(mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[never]=List[_].new();let _=print_int(present(empty.view(),0));var units:List[void]=List[_].new();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
         "slice-lookup",
     );
     expect(
@@ -48,9 +48,9 @@ fn element['a, T](data: ref[a] Slice[T], index: int) -> Option[ref[a] T] {
     get(data, index)
 }
 fn main() -> Result[i64, SliceError] {
-    var rows: List[Row] = list()
-    rows.push(Row {id: 7, contents: bytes()})
-    rows.push(Row {id: 9, contents: bytes()})
+    var rows: List[Row] = List[_].new()
+    rows.push(Row {id: 7, contents: Bytes.new()})
+    rows.push(Row {id: 9, contents: Bytes.new()})
     let row = {
         let local = rows.view()
         let tail = window(local, 1, 2)?
@@ -61,15 +61,15 @@ fn main() -> Result[i64, SliceError] {
     assert(rows.view().try_slice(2, 2)?.len() == 0)
     assert(rows.view().slice(start: 2, end: 2).len() == 0)
     for_bounds(rows.view())?
-    var units: List[void] = list()
+    var units: List[void] = List[_].new()
     units.push(())
     units.push(())
     assert(window(units.view(), 1, 2)?.len() == 1)
-    let never: List[never] = list()
+    let never: List[never] = List[_].new()
     assert(window(never.view(), 0, 0)?.len() == 0)
     let rejected = window(rows.view(), -1, 0)
     match rejected {
-        Err(SliceError.Bounds) => { rows.push(Row {id: 11, contents: bytes()}) },
+        Err(SliceError.Bounds) => { rows.push(Row {id: 11, contents: Bytes.new()}) },
         _ => { return Ok(2) },
     }
     Ok(0)
@@ -127,7 +127,7 @@ fn generic_window_cannot_outlive_backing_storage() {
     let bind = "let tail=fresh().view().try_slice(0,0)?";
     rejected_at(
         &format!(
-            "fn fresh()->List[int]{{list()}};fn main()->Result[i64,SliceError] {{ {bind};assert(tail.len()==0);Ok(0)}}"
+            "fn fresh()->List[int]{{List[_].new()}};fn main()->Result[i64,SliceError] {{ {bind};assert(tail.len()==0);Ok(0)}}"
         ),
         "B003",
         "temporary",
@@ -149,9 +149,9 @@ impl Drop for Row {
     fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
 fn main() -> i64 {
-    var rows: List[Row] = list()
+    var rows: List[Row] = List[_].new()
     match rows.get(0) { .None => {}, Some(_) => { return 1 } }
-    rows.push(Row { id: 7, contents: bytes() })
+    rows.push(Row { id: 7, contents: Bytes.new() })
     match List[Row].get(ref rows, -1) { .None => {}, Some(_) => { return 2 } }
     let set = rows.get_mut(0)
     match set {
@@ -163,7 +163,7 @@ fn main() -> i64 {
         .None => { return 4 },
     }
     match rows.get_mut(int.MAX) {
-        .None => { rows.push(Row { id: 8, contents: bytes() }) },
+        .None => { rows.push(Row { id: 8, contents: Bytes.new() }) },
         Some(_) => { return 5 },
     }
     0
@@ -173,7 +173,7 @@ fn main() -> i64 {
     let binary = directory.build(source, "list-lookup");
     expect(&Command::new(binary).output().unwrap(), 0, b"7\n8\n", b"");
 
-    let conflict = "rows.push(Row { id: 9, contents: bytes() })";
+    let conflict = "rows.push(Row { id: 9, contents: Bytes.new() })";
     let invalid = source.replace("match set {", &format!("{conflict}\n    match set {{"));
     rejected_at(&invalid, "B002", "live loan", conflict);
 }
@@ -182,7 +182,7 @@ fn main() -> i64 {
 fn list_lookup_method_value_keeps_element_type_and_borrows_per_call() {
     let source = r#"
 fn main() -> i64 {
-    var rows: List[int] = list()
+    var rows: List[int] = List[_].new()
     rows.push(4)
     let find = List.get_mut
     match find(mut rows, 0) {
@@ -268,7 +268,7 @@ fn lookup_preserves_real_descriptor_storage_leases() {
     );
     rejected_at(
         &format!(
-            "fn main()->i64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
+            "fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.push(9);var slot=values.view_mut();let pointer=mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
         ),
         "B002",
         "storage",

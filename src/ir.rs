@@ -28,7 +28,6 @@ use origins::{Origin, Owner};
 pub(crate) enum TypeVariable {
     TypeArgument(Span, usize),
     Call(Span, usize),
-    List(Span),
     Result(Span, bool),
     Expression(Span),
     Input(Span),
@@ -41,8 +40,7 @@ pub(crate) enum TypeVariable {
 impl TypeVariable {
     pub fn span(self) -> Span {
         match self {
-            Self::List(span)
-            | Self::Result(span, _)
+            Self::Result(span, _)
             | Self::Expression(span)
             | Self::Input(span)
             | Self::TargetBinding(span)
@@ -57,11 +55,7 @@ impl TypeVariable {
     pub fn component(self) -> bool {
         matches!(
             self,
-            Self::List(_)
-                | Self::Result(..)
-                | Self::TypeArgument(..)
-                | Self::Call(..)
-                | Self::Payload(_)
+            Self::Result(..) | Self::TypeArgument(..) | Self::Call(..) | Self::Payload(_)
         )
     }
 }
@@ -1007,8 +1001,6 @@ impl Builtin {
         Some(match name {
             "replace" => Self::Replace,
             "swap" => Self::Swap,
-            "bytes" => Self::Bytes,
-            "list" => Self::List,
             "read_file" => Self::ReadFile,
             "print_view" => Self::PrintView,
             "print_i64" => Self::PrintI64,

@@ -235,7 +235,7 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
             "B001",
         ),
         (
-            "struct E{};struct Read['a]{owner:ref[a] Bytes};impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->void{let owner=bytes();let p=P{read:Read{owner:ref owner},empty:E{}};let moved=p.empty;let taken=owner}",
+            "struct E{};struct Read['a]{owner:ref[a] Bytes};impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->void{let owner=Bytes.new();let p=P{read:Read{owner:ref owner},empty:E{}};let moved=p.empty;let taken=owner}",
             "B002",
         ),
         ("struct E{};struct P{e:E};fn f(p:mut P)->E{p.e}", "B001"),
@@ -249,7 +249,7 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
             "B001",
         ),
         (
-            "struct H{data:Bytes};fn make()->H{H{data:bytes()}};fn f()->int{let view=make().data.view();view.len()}",
+            "struct H{data:Bytes};fn make()->H{H{data:Bytes.new()}};fn f()->int{let view=make().data.view();view.len()}",
             "B003",
         ),
         (

@@ -8,13 +8,13 @@ impl['a] Drop for Watch['a]{
 }
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->Result[i64,IoError]{
-    var a=bytes();a.push(65)
-    var b=bytes();b.push(66)
+    var a=Bytes.new();a.push(65)
+    var b=Bytes.new();b.push(66)
     {
         var first=pool.Pool.new(Watch{view:a.view()})
         var second=pool.Pool.new(Watch{view:b.view()})
         {
-            var leases:List[pool.Lease[Watch]]=list()
+            var leases:List[pool.Lease[Watch]]=List[_].new()
             let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             leases.push(left);leases.push(right)

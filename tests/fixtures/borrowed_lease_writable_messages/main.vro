@@ -1,8 +1,8 @@
 import "pool.vro"
 import "recovery.vro"
 fn exercise(good:bool)->Result[i64,IoError] {
-    var before=bytes();before.push(65)
-    var after=bytes();after.push(66)
+    var before=Bytes.new();before.push(65)
+    var after=Bytes.new();after.push(66)
     var diagnostic=recovery.Diagnostic{code:0,message:before.view()}
     var x=7;var y=9
     {

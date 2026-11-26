@@ -35,7 +35,7 @@ fn update() {
 }
 
 fn sequence() {
-    var xs: List[int] = list()
+    var xs: List[int] = List[_].new()
     xs.push(4)
     xs.push(5)
     {

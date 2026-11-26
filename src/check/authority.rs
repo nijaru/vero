@@ -328,16 +328,16 @@ mod tests {
         let program = crate::check_source(r#"
 @derive(Copy)
 enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
-fn empty['a](anchor:ref[a] i64)->List[ref[a] i64]{list()}
+fn empty['a](anchor:ref[a] i64)->List[ref[a] i64]{List[_].new()}
 fn forward['a](input:List[ref[a] i64])->List[ref[a] i64]{move input}
 fn empty_forward['a](anchor:ref[a] i64)->List[ref[a] i64]{forward(empty(anchor))}
 fn append['a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value)}
-fn install['a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=list();append(mut target,value);target}
+fn install['a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=List[_].new();append(mut target,value);target}
 fn append_ref['a,'slot](target:mut[slot] List[ref[a] i64],value:ref[a] i64)->void
 where 'a:'slot{target.push(value)}
-fn install_ref['a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=list();append_ref(mut target,value);target}
+fn install_ref['a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=List[_].new();append_ref(mut target,value);target}
 fn make['a](a:ref[a] i64,b:ref[a] i64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list()
+    var values:List[Choice['a]]=List[_].new()
     values.push(Choice.A(a));values.push(Choice.Empty);values.push(Choice.B(b))
     values
 }
@@ -419,27 +419,27 @@ fn main()->i64{0}
 enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
 struct Rows['a]{values:List[Choice['a]]}
 fn none['a](anchor:ref[a] i64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list();values.push(Choice.Empty);values
+    var values:List[Choice['a]]=List[_].new();values.push(Choice.Empty);values
 }
 fn only_b['a](anchor:ref[a] i64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list();values.push(Choice.B(anchor));values
+    var values:List[Choice['a]]=List[_].new();values.push(Choice.B(anchor));values
 }
 fn unknown['a](anchor:ref[a] i64)->List[Choice['a]]{unknown(anchor)}
 fn poison['a](anchor:ref[a] i64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(unknown(anchor)[0]);values
+    var values:List[Choice['a]]=List[_].new();values.push(Choice.Empty);values.push(unknown(anchor)[0]);values
 }
 fn relay_rows['a,'slot](rows:ref[slot] Rows['a])->ref[slot] Rows['a]
 where 'a:'slot{relay_rows(rows)}
 fn read_relay['a,'slot](anchor:ref[a] i64,slot:ref[slot] i64)->Choice['a]
 where 'a:'slot{
-    var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
+    var values:List[Choice['a]]=List[_].new();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
     let selected=relay_rows(ref rows)
     selected.values[0]
 }
 fn independent['a,'slot](anchor:ref[a] i64,slot:ref[slot] i64)->Choice['a]
 where 'a:'slot{
-    var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
+    var values:List[Choice['a]]=List[_].new();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
     let selected=relay_rows(ref rows)
     let ignored=selected.values[0]
@@ -500,13 +500,13 @@ enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
 fn unknown_choice['a](anchor:ref[a] i64)->List[Choice['a]]{unknown_choice(anchor)}
 fn unknown['a](anchor:ref[a] i64)->List[ref[a] i64]{unknown(anchor)}
 fn diverge['a](anchor:ref[a] i64)->List[ref[a] i64]{loop{}}
-fn empty['a](anchor:ref[a] i64)->List[ref[a] i64]{list()}
+fn empty['a](anchor:ref[a] i64)->List[ref[a] i64]{List[_].new()}
 fn select['a](left:List[ref[a] i64],right:List[ref[a] i64],flag:bool)->List[ref[a] i64]{if flag{left}else{right}}
 fn mixed['a](anchor:ref[a] i64)->List[ref[a] i64]{select(empty(anchor),unknown(anchor),true)}
-fn clear['a](target:mut List[ref[a] i64])->void{deref target=list()}
+fn clear['a](target:mut List[ref[a] i64])->void{deref target=List[_].new()}
 fn cleared_unknown['a](anchor:ref[a] i64)->List[ref[a] i64]{var target=unknown(anchor);clear(mut target);target}
 fn poisoned['a](anchor:ref[a] i64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list()
+    var values:List[Choice['a]]=List[_].new()
     values.push(Choice.A(anchor));values.push(unknown_choice(anchor)[0])
     values
 }
@@ -558,9 +558,9 @@ fn copy_after_match['a](a:ref[a] i64)->Opt['a]{
     let value=ghost_value(a)
     match ghost_opt(ref value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
 }
-fn collect['a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{var out:List[ref[a] i64]=list();out.push(ghost(v)[0]);out}
-fn field['a](v:ref[a] Row['a])->List[ref[a] i64]{var out:List[ref[a] i64]=list();out.push(ghost_row(v).values[0]);out}
-fn independent['a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{let ignored=ghost(v)[0];var out:List[ref[a] i64]=list();out.push(v[0]);out}
+fn collect['a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.push(ghost(v)[0]);out}
+fn field['a](v:ref[a] Row['a])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.push(ghost_row(v).values[0]);out}
+fn independent['a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{let ignored=ghost(v)[0];var out:List[ref[a] i64]=List[_].new();out.push(v[0]);out}
 fn copied_empty['a](anchor:ref[a] i64)->Opt['a]{let value:Opt['a]=Opt.None;deref ghost_opt(ref value)}
 fn direct_empty['a](anchor:ref[a] i64)->Opt['a]{let value:Opt['a]=Opt.None;deref (ref value)}
 struct Edit['a]{value:mut[a] i64}

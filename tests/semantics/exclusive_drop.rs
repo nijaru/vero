@@ -53,9 +53,9 @@ fn main()->i64{{
     let observed=deref Edit{{value:mut n}}.value
     let _=print_i64(observed)
     let _=print_i64(n)
-    var a=bytes()
+    var a=Bytes.new()
     a.push(65)
-    var b=bytes()
+    var b=Bytes.new()
     b.push(66)
     var view:ByteView=a.view()
     let before=snapshot(mut view,ref b)
@@ -130,7 +130,7 @@ impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{}}
 struct Grow['a]{value:mut[a] Bytes}
 impl['a] Drop for Grow['a]{fn drop(self:mut Grow['a])->void{self.value.push(66)}}
 fn main()->i64{
-    var data=bytes()
+    var data=Bytes.new()
     var read=Read{value:b"S"}
     let grow=Grow{value:mut data}
     read=Read{value:grow.value.view()}
@@ -166,13 +166,13 @@ fn full_expression_cleanup_observes_newly_stored_child_demand() {
 
 #[test]
 fn destructor_writes_keep_surviving_caller_slots_valid() {
-    vero::check_source(&format!("{PUBLISH}\nfn main()->i64{{let source=bytes();var view:ByteView=b\"S\";{{let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}")).unwrap();
+    vero::check_source(&format!("{PUBLISH}\nfn main()->i64{{let source=Bytes.new();var view:ByteView=b\"S\";{{let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}")).unwrap();
     let bad = format!(
-        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";{{let source=bytes();let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}"
+        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";{{let source=Bytes.new();let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}"
     );
     assert_eq!(vero::check_source(&bad).err().unwrap().code, "B003");
     let immutable = format!(
-        "{PUBLISH}\nfn main()->i64{{let source=bytes();let view=b\"S\";let publish=Publish{{target:mut view,source:ref source}};0}}"
+        "{PUBLISH}\nfn main()->i64{{let source=Bytes.new();let view=b\"S\";let publish=Publish{{target:mut view,source:ref source}};0}}"
     );
     assert_eq!(vero::check_source(&immutable).err().unwrap().code, "B004");
     let taken = format!(
@@ -182,7 +182,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
     // Immediate disposal shortens the guard's storage, not the caller slot
     // reached by its hook. A temporary supplier still cannot escape there.
     let temporary = format!(
-        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";let _=Publish{{target:mut view,source:ref bytes()}};i64.from(view.len())}}"
+        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";let _=Publish{{target:mut view,source:ref Bytes.new()}};i64.from(view.len())}}"
     );
     let error = vero::check_source(&temporary).err().unwrap();
     assert_eq!(error.code, "B003");
@@ -238,19 +238,19 @@ fn main()->i64{
     let second=9
     var counter=0
     {
-        var views:List[ref i64]=list()
+        var views:List[ref i64]=List[_].new()
         views.push(ref first)
         views.push(ref second)
         let mixed=Mixed{counter:mut counter,views:views}
     }
     let _=print_i64(counter)
     {
-        var views:List[ref i64]=list()
+        var views:List[ref i64]=List[_].new()
         views.push(ref second)
         discard(Mixed{counter:mut counter,views:views})
     }
     let _=print_i64(counter)
-    var views:List[ref i64]=list()
+    var views:List[ref i64]=List[_].new()
     views.push(ref first)
     {let rows=Rows{views:mut views}}
     let _=print_i64(i64.from(views.len()))
@@ -283,7 +283,7 @@ fn mixed_cleanup_retains_exclusive_and_shared_member_dependencies() {
 fn main()->i64{{
     var counter=0
     var item=7
-    var views:List[ref i64]=list()
+    var views:List[ref i64]=List[_].new()
     views.push(ref item)
     let mixed=Mixed{{counter:mut counter,views:views}}
     {changed}=9
@@ -317,7 +317,7 @@ impl['slot,'data] Drop for Carrier['slot,'data]{
             r#"
 {declarations}
 fn main()->Result[i64,IoError]{{
-    var data=bytes()
+    var data=Bytes.new()
     data.push(65)
     var target:ByteView=b"S"
     {{let carrier=Carrier{{target:mut target,item:data.view()}}}}
@@ -330,8 +330,8 @@ fn main()->Result[i64,IoError]{{
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"A", b"");
     for body in [
-        "var data=bytes();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};let moved=move data;i64.from(target.len())",
-        "var data=bytes();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};data.push(66);i64.from(target.len())",
+        "var data=Bytes.new();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};let moved=move data;i64.from(target.len())",
+        "var data=Bytes.new();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};data.push(66);i64.from(target.len())",
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()

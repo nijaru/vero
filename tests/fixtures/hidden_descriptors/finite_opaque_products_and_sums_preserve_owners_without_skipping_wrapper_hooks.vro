@@ -55,5 +55,5 @@ pub fn unwrap[T](value: Choice[T]) -> T {
     }
 }
 pub fn packet[T](item: T) -> Packet[T] {
-    Packet {item: item, extra: list()}
+    Packet {item: item, extra: List[_].new()}
 }

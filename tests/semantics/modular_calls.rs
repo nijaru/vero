@@ -10,7 +10,7 @@ fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
         let header = format!(
             "fn reset['a](saved:mut ByteView['a],parent:mut[a] mut Bytes)->void{{{implementation}}}\n"
         );
-        let setup = "var owner=bytes();var parent=mut owner;var saved=b\"start\";reset(mut saved,mut parent);";
+        let setup = "var owner=Bytes.new();var parent=mut owner;var saved=b\"start\";reset(mut saved,mut parent);";
         let bad = format!("{header}fn main()->i64{{{setup}parent.push(1);i64.from(saved.len())}}");
         let error = check_source(&bad)
             .err()

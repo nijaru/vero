@@ -14,7 +14,7 @@ fn recursive_constructors_cover_tagged_products_and_public_empty_cases() {
         "struct R[T]{inner:Result[i64,T],flag:bool};fn empty[T]()->R[T]{R{inner:Ok(7),flag:true}};fn witness(v:ref R[never])->void{};fn f()->i64{let v=empty();let out=match ref v{R{inner:Ok(_),..}=>{7},R{flag:true,..}=>{false},_=>{false}};witness(ref v);out}",
         "fn f[T](v:Result[Result[T,never],never])->T{let Ok(Ok(n))=v;n}",
         "fn f()->i64{let Ok(n):Result[i64,never]=Ok(7);n}",
-        "fn make[T]()->Result[Result[List[T],never],never]{Ok(Ok(list()))};fn f()->i64{let Ok(Ok(items)):Result[Result[List[u8],never],never]=make();i64.from(items.len())}",
+        "fn make[T]()->Result[Result[List[T],never],never]{Ok(Ok(List[_].new()))};fn f()->i64{let Ok(Ok(items)):Result[Result[List[u8],never],never]=make();i64.from(items.len())}",
         "struct R[T]{n:T};fn f()->i64{let R{n}:R[u8]=R{n:7};let 0..=255:u8=n;i64.from(n)}",
         "enum E{Only,Dead(never)};fn f(v:ref E)->void{let E.Only=v;()}",
         "fn f(v:Result[u8,never])->u8{match v{Ok(0..=127)=>{0},Ok(128..=255)=>{255}}}",

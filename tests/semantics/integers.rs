@@ -47,7 +47,7 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "fn f(n:u8)->void{()}\nfn main()->i64{let n=1;loop{f(n);break};0}",
         "fn main()->i64{let a:u64=0xffff_ffff_ffff_ffff;let n:u8=1;i64.from(n.wrapping_shl(a))}",
         "type Byte=u8\nstruct Pair{a:i8,b:Byte}\nfn main()->i64{let p=Pair{a:-128,b:255};let Pair{a,b}=p;i64.from(a)+i64.from(b)}",
-        "fn main()->i64{var values:List[u16]=list();let n=65535;values.push(n);i64.from(values[0])}",
+        "fn main()->i64{var values:List[u16]=List[_].new();let n=65535;values.push(n);i64.from(values[0])}",
         "fn main()->i64{let _=u8.try_from(300);let _=u8.from(-1);0}",
         "fn main()->i64{let n:u8=1;let _=i64.from(deref (ref n));0}",
     ] {
@@ -146,7 +146,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
     cases!(u64, "u64");
     cases!(i64, "int");
     cases!(u64, "uint");
-    source.push_str("let minimum:i8=-(128)\nprint_i64(i64.from(minimum%(-1)))?\nprint_i64(i64.from(minimum.wrapping_div(-1)))?\nprint_i64(i64.from(minimum.saturating_div(-1)))?\nprint_i64(i64.from(minimum.saturating_neg()))?\nlet byte:u8=7\nprint_i64(i64.from(byte.saturating_neg()))?\nstructural(zero)?\nOk(0)}\n@derive(Copy)\nstruct Row{small:i8,large:u64,tail:u16}\nfn structural(zero:i64)->Result[void,IoError]{let input=Row{small:-128,large:u64.wrapping_from(zero).wrapping_sub(1),tail:65535};var values:List[Row]=list();values.push(input);let row=values[0];print_i64(i64.from(row.small))?;print_i64(i64.wrapping_from(row.large))?;print_i64(i64.from(row.tail))?;Ok(())}\n");
+    source.push_str("let minimum:i8=-(128)\nprint_i64(i64.from(minimum%(-1)))?\nprint_i64(i64.from(minimum.wrapping_div(-1)))?\nprint_i64(i64.from(minimum.saturating_div(-1)))?\nprint_i64(i64.from(minimum.saturating_neg()))?\nlet byte:u8=7\nprint_i64(i64.from(byte.saturating_neg()))?\nstructural(zero)?\nOk(0)}\n@derive(Copy)\nstruct Row{small:i8,large:u64,tail:u16}\nfn structural(zero:i64)->Result[void,IoError]{let input=Row{small:-128,large:u64.wrapping_from(zero).wrapping_sub(1),tail:65535};var values:List[Row]=List[_].new();values.push(input);let row=values[0];print_i64(i64.from(row.small))?;print_i64(i64.wrapping_from(row.large))?;print_i64(i64.from(row.tail))?;Ok(())}\n");
     expected.push_str("0\n-128\n127\n127\n0\n-128\n-1\n65535\n");
     let binary = directory.build(&source, "policies");
     expect(

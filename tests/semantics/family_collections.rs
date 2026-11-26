@@ -6,9 +6,9 @@ use vero::check_source;
 
 const HELPERS: &str = r#"
 fn pass[T](values:List[T])->List[T]{values}
-fn pack[T](value:T)->List[T]{var values:List[T]=list();values.push(value);pass(values)}
+fn pack[T](value:T)->List[T]{var values:List[T]=List[_].new();values.push(value);pass(values)}
 fn discard_packed[T](value:T)->void{let values=pack(value)}
-fn empty[T]()->List[T]{list()}
+fn empty[T]()->List[T]{List[_].new()}
 fn empty_relay[T]()->List[T]{pass(empty[T]())}
 "#;
 
@@ -34,7 +34,7 @@ fn main()->i64{{
     let left=7
     let right=9
     {{
-        var values:List[Held]=list()
+        var values:List[Held]=List[_].new()
         values.push(Held{{value:ref left}})
         values.push(Held{{value:ref right}})
         match through(values){{
@@ -43,8 +43,8 @@ fn main()->i64{{
         }}
     }}
     {{
-        var values:List[Bytes]=list()
-        values.push(bytes())
+        var values:List[Bytes]=List[_].new()
+        values.push(Bytes.new())
         let returned=pass(values)
         let _=print_i64(i64.from(returned.len()))
     }}
@@ -58,9 +58,9 @@ fn main()->i64{{
     let _=print_i64(count)
     {{
         var other=9
-        var first:List[Held]=list()
+        var first:List[Held]=List[_].new()
         first.push(Held{{value:ref left}})
-        var second:List[Held]=list()
+        var second:List[Held]=List[_].new()
         second.push(Held{{value:ref other}})
         let kept=different(first,second)
         other=13
@@ -111,7 +111,7 @@ fn main()->i64{{
     let left=7
     let right=9
     {{
-        var values:List[Held]=list()
+        var values:List[Held]=List[_].new()
         inspect_again(mut values)
         append(mut values,Held{{value:ref left}})
         append(mut values,Held{{value:ref right}})
@@ -126,8 +126,8 @@ fn main()->i64{{
         let _=print_i64(i64.from(previous.len()))
     }}
     {{
-        var first:List[i64]=list()
-        var second:List[i64]=list()
+        var first:List[i64]=List[_].new()
+        var second:List[i64]=List[_].new()
         append(select(mut first,mut second,true),3)
         append(select(mut first,mut second,false),4)
         let _=print_i64(first[0]+second[0])
@@ -214,7 +214,8 @@ fn main()->i64{{
         "append(mut values,ref 9);deref values[0]",
         "{let item=9;append(mut values,ref item)};deref values[0]",
     ] {
-        let source = format!("{MUTABLE}\nfn main()->i64{{var values:List[ref i64]=list();{body}}}");
+        let source =
+            format!("{MUTABLE}\nfn main()->i64{{var values:List[ref i64]=List[_].new();{body}}}");
         let error = check_source(&source)
             .err()
             .expect("collection publication cannot retain a dying owner");
@@ -292,9 +293,9 @@ fn choose[T](left:List[T],right:List[T])->List[T]{{left}}
 fn main()->i64{{
     var left=7
     var right=9
-    var first:List[Held]=list()
+    var first:List[Held]=List[_].new()
     first.push(Held{{value:ref left}})
-    var second:List[Held]=list()
+    var second:List[Held]=List[_].new()
     second.push(Held{{value:ref right}})
     let kept=choose(first,second)
     {changed}=13
@@ -382,12 +383,12 @@ impl['a] Drop for Pair['a]{
 }
 fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
 fn roundtrip['a](xs:mut List[Pair['a]])->void{
-    let old=replace(mut deref xs,list())
+    let old=replace(mut deref xs,List[_].new())
     let _=replace(mut deref xs,old)
 }
 fn relay['a](xs:mut List[Pair['a]])->void{roundtrip(xs)}
 fn make['a](left:mut[a] i64,right:mut[a] i64)->List[Pair['a]]{
-    var xs:List[Pair]=list();xs.push(Pair{left,right});xs
+    var xs:List[Pair]=List[_].new();xs.push(Pair{left,right});xs
 }
 fn replace_from_spare['a](xs:mut List[Pair['a]],left:mut[a] i64,right:mut[a] i64)->void{
     let displaced=replace(xs,make(left,right))
@@ -431,7 +432,7 @@ fn publish['s,'a](xs:mut[s] List[Pair['a]],out:mut List[ref[s] i64])->void{{
     out.push(ref deref xs[0].left)
 }}
 fn main()->i64{{
-    var a=1;var b=2;var xs=make(mut a,mut b);var out:List[ref i64]=list()
+    var a=1;var b=2;var xs=make(mut a,mut b);var out:List[ref i64]=List[_].new()
     publish(mut xs,mut out)
     let moved=forward(xs)
     deref out[0]
@@ -485,7 +486,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         ),
         (
             "B002",
-            "var n=1;var xs=pack(mut n);var out:List[ref i64]=list();publish(mut xs,mut out);let moved=pass(xs);deref out[0]",
+            "var n=1;var xs=pack(mut n);var out:List[ref i64]=List[_].new();publish(mut xs,mut out);let moved=pass(xs);deref out[0]",
         ),
     ] {
         let source = format!(

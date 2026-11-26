@@ -10,7 +10,7 @@ fn measure(e:Choice)->i64{match e{Choice.Missing(d)=>{let _=print_i64(999);true}
 fn main()->Result[i64,IoError]{
     match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
     print_i64(no_error(Ok(8))?)?
-    var b=bytes()
+    var b=Bytes.new()
     b.push(65)
     print_i64(measure(Choice.Present(move b)))?
     Ok(0)

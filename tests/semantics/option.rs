@@ -122,7 +122,7 @@ fn unwrap_keeps_payload_slot_leases_and_ordinary_affine_acquisition() {
         "value=None",
     );
     rejected_at(
-        "fn main()->i64{let value=Some(bytes());let first=value.unwrap();let second=value.unwrap();0}",
+        "fn main()->i64{let value=Some(Bytes.new());let first=value.unwrap();let second=value.unwrap();0}",
         "B001",
         "moved",
         "let second=value.unwrap()",

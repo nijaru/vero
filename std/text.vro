@@ -9,7 +9,7 @@ pub struct InvalidText {
 
 impl Text {
     pub fn new() -> Text {
-        Text {data: bytes()}
+        Text {data: Bytes.new()}
     }
 
     pub fn from_bytes(data: Bytes) -> Result[Text, InvalidText] {

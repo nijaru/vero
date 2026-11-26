@@ -7,7 +7,7 @@ fn identity[T](value:ref T)->ref T{value}
 fn length(value:ref Slice[int])->int{value.len()}
 struct Holder['a]{value:ref[a] Slice[int]}
 fn main()->i64{
-    var items:List[int]=list()
+    var items:List[int]=List[_].new()
     items.push(17)
     items.push(23)
     let view=items.view()
@@ -15,11 +15,11 @@ fn main()->i64{
     let holder=Holder{value:copy}
     let f:fnptr(ref Slice[int])->int=length
     let _=print_int(f(holder.value))
-    var empty:List[never]=list()
+    var empty:List[never]=List[_].new()
     let _=print_int(empty.view().len())
     let never_mut=empty.view_mut()
     let _=print_int(never_mut.len())
-    var units:List[void]=list()
+    var units:List[void]=List[_].new()
     let _=print_int(units.view().len())
     units.push(())
     units.push(())
@@ -70,7 +70,7 @@ fn slice_loans_follow_copies_helpers_and_actual_owner_storage() {
                 r#"
 fn relay(value:ref Slice[int])->ref Slice[int]{{value}}
 fn main()->i64{{
-    var items:List[int]=list()
+    var items:List[int]=List[_].new()
     items.push(1)
     let original={view}
     let copied=original
@@ -97,12 +97,12 @@ fn main()->i64{{
     }
     for (source, code, message) in [
         (
-            "fn make()->List[int]{list()}\nfn main()->i64{let view=make().view();let _=view.len();0}",
+            "fn make()->List[int]{List[_].new()}\nfn main()->i64{let view=make().view();let _=view.len();0}",
             "B003",
             "temporary owner",
         ),
         (
-            "fn main()->i64{var n:i64=7;var values:List[ref i64]=list();values.push(ref n);let view=values.view();n=9;let _=view.len();0}",
+            "fn main()->i64{var n:i64=7;var values:List[ref i64]=List[_].new();values.push(ref n);let view=values.view();n=9;let _=view.len();0}",
             "B002",
             "live loan",
         ),
@@ -127,9 +127,9 @@ fn main()->i64{{
 #[test]
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [
-        "fn main()->i64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
+        "fn main()->i64{var items:List[int]=List[_].new();let view=items.view_mut();let moved=view;let _=view.len();0}",
         "fn invalid(value:ref mut Slice[int])->void{let child=mut deref deref value}\nfn main()->i64{0}",
-        "fn main()->i64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
+        "fn main()->i64{var items:List[int]=List[_].new();let view=items.view_mut();view=items.view_mut();0}",
     ] {
         let error = check_source(source)
             .err()
@@ -145,9 +145,9 @@ struct Token{id:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn relay[T](value:ref T)->ref T{value}
 fn length[T:Sized](value:ref Slice[T])->int{value.len()}
-fn temporary()->List[Token]{var values:List[Token]=list();values.push(Token{id:81});values}
+fn temporary()->List[Token]{var values:List[Token]=List[_].new();values.push(Token{id:81});values}
 fn main()->i64{
-    var items:List[Token]=list()
+    var items:List[Token]=List[_].new()
     items.push(Token{id:71})
     items.push(Token{id:72})
     let count={

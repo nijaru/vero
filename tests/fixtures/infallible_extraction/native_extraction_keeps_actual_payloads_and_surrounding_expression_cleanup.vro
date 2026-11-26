@@ -5,4 +5,4 @@ pub struct Ticket['a]{pub id:i64,count:mut[a] i64}
 impl['a] Drop for Ticket['a]{fn drop(self:mut Ticket['a])->void{deref self.count=deref self.count+1}}
 pub fn ticket(count:mut i64)->Result[Ticket,EmptyError]{Ok(Ticket{id:7,count:count})}
 pub fn pure[T](value:T)->Result[T,EmptyError]{Ok(value)}
-pub fn empty[T]()->Result[List[T],never]{Ok(list())}
+pub fn empty[T]()->Result[List[T],never]{Ok(List[_].new())}

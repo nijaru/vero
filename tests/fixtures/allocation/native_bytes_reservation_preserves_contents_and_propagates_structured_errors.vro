@@ -4,13 +4,13 @@ struct Guard{number:i64}
 impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.number)}}
 fn fail()->Result[void,alloc.AllocationError]{
     let _guard=Guard{number:99}
-    var b=bytes()
+    var b=Bytes.new()
     b.push(90)
     b.try_reserve(int.MAX)?
     Ok(())
 }
 fn main()->Result[void,alloc.AllocationError]{
-    var b=bytes()
+    var b=Bytes.new()
     Bytes.try_reserve(mut b,0)?
     b.try_reserve(3)?
     let _=print_int(b.len())

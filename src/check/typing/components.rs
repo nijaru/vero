@@ -185,7 +185,6 @@ impl Components {
         for (&variable, binding) in &self.bindings {
             if binding.is_none() {
                 let component = match variable {
-                    TypeVariable::List(_) => "List element",
                     TypeVariable::Result(_, false) => "Result success component",
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",

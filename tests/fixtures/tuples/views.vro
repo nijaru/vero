@@ -1,8 +1,8 @@
 fn pack[A,B](first:A,second:B)->(A,B){(first,second)}
 fn pair_views['a,'b,T](first:mut[a] Slice[T],second:mut[b] Slice[T])->(mut[a] Slice[T],mut[b] Slice[T]){pack(first,second)}
 fn main()->Result[i64,IoError]{
-    var a:List[int]=list();a.push(10)
-    var b:List[int]=list();b.push(20)
+    var a:List[int]=List[_].new();a.push(10)
+    var b:List[int]=List[_].new();b.push(20)
     let pair=pair_views(a.view_mut(),b.view_mut())
     let (first,second)=pair
     first[0]=11

@@ -420,8 +420,12 @@ impl ValueTypes<'_> {
     pub fn associated_builtin(
         &self,
         value_path: &ast::ValuePath<'_>,
-        span: Span,
+        callee: &ast::Expr,
     ) -> Result<Option<(Builtin, Option<TypeUse>)>> {
+        let span = callee.span;
+        if let Some(list) = self.list_constructor(value_path, callee)? {
+            return Ok(Some((Builtin::List, Some(list))));
+        }
         if let Some(validation) = self.text_validation(value_path, span)? {
             return Ok(Some(validation));
         }
@@ -462,6 +466,40 @@ impl ValueTypes<'_> {
             },
             prefix.application,
         )))
+    }
+
+    fn list_constructor(
+        &self,
+        path: &ast::ValuePath<'_>,
+        callee: &ast::Expr,
+    ) -> Result<Option<TypeUse>> {
+        let Some((name, prefix)) = path.names.split_last() else {
+            return Ok(None);
+        };
+        if name != "new" || prefix.is_empty() {
+            return Ok(None);
+        }
+        let field = match &callee.kind {
+            ast::ExprKind::Bracket { base, .. } => base,
+            _ => callee,
+        };
+        let ast::ExprKind::Field(base, _) = &field.kind else {
+            unreachable!("associated member path")
+        };
+        let application = if prefix == ["List"] {
+            self.local(&base.type_form().expect("List type prefix"), None)?
+        } else if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
+            self.names.symbol(self.module, prefix, base.span)?;
+            let application = self.alias(id, path.arguments_for(prefix.len()), None, base.span)?;
+            if !matches!(application.application.ty, Ty::List(_)) {
+                return Ok(None);
+            }
+            application
+        } else {
+            return Ok(None);
+        };
+        path.check_applications(&[prefix.len()], callee.span)?;
+        Ok(Some(application))
     }
 
     pub fn numeric_constant(

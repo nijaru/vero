@@ -18,7 +18,7 @@ fn replaced()->ByteView['static]{
 struct Node{children:List[Node],a:Callback,b:Callback}
 struct Both{left:Node,right:Node}
 fn make(deep:bool,callback:Callback,noise:Callback)->Node{
-    var children:List[Node]=list()
+    var children:List[Node]=List[_].new()
     if deep{children.push(make(false,callback,noise))}
     Node{children:children,a:callback,b:noise}
 }

@@ -245,11 +245,23 @@ impl Elaborator<'_> {
                 );
                 return Ok(output);
             }
-            if let Some((builtin, application)) =
-                self.values.associated_builtin(&path, callee.span)?
-            {
+            if let Some((builtin, application)) = self.values.associated_builtin(&path, callee)? {
                 positional_only()?;
-                let output = self.builtin(builtin, None, args, span, expected, admitted)?;
+                if let Some(application) = &application {
+                    self.prepare_use(application)?;
+                }
+                let context = if matches!(builtin, Builtin::List) {
+                    // The applied type fixes the constructor result. Context may
+                    // fill holes even when this expression need not supply a value.
+                    let prefix = &application.as_ref().expect("List prefix").application.ty;
+                    if let Some(expected) = expected {
+                        self.infer_producer_arguments(prefix.clone(), expected, span, false)?;
+                    }
+                    Some(prefix)
+                } else {
+                    expected
+                };
+                let output = self.builtin(builtin, None, args, span, context, admitted)?;
                 if let Some(mut application) = application {
                     if matches!(builtin, Builtin::ValidateText) {
                         let Call::Builtin { header, .. } = self.facts.call(span) else {
@@ -263,7 +275,6 @@ impl Elaborator<'_> {
                             message: "text alias origin does not match the validation input",
                         });
                     }
-                    self.prepare_use(&application)?;
                     self.facts.uses.insert(span, application);
                 }
                 return Ok(output);
@@ -603,33 +614,13 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        let list_context = if matches!(builtin, Builtin::List) {
-            let inferred = if self.components.has(TypeVariable::List(span))
-                || !matches!(expected, Some(Ty::List(_)))
-            {
-                Some(Ty::List(Box::new(
-                    self.components.variable(TypeVariable::List(span)),
-                )))
-            } else {
-                None
-            };
-            if let (Some(inferred), Some(expected @ Ty::List(_))) = (&inferred, expected) {
-                self.constrain_shape(inferred, expected, span)?;
-            }
-            Some(match expected {
-                Some(ty @ Ty::List(_)) => ty.clone(),
-                _ => inferred.expect("missing List context has a component hole"),
-            })
-        } else {
-            None
-        };
         let header = BuiltinHeader::new(
             self.values.program,
             &mut self.numbers,
             self.values.function,
             builtin,
             receiver.as_ref(),
-            list_context.as_ref().or(expected),
+            expected,
             span,
         )?;
         if header.parameters.len() != args.len() {

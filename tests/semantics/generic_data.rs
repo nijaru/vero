@@ -27,7 +27,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         "@derive(Copy) struct Hold[T]{value:T}\nfn main()->i64{let a=Hold[i64]{value:7};let b=a;a.value+b.value}",
         "@derive(Copy) struct Hold[T]{value:T}\nfn main()->i64{let a:Hold[_]=Hold{value:7};let b=a;a.value+b.value}",
         "struct Hold[T]{value:T}\nfn use8(x:Hold[u8])->void{}\nfn main()->i64{let a=Hold{value:7};use8(a);0}",
-        "struct Hold[T]{value:T}\nfn use8(x:Hold[List[u8]])->void{}\nfn main()->i64{let a=Hold{value:list()};use8(a);0}",
+        "struct Hold[T]{value:T}\nfn use8(x:Hold[List[u8]])->void{}\nfn main()->i64{let a=Hold{value:List[_].new()};use8(a);0}",
         "enum Maybe[T]{Some(T),None}\nfn f(x:Maybe[never])->i64{match x{Maybe[never].None=>{1}}}\nfn main()->i64{f(Maybe[never].None)}",
         "@derive(Copy) struct Hold[T:Copy]{value:T}\nfn main()->i64{let a=Hold[i64]{value:7};let b=a;a.value+b.value}",
         "@derive(Copy) struct Empty[T]{}\nfn main()->i64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
@@ -43,7 +43,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
     for (code, source) in [
         (
             "B001",
-            "struct Hold[T]{value:T}\nfn main()->i64{let a=Hold[Bytes]{value:bytes()};let b=a;a.value.len();let _=b;0}",
+            "struct Hold[T]{value:T}\nfn main()->i64{let a=Hold[Bytes]{value:Bytes.new()};let b=a;a.value.len();let _=b;0}",
         ),
         (
             "T001",
@@ -151,7 +151,7 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->i64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->i64{var b=Bytes.new();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
     ] {
         let error = check_source(source)

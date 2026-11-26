@@ -17,7 +17,7 @@ fn main() -> Result[void, IoError] {
     let compare: Compare = less
     let first = Row {key: b"first", rank: 3}
     {
-        var data = bytes()
+        var data = Bytes.new()
         data.push(65)
         let second = Row {key: data.view(), rank: 7}
         print_i64(if before(ref first, ref second, compare) {
@@ -27,7 +27,7 @@ fn main() -> Result[void, IoError] {
             })?
     }
     {
-        var data = bytes()
+        var data = Bytes.new()
         data.push(66)
         let second = Row {key: data.view(), rank: 1}
         print_i64(if before(ref first, ref second, compare) {

@@ -1,8 +1,8 @@
 
 fn main()->Result[void,IoError]{
-    let units:List[void]=list()
+    let units:List[void]=List[_].new()
     print_int(units.len())?
-    var empty=bytes()
+    var empty=Bytes.new()
     let index=empty.len()-1
     print_int(index)?
     match empty.try_slice(index,index){

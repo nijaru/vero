@@ -9,7 +9,7 @@ fn main()->Result[i64,IoError]{
         Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(1)}}},
         Err(_)=>{return Ok(2)}
     }
-    let empty_left:List[mut[static] i64]=list();let empty_right:List[mut[static] i64]=list()
+    let empty_left:List[mut[static] i64]=List[_].new();let empty_right:List[mut[static] i64]=List[_].new()
     match chooser.reverse(true,true,empty_left,empty_right){
         Err(value)=>{if value.len()!=0{return Ok(3)};print_i64(0)?},
         Ok(_)=>{return Ok(4)}

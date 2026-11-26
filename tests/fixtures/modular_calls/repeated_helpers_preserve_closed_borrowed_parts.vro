@@ -5,7 +5,7 @@ pub struct Processor{pending:Bytes,statistics:Statistics,audit:i64,config:Config
 pub struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] i64}
 pub struct Work['a]{pub pending:ref[a] Bytes,pub accounting:Accounting['a],pub config:ref[a] Config}
 pub fn make()->Processor{
-    var data=bytes();data.push(65);data.push(66);
+    var data=Bytes.new();data.push(65);data.push(66);
     Processor{pending:data,statistics:Statistics{messages:0,bytes:0},audit:0,config:Config{multiplier:2}}
 }
 pub fn work['a](p:mut[a] Processor)->Work['a]{

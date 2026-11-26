@@ -135,7 +135,7 @@ fn main() -> i64 {
         }
     }
     publication()
-    var values: List[int] = list()
+    var values: List[int] = List[_].new()
     values.push(23)
     match lookup(values.view(), 0) {
         Ok(value) => {

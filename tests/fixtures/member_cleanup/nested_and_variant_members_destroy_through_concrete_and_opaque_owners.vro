@@ -9,33 +9,33 @@ struct Bag['a]{nested:List[List[line.Line['a]]],variants:List[Either['a]]}
 struct Wrap[T]{value:T}
 fn opaque[T](x:T)->void{}
 fn main()->Result[i64,IoError]{
-    {let empty:List[line.Line['static]]=list();let _=forward(empty)}
-    var a=bytes();a.push(65)
-    var b=bytes();b.push(66)
+    {let empty:List[line.Line['static]]=List[_].new();let _=forward(empty)}
+    var a=Bytes.new();a.push(65)
+    var b=Bytes.new();b.push(66)
     {
-        var xs:List[line.Line]=list()
+        var xs:List[line.Line]=List[_].new()
         xs.push(line.Line.new(mut a));xs.push(line.Line.new(mut b))
-        var outer:List[List[line.Line]]=list();outer.push(xs)
+        var outer:List[List[line.Line]]=List[_].new();outer.push(xs)
         nested(outer)
     }
-    var c=bytes();c.push(67)
-    var d=bytes();d.push(68)
+    var c=Bytes.new();c.push(67)
+    var d=Bytes.new();d.push(68)
     {
-        var xs:List[Either]=list()
+        var xs:List[Either]=List[_].new()
         xs.push(Either.A(line.Line.new(mut c)));xs.push(Either.B(line.Line.new(mut d)))
         variants(xs)
     }
-    var e=bytes();e.push(69)
-    var f=bytes();f.push(70)
+    var e=Bytes.new();e.push(69)
+    var f=Bytes.new();f.push(70)
     {
-        var xs:List[line.Line]=list();xs.push(line.Line.new(mut e))
-        var outer:List[List[line.Line]]=list();outer.push(xs)
-        var ys:List[Either]=list();ys.push(Either.B(line.Line.new(mut f)))
+        var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut e))
+        var outer:List[List[line.Line]]=List[_].new();outer.push(xs)
+        var ys:List[Either]=List[_].new();ys.push(Either.B(line.Line.new(mut f)))
         opaque(Bag{nested:outer,variants:ys})
     }
-    var g=bytes();g.push(71)
+    var g=Bytes.new();g.push(71)
     {
-        var xs:List[Wrap[Wrap[line.Line]]]=list()
+        var xs:List[Wrap[Wrap[line.Line]]]=List[_].new()
         xs.push(Wrap{value:Wrap{value:line.Line.new(mut g)}})
     }
     print_view(a.view())?;print_view(b.view())?;print_view(c.view())?

@@ -32,9 +32,9 @@ fn native_returned_populations_preserve_typed_pointees_through_helpers_and_loops
 #[test]
 fn returned_pointee_readiness_preserves_readonly_paths_and_outside_loans() {
     let setup = r#"
-var a=bytes();a.push(65);var b=bytes();b.push(66)
+var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
 var left=Cell{slot:Slot.Empty};var right=Cell{slot:Slot.Empty}
-var items:List[Packet]=list()
+var items:List[Packet]=List[_].new()
 items.push(Packet{cell:mut left,data:mut a})
 items.push(Packet{cell:mut right,data:mut b})
 var out=identity(relay(items))

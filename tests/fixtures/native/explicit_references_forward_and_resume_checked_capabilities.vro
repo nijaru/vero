@@ -66,7 +66,7 @@ fn main() -> Result[i64, IoError] {
     deref child = deref child + 2
     deref moved = deref moved + 4
     print_i64(count)?
-    var row = Row { left: 10, right: 20, data: bytes() }
+    var row = Row { left: 10, right: 20, data: Bytes.new() }
     row.data.push(65)
     print_view(field(ref row).view())?
     print_view(b"\n")?
@@ -100,10 +100,10 @@ fn main() -> Result[i64, IoError] {
     print_i64(deref exclusive)?
     deref exclusive = 8
     print_i64(datum)?
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
     let data_ref = mut data
-    deref data_ref = bytes()
+    deref data_ref = Bytes.new()
     data_ref.push(66)
     print_view(data_ref.view())?
     print_view(b"\n")?

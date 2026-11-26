@@ -25,7 +25,7 @@ fn finish(var data: Bytes) -> Bytes {
 }
 
 fn main() -> Result[i64, IoError] {
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
     let length = measure(ref data)
     let result = finish(data)

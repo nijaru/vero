@@ -34,11 +34,11 @@ impl['a] Drop for Pair['a]{
     }
 }
 fn main()->Result[i64,IoError]{
-    var a=bytes();a.push(65)
-    var b=bytes();b.push(66)
+    var a=Bytes.new();a.push(65)
+    var b=Bytes.new();b.push(66)
     var first=0;var second=0
     {
-        var xs:List[Counted]=list()
+        var xs:List[Counted]=List[_].new()
         xs.push(Counted{writer:line.Line.new(mut a),count:mut first})
         xs.push(Counted{writer:line.Line.new(mut b),count:mut second})
         let values=forward(xs)
@@ -49,7 +49,7 @@ fn main()->Result[i64,IoError]{
     a.push(67);a.push(10);print_view(a.view())?
     var n=0;var m=2
     {
-        var xs:List[Pair]=list()
+        var xs:List[Pair]=List[_].new()
         xs.push(Pair{first:Choice.First(Child{value:mut n}),second:Choice.Last(Child{value:mut m})})
     }
     print_i64(n)?;print_i64(m)?

@@ -3,9 +3,9 @@ import std.text
 type Text=text.Text
 struct Mark{number:i64}
 impl Drop for Mark{fn drop(self:mut Mark)->void{let _=print_i64(self.number)}}
-fn reject()->Result[i64,text.InvalidText]{let _guard=Mark{number:99};var raw=bytes();raw.push(65);raw.push(255);let value=Text.from_bytes(move raw)?;Ok(i64.from(value.len()))}
+fn reject()->Result[i64,text.InvalidText]{let _guard=Mark{number:99};var raw=Bytes.new();raw.push(65);raw.push(255);let value=Text.from_bytes(move raw)?;Ok(i64.from(value.len()))}
 fn main()->Result[i64,text.InvalidText]{
-    var raw=bytes()
+    var raw=Bytes.new()
     raw.push(195);raw.push(169)
     var value=Text.from_bytes(move raw)?
     let _=print_i64(i64.from(value.len()))
@@ -23,7 +23,7 @@ fn main()->Result[i64,text.InvalidText]{
     var empty=Text.new()
     empty.append("")
     let _=print_i64(i64.from(empty.view().count_scalars()))
-    var invalid=bytes()
+    var invalid=Bytes.new()
     invalid.push(65);invalid.push(255)
     match Text.from_bytes(move invalid){
         Ok(value)=>{let _=move value;return Ok(6)},

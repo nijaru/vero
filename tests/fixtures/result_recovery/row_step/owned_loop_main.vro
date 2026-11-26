@@ -4,7 +4,7 @@ struct Row { id: i64, payload: List[u8] }
 impl Drop for Row { fn drop(self: mut Row) { let _ = print_i64(self.id) } }
 
 fn row(id: i64, byte: u8) -> Row {
-    var payload: List[u8] = list()
+    var payload: List[u8] = List[_].new()
     payload.push(byte)
     Row { id, payload }
 }
@@ -25,7 +25,7 @@ fn exercise(retry: bool, limit: bool) {
     items.push(row(20, b'B'))
     items.push(row(30, b'C'))
     let policy: fnptr(int) -> bool = if limit { bounded } else { unbounded }
-    let outcome = fold.run(items, list(), policy)
+    let outcome = fold.run(items, List[_].new(), policy)
     match outcome {
         Ok(rows) => { assert(not limit and rows.len() == 3) },
         Err(failure) => {
@@ -60,7 +60,7 @@ fn exercise_loans() {
     items.push(LoanRow { target: mut prefix })
     items.push(LoanRow { target: mut current })
     items.push(LoanRow { target: mut tail })
-    match fold.run(items, list(), bounded) {
+    match fold.run(items, List[_].new(), bounded) {
         Err(failure) => {
             deref failure.item.target = 42
             assert(failure.state.len() == 1)

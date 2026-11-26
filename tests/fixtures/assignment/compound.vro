@@ -32,7 +32,7 @@ fn double(mut x: int) {
     x += x
 }
 fn main() -> Result[i64, IoError] {
-    var values: List[int] = list()
+    var values: List[int] = List[_].new()
     values.push(3)
     values.push(5)
     values[{

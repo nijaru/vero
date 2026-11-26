@@ -45,9 +45,9 @@ fn main()->Result[i64,IoError]{
         let whole=outer
     }
     {
-        var values:List[int]=list()
+        var values:List[int]=List[_].new()
         values.push(40)
-        var rows:List[Row]=list()
+        var rows:List[Row]=List[_].new()
         rows.push(Row{values})
         let record=Indexed{rows,token:Token{n:41}}
         print_int(record.rows[0].values[{let extracted=record.token;0}])?

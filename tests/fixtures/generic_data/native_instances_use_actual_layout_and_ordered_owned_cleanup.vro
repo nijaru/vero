@@ -21,7 +21,7 @@ fn main()->i64 {
         let _=b
     }
     {
-        var list:List[Maybe[Hold[Guard]]]=list()
+        var list:List[Maybe[Hold[Guard]]]=List[_].new()
         list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:2}}))
         list.push(Maybe[Hold[Guard]].None)
         list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:3}}))

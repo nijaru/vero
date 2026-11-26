@@ -3,6 +3,6 @@ pub type Slots['p,'data]=List[mut[p] mut[data] i64]
 pub fn forward['p,'data](xs:Slots['p,'data])->Slots['p,'data]{xs}
 pub fn relay['p,'data](xs:Slots['p,'data])->Slots['p,'data]{forward(xs)}
 pub fn collect['p,'data](a:mut[p] mut[data] i64,b:mut[p] mut[data] i64)->Slots['p,'data]{
- var xs:Slots['p,'data]=list();xs.push(a);xs.push(b);relay(xs)
+ var xs:Slots['p,'data]=List[_].new();xs.push(a);xs.push(b);relay(xs)
 }
-pub fn clear['p,'data](xs:Slots['p,'data])->Slots['p,'data]{list()}
+pub fn clear['p,'data](xs:Slots['p,'data])->Slots['p,'data]{List[_].new()}

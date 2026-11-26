@@ -75,7 +75,7 @@ var x=7;var y=9
 var first=Pool.new(mut x);var second=Pool.new(mut y)
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-var items:List[Lease[mut i64]]=list()
+var items:List[Lease[mut i64]]=List[_].new()
 if keep{items.push(right);items.push(left)}
 let _=items
 "#;
@@ -109,9 +109,9 @@ fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
         include_str!("../../examples/resources/pool.vro")
     );
     let setup = r#"
-var a=bytes();a.push(65);var b=bytes();b.push(66)
+var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
 var first=Pool.new(mut a);var second=Pool.new(mut b)
-var items:List[Lease[mut Bytes]]=list()
+var items:List[Lease[mut Bytes]]=List[_].new()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 items.push(left);items.push(right)
@@ -215,7 +215,7 @@ fn collection_publication_and_long_results_preserve_real_retention() {
         "fn forward['p,'d](items:List[Lease['p,mut[d] Bytes]])->List[Lease['p,mut[d] Bytes]]{items}"
     );
     let checkout = r#"
-var items:List[Lease[mut Bytes]]=list()
+var items:List[Lease[mut Bytes]]=List[_].new()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 items.push(left);items.push(right)
@@ -224,7 +224,7 @@ let forwarded=forward(items)
     let backing = format!(
         r#"{declarations}
 fn main()->Result[i64,IoError]{{
-    var a=bytes();a.push(65);var b=bytes();b.push(66)
+    var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {{{checkout}}}
     a.push(67)
@@ -236,7 +236,7 @@ fn main()->Result[i64,IoError]{{
     let getter = format!(
         r#"{declarations}
 fn main()->Result[i64,IoError]{{
-    var a=bytes();a.push(65);var b=bytes();b.push(66)
+    var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {checkout}
     let held=forwarded[0].get().view()

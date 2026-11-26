@@ -10,14 +10,14 @@ fn extraction_uses_public_inhabitation_and_ordinary_inference() {
         "fn extract(input:Result[i64,never])->i64{input?}",
         "fn extract(input:Result[void,never])->void{input?}",
         "struct Dead[T]{value:T,empty:never}\nfn extract[T](input:Result[i64,Dead[T]])->i64{input?}",
-        "struct Dead[T]{value:T,empty:never}\nfn stopped[T](value:List[T])->Result[Dead[T],never]{loop{}}\nfn f()->Result[Dead[u8],bool]{Ok(stopped(list())?)}",
+        "struct Dead[T]{value:T,empty:never}\nfn stopped[T](value:List[T])->Result[Dead[T],never]{loop{}}\nfn f()->Result[Dead[u8],bool]{Ok(stopped(List[_].new())?)}",
         "fn witness(value:ref Result[u8,never])->void{}\nfn extract()->u8{let input=Ok(7);let value=input?;witness(ref input);value}",
         "fn witness(value:ref Result[u8,never])->void{}\nfn extract()->Result[u8,bool]{let input=Ok(7);let value=input?;witness(ref input);Ok(value)}",
-        "fn pure[T]()->Result[List[T],never]{Ok(list())}\nfn f()->Result[List[u8],bool]{Ok(pure()?)}",
+        "fn pure[T]()->Result[List[T],never]{Ok(List[_].new())}\nfn f()->Result[List[u8],bool]{Ok(pure()?)}",
         "fn pure[T,E](value:T)->Result[T,E]{Ok(value)}\nfn f()->Result[u8,bool]{Ok(pure(7)?)}",
         "fn f()->Result[i64,u8]{Err(7)?}",
-        "fn pure[T](value:T)->Result[T,bool]{Ok(value)}\nfn stop()->never{loop{}}\nfn f()->Result[List[u8],bool]{if stop(){pure(Ok(list()))?}else{Ok(list())}}",
-        "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn stop()->never{loop{}}\nfn f()->List[u8]{if stop(){pure(list())?}else{list()}}",
+        "fn pure[T](value:T)->Result[T,bool]{Ok(value)}\nfn stop()->never{loop{}}\nfn f()->Result[List[u8],bool]{if stop(){pure(Ok(List[_].new()))?}else{Ok(List[_].new())}}",
+        "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn stop()->never{loop{}}\nfn f()->List[u8]{if stop(){pure(List[_].new())?}else{List[_].new()}}",
         "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn stop()->never{loop{}}\nfn f()->i64{if stop(){pure(true)?}else{0}}",
     ] {
         check_source(&format!("{source}\nfn main()->i64{{0}}"))
@@ -54,7 +54,7 @@ fn extraction_does_not_invent_empty_errors_convert_or_bypass_ownership() {
             "expected i64",
         ),
         (
-            "fn pure[T]()->Result[List[T],never]{Ok(list())}\nfn f()->Result[List[u8],bool]{pure()}",
+            "fn pure[T]()->Result[List[T],never]{Ok(List[_].new())}\nfn f()->Result[List[u8],bool]{pure()}",
             "T001",
             "expected bool",
         ),
@@ -74,7 +74,7 @@ fn extraction_does_not_invent_empty_errors_convert_or_bypass_ownership() {
             "borrowed",
         ),
         (
-            "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn f()->ByteView['static]{let owner=bytes();pure(owner.view())?}",
+            "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn f()->ByteView['static]{let owner=Bytes.new();pure(owner.view())?}",
             "B003",
             "",
         ),

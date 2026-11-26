@@ -8,8 +8,8 @@ fn main()->Result[i64,IoError]{
     let absent_left:Result[mut[static] i64,i64]=Err(31)
     let absent_right:Result[mut[static] i64,i64]=Err(37)
     match chooser.relay(true,absent_left,false,absent_right,false){Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(3)}}
-    let empty_left:Result[i64,List[mut[static] i64]]=Err(list())
-    let empty_right:Result[i64,List[mut[static] i64]]=Err(list())
+    let empty_left:Result[i64,List[mut[static] i64]]=Err(List[_].new())
+    let empty_right:Result[i64,List[mut[static] i64]]=Err(List[_].new())
     match chooser.reverse(true,empty_left,true,empty_right){Err(value)=>{if value.len()!=0{return Ok(4)};print_i64(0)?},Ok(_)=>{return Ok(5)}}
     let inactive_left:Result[Result[mut[static] i64,i64],i64]=Ok(Err(3))
     let inactive_right:Result[Result[mut[static] i64,i64],i64]=Ok(Err(5))

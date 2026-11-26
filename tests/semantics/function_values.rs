@@ -72,8 +72,8 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         "fn plus(x:i64)->i64{x+1}\nfn apply(f:fnptr(i64)->i64)->i64{let plus=f;plus(7)}\nfn main()->i64{let f=plus;apply(f)}",
         "struct Maker{}\nimpl Maker{fn answer()->i64{42}}\nfn main()->i64{let f=Maker.answer;f()}",
         "struct Maker[T]{}\nimpl[T] Maker[T]{fn id(value:T)->T{value}}\nfn main()->i64{let f=Maker[i64].id;f(8)}",
-        "type Factory=fnptr()->Bytes\nfn make()->Bytes{bytes()}\nstruct Job{run:Factory}\nfn select()->Factory{make}\nfn main()->i64{let job=Job{run:select()};i64.from(job.run().len())}",
-        "fn id[T](x:T)->T{x}\nfn main()->i64{let f:fnptr(Bytes)->Bytes=id;let b=f(bytes());i64.from(b.len())}",
+        "type Factory=fnptr()->Bytes\nfn make()->Bytes{Bytes.new()}\nstruct Job{run:Factory}\nfn select()->Factory{make}\nfn main()->i64{let job=Job{run:select()};i64.from(job.run().len())}",
+        "fn id[T](x:T)->T{x}\nfn main()->i64{let f:fnptr(Bytes)->Bytes=id;let b=f(Bytes.new());i64.from(b.len())}",
         "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id[ref[static] i64];0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -84,11 +84,11 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
     for (code, source) in [
         (
             "T001",
-            "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id[i64];let _=f(bytes());0}",
+            "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id[i64];let _=f(Bytes.new());0}",
         ),
         (
             "T001",
-            "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id;let _=f(1);let _=f(bytes());0}",
+            "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id;let _=f(1);let _=f(Bytes.new());0}",
         ),
         (
             "T001",
@@ -96,7 +96,7 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         ),
         (
             "B001",
-            "fn take(x:Bytes)->Bytes{x}\nfn main()->i64{let f=take;let b=bytes();let _=f(b);i64.from(b.len())}",
+            "fn take(x:Bytes)->Bytes{x}\nfn main()->i64{let f=take;let b=Bytes.new();let _=f(b);i64.from(b.len())}",
         ),
         (
             "T001",
@@ -183,7 +183,7 @@ fn main()->i64{
             r#"fn stop[T:Sized](value:ref T)->(T,never){assert(false);loop{}}
 fn invoke[T:Sized](value:ref T, callback:fnptr(ref T)->(T,never))->i64{callback(value)}
 fn main()->i64{
-    let value=bytes()
+    let value=Bytes.new()
     let _=print_i64(37)
     invoke(ref value,stop[Bytes])
 }
@@ -273,7 +273,7 @@ fn native_indirect_callees_are_frozen_before_arguments_and_factories_return_owne
 fn plus(x:i64)->i64{x+1}
 fn minus(x:i64)->i64{x-1}
 fn id[T](x:T)->T{x}
-fn make()->List[i64]{var xs:List[i64]=list();xs.push(17);xs}
+fn make()->List[i64]{var xs:List[i64]=List[_].new();xs.push(17);xs}
 struct Factory{produce:fnptr()->List[i64]}
 struct Maker[T]{}
 impl[T] Maker[T]{fn keep(value:T)->T{value}}
@@ -469,7 +469,7 @@ fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
 fn indirect_acquisition_preserves_the_source_owners_live_loans() {
     for target in ["consume", "f"] {
         let source = format!(
-            "fn consume(b:Bytes)->void{{}}\nfn main()->i64{{let b=bytes();let v=b.view();let f=consume;{target}(b);let _=print_view(v);0}}"
+            "fn consume(b:Bytes)->void{{}}\nfn main()->i64{{let b=Bytes.new();let v=b.view();let f=consume;{target}(b);let _=print_view(v);0}}"
         );
         let error = check_source(&source)
             .err()

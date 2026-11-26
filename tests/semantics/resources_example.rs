@@ -101,10 +101,10 @@ impl['a] Drop for Watch['a]{
 }
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->i64{
- var backing=bytes()
+ var backing=Bytes.new()
  var available=pool.Pool.new(Watch{view:backing.view()})
  {
-  var leases:List[pool.Lease[Watch]]=list()
+  var leases:List[pool.Lease[Watch]]=List[_].new()
   let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}
   leases.push(lease)
   let forwarded=relay(leases)
@@ -130,7 +130,7 @@ fn main()->i64{
  let outside=0
  var first=Cell{value:1,link:ref outside}
  var second=Cell{value:2,link:ref first.value}
- var items:List[Touch]=list()
+ var items:List[Touch]=List[_].new()
  items.push(Touch{cell:mut second})
  items.push(Touch{cell:mut first})
  0
@@ -157,7 +157,7 @@ fn main()->i64{
  let b=2
  var output=ref b
  {
-  var items:List[Publish]=list()
+  var items:List[Publish]=List[_].new()
   items.push(Publish{source:Ok(mut a),destination:mut output})
   let forwarded=relay(items)
  }
@@ -182,27 +182,27 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
     for (name, body, code) in [
         (
             "shared-pool-retention",
-            "var backing=bytes();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases)};backing.push(65);let again=available.checkout();0",
+            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases)};backing.push(65);let again=available.checkout();0",
             "B002",
         ),
         (
             "shared-copy-retention",
-            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65);i64.from(saved.len())",
+            "var backing=Bytes.new();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65);i64.from(saved.len())",
             "B002",
         ),
         (
             "shared-readonly",
-            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
+            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
             "B004",
         ),
         (
             "collection-held",
-            "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
+            "var bytes=Bytes.new();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
             "B002",
         ),
         (
             "collection-pool",
-            "var available=pool.Pool.new(bytes());var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let again=available.checkout();let _=forwarded;0",
+            "var available=pool.Pool.new(Bytes.new());var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let again=available.checkout();let _=forwarded;0",
             "B002",
         ),
         (
@@ -222,12 +222,12 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "refused",
-            "var backing=bytes();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();i64.from(refused.item.get().len())",
+            "var backing=Bytes.new();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();i64.from(refused.item.get().len())",
             "B002",
         ),
         (
             "backing",
-            "var backing=bytes();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{i64.from(lease.get().len())},Err(_)=>{1}}",
+            "var backing=Bytes.new();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{i64.from(lease.get().len())},Err(_)=>{1}}",
             "B002",
         ),
     ] {

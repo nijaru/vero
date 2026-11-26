@@ -23,7 +23,7 @@ fn main()->Result[i64,IoError]{
     print_u64(u64.from(deref h.second[i64,'_](ref value,ref byte)))?
     print_i64(deref h.forward['_](ref value))?
     print_u64(u64.from(h.Holder[i64].echo[](ref borrowed,byte)))?
-    var values:List[]=list()
+    var values:List[]=List[_].new()
     values.push(byte)
     print_u64(u64.from(values[0]))?
     let view:ref Slice[]=values.view()

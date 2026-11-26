@@ -49,7 +49,7 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
             "T001",
         ),
         (
-            "type A[T]=T\nfn main()->i64{let b:A[Bytes]=bytes();let other=b;i64.from(b.len())}",
+            "type A[T]=T\nfn main()->i64{let b:A[Bytes]=Bytes.new();let other=b;i64.from(b.len())}",
             "B001",
         ),
         (
@@ -69,8 +69,8 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         "type Both[T]=Result[T,T]\nfn main()->i64{let n:Both=Ok(7);let _=n;0}",
         "type Ref['a,T]=ref[a] T\nfn main()->i64{let n=7;let p:Ref=ref n;deref p}",
         "type Ref[T,'a]=mut[a] T\nfn main()->i64{var n=7;let p:Ref[_,'_]=mut n;deref p=9;n}",
-        "type Id[T]=T\nfn main()->i64{var b:Id=list();b.push(7);let x=b[0];x}",
-        "type Id[T]=T\nfn main()->i64{var n=7;let p=mut n;var xs:Id[_]=list();xs.push(move p);deref xs[0]}",
+        "type Id[T]=T\nfn main()->i64{var b:Id=List[_].new();b.push(7);let x=b[0];x}",
+        "type Id[T]=T\nfn main()->i64{var n=7;let p=mut n;var xs:Id[_]=List[_].new();xs.push(move p);deref xs[0]}",
         "type Id[T]=T\nstruct S{n:i64}\nfn main()->i64{let s:S=Id{n:7};s.n}",
         "type Id[T]=T\nenum E{A(i64),B}\nfn main()->i64{let x:E=Id.A(7);match x{Id.A(n)=>{n},Id.B=>{0}}}",
         "type Id[T]=T\nfn main()->i64{let x:Result[i64,void]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
@@ -92,7 +92,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "T001",
         ),
         (
-            "type Id[T]=T\nfn main()->i64{let b:Id=bytes();let other=b;i64.from(b.len())}",
+            "type Id[T]=T\nfn main()->i64{let b:Id=Bytes.new();let other=b;i64.from(b.len())}",
             "B001",
         ),
         (
@@ -100,7 +100,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "B003",
         ),
         (
-            "type Id[T]=T\nfn main()->i64{var n=7;let p= mut n;let xs:Id[_]=list();xs.push(move p);0}",
+            "type Id[T]=T\nfn main()->i64{var n=7;let p= mut n;let xs:Id[_]=List[_].new();xs.push(move p);0}",
             "B004",
         ),
     ] {
@@ -140,7 +140,7 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
     // A private field can name a private argument without exporting it.
     vero::check_source("struct Private{}\ntype Hidden[T]=bool\npub struct Export{private:Hidden[Private],pub field:Hidden[i64]}\nfn main()->i64{0}").unwrap();
     rejects(
-        "type Id[T]=T\nfn escape()->Id[ByteView['static]]{let b=bytes();b.view()}\nfn main()->i64{0}",
+        "type Id[T]=T\nfn escape()->Id[ByteView['static]]{let b=Bytes.new();b.view()}\nfn main()->i64{0}",
         "B003",
     );
 }
@@ -162,7 +162,7 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
     }
     for (source, code) in [
         (
-            "type CopyId[T:Copy]=T\nfn main()->i64{let b:CopyId=bytes();0}",
+            "type CopyId[T:Copy]=T\nfn main()->i64{let b:CopyId=Bytes.new();0}",
             "T001",
         ),
         (

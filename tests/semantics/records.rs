@@ -176,14 +176,14 @@ fn main() -> Result[i64, IoError] {
         Ok(index) => { index },
         Err(error) => { return Ok(2) }
     }
-    var entries: List[rows.Entry[ByteView]] = list()
+    var entries: List[rows.Entry[ByteView]] = List[_].new()
     var row = 0
     while row < index.count() {
         entries.push(index.entry(row))
         row = row + 1
     }
     let found = {
-        var key = bytes()
+        var key = Bytes.new()
         append(mut key, b"mode")
         index.find(key.view())
     }
@@ -235,7 +235,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         ),
         (
             "retained-collection",
-            "var entries: List[rows.Entry[ByteView]] = list()\nentries.push(index.entry(0))\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
+            "var entries: List[rows.Entry[ByteView]] = List[_].new()\nentries.push(index.entry(0))\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
             "B002",
         ),
         (

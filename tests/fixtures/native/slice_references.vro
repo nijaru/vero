@@ -19,14 +19,14 @@ fn main()->i64{
     let scalar:i64=91
     let number=wrap[i64](ref scalar)
     let _=print_i64(deref number.data)
-    var longs:List[i64]=list()
+    var longs:List[i64]=List[_].new()
     longs.push(101)
     longs.push(102)
     let sequence=wrap[Slice[i64]](longs.view())
     let _=print_int(sequence.data.len())
-    var one:List[int]=list()
+    var one:List[int]=List[_].new()
     one.push(11)
-    var two:List[int]=list()
+    var two:List[int]=List[_].new()
     two.push(22)
     two.push(33)
     {

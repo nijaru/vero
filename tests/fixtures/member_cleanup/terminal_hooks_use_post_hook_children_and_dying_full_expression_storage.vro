@@ -20,16 +20,16 @@ impl['a,'b] Drop for Terminal['a,'b]{
     }
 }
 fn one['a,'b](x:Terminal['a,'b])->List[Terminal['a,'b]]{
-    var xs:List[Terminal]=list();xs.push(x);xs
+    var xs:List[Terminal]=List[_].new();xs.push(x);xs
 }
-fn source()->Bytes{var b=bytes();b.push(65);b}
+fn source()->Bytes{var b=Bytes.new();b.push(65);b}
 struct Typed['a,T]{p:mut[a] i64,item:T}
 impl['a,T] Drop for Typed['a,T]{
     fn drop(self:mut Typed['a,T])->void{deref self.p=deref self.p+1}
 }
 fn main()->Result[i64,IoError]{
     var n=0
-    {var xs:List[Parent]=list();xs.push(Parent{p:mut n,child:Child.A(1)})}
+    {var xs:List[Parent]=List[_].new();xs.push(Parent{p:mut n,child:Child.A(1)})}
     print_i64(n)?
     var total=0
     var passes=0
@@ -42,7 +42,7 @@ fn main()->Result[i64,IoError]{
     var spare=4
     var i=0
     while i<2{
-        var xs:List[Typed[mut i64]]=list()
+        var xs:List[Typed[mut i64]]=List[_].new()
         xs.push(Typed{p:mut hits,item:mut spare})
         i=i+1
     }

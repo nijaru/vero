@@ -6,20 +6,20 @@ struct Token{n:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}}
 struct Row['a]{key:ref[a] int,token:Token}
 struct Nest{inner:List[int]}
-fn make(n:int)->List[int]{var xs:List[int]=list();xs.push(n);xs}
+fn make(n:int)->List[int]{var xs:List[int]=List[_].new();xs.push(n);xs}
 fn marked(n:i64)->i64{let _=print_i64(n);n}
 fn plus_one(n:int)->int{n+1}
 fn plus_ten(n:int)->int{n+10}
 fn target['a](xs:mut[a] List[i64])->mut[a] List[i64]{let _=print_i64(2);xs}
 fn abandoned()->int{
- var outer:List[Nest]=list();outer.push(Nest{inner:make(4)})
+ var outer:List[Nest]=List[_].new();outer.push(Nest{inner:make(4)})
  let _=outer[0].inner[{return 9}]
 }
-fn temporary()->List[Token]{var xs:List[Token]=list();xs.push(Token{n:91});xs}
+fn temporary()->List[Token]{var xs:List[Token]=List[_].new();xs.push(Token{n:91});xs}
 fn temp_exit()->int{let _=ref temporary()[{return 14}]}
 struct HookNest{inner:List[int],token:Token}
 fn abandoned_hook()->int{
- var outer:List[HookNest]=list();outer.push(HookNest{inner:make(1),token:Token{n:63}})
+ var outer:List[HookNest]=List[_].new();outer.push(HookNest{inner:make(1),token:Token{n:63}})
  let _=ref outer[0].inner[{return 15}]
 }
 fn main()->Result[i64,IoError]{
@@ -53,7 +53,7 @@ fn main()->Result[i64,IoError]{
   round=round+1
  }
  print_int(first[{first.push(40);first.len()-1}])?
- var outer:List[Nest]=list();outer.push(Nest{inner:make(5)})
+ var outer:List[Nest]=List[_].new();outer.push(Nest{inner:make(5)})
  print_int(outer[0].inner[{outer[0].inner.push(6);1}])?
  print_int(abandoned())?
  let escaped=loop{let _=outer[0].inner[{break 12}]}
@@ -64,33 +64,33 @@ fn main()->Result[i64,IoError]{
  add(mut writable[0],writable[0])
  print_int(writable[0])?
  let n=17
- var refs:List[ref int]=list();refs.push(ref n)
+ var refs:List[ref int]=List[_].new();refs.push(ref n)
  print_int(deref deref element(refs.view(),0))?
  let key=23
  {
-  var rows:List[Row]=list();rows.push(Row{key:ref key,token:Token{n:71}})
+  var rows:List[Row]=List[_].new();rows.push(Row{key:ref key,token:Token{n:71}})
   let row=element(rows.view(),0)
   print_int(deref row.key)?
   install(rows.view_mut(),0,Row{key:ref key,token:Token{n:72}})
   let writable_row=element_mut(rows.view_mut(),0)
   print_int(deref writable_row.key)?
  }
- var numbers:List[i64]=list();numbers.push(0)
+ var numbers:List[i64]=List[_].new();numbers.push(0)
  target(mut numbers)[{let _=marked(3);0}]=marked(1)
  print_i64(numbers[0])?
- {var tokens:List[Token]=list();tokens.push(Token{n:81});tokens[0]=Token{n:82}}
+ {var tokens:List[Token]=List[_].new();tokens.push(Token{n:81});tokens[0]=Token{n:82}}
  let _=ref temporary()[0]
  print_int(temp_exit())?
  print_int(abandoned_hook())?
  var count=0
  while count<2{count=count+1;let _=ref temporary()[{continue}]}
  print_int(count)?
- var units:List[void]=list();units.push(());units.push(())
+ var units:List[void]=List[_].new();units.push(());units.push(())
  let _=units.view()[1]
  print_int(units.len())?
  var moved=make(1)
  print_int(moved[{let prior=moved;moved=make(42);let _=prior;0}])?
- var callbacks:List[fnptr(int)->int]=list();callbacks.push(plus_one)
+ var callbacks:List[fnptr(int)->int]=List[_].new();callbacks.push(plus_one)
  print_int(callbacks[0]({callbacks[0]=plus_ten;5}))?
  print_int(callbacks[0](5))?
  Ok(0)

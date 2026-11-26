@@ -146,8 +146,8 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
     for source in [
         "fn f(n:i64)->i64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}\nfn main()->i64{f(2)}",
         "fn main()->i64{if true{return 7}else\nif false{8}else{9}}",
-        "enum E{A(Bytes),B}\nfn main()->i64{let e=E.A(bytes());match ref e{_=>{()}};let moved=move e;0}",
-        "enum E{A(Bytes),B}\nfn main()->i64{var e=E.A(bytes());match mut e{_=>{e=E.B;()}};0}",
+        "enum E{A(Bytes),B}\nfn main()->i64{let e=E.A(Bytes.new());match ref e{_=>{()}};let moved=move e;0}",
+        "enum E{A(Bytes),B}\nfn main()->i64{var e=E.A(Bytes.new());match mut e{_=>{e=E.B;()}};0}",
         "fn f(x:Result[never,i64])->i64{loop{match x{Err(n)=>{return n},_=>{break true}}}}\nfn main()->i64{f(Err(7))}",
         "enum Empty{}\nfn f(x:Empty)->never{match x{_=>{()}}}\nfn main()->i64{0}",
         "fn main()->i64{match 7{_=>{0}}}",
@@ -180,7 +180,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
             "N002",
         ),
         (
-            "enum E{A(Bytes)}\nfn main()->i64{let e=E.A(bytes());match e{_=>{()}};match e{_=>{0}}}",
+            "enum E{A(Bytes)}\nfn main()->i64{let e=E.A(Bytes.new());match e{_=>{()}};match e{_=>{0}}}",
             "B001",
         ),
         (
@@ -199,7 +199,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         rejects(source, code);
     }
     check_source(
-        "struct Hold['a]{owner:ref[a] Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->i64{let owner=bytes();let e=E.A(Hold{owner:ref owner});match e{_=>{let taken=move owner;()}};0}",
+        "struct Hold['a]{owner:ref[a] Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->i64{let owner=Bytes.new();let e=E.A(Hold{owner:ref owner});match e{_=>{let taken=move owner;()}};0}",
     ).unwrap();
 }
 
@@ -236,8 +236,6 @@ fn main()->Count{let text=Text.new();let row=Row{view:text.as_bytes()};i64.from(
 #[test]
 fn public_builtin_names_have_one_reservation_and_resolution_contract() {
     for name in [
-        "bytes",
-        "list",
         "replace",
         "swap",
         "read_file",
@@ -254,6 +252,12 @@ fn public_builtin_names_have_one_reservation_and_resolution_contract() {
             "N004",
         );
         check_source(&format!("fn main()->i64{{let {name}=7;{name}}}")).unwrap();
+    }
+    for name in ["bytes", "list"] {
+        check_source(&format!(
+            "fn {name}()->i64{{7}}\nfn main()->i64{{{name}()}}"
+        ))
+        .unwrap();
     }
     check_source("fn argument()->i64{7}\nfn main()->i64{argument()}").unwrap();
     rejects("fn main()->i64{let _=argument(0);0}", "N002");

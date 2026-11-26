@@ -92,7 +92,7 @@ another file fails to format. A directory requires one of these two flags.
 ```vero
 fn write(input: ByteView) -> Result[void, IoError] { print_view(input) }
 fn main() -> Result[i64, IoError] {
-    var data = bytes()
+    var data = Bytes.new()
     data.push(75)
     write(data.view())?
     Ok(0)
@@ -275,8 +275,8 @@ fn choose[T](first: bool, left: T, right: T) -> T {
 }
 fn overwrite[T](target: mut T, value: T) -> void { deref target = value }
 fn main() -> i64 {
-    var data = choose(true, bytes(), bytes())
-    overwrite(mut data, bytes())
+    var data = choose(true, Bytes.new(), Bytes.new())
+    overwrite(mut data, Bytes.new())
     discard(data)
     let n: u8 = identity(7)
     i64.from(copied(reference(ref n)))
@@ -1882,8 +1882,6 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | Free operation | Current result |
 |---|---|
 | assert(condition) | bool input, void on true; defined trap on false |
-| bytes() | Empty owned Bytes |
-| list() | Empty owned List[T], inferred from local constraints |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |
 | print_i64(value) | Result[void,IoError], signed decimal plus LF then flush |
@@ -1891,12 +1889,13 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | print_int(value) | Result[void,IoError], native signed decimal plus LF then flush |
 | print_uint(value) | Result[void,IoError], native unsigned decimal plus LF then flush |
 
-The accepted [container constructors](core-design.md#4-nominal-data-and-ordinary-containers)
-use `List[T].new()` and `Bytes.new()`; the current compiler still uses the free
-`list()`/`bytes()` operations above. The generic container/alias migration must
-replace that surface, not add compatibility spellings. The accepted prelude's
-unqualified `print` exact-byte convenience is not implemented; the compiler exposes
-`print_view` and the typed decimal printers listed above.
+Use `List[T].new()` or `Bytes.new()` to construct an empty owner without allocating.
+`List[_].new()` lets the ordinary local constraints determine the element type.
+`Bytes.new` can form a function pointer; to take a pointer to List construction,
+wrap the builtin in an ordinary function. The old prelude `list()` and `bytes()` operations no longer exist. Bytes and List[u8]
+remain distinct in the current implementation; their alias unification is not yet
+delivered. The accepted prelude's unqualified `print` exact-byte convenience is not
+implemented; use `print_view` and the typed decimal printers listed above.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Callers can use
 Argument when a required process argument is absent. Path bytes are preserved

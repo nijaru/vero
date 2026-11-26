@@ -7,12 +7,12 @@ impl Drop for Zero {
 fn touch(value: mut Zero) -> void { let _ = print_i64(50) }
 
 fn main() -> i64 {
-    var empty: List[never] = list()
+    var empty: List[never] = List[_].new()
     let (a, b) = parts.split(empty.view_mut(), 0)
     let _ = print_int(a.len())
     let _ = print_int(b.len())
 
-    var units: List[void] = list()
+    var units: List[void] = List[_].new()
     units.push(())
     let (a, b) = units.view_mut().split_at_mut(1)
     let _ = print_int(a.len())
@@ -21,7 +21,7 @@ fn main() -> i64 {
     let _ = print_int(a.len())
     let _ = print_int(b.len())
 
-    var zeros: List[Zero] = list()
+    var zeros: List[Zero] = List[_].new()
     zeros.push(Zero {})
     zeros.push(Zero {})
     let (left, right) = parts.split(zeros.view_mut(), 1)
@@ -35,7 +35,7 @@ fn main() -> i64 {
     let _ = zeros
     let _ = print_i64(80)
 
-    var mixed: List[(u8, i64, void)] = list()
+    var mixed: List[(u8, i64, void)] = List[_].new()
     mixed.push((1, 10, ()))
     mixed.push((2, 20, ()))
     mixed.push((3, 30, ()))

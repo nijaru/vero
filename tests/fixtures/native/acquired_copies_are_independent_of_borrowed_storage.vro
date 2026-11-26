@@ -7,7 +7,7 @@ struct Packet { data: Bytes, count: i64 }
 enum Choice { Value(Row), Empty }
 fn and_flag(flag: mut bool) -> bool { true and deref flag }
 fn or_field(flags: ref Flags) -> bool { false or flags.enabled }
-fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
+fn packet() -> Packet { Packet { data: Bytes.new(), count: 4 } }
 fn copy_row(source: mut Row) -> Row {
     let copy = deref source
     source.count = 9
@@ -23,7 +23,7 @@ fn main() -> Result[i64, IoError] {
     let before = copy_row(mut row)
     print_i64(before.count)?
     print_i64(row.count)?
-    var rows: List[Row] = list()
+    var rows: List[Row] = List[_].new()
     rows.push(before)
     let element = rows[0]
     rows.push(Row { count: 7 })

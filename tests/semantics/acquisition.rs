@@ -72,12 +72,12 @@ fn hold['a,'b](slot: mut[b] Holder['a]) -> mut[b] Holder['a] { slot }
 fn inspect['a,'b](slot: ref[b] Holder['a]) -> i64 { deref slot.p }
 "#;
     for body in [
-        "let a=bytes();let b=a;let c=relay(b);let packet=Packet{bytes:c};i64.from(packet.take().len())",
-        "let packet=Packet{bytes:bytes()};let Packet{bytes}=packet;i64.from(bytes.len())",
-        "let a=move bytes();i64.from(relay(a).len())",
+        "let a=Bytes.new();let b=a;let c=relay(b);let packet=Packet{bytes:c};i64.from(packet.take().len())",
+        "let packet=Packet{bytes:Bytes.new()};let Packet{bytes}=packet;i64.from(bytes.len())",
+        "let a=move Bytes.new();i64.from(relay(a).len())",
         "let n=7;shared(ref n)",
         "let n=7;let _=print_i64(deref (ref n));0",
-        "let n=7;var refs:List[ref i64]=list();refs.push(ref n);deref refs[0]",
+        "let n=7;var refs:List[ref i64]=List[_].new();refs.push(ref n);deref refs[0]",
         "var n=7;shared(ref n)",
         "let n=7;var h=Holder{p:ref n};let parent=hold(mut h);inspect(ref deref parent)",
         "let n=7;let p=ref n;nested(ref p)+nested(ref p)",
@@ -105,12 +105,12 @@ fn record_shorthand_uses_ordinary_lookup_acquisition_and_loans() {
         ("let left=7;let _=Pair{left};0", "T001", "missing fields"),
         ("let other=7;let _=Hold{other};0", "N002", "unknown field"),
         (
-            "let value=bytes();let held=Hold{value};i64.from(value.len())",
+            "let value=Bytes.new();let held=Hold{value};i64.from(value.len())",
             "B001",
             "moved",
         ),
         (
-            "var data=bytes();let value=data.view();let held=Hold{value};data.push(1);i64.from(held.value.len())",
+            "var data=Bytes.new();let value=data.view();let held=Hold{value};data.push(1);i64.from(held.value.len())",
             "B002",
             "loan",
         ),
@@ -172,7 +172,7 @@ fn main() -> Result[i64, IoError] {
     print_i64(after.first)?
     print_i64(before.first)?
     print_i64(first)?
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
     let value = data.view()
     let held = Hold { value }
@@ -211,7 +211,7 @@ fn via_payload_reversed[T](left: T, right: Payload[T]) -> void {}
 fn wrap[T](value: T) -> Out[T] { Out { value } }
 "#;
     for body in [
-        "let data=bytes();let _=inspect(data);i64.from(data.len())",
+        "let data=Bytes.new();let _=inspect(data);i64.from(data.len())",
         "let n:i64=7;let p=ref n;let q=ref p;read(q)",
         "var n:i64=7;let p=mut n;let _=read(p);deref p=8;deref p",
         "let n:i64=7;let p=ref n;let q=ref p;observe[i64](p,q);observe[i64](q,p);0",
@@ -239,8 +239,8 @@ fn wrap[T](value: T) -> Out[T] { Out { value } }
         "let n:i64=7;identity[i64](ref n)",
         "let n:i64=7;let p=ref n;let q=ref p;let _=PairRef{left:p,right:q};0",
         "let n:i64=7;let p=ref n;let q=ref p;let _=PairRef{right:q,left:p};0",
-        "let n:i64=7;let refs:List[ref i64]=list();via_payload(Payload{values:refs},n);0",
-        "let n:i64=7;let refs:List[ref i64]=list();via_payload_reversed(n,Payload{values:refs});0",
+        "let n:i64=7;let refs:List[ref i64]=List[_].new();via_payload(Payload{values:refs},n);0",
+        "let n:i64=7;let refs:List[ref i64]=List[_].new();via_payload_reversed(n,Payload{values:refs});0",
         "let n:i64=7;let p=ref n;let q=ref p;let r=ref q;observe_refs(q,r);0",
         "let n:i64=7;let p=ref n;let q=ref p;let r=ref q;observe_refs(r,q);0",
     ] {
@@ -271,7 +271,7 @@ fn edit(value: mut i64) -> void { deref value = 8 }
         "let n:i64=7;let held=Hold{value:n};deref held.value",
         "let n:i64=7;let held:Choice=Choice.Item(n);let Choice.Item(p)=held;deref p",
         "let n:i64=7;deref view(n)",
-        "let n:i64=7;let _=inspect(bytes());n",
+        "let n:i64=7;let _=inspect(Bytes.new());n",
         "accept(.Ready);0",
         "accept(identity(.Ready));0",
     ] {
@@ -280,7 +280,7 @@ fn edit(value: mut i64) -> void { deref value = 8 }
     }
     for (body, code) in [
         (
-            "let data=bytes();let _=inspect(move data);i64.from(data.len())",
+            "let data=Bytes.new();let _=inspect(move data);i64.from(data.len())",
             "B001",
         ),
         ("let n:i64=7;let p=ref n;let _=read(move deref p);0", "B001"),
@@ -294,7 +294,7 @@ fn edit(value: mut i64) -> void { deref value = 8 }
         ),
         ("let p:ref i64=identity(7);deref p", "B003"),
         (
-            "var data=bytes();let view=bytes_view(data);data.push(7);i64.from(view.len())",
+            "var data=Bytes.new();let view=bytes_view(data);data.push(7);i64.from(view.len())",
             "B002",
         ),
     ] {
@@ -353,7 +353,7 @@ fn main() -> Result[i64, IoError] {
     reserved=6
     print_i64(reserved)?
     {
-        var values:List[Item]=list()
+        var values:List[Item]=List[_].new()
         values.push(Item{n:12})
         print_i64(inspect(values[0]))?
     }
@@ -444,7 +444,10 @@ fn lend(value: mut i64) -> mut i64 { value }
 fn redirect['a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = other }
 "#;
     for (body, code) in [
-        ("let a=bytes();let b=a;i64.from(a.len()+b.len())", "B001"),
+        (
+            "let a=Bytes.new();let b=a;i64.from(a.len()+b.len())",
+            "B001",
+        ),
         ("let a=Item{n:11};let b=a;a.take()", "B001"),
         (
             "var n=1;let parent=mut n;let child=mut deref parent;let copied=number(deref parent);deref child=2;copied",
@@ -459,10 +462,13 @@ fn redirect['a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = 
             "B002",
         ),
         (
-            "var a=bytes();let view=a.view();take(a);i64.from(view.len())",
+            "var a=Bytes.new();let view=a.view();take(a);i64.from(view.len())",
             "B002",
         ),
-        ("let a=bytes();if true{take(a)};i64.from(a.len())", "B001"),
+        (
+            "let a=Bytes.new();if true{take(a)};i64.from(a.len())",
+            "B001",
+        ),
         (
             "var n=1;let parent=mut n;edit(move parent);deref parent",
             "B001",
@@ -483,7 +489,7 @@ fn redirect['a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = 
         ("let p={let n=7;let r=ref n;inside(ref r)};deref p", "B003"),
         ("let p=inside(ref (ref 7));deref p", "B003"),
         (
-            "var n=7;let p=mut n;var refs:List[mut i64]=list();refs.push(p);deref p",
+            "var n=7;let p=mut n;var refs:List[mut i64]=List[_].new();refs.push(p);deref p",
             "B001",
         ),
         (

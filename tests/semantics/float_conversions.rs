@@ -292,7 +292,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             }
         }
     }
-    source.push_str("let _=exact(f64.NAN);let _=exact(1.5);print_i64(match i8.try_from_trunc(effect()){Ok(n)=>{i64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->f64{let _=print_view(b\"E\");128.0}\nfn exact(x:f64)->Result[f32,NumericError]{var owner=bytes();owner.push(65);let y=f32.try_from(x)?;Ok(y)}");
+    source.push_str("let _=exact(f64.NAN);let _=exact(1.5);print_i64(match i8.try_from_trunc(effect()){Ok(n)=>{i64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->f64{let _=print_view(b\"E\");128.0}\nfn exact(x:f64)->Result[f32,NumericError]{var owner=Bytes.new();owner.push(65);let y=f32.try_from(x)?;Ok(y)}");
     let binary = directory.build(&source, "float-formats");
     expect(
         &Command::new(binary).arg("A").output().unwrap(),

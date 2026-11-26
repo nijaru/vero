@@ -7,10 +7,10 @@ use vero::check_source;
 fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
     for source in [
         "struct Node{children:List[Node],n:i64}\nfn child['a](node:ref[a] Node)->ref[a] Node{ref node.children[0]}\nfn main()->i64{0}",
-        "struct A{next:List[B]}\nenum B{End,More(A)}\nfn main()->i64{let a=A{next:list()};let b=B.More(move a);match b{B.End=>{0},B.More(a)=>{i64.from(a.next.len())}}}",
-        "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:mut Tree['y,'x])->void{}}\nfn main()->i64{let t:Tree['static,'static]=Tree{children:list()};0}",
+        "struct A{next:List[B]}\nenum B{End,More(A)}\nfn main()->i64{let a=A{next:List[_].new()};let b=B.More(move a);match b{B.End=>{0},B.More(a)=>{i64.from(a.next.len())}}}",
+        "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:mut Tree['y,'x])->void{}}\nfn main()->i64{let t:Tree['static,'static]=Tree{children:List[_].new()};0}",
         "struct Token['a,'b]{}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:mut Token['y,'x])->void{}}\nstruct A['a,'b]{next:List[B['a,'b]]}\nstruct B['a,'b]{next:List[A['a,'b]],token:Token['a,'b]}\nfn inspect['a,'b](a:A['a,'b])->i64{0}\nfn main()->i64{0}",
-        "struct Tree{children:List[Tree]}\nstruct Wrapper['a]{tree:Tree,p:ref[a] i64}\nfn main()->i64{let n=7;let w=Wrapper{tree:Tree{children:list()},p:ref n};deref w.p}",
+        "struct Tree{children:List[Tree]}\nstruct Wrapper['a]{tree:Tree,p:ref[a] i64}\nfn main()->i64{let n=7;let w=Wrapper{tree:Tree{children:List[_].new()},p:ref n};deref w.p}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }
@@ -29,19 +29,19 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
         ),
         ("struct R['a]{next:ref[a] R['a]}\nfn main()->i64{0}", "T010"),
         (
-            "struct R{next:List[R]}\nfn take(r:R)->void{}\nfn main()->i64{let r=R{next:list()};take(r);i64.from(r.next.len())}",
+            "struct R{next:List[R]}\nfn take(r:R)->void{}\nfn main()->i64{let r=R{next:List[_].new()};take(r);i64.from(r.next.len())}",
             "B001",
         ),
         (
-            "struct R{next:List[R]}\nfn main()->i64{var r=R{next:list()};r.next.push(move r);0}",
+            "struct R{next:List[R]}\nfn main()->i64{var r=R{next:List[_].new()};r.next.push(move r);0}",
             "B002",
         ),
         (
-            "struct R{next:List[R],n:i64}\nfn child['a](r:ref[a] R)->ref[a] R{ref r.next[0]}\nfn main()->i64{var r=R{next:list(),n:0};r.next.push(R{next:list(),n:1});let p=child(ref r);r.next.push(R{next:list(),n:2});p.n}",
+            "struct R{next:List[R],n:i64}\nfn child['a](r:ref[a] R)->ref[a] R{ref r.next[0]}\nfn main()->i64{var r=R{next:List[_].new(),n:0};r.next.push(R{next:List[_].new(),n:1});let p=child(ref r);r.next.push(R{next:List[_].new(),n:2});p.n}",
             "B002",
         ),
         (
-            "struct R{next:List[R],n:i64}\nfn main()->i64{let p={let r=R{next:list(),n:0};ref r};p.n}",
+            "struct R{next:List[R],n:i64}\nfn main()->i64{let p={let r=R{next:List[_].new(),n:0};ref r};p.n}",
             "B003",
         ),
     ] {

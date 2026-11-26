@@ -33,7 +33,7 @@ fn before_key(ref row: Row, ref key: int) -> bool {
 }
 
 fn main() -> Result[void, IoError] {
-    var rows: List[Row] = list()
+    var rows = List[Row].new()
     rows.push(Row {key: 3, token: Token {id: 30}})
     rows.push(Row {key: 1, token: Token {id: 11}})
     rows.push(Row {key: 4, token: Token {id: 40}})

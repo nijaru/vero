@@ -10,6 +10,10 @@ pub struct PushError[T] {
 }
 
 impl Bytes {
+    pub fn new() -> Bytes {
+        _bytes_new()
+    }
+
     pub fn try_reserve(self: mut Bytes, additional: int) -> Result[void, AllocationError] {
         # Negative counts trap. Nonnegative requests return 0 (success), 1
         # (allocator refusal), or 2 (count/layout overflow).

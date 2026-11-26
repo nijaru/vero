@@ -240,7 +240,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         pub struct Handle['a]{pub p:mut[a] i64}
         pub struct Secret['a]{hidden:ByteView['a]}
         pub fn make['a](tag:ByteView['a])->Answer['a]{
-            var data:Bytes=bytes()
+            var data:Bytes=Bytes.new()
             data.push(88)
             Answer['a].Ok(Family['a,'static]{tag:tag,data:move data})
         }
@@ -251,9 +251,9 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         r#"
         import "library.vro" as lib
         fn main()->Result[i64,IoError]{
-            var input:Bytes=bytes()
+            var input:Bytes=Bytes.new()
             input.push(65)
-            let family=lib.Family['_,'static]{tag:input.view(),data:bytes()}
+            let family=lib.Family['_,'static]{tag:input.view(),data:Bytes.new()}
             let lib.Packet['_,'static]{tag:first,data:_}=move family
             print_view(first)?
             let choice=lib.Selected['_].Full(lib.make['_](input.view())?)
@@ -265,7 +265,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
                 },
                 lib.Choice['_].Empty=>{}
             }
-            let literal=lib.Family['static,'static]{tag:b"B",data:bytes()}
+            let literal=lib.Family['static,'static]{tag:b"B",data:Bytes.new()}
             print_view(literal.tag)?
             print_view(b"\n")?
             print_i64(lib.Count['static].from(7))?
@@ -293,7 +293,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};i64.from(packet.tag.len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:Bytes.new()};i64.from(packet.tag.len())}",
             "B003",
         ),
         (
@@ -331,10 +331,10 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         import "library.vro" as lib
         fn main()->Result[i64,IoError]{
             print_view(lib.echo['static](b"A"))?
-            var buffer:Bytes=bytes()
+            var buffer:Bytes=Bytes.new()
             buffer.push(66)
             print_view(lib.forward['_](buffer.view()))?
-            print_view(lib.cleanup['_](bytes(),b"C")?)?
+            print_view(lib.cleanup['_](Bytes.new(),b"C")?)?
             var number=6
             let p=lib.bump['_](mut number)
             print_i64(deref p)?
@@ -365,7 +365,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=bytes();data.push(65);i64.from(lib.echo['static](data.view()).len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);i64.from(lib.echo['static](data.view()).len())}",
             "B003",
         ),
     ] {
@@ -401,7 +401,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
             text.push_str(&format!("print_i64(numbers.Count.{method}({value}))?\n"));
             expected.push_str(&format!("{value}\n"));
         }
-        text.push_str(&format!("match numbers.convert(bytes(),{value}){{Ok(n)=>{{print_i64(n)?;()}},Err(e)=>{{print_i64(999)?;()}}}}\n"));
+        text.push_str(&format!("match numbers.convert(Bytes.new(),{value}){{Ok(n)=>{{print_i64(n)?;()}},Err(e)=>{{print_i64(999)?;()}}}}\n"));
         expected.push_str(&format!("{value}\n"));
     }
     text.push_str(r#"
@@ -461,10 +461,10 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         pub type Ref['a]=ref[a] i64
         pub type Exclusive['a]=mut[a] i64
         pub fn make['a](tag:ByteView['a])->Outcome['a]{
-            var owned=bytes()
+            var owned=Bytes.new()
             owned.push(88)
-            var values:List[Bytes]=list()
-            values.push(bytes())
+            var values:List[Bytes]=List[_].new()
+            values.push(Bytes.new())
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
         pub fn identity['a](p:Ref['a])->Ref['a]{p}
@@ -478,7 +478,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         import "library.vro" as lib
         pub fn tick()->i64{3}
         fn main()->Result[i64,IoError]{
-            var data=bytes()
+            var data=Bytes.new()
             data.push(65)
             let packet=lib.make(data.view())?
             let lib.Family{tag,owned,values}=move packet
@@ -515,7 +515,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         r#"
         import "library.vro" as lib
         pub fn tick()->i64{3}
-        fn main()->i64{let data=bytes();lib.strict(data.view(),4)}
+        fn main()->i64{let data=Bytes.new();lib.strict(data.view(),4)}
     "#,
     );
     let output = cli().arg("check").arg(&source).output().unwrap();
@@ -543,7 +543,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         pub struct Opaque {secret:Count}
         pub type Token=Opaque
         pub fn make()->Bag {
-            var b=bytes();b.push(65)
+            var b=Bytes.new();b.push(65)
             Bag{data:move b,n:7}
         }
         pub fn label(v:Label)->ByteView {v}
@@ -561,7 +561,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
             print_view(data.view())?
             print_i64(n)?
             print_i64(i64.from(library.label(b"hello").len()))?
-            let choice=library.Outcome.Data(library.Bag{data:bytes(),n:8})
+            let choice=library.Outcome.Data(library.Bag{data:Bytes.new(),n:8})
             match choice {
                 library.Outcome.Data(p)=>{
                     let Payload{data:_,n}=move p
@@ -626,15 +626,15 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         fn keep(b:ref Bytes,n:i64)->i64 { i64.from(b.len())+n }
         fn early()->Bytes {
             'done:loop {
-                var discarded=bytes();discarded.push(90)
-                var returned=bytes();returned.push(65)
+                var discarded=Bytes.new();discarded.push(90)
+                var returned=Bytes.new();returned.push(65)
                 unfinished(move discarded,{break 'done returned})
             }
         }
         fn parts()->List[Bytes] {
             loop {
-                var parts:List[Bytes]=list()
-                var piece=bytes();piece.push(66)
+                var parts:List[Bytes]=List[_].new()
+                var piece=Bytes.new();piece.push(66)
                 parts.push(move piece)
                 break parts
             }
@@ -643,7 +643,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(i64.from(pieces.len()))?
-            var prefix=bytes();prefix.push(67)
+            var prefix=Bytes.new();prefix.push(67)
             print_i64(keep(ref prefix,loop{break 4}))?
             var n=0
             let found='outer:loop {
@@ -664,7 +664,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             print_i64(n)?
             n=0
             let last=loop {
-                var work=bytes();work.push(68)
+                var work=Bytes.new();work.push(68)
                 n=n+1
                 if n<3{continue}
                 break work.len()
@@ -697,62 +697,62 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
     for (name, body, prefix) in [
         (
             "short-move",
-            "let b = bytes()\nlet n = flag and { let _ = consume(move b)\nreturn 7 }\ni64.from(b.len())",
+            "let b = Bytes.new()\nlet n = flag and { let _ = consume(move b)\nreturn 7 }\ni64.from(b.len())",
             "",
         ),
         (
             "short-origin",
-            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\ni64.from(v.len())",
+            "let a = Bytes.new()\nvar b = Bytes.new()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\ni64.from(v.len())",
             "",
         ),
         (
             "assignment",
-            "var b = bytes()\nlet v = b.view()\nif flag { b = { return 7 } }\ni64.from(v.len())",
+            "var b = Bytes.new()\nlet v = b.view()\nif flag { b = { return 7 } }\ni64.from(v.len())",
             "",
         ),
         (
             "if-condition",
-            "let b = bytes()\nif flag { if { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { if { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
             "",
         ),
         (
             "while-condition",
-            "let b = bytes()\nif flag { while { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { while { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
             "",
         ),
         (
             "call",
-            "let b = bytes()\nif flag { let n = number({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = number({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "unary",
-            "let b = bytes()\nif flag { let n = -{ let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = -{ let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
             "",
         ),
         (
             "binary",
-            "let b = bytes()\nif flag { let n = effect(3) + { let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = effect(3) + { let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
             "3\n",
         ),
         (
             "record",
-            "let b = bytes()\nif flag { let n = Pending { data: bytes(), marker: effect(4), n: { let _ = consume(move b)\nreturn 7 } } }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = Pending { data: Bytes.new(), marker: effect(4), n: { let _ = consume(move b)\nreturn 7 } } }\ni64.from(b.len())",
             "4\n",
         ),
         (
             "variant",
-            "let b = bytes()\nif flag { let n = Choice.Value({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = Choice.Value({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "builtin",
-            "let b = bytes()\nif flag { let _ = print_i64({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let _ = print_i64({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "mut-argument",
-            "let b = bytes()\nif flag { let n = mutate({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
+            "let b = Bytes.new()\nif flag { let n = mutate({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
     ] {
@@ -826,7 +826,7 @@ fn main() -> Result[i64, IoError] {{
             "bottom.vro",
             format!(
                 r#"
-fn stop()->never{{let list:List[never]=list();list[0]}}
+fn stop()->never{{let list:List[never]=List[_].new();list[0]}}
 fn target(a:i64,b:i64)->i64{{let _=print_i64(999);a+b}}
 fn effect()->i64{{let _=print_i64(2);2}}
 fn main()->i64{{{body}}}
@@ -972,7 +972,7 @@ fn main()->Result[i64,IoError] {
             r#"
 struct Bundle['a] { p:mut[a] i64, data:Bytes }
 fn bundle['a](p:mut[a] i64, mark:i64)->Bundle['a] {
- var data=bytes()
+ var data=Bytes.new()
  data.push(u8.from(mark))
  Bundle{p:move p,data:move data}
 }
@@ -1102,13 +1102,13 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
         }
         struct Owned {data:Bytes,nested:List[Bytes]}
         fn owned()->Owned {
-            var nested:List[Bytes]=list()
-            nested.push(bytes())
-            Owned{data:bytes(),nested:move nested}
+            var nested:List[Bytes]=List[_].new()
+            nested.push(Bytes.new())
+            Owned{data:Bytes.new(),nested:move nested}
         }
         fn consume(var owner:Owned)->Result[Owned,Fault] {
             owner.data.push(10)
-            let _scratch=bytes()
+            let _scratch=Bytes.new()
             let amount=(9223372036854775807).try_add(1)?
             owner.data.push(u8.from(amount))
             Ok(move owner)
@@ -1514,9 +1514,9 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         ("slice", "let v = b\"x\".slice(1, 0)\ni64.from(v.len())"),
         (
             "byte-conversion",
-            "var b = bytes()\nb.push(u8.from(256))\n0",
+            "var b = Bytes.new()\nb.push(u8.from(256))\n0",
         ),
-        ("set", "var b = bytes()\nb.set(0, 1)\n0"),
+        ("set", "var b = Bytes.new()\nb.set(0, 1)\n0"),
         ("status", "256"),
     ] {
         let source = directory.write("trap.vro", format!("fn main() -> i64 {{ {body} }}"));
@@ -1916,7 +1916,7 @@ fn byte_lines_views_outlive_the_cursor_and_preserve_exact_delimiters() {
     let source = r#"
 import std.bytes.{equal, lines}
 fn main() -> i64 {
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
     data.push(13)
     data.push(10)
@@ -2140,8 +2140,8 @@ fn insert[T](target: mut List[T], item: T) -> Result[void, PushError[T]] {
     target.try_push(item)
 }
 fn main() -> Result[i64, AllocationError] {
-    var values: List[Bytes] = list()
-    var item = bytes()
+    var values: List[Bytes] = List[_].new()
+    var item = Bytes.new()
     item.push(77)
     match insert(mut values, item) {
         Ok(()) => {},
@@ -2173,7 +2173,7 @@ fn byte_equality_compares_contents_of_independent_views() {
         "main.vro",
         r#"import std.bytes as byte
 fn main() -> i64 {
-    var data = bytes()
+    var data = Bytes.new()
     data.push(0xff)
     data.push(0)
     data.push(0x41)

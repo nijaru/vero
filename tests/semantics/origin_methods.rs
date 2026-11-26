@@ -24,8 +24,8 @@ impl['bound] Token['bound] where 'bound:'static {
 #[test]
 fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() {
     for body in [
-        "var b=bytes();b.push(65);let row=Row.new(b.view());i64.from(row.read().len())",
-        "var b=bytes();let row=Alias['_].new(b.view());i64.from(row.independent['static](b\"S\").len())",
+        "var b=Bytes.new();b.push(65);let row=Row.new(b.view());i64.from(row.read().len())",
+        "var b=Bytes.new();let row=Alias['_].new(b.view());i64.from(row.independent['static](b\"S\").len())",
         "let row=Row['static].new(b\"S\");row.size()",
         "var row=Row.new(b\"S\");row.bump();let p=row.borrow();deref p",
         "Token['static].count()+Token.count()",
@@ -114,7 +114,7 @@ fn elided(value:ref i64)->ref i64{value}
     for body in [
         "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",ref n);i64.from(p.select['static](b\"S\",ref n).len())",
         "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",ref n);i64.from(Pair['static,'static].select['static](ref p,b\"S\",ref n).len())",
-        "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",ref n);i64.from(p.borrow['_]().len())",
+        "let n=1;var b=Bytes.new();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",ref n);i64.from(p.borrow['_]().len())",
         "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",ref n);i64.from(Pair.borrow['_](ref p).len())",
         "let n=1;deref elided(ref n)",
     ] {
@@ -140,7 +140,7 @@ fn elided(value:ref i64)->ref i64{value}
             "N002",
         ),
         (
-            "let n=1;var b=bytes();Pair['static,'static].new['static](b.view(),b\"B\",b\"C\",ref n);0",
+            "let n=1;var b=Bytes.new();Pair['static,'static].new['static](b.view(),b\"B\",b\"C\",ref n);0",
             "B003",
         ),
         (
@@ -169,7 +169,7 @@ fn native_origin_methods_keep_lending_slot_cleanup_and_prefix_contracts() {
 import "row.vro" as r
 fn fail['a](row:r.Row['a])->Result[i64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[i64,IoError]{
-    var data=bytes();data.push(65)
+    var data=Bytes.new();data.push(65)
     var a=r.Alias['_].new_with['static](data.view(),b"S",ref 1)
     a.print()?
     print_view(a.independent['static](b"S"))?

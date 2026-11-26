@@ -321,8 +321,8 @@ fn known_message_ports_do_not_become_opaque_view_suppliers_or_erase_acquisition_
         let source = format!(
             r#"{helper}
 fn exercise(good:bool)->Result[i64,IoError]{{
-    var message=bytes();message.push(109)
-    var first=bytes();first.push(97);var second=bytes();second.push(98)
+    var message=Bytes.new();message.push(109)
+    var first=Bytes.new();first.push(97);var second=Bytes.new();second.push(98)
     let message_view={}
     let first_view={};let second_view={}
     let diagnostic=Diagnostic{{code:41,message:message_view}}
@@ -354,7 +354,7 @@ fn main()->Result[i64,IoError]{{let _=exercise(true)?;exercise(false)}}"#,
         let acquisition = format!(
             r#"{helper}
 fn main()->Result[i64,IoError]{{
-    var first=bytes();first.push(109);let second=bytes()
+    var first=Bytes.new();first.push(109);let second=Bytes.new()
     let diagnostic=Diagnostic{{code:41,message:{}}}
     let _=attempt(false,diagnostic,first,second)
     Ok(0)
@@ -412,9 +412,9 @@ fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
         let outside = original
             .replace(declaration, "let message_view=outside")
             .replace(
-                "var message=bytes();message.push(109)",
+                "var message=Bytes.new();message.push(109)",
                 &format!(
-                    "var message=bytes();message.push(109)\n    {}",
+                    "var message=Bytes.new();message.push(109)\n    {}",
                     declaration.replace("message_view", "outside")
                 ),
             )
@@ -439,8 +439,8 @@ fn indirect_metadata_keeps_opaque_suppliers_and_acquisition_loans_distinct() {
     let source = format!(
         r#"{helper}
 fn exercise(good:bool)->Result[i64,IoError]{{
-    var message=bytes();message.push(109)
-    var first_data=bytes();first_data.push(97);var second_data=bytes();second_data.push(98)
+    var message=Bytes.new();message.push(109)
+    var first_data=Bytes.new();first_data.push(97);var second_data=Bytes.new();second_data.push(98)
     var diagnostic=Diagnostic{{code:41,message:message.view()}}
     let first=Diagnostic{{code:7,message:first_data.view()}}
     let second=Diagnostic{{code:9,message:second_data.view()}}
@@ -469,7 +469,7 @@ fn main()->Result[i64,IoError]{{let _=exercise(true)?;exercise(false)}}
     let acquisition = format!(
         r#"{helper}
 fn main()->Result[i64,IoError]{{
-    var first=bytes();first.push(109);let second=bytes()
+    var first=Bytes.new();first.push(109);let second=Bytes.new()
     let diagnostic=Diagnostic{{code:41,message:first.view()}}
     let _=attempt(false,ref diagnostic,first,second)
     Ok(0)
@@ -480,7 +480,7 @@ fn main()->Result[i64,IoError]{{
     let shared_data = format!(
         r#"{helper}
 fn main()->Result[i64,IoError]{{
-    var message=bytes();message.push(109)
+    var message=Bytes.new();message.push(109)
     let view=message.view()
     var diagnostic=Diagnostic{{code:41,message:view}}
     let actual=recover(attempt(false,ref diagnostic,view,view))
@@ -597,7 +597,7 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
             ("right_supplier", "Err(0)".to_owned(), format!("Ok({view})")),
         ] {
             let body = format!(
-                "\nfn {name}()->Result[i64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    let _=outcome\n    Ok(0)\n}}"
+                "\nfn {name}()->Result[i64,IoError]{{\n    var x=1;var y=2\n    var seed=Bytes.new();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    let _=outcome\n    Ok(0)\n}}"
             );
             let invalid = body.replace("    let _=outcome", "    seed.push(67)\n    let _=outcome");
             reject_at(
@@ -618,8 +618,8 @@ fn collapsed_message_tags_preserve_independent_cleanup_publication() {
         r#"{POOL}
 {helper}
 fn exercise(good:bool,present:bool)->Result[i64,IoError]{{
-    var first=bytes();first.push(97)
-    var second=bytes();second.push(98)
+    var first=Bytes.new();first.push(97)
+    var second=Bytes.new();second.push(98)
     {{
         var a=Pool.new(first.view());var b=Pool.new(second.view())
         {{

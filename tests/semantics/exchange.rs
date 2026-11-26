@@ -10,12 +10,12 @@ impl['a] Drop for Row['a] {
     fn drop(self: mut Row['a]) { let _ = print_i64(self.id) }
 }
 fn main() -> i64 {
-    var a = bytes()
+    var a = Bytes.new()
     a.push(b'A')
-    var b = bytes()
+    var b = Bytes.new()
     b.push(b'B')
     {
-        var rows: List[Row] = list()
+        var rows: List[Row] = List[_].new()
         rows.push(Row { id: 10, label: a.view() })
         rows.push(Row { id: 20, label: b.view() })
         let view = rows.view_mut()
@@ -43,7 +43,7 @@ fn main() -> i64 {
     assert_eq!(error.code, "B004", "{error:?}");
 
     let empty = directory.build(
-        "fn main() { var values: List[int] = list(); values.view_mut().swap(0, 0) }",
+        "fn main() { var values: List[int] = List[_].new(); values.view_mut().swap(0, 0) }",
         "slice-swap-empty",
     );
     let output = Command::new(empty).output().unwrap();
@@ -71,7 +71,7 @@ impl Drop for Row {
     fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
 fn row(id: i64, byte: u8) -> Row {
-    var payload = bytes()
+    var payload = Bytes.new()
     payload.push(byte)
     Row { id, payload }
 }
@@ -80,7 +80,7 @@ fn exchange(data: mut Slice[Row], index: int) {
     swap(mut low[index], mut high[index])
 }
 fn main() -> Result[void, IoError] {
-    var rows: List[Row] = list()
+    var rows: List[Row] = List[_].new()
     rows.push(row(1, b'A'))
     rows.push(row(2, b'B'))
     exchange(rows.view_mut(), 0)
@@ -152,15 +152,15 @@ struct Handle['slot,T]{slot:mut[slot] Slot[T],item:Slot[T]}
 struct Three[T]{first:T,second:T,third:T}
 fn three[T](first:T,second:T,third:T)->Three[T]{Three{first:first,second:second,third:third}}
 fn main()->Result[i64,IoError]{
-    var a=bytes()
+    var a=Bytes.new()
     a.push(65)
-    var b=bytes()
+    var b=Bytes.new()
     b.push(66)
-    var c=bytes()
+    var c=Bytes.new()
     c.push(67)
-    var spare_a=bytes()
-    var spare_b=bytes()
-    var spare_c=bytes()
+    var spare_a=Bytes.new()
+    var spare_b=Bytes.new()
+    var spare_c=Bytes.new()
     var first=Slot{item:mut spare_a}
     var second=Slot{item:mut spare_b}
     var third=Slot{item:mut spare_c}
@@ -248,19 +248,19 @@ fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mu
     for body in [
         "var x=1;var y=2;swap(mut x,mut y);let old=replace[u8](mut x,255);i64.from(old)+i64.from(x)",
         "var x=1;var y=2;var p=mut x;swap(mut deref p,mut deref {p=mut y;move p});x+y",
-        "var p=Pair{a:bytes(),b:bytes()};let old=replace(mut p.a,bytes());swap(mut p.a,mut p.b);i64.from(old.len()+p.a.len())",
+        "var p=Pair{a:Bytes.new(),b:Bytes.new()};let old=replace(mut p.a,Bytes.new());swap(mut p.a,mut p.b);i64.from(old.len()+p.a.len())",
         "var x=1;var y=2;var r=mut x;let old=replace(mut r,mut y);deref old=3;deref r=4;x+y",
         "var x=1;var y=2;var a=mut x;var b=mut y;let Refs{a:a,b:b}=refs(a,b);deref a=3;deref b=4;x+y",
         "var x=1;var y=2;var a=mut x;let Refs{a:a,b:old}=take_old(a,mut y);deref old=3;deref a=4;x+y",
         "var x=1;var y=2;var h=Holder{p:mut x};let old=replace(mut h.p,mut y);deref old=3;deref h.p=4;x+y",
-        "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](mut r,Err(IoError.Read));let _=move old;0",
+        "var r:Result[Bytes,IoError]=Ok(Bytes.new());let old=replace[Result[Bytes,IoError]](mut r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(mut x,3);let _=old};x",
-        "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});i64.from(old.piece.len())",
+        "var a=Bytes.new();var b=Bytes.new();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});i64.from(old.piece.len())",
         "var x=1;let old=replace(mut x,x);old+x",
         // The reservation protects r's descriptor slot, not its disjoint pointee.
         "var x=1;var y=2;var r=mut x;let old=replace(mut r,{deref r=3;mut y});deref old+deref r",
         "var x=1;replace(mut x,stop())",
-        "replace(stop(),{var b=bytes();move b})",
+        "replace(stop(),{var b=Bytes.new();move b})",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|e| panic!("{body}: {e:?}"));
@@ -271,15 +271,15 @@ fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mu
         ("var x=1;let _=replace(ref x,2);0", "T001"),
         ("let x=1;let _=replace(mut x,2);0", "B004"),
         (
-            "var b=bytes();let other=move b;let _=replace(mut b,bytes());i64.from(other.len())",
+            "var b=Bytes.new();let other=move b;let _=replace(mut b,Bytes.new());i64.from(other.len())",
             "B001",
         ),
         (
-            "var p=Pair{a:bytes(),b:bytes()};let q=move p;let _=replace(mut p.a,bytes());i64.from(q.a.len())",
+            "var p=Pair{a:Bytes.new(),b:Bytes.new()};let q=move p;let _=replace(mut p.a,Bytes.new());i64.from(q.a.len())",
             "B001",
         ),
         (
-            "var a=bytes();var b=bytes();let _=replace(mut a,b);i64.from(b.len())",
+            "var a=Bytes.new();var b=Bytes.new();let _=replace(mut a,b);i64.from(b.len())",
             "B001",
         ),
         ("var x=1;swap(mut x,mut x);x", "B002"),
@@ -288,11 +288,11 @@ fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mu
             "B002",
         ),
         (
-            "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});b.push(65);i64.from(old.piece.len())",
+            "var a=Bytes.new();var b=Bytes.new();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});b.push(65);i64.from(old.piece.len())",
             "B002",
         ),
         (
-            "var owner=bytes();var other=bytes();var slot=ref owner;let old=replace(mut slot,{let moved=move owner;owner=bytes();ref other});i64.from(old.len())",
+            "var owner=Bytes.new();var other=Bytes.new();var slot=ref owner;let old=replace(mut slot,{let moved=move owner;owner=Bytes.new();ref other});i64.from(old.len())",
             "B002",
         ),
         ("var x=1;let _=replace(mut x,{x=3;2});x", "B002"),
@@ -468,7 +468,7 @@ fn nested_collection_results_keep_shared_paths_readonly_and_carriers_borrowed() 
         ),
     ] {
         let source = format!(
-            "{definition}fn main()->i64{{var a=1;var b=2;var ra=mut a;var rb=mut b;var xs:List[mut mut i64]=list();xs.push(mut ra);xs.push(mut rb);let out=forward(xs);{tail}}}"
+            "{definition}fn main()->i64{{var a=1;var b=2;var ra=mut a;var rb=mut b;var xs:List[mut mut i64]=List[_].new();xs.push(mut ra);xs.push(mut rb);let out=forward(xs);{tail}}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -524,7 +524,7 @@ fn native_exchange_relocates_owned_fields_and_leaves_slots_intact_on_early_exit(
         b"ALRBBC15\n9\n10\n9\n12\n11\n1\nFBNQ",
         b"",
     );
-    let hidden=directory.write("private.vro","import \"cells.vro\" as c\nfn main()->i64{var b=bytes();let _=replace[c.Hidden](mut b,bytes());0}");
+    let hidden=directory.write("private.vro","import \"cells.vro\" as c\nfn main()->i64{var b=Bytes.new();let _=replace[c.Hidden](mut b,Bytes.new());0}");
     let error = vero::compile(&hidden).err().unwrap();
     assert!(error.contains("N003"), "{error}");
 }

@@ -11,10 +11,10 @@ fn rotate['message,'slot,'data,T](diagnostic:mut Diagnostic['message,'slot,'data
     item
 }
 fn exercise(which:bool)->Result[i64,IoError] {
-    var before=bytes();before.push(65)
-    var after=bytes();after.push(66)
-    var first=bytes();first.push(67)
-    var second=bytes();second.push(68)
+    var before=Bytes.new();before.push(65)
+    var after=Bytes.new();after.push(66)
+    var first=Bytes.new();first.push(67)
+    var second=Bytes.new();second.push(68)
     let saved={
         let before_view=before.view();let after_view=after.view()
         let first_view=first.view();let second_view=second.view()

@@ -5,15 +5,15 @@ fn marked(value:u8,tag:i64)->u8{let _=print_i64(tag);value}
 fn index()->int{let _=print_i64(2);0}
 fn returned(view:ByteView)->Result[Octet,IoError]{Ok(view.at(0))}
 fn main()->Result[i64,IoError]{
-    var b=bytes()
+    var b=Bytes.new()
     b.push(marked(255,1))
     b.set(index(),marked(128,3))
     print_i64(i64.from(returned(b.view())?))?
     print_i64(i64.from(b.at(0).wrapping_add(127)))?
     let sample=Sample{low:b.at(0),high:255}
     print_i64(i64.from(sample.low)+i64.from(sample.high))?
-    var all=bytes()
-    var items:List[u8]=list()
+    var all=Bytes.new()
+    var items:List[u8]=List[_].new()
     var i=0
     while i<256{
         let value=u8.from(i)

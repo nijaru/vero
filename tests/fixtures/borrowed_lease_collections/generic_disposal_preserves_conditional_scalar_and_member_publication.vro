@@ -7,7 +7,7 @@ fn main()->Result[i64,IoError]{
     var x=7;var y=9
     {
         var first=pool.Pool.new(mut x);var second=pool.Pool.new(mut y)
-        var empty:List[Wrap[pool.Lease['static,mut[static] i64]]]=list()
+        var empty:List[Wrap[pool.Lease['static,mut[static] i64]]]=List[_].new()
         dispose.finish(empty)
         var round=0
         while round<3{
@@ -15,7 +15,7 @@ fn main()->Result[i64,IoError]{
                 var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
                 var right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
                 if round!=0{swap(left.get_mut(),right.get_mut())}
-                var items:List[Wrap[pool.Lease[mut i64]]]=list()
+                var items:List[Wrap[pool.Lease[mut i64]]]=List[_].new()
                 if round<2{items.push(Wrap{item:right});items.push(Wrap{item:left})}
                 if round==0{dispose.clear(items)}else{dispose.finish(items)}
             }

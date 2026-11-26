@@ -7,7 +7,7 @@ use vero::check_source;
 
 const PREFIX: &str = "fn split['s,T](data:mut[s] Slice[T],mid:int)->(mut[s] Slice[T],mut[s] Slice[T]){data.split_at_mut(mid)};";
 const ITEMS: &str =
-    "var items:List[int]=list();items.push(1);items.push(2);items.push(3);items.push(4);";
+    "var items:List[int]=List[_].new();items.push(1);items.push(2);items.push(3);items.push(4);";
 
 #[test]
 fn native_generic_module_split_tuple_moves_nested_children_and_borrowed_rows() {
@@ -58,7 +58,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
     // in backend/mlir/tests.rs. These are well-typed runtime-precondition failures.
     for (name, mid) in [("negative", "-1"), ("large", "3"), ("maximum", "int.MAX")] {
         let source = format!(
-            "struct Token{{n:i64}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.n)}}}};fn main()->i64{{var xs:List[Token]=list();xs.push(Token{{n:71}});xs.push(Token{{n:72}});let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
+            "struct Token{{n:i64}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.n)}}}};fn main()->i64{{var xs:List[Token]=List[_].new();xs.push(Token{{n:71}});xs.push(Token{{n:72}});let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("split-{name}.vro"), source);
@@ -77,7 +77,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
 fn native_empty_split_children_still_bounds_check_zero_sized_elements() {
     for (name, mid, selected) in [("empty-head", 0, "a"), ("empty-tail", 1, "b")] {
         let source = format!(
-            "fn main()->i64{{var xs:List[void]=list();xs.push(());let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
+            "fn main()->i64{{var xs:List[void]=List[_].new();xs.push(());let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("{name}.vro"), source);
@@ -153,14 +153,14 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
     }
     for through in ["(mut deref slot).split_at_mut(2)", "slot.split_at_mut(2)"] {
         let source = format!(
-            "fn main()->i64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=items.view_mut();let pointer=mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
+            "fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.push(9);var slot=items.view_mut();let pointer=mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
             through.replace("slot", "pointer")
         );
         rejected_at(&source, "B002", "storage", "slot=spare.view_mut()");
     }
     // A direct owned descriptor slot has no artificial lease: overwriting its
     // bits cannot retarget the old children.
-    check_source(&format!("fn main()->i64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=items.view_mut();let (a,b)=slot.split_at_mut(2);slot=spare.view_mut();a[0]=10;b[0]=20;let _=a[0]+b[0];let _=slot.len();0}}")).unwrap();
+    check_source(&format!("fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.push(9);var slot=items.view_mut();let (a,b)=slot.split_at_mut(2);slot=spare.view_mut();a[0]=10;b[0]=20;let _=a[0]+b[0];let _=slot.len();0}}")).unwrap();
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
     );
     rejected_at(
         &format!(
-            "fn main()->i64{{{ITEMS}var other:List[int]=list();other.push(9);var packet=(items.view_mut(),());let (slot,())=mut packet;let (a,b)=slot.split_at_mut(2);packet.0=other.view_mut();let _=a[0]+b[0];0}}"
+            "fn main()->i64{{{ITEMS}var other:List[int]=List[_].new();other.push(9);var packet=(items.view_mut(),());let (slot,())=mut packet;let (a,b)=slot.split_at_mut(2);packet.0=other.view_mut();let _=a[0]+b[0];0}}"
         ),
         "B002",
         "storage",
@@ -184,7 +184,7 @@ fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
 
 #[test]
 fn native_split_regions_protect_captured_nested_index_storage_across_call_routes() {
-    let setup = "var items:List[List[int]]=list();var a:List[int]=list();a.push(1);var b:List[int]=list();b.push(2);var c:List[int]=list();c.push(3);var d:List[int]=list();d.push(4);items.push(a);items.push(b);items.push(c);items.push(d);";
+    let setup = "var items:List[List[int]]=List[_].new();var a:List[int]=List[_].new();a.push(1);var b:List[int]=List[_].new();b.push(2);var c:List[int]=List[_].new();c.push(3);var d:List[int]=List[_].new();d.push(4);items.push(a);items.push(b);items.push(c);items.push(d);";
     for (name, acquire) in [
         ("direct", "let pair=items.view_mut().split_at_mut(2);"),
         (
@@ -221,10 +221,10 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
             "left.split_at_mut(1)",
         );
         rejected_at(
-            &format!("{before}let _=left[0][{{items.push(list());0}}];0}}"),
+            &format!("{before}let _=left[0][{{items.push(List[_].new());0}}];0}}"),
             "B002",
             "captured indexed storage",
-            "items.push(list())",
+            "items.push(List[_].new())",
         );
     }
 }
@@ -236,7 +236,7 @@ fn native_split_keeps_nested_descriptor_slot_guards_without_confusing_sibling_st
         "split(items.view_mut(),1)",
     ] {
         let before = format!(
-            "{PREFIX}struct Entry['a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=list();items.push(Entry{{v:mut x}});items.push(Entry{{v:mut y}});let (left,right)={route};let h=mut deref left[0].v;"
+            "{PREFIX}struct Entry['a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=List[_].new();items.push(Entry{{v:mut x}});items.push(Entry{{v:mut y}});let (left,right)={route};let h=mut deref left[0].v;"
         );
         let directory = Directory::new();
         let source = format!(

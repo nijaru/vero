@@ -293,9 +293,9 @@ fn known_pair_cleanup_keeps_each_selected_family_slot_conditional() {
 struct Pair[T] {{ left:T, right:T }}
 fn pair[T](a:T,b:T)->Pair[T] {{ Pair{{left:a,right:b}} }}
 fn main()->Result[i64,IoError] {{
-    var a=bytes()
+    var a=Bytes.new()
     a.push(65)
-    var b=bytes()
+    var b=Bytes.new()
     b.push(66)
     var first=Pool.new(mut a)
     var second=Pool.new(mut b)

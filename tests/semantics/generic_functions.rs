@@ -9,7 +9,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
     for source in [
         "fn id[T](value:T)->T{value}\nfn main()->i64{id(7)}",
         "fn ignored[T:Copy](value:T)->void{value;}\nfn main()->i64{0}",
-        "fn inspect[T](value:ref T)->void{}\nfn main()->i64{let data=bytes();inspect(ref data);i64.from(data.len())}",
+        "fn inspect[T](value:ref T)->void{}\nfn main()->i64{let data=Bytes.new();inspect(ref data);i64.from(data.len())}",
         "fn id[T](value:T)->T{value}\nfn main()->i64{let n:u8=id(7);i64.from(n)}",
         "fn id[T](value:T)->T{value}\nfn main()->i64{let n=id[_](7);i64.from(n)}",
         "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->i64{let p=dup(7);p.first+p.second}",
@@ -42,7 +42,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         ),
         (
             "T001",
-            "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->i64{let _=dup(bytes());0}",
+            "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->i64{let _=dup(Bytes.new());0}",
         ),
         ("T001", "fn erased[T]()->i64{0}\nfn main()->i64{erased()}"),
         (
@@ -51,7 +51,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         ),
         (
             "T010",
-            "fn growing[T](value:T)->void{growing[List[T]](list())}\nfn main()->i64{0}",
+            "fn growing[T](value:T)->void{growing[List[T]](List[_].new())}\nfn main()->i64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -74,7 +74,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=Bytes.new();let guard=id(Guard{view:b.view()});b.push(65);0}",
         ),
         (
             "B004",
@@ -172,7 +172,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
         "fn keep['a](value:ref[a] Node['a],n:i64)->ref[a] Node['a]{value}",
     ] {
         let source = format!(
-            "{prefix}{header}\nfn main()->i64{{var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
+            "{prefix}{header}\nfn main()->i64{{var bytes=Bytes.new();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
         );
         let error = check_source(&source)
             .err()
@@ -182,7 +182,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
     }
     let directory = Directory::new();
     let source = format!(
-        "{prefix}fn keep[T](value:T,n:i64)->T{{value}}\nfn main()->i64{{var unrelated=bytes();var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{unrelated.push(65);0}});let _=print_i64(i64.from(output.next.bytes.at(0)));0}}"
+        "{prefix}fn keep[T](value:T,n:i64)->T{{value}}\nfn main()->i64{{var unrelated=Bytes.new();var bytes=Bytes.new();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{unrelated.push(65);0}});let _=print_i64(i64.from(output.next.bytes.at(0)));0}}"
     );
     let binary = directory.build(&source, "prepared-shared-descendants");
     expect(&Command::new(binary).output().unwrap(), 0, b"64\n", b"");

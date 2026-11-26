@@ -5,7 +5,7 @@ fn less(ref left: int, ref right: int) -> bool {
 }
 
 fn main() -> Result[void, IoError] {
-    var values: List[int] = list()
+    var values = List[int].new()
     values.push(1)
     values.push(1)
     values.push(2)
@@ -15,7 +15,7 @@ fn main() -> Result[void, IoError] {
         print_int(search.lower_bound(values, ref key, less))?
         key = key + 1
     }
-    let empty: List[int] = list()
+    let empty = List[int].new()
     print_int(search.lower_bound(empty, ref 1, less))?
     print_int(empty.len() - 1)?
     Ok(())

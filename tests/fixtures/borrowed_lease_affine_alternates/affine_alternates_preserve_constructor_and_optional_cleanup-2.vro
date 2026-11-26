@@ -10,7 +10,7 @@ fn constructor()->Result[i64,IoError]{
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[mut i64]]=list();items.push(left);items.push(right)
+            var items:List[pool.Lease[mut i64]]=List[_].new();items.push(left);items.push(right)
             let outer=pool.Pool.new(Observe{item:items})
         }
         {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(deref deref lease.get())?}

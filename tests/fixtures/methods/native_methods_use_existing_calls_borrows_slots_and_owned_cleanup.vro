@@ -15,7 +15,7 @@ impl Counter {
 }
 pub struct Bag { data:Bytes }
 impl Bag {
-    pub fn new()->Bag { var b=bytes();b.push(65);Bag{data:move b} }
+    pub fn new()->Bag { var b=Bytes.new();b.push(65);Bag{data:move b} }
     pub fn len(self:ref Bag)->i64 { i64.from(self.data.len()) }
     pub fn try_len(self:ref Bag)->Result[i64,IoError] { Ok(i64.from(self.data.len())) }
     pub fn consume(self:Bag)->i64 { i64.from(self.data.len()) }

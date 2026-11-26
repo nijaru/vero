@@ -2,21 +2,21 @@
 fn append(n: i64, b: mut Bytes) -> i64 { b.push(65)
 n + i64.from(b.len()) }
 fn last_use() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     let v = b.view()
     append(i64.from(v.len()), mut b)
 }
 fn branch(flag: bool) -> i64 {
-    var a = bytes()
-    let b = bytes()
+    var a = Bytes.new()
+    let b = Bytes.new()
     var v = a.view()
     if flag { v = b.view() } else { v = b.view() }
     a.push(1)
     i64.from(v.len())
 }
 fn continuing(flag: bool) -> i64 {
-    var a = bytes()
-    let b = bytes()
+    var a = Bytes.new()
+    let b = Bytes.new()
     var v = a.view()
     if flag { return 8 } else { v = b.view() }
     a.push(1)
@@ -24,8 +24,8 @@ fn continuing(flag: bool) -> i64 {
 }
 enum Switch { Left, Right }
 fn matched() -> i64 {
-    var a = bytes()
-    let b = bytes()
+    var a = Bytes.new()
+    let b = Bytes.new()
     var v = a.view()
     match Switch.Left {
         Switch.Left => { v = b.view() },
@@ -35,31 +35,31 @@ fn matched() -> i64 {
     i64.from(v.len())
 }
 fn overwrite() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     var v = b.view()
     v = { b.push(65)
 b.view() }
     i64.from(v.len())
 }
 fn replace_owner() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     b.push(65)
     let v = b.view()
     b = { let _ = v.len()
-bytes() }
+Bytes.new() }
     i64.from(b.len())
 }
 fn initialized(flag: bool) -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     let old = move b
-    if flag { b = bytes() } else { b = bytes() }
+    if flag { b = Bytes.new() } else { b = Bytes.new() }
     b.push(1)
     i64.from(b.len())
 }
 fn loop_body() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     var i = 0
-    while i < 2 { b = bytes()
+    while i < 2 { b = Bytes.new()
 b.push(1)
 let _ = move b
 i = i + 1 }
@@ -67,14 +67,14 @@ i = i + 1 }
 }
 fn consume(b: Bytes) -> bool { b.len() > 0 }
 fn loop_condition() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     b.push(1)
-    while consume(move b) { b = bytes() }
+    while consume(move b) { b = Bytes.new() }
     0
 }
 fn loop_overwrite() -> i64 {
-    var a = bytes()
-    let b = bytes()
+    var a = Bytes.new()
+    let b = Bytes.new()
     var v = a.view()
     var i = 0
     while i < 2 { v = b.view()
@@ -84,7 +84,7 @@ i = i + 1 }
     i64.from(a.len())
 }
 fn shadow() -> i64 {
-    var b = bytes()
+    var b = Bytes.new()
     let v = b.view()
     { let v = b"abc"
 b.push(65)

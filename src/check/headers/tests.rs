@@ -393,7 +393,7 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
         infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:u8)->void{{()}}\nfn main()->u8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
     }
     infer(
-        "fn make[T]()->List[T]{list()}\nfn main()->List[u8]{make()}",
+        "fn make[T]()->List[T]{List[_].new()}\nfn main()->List[u8]{make()}",
         std::slice::from_ref(&u8_ty),
     )
     .unwrap();

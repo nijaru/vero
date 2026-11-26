@@ -150,7 +150,7 @@ fn initially_absent_message_slots_do_not_invent_opaque_suppliers() {
 fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
     let helper = include_str!("../fixtures/borrowed_lease_writable_messages/optional_recovery.vro");
     let main = include_str!("../fixtures/borrowed_lease_writable_messages/optional_main.vro")
-        .replace("var x=7;var y=9", "var x=bytes();x.push(65);var y=bytes();y.push(66)")
+        .replace("var x=7;var y=9", "var x=Bytes.new();x.push(65);var y=Bytes.new();y.push(66)")
         .replace("mut x", "x.view()")
         .replace("mut y", "y.view()")
         .replace("print_i64(deref deref actual.get())?", "print_view(deref actual.get())?;print_view(b\"\\n\")?")

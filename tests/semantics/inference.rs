@@ -21,29 +21,29 @@ fn dead(values: ref List[never]) -> i64 { 0 }
 fn pair(left: i64, right: i64) -> i64 { left + right }
 "#;
     for body in [
-        "var values=list();values.push(65535);integers(ref values)",
-        "var values=list();let n=values[0];number(n);values.push(7);0",
-        "var values=list();let row=values[0];let n=row.n;values.push(Row{n:7});n",
-        "var values=list();let n=values[0];values.push(true);if n{1}else{0}",
-        "var values=list();let row=values[0];let p=ref row;let n=p.n;values.push(Row{n:7});n",
+        "var values=List[_].new();values.push(65535);integers(ref values)",
+        "var values=List[_].new();let n=values[0];number(n);values.push(7);0",
+        "var values=List[_].new();let row=values[0];let n=row.n;values.push(Row{n:7});n",
+        "var values=List[_].new();let n=values[0];values.push(true);if n{1}else{0}",
+        "var values=List[_].new();let row=values[0];let p=ref row;let n=p.n;values.push(Row{n:7});n",
         "let value=Ok(255);result(value)",
         "let value=Err(());pair(match value{Ok(_)=>{true},Err(_)=>{1}},empty(value))",
         "let value=Err(());pair(match value{Err(_)=>{1}},empty(value))",
-        "var values=list();pair(if values[0]{true}else{1},dead(ref values))",
-        "var values=list();let _=if true{values[0]}else{true};dead(ref values)",
-        "var values=list();let _=loop{if true{break values[0]}else{break true}};dead(ref values)",
-        "var values=list();pair(values[0]+1,dead(ref values))",
-        "var values=list();let n=-values[0];values.push(1);n",
-        "var values=list();let tag:Result[i64,bool]=Ok(1);let _=match tag{Ok(_)=>{values[0]},Err(_)=>{2}};integers(ref values)",
-        "var values=list();values.push(list());let _:List[List[bool]]=values;0",
-        "var values=list();let item=values[0];let count=match item{Ok(n)=>{n},Err(_)=>{0}};values.push(Err(false));let _:List[Result[i64,bool]]=values;count",
+        "var values=List[_].new();pair(if values[0]{true}else{1},dead(ref values))",
+        "var values=List[_].new();let _=if true{values[0]}else{true};dead(ref values)",
+        "var values=List[_].new();let _=loop{if true{break values[0]}else{break true}};dead(ref values)",
+        "var values=List[_].new();pair(values[0]+1,dead(ref values))",
+        "var values=List[_].new();let n=-values[0];values.push(1);n",
+        "var values=List[_].new();let tag:Result[i64,bool]=Ok(1);let _=match tag{Ok(_)=>{values[0]},Err(_)=>{2}};integers(ref values)",
+        "var values=List[_].new();values.push(List[_].new());let _:List[List[bool]]=values;0",
+        "var values=List[_].new();let item=values[0];let count=match item{Ok(n)=>{n},Err(_)=>{0}};values.push(Err(false));let _:List[Result[i64,bool]]=values;count",
         "let value=Err(IoError.Read);result(value)",
         "let value=if true{Ok(7)}else{Err(IoError.Read)};result(value)",
-        "var value=Ok(bytes());value=Err(false);consume(value)",
-        "var values=list();var inner=list();inner.push(7);values.push(inner);i64.from(values.len())",
-        "var saved=list();saved.push(b\"A\");var data=bytes();saved.push(data.view());i64.from(saved[0].len())",
-        "var data=bytes();var saved=list();saved.push(data.view());saved.push(b\"A\");i64.from(saved[0].len())",
-        "let error=Err(false);var values=list();values.push(error);let _:List[Result[i64,bool]]=values;0",
+        "var value=Ok(Bytes.new());value=Err(false);consume(value)",
+        "var values=List[_].new();var inner=List[_].new();inner.push(7);values.push(inner);i64.from(values.len())",
+        "var saved=List[_].new();saved.push(b\"A\");var data=Bytes.new();saved.push(data.view());i64.from(saved[0].len())",
+        "var data=Bytes.new();var saved=List[_].new();saved.push(data.view());saved.push(b\"A\");i64.from(saved[0].len())",
+        "let error=Err(false);var values=List[_].new();values.push(error);let _:List[Result[i64,bool]]=values;0",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
@@ -53,13 +53,13 @@ fn pair(left: i64, right: i64) -> i64 { left + right }
 #[test]
 fn unresolved_conflicting_and_recursive_components_diagnose_without_defaults() {
     for body in [
-        "let values=list();0",
+        "let values=List[_].new();0",
         "let value=Ok(7);0",
         "let value=Err(false);0",
-        "var values=list();values.push(true);values.push(1);0",
+        "var values=List[_].new();values.push(true);values.push(1);0",
         "var value=Ok(7);value=Err(false);value=Err(1);0",
-        "var values=list();values.push(values);0",
-        "var a=list();var b=list();a.push(b);b.push(a);0",
+        "var values=List[_].new();values.push(values);0",
+        "var a=List[_].new();var b=List[_].new();a.push(b);b.push(a);0",
     ] {
         let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()
@@ -72,23 +72,23 @@ fn unresolved_conflicting_and_recursive_components_diagnose_without_defaults() {
 fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
     for (body, code) in [
         (
-            "var values=list();values.push(bytes());let other=values;i64.from(values.len()+other.len())",
+            "var values=List[_].new();values.push(Bytes.new());let other=values;i64.from(values.len()+other.len())",
             "B001",
         ),
         (
-            "var saved=list();{let data=bytes();saved.push(data.view())};i64.from(saved[0].len())",
+            "var saved=List[_].new();{let data=Bytes.new();saved.push(data.view())};i64.from(saved[0].len())",
             "B003",
         ),
         (
-            "var saved=list();saved.push(bytes().view());i64.from(saved.len())",
+            "var saved=List[_].new();saved.push(Bytes.new().view());i64.from(saved.len())",
             "B003",
         ),
         (
-            "var data=bytes();var saved=list();saved.push(data.view());data.push(65);i64.from(saved[0].len())",
+            "var data=Bytes.new();var saved=List[_].new();saved.push(data.view());data.push(65);i64.from(saved[0].len())",
             "B002",
         ),
         (
-            "var values=list();values.push(bytes());let stolen=values[0];i64.from(stolen.len())",
+            "var values=List[_].new();values.push(Bytes.new());let stolen=values[0];i64.from(stolen.len())",
             "B001",
         ),
     ] {
@@ -109,7 +109,7 @@ fn consume(value: Result[Item, bool]) -> i64 {
     match value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }
 }
 fn main() -> Result[i64, IoError] {
-    var values LIST_TYPE = list()
+    var values LIST_TYPE = List[_].new()
     values.push(65535)
     print_i64(first(ref values))?
     var value RESULT_TYPE = Ok(Item { id: 11 })
@@ -117,9 +117,9 @@ fn main() -> Result[i64, IoError] {
     print_i64(consume(value))?
     let next RESULT_TYPE = Ok(Item { id: 22 })
     print_i64(consume(next))?
-    var data = bytes()
+    var data = Bytes.new()
     data.push(65)
-    var views VIEW_TYPE = list()
+    var views VIEW_TYPE = List[_].new()
     views.push(b"B")
     views.push(data.view())
     print_view(views[0])?

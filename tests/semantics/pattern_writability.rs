@@ -30,13 +30,13 @@ fn main()->Result[i64,IoError]{
     scalar=13
     print_i64(scalar)?
     print_i64(match 17{var n=>{n=n+2;n}})?
-    var data=bytes()
+    var data=Bytes.new()
     data.push(65)
     match Message.Data(data){Message.Data(var owned)=>{
         owned.push(66)
         print_view(owned.view())?
         print_view(b"\n")?
-        owned=bytes()
+        owned=Bytes.new()
     },Message.Empty=>{()}}
     var number=Number.Value(23)
     let other=29
@@ -90,11 +90,11 @@ fn pattern_writability_does_not_upgrade_siblings_references_or_ownership() {
             "B004",
         ),
         (
-            "fn main()->i64{let owner=bytes();match owner{var item=>{item=bytes();()}};let reused=owner;0}",
+            "fn main()->i64{let owner=Bytes.new();match owner{var item=>{item=Bytes.new();()}};let reused=owner;0}",
             "B001",
         ),
         (
-            "fn main()->i64{let owner=bytes();match ref owner{var item=>{let taken:Bytes=item;0}}}",
+            "fn main()->i64{let owner=Bytes.new();match ref owner{var item=>{let taken:Bytes=item;0}}}",
             "T001",
         ),
         ("fn main()->i64{match 1{var _=>{0}}}", "parse"),

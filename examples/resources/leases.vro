@@ -5,14 +5,14 @@ fn forward['a](items: List[pool.Lease['a, Bytes]]) -> List[pool.Lease['a, Bytes]
 }
 
 pub fn run() -> Result[i64, IoError] {
-    var a = bytes()
+    var a = Bytes.new()
     a.push(65)
-    var b = bytes()
+    var b = Bytes.new()
     b.push(66)
     var first = pool.Pool.new(a)
     var second = pool.Pool.new(b)
     {
-        var leases: List[pool.Lease[Bytes]] = list()
+        var leases: List[pool.Lease[Bytes]] = List[_].new()
         let left = match first.checkout() {
             Ok(lease) => {
                 lease

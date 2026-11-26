@@ -4,7 +4,7 @@ import "messages.vro"
 struct Held['data,T] { actual:T, message:ByteView['data] }
 fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var y=9
-    var message=bytes();message.push(109)
+    var message=Bytes.new();message.push(109)
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {

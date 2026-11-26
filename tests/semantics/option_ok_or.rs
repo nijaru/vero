@@ -42,7 +42,7 @@ fn native_ok_or_is_eager_affine_and_preserves_cleanup_publication() {
 #[test]
 fn ok_or_acquires_the_error_even_when_the_receiver_is_some() {
     rejected_at(
-        "fn main()->i64{let error=bytes();let selected=Some(bytes()).ok_or(error);let _=error;let _=selected;0}",
+        "fn main()->i64{let error=Bytes.new();let selected=Some(Bytes.new()).ok_or(error);let _=error;let _=selected;0}",
         "B001",
         "moved",
         "let _=error",
@@ -58,7 +58,7 @@ fn ok_or_acquires_the_error_even_when_the_receiver_is_some() {
 #[test]
 fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
     rejected_at(
-        "fn main()->i64{var data=bytes();let selected=None[int].ok_or(data.view());data.push(1);let _=match selected{Ok(n)=>{n},Err(view)=>{view.len()}};0}",
+        "fn main()->i64{var data=Bytes.new();let selected=None[int].ok_or(data.view());data.push(1);let _=match selected{Ok(n)=>{n},Err(view)=>{view.len()}};0}",
         "B002",
         "live loan",
         "data.push(1)",
@@ -71,7 +71,7 @@ fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
 
 #[test]
 fn closed_ok_or_function_values_and_impossible_payloads_use_ordinary_types() {
-    vero::check_source("type Maybe[T]=Option[T];fn main()->i64{let convert:fnptr(Option[int],Bytes)->Result[int,Bytes]=Maybe[int].ok_or[Bytes];let _=convert(Some(7),bytes());let absent:Option[never]=None;let _=absent.ok_or(bytes());0}").unwrap();
+    vero::check_source("type Maybe[T]=Option[T];fn main()->i64{let convert:fnptr(Option[int],Bytes)->Result[int,Bytes]=Maybe[int].ok_or[Bytes];let _=convert(Some(7),Bytes.new());let absent:Option[never]=None;let _=absent.ok_or(Bytes.new());0}").unwrap();
     rejected_at(
         "fn main()->i64{let absent:Option[int]=Option.None[int];0}",
         "T001",
@@ -79,7 +79,7 @@ fn closed_ok_or_function_values_and_impossible_payloads_use_ordinary_types() {
         "Option.None[int]",
     );
     rejected_at(
-        "fn bad()->Result[int,ByteView['static]]{var data=bytes();None[int].ok_or(data.view())}",
+        "fn bad()->Result[int,ByteView['static]]{var data=Bytes.new();None[int].ok_or(data.view())}",
         "B003",
         "origin",
         "None[int].ok_or(data.view())",

@@ -30,7 +30,7 @@ fn exercise['data](seed: ByteView['data], good: bool) -> Result[i64, IoError] {
 }
 
 fn main() -> Result[i64, IoError] {
-    var seed = bytes()
+    var seed = Bytes.new()
     seed.push(65)
     let _ = exercise(seed.view(), true)?
     let _ = exercise(seed.view(), false)?

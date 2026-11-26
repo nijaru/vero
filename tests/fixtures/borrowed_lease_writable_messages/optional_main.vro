@@ -22,6 +22,6 @@ fn exercise['data](seed:ByteView['data])->Result[i64,IoError] {
     Ok(0)
 }
 fn main()->Result[i64,IoError] {
-    var source=bytes();source.push(65)
+    var source=Bytes.new();source.push(65)
     exercise(source.view())
 }

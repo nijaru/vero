@@ -1,7 +1,7 @@
 
 import std.alloc
 fn main()->i64{
-    var buffer=bytes()
+    var buffer=Bytes.new()
     match buffer.try_push(65){
         Ok(unit)=>{},
         Err(error)=>{return 1}

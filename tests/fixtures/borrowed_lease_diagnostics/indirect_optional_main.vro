@@ -4,8 +4,8 @@ import "messages.vro"
 struct Held['data,T] { actual:T, message:ByteView['data] }
 fn exercise(good:bool,present:bool)->Result[i64,IoError]{
     var x=7;var y=9
-    var message=bytes();message.push(109)
-    var fallback=bytes();fallback.push(110)
+    var message=Bytes.new();message.push(109)
+    var fallback=Bytes.new();fallback.push(110)
     let fallback_view=fallback.view()
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)

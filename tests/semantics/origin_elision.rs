@@ -71,8 +71,8 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
         "fn bad(data:ByteView)->ref i64{let local=7;ref local}",
         "fn bad[T](value:T,label:ByteView['static])->ref T where T:'static{ref value}",
         "fn slot['data](value:ref ByteView['data],label:ByteView['static])->ref ByteView['data]{value}\nfn escape()->int{let result={let local=b\"A\";slot(ref local,b\"field\")};result.len()}",
-        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->int{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
-        "fn view(data:ref Bytes)->ByteView{data.view()}\nfn escape()->int{let result={let local=bytes();view(ref local)};result.len()}",
+        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->int{let result={var local=Bytes.new();local.push(65);literal(local.view(),b\"x\")};result.len()}",
+        "fn view(data:ref Bytes)->ByteView{data.view()}\nfn escape()->int{let result={let local=Bytes.new();view(ref local)};result.len()}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->i64{{0}}"))
             .err()

@@ -35,11 +35,11 @@ fn main()->i64{{
     discard_pair(Pair{{first:Token{{id:8}},second:Token{{id:9}}}})
     discard_result(Ok(Token{{id:10}}))
     discard_result[Token](Err(0))
-    var values:List[Token]=list()
+    var values:List[Token]=List[_].new()
     values.push(Token{{id:11}})
     values.push(Token{{id:12}})
     discard_list(values)
-    let empty:List[Token]=list()
+    let empty:List[Token]=List[_].new()
     discard_list(empty)
     match interrupted(Token{{id:13}}){{Ok(_)=>{{}},Err(_)=>{{}}}}
     ignore(Token{{id:14}})
@@ -122,8 +122,8 @@ struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
 fn consume_pair[T](var values:Pair[T])->void{swap(mut values.left,mut values.right)}
 fn main()->Result[i64,IoError]{
-    var a=bytes();a.push(65)
-    var b=bytes();b.push(66)
+    var a=Bytes.new();a.push(65)
+    var b=Bytes.new();b.push(66)
     var second=Pool.new(mut b)
     {
         var first=Pool.new(mut a)
@@ -192,9 +192,9 @@ struct Handle['a,T]{slot:mut[a] Slot[T]}
 fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}
 fn discard[T](value:T)->void{}
 fn main()->i64{
- var a=bytes()
- var b=bytes()
- var fresh=bytes()
+ var a=Bytes.new()
+ var b=Bytes.new()
+ var fresh=Bytes.new()
  var first=Slot{item:mut a}
  var second=Slot{item:mut b}
  var left=Handle{slot:mut first}
@@ -228,7 +228,7 @@ fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inpu
     let setup = r#"
 fn consume[T](left:T,right:T)->void{}
 fn main()->i64 {
- var a=bytes();var b=bytes()
+ var a=Bytes.new();var b=Bytes.new()
  var first=Pool.new(mut a);var second=Pool.new(mut b)
  let left=match first.checkout(){Ok(value)=>{value},Err(_)=>{return 1}}
  let right=match second.checkout(){Ok(value)=>{value},Err(_)=>{return 2}}

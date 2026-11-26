@@ -2,7 +2,7 @@ import "pool.vro"
 import "buffer.vro"
 
 pub fn run() -> Result[i64, IoError] {
-    var backing = bytes()
+    var backing = Bytes.new()
     {
         let detached = {
             var available = pool.Pool.new(mut backing)

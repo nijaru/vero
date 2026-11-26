@@ -7,7 +7,7 @@ fn apply(callback: fnptr(i64) -> i64, value: i64) -> i64 {
 }
 
 fn make_values() -> List[i64] {
-    var values: List[i64] = list()
+    var values = List[i64].new()
     values.push(42)
     values
 }

@@ -9,7 +9,7 @@ fn add['r,'a](values:mut[r] List[ByteView['a]],piece:ByteView['a])->void{values.
 fn nested['r,'s,'a](row:ref[r] ref[s] Row['a])->ByteView['a]{row.piece}
 fn equivalent['r,'a,'b](row:ref[r] Row['a])->ref[r] Row['b] where 'a:'b,'b:'a {row}
 fn independent['a](piece:ByteView['a])->ByteView['a]{
-    let owned=Owned{piece:piece,payload:bytes()}
+    let owned=Owned{piece:piece,payload:Bytes.new()}
     owned_piece(ref owned)
 }
 fn owned_piece['r,'a](owned:ref[r] Owned['a])->ByteView['a]{owned.piece}
@@ -40,9 +40,9 @@ copy(ref row)}
     print_view(deref slot(pointer))?
     let equal:ref Row['static]=equivalent(pointer)
     print_view(equal.piece)?
-    var left=bytes()
+    var left=Bytes.new()
     left.push(67)
-    var right=bytes()
+    var right=Bytes.new()
     right.push(68)
     var pair=Row{piece:left.view(),other:right.view()}
     let alias=mut pair
@@ -53,7 +53,7 @@ copy(ref row)}
     var target:Row['static]=Row{piece:b"old",other:b"unused"}
     save(mut target,b"F")
     print_view(target.piece)?
-    var values:List[ByteView['static]]=list()
+    var values:List[ByteView['static]]=List[_].new()
     add(mut values,b"G")
     print_view(values[0])?
     let temporary=(ref Row{piece:b"H",other:b"unused"}).piece
@@ -76,15 +76,15 @@ copy(ref row)}
     let reference=ref wrapped
     let selected=match reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
     print_view(selected)?
-    var owned=Owned{piece:b"old",payload:bytes()}
+    var owned=Owned{piece:b"old",payload:Bytes.new()}
     save_owned(mut owned,b"O")
     print_view(owned.piece)?
-    let static_piece={var data=bytes()
+    let static_piece={var data=Bytes.new()
     data.push(65)
     var piece=data.view()
     reset_slot(mut piece)}
     print_view(static_piece)?
-    var data=bytes()
+    var data=Bytes.new()
     data.push(66)
     var reset_target=Row{piece:data.view(),other:data.view()}
     print_view(reset_row(mut reset_target))?

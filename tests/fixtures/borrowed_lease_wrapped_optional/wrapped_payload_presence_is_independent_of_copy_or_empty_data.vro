@@ -7,7 +7,7 @@ fn main()->Result[i64,IoError]{
     print_i64(deref shared)?
     let wrapper.MaybeBox{value:copied}=wrapper.make(true,9)
     match copied{Ok(value)=>{print_i64(value)?},Err(_)=>{return Ok(1)}}
-    let empty:List[mut i64]=list()
+    let empty:List[mut i64]=List[_].new()
     let wrapper.MaybeBox{value:empty_result}=wrapper.make(true,empty)
     match empty_result{Ok(value)=>{if value.len()!=0{return Ok(2)};print_i64(0)?},Err(_)=>{return Ok(3)}}
     let inactive:Result[mut i64,i64]=Err(5)

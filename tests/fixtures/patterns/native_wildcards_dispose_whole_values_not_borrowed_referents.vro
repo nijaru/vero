@@ -6,7 +6,7 @@ impl Drop for Event{fn drop(self:mut Event)->void{let _=print_i64(40)}}
 struct Inspect['a]{view:ByteView['a]}
 impl['a] Drop for Inspect['a]{fn drop(self:mut Inspect['a])->void{let _=print_i64(i64.from(self.view.len()))}}
 struct Parts['a]{inspect:Inspect['a],n:i64}
-fn data()->Bytes{var data=bytes();data.push(65);move data}
+fn data()->Bytes{var data=Bytes.new();data.push(65);move data}
 fn main()->Result[i64,IoError]{
     let _=Log{n:1}
     print_i64(90)?

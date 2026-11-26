@@ -425,7 +425,7 @@ fn select['data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data] int) 
     callback(ref rows[0])
 }
 fn exchange['data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
-    var rows: List[Row['data]] = list()
+    var rows: List[Row['data]] = List[_].new()
     rows.push(Row { key: first })
     rows.push(Row { key: second })
     let callback: fnptr(ref Row['data]) -> ref[data] int = borrow_key
@@ -748,7 +748,7 @@ fn recover[T](value:Result[T,T])->T{value catch error=>{error}}
 fn main()->Result[i64,IoError]{
     print_i64(choose(true) catch error=>{error+1})?;
     print_i64(choose(false) catch error=>{error+1})?;
-    var payload=bytes();payload.push(65);
+    var payload=Bytes.new();payload.push(65);
     let actual=recover[Bytes](Err(payload));
     print_i64(i64.from(actual.at(0)))?;
     Ok(0)

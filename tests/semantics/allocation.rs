@@ -3,11 +3,47 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn empty_constructors_use_applied_type_prefixes_and_ordinary_function_values() {
+    let source = r#"
+struct Token { id: i64 }
+impl Drop for Token {
+    fn drop(self: mut Token) { let _ = print_i64(self.id) }
+}
+type Bag = List[Token]
+type Buffer = Bytes
+fn empty[T]() -> List[T] { List[T].new() }
+fn main() {
+    let make: fnptr() -> Bag = empty[Token]
+    let buffer: fnptr() -> Buffer = Buffer.new
+    assert(buffer().len() == 0)
+    assert(List[never].new().len() == 0)
+    let vacant = Bag.new()
+    assert(vacant.len() == 0)
+    var active = make()
+    assert(active.len() == 0)
+    active.push(Token { id: 42 })
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "constructors");
+    expect(&Command::new(binary).output().unwrap(), 0, b"42\n", b"");
+
+    for name in ["list", "bytes", "_list_new", "_bytes_new"] {
+        let source = format!("fn main(){{ let _ = {name}() }}");
+        let error = vero::check_source(&source)
+            .err()
+            .expect("no free constructor");
+        assert_eq!(error.code, "N002", "{error:?}");
+        assert!(error.message.contains(name), "{error:?}");
+    }
+}
+
+#[test]
 fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     for source in [
-        "fn main()->i64{var b=bytes();let _=b.try_reserve(8);0}",
-        "import std.alloc\nfn grow['a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();grow(mut b)}",
-        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(mut b,0)}",
+        "fn main()->i64{var b=Bytes.new();let _=b.try_reserve(8);0}",
+        "import std.alloc\nfn grow['a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow(mut b)}",
+        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();Buffer.try_reserve(mut b,0)}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -15,32 +51,35 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     // fail at runtime. A body/constant-specific exception must not bypass loans.
     for (source, code) in [
         (
-            "fn main()->i64{let b=bytes();let _=b.try_reserve(0);0}",
+            "fn main()->i64{let b=Bytes.new();let _=b.try_reserve(0);0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=bytes();let v=b.view();let _=b.try_reserve(int.MAX);i64.from(v.len())}",
+            "fn main()->i64{var b=Bytes.new();let v=b.view();let _=b.try_reserve(int.MAX);i64.from(v.len())}",
             "B",
         ),
         (
-            "fn main()->i64{var b=bytes();let r=ref b;let _=r.try_reserve(0);0}",
+            "fn main()->i64{var b=Bytes.new();let r=ref b;let _=r.try_reserve(0);0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=bytes();let n:i64=8;let _=b.try_reserve(n);0}",
-            "T",
-        ),
-        ("fn main()->i64{var b=bytes();b.try_reserve(0);0}", "T003"),
-        (
-            "fn main()->i64{var b=bytes();let _=Bytes['static].try_reserve(b,0);0}",
+            "fn main()->i64{var b=Bytes.new();let n:i64=8;let _=b.try_reserve(n);0}",
             "T",
         ),
         (
-            "fn main()->i64{var b=bytes();let _=_bytes_try_reserve(b,8);0}",
+            "fn main()->i64{var b=Bytes.new();b.try_reserve(0);0}",
+            "T003",
+        ),
+        (
+            "fn main()->i64{var b=Bytes.new();let _=Bytes['static].try_reserve(b,0);0}",
+            "T",
+        ),
+        (
+            "fn main()->i64{var b=Bytes.new();let _=_bytes_try_reserve(b,8);0}",
             "N",
         ),
         (
-            "import std.alloc\nfn main()->i64{var b=bytes();let _=alloc._bytes_try_reserve(b,8);0}",
+            "import std.alloc\nfn main()->i64{var b=Bytes.new();let _=alloc._bytes_try_reserve(b,8);0}",
             "N",
         ),
         (
@@ -80,7 +119,7 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
         "import std.alloc as memory\npub fn grow(b:mut Bytes)->Result[void,memory.AllocationError]{b.try_reserve(1)}",
     );
     let binary = directory.build(
-        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();grow.grow(mut b)}",
+        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow.grow(mut b)}",
         "allocation-identity",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -114,15 +153,15 @@ fn bytes_bulk_append_reserves_first_copies_in_order_and_rejects_overlap() {
     );
     for (source, code) in [
         (
-            "fn main()->i64{let b=bytes();let _=match b.try_extend_from_slice(b\"x\"){Ok(unit)=>{0},Err(error)=>{0}};0}",
+            "fn main()->i64{let b=Bytes.new();let _=match b.try_extend_from_slice(b\"x\"){Ok(unit)=>{0},Err(error)=>{0}};0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=bytes();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
             "B002",
         ),
         (
-            "fn main()->i64{var b=bytes();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
             "B002",
         ),
     ] {
@@ -141,7 +180,7 @@ fn bytes_try_push_inserts_after_reservation_and_uses_a_record_error() {
         "bytes-try-push",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"AB2\n7\n", b"");
-    let error = vero::check_source("fn main()->i64{let b=bytes();let _=b.try_push(65);0}")
+    let error = vero::check_source("fn main()->i64{let b=Bytes.new();let _=b.try_push(65);0}")
         .err()
         .expect("fallible insertion still needs a writable receiver");
     assert!(error.code.starts_with('B'), "{error:?}");
@@ -169,14 +208,16 @@ fn list_bulk_copy_requires_copy_and_disjoint_arguments() {
         )
     };
     crate::rejected_at(
-        &program("var dst:List[int]=list();let input=dst.view();dst.extend_from_slice(input)?"),
+        &program(
+            "var dst:List[int]=List[_].new();let input=dst.view();dst.extend_from_slice(input)?",
+        ),
         "B002",
         "overlapping call arguments",
         "dst.extend_from_slice(input)",
     );
     crate::rejected_at(
         &program(
-            "var dst:List[Bytes]=list();let input:List[Bytes]=list();dst.extend_from_slice(input.view())?",
+            "var dst:List[Bytes]=List[_].new();let input:List[Bytes]=List[_].new();dst.extend_from_slice(input.view())?",
         ),
         "T001",
         "Copy requirement",
@@ -199,7 +240,7 @@ fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     );
     for additional in ["-1", "int.MIN"] {
         let source = format!(
-            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=bytes();b.push(65);let _=b.try_reserve(additional());0}}"
+            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=Bytes.new();b.push(65);let _=b.try_reserve(additional());0}}"
         );
         let binary = directory.build(&source, "negative-capacity");
         expect(
