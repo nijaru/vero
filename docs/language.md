@@ -800,7 +800,12 @@ An independently exposed `ref T` input also accepts bounded shared borrowing:
 descriptor is acquired ordinarily; otherwise the compiler selects the nearest
 matching target through safe shared/exclusive reference shells, then matching owned
 storage. The type plan is fixed before checking access: a suspended parent or
-readonly path cannot trigger a different route.
+readonly path cannot trigger a different route. If the public target is already
+known to be `Slice[T]`, a `List[T]` can supply its shared view without an
+explicit `.view()` call. The target may still infer T, but inputs must agree
+on their element type. The resulting view borrows the list's backing storage
+without acquiring any elements or extending a temporary owner's lifetime.
+This does not insert exclusive or owning conversions.
 
 This rule applies to free, qualified, intrinsic and function-pointer calls, constructor
 fields and payloads, typed local initializers, results, and assignment RHSs. Assignment

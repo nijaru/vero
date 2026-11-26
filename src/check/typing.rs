@@ -10,6 +10,7 @@ mod components;
 mod constraints;
 mod function_values;
 mod inputs;
+pub(super) use inputs::View;
 mod matching;
 mod operators;
 mod patterns;

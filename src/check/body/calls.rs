@@ -239,6 +239,19 @@ impl FunctionChecker<'_> {
         }
     }
 
+    pub(super) fn shared_list_view(&mut self, value: Expr, span: Span) -> Result<Expr> {
+        let Ty::List(item) = &value.ty else {
+            unreachable!("selected List input projection");
+        };
+        let header = crate::check::builtin_header::BuiltinHeader::list_view(
+            self.function,
+            span,
+            item,
+            Access::Shared,
+        );
+        self.builtin(Builtin::View, header, Some(value), &[], span)
+    }
+
     fn builtin(
         &mut self,
         builtin: Builtin,

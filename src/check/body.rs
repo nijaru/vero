@@ -32,7 +32,7 @@ use super::{
     authority::{self, Proofs},
     flow::Flow,
     inference::Inference,
-    typing::Typing,
+    typing::{self, Typing},
 };
 use crate::ast;
 use crate::ir::borrowing::{Borrowing, Component};
@@ -1014,10 +1014,16 @@ impl<'a> FunctionChecker<'a> {
             let raw = self.typing.ty(syntax.span).clone();
             let mut value = self.raw_expression(syntax, Some(&raw), false, true)?;
             if self.program.inhabited(&value.ty) {
-                for _ in 0..view.dereferences {
+                let depth = match view {
+                    typing::View::Borrow(depth) | typing::View::ListSlice(depth) => depth,
+                };
+                for _ in 0..depth {
                     value = self.dereference(value, syntax.span, false)?;
                 }
-                value = self.borrow_argument(value, false, syntax.span)?;
+                value = match view {
+                    typing::View::Borrow(_) => self.borrow_argument(value, false, syntax.span)?,
+                    typing::View::ListSlice(_) => self.shared_list_view(value, syntax.span)?,
+                };
             }
             return self.finish_expression(
                 value,

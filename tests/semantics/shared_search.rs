@@ -23,6 +23,45 @@ fn native_generic_shared_search_preserves_affine_rows_across_module_and_helper_b
 }
 
 #[test]
+fn shared_list_projection_checks_lifetimes_access_and_joint_element_types() {
+    use crate::rejected_at;
+
+    rejected_at(
+        "fn fresh(_flag:Bool)->List[int]{list()};fn escaped()->ref[static] Slice[int]{fresh(true)}",
+        "B003",
+        "origin",
+        "fresh(true)",
+    );
+    rejected_at(
+        "fn len(v:ref Slice[int],n:int)->int{v.len()+n};fn main()->I64{var values:List[int]=list();I64.from(len(values,{values.push(1);0}))}",
+        "B002",
+        "overlapping call arguments",
+        "values.push(1)",
+    );
+    rejected_at(
+        "fn id[T](value:T)->T{value};fn main()->I64{let values:List[int]=list();let owned=id(values);I64.from(values.len())}",
+        "B001",
+        "moved",
+        "values.len()",
+    );
+
+    for pair in ["ints, wide", "wide, ints"] {
+        let source = format!(
+            "fn len[T](a:ref Slice[T],b:ref Slice[T])->int{{a.len()+b.len()}};fn main()->I64{{let ints:List[int]=list();let wide:List[I64]=list();I64.from(len({pair}))}}"
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("different element types");
+        assert_eq!(error.code, "T001", "{error:?}");
+        assert!(
+            error.message.contains("expected int, found I64")
+                || error.message.contains("expected I64, found int"),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn shared_search_results_retain_sequence_and_backing_loans_until_their_last_use() {
     let prelude = r#"
 import "search.vro" as search
@@ -43,7 +82,7 @@ fn before(row:ref Row,key:ref int)->Bool{deref row.key<deref key}
                 format!("    {use_result}\n    {mutation}")
             };
             let source = format!(
-                "{prelude}\nfn main()->I64{{\n    var key:int=2\n    var rows:List[Row]=list()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows.view(),ref 2,before)\n{steps}\n    0\n}}\n"
+                "{prelude}\nfn main()->I64{{\n    var key:int=2\n    var rows:List[Row]=list()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows,ref 2,before)\n{steps}\n    0\n}}\n"
             );
             let main = directory.write("tests/fixtures/shared_search/main.vro", &source);
             let result = vero::compile(&main);

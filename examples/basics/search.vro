@@ -12,11 +12,11 @@ fn main() -> Result[void, IoError] {
     values.push(3)
     var key = 0
     while key <= 4 {
-        print_int(search.lower_bound(values.view(), ref key, less))?
+        print_int(search.lower_bound(values, ref key, less))?
         key = key + 1
     }
     let empty: List[int] = list()
-    print_int(search.lower_bound(empty.view(), ref 1, less))?
+    print_int(search.lower_bound(empty, ref 1, less))?
     print_int(empty.len() - 1)?
     Ok(())
 }

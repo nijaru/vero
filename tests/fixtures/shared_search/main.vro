@@ -24,6 +24,14 @@ fn before_width(row: ref Row, width: ref Slice[int]) -> Bool {
     deref row.key < width.len()
 }
 
+fn slice_length(values: ref Slice[int]) -> int {
+    values.len()
+}
+
+fn fresh[T]() -> List[T] {
+    list()
+}
+
 fn main() -> Result[void, IoError] {
     var numbers: List[int] = list()
     numbers.push(1)
@@ -32,11 +40,14 @@ fn main() -> Result[void, IoError] {
     numbers.push(3)
     var query: int = 0
     while query <= 4 {
-        print_int(algorithm.lower_bound(numbers.view(), ref query, less))?
+        print_int(algorithm.lower_bound(numbers, ref query, less))?
         query = query + 1
     }
     let empty: List[int] = list()
-    print_int(algorithm.lower_bound(empty.view(), ref 1, less))?
+    print_int(algorithm.lower_bound(empty, ref 1, less))?
+    let length: fnptr(ref Slice[int]) -> int = slice_length
+    assert(length(empty) == 0)
+    assert(length(fresh()) == 0)
     print_int(empty.len() - 1)?
     let one: int = 1
     let another_one: int = 1
@@ -53,7 +64,7 @@ fn main() -> Result[void, IoError] {
         query = query + 1
     }
     query = 2
-    let found = search.first_not_before(rows.view(), ref query, before_row)
+    let found = search.first_not_before(rows, ref query, before_row)
     query = 99
     match found {
         Ok(row) => {
@@ -86,7 +97,7 @@ fn main() -> Result[void, IoError] {
     var widths: List[int] = list()
     widths.push(10)
     widths.push(20)
-    print_int(algorithm.lower_bound(rows.view(), widths.view(), before_width))?
+    print_int(algorithm.lower_bound(ref rows, widths, before_width))?
     print_i64(70)?
     Ok(())
 }

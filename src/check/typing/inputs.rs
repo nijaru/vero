@@ -5,11 +5,12 @@ use crate::{
     ir::{Ty, loans::Access, parameters::Argument},
     source::{Diagnostic, Result, Span},
 };
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 #[derive(Clone, Copy)]
-pub(in crate::check) struct View {
-    pub dereferences: usize,
+pub(in crate::check) enum View {
+    Borrow(usize),
+    ListSlice(usize),
 }
 
 #[derive(Clone)]
@@ -246,7 +247,7 @@ impl Elaborator<'_> {
             else {
                 unreachable!("frozen shared input constructor")
             };
-            let Some((depth, candidate)) = select(&actual, &target) else {
+            let Some((view, candidate)) = select(&actual, &target) else {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
@@ -257,9 +258,8 @@ impl Elaborator<'_> {
                     ),
                 ));
             };
-            self.constrain_shape(candidate, &expected_target, span)?;
-            if let Some(dereferences) = depth {
-                let view = View { dereferences };
+            self.constrain_shape(&candidate, &expected_target, span)?;
+            if let Some(view) = view {
                 self.inputs.0.get_mut(&span).expect("collected input").view = Some(view);
                 self.facts.views.insert(span, view);
             }
@@ -390,7 +390,7 @@ impl Elaborator<'_> {
                     // Fill source holes from a public target without asserting
                     // that its pending producer returns. This must precede scalar
                     // demands on index/control results that may instead diverge.
-                    self.infer_producer_arguments(candidate.clone(), &target, span, false)?;
+                    self.infer_producer_arguments(candidate.into_owned(), &target, span, false)?;
                 }
             }
         }
@@ -398,7 +398,29 @@ impl Elaborator<'_> {
     }
 }
 
-fn select<'a>(actual: &'a Ty, target: &Ty) -> Option<(Option<usize>, &'a Ty)> {
+fn select<'a>(actual: &'a Ty, target: &Ty) -> Option<(Option<View>, Cow<'a, Ty>)> {
+    if let Some((depth, candidate)) = select_reference(actual, target) {
+        return Some((depth.map(View::Borrow), Cow::Borrowed(candidate)));
+    }
+    let Ty::Slice(expected) = target else {
+        return None;
+    };
+    let mut candidate = actual;
+    let mut depth = 0;
+    while let Ty::Reference { referent, .. } = candidate {
+        candidate = referent;
+        depth += 1;
+    }
+    match candidate {
+        Ty::List(item) if shapes_match(item, expected) => Some((
+            Some(View::ListSlice(depth)),
+            Cow::Owned(Ty::Slice(item.clone())),
+        )),
+        _ => None,
+    }
+}
+
+fn select_reference<'a>(actual: &'a Ty, target: &Ty) -> Option<(Option<usize>, &'a Ty)> {
     let immediate = matches!(target, Ty::TypeVariable(_));
     if let Ty::Reference {
         access: Access::Shared,

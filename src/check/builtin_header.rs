@@ -72,6 +72,19 @@ impl BuiltinHeader {
         Some(Builtin::Integer { operation, policy })
     }
 
+    pub fn list_view(function: usize, span: Span, item: &Ty, access: ir::loans::Access) -> Self {
+        let reference = |referent| Ty::Reference {
+            origin: Origin::adjustment(function, span),
+            access,
+            referent: Box::new(referent),
+        };
+        Self {
+            output: reference(Ty::Slice(Box::new(item.clone()))),
+            receiver: Some(reference(Ty::List(Box::new(item.clone())))),
+            parameters: vec![],
+        }
+    }
+
     pub fn new(
         program: &CheckedProgram,
         numbers: &mut Numbers,
@@ -307,18 +320,12 @@ impl BuiltinHeader {
                         let Ty::List(item) = receiver else {
                             unreachable!()
                         };
-                        (
-                            Ty::Reference {
-                                origin: Origin::adjustment(function, span),
-                                access: if matches!(builtin, Builtin::ViewMut) {
-                                    ir::loans::Access::Exclusive
-                                } else {
-                                    ir::loans::Access::Shared
-                                },
-                                referent: Box::new(Ty::Slice(item.clone())),
-                            },
-                            vec![],
-                        )
+                        let access = if matches!(builtin, Builtin::ViewMut) {
+                            ir::loans::Access::Exclusive
+                        } else {
+                            ir::loans::Access::Shared
+                        };
+                        return Ok(Self::list_view(function, span, item, access));
                     }
                     Builtin::SplitAtMut if matches!(receiver, Ty::Slice(_)) => {
                         let child = Ty::Reference {
