@@ -112,7 +112,7 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     push(Node::Expr(base));
                 }
                 ExprKind::TypeForm(ty) => push(Node::Type(ty)),
-                ExprKind::Call { callee, args } => {
+                ExprKind::Call { callee, args, .. } => {
                     push(Node::Expr(callee));
                     for arg in args {
                         push(Node::Expr(arg));

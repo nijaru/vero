@@ -45,8 +45,8 @@ impl Index {
     pub fn entry(self: ref Index, row: int) -> Entry[ByteView] {
         let info = self.rows[row]
         paired(
-            self.bytes.slice(info.key_start, info.key_end),
-            self.bytes.slice(info.key_end + 1, info.value_end)
+            key: self.bytes.slice(info.key_start, info.key_end),
+            value: self.bytes.slice(info.key_end + 1, info.value_end)
         )
     }
 

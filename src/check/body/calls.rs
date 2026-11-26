@@ -46,7 +46,14 @@ impl FunctionChecker<'_> {
                 let signature = crate::ir::Signature::pointer(contract);
                 let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
                 self.admit_call_contract(&header, None, span)?;
-                self.prepared_call(header, Call::Pointer(Box::new(callee)), None, args, span)
+                self.prepared_call(
+                    header,
+                    Call::Pointer(Box::new(callee)),
+                    None,
+                    args,
+                    vec![],
+                    span,
+                )
             }
             typing::Call::Exchange {
                 builtin,
@@ -58,11 +65,14 @@ impl FunctionChecker<'_> {
                 origins,
                 prefix,
                 receiver,
+                slots,
             } => {
                 let receiver = receiver
                     .map(|site| self.call_receiver(callee).map(|value| (value, site)))
                     .transpose()?;
-                self.function_call(function, types, origins, prefix, receiver, args, span)
+                self.function_call(
+                    function, types, origins, prefix, receiver, args, slots, span,
+                )
             }
             typing::Call::Builtin {
                 builtin,
@@ -232,6 +242,7 @@ impl FunctionChecker<'_> {
                     target,
                     types: vec![],
                     origins: vec![],
+                    delivery: vec![],
                     args,
                 },
                 span,

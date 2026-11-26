@@ -130,10 +130,22 @@ impl Elaborator<'_> {
         &mut self,
         callee: &ast::Expr,
         args: &[ast::Expr],
+        labels: &[(usize, String, Span)],
         span: Span,
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        let positional_only = || {
+            if let Some((_, _, label)) = labels.first() {
+                Err(Diagnostic::new(
+                    *label,
+                    "T001",
+                    "this callable does not publish argument labels",
+                ))
+            } else {
+                Ok(())
+            }
+        };
         if !self.classify_brackets(callee)? {
             for argument in args {
                 self.expr(argument, None, true, admitted)?;
@@ -141,9 +153,11 @@ impl Elaborator<'_> {
             return Ok(self.deferred(span));
         }
         if self.facts.indices.contains(&callee.span) {
+            positional_only()?;
             return self.pointer_call(callee, args, span, expected, admitted);
         }
         if let ast::ExprKind::ContextualCase(name) = &callee.kind {
+            positional_only()?;
             return self.contextual_case(name, Some(args), span, expected, admitted);
         }
         if let Some(path) = callee.path()
@@ -153,6 +167,7 @@ impl Elaborator<'_> {
                 && let Some(builtin @ (Builtin::Replace | Builtin::Swap)) =
                     Builtin::free_function(&path.names[0])
             {
+                positional_only()?;
                 let explicit = path.arguments(1, span)?;
                 if args.len() != 2 {
                     return Err(Diagnostic::new(
@@ -233,6 +248,7 @@ impl Elaborator<'_> {
             if let Some((builtin, application)) =
                 self.values.associated_builtin(&path, callee.span)?
             {
+                positional_only()?;
                 let output = self.builtin(builtin, None, args, span, expected, admitted)?;
                 if let Some(mut application) = application {
                     if matches!(builtin, Builtin::ValidateText) {
@@ -263,6 +279,7 @@ impl Elaborator<'_> {
                     Some(prefix),
                     None,
                     args,
+                    labels,
                     span,
                     expected,
                     admitted,
@@ -287,6 +304,7 @@ impl Elaborator<'_> {
                 self.values
                     .constructor(&path, span, inferred_result.as_ref().or(expected))?
             {
+                positional_only()?;
                 return self.construct(constructor, args, span, admitted);
             }
             if path.names.len() == 1
@@ -297,6 +315,7 @@ impl Elaborator<'_> {
                         .and_then(|module| module.intrinsic(&path.names[0]))
                 })
             {
+                positional_only()?;
                 return self.builtin(builtin, None, args, span, expected, admitted);
             }
             if let Ok(Symbol::Function(function)) =
@@ -310,6 +329,7 @@ impl Elaborator<'_> {
                     None,
                     None,
                     args,
+                    labels,
                     span,
                     expected,
                     admitted,
@@ -347,6 +367,7 @@ impl Elaborator<'_> {
                 return Ok(self.deferred(span));
             }
             if matches!(base_ty, Ty::Tuple(_)) && method.bytes().all(|byte| byte.is_ascii_digit()) {
+                positional_only()?;
                 return self.pointer_call(callee, args, span, expected, admitted);
             }
             if explicit.is_none()
@@ -356,6 +377,7 @@ impl Elaborator<'_> {
                     .iter()
                     .any(|field| field.name == *method)
             {
+                positional_only()?;
                 return self.pointer_call(callee, args, span, expected, admitted);
             }
             if let Some(member) = self.values.member(&receiver_ty, method, span)? {
@@ -365,6 +387,7 @@ impl Elaborator<'_> {
                     None,
                     Some((receiver_ty, method_callee.span)),
                     args,
+                    labels,
                     span,
                     expected,
                     admitted,
@@ -385,6 +408,7 @@ impl Elaborator<'_> {
                     }
                     _ => BuiltinHeader::method(method, span)?,
                 };
+                positional_only()?;
                 return self.builtin(builtin, Some(receiver_ty), args, span, expected, admitted);
             }
         }
@@ -399,6 +423,7 @@ impl Elaborator<'_> {
                 "explicit origin arguments require a resolved function or type",
             ));
         }
+        positional_only()?;
         self.pointer_call(callee, args, span, expected, admitted)
     }
 
@@ -413,10 +438,45 @@ impl Elaborator<'_> {
         prefix: Option<Ty>,
         receiver: Option<(Ty, Span)>,
         args: &[ast::Expr],
+        labels: &[(usize, String, Span)],
         span: Span,
         expected_result: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        let first = usize::from(receiver.is_some());
+        let params = &self.values.program.signatures[function].params;
+        let mut slots = vec![];
+        if let Some(&(positional, _, _)) = labels.first() {
+            slots = (first..first + args.len()).collect();
+            let mut seen = (0..first + positional).collect::<std::collections::BTreeSet<_>>();
+            for (argument, label, site) in labels {
+                let slot = params
+                    .iter()
+                    .position(|param| param.name == *label)
+                    .ok_or_else(|| {
+                        Diagnostic::new(*site, "T001", format!("unknown argument label `{label}`"))
+                    })?;
+                if !seen.insert(slot) {
+                    return Err(Diagnostic::new(
+                        *site,
+                        "T001",
+                        format!("argument `{label}` is already supplied"),
+                    ));
+                }
+                slots[*argument] = slot;
+            }
+            if let Some((_, missing)) = params
+                .iter()
+                .enumerate()
+                .find(|(slot, _)| !seen.contains(slot))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("missing argument `{}`", missing.name),
+                ));
+            }
+        }
         let (header, mut application) = CallHeader::source(
             self.values.program,
             self.values.names,
@@ -478,36 +538,23 @@ impl Elaborator<'_> {
         }
         // Register all receiving schemas before walking their producers. Their
         // constructors resolve after independent contexts, before operand votes.
-        for (syntax, parameter) in args.iter().zip(
-            header
-                .signature
-                .params
-                .iter()
-                .skip(usize::from(receiver.is_some())),
-        ) {
-            self.prepare_input(syntax.span, &header.ty(&parameter.ty));
+        for (index, syntax) in args.iter().enumerate() {
+            let slot = slots.get(index).copied().unwrap_or(first + index);
+            self.prepare_input(syntax.span, &header.ty(&header.signature.params[slot].ty));
         }
         let mut continuing = true;
         let mut unknown = false;
-        let mut syntax_args = args.iter();
-        for (id, parameter) in header.signature.params.iter().enumerate() {
-            let expected = header.ty(&parameter.ty);
-            let actual = if id == 0
-                && let Some((ty, _)) = &receiver
-            {
-                ty.clone()
-            } else {
-                let syntax = syntax_args.next().expect("checked call arity");
-                self.call_input(syntax, &expected, admitted && continuing)?
-            };
-            let actual = if id == 0 && receiver.is_some() {
-                self.receiver_type(&actual, &expected, span)?
-            } else {
-                actual
-            };
-            if id == 0 && receiver.is_some() {
-                self.constrain(&actual, &expected, span)?;
-            }
+        if let Some((ty, _)) = &receiver {
+            let expected = header.ty(&header.signature.params[0].ty);
+            let actual = self.receiver_type(ty, &expected, span)?;
+            self.constrain(&actual, &expected, span)?;
+            unknown |= self.inhabited(&actual).is_none();
+            continuing &= self.inhabited(&actual) != Some(false);
+        }
+        for (index, syntax) in args.iter().enumerate() {
+            let slot = slots.get(index).copied().unwrap_or(first + index);
+            let expected = header.ty(&header.signature.params[slot].ty);
+            let actual = self.call_input(syntax, &expected, admitted && continuing)?;
             unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
@@ -540,6 +587,7 @@ impl Elaborator<'_> {
                 origins: header.origins,
                 prefix,
                 receiver: receiver.map(|(_, span)| span),
+                slots,
             },
         );
         Ok(output)

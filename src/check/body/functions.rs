@@ -364,11 +364,12 @@ impl FunctionChecker<'_> {
         prefix: Option<Ty>,
         receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
+        slots: Vec<usize>,
         span: Span,
     ) -> Result<Expr> {
         let header = CallHeader::new(self.program, id, types, origins);
         self.admit_call_contract(&header, prefix, span)?;
-        self.prepared_call(header, Call::Function(id), receiver, args, span)
+        self.prepared_call(header, Call::Function(id), receiver, args, slots, span)
     }
 
     pub(super) fn admit_call_contract(
@@ -569,8 +570,9 @@ impl FunctionChecker<'_> {
         &mut self,
         mut header: CallHeader<'_>,
         target: Call,
-        mut receiver: Option<(Expr, Span)>,
+        receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
+        slots: Vec<usize>,
         span: Span,
     ) -> Result<Expr> {
         let signature = header.signature;
@@ -578,16 +580,40 @@ impl FunctionChecker<'_> {
         let mut values = Vec::new();
         let mut stopped = false;
         let mut isolated = None;
-        let mut syntax_args = args.iter();
-        for (parameter_id, parameter) in signature.params.iter().enumerate() {
+        let first = usize::from(receiver.is_some());
+        let slot_of = |index| {
+            if index < first {
+                0
+            } else {
+                slots.get(index - first).copied().unwrap_or(index)
+            }
+        };
+        let written = receiver
+            .map(|(receiver, site)| (0, Err((receiver, site))))
+            .into_iter()
+            .chain(
+                args.iter()
+                    .enumerate()
+                    .map(|(index, arg)| (slot_of(first + index), Ok(arg))),
+            );
+        let mut delivery = if slots.is_empty() {
+            vec![]
+        } else {
+            vec![0; signature.params.len()]
+        };
+        for (index, (parameter_id, operand)) in written.enumerate() {
+            if !delivery.is_empty() {
+                delivery[parameter_id] = index;
+            }
+            let parameter = &signature.params[parameter_id];
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), values.len()));
             }
             let contextual = header.ty(&parameter.ty);
-            let value = if let Some((value, receiver_span)) = receiver.take() {
+            let value = if let Err((value, receiver_span)) = operand {
                 self.prepare_receiver(value, &contextual, receiver_span)?
             } else {
-                let syntax = syntax_args.next().expect("checked call arity");
+                let syntax = operand.ok().expect("written operand");
                 if let ast::ExprKind::Borrow {
                     exclusive: true,
                     place,
@@ -674,7 +700,9 @@ impl FunctionChecker<'_> {
             return Ok(self.invocation(target, values, Ty::Never, span));
         }
         self.activate_call_operands(&mut values)?;
-        for (id, (parameter, operand)) in signature.params.iter().zip(&values).enumerate() {
+        let argument_at = |slot| delivery.get(slot).copied().unwrap_or(slot);
+        for (id, parameter) in signature.params.iter().enumerate() {
+            let operand = &values[argument_at(id)];
             for input in
                 self.input_descriptors(id, Passing::Take, &parameter.ty, (&operand.value).into())
             {
@@ -689,12 +717,11 @@ impl FunctionChecker<'_> {
         for origin in &mut header.origins {
             *origin = self.inference.resolve(*origin);
         }
-        let values = signature
-            .params
-            .iter()
-            .zip(values)
-            .map(|(parameter, operand)| {
-                self.coerce_call_operand(operand, &header.ty(&parameter.ty))
+        let values = values
+            .into_iter()
+            .enumerate()
+            .map(|(index, operand)| {
+                self.coerce_call_operand(operand, &header.ty(&signature.params[slot_of(index)].ty))
             })
             .collect::<crate::source::Result<Vec<_>>>()?;
         let output_ty = header.ty(&signature.result);
@@ -708,17 +735,18 @@ impl FunctionChecker<'_> {
             if let ExprKind::Call {
                 origins: actual,
                 types,
+                delivery: order,
                 ..
             } = &mut invocation.kind
             {
                 *actual = header.origins;
                 *types = header.types;
+                *order = delivery;
             }
             return Ok(invocation);
         }
-        let operands = values
-            .iter()
-            .map(|operand| super::inputs::Operand::from(&operand.value))
+        let operands = (0..values.len())
+            .map(|slot| super::inputs::Operand::from(&values[argument_at(slot)].value))
             .collect::<Vec<_>>();
         // Activation transferred the operands. Only enclosing calls still
         // reserve them; this call's prepared copies are not extra owners while
@@ -733,11 +761,13 @@ impl FunctionChecker<'_> {
         if let ExprKind::Call {
             origins: actual,
             types,
+            delivery: order,
             ..
         } = &mut invocation.kind
         {
             *actual = header.origins;
             *types = header.types;
+            *order = delivery;
         }
         invocation.borrowing = result;
         self.capture_referents(&invocation.ty, &invocation.borrowing, span, true);

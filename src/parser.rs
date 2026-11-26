@@ -1537,8 +1537,25 @@ impl<'a> Parser<'a> {
                 }
                 if self.eat(&Kind::LParen).is_some() {
                     let mut args = Vec::new();
+                    let mut labels = Vec::new();
                     self.newlines();
                     while !self.at(&Kind::RParen) {
+                        if matches!(self.peek().kind, Kind::Ident(_))
+                            && self
+                                .tokens
+                                .as_slice()
+                                .get(1)
+                                .is_some_and(|token| token.kind == Kind::Colon)
+                        {
+                            let (name, span) = self.name()?;
+                            self.bump();
+                            self.newlines();
+                            labels.push((args.len(), name, span));
+                        } else if !labels.is_empty() {
+                            return Err(
+                                self.error("positional arguments must precede named arguments")
+                            );
+                        }
                         args.push(self.expr(0, true, true)?);
                         if self.at(&Kind::RParen) {
                             break;
@@ -1552,6 +1569,13 @@ impl<'a> Parser<'a> {
                     {
                         self.newlines();
                         self.bump(); // arrow distinguishes a signature from a runtime call
+                        if let Some((_, _, span)) = labels.first() {
+                            return Err(Diagnostic::new(
+                                *span,
+                                "parse",
+                                "function pointer types do not publish parameter labels yet",
+                            ));
+                        }
                         let params = args
                             .iter()
                             .map(|arg| {
@@ -1584,6 +1608,7 @@ impl<'a> Parser<'a> {
                         kind: ExprKind::Call {
                             callee: Box::new(left),
                             args,
+                            labels,
                         },
                     };
                     continue;
@@ -3637,7 +3662,7 @@ pub fn handle(var
             panic!("function")
         };
         let expression = function.body.tail.as_ref().unwrap();
-        let ExprKind::Call { callee, args } = &expression.kind else {
+        let ExprKind::Call { callee, args, .. } = &expression.kind else {
             panic!("specialized call")
         };
         let ExprKind::Bracket { base, arguments } = &callee.kind else {

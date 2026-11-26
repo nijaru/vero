@@ -181,6 +181,7 @@ impl Substitute<'_> {
                 types,
                 origins,
                 args,
+                delivery,
             } => {
                 let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
                 let target = match target {
@@ -192,6 +193,7 @@ impl Substitute<'_> {
                     target,
                     types,
                     origins: origins.clone(),
+                    delivery: delivery.clone(),
                     args: args
                         .iter()
                         .map(|operand| super::super::PreparedOperand {

@@ -1191,7 +1191,7 @@ impl<'a> FunctionChecker<'a> {
                 self.binary(*operator, left, right, span)?
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
-            ast::ExprKind::Call { callee, args } => self.call(callee, args, span)?,
+            ast::ExprKind::Call { callee, args, .. } => self.call(callee, args, span)?,
             ast::ExprKind::Bracket { base, arguments } if self.typing.indices.contains(&span) => {
                 self.index(base, arguments, span, reading)?
             }

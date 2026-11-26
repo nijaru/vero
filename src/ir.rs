@@ -902,6 +902,9 @@ pub(crate) enum ExprKind {
         types: Vec<Ty>,
         origins: Vec<Origin>,
         args: Vec<PreparedOperand>,
+        // Preparation is in args order; delivery lists indices in parameter order.
+        // Empty means the orders coincide.
+        delivery: Vec<usize>,
     },
     Record {
         fields: Vec<(usize, PreparedOperand)>,

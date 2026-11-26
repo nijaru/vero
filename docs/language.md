@@ -934,6 +934,19 @@ Exchange allocates/clones nothing and cannot repair missing storage. Pending inp
 reads such as `replace(mut n,n+1)`; writes to reserved storage reject. No exchange
 occurs if preparation exits, and canceled reservations end before crossed cleanup.
 
+### Named arguments
+
+Calls to declared functions and methods may use `name: expression` after a
+positional prefix. The names come from the selected declaration; a dot call
+already supplies the receiver. Each parameter must be supplied once. Arguments
+are evaluated and prepared in written order, then delivered in parameter order.
+If evaluation exits before the call, prepared owners clean up in reverse
+completion order. After invocation, parameters clean up in reverse parameter
+order. Labels do not change borrowing or reservation eligibility.
+
+Function pointers, intrinsic operations, and variant constructors remain
+positional. Parameter defaults are not implemented.
+
 ### Function values
 
 `fnptr(T1, T2) -> R` is an environment-free Copy value type. Its public invocation
@@ -2246,7 +2259,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
+| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; managed immutable Text and persistent data, affine TextBuilder/Bytes/List storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols, checked unique-backing recovery and recoverable freeze metadata allocation; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

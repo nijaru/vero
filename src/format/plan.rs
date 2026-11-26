@@ -310,7 +310,7 @@ impl Plan {
                     self.expr(child, tokens);
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 self.expr(callee, tokens);
                 for argument in args {
                     self.expr(argument, tokens);

@@ -85,6 +85,90 @@ fn main() -> I64 {
     }
 }
 
+#[test]
+fn named_calls_prepare_in_written_order_deliver_in_parameter_order_and_cancel_cleanly() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Token { id: I64 }
+impl Drop for Token {
+    fn drop(self: mut Token) { let _ = print_i64(self.id) }
+}
+fn mark(id: I64) -> Token {
+    let _ = print_i64(id * 10)
+    Token {id: id}
+}
+fn inspect(left: Token, right: Token) {
+    assert(left.id == 1 and right.id == 2)
+}
+fn abandon() -> I64 {
+    inspect(right: mark(3), left: { return 7 })
+}
+struct State { value: int }
+impl State {
+    fn set(self: mut State, value: int, add: int) {
+        self.value = value + add
+    }
+}
+fn sink(slot: mut int, value: int) { deref slot = value }
+fn main() -> I64 {
+    inspect(right: mark(2), left: mark(1))
+    let _ = print_i64(abandon())
+    var state = State {value: 3}
+    state.set(add: state.value + 1, value: 10)
+    assert(state.value == 14)
+    var n: int = 5
+    sink(slot: mut n, value: n + 1)
+    assert(n == 6)
+    0
+}
+"#,
+        "named-call-preparation",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"20\n10\n2\n1\n30\n3\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn named_calls_reject_unknown_duplicate_and_missing_parameters() {
+    for (expression, code, reason, operation) in [
+        (
+            "f(left:1,missing:2)",
+            "T001",
+            "unknown argument label",
+            "missing",
+        ),
+        ("f(1,left:2)", "T001", "already supplied", "left:2"),
+        ("f(right:2,right:1)", "T001", "already supplied", "right:1"),
+        ("f(left:1)", "T001", "missing argument `right`", "f(left:1)"),
+        ("f(left:1,2)", "parse", "positional arguments", "2"),
+        (
+            "callback(left:1,right:2)",
+            "T001",
+            "does not publish argument labels",
+            "left:1",
+        ),
+    ] {
+        let source = format!(
+            "fn f(left:I64,right:I64)->I64{{left+right}};fn main()->I64{{let callback=f;{expression}}}"
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("invalid named call");
+        assert_eq!(error.code, code, "{expression}: {error:?}");
+        assert!(error.message.contains(reason), "{expression}: {error:?}");
+        let pos = source.rfind(operation).unwrap();
+        assert!(
+            (pos..pos + operation.len()).contains(&error.span.start),
+            "{expression}: {error:?}"
+        );
+    }
+}
+
 const HEADER: &str = "fn set_to(slot:mut I64,value:I64)->void{deref slot=value}\nfn pair(a:mut I64,b:mut I64)->void{deref a=1;deref b=2}";
 
 #[test]

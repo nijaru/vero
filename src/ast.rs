@@ -473,6 +473,7 @@ pub enum ExprKind {
     Call {
         callee: Box<Expr>,
         args: Vec<Expr>,
+        labels: Vec<(usize, String, Span)>,
     },
     Record {
         path: Box<Expr>,

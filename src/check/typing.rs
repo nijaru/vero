@@ -46,6 +46,7 @@ pub(super) enum Call {
         origins: Vec<Origin>,
         prefix: Option<Ty>,
         receiver: Option<Span>,
+        slots: Vec<usize>,
     },
     Builtin {
         builtin: Builtin,
@@ -1009,9 +1010,11 @@ impl Elaborator<'_> {
                     "a type form is not a runtime value",
                 ));
             }
-            ast::ExprKind::Call { callee, args } => {
-                self.call(callee, args, span, expected, admitted)?
-            }
+            ast::ExprKind::Call {
+                callee,
+                args,
+                labels,
+            } => self.call(callee, args, labels, span, expected, admitted)?,
             ast::ExprKind::Tuple(items) => {
                 if let Some(Ty::Tuple(types)) = expected
                     && types.len() == items.len()

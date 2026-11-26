@@ -107,6 +107,7 @@ fn call(target: usize, types: Vec<Ty>) -> Expr {
                     target: Call::Builtin(crate::ir::Builtin::List),
                     types: vec![],
                     origins: vec![],
+                    delivery: vec![],
                     args: vec![],
                 },
                 Ty::Reference { .. } => ExprKind::Local(0),
@@ -122,6 +123,7 @@ fn call(target: usize, types: Vec<Ty>) -> Expr {
         Ty::Unit,
         ExprKind::Call {
             target: Call::Function(target),
+            delivery: vec![],
             types,
             origins: vec![],
             args,

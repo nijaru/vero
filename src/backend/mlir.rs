@@ -1065,7 +1065,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 args,
                 origins: _,
                 types: _,
-            } => return self.invocation(target, args, &expr.ty),
+                delivery,
+            } => return self.invocation(target, args, delivery, &expr.ty),
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
                 // Capture addresses in written order; materialize descriptors
@@ -1367,7 +1368,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
         }
     }
-    fn invocation(&mut self, target: &Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
+    fn invocation(
+        &mut self,
+        target: &Call,
+        args: &[PreparedOperand],
+        delivery: &[usize],
+        ty: &Ty,
+    ) -> Option<Value> {
         if let Call::Function(id) = target {
             assert_eq!(
                 args.len(),
@@ -1394,6 +1401,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
         // Every address has completed. Only now create owned descriptor slots;
         // interrupted Sequence prefixes capture addresses without this step.
+        if !delivery.is_empty() {
+            let mut written = prepared.into_iter().map(Some).collect::<Vec<_>>();
+            prepared = delivery
+                .iter()
+                .map(|&index| written[index].take().expect("checked parameter delivery"))
+                .collect();
+        }
         let prepared = prepared
             .into_iter()
             .map(|operand| match operand {
