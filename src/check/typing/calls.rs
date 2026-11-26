@@ -403,6 +403,7 @@ impl Elaborator<'_> {
                     (Some(crate::stdlib::Module::Slice), "_list_try_reserve") => {
                         Builtin::TryReserveList
                     }
+                    (Some(crate::stdlib::Module::Slice), "_slice_elements") => Builtin::Slice,
                     (Some(crate::stdlib::Module::Slice), "_slice_try_slice") => {
                         Builtin::TrySliceElements
                     }

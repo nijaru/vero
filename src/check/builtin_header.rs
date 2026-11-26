@@ -299,20 +299,21 @@ impl BuiltinHeader {
                             ],
                         )
                     }
-                    Builtin::TrySliceElements if matches!(receiver, Ty::Slice(_)) => (
-                        result(
-                            Ty::Reference {
-                                origin: Origin::adjustment(function, span),
-                                access: ir::loans::Access::Shared,
-                                referent: Box::new(receiver.clone()),
-                            },
-                            Ty::BuiltinEnum(ir::BuiltinEnum::Slice),
-                        ),
-                        vec![
-                            Ty::Integer(ir::IntegerType::Int),
-                            Ty::Integer(ir::IntegerType::Int),
-                        ],
-                    ),
+                    Builtin::Slice | Builtin::TrySliceElements
+                        if matches!(receiver, Ty::Slice(_)) =>
+                    {
+                        let view = Ty::Reference {
+                            origin: Origin::adjustment(function, span),
+                            access: ir::loans::Access::Shared,
+                            referent: Box::new(receiver.clone()),
+                        };
+                        let output = if matches!(builtin, Builtin::TrySliceElements) {
+                            result(view, Ty::BuiltinEnum(ir::BuiltinEnum::Slice))
+                        } else {
+                            view
+                        };
+                        (output, vec![Ty::Integer(ir::IntegerType::Int); 2])
+                    }
                     Builtin::View if *receiver == Ty::Bytes => {
                         (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }

@@ -53,6 +53,10 @@ fn exchange_slots[T: Sized](left: mut T, right: mut T) {
 }
 
 impl [T] Slice[T] {
+    pub fn slice['s](self: ref[s] Slice[T], start: int, end: int) -> ref[s] Slice[T] {
+        self._slice_elements(start, end)
+    }
+
     pub fn try_slice['s](self: ref[s] Slice[T], start: int, end: int) -> Result[ref[s] Slice[T], SliceError] {
         self._slice_try_slice(start, end)
     }

@@ -28,6 +28,10 @@ fn window['a, T](data: ref[a] Slice[T], start: int, end: int)
     let cut: fnptr(ref[a] Slice[T], int, int) -> Result[ref[a] Slice[T], SliceError] = Slice[T].try_slice
     cut(data, start, end)
 }
+fn checked_window['a, T](data: ref[a] Slice[T], start: int, end: int) -> ref[a] Slice[T] {
+    let cut: fnptr(ref[a] Slice[T], int, int) -> ref[a] Slice[T] = Slice[T].slice
+    cut(data, start, end)
+}
 "#;
 
 #[test]
@@ -50,10 +54,12 @@ fn main() -> Result[I64, SliceError] {
     let row = {
         let local = rows.view()
         let tail = window(local, 1, 2)?
+        let tail = checked_window(tail, 0, 1)
         match element(tail, 0) { Some(value) => value, .None => { return Ok(1) } }
     }
     assert(row.id == 9)
     assert(rows.view().try_slice(2, 2)?.len() == 0)
+    assert(rows.view().slice(start: 2, end: 2).len() == 0)
     for_bounds(rows.view())?
     var units: List[void] = list()
     units.push(())
@@ -87,11 +93,32 @@ fn for_bounds[T](data: ref Slice[T]) -> Result[void, SliceError] {
 }
 
 #[test]
+fn native_trapping_window_uses_end_exclusive_bounds() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!("{GENERIC_WINDOW}fn main()->I64{{{ITEMS} let tail=checked_window(values,0,3); I64.from(tail.len())}}"),
+        "trapping-slice-window",
+    );
+    let output = Command::new(binary).output().unwrap();
+    assert_eq!(output.status.code(), Some(70), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).starts_with("vero trap: slice bounds invalid"));
+}
+
+#[test]
 fn generic_window_cannot_outlive_backing_storage() {
     let growth = "values.push(30)";
     rejected_at(
         &format!(
             "{GENERIC_WINDOW}fn main()->Result[I64,SliceError] {{ {ITEMS}let tail=window(values.view(),1,2)?;{growth};assert(tail[0]==20);Ok(0)}}"
+        ),
+        "B002",
+        "live loan",
+        growth,
+    );
+    rejected_at(
+        &format!(
+            "{GENERIC_WINDOW}fn main()->I64 {{{ITEMS}let tail=checked_window(values,1,2);{growth};assert(tail[0]==20);0}}"
         ),
         "B002",
         "live loan",
@@ -212,6 +239,12 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
         "N002",
         "unknown method _slice_try_slice",
         "data._slice_try_slice(0,0)",
+    );
+    rejected_at(
+        "fn invalid(data:ref Slice[int])->ref Slice[int]{data._slice_elements(0,0)}",
+        "N002",
+        "unknown method _slice_elements",
+        "data._slice_elements(0,0)",
     );
     for sequence in ["Slice", "List"] {
         let implementation =
