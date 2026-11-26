@@ -1713,6 +1713,9 @@ Whole-value generic cleanup follows the same disposal rules within the limits ab
 Err it disposes of the selected error and traps, without unwinding the caller.
 Use `?`, `catch`, or `match` when failure is recoverable. Like `Option.unwrap()`,
 this is an ordinary method and cannot extract affine contents from borrowed storage.
+If the checker already knows the input is Err and the declared Ok type is inhabited,
+its finite whole-owner analysis can report T010 instead of admitting the call.
+An explicit `match` or `catch` can handle that input without the generic call.
 `Result.map_err` and other callback-based adapters remain future work.
 
 ## Numbers and conversions
