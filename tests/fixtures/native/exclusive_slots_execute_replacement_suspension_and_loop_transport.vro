@@ -5,31 +5,31 @@ fn old_row['slot,'data](var parent:mut[slot] Row['data],next:mut[slot] Row['data
 let previous=replace(mut parent,move next)
 Rows{current:parent,previous:ref previous.piece}
 }
-struct Pointers['slot,'data]{current:mut[slot] ref[data] I64,previous:ref[slot] ref[data] I64}
-fn old_pointer['slot,'data](var parent:mut[slot] ref[data] I64,next:mut[slot] ref[data] I64)->Pointers['slot,'data]{
+struct Pointers['slot,'data]{current:mut[slot] ref[data] i64,previous:ref[slot] ref[data] i64}
+fn old_pointer['slot,'data](var parent:mut[slot] ref[data] i64,next:mut[slot] ref[data] i64)->Pointers['slot,'data]{
 let previous=replace(mut parent,move next)
 Pointers{current:parent,previous:ref deref previous}
 }
-fn rebind['slot,'a](parent:mut[slot] mut[a] I64,replacement:mut[a] I64)->mut[slot] I64{
+fn rebind['slot,'a](parent:mut[slot] mut[a] i64,replacement:mut[a] i64)->mut[slot] i64{
 deref parent=move replacement
 mut deref deref parent
 }
-struct Peers['a]{current:mut[a] I64,previous:mut[a] I64}
-fn old['a](var parent:mut[a] I64,replacement:mut[a] I64)->Peers['a]{
+struct Peers['a]{current:mut[a] i64,previous:mut[a] i64}
+fn old['a](var parent:mut[a] i64,replacement:mut[a] i64)->Peers['a]{
 let previous=replace(mut parent,move replacement)
 Peers{current:parent,previous:mut deref previous}
 }
-fn ancestor['a](parent:mut[a] I64)->mut[a] I64{
+fn ancestor['a](parent:mut[a] i64)->mut[a] i64{
 mut deref parent
 }
-fn reset['a](slot:mut mut[a] I64,parent:mut[a] I64)->void{
+fn reset['a](slot:mut mut[a] i64,parent:mut[a] i64)->void{
 deref slot=move parent
 }
-fn write_pair(left:mut I64,right:mut I64)->void{
+fn write_pair(left:mut i64,right:mut i64)->void{
 deref left=31
 deref right=32
 }
-fn repeated(first:Bool)->I64{
+fn repeated(first:bool)->i64{
 var a=1
 var b=2
 var parent=mut a
@@ -46,7 +46,7 @@ i=i+1
 }
 deref parent
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
 var a=1
 var b=2
 var parent=mut a

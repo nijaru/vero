@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn render_includes_the_source_excerpt_and_related_location() {
-        let text = "fn main()->I64{\n    let a=T{};let b=a;a;0\n}\n";
+        let text = "fn main()->i64{\n    let a=T{};let b=a;a;0\n}\n";
         let moved = text.find("T{}").unwrap();
         let used = text.rfind("a;0").unwrap();
         let sources = vec![Source::new("move.vro", text)];

@@ -8,17 +8,17 @@ use vero::check_source;
 fn native_writable_pattern_leaves_change_slots_not_acquisition_or_access() {
     let directory = Directory::new();
     let source = r#"
-struct Pair{left:I64,right:I64}
-struct Outer{pair:Pair,other:I64}
+struct Pair{left:i64,right:i64}
+struct Outer{pair:Pair,other:i64}
 enum Message{Data(Bytes),Empty}
-enum Number{Value(I64)}
-struct Trace{n:I64}
+enum Number{Value(i64)}
+struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
-fn replace_item[T](value:Result[T,I64],replacement:T)->T{
+fn replace_item[T](value:Result[T,i64],replacement:T)->T{
     match value{Ok(var item)=>{item=replacement;item},Err(_)=>{replacement}}
 }
-fn read(value:ref Number)->I64{match value{Number.Value(n)=>{deref n}}}
-fn main()->Result[I64,IoError]{
+fn read(value:ref Number)->i64{match value{Number.Value(n)=>{deref n}}}
+fn main()->Result[i64,IoError]{
     let Outer{pair:Pair{left:var left,right},other}=Outer{pair:Pair{left:2,right:3},other:5}
     left=left+right
     print_i64(left+other)?
@@ -26,7 +26,7 @@ fn main()->Result[I64,IoError]{
     x=3
     y=4
     print_i64(x+y)?
-    let var scalar:I64=11
+    let var scalar:i64=11
     scalar=13
     print_i64(scalar)?
     print_i64(match 17{var n=>{n=n+2;n}})?
@@ -74,40 +74,40 @@ fn main()->Result[I64,IoError]{
 fn pattern_writability_does_not_upgrade_siblings_references_or_ownership() {
     for (source, code) in [
         (
-            "struct Pair{left:I64,right:I64}\nfn main()->I64{let Pair{left:var left,right}=Pair{left:1,right:2};right=3;left}",
+            "struct Pair{left:i64,right:i64}\nfn main()->i64{let Pair{left:var left,right}=Pair{left:1,right:2};right=3;left}",
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match value{E.Value(n)=>{n=2;n}}}",
+            "enum E{Value(i64)}\nfn main()->i64{let value=E.Value(1);match value{E.Value(n)=>{n=2;n}}}",
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match ref value{E.Value(var n)=>{deref n=2;0}}}",
+            "enum E{Value(i64)}\nfn main()->i64{let value=E.Value(1);match ref value{E.Value(var n)=>{deref n=2;0}}}",
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{var value=E.Value(1);var replacement=2;match mut value{E.Value(n)=>{n=mut replacement;0}}}",
+            "enum E{Value(i64)}\nfn main()->i64{var value=E.Value(1);var replacement=2;match mut value{E.Value(n)=>{n=mut replacement;0}}}",
             "B004",
         ),
         (
-            "fn main()->I64{let owner=bytes();match owner{var item=>{item=bytes();()}};let reused=owner;0}",
+            "fn main()->i64{let owner=bytes();match owner{var item=>{item=bytes();()}};let reused=owner;0}",
             "B001",
         ),
         (
-            "fn main()->I64{let owner=bytes();match ref owner{var item=>{let taken:Bytes=item;0}}}",
+            "fn main()->i64{let owner=bytes();match ref owner{var item=>{let taken:Bytes=item;0}}}",
             "T001",
         ),
-        ("fn main()->I64{match 1{var _=>{0}}}", "parse"),
+        ("fn main()->i64{match 1{var _=>{0}}}", "parse"),
         (
-            "fn main()->I64{match Ok(1){Ok(var _)=>{0},Err(_)=>{0}}}",
+            "fn main()->i64{match Ok(1){Ok(var _)=>{0},Err(_)=>{0}}}",
             "parse",
         ),
         (
-            "struct R{n:I64}\nfn main()->I64{let R{n:var _}=R{n:1};0}",
+            "struct R{n:i64}\nfn main()->i64{let R{n:var _}=R{n:1};0}",
             "parse",
         ),
         (
-            "struct R{n:I64}\nfn main()->I64{let var R{n}=R{n:1};0}",
+            "struct R{n:i64}\nfn main()->i64{let var R{n}=R{n:1};0}",
             "parse",
         ),
     ] {

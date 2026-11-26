@@ -5,8 +5,8 @@ use support::{Directory, expect};
 
 const HEADER: &str = r#"
 struct Handle['slot,'data] {
-    slot: mut[slot] ref[data] I64,
-    backup: ref[data] I64,
+    slot: mut[slot] ref[data] i64,
+    backup: ref[data] i64,
 }
 fn id[T](value: T) -> T { value }
 fn inspect[T](value: mut T) -> void {}
@@ -17,9 +17,9 @@ fn keep[T,U](value:T,_discarded:U)->T{value}
 
 const RETURNED: &str = r#"
 struct Returned['s,'d,'c]{
-    slot:mut[s] ref[d] I64,
-    backup:ref[d] I64,
-    count:mut[c] I64,
+    slot:mut[s] ref[d] i64,
+    backup:ref[d] i64,
+    count:mut[c] i64,
 }
 impl['s,'d,'c] Drop for Returned['s,'d,'c]{
     fn drop(self:mut Returned['s,'d,'c])->void{
@@ -54,7 +54,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "var handles:List[Handle]=list();handles.push(Handle{slot:mut pointer,backup:ref m});let handle=empty(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
+            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",
             body(operation, "pointer")
         );
         let Err(error) = vero::check_source(&source) else {
@@ -71,7 +71,7 @@ fn mandatory_opaque_return_keeps_the_owner_until_its_actual_cleanup() {
         RETURNED,
         r#"
 fn forward[T](value:T)->T{{let _=ref value};value}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var n=1;var m=2;var count=0;var pointer=ref n
     {
         let owner=forward(Returned{slot:mut pointer,backup:ref m,count:mut count})
@@ -108,9 +108,9 @@ fn historical_copies_and_shared_exposure_preserve_their_original_data() {
         "pointer",
     );
     let source = format!(
-        "{HEADER}\nfn history()->Result[I64,IoError]{{{historical}}}\n\
-         fn shared()->Result[I64,IoError]{{{readonly}}}\n\
-         fn main()->Result[I64,IoError]{{history()?;shared()?;Ok(0)}}"
+        "{HEADER}\nfn history()->Result[i64,IoError]{{{historical}}}\n\
+         fn shared()->Result[i64,IoError]{{{readonly}}}\n\
+         fn main()->Result[i64,IoError]{{history()?;shared()?;Ok(0)}}"
     );
     vero::check_source(&source).unwrap();
     let directory = Directory::new();
@@ -126,7 +126,7 @@ fn finite_opaque_products_and_sums_preserve_owners_without_skipping_wrapper_hook
         include_str!("../fixtures/hidden_descriptors/finite_opaque_products_and_sums_preserve_owners_without_skipping_wrapper_hooks.vro"),
     );
     let source = ["import \"inventory.vro\"\n", RETURNED, r#"
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var a = 1
     var b = 2
     var c = 3

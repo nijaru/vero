@@ -11,7 +11,7 @@ const ITEMS: &str = "var values:List[int]=list();values.push(10);values.push(20)
 fn native_lookup_bounds_source_methods_and_closed_function_values() {
     let directory = Directory::new();
     let binary = directory.build(
-        "fn present[T](data:ref Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->I64{var values:List[int]=list();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(mut[s] Slice[int],int)->Option[mut[s] int]=Slice[int].get_mut;let _=match get(mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[Never]=list();let _=print_int(present(empty.view(),0));var units:List[void]=list();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
+        "fn present[T](data:ref Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->i64{var values:List[int]=list();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(mut[s] Slice[int],int)->Option[mut[s] int]=Slice[int].get_mut;let _=match get(mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[never]=list();let _=print_int(present(empty.view(),0));var units:List[void]=list();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
         "slice-lookup",
     );
     expect(
@@ -39,7 +39,7 @@ fn native_generic_window_and_indirect_lookup_preserve_the_backing_loan() {
     let source = format!(
         "{GENERIC_WINDOW}{}",
         r#"
-struct Row { id: I64, contents: Bytes }
+struct Row { id: i64, contents: Bytes }
 impl Drop for Row {
     fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
@@ -47,7 +47,7 @@ fn element['a, T](data: ref[a] Slice[T], index: int) -> Option[ref[a] T] {
     let get: fnptr(ref[a] Slice[T], int) -> Option[ref[a] T] = Slice[T].get
     get(data, index)
 }
-fn main() -> Result[I64, SliceError] {
+fn main() -> Result[i64, SliceError] {
     var rows: List[Row] = list()
     rows.push(Row {id: 7, contents: bytes()})
     rows.push(Row {id: 9, contents: bytes()})
@@ -65,7 +65,7 @@ fn main() -> Result[I64, SliceError] {
     units.push(())
     units.push(())
     assert(window(units.view(), 1, 2)?.len() == 1)
-    let never: List[Never] = list()
+    let never: List[never] = list()
     assert(window(never.view(), 0, 0)?.len() == 0)
     let rejected = window(rows.view(), -1, 0)
     match rejected {
@@ -96,7 +96,7 @@ fn for_bounds[T](data: ref Slice[T]) -> Result[void, SliceError] {
 fn native_trapping_window_uses_end_exclusive_bounds() {
     let directory = Directory::new();
     let binary = directory.build(
-        &format!("{GENERIC_WINDOW}fn main()->I64{{{ITEMS} let tail=checked_window(values,0,3); I64.from(tail.len())}}"),
+        &format!("{GENERIC_WINDOW}fn main()->i64{{{ITEMS} let tail=checked_window(values,0,3); i64.from(tail.len())}}"),
         "trapping-slice-window",
     );
     let output = Command::new(binary).output().unwrap();
@@ -110,7 +110,7 @@ fn generic_window_cannot_outlive_backing_storage() {
     let growth = "values.push(30)";
     rejected_at(
         &format!(
-            "{GENERIC_WINDOW}fn main()->Result[I64,SliceError] {{ {ITEMS}let tail=window(values.view(),1,2)?;{growth};assert(tail[0]==20);Ok(0)}}"
+            "{GENERIC_WINDOW}fn main()->Result[i64,SliceError] {{ {ITEMS}let tail=window(values.view(),1,2)?;{growth};assert(tail[0]==20);Ok(0)}}"
         ),
         "B002",
         "live loan",
@@ -118,7 +118,7 @@ fn generic_window_cannot_outlive_backing_storage() {
     );
     rejected_at(
         &format!(
-            "{GENERIC_WINDOW}fn main()->I64 {{{ITEMS}let tail=checked_window(values,1,2);{growth};assert(tail[0]==20);0}}"
+            "{GENERIC_WINDOW}fn main()->i64 {{{ITEMS}let tail=checked_window(values,1,2);{growth};assert(tail[0]==20);0}}"
         ),
         "B002",
         "live loan",
@@ -127,7 +127,7 @@ fn generic_window_cannot_outlive_backing_storage() {
     let bind = "let tail=fresh().view().try_slice(0,0)?";
     rejected_at(
         &format!(
-            "fn fresh()->List[int]{{list()}};fn main()->Result[I64,SliceError] {{ {bind};assert(tail.len()==0);Ok(0)}}"
+            "fn fresh()->List[int]{{list()}};fn main()->Result[i64,SliceError] {{ {bind};assert(tail.len()==0);Ok(0)}}"
         ),
         "B003",
         "temporary",
@@ -144,11 +144,11 @@ fn generic_window_cannot_outlive_backing_storage() {
 #[test]
 fn list_lookup_composes_without_an_explicit_view() {
     let source = r#"
-struct Row { id: I64, contents: Bytes }
+struct Row { id: i64, contents: Bytes }
 impl Drop for Row {
     fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var rows: List[Row] = list()
     match rows.get(0) { .None => {}, Some(_) => { return 1 } }
     rows.push(Row { id: 7, contents: bytes() })
@@ -181,7 +181,7 @@ fn main() -> I64 {
 #[test]
 fn list_lookup_method_value_keeps_element_type_and_borrows_per_call() {
     let source = r#"
-fn main() -> I64 {
+fn main() -> i64 {
     var rows: List[int] = list()
     rows.push(4)
     let find = List.get_mut
@@ -203,7 +203,7 @@ fn main() -> I64 {
     expect(&Command::new(binary).output().unwrap(), 0, b"11\n", b"");
 
     rejected_at(
-        "fn main()->I64{let find=List.get_mut;0}",
+        "fn main()->i64{let find=List.get_mut;0}",
         "T001",
         "cannot infer this type argument; write it explicitly",
         "List",
@@ -214,12 +214,12 @@ fn main() -> I64 {
 fn lookup_some_retains_backing_but_none_selection_does_not() {
     for conflict in ["values.push(30)", "let _=values", "let _=parent.len()"] {
         let source = format!(
-            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let found=parent.get_mut(0);{conflict};let _=match found{{Some(value)=>{{deref value}},.None=>{{0}}}};0}}"
+            "fn main()->i64{{{ITEMS}let parent=values.view_mut();let found=parent.get_mut(0);{conflict};let _=match found{{Some(value)=>{{deref value}},.None=>{{0}}}};0}}"
         );
         rejected_at(&source, "B002", "live loan", conflict);
     }
     check_source(&format!(
-        "fn main()->I64{{{ITEMS}let found=values.view_mut().get_mut(3);let _=match found{{.None=>{{values.push(30);0}},Some(value)=>{{deref value}}}};0}}"
+        "fn main()->i64{{{ITEMS}let found=values.view_mut().get_mut(3);let _=match found{{.None=>{{values.push(30);0}},Some(value)=>{{deref value}}}};0}}"
     ))
     .unwrap();
 }
@@ -228,7 +228,7 @@ fn lookup_some_retains_backing_but_none_selection_does_not() {
 fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
     rejected_at(
         &format!(
-            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let shell=ref parent;let _=shell.get_mut(0);0}}"
+            "fn main()->i64{{{ITEMS}let parent=values.view_mut();let shell=ref parent;let _=shell.get_mut(0);0}}"
         ),
         "B004",
         "exclusive mut reference",
@@ -250,7 +250,7 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
         let implementation =
             format!("impl[T] {sequence}[T]{{fn invented(self:ref {sequence}[T])->int{{0}}}}");
         rejected_at(
-            &format!("{implementation};fn main()->I64{{0}}"),
+            &format!("{implementation};fn main()->i64{{0}}"),
             "T001",
             "nominal",
             &implementation,
@@ -268,7 +268,7 @@ fn lookup_preserves_real_descriptor_storage_leases() {
     );
     rejected_at(
         &format!(
-            "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
+            "fn main()->i64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
         ),
         "B002",
         "storage",

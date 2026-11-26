@@ -10,7 +10,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
             level - 1
         ));
     }
-    source.push_str("fn f(value:D8)->void{()};fn main()->I64{let pointer=f;0}");
+    source.push_str("fn f(value:D8)->void{()};fn main()->i64{let pointer=f;0}");
     let graph = crate::load::memory(&source).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let instances = Instances::build(&program).unwrap();
@@ -36,7 +36,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
 #[test]
 fn split_bounds_dominate_offset_and_child_pointer_without_element_effects() {
     let graph = crate::load::memory(
-        "fn split(data:mut Slice[(U8,I64)],mid:int)->(mut Slice[(U8,I64)],mut Slice[(U8,I64)]){data.split_at_mut(mid)}\nfn main()->I64{let f=split;0}",
+        "fn split(data:mut Slice[(u8,i64)],mid:int)->(mut Slice[(u8,i64)],mut Slice[(u8,i64)]){data.split_at_mut(mid)}\nfn main()->i64{let f=split;0}",
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
@@ -65,7 +65,7 @@ fn split_bounds_dominate_offset_and_child_pointer_without_element_effects() {
 #[test]
 fn function_values_emit_addresses_and_real_indirect_calls() {
     let graph = crate::load::memory(
-        "fn id[T](x:T)->T{x}\nfn apply(f:fnptr(I64)->I64,x:I64)->I64{f(x)}\nfn main()->I64{apply(id[I64],7)}",
+        "fn id[T](x:T)->T{x}\nfn apply(f:fnptr(i64)->i64,x:i64)->i64{f(x)}\nfn main()->i64{apply(id[i64],7)}",
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
@@ -81,7 +81,7 @@ fn function_values_emit_addresses_and_real_indirect_calls() {
 #[test]
 fn never_pointer_adaptation_has_no_result_dependent_hidden_argument() {
     let graph = crate::load::memory(
-        "fn stop(value:ref I64)->Never{loop{}}\nfn main()->I64{let callback:fnptr(ref I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop;let _=callback(ref 73);0}",
+        "fn stop(value:ref i64)->never{loop{}}\nfn main()->i64{let callback:fnptr(ref i64)->(i64,i64,i64,i64,i64,i64,i64,i64)=stop;let _=callback(ref 73);0}",
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "x86_64-unknown-linux-gnu", "").unwrap();

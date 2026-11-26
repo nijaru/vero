@@ -1,33 +1,33 @@
 
-struct Trace { n: I64 }
+struct Trace { n: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
-impl Trace { fn flag(self: ref Trace) -> Bool { true } }
-fn reject() -> Bool { let _ = print_i64(24); false }
-fn combine(owner: Trace, value: I64) -> I64 {
+impl Trace { fn flag(self: ref Trace) -> bool { true } }
+fn reject() -> bool { let _ = print_i64(24); false }
+fn combine(owner: Trace, value: i64) -> i64 {
     let _ = print_i64(1000)
     let _ = owner
     value
 }
-fn early() -> I64 {
+fn early() -> i64 {
     match (Trace { n: 80 }).flag() { true if { return 9 } => { 0 }, _ => { 0 } }
 }
-fn fail() -> Result[Bool, I64] { Err(91) }
-fn set_to(slot: mut I64, value: I64) -> void { deref slot = value }
-fn prepare(owner: Trace, flag: Bool) -> Bool { let _ = owner; flag }
-fn head_return(exit: Bool) -> I64 {
+fn fail() -> Result[bool, i64] { Err(91) }
+fn set_to(slot: mut i64, value: i64) -> void { deref slot = value }
+fn prepare(owner: Trace, flag: bool) -> bool { let _ = owner; flag }
+fn head_return(exit: bool) -> i64 {
     match prepare(Trace { n: 120 }, if exit { return 10 } else { true }) {
         true => { 0 }, false => { 0 }
     }
 }
-fn head_error() -> Result[I64, I64] {
+fn head_error() -> Result[i64, i64] {
     match prepare(Trace { n: 130 }, fail()?) { true => { Ok(0) }, false => { Ok(1) } }
 }
-fn guard_error() -> Result[I64, I64] {
+fn guard_error() -> Result[i64, i64] {
     match (Trace { n: 90 }).flag() { true if fail()? => { Ok(0) }, _ => { Ok(1) } }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     match (Trace { n: 10 }).flag() { true => { let _ = print_i64(11) }, false => {} }
     match (Trace { n: 20 }).flag() {
         true if reject() => { let _ = print_i64(21) },

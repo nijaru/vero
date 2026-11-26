@@ -1,6 +1,6 @@
 import "pool.vro"
 import "recovery.vro"
-fn exercise(good: Bool) -> Result[I64, IoError] {
+fn exercise(good: bool) -> Result[i64, IoError] {
     var x = 7; var y = 9
     var diagnostic = recovery.Diagnostic { code: 0, phase: recovery.Phase.Fresh(0) }
     {
@@ -24,4 +24,4 @@ fn exercise(good: Bool) -> Result[I64, IoError] {
     x = 11; y = 13; print_i64(x+y)?; print_i64(diagnostic.code)?
     Ok(0)
 }
-fn main() -> Result[I64, IoError] { let _ = exercise(true)?; exercise(false) }
+fn main() -> Result[i64, IoError] { let _ = exercise(true)?; exercise(false) }

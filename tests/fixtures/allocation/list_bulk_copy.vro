@@ -5,15 +5,15 @@ fn append[T: Copy](destination: mut List[T], input: ref Slice[T])
     destination.extend_from_slice(input)
 }
 
-fn main() -> Result[I64, AllocationError] {
-    var destination: List[I64] = list()
+fn main() -> Result[i64, AllocationError] {
+    var destination: List[i64] = list()
     destination.push(1)
     destination.push(2)
-    var input: List[I64] = list()
+    var input: List[i64] = list()
     input.push(3)
     input.push(4)
     append(mut destination, input.view())?
-    let empty: List[I64] = list()
+    let empty: List[i64] = list()
     destination.extend_from_slice(empty.view())?
     assert(destination.len() == 4)
     assert(destination[0] == 1 and destination[1] == 2)

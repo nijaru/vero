@@ -1,6 +1,6 @@
 
 import std.alloc
-fn main()->I64{
+fn main()->i64{
     var buffer=bytes()
     match buffer.try_push(65){
         Ok(unit)=>{},
@@ -13,6 +13,6 @@ fn main()->I64{
     match print_view(buffer.view()){Ok(unit)=>{},Err(error)=>{return 3}}
     match print_int(buffer.len()){Ok(unit)=>{},Err(error)=>{return 4}}
     let failure=alloc.PushError{item:7,error:alloc.AllocationError.OutOfMemory}
-    let _=print_i64(I64.from(failure.item))
+    let _=print_i64(i64.from(failure.item))
     0
 }

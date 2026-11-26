@@ -1,12 +1,12 @@
 import "fold.vro" as fold
 
-struct Token { id: I64 }
+struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
-struct Row['a] { target: mut[a] I64, token: Token }
+struct Row['a] { target: mut[a] i64, token: Token }
 type Insert['a] = fnptr(Row['a]) -> Result[Row['a], Row['a]]
 fn accept[T](row: T) -> Result[T, T] { Ok(row) }
 fn refuse[T](row: T) -> Result[T, T] { Err(row) }
-fn exercise(choice: Bool) {
+fn exercise(choice: bool) {
     var prefix = 1
     var item = 2
     var tail = 3
@@ -32,4 +32,4 @@ fn exercise(choice: Bool) {
     assert(prefix == 11 and tail == 13)
     let _ = print_i64(item)
 }
-fn main() -> I64 { exercise(false); exercise(true); 0 }
+fn main() -> i64 { exercise(false); exercise(true); 0 }

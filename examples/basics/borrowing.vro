@@ -10,7 +10,7 @@ fn into_view(entry: Entry) -> ByteView {
     entry.data
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var data = bytes()
     data.push(65)
     data.push(66)

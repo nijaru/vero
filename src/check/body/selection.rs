@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn current_addresses_and_frozen_retention_ignore_unrelated_issuance_growth() {
-        let source = "fn f(left:mut I64,right:mut I64)->I64{0}\nfn main()->I64{0}";
+        let source = "fn f(left:mut i64,right:mut i64)->i64{0}\nfn main()->i64{0}";
         let program = crate::check_source(source).unwrap();
         let syntax = crate::parser::parse(source, 0).unwrap();
         let ast::Decl::Function(syntax) = &syntax.declarations[0] else {

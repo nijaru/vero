@@ -1,6 +1,6 @@
 import parser
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let input = read_file(b"input.txt", 1048576)?
     let Ok(records) = parser.parse(input) else {
         return Ok(1)

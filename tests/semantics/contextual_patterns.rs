@@ -7,23 +7,23 @@ use vero::check_source;
 #[test]
 fn cases_use_applied_types_through_references_products_and_later_constraints() {
     for source in [
-        "enum E{A,B};fn f(v:ref E)->I64{match v{.A=>{1},.B=>{0}}}",
-        "enum E{A,B};struct R{a:E,b:Result[E,Never]};fn f(v:ref R)->I64{match v{R{a:.A,b:.Ok(.A)}=>{1},R{a:.B,..}=>{2},R{b:.Ok(.B),..}=>{3}}}",
-        "enum State[T]{Item(T),Empty};fn need(v:U8)->void{};fn f(v:State[U8])->void{let .Item(n)=v else{return};need(n)}",
-        "enum State[T]{Item(T),Empty};fn f(v:ref State[U8])->I64{match v{.Item(0..=255)=>{1},.Empty=>{0}}}",
-        "type Alias[T]=Result[T,Never];fn f[T](v:Alias[T])->T{let .Ok(n)=v;n}",
-        "fn f(v:Result[I64,Never])->I64{var .Ok(n)=v;n=n+1;n}",
-        "enum E{A,B};fn f(v:Result[E,Never])->void{let .Ok((.A|.B))=v;()}",
-        "@derive(Copy) enum E{A,B};fn f()->I64{var values=list();let n=match values[0]{.A=>{1},.B=>{0}};values.push(E.A);n}",
-        "@derive(Copy) enum E{A,B};fn f()->I64{var values=list();let .A=values[0] else{return 0};values.push(E.A);1}",
-        "@derive(Copy) enum E{A,B};fn f()->I64{var values=list();let n=match values[0]{.A=>{1},E.B=>{0}};values.push(E.A);n}",
-        "enum E{A,B};enum Shell[T]{Some(T),Empty};fn empty[T]()->Shell[T]{Shell.Empty};fn is_e(v:ref E)->Bool{true};fn f()->I64{let s=empty();match ref s{.Some(.A)=>{1},.Some(whole) if is_e(whole)=>{2},.Some(.B)=>{3},.Empty=>{0}}}",
+        "enum E{A,B};fn f(v:ref E)->i64{match v{.A=>{1},.B=>{0}}}",
+        "enum E{A,B};struct R{a:E,b:Result[E,never]};fn f(v:ref R)->i64{match v{R{a:.A,b:.Ok(.A)}=>{1},R{a:.B,..}=>{2},R{b:.Ok(.B),..}=>{3}}}",
+        "enum State[T]{Item(T),Empty};fn need(v:u8)->void{};fn f(v:State[u8])->void{let .Item(n)=v else{return};need(n)}",
+        "enum State[T]{Item(T),Empty};fn f(v:ref State[u8])->i64{match v{.Item(0..=255)=>{1},.Empty=>{0}}}",
+        "type Alias[T]=Result[T,never];fn f[T](v:Alias[T])->T{let .Ok(n)=v;n}",
+        "fn f(v:Result[i64,never])->i64{var .Ok(n)=v;n=n+1;n}",
+        "enum E{A,B};fn f(v:Result[E,never])->void{let .Ok((.A|.B))=v;()}",
+        "@derive(Copy) enum E{A,B};fn f()->i64{var values=list();let n=match values[0]{.A=>{1},.B=>{0}};values.push(E.A);n}",
+        "@derive(Copy) enum E{A,B};fn f()->i64{var values=list();let .A=values[0] else{return 0};values.push(E.A);1}",
+        "@derive(Copy) enum E{A,B};fn f()->i64{var values=list();let n=match values[0]{.A=>{1},E.B=>{0}};values.push(E.A);n}",
+        "enum E{A,B};enum Shell[T]{Some(T),Empty};fn empty[T]()->Shell[T]{Shell.Empty};fn is_e(v:ref E)->bool{true};fn f()->i64{let s=empty();match ref s{.Some(.A)=>{1},.Some(whole) if is_e(whole)=>{2},.Some(.B)=>{3},.Empty=>{0}}}",
         "enum E{A,B};enum Shell[T]{Some(T),Empty};fn empty[T]()->Shell[T]{Shell.Empty};fn need(v:ref Shell[E])->void{};fn f()->void{let s=empty();let .Some((.A|.B))=ref s else{need(ref s);return};()}",
-        "enum E{A,B};enum Shell[T]{Some(T),Empty};fn empty[T]()->Shell[T]{Shell.Empty};fn need(v:ref Shell[E])->void{};fn f()->I64{let s=empty();match ref s{.Some(.A)=>{need(ref s);1},.Some(.B)=>{2},.Empty=>{0}}}",
+        "enum E{A,B};enum Shell[T]{Some(T),Empty};fn empty[T]()->Shell[T]{Shell.Empty};fn need(v:ref Shell[E])->void{};fn f()->i64{let s=empty();match ref s{.Some(.A)=>{need(ref s);1},.Some(.B)=>{2},.Empty=>{0}}}",
         "@derive(Copy) enum E{A,B};fn f()->E{let xs=list();match xs[0]{.A=>{xs[0]},.B=>{xs[0]}}}",
         "@derive(Copy) enum E{A,B};fn need(v:E)->void{};fn f()->void{let xs=list();need(match xs[0]{.A=>{xs[0]},.B=>{xs[0]}})}",
-        "@derive(Copy) enum E[T]{A(T),B};fn f()->I64{var xs=list();let n=match xs[0]{.A(_)=>{false},.B=>{1}};xs.push(E[Never].B);n}",
-        "enum E{Only,Dead(Never)};fn f(v:E)->void{let .Only=v;()}",
+        "@derive(Copy) enum E[T]{A(T),B};fn f()->i64{var xs=list();let n=match xs[0]{.A(_)=>{false},.B=>{1}};xs.push(E[never].B);n}",
+        "enum E{Only,Dead(never)};fn f(v:E)->void{let .Only=v;()}",
         "fn f(v:Utf8Error)->void{match v{.InvalidSequence(_)=>{()}}}",
         "enum E{A};fn f(v:E)->E{let A=v;A}",
     ] {
@@ -45,7 +45,7 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
             "enum type",
         ),
         (
-            "enum E{A};fn f(v:Never)->void{match v{.A=>{()}}}",
+            "enum E{A};fn f(v:never)->void{match v{.A=>{()}}}",
             "T001",
             "enum type",
         ),
@@ -54,19 +54,19 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
             "T001",
             "enum type",
         ),
-        ("fn f(v:I64)->void{match v{.Ok=>{()}}}", "T001", "enum type"),
+        ("fn f(v:i64)->void{match v{.Ok=>{()}}}", "T001", "enum type"),
         (
             "enum E{A};fn f(v:E)->void{match v{.Ok=>{()}}}",
             "N002",
             "variant",
         ),
         (
-            "enum E{Ok};fn f(v:Result[I64,Never])->void{match v{.Other=>{()}}}",
+            "enum E{Ok};fn f(v:Result[i64,never])->void{match v{.Other=>{()}}}",
             "N002",
             "Result variant",
         ),
         (
-            "fn f(v:Result[I64,Never])->void{match v{.Ok=>{()}}}",
+            "fn f(v:Result[i64,never])->void{match v{.Ok=>{()}}}",
             "T001",
             "payload",
         ),
@@ -96,7 +96,7 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
             "must not continue",
         ),
         (
-            "enum State[T]{Item(T),Empty};fn f(v:State[U8])->void{let .Item(n)=v else{return};let other:I64=n;()}",
+            "enum State[T]{Item(T),Empty};fn f(v:State[u8])->void{let .Item(n)=v else{return};let other:i64=n;()}",
             "T001",
             "",
         ),
@@ -106,7 +106,7 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
             "case name",
         ),
         (
-            "enum E{A};fn f(v:E)->void{match v{.A[I64]=>{()}}}",
+            "enum E{A};fn f(v:E)->void{match v{.A[i64]=>{()}}}",
             "parse",
             "",
         ),
@@ -127,19 +127,19 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             "B001",
         ),
         (
-            "fn f(v:ref mut Result[I64,Never])->void{let .Ok(x)=v;deref x=1;()}",
+            "fn f(v:ref mut Result[i64,never])->void{let .Ok(x)=v;deref x=1;()}",
             "B004",
         ),
         (
-            "fn f(v:mut Result[I64,I64])->void{let .Ok(x)=mut deref v else{return};let _=replace(v,Err(1));deref x=3;()}",
+            "fn f(v:mut Result[i64,i64])->void{let .Ok(x)=mut deref v else{return};let _=replace(v,Err(1));deref x=3;()}",
             "B002",
         ),
         (
-            "struct R['a]{r:ref[a] I64};fn f['a,'b](v:Result[R['a],R['b]])->R['a]{match v{.Ok(x)|.Err(x)=>{x}}}",
+            "struct R['a]{r:ref[a] i64};fn f['a,'b](v:Result[R['a],R['b]])->R['a]{match v{.Ok(x)|.Err(x)=>{x}}}",
             "B003",
         ),
         (
-            "struct T{};fn f(v:Result[T,Never])->void{match v{.Ok(x) if {let _=x;true}=>{()},_=>{()}}}",
+            "struct T{};fn f(v:Result[T,never])->void{match v{.Ok(x) if {let _=x;true}=>{()},_=>{()}}}",
             "B001",
         ),
     ] {
@@ -148,32 +148,32 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
-    check_source("enum E{A(I64)};impl Drop for E{fn drop(self:mut E)->void{}};fn f(v:ref E)->I64{let .A(x)=v;deref x}").unwrap();
+    check_source("enum E{A(i64)};impl Drop for E{fn drop(self:mut E)->void{}};fn f(v:ref E)->i64{let .A(x)=v;deref x}").unwrap();
 }
 
 const NATIVE: &str = r#"
-struct Trace{n:I64}
+struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 enum Choice[T]{Left(T),Right(T)}
 enum State[T]{Item(T),Empty}
-struct Pair{a:Choice[Trace],b:Choice[Trace],bit:Bool}
-fn keep(v:Choice[Trace])->I64{
+struct Pair{a:Choice[Trace],b:Choice[Trace],bit:bool}
+fn keep(v:Choice[Trace])->i64{
  match v{
  .Left(t)|.Right(t) if {let _=print_i64(50);false}=>{t.n},
  .Left(t)|.Right(t)=>{let _=print_i64(51);t.n}
  }
 }
-fn ordered(v:Pair)->I64{
+fn ordered(v:Pair)->i64{
  let Pair{a:.Left(var x),b:.Right(y),bit:true}|Pair{a:.Right(y),b:.Left(var x),bit:false}=v else{return 0}
  x.n=x.n+1
  let _=print_i64(60)
  x.n+y.n
 }
-fn failed(v:Choice[Trace])->I64{
+fn failed(v:Choice[Trace])->i64{
  let .Left(t)=v else{let _=print_i64(70);return 8}
  t.n
 }
-fn edit(v:mut Choice[I64])->I64{
+fn edit(v:mut Choice[i64])->i64{
  let .Left(var x)=v else{return -1}
  deref x=deref x+1
  deref x
@@ -181,8 +181,8 @@ fn edit(v:mut Choice[I64])->I64{
 enum E{A,B}
 enum Shell[T]{Some(T),Empty}
 fn empty[T]()->Shell[T]{Shell.Empty}
-fn is_e(v:ref E)->Bool{true}
-fn inferred()->I64{
+fn is_e(v:ref E)->bool{true}
+fn inferred()->i64{
  let s=empty()
  match ref s{
  .Some(.A)=>{1},
@@ -191,8 +191,8 @@ fn inferred()->I64{
  .Empty=>{0}
  }
 }
-fn applied(v:State[U8])->I64{match v{.Item(0..=255)=>{1},.Empty=>{0}}}
-fn looped()->I64{
+fn applied(v:State[u8])->i64{match v{.Item(0..=255)=>{1},.Empty=>{0}}}
+fn looped()->i64{
  var i=0
  loop{
  i=i+1
@@ -200,14 +200,14 @@ fn looped()->I64{
  break n.n
  }
 }
-fn main()->I64{
+fn main()->i64{
  let _=print_i64(keep(Choice.Right(Trace{n:3})))
  let _=print_i64(ordered(Pair{a:Choice.Right(Trace{n:4}),b:Choice.Left(Trace{n:5}),bit:false}))
  let _=print_i64(failed(Choice.Right(Trace{n:7})))
- var v:Choice[I64]=Choice.Left(10)
+ var v:Choice[i64]=Choice.Left(10)
  let _=print_i64(edit(mut v))
  let _=print_i64(inferred())
- let _=print_i64(applied(State[U8].Item(255)))
+ let _=print_i64(applied(State[u8].Item(255)))
  let _=print_i64(looped())
  0
 }

@@ -7,27 +7,27 @@ use vero::check_source;
 #[test]
 fn collection_counts_offsets_and_byte_elements_use_native_types() {
     for source in [
-        "fn length(b:ref Bytes)->int{b.len()}\nfn main()->I64{I64.from(length(ref bytes()))}",
-        "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs[i];i=i+1;let length:int=xs.len();I64.from(length+i)+I64.from(value)}",
-        "fn slice['a](v:ByteView['a],start:int,end:int)->ByteView['a]{v.slice(start,end)}\nfn main()->I64{let length:int=slice(b\"AB\",0,2).len();I64.from(length)}",
-        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(b:mut Bytes,byte:U8)->void{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);I64.from(first(b.view()))}",
-        "fn main()->I64{var b=bytes();b.push(U8.wrapping_from(256));b.set(0,U8.saturating_from(-1));I64.from(b.at(0))}",
+        "fn length(b:ref Bytes)->int{b.len()}\nfn main()->i64{i64.from(length(ref bytes()))}",
+        "fn main()->i64{var xs:List[u8]=list();xs.push(7);var i=0;let value=xs[i];i=i+1;let length:int=xs.len();i64.from(length+i)+i64.from(value)}",
+        "fn slice['a](v:ByteView['a],start:int,end:int)->ByteView['a]{v.slice(start,end)}\nfn main()->i64{let length:int=slice(b\"AB\",0,2).len();i64.from(length)}",
+        "fn first(v:ByteView)->u8{v.at(0)}\nfn append(b:mut Bytes,byte:u8)->void{b.push(byte);b.set(0,byte)}\nfn main()->i64{var b=bytes();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);i64.from(first(b.view()))}",
+        "fn main()->i64{var b=bytes();b.push(u8.wrapping_from(256));b.set(0,u8.saturating_from(-1));i64.from(b.at(0))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }
     // Native counts do not implicitly convert to/from fixed-width integers;
     // byte elements still require U8 rather than a count or a wide integer.
     for body in [
-        "let length:I64=b\"A\".len();0",
-        "let offset:I64=0;let _=b\"A\".at(offset);0",
-        "let byte:I64=b\"A\".at(0);byte",
-        "var b=bytes();let byte:I64=65;b.push(byte);0",
-        "var b=bytes();b.push(65);let byte:I64=66;b.set(0,byte);0",
+        "let length:i64=b\"A\".len();0",
+        "let offset:i64=0;let _=b\"A\".at(offset);0",
+        "let byte:i64=b\"A\".at(0);byte",
+        "var b=bytes();let byte:i64=65;b.push(byte);0",
+        "var b=bytes();b.push(65);let byte:i64=66;b.set(0,byte);0",
         "var b=bytes();b.push(256);0",
         "var b=bytes();b.push(-1);0",
         "var b=bytes();b.push(65);b.set(0,256);0",
     ] {
-        let source = format!("fn main()->I64{{{body}}}");
+        let source = format!("fn main()->i64{{{body}}}");
         let error = match check_source(&source) {
             Ok(_) => panic!("invalid collection scalar accepted: {source}"),
             Err(error) => error,
@@ -114,7 +114,7 @@ fn native_size_offsets_trap_after_operands_without_unwinding() {
         ),
     ] {
         let source = format!(
-            "struct Log{{n:I64}}\nimpl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->U8{{let _=print_i64(2);66}}\nfn main()->I64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[I64]=list();items.push(7);{body};0}}"
+            "struct Log{{n:i64}}\nimpl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:i64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->u8{{let _=print_i64(2);66}}\nfn main()->i64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[i64]=list();items.push(7);{body};0}}"
         );
         let binary = directory.build(&source, "native-bounds");
         expect(

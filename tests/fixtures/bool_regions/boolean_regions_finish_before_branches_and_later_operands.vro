@@ -1,29 +1,29 @@
 
-struct Trace { n: I64 }
+struct Trace { n: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
-impl Trace { fn choose(self: ref Trace, value: Bool) -> Bool { value } }
-fn combine(owner: Trace, value: I64) -> I64 {
+impl Trace { fn choose(self: ref Trace, value: bool) -> bool { value } }
+fn combine(owner: Trace, value: i64) -> i64 {
     let _ = print_i64(1000)
     let _ = owner
     value
 }
-fn set(slot: mut I64, value: I64) -> void { deref slot = value }
-fn prepare(owner: Trace, value: Bool) -> Bool { let _ = owner; value }
-fn head_return(exit: Bool) -> I64 {
+fn set(slot: mut i64, value: i64) -> void { deref slot = value }
+fn prepare(owner: Trace, value: bool) -> bool { let _ = owner; value }
+fn head_return(exit: bool) -> i64 {
     if prepare(Trace { n: 130 }, if exit { return 13 } else { false }) { 0 } else { 1 }
 }
-fn operand_return() -> I64 {
+fn operand_return() -> i64 {
     let _ = (Trace { n: 140 }).choose(true) and prepare(Trace { n: 141 }, { return 14 })
     0
 }
-fn fail() -> Result[Bool, I64] { Err(15) }
-fn operand_error() -> Result[I64, I64] {
+fn fail() -> Result[bool, i64] { Err(15) }
+fn operand_error() -> Result[i64, i64] {
     let _ = (Trace { n: 150 }).choose(true) and prepare(Trace { n: 151 }, fail()?)
     Ok(0)
 }
-fn main() -> I64 {
+fn main() -> i64 {
     if (Trace { n: 10 }).choose(true) { let _ = print_i64(11) } else { let _ = print_i64(12) }
     if (Trace { n: 20 }).choose(false) { let _ = print_i64(21) } else { let _ = print_i64(22) }
     let result = if (Trace { n: 30 }).choose(true) { Trace { n: 31 } } else { Trace { n: 32 } }

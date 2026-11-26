@@ -108,7 +108,7 @@ impl Elaborator<'_> {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
-                    "structural patterns require an integer, Bool, record, Result, or enum",
+                    "structural patterns require an integer, bool, record, Result, or enum",
                 ));
             }
         })

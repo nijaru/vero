@@ -38,14 +38,14 @@ mod tests {
 
     #[test]
     fn negation_layout_preserves_comparison_scope() {
-        let formatted = format("fn f(a:I64,b:I64,c:Bool)->Bool{not a<b and c}").unwrap();
+        let formatted = format("fn f(a:i64,b:i64,c:bool)->bool{not a<b and c}").unwrap();
         assert!(formatted.contains("not a < b and c"));
         assert_eq!(format(&formatted).unwrap(), formatted);
     }
 
     #[test]
     fn dereference_spacing_is_distinct_from_multiplication() {
-        let formatted = format("fn f(p:ref ref I64)->I64{deref deref p*2}").unwrap();
+        let formatted = format("fn f(p:ref ref i64)->i64{deref deref p*2}").unwrap();
         assert!(formatted.contains("deref deref p * 2"));
         assert_eq!(format(&formatted).unwrap(), formatted);
     }
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn expression_match_arms_stay_compact() {
-        let source = "fn f(x:Option[I64])->I64{match x{Some(n) if n>0=>n, # positive\n_=>{0}}}";
+        let source = "fn f(x:Option[i64])->i64{match x{Some(n) if n>0=>n, # positive\n_=>{0}}}";
         let formatted = format(source).unwrap();
         assert!(
             formatted.contains("Some(n) if n > 0 => n, # positive\n"),
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn infix_continuation_preserves_statement_boundaries_and_trivia() {
-        let formatted = format("fn f()->I64{let n=1+ # keep\n2*\n3\nn}").unwrap();
+        let formatted = format("fn f()->i64{let n=1+ # keep\n2*\n3\nn}").unwrap();
         assert!(formatted.contains("let n = 1 + # keep\n"), "{formatted}");
         assert!(formatted.contains("2 *\n"), "{formatted}");
         assert_eq!(format(&formatted).unwrap(), formatted);
@@ -89,7 +89,7 @@ mod tests {
             ("1;", 1, false),
             ("return\n1", 1, true),
         ] {
-            let formatted = format(&format!("fn main()->I64{{{body}}}")).unwrap();
+            let formatted = format(&format!("fn main()->i64{{{body}}}")).unwrap();
             let module = parser::parse(&formatted, 0).unwrap();
             let Decl::Function(function) = &module.declarations[0] else {
                 panic!("function")
@@ -102,7 +102,7 @@ mod tests {
                 );
             }
         }
-        let formatted = format("fn main()->Bool{(1) | (2)==3}").unwrap();
+        let formatted = format("fn main()->bool{(1) | (2)==3}").unwrap();
         let module = parser::parse(&formatted, 0).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!("function")

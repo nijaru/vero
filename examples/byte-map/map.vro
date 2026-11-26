@@ -3,7 +3,7 @@ import std.alloc.{AllocationError, PushError}
 
 struct Entry['a, V] {
     key: ByteView['a],
-    hash: U64,
+    hash: u64,
     value: V
 }
 
@@ -21,7 +21,7 @@ pub enum EntryState['s, 'a, V] where 'a: 's, V: 's {
 pub struct Vacant['s, 'a, V] where 'a: 's, V: 's {
     map: mut[s] ByteMap['a, V],
     key: ByteView['a],
-    hash: U64
+    hash: u64
 }
 
 impl ['s, 'a, V] Vacant['s, 'a, V] where 'a: 's, V: 's {
@@ -108,7 +108,7 @@ impl ['a, V] ByteMap['a, V] {
     }
 
     # The caller has already established that this key is absent.
-    fn insert_new(self: mut ByteMap['a, V], key: ByteView['a], hash: U64, value: V)
+    fn insert_new(self: mut ByteMap['a, V], key: ByteView['a], hash: u64, value: V)
     -> Result[int, PushError[V]] {
         match self.reserve_entry() {
             Ok(()) => {
@@ -123,7 +123,7 @@ impl ['a, V] ByteMap['a, V] {
         Ok(id)
     }
 
-    fn find(self: ref ByteMap['a, V], key: ByteView, hash: U64) -> int {
+    fn find(self: ref ByteMap['a, V], key: ByteView, hash: u64) -> int {
         let capacity = self.slots.len()
         if capacity == 0 {
             return -1
@@ -164,11 +164,11 @@ impl ['a, V] ByteMap['a, V] {
     }
 }
 
-fn bucket(hash: U64, capacity: int) -> int {
-    int.from(hash % U64.from(capacity))
+fn bucket(hash: u64, capacity: int) -> int {
+    int.from(hash % u64.from(capacity))
 }
 
-fn place(slots: mut List[int], hash: U64, id: int) {
+fn place(slots: mut List[int], hash: u64, id: int) {
     var slot = bucket(hash, slots.len())
     while slots[slot] != 0 {
         slot = (slot + 1) % slots.len()
@@ -176,11 +176,11 @@ fn place(slots: mut List[int], hash: U64, id: int) {
     slots[slot] = id + 1
 }
 
-fn hash_bytes(key: ByteView) -> U64 {
-    var hash: U64 = 14695981039346656037
+fn hash_bytes(key: ByteView) -> u64 {
+    var hash: u64 = 14695981039346656037
     var offset: int = 0
     while offset < key.len() {
-        hash = (hash ^ U64.from(key.at(offset))).wrapping_mul(1099511628211)
+        hash = (hash ^ u64.from(key.at(offset))).wrapping_mul(1099511628211)
         offset = offset + 1
     }
     hash

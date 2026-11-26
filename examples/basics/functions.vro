@@ -1,8 +1,8 @@
-fn add(left: I64, right: I64) -> I64 {
+fn add(left: i64, right: i64) -> i64 {
     left + right
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     print_i64(add(20, 22))?
     var count = 0
     while count < 3 {

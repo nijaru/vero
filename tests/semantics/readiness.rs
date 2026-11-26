@@ -5,11 +5,11 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const HEADERS: &str = r#"
-struct Holder['a]{parent:mut[a] I64}
-enum Maybe['a]{Empty,Full(mut[a] I64)}
-struct Parts['s,'d]{view:ref[s] mut[d] I64,child:mut[d] I64}
+struct Holder['a]{parent:mut[a] i64}
+enum Maybe['a]{Empty,Full(mut[a] i64)}
+struct Parts['s,'d]{view:ref[s] mut[d] i64,child:mut[d] i64}
 fn identity[T](value:T)->T{value}
-fn inspect['a](value:mut mut[a] I64,n:I64)->I64{deref deref value+n}
+fn inspect['a](value:mut mut[a] i64,n:i64)->i64{deref deref value+n}
 "#;
 
 #[test]
@@ -31,7 +31,7 @@ fn acquiring_a_suspended_value_is_invalid_in_every_owning_context() {
         "var other=mut spare;swap(mut parent,mut other);deref child=3;deref other",
     ] {
         let source = format!(
-            "{HEADERS}\nfn main()->I64{{var n=1;var spare=2;var parent=mut n;let child=mut deref parent;{body}}}"
+            "{HEADERS}\nfn main()->i64{{var n=1;var spare=2;var parent=mut n;let child=mut deref parent;{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -56,22 +56,22 @@ fn shared_acquisition_checks_only_its_promised_readable_exposure() {
         "let child=mut deref parent;let view=ref parent;deref child=3;deref deref view",
         "let view=ref parent;let child=mut deref parent;let copied=view;deref child=3;deref deref copied",
     ] {
-        let source = format!("fn main()->I64{{var n=1;let parent=mut n;{setup}}}");
+        let source = format!("fn main()->i64{{var n=1;let parent=mut n;{setup}}}");
         let error = check_source(&source)
             .err()
             .expect("shared exposure is suspended by an exclusive child");
         assert_eq!(error.code, "B002", "{error:?}");
         assert!(error.message.contains("live loan"), "{error:?}");
     }
-    check_source("fn main()->I64{var n=1;let parent=mut n;let view=ref parent;let child=ref deref parent;let copied=view;deref deref copied+deref child}").unwrap();
+    check_source("fn main()->i64{var n=1;let parent=mut n;let view=ref parent;let child=ref deref parent;let copied=view;deref deref copied+deref child}").unwrap();
 }
 
 const ALIASES: &str = r#"
 struct Aliases['s,'a]{left:ref[s] Holder['a],right:ref[s] Holder['a]}
-struct MixedAliases['s,'a,'b]{left:ref[s] Holder['a],right:ref[s] Holder['a],child:mut[b] I64}
+struct MixedAliases['s,'a,'b]{left:ref[s] Holder['a],right:ref[s] Holder['a],child:mut[b] i64}
 fn aliases['s,'a](holder:ref[s] Holder['a])->Aliases['s,'a]{Aliases{left:holder,right:holder}}
-fn read['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a])->I64{deref a.parent+deref b.parent}
-fn choose['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a],first:Bool)->ref[s] Holder['a]{if first{a}else{b}}
+fn read['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a])->i64{deref a.parent+deref b.parent}
+fn choose['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a],first:bool)->ref[s] Holder['a]{if first{a}else{b}}
 "#;
 
 #[test]
@@ -81,7 +81,7 @@ fn native_shared_aliases_observe_current_exclusive_descriptors_without_duplicati
 {HEADERS}
 {ALIASES}
 impl['a] Drop for Holder['a]{{fn drop(self:mut Holder['a])->void{{deref self.parent=deref self.parent+1}}}}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var n=7;var m=11
     {{
         let holder=Holder{{parent:mut n}}
@@ -126,7 +126,7 @@ fn shared_observation_aliasing_does_not_waive_exclusive_children_or_grant_writes
         ),
     ] {
         let source = format!(
-            "{HEADERS}\n{ALIASES}\nfn main()->I64{{var n=7;let holder=Holder{{parent:mut n}};{body}}}"
+            "{HEADERS}\n{ALIASES}\nfn main()->i64{{var n=7;let holder=Holder{{parent:mut n}};{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -142,7 +142,7 @@ fn returned_shared_observations_cannot_read_a_later_suspended_parent() {
             r#"
 {HEADERS}
 fn relay['s,'a](holder:ref[s] Holder['a])->ref[s] Holder['a]{{holder}}
-fn main()->I64{{
+fn main()->i64{{
     var n=7
     let holder=Holder{{parent:mut n}}
     let view={call}
@@ -171,7 +171,7 @@ fn completed_aggregates_are_jointly_ready_even_before_immediate_projection() {
         ".view;deref deref value",
     ] {
         let source = format!(
-            "{HEADERS}\nfn main()->I64{{var n=1;let parent=mut n;let value=Parts{{view:ref parent,child:mut deref parent}}{suffix}}}"
+            "{HEADERS}\nfn main()->i64{{var n=1;let parent=mut n;let value=Parts{{view:ref parent,child:mut deref parent}}{suffix}}}"
         );
         let error = check_source(&source)
             .err()
@@ -190,7 +190,7 @@ fn installation_rechecks_rhs_after_destination_preparation() {
     let source = format!(
         r#"
 {HEADERS}
-fn main()->I64{{
+fn main()->i64{{
     var n=1;var spare=2
     let parent=mut n;let other=mut spare
     var saved=ref other
@@ -219,32 +219,32 @@ fn local_readiness_checks_do_not_leave_call_holders_or_erase_real_children() {
         "var parent=mut n;let child=mut deref parent;inspect(mut parent,{deref child=3;return 7})",
     ] {
         check_source(&format!(
-            "{HEADERS}\nfn main()->I64{{var n=1;var spare=2;{body}}}"
+            "{HEADERS}\nfn main()->i64{{var n=1;var spare=2;{body}}}"
         ))
         .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
 }
 
 const NATIVE: &str = r#"
-fn child['d](parent:mut[d] I64)->mut[d] I64{
+fn child['d](parent:mut[d] i64)->mut[d] i64{
     let result=mut deref parent
     result
 }
-fn detach['d](slot:mut mut[d] I64,spare:mut[d] I64)->mut[d] I64{
+fn detach['d](slot:mut mut[d] i64,spare:mut[d] i64)->mut[d] i64{
     let parent=replace(mut deref slot,spare)
     mut deref parent
 }
-struct Trace{n:I64}
+struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
-fn abandoned()->I64{
+fn abandoned()->i64{
     var n=1
     var parent=mut n
     let result=mut deref parent
     let trace=Trace{n:8}
     receive(mut parent,{deref result=3;return 7})
 }
-fn receive['d](slot:mut mut[d] I64,n:I64)->I64{deref deref slot+n}
-fn main()->Result[I64,IoError]{
+fn receive['d](slot:mut mut[d] i64,n:i64)->i64{deref deref slot+n}
+fn main()->Result[i64,IoError]{
     var n=1
     var spare=2
     var parent=mut n

@@ -1,7 +1,7 @@
 type Callback=fnptr()->ByteView['static]
 
 fn base()->ByteView['static]{b"A"}
-fn relay(value:ref I64)->ref I64{let unused=relay;value}
+fn relay(value:ref i64)->ref i64{let unused=relay;value}
 
 fn independent(unused:Callback)->ByteView['static]{b"A"}
 fn ignored_factory()->Callback{ignored}
@@ -17,7 +17,7 @@ fn replaced()->ByteView['static]{
 
 struct Node{children:List[Node],a:Callback,b:Callback}
 struct Both{left:Node,right:Node}
-fn make(deep:Bool,callback:Callback,noise:Callback)->Node{
+fn make(deep:bool,callback:Callback,noise:Callback)->Node{
     var children:List[Node]=list()
     if deep{children.push(make(false,callback,noise))}
     Node{children:children,a:callback,b:noise}
@@ -27,24 +27,24 @@ fn projected()->ByteView['static]{
     root.left.children[0].a()
 }
 
-fn frozen_base(n:I64)->ByteView['static]{b"A"}
-fn frozen(n:I64)->ByteView['static]{
-    var callback:fnptr(I64)->ByteView['static]=frozen_base
+fn frozen_base(n:i64)->ByteView['static]{b"A"}
+fn frozen(n:i64)->ByteView['static]{
+    var callback:fnptr(i64)->ByteView['static]=frozen_base
     callback({callback=frozen;0})
 }
 
-struct Chain{next:fnptr()->Chain,id:I64}
+struct Chain{next:fnptr()->Chain,id:i64}
 fn chain()->Chain{Chain{next:chain,id:9}}
 
-fn main()->I64{
+fn main()->i64{
     let n=7
     let _=print_i64(deref relay(ref n))
-    let _=print_i64(I64.from(ignored().len()))
+    let _=print_i64(i64.from(ignored().len()))
     let callback=literal_factory()
-    let _=print_i64(I64.from(callback().len()))
-    let _=print_i64(I64.from(replaced().len()))
-    let _=print_i64(I64.from(projected().len()))
-    let _=print_i64(I64.from(frozen(0).len()))
+    let _=print_i64(i64.from(callback().len()))
+    let _=print_i64(i64.from(replaced().len()))
+    let _=print_i64(i64.from(projected().len()))
+    let _=print_i64(i64.from(frozen(0).len()))
     let current=chain()
     let _=print_i64(current.next().id)
     0

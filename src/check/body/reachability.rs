@@ -121,7 +121,7 @@ mod tests {
         let program = crate::check_source(
             r#"
 struct Token['a]{}
-fn f(r:Result[Never,I64],flag:Bool)->I64 {
+fn f(r:Result[never,i64],flag:bool)->i64 {
     match r {
         Ok(n)=>{
             if flag {
@@ -133,7 +133,7 @@ fn f(r:Result[Never,I64],flag:Bool)->I64 {
         Err(n)=>{n}
     }
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
         )
         .unwrap();

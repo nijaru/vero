@@ -294,7 +294,7 @@ Each record is key=value terminated by LF. Keys contain nonempty ASCII letters,
 digits, or underscores; values contain printable ASCII and may be empty or contain
 additional equals signs. Empty input is valid; blank records and CRLF are not.
 Input is at most 1 MiB. Argument indexes/read limits, lengths, and offsets use
-native int; print_int prints them without conversion to I64.
+native int; print_int prints them without conversion to i64.
 
 main.vro prints count and one key per line, then exits zero. Both commands report
 malformed input with reason and zero-based byte offset, then exit 2:

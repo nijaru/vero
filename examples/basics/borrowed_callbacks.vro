@@ -1,15 +1,15 @@
 struct Row['data] {
     key: ByteView['data],
-    rank: I64,
+    rank: i64,
 }
 
-type Compare = fnptr(ref Row, ref Row) -> Bool
+type Compare = fnptr(ref Row, ref Row) -> bool
 
-fn less(left: ref Row, right: ref Row) -> Bool {
+fn less(left: ref Row, right: ref Row) -> bool {
     left.rank < right.rank
 }
 
-fn before(left: ref Row, right: ref Row, compare: Compare) -> Bool {
+fn before(left: ref Row, right: ref Row, compare: Compare) -> bool {
     compare(left, right)
 }
 

@@ -9,7 +9,7 @@ fn redundant_move_preserves_an_exclusively_borrowing_temporary_owner() {
     for acquisition in ["", "move ", "move move "] {
         let expression = format!("{acquisition}(Token{{counter:mut counter}},)");
         let source = format!(
-            "{TOKEN}fn main()->Result[I64,IoError]{{var counter:int=0;{expression};print_int(counter)?;Ok(0)}}"
+            "{TOKEN}fn main()->Result[i64,IoError]{{var counter:int=0;{expression};print_int(counter)?;Ok(0)}}"
         );
         let program =
             check_source(&source).unwrap_or_else(|error| panic!("{acquisition}: {error:?}"));

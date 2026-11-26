@@ -1,7 +1,7 @@
 import std.process
 
 
-struct Packet { data: Bytes, count: I64 }
+struct Packet { data: Bytes, count: i64 }
 fn grow(var data: Bytes) -> Bytes {
     data.push(65)
     data.push(66)
@@ -9,11 +9,11 @@ fn grow(var data: Bytes) -> Bytes {
     data.set(0, 67)
     data
 }
-fn consume(data: Bytes) -> I64 { I64.from(data.len()) }
+fn consume(data: Bytes) -> i64 { i64.from(data.len()) }
 fn reset(var data: Bytes) -> Bytes {
     let previous = consume(move data)
     data = bytes()
-    data.push(U8.from(previous))
+    data.push(u8.from(previous))
     data
 }
 fn extend(var items: List[Bytes]) -> List[Bytes] {
@@ -26,34 +26,34 @@ fn replace_field(var packet: Packet) -> Packet {
     packet.count = packet.count + 1
     packet
 }
-fn increment(var value: I64) -> I64 { value = value + 1
+fn increment(var value: i64) -> i64 { value = value + 1
 value }
-fn rewrite(var view: ByteView) -> I64 {
+fn rewrite(var view: ByteView) -> i64 {
     let prior = view.slice(0, view.len())
     view = b"changed"
-    let before = I64.from(prior.len() * 10 + view.len())
+    let before = i64.from(prior.len() * 10 + view.len())
     var owner = bytes()
     owner.push(68)
     view = owner.view()
-    before + I64.from(view.at(0))
+    before + i64.from(view.at(0))
 }
 fn fail(var data: Bytes) -> Result[Bytes, IoError] {
     data.push(1)
     let unused = process.args().get(8).ok_or(IoError.Argument)?
     Ok(move data)
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let data = grow(bytes())
     print_view(data.view())?
     print_view(b"\n")?
     let replacement = reset(move data)
-    print_i64(I64.from(replacement.at(0)))?
+    print_i64(i64.from(replacement.at(0)))?
     let items: List[Bytes] = list()
     let extended = extend(move items)
-    print_i64(I64.from(extended.len()))?
+    print_i64(i64.from(extended.len()))?
     let packet = Packet { data: bytes(), count: 4 }
     let replaced = replace_field(move packet)
-    print_i64(replaced.count + I64.from(replaced.data.at(0)))?
+    print_i64(replaced.count + i64.from(replaced.data.at(0)))?
     let count = 5
     print_i64(increment(count))?
     print_i64(count)?

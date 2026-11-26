@@ -2,7 +2,7 @@ enum DivideError {
     Zero
 }
 
-fn divide(left: I64, right: I64) -> Result[I64, DivideError] {
+fn divide(left: i64, right: i64) -> Result[i64, DivideError] {
     if right == 0 {
         Err(DivideError.Zero())
     } else {
@@ -10,12 +10,12 @@ fn divide(left: I64, right: I64) -> Result[I64, DivideError] {
     }
 }
 
-fn divide_then_add_one(left: I64, right: I64) -> Result[I64, DivideError] {
+fn divide_then_add_one(left: i64, right: i64) -> Result[i64, DivideError] {
     let quotient = divide(left, right)?
     Ok(quotient + 1)
 }
 
-fn report(result: Result[I64, DivideError]) -> Result[void, IoError] {
+fn report(result: Result[i64, DivideError]) -> Result[void, IoError] {
     match result {
         Ok(value) => {
             print_i64(value)
@@ -26,7 +26,7 @@ fn report(result: Result[I64, DivideError]) -> Result[void, IoError] {
     }
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     report(divide_then_add_one(20, 2))?
     report(divide_then_add_one(20, 0))?
     Ok(0)

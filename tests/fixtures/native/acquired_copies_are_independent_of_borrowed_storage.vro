@@ -1,12 +1,12 @@
 
 @derive(Copy)
-struct Row { count: I64 }
-struct Flags { enabled: Bool }
-struct Packet { data: Bytes, count: I64 }
+struct Row { count: i64 }
+struct Flags { enabled: bool }
+struct Packet { data: Bytes, count: i64 }
 @derive(Copy)
 enum Choice { Value(Row), Empty }
-fn and_flag(flag: mut Bool) -> Bool { true and deref flag }
-fn or_field(flags: ref Flags) -> Bool { false or flags.enabled }
+fn and_flag(flag: mut bool) -> bool { true and deref flag }
+fn or_field(flags: ref Flags) -> bool { false or flags.enabled }
 fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
 fn copy_row(source: mut Row) -> Row {
     let copy = deref source
@@ -18,7 +18,7 @@ fn copy_choice(source: mut Choice) -> Choice {
     deref source = Choice.Empty
     copy
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var row = Row { count: 3 }
     let before = copy_row(mut row)
     print_i64(before.count)?

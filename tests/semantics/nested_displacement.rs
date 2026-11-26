@@ -5,7 +5,7 @@ use crate::{
 use std::process::Command;
 
 const HELPERS: &str = include_str!("../fixtures/lookup/nested.vro");
-const SETUP: &str = "struct Cell['key]{key:ref[key] int,value:int};fn main()->I64{let ka=100;let kb=200;let kc=300;var a=Cell{key:ref ka,value:1};var b=Cell{key:ref kb,value:2};var c=Cell{key:ref kc,value:3};var sa=mut a;var sb=mut b;";
+const SETUP: &str = "struct Cell['key]{key:ref[key] int,value:int};fn main()->i64{let ka=100;let kb=200;let kc=300;var a=Cell{key:ref ka,value:1};var b=Cell{key:ref kb,value:2};var c=Cell{key:ref kc,value:3};var sa=mut a;var sb=mut b;";
 
 #[test]
 fn native_imported_nested_exchange_retains_two_results_with_borrowing_referents() {

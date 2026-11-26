@@ -1,21 +1,21 @@
 
-pub struct Row['a] { data:ByteView['a], n:I64, owned:Bytes }
+pub struct Row['a] { data:ByteView['a], n:i64, owned:Bytes }
 pub type Alias['a]=Row['a]
 impl['data] Row['data] {
     pub fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1,owned:bytes()}}
-    pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:ref I64)->Row['data]{Row{data:data,n:deref n,owned:bytes()}}
+    pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:ref i64)->Row['data]{Row{data:data,n:deref n,owned:bytes()}}
     pub fn print(self:ref Row['data])->Result[void,IoError]{print_view(self.data)}
     pub fn independent['other](self:ref Row['data],data:ByteView['other])->ByteView['other]{data}
     pub fn bump['r](self:mut[r] Row['data])->void{self.n=self.n+1}
-    pub fn peek['r](self:ref[r] Row['data])->ref[r] I64{ref self.n}
+    pub fn peek['r](self:ref[r] Row['data])->ref[r] i64{ref self.n}
     pub fn redirect['r](slot:mut mut[r] Row['data],other:mut[r] Row['data])->void{deref slot=move other}
-    pub fn finish(self:Row['data])->I64{self.n}
-    fn hidden(self:ref Row['data])->I64{self.n}
+    pub fn finish(self:Row['data])->i64{self.n}
+    fn hidden(self:ref Row['data])->i64{self.n}
 }
-pub struct Token['a] { n:I64 }
-impl['bound] Token['bound] where 'bound:'static { pub fn count()->I64{7} }
+pub struct Token['a] { n:i64 }
+impl['bound] Token['bound] where 'bound:'static { pub fn count()->i64{7} }
 pub enum Signal['a] { Data(ByteView['a]), Empty }
 impl['data] Signal['data] {
     pub fn new(data:ByteView['data])->Signal['data]{Signal.Data(data)}
-    pub fn length(self:ref Signal['data])->I64{match self{Signal.Data(v)=>{I64.from(v.len())},Signal.Empty=>{0}}}
+    pub fn length(self:ref Signal['data])->i64{match self{Signal.Data(v)=>{i64.from(v.len())},Signal.Empty=>{0}}}
 }

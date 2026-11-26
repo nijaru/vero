@@ -18,7 +18,7 @@ enum ReportError {
 struct RowFields['a] {
     input: ByteView['a],
     offset: int,
-    pending: Bool,
+    pending: bool,
 }
 
 impl ['a] RowFields['a] {
@@ -108,7 +108,7 @@ fn position_error(output: mut Stderr, label: ByteView, position: int) -> Result[
     output.write_all(b"\n")
 }
 
-fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[I64, IoError] {
+fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i64, IoError] {
     let result = prepare(input, column, sum)
     match result {
         Ok(groups) => {
@@ -182,7 +182,7 @@ fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> 
     summarize(input, start, width, selected, value_index)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let args = process.args()
     if args.len() != 2 and args.len() != 3 {
         var output = stderr()

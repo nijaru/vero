@@ -474,8 +474,8 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "Drop"
                 | "Self"
                 | "void"
-                | "Never"
-                | "Bool"
+                | "never"
+                | "bool"
                 | "Bytes"
                 | "ByteView"
                 | "TextView"
@@ -807,10 +807,10 @@ mod module_tests {
     #[test]
     fn sibling_files_share_private_declarations_but_not_import_aliases() {
         let sources = [
-            ("fn main() -> I64 { helper() + dep.left() }", Some(2)),
-            ("fn helper() -> I64 { dep.right() }", Some(3)),
-            ("pub fn left() -> I64 { 1 }", None),
-            ("pub fn right() -> I64 { 2 }", None),
+            ("fn main() -> i64 { helper() + dep.left() }", Some(2)),
+            ("fn helper() -> i64 { dep.right() }", Some(3)),
+            ("pub fn left() -> i64 { 1 }", None),
+            ("pub fn right() -> i64 { 2 }", None),
         ];
         let mut inputs: Vec<_> = sources
             .into_iter()
@@ -829,7 +829,7 @@ mod module_tests {
         assert!(check_modules(&inputs, &[0, 0, 2, 3]).is_ok());
         inputs[2].imports.insert("app".into(), 0);
         inputs[2].syntax =
-            crate::parser::parse("pub fn left() -> I64 { app.helper() }", 2).unwrap();
+            crate::parser::parse("pub fn left() -> i64 { app.helper() }", 2).unwrap();
         let error = check_modules(&inputs, &[0, 0, 2, 3])
             .err()
             .expect("private helper leaked");

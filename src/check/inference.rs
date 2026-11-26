@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn application_equality_preserves_phantoms_and_supplier_demands() {
-        let program = crate::check_source("fn main()->I64{0}").unwrap();
+        let program = crate::check_source("fn main()->i64{0}").unwrap();
         let site = Span {
             source: 0,
             start: 0,

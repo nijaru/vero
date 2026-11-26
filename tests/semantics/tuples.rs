@@ -24,12 +24,12 @@ fn structural_types_grouping_unit_aliases_and_local_inference_compose() {
          let one:One[int]=id[(int,)]((1,));\
          let pair=pack[]((one.0,),id[()](()));\
          let _:((int,),Nothing)=pair;\
-         let pair=pack[_,Bool](2,true);\
-         let _:Pair[int,Bool]=pair;\
+         let pair=pack[_,bool](2,true);\
+         let _:Pair[int,bool]=pair;\
          let _:((int,int),)=id[((int,int),)](((1,2),));\
          let _:void=id[()](());\
          let _:(void,)=id[((),)](((),));\
-         let _=id[(int,Bool)]((3,false));()}",
+         let _=id[(int,bool)]((3,false));()}",
     )
     .unwrap();
     rejected(
@@ -89,10 +89,10 @@ fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_or
 #[test]
 fn tuple_formatting_preserves_singletons_selectors_and_invalid_integer_base_grouping() {
     for source in [
-        "type T=((int,),(),(Bool,int),);fn f(x:T)->void{let ((a,),(),(b,c),)=x;let _=(a,b,c,);()}",
+        "type T=((int,),(),(bool,int),);fn f(x:T)->void{let ((a,),(),(b,c),)=x;let _=(a,b,c,);()}",
         "fn f()->void{let _=((1,2),(3,4)).00.01;let _=(1).0;let _=1.0;()}",
         "fn f()->void{let _=((1,),). # after dot\n0. # after nested dot\n0;()}",
-        "fn f(x:(Bool,int))->int{match x{(true | false,n)=>{n}}}",
+        "fn f(x:(bool,int))->int{match x{(true | false,n)=>{n}}}",
         "fn f()->void{let _=g[((int,),())](((1,),()));()}",
     ] {
         let formatted = vero::format_source(source).unwrap();
@@ -118,9 +118,9 @@ fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport(
 #[test]
 fn tuple_formation_requires_sized_children_before_body_reachability() {
     for source in [
-        "type Bad=(Slice[int],int);fn main()->I64{0}",
+        "type Bad=(Slice[int],int);fn main()->i64{0}",
         "fn unused(x:(Slice[int],))->void{()}",
-        "struct Bad{value:(Slice[int],)};fn main()->I64{0}",
+        "struct Bad{value:(Slice[int],)};fn main()->i64{0}",
         "fn f()->void{if false{let _:(Slice[int],)=loop{}}}",
     ] {
         rejected(source, "T001", "Sized");
@@ -181,7 +181,7 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
         ),
     ] {
         rejected_at(
-            &format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->void{{{body};()}}"),
+            &format!("{PRODUCTS}fn f(flag:bool,repair:bool)->void{{{body};()}}"),
             code,
             if code == "B001" {
                 "moved"
@@ -201,7 +201,7 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
         "var p=(pair(),Empty{});let left=p.0.0;p.0=pair();let whole=p",
         "var p=pair();let left=p.0;p=pair();let whole=p",
     ] {
-        check_source(&format!("{PRODUCTS}fn f(flag:Bool)->void{{{body};()}}")).unwrap();
+        check_source(&format!("{PRODUCTS}fn f(flag:bool)->void{{{body};()}}")).unwrap();
     }
 }
 
@@ -267,7 +267,7 @@ fn tuple_extraction_cannot_make_borrowed_indexed_or_drop_ancestors_partial() {
 
 #[test]
 fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
-    check_source("fn f(p:(Bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->void{match p{()=>{()}}};fn never(p:(Never,int))->void{match p{}}").unwrap();
+    check_source("fn f(p:(bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->void{match p{()=>{()}}};fn uninhabited(p:(never,int))->void{match p{}}").unwrap();
     check_source("fn f['a,'b](p:ref[a] (mut[b] int,int))->ref[a] mut[b] int{let (first,_)=p;first};fn g['a,'b](p:mut[a] (mut[b] int,int))->mut[a] mut[b] int{let (first,_)=p;first}").unwrap();
     for source in [
         "fn f(p:(int,int))->void{let (a,)=p}",
@@ -277,17 +277,17 @@ fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
         rejected(source, "T001", "same arity");
     }
     rejected(
-        "fn f(p:(Bool,int))->void{match p{(true,n)=>{()}}}",
+        "fn f(p:(bool,int))->void{match p{(true,n)=>{()}}}",
         "T004",
         "every case",
     );
     rejected(
-        "fn f(p:(Bool,int))->void{let (true,n)=p}",
+        "fn f(p:(bool,int))->void{let (true,n)=p}",
         "T004",
         "refutable",
     );
     rejected("fn f[T](p:T)->void{let (a,b)=p}", "T001", "same arity");
-    check_source("fn f(p:(Bool,int))->int{let (true,n)=p else{return 0};n}").unwrap();
+    check_source("fn f(p:(bool,int))->int{let (true,n)=p else{return 0};n}").unwrap();
     check_source("fn f()->void{let (x,y)=loop{}}").unwrap();
     check_source("fn f()->void{var values=list();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
     rejected_at(
@@ -351,7 +351,7 @@ fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privi
 fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
     for suffix in [";deref deref value.0+deref value.1", ".0;deref deref value"] {
         let source = format!(
-            "fn main()->I64{{var n=1;let parent=mut n;let value=(ref parent,mut deref parent){suffix}}}"
+            "fn main()->i64{{var n=1;let parent=mut n;let value=(ref parent,mut deref parent){suffix}}}"
         );
         let error = check_source(&source)
             .err()
@@ -363,7 +363,7 @@ fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
         );
         assert!(error.message.contains("jointly usable"), "{error:?}");
     }
-    let source = "enum Maybe[T]{Empty,Full(T)};fn main()->I64{var n=1;var spare=2;let parent=mut n;let other=mut spare;var saved=(ref other,());var child=Maybe.Empty;deref {child=Maybe.Full(mut deref parent);mut saved}=(ref parent,());match child{Maybe.Empty=>{()},Maybe.Full(p)=>{deref p=3}};deref deref saved.0}";
+    let source = "enum Maybe[T]{Empty,Full(T)};fn main()->i64{var n=1;var spare=2;let parent=mut n;let other=mut spare;var saved=(ref other,());var child=Maybe.Empty;deref {child=Maybe.Full(mut deref parent);mut saved}=(ref parent,());match child{Maybe.Empty=>{()},Maybe.Full(p)=>{deref p=3}};deref deref saved.0}";
     let error = check_source(source)
         .err()
         .expect("destination preparation suspends the acquired tuple RHS");
@@ -560,7 +560,7 @@ fn compact_tuple_products_preserve_shared_type_dags_without_eager_presence_expan
                 level - 1
             ));
         }
-        source.push_str(&format!("fn unused(value:D{depth})->void{{let selected=value.pair.0.pair.0;let sibling=value.pair.1}};fn main()->I64{{let pointer=unused;0}}"));
+        source.push_str(&format!("fn unused(value:D{depth})->void{{let selected=value.pair.0.pair.0;let sibling=value.pair.1}};fn main()->i64{{let pointer=unused;0}}"));
         if depth == 12 {
             let directory = Directory::new();
             // Building exercises native layout/ownership formation. Its main

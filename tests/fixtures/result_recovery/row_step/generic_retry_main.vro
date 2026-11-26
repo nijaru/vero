@@ -1,8 +1,8 @@
 import "generic_retry.vro" as retry
 
-struct Row['a] { target: mut[a] I64, id: I64 }
+struct Row['a] { target: mut[a] i64, id: i64 }
 impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
-struct Spare['a] { target: mut[a] I64 }
+struct Spare['a] { target: mut[a] i64 }
 type Step['a] = fnptr(Row['a], Spare['a]) -> Result[void, retry.Refused[Row['a]]]
 fn original['a](row: Row['a], _spare: Spare['a]) -> Result[void, retry.Refused[Row['a]]] { Err(retry.Refused { item: row, reason: 0 }) }
 fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, retry.Refused[Row['a]]] {
@@ -10,7 +10,7 @@ fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, retry.Refused
     let Spare { target } = spare
     Err(retry.Refused { item: Row { target, id: 3 }, reason: 1 })
 }
-fn exercise(replace: Bool) {
+fn exercise(replace: bool) {
     var a = 11
     var b = 22
     let policy: Step = if replace { replacement } else { original }
@@ -65,11 +65,11 @@ fn exercise_retry() {
     assert(a == 99 and b == 22 and c == 33)
 }
 
-struct Fresh { id: I64 }
+struct Fresh { id: i64 }
 impl Drop for Fresh { fn drop(self: mut Fresh) { let _ = print_i64(self.id) } }
 fn make() -> Fresh { Fresh { id: 9 } }
 
-fn main() -> I64 {
+fn main() -> i64 {
     exercise(false)
     exercise(true)
     exercise_success()

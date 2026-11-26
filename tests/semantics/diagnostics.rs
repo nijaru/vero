@@ -8,7 +8,7 @@ use vero::check_source;
 #[test]
 fn bare_variant_like_binding_points_to_the_covering_pattern() {
     let source =
-        "fn f(value: Option[int]) -> I64 { match value { None => { 0 }, Some(_) => { 1 } } }";
+        "fn f(value: Option[int]) -> i64 { match value { None => { 0 }, Some(_) => { 1 } } }";
     let error = check_source(source)
         .err()
         .expect("bare name silently became a variant");
@@ -22,7 +22,7 @@ fn bare_variant_like_binding_points_to_the_covering_pattern() {
 #[test]
 fn final_variant_like_binding_warns_without_changing_coverage() {
     let source =
-        "enum Color{Red,Green,Blue};fn f(c:Color)->I64{match c{Color.Red=>{1},Green=>{2}}}";
+        "enum Color{Red,Green,Blue};fn f(c:Color)->i64{match c{Color.Red=>{1},Green=>{2}}}";
     let program = check_source(source).unwrap();
     let [warning] = program.warnings() else {
         panic!("expected one warning, got {:?}", program.warnings());
@@ -44,7 +44,7 @@ fn final_variant_like_binding_warns_without_changing_coverage() {
 
 #[test]
 fn variant_binding_warns_in_borrowed_matches_and_loop_replays() {
-    let source = "fn f(v:Option[I64])->void{while false{let _=match ref v{Some(n)=>{deref n},None=>{0}}};()}";
+    let source = "fn f(v:Option[i64])->void{while false{let _=match ref v{Some(n)=>{deref n},None=>{0}}};()}";
     let program = check_source(source).unwrap();
     let [warning] = program.warnings() else {
         panic!("expected one warning, got {:?}", program.warnings());
@@ -57,11 +57,11 @@ fn variant_binding_warns_in_borrowed_matches_and_loop_replays() {
 fn loop_replays_warn_once_per_source_statement() {
     for (source, expected) in [
         (
-            "fn main()->I64{var n=0;while n<2{let p=ref n;1;let _=deref p;n=n+1};0}",
+            "fn main()->i64{var n=0;while n<2{let p=ref n;1;let _=deref p;n=n+1};0}",
             1,
         ),
         (
-            "fn main()->I64{7;var n=0;while n<2{let p=ref n;1;while false{2;};let _=deref p;n=n+1};3;0}",
+            "fn main()->i64{7;var n=0;while n<2{let p=ref n;1;while false{2;};let _=deref p;n=n+1};3;0}",
             4,
         ),
     ] {
@@ -81,38 +81,38 @@ fn loop_replays_warn_once_per_source_statement() {
 fn irrefutable_declaration_else_warns_from_public_types_not_values() {
     for (source, pattern) in [
         (
-            "fn f(v:I64)->I64{let number=v else{return 0};number}",
+            "fn f(v:i64)->i64{let number=v else{return 0};number}",
             Some("number"),
         ),
         (
-            "fn f(v:Bool)->void{let true|false=v else{return};()}",
+            "fn f(v:bool)->void{let true|false=v else{return};()}",
             Some("true|false"),
         ),
         (
-            "fn f(v:U8)->void{let 0..=127|128..=255=v else{return};()}",
+            "fn f(v:u8)->void{let 0..=127|128..=255=v else{return};()}",
             Some("0..=127|128..=255"),
         ),
         (
-            "enum E{Dead(Never),Live(I64)};fn f(v:ref E)->I64{let E.Live(n)=v else{return 0};deref n}",
+            "enum E{Dead(never),Live(i64)};fn f(v:ref E)->i64{let E.Live(n)=v else{return 0};deref n}",
             Some("E.Live(n)"),
         ),
         (
-            "fn f[T](v:Result[T,Never])->T{let Ok(n)=v else{loop{}};n}",
+            "fn f[T](v:Result[T,never])->T{let Ok(n)=v else{loop{}};n}",
             Some("Ok(n)"),
         ),
-        ("fn f(v:Bool)->void{let true=v else{return};()}", None),
+        ("fn f(v:bool)->void{let true=v else{return};()}", None),
         ("fn f()->void{let true=true else{return};()}", None),
         (
             "enum E{A,B};fn make()->E{E.A};fn f()->void{let E.A=make() else{return};()}",
             None,
         ),
         (
-            "fn f[E](v:Result[I64,E])->I64{let Ok(n)=v else{return 0};n};fn main()->I64{f[Never](Ok(1))}",
+            "fn f[E](v:Result[i64,E])->i64{let Ok(n)=v else{return 0};n};fn main()->i64{f[never](Ok(1))}",
             None,
         ),
-        ("fn f(v:U8)->void{let 0..=255=v;()}", None),
-        ("fn f(v:Never)->void{let _=v else{return}}", None),
-        ("fn f()->void{let n:I64=loop{} else{return}}", None),
+        ("fn f(v:u8)->void{let 0..=255=v;()}", None),
+        ("fn f(v:never)->void{let _=v else{return}}", None),
+        ("fn f()->void{let n:i64=loop{} else{return}}", None),
     ] {
         let program = check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let warnings = program.warnings();
@@ -132,7 +132,7 @@ fn irrefutable_declaration_else_warns_from_public_types_not_values() {
 
 #[test]
 fn declaration_else_warnings_are_lexical_across_choices_and_loop_replays() {
-    let source = "fn f(flag:Bool)->I64{let true|false=flag;var i=0;while i<2{let n=i else{continue};1;i=n+1};i}";
+    let source = "fn f(flag:bool)->i64{let true|false=flag;var i=0;while i<2{let n=i else{continue};1;i=n+1};i}";
     let program = check_source(source).unwrap();
     let warnings = program.warnings();
     assert_eq!(warnings.len(), 2, "{warnings:?}");
@@ -150,7 +150,7 @@ fn move_notes_come_from_continuing_uninitialized_paths() {
         "if flag{}else{let _=a;}",
     ] {
         let source =
-            format!("struct T{{}}\nfn f(flag:Bool)->I64{{let a=T{{}};{branches};let _=a;0}}");
+            format!("struct T{{}}\nfn f(flag:bool)->i64{{let a=T{{}};{branches};let _=a;0}}");
         let error = check_source(&source).err().unwrap();
         assert_eq!(error.code, "B001");
         assert_eq!(error.span.start, source.rfind("=a;").unwrap() + 1);
@@ -167,7 +167,7 @@ fn move_notes_come_from_continuing_uninitialized_paths() {
 #[test]
 fn loan_note_selects_an_overlapping_candidate() {
     let source =
-        "fn f(flag:Bool)->I64{var a=0;var b=0;let p=if flag{mut a}else{mut b};b=1;let _=deref p;0}";
+        "fn f(flag:bool)->i64{var a=0;var b=0;let p=if flag{mut a}else{mut b};b=1;let _=deref p;0}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     assert_eq!(error.span.start, source.find("b=1").unwrap());
@@ -195,7 +195,7 @@ fn loan_note_points_to_the_demanded_view_not_a_later_sibling_use() {
 
 #[test]
 fn loan_note_can_point_back_to_a_use_on_the_next_iteration() {
-    let source = "fn f(flag:Bool)->void{var data=bytes();let v=data.view();while flag{let _=v.len();data.push(66)}}";
+    let source = "fn f(flag:bool)->void{var data=bytes();let v=data.view();while flag{let _=v.len();data.push(66)}}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     let note = error
@@ -213,7 +213,7 @@ fn pattern_copy_errors_distinguish_generic_proof_from_known_affinity() {
         (
             "[T]",
             "T",
-            ";fn main()->I64{extract(R{value:7})}",
+            ";fn main()->i64{extract(R{value:7})}",
             "T is not proven Copy by the generic interface; later instantiations do not change acquisition",
         ),
         (
@@ -251,7 +251,7 @@ fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results()
         "match (Guard{pair:mut pair}){Guard{pair:Pair{left,..}} if deref left>0=>{deref left},_=>{0}}",
     ] {
         let source = format!(
-            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:mut[a] Pair}};impl['a] Drop for Guard['a]{{fn drop(self:mut Guard['a])->void{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
+            "struct Pair{{flag:bool,left:i64}};struct Guard['a]{{pair:mut[a] Pair}};impl['a] Drop for Guard['a]{{fn drop(self:mut Guard['a])->void{{}}}};fn main()->i64{{var pair=Pair{{flag:true,left:1}};{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -278,7 +278,7 @@ fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results()
 
 #[test]
 fn repeated_owned_field_extraction_reports_the_moved_field() {
-    let source = "struct T{}\nstruct S{t:T}\nfn f()->I64{let s=S{t:T{}};let t=s.t;let again=s.t;0}";
+    let source = "struct T{}\nstruct S{t:T}\nfn f()->i64{let s=S{t:T{}};let t=s.t;let again=s.t;0}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B001");
     assert_eq!(error.span.start, source.rfind("s.t").unwrap());
@@ -292,7 +292,7 @@ fn cli_bounds_each_excerpt_on_a_long_warning_line() {
     let directory = Directory::new();
     let source = directory.write(
         "warnings.vro",
-        format!("fn main()->I64{{{}0}}", "1;".repeat(4000)),
+        format!("fn main()->i64{{{}0}}", "1;".repeat(4000)),
     );
     let output = Command::new(env!("CARGO_BIN_EXE_vero"))
         .arg("check")
@@ -312,14 +312,14 @@ fn cli_bounds_each_excerpt_on_a_long_warning_line() {
 #[test]
 fn cli_run_preserves_warning_and_runtime_error_stderr() {
     let directory = Directory::new();
-    let path = directory.write("warning.vro", "fn main()->Result[void,Bool]{1;Err(true)}");
+    let path = directory.write("warning.vro", "fn main()->Result[void,bool]{1;Err(true)}");
     let output = Command::new(env!("CARGO_BIN_EXE_vero"))
         .arg("run")
         .arg(&path)
         .output()
         .unwrap();
     expect(&output, 1, b"", format!(
-        "{}:1:30: W001: unused value; bind or use it, or write `let _ =` to discard it\n    |\n  1 | fn main()->Result[void,Bool]{{1;Err(true)}}\n    |                              ^\nBool\n",
+        "{}:1:30: W001: unused value; bind or use it, or write `let _ =` to discard it\n    |\n  1 | fn main()->Result[void,bool]{{1;Err(true)}}\n    |                              ^\nbool\n",
         path.canonicalize().unwrap().display()
     ).as_bytes());
 }
@@ -328,7 +328,7 @@ fn cli_run_preserves_warning_and_runtime_error_stderr() {
 fn native_trap_locations_preserve_byte_columns() {
     let directory = Directory::new();
     let binary = directory.build(
-        "fn main()->I64{\tlet _=b\"界\";var zero=0;1/zero}",
+        "fn main()->i64{\tlet _=b\"界\";var zero=0;1/zero}",
         "columns",
     );
     let expected = trap::message(
@@ -357,34 +357,34 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
     // malformed input cleanup. These cases test syntax limits, not typing.
     let sources = [
         format!(
-            "fn main()->I64{{{}0{}}}",
+            "fn main()->i64{{{}0{}}}",
             "(".repeat(1000),
             ")".repeat(1000)
         ),
-        format!("fn main()->I64{{{}", "(".repeat(1000)),
-        format!("fn f(x:{}I64)->void{{}}", "ref ".repeat(1000)),
+        format!("fn main()->i64{{{}", "(".repeat(1000)),
+        format!("fn f(x:{}i64)->void{{}}", "ref ".repeat(1000)),
         format!(
-            "fn f(x:{}I64{})->void{{}}",
+            "fn f(x:{}i64{})->void{{}}",
             "List[".repeat(1000),
             "]".repeat(1000)
         ),
-        format!("fn main()->Bool{{{}true}}", "not ".repeat(1000)),
-        format!("fn main()->I64{{{}0}}", "0+".repeat(1000)),
-        format!("fn f()->I64{{x{}}}", ".field".repeat(1000)),
-        format!("fn f()->I64{{match 0{{E{}=>{{0}}}}}}", ".Case".repeat(1000)),
+        format!("fn main()->bool{{{}true}}", "not ".repeat(1000)),
+        format!("fn main()->i64{{{}0}}", "0+".repeat(1000)),
+        format!("fn f()->i64{{x{}}}", ".field".repeat(1000)),
+        format!("fn f()->i64{{match 0{{E{}=>{{0}}}}}}", ".Case".repeat(1000)),
         format!(
-            "fn main()->I64{{let {}n{}=0;n}}",
+            "fn main()->i64{{let {}n{}=0;n}}",
             "(".repeat(1000),
             ")".repeat(1000)
         ),
         format!(
-            "fn main()->I64{{match true{{{}true{}=>{{0}},false=>{{0}}}}}}",
+            "fn main()->i64{{match true{{{}true{}=>{{0}},false=>{{0}}}}}}",
             "(".repeat(1000),
             ")".repeat(1000)
         ),
-        format!("fn main()->I64{{{}{{0}}}}", "if false{0}else ".repeat(1000)),
-        format!("fn main()->I64{{{matches}}}"),
-        format!("fn main()->I64{{{alternatives}}}"),
+        format!("fn main()->i64{{{}{{0}}}}", "if false{0}else ".repeat(1000)),
+        format!("fn main()->i64{{{matches}}}"),
+        format!("fn main()->i64{{{alternatives}}}"),
     ];
     let directory = Directory::new();
     for (index, source) in sources.iter().enumerate() {
@@ -416,7 +416,7 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
     for _ in 0..8 {
         body = format!("match true{{true=>{{{body}}},false=>{{0}}}}");
     }
-    let source = format!("fn main()->I64{{{}{body}}}", "let _=0;".repeat(1000));
+    let source = format!("fn main()->i64{{{}{body}}}", "let _=0;".repeat(1000));
     check_source(&source).unwrap();
     let formatted = vero::format_source(&source).unwrap();
     check_source(&formatted).unwrap();
@@ -425,7 +425,7 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
 #[test]
 fn stderr_helpers_never_swallow_unknown_output_after_a_warning() {
     let directory = Directory::new();
-    let binary = directory.build("fn main()->I64{1;0}", "warning");
+    let binary = directory.build("fn main()->i64{1;0}", "warning");
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     let source = directory.as_ref().join("warning.vro");
     let mut output = Command::new(env!("CARGO_BIN_EXE_vero"))

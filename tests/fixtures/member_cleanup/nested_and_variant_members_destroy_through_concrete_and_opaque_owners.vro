@@ -8,7 +8,7 @@ fn variants['a](xs:List[Either['a]])->void{let _=identity(xs)}
 struct Bag['a]{nested:List[List[line.Line['a]]],variants:List[Either['a]]}
 struct Wrap[T]{value:T}
 fn opaque[T](x:T)->void{}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     {let empty:List[line.Line['static]]=list();let _=forward(empty)}
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)

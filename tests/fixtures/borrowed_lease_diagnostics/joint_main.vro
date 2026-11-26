@@ -1,6 +1,6 @@
 import "joint.vro"
 
-fn exercise['data](seed: ByteView['data], good: Bool) -> Result[I64, IoError] {
+fn exercise['data](seed: ByteView['data], good: bool) -> Result[i64, IoError] {
     let _ = seed.len()
     var x = 7
     var y = 9
@@ -29,7 +29,7 @@ fn exercise['data](seed: ByteView['data], good: Bool) -> Result[I64, IoError] {
     Ok(0)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var seed = bytes()
     seed.push(65)
     let _ = exercise(seed.view(), true)?

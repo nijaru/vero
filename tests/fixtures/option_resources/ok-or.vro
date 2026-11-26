@@ -16,7 +16,7 @@ fn make_error['a](drops: mut[a] int, built: mut int) -> Ticket['a] {
     Ticket {drops}
 }
 
-fn accounting(present: Bool) -> void {
+fn accounting(present: bool) -> void {
     var item_drops = 0
     var error_drops = 0
     var built = 0
@@ -55,7 +55,7 @@ impl Drop for Marker {
     }
 }
 
-fn cancelled(flag: Bool) -> int {
+fn cancelled(flag: bool) -> int {
     let candidate = Some(Marker {n: 41})
     let _ = candidate.ok_or({
             if flag {
@@ -66,7 +66,7 @@ fn cancelled(flag: Bool) -> int {
     9
 }
 
-fn make_fallible(flag: Bool) -> Result[Marker, int] {
+fn make_fallible(flag: bool) -> Result[Marker, int] {
     if flag {
         Err(77)
     } else {
@@ -74,7 +74,7 @@ fn make_fallible(flag: Bool) -> Result[Marker, int] {
     }
 }
 
-fn propagated(flag: Bool) -> Result[int, int] {
+fn propagated(flag: bool) -> Result[int, int] {
     let _ = Some(Marker {n: 41}).ok_or(make_fallible(flag)?)
     Ok(9)
 }
@@ -121,7 +121,7 @@ fn lookup['s](data: ref[s] Slice[int], index: int) -> Result[ref[s] int, int] {
     Ok(data.get(index).ok_or(99)?)
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     accounting(true)
     accounting(false)
     let _ = print_int(cancelled(true))
@@ -170,7 +170,7 @@ fn main() -> I64 {
             assert(error.n == 45)
         }
     }
-    let absent: Option[Never] = None
+    let absent: Option[never] = None
     match absent.ok_or(Marker {n: 43}) {
         Ok(impossible) => {
             impossible

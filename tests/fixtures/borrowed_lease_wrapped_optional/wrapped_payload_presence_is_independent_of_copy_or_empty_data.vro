@@ -1,16 +1,16 @@
 
 import "wrapper.vro"
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var x=7
     let shared=ref x
     let _=wrapper.make(false,shared)
     print_i64(deref shared)?
     let wrapper.MaybeBox{value:copied}=wrapper.make(true,9)
     match copied{Ok(value)=>{print_i64(value)?},Err(_)=>{return Ok(1)}}
-    let empty:List[mut I64]=list()
+    let empty:List[mut i64]=list()
     let wrapper.MaybeBox{value:empty_result}=wrapper.make(true,empty)
     match empty_result{Ok(value)=>{if value.len()!=0{return Ok(2)};print_i64(0)?},Err(_)=>{return Ok(3)}}
-    let inactive:Result[mut I64,I64]=Err(5)
+    let inactive:Result[mut i64,i64]=Err(5)
     let wrapper.MaybeBox{value:inactive_result}=wrapper.make(true,inactive)
     match inactive_result{
         Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(4)}}},Err(_)=>{return Ok(5)}

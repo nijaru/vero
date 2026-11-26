@@ -1,5 +1,5 @@
-pub enum Phase { Fresh(I64), Advanced(I64) }
-pub struct Diagnostic { pub code: I64, pub phase: Phase }
+pub enum Phase { Fresh(i64), Advanced(i64) }
+pub struct Diagnostic { pub code: i64, pub phase: Phase }
 pub struct Control['diag] { pub diagnostic: mut[diag] Diagnostic }
 pub struct Rejected['diag,T] {
     pub item: T,
@@ -8,7 +8,7 @@ pub struct Rejected['diag,T] {
 }
 
 pub fn attempt['diag,T](
-    good: Bool, diagnostic: mut[diag] Diagnostic, item: T, state: T
+    good: bool, diagnostic: mut[diag] Diagnostic, item: T, state: T
 ) -> Result[T,Rejected['diag,T]] {
     diagnostic.code = diagnostic.code + 1
     diagnostic.phase = Phase.Advanced(1)
@@ -17,7 +17,7 @@ pub fn attempt['diag,T](
 }
 
 pub fn stage['diag,T](
-    good: Bool, control: Control['diag], item: T, state: T
+    good: bool, control: Control['diag], item: T, state: T
 ) -> Result[T,Rejected['diag,T]] {
     let Control { diagnostic } = control
     attempt(good, diagnostic, item, state)

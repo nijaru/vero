@@ -1,11 +1,11 @@
 
-struct Pair['d]{left:mut[d] I64,right:mut[d] I64}
-fn prepare['s,'d](slot:mut[s] Pair['d],out:mut[s] Pair['d],a:mut[d] I64,b:mut[d] I64)->mut[s] Pair['d]{
+struct Pair['d]{left:mut[d] i64,right:mut[d] i64}
+fn prepare['s,'d](slot:mut[s] Pair['d],out:mut[s] Pair['d],a:mut[d] i64,b:mut[d] i64)->mut[s] Pair['d]{
     slot.left=a;slot.right=b;slot
 }
 fn identity['o,'s,'d](slot:mut[o] mut[s] Pair['d])->mut[o] mut[s] Pair['d]{slot}
-fn set['s,'d](target:mut[s] mut[d] I64,value:mut[d] I64)->void{deref target=value}
-fn exercise(first:Bool,call:Bool)->void{
+fn set['s,'d](target:mut[s] mut[d] i64,value:mut[d] i64)->void{deref target=value}
+fn exercise(first:bool,call:bool)->void{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6;var g=7;
     var slot=Pair{left:mut a,right:mut b};var out=Pair{left:mut c,right:mut d};
     let selected=prepare(mut slot,mut out,mut e,mut f);
@@ -15,4 +15,4 @@ fn exercise(first:Bool,call:Bool)->void{
     deref result.right=9;
     let _=print_i64(f);let _=print_i64(g);
 }
-fn main()->I64{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);0}
+fn main()->i64{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);0}

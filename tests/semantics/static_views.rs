@@ -7,20 +7,20 @@ fn literals_keep_validated_text_distinct_from_arbitrary_bytes() {
     for source in [
         r#"fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
 fn forward['a](text:TextView['a])->TextView['a]{text}
-fn main()->I64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
-        r#"fn main()->I64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
+fn main()->i64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
+        r#"fn main()->i64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
         r#"fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{text}
-fn main()->I64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);I64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
     ] {
         vero::check_source(source).unwrap();
     }
     for source in [
-        r#"fn main()->I64{let x:ByteView['static]="x";let _=x;0}"#,
-        r#"fn main()->I64{let x:TextView['static]=b"x";let _=x;0}"#,
+        r#"fn main()->i64{let x:ByteView['static]="x";let _=x;0}"#,
+        r#"fn main()->i64{let x:TextView['static]=b"x";let _=x;0}"#,
         r#"fn bad['a](raw:ByteView['a])->TextView['a]{raw}
-fn main()->I64{0}"#,
-        r#"fn main()->I64{let _=print_view("x");0}"#,
-        r#"fn main()->I64{let _=b"é".count_scalars();0}"#,
+fn main()->i64{0}"#,
+        r#"fn main()->i64{let _=print_view("x");0}"#,
+        r#"fn main()->i64{let _=b"é".count_scalars();0}"#,
     ] {
         assert_eq!(
             vero::check_source(source)
@@ -38,7 +38,7 @@ fn main()->I64{0}"#,
         r"\xf4\x90\x80\x80",
         r"\xe2\x82",
     ] {
-        let invalid = format!(r#"fn main()->I64{{let _="{bytes}";0}}"#);
+        let invalid = format!(r#"fn main()->i64{{let _="{bytes}";0}}"#);
         assert_eq!(
             vero::check_source(&invalid)
                 .err()
@@ -47,11 +47,11 @@ fn main()->I64{0}"#,
             "lex",
             "{bytes}"
         );
-        let raw = format!(r#"fn main()->I64{{let _=b"{bytes}";0}}"#);
+        let raw = format!(r#"fn main()->i64{{let _=b"{bytes}";0}}"#);
         vero::check_source(&raw).unwrap();
     }
     for malformed in [r"\x", r"\xz0", r"\x1"] {
-        let source = format!(r#"fn main()->I64{{let _=b"{malformed}";0}}"#);
+        let source = format!(r#"fn main()->i64{{let _=b"{malformed}";0}}"#);
         assert_eq!(
             vero::check_source(&source)
                 .err()
@@ -61,7 +61,7 @@ fn main()->I64{0}"#,
         );
     }
     assert_eq!(
-        vero::check_source("fn old(x:View['static])->void{}\nfn main()->I64{0}")
+        vero::check_source("fn old(x:View['static])->void{}\nfn main()->i64{0}")
             .err()
             .expect("no obsolete View alias")
             .code,

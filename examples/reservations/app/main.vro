@@ -1,6 +1,6 @@
 import schedule.{Day, Refusal}
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var day = Day.empty()
     match day.reserve(9, 12) {
         Ok(()) => {

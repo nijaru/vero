@@ -1,14 +1,14 @@
 
 import "pool.vro"
 import "retainer.vro"
-fn exercise(keep:Bool)->Result[I64,IoError]{
+fn exercise(keep:bool)->Result[i64,IoError]{
     var x=7;var y=9
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var values:List[pool.Lease[mut I64]]=list();values.push(left);values.push(right)
+            var values:List[pool.Lease[mut i64]]=list();values.push(left);values.push(right)
             var slot=retainer.Maybe.Kept(values)
             retainer.nominal(keep,mut slot)
             match ref slot{
@@ -24,4 +24,4 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
     }
     print_i64(x+y)?;Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}

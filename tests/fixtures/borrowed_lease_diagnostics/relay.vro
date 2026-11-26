@@ -1,10 +1,10 @@
 import "pool.vro"
-struct Diagnostic { code:I64 }
-fn seed['diag,T](good:Bool,diagnostic:ref[diag] Diagnostic,item:T)->Result[T,ref[diag] Diagnostic]{
+struct Diagnostic { code:i64 }
+fn seed['diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T)->Result[T,ref[diag] Diagnostic]{
     if good{Ok(item)}else{let _=item;Err(diagnostic)}
 }
 fn relay['diag,T](input:Result[T,ref[diag] Diagnostic])->Result[T,ref[diag] Diagnostic]{input}
-fn exercise(good:Bool)->Result[I64,IoError]{
+fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var diagnostic=Diagnostic{code:41}
     {
         var a=pool.Pool.new(mut x)
@@ -19,4 +19,4 @@ fn exercise(good:Bool)->Result[I64,IoError]{
     diagnostic.code=42;x=11
     Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}

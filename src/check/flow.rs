@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn resolves_nearest_targets_and_shadowed_labels_in_a_distinct_namespace() {
-        let text = "fn f['outer](outer:I64)->void{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
+        let text = "fn f['outer](outer:i64)->void{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
         let function = function(text);
         let flow = resolve(&function).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: loop {while");
@@ -960,7 +960,7 @@ mod tests {
 
     #[test]
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
-        let syntax = function("fn f(p:mut[static] I64,value:I64)->void{deref p=value}");
+        let syntax = function("fn f(p:mut[static] i64,value:i64)->void{deref p=value}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign {
             operator: None,
@@ -974,7 +974,7 @@ mod tests {
         assert!(flow.after[&target.span].is_empty());
 
         let syntax =
-            function("fn f(slot:mut I64,value:I64)->void{deref slot=value; use(deref slot)}");
+            function("fn f(slot:mut i64,value:i64)->void{deref slot=value; use(deref slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign {
             operator: None,
@@ -987,7 +987,7 @@ mod tests {
         assert_eq!(flow.after[&target.span], Live::from([0]));
         assert_eq!(flow.after[&value.span], Live::from([0]));
 
-        let syntax = function("fn f(var slot:I64,value:I64)->void{slot=value; use(slot)}");
+        let syntax = function("fn f(var slot:i64,value:i64)->void{slot=value; use(slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign {
             operator: None,
@@ -1088,7 +1088,7 @@ mod tests {
 
     #[test]
     fn break_payload_uses_target_exit_not_the_unreachable_suffix() {
-        let text = "fn f(payload:I64, exit:I64, dead:I64)->void{let result=loop {break payload; use(dead)}; use(exit)}";
+        let text = "fn f(payload:i64, exit:i64, dead:i64)->void{let result=loop {break payload; use(dead)}; use(exit)}";
         let flow = resolve(&function(text)).unwrap();
         let target = target(&flow, text, "break payload", "loop {");
         assert_eq!(flow.exits[&target], Live::from([1]));
@@ -1113,7 +1113,7 @@ mod tests {
             ("return; break exit", Live::new()),
             ("if false {break exit}", Live::from([0])),
         ] {
-            let text = format!("fn f(exit:I64)->void{{loop {{{body}}}; use(exit)}}");
+            let text = format!("fn f(exit:i64)->void{{loop {{{body}}}; use(exit)}}");
             let flow = resolve(&function(&text)).unwrap();
             let target = span(&text, &format!("loop {{{body}}}"));
             assert_eq!(flow.headers[&target], expected, "{body}");
@@ -1123,7 +1123,7 @@ mod tests {
 
     #[test]
     fn nested_outer_jumps_use_enclosing_fixed_points_and_preserve_binding_ids() {
-        let text = "fn f(seed:I64, exit:I64)->void{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {use(borrowed); break 'outer}; use(exit)}}; use(exit)}";
+        let text = "fn f(seed:i64, exit:i64)->void{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {use(borrowed); break 'outer}; use(exit)}}; use(exit)}";
         let flow = resolve(&function(text)).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: while");
         let inner = span(

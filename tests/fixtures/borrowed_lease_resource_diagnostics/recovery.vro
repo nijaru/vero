@@ -1,4 +1,4 @@
-pub struct Diagnostic['data] { pub code:I64, pub message:ByteView['data] }
+pub struct Diagnostic['data] { pub code:i64, pub message:ByteView['data] }
 impl ['data] Drop for Diagnostic['data] {
     fn drop(self:mut Diagnostic['data])->void {
         let _=print_view(self.message)
@@ -6,7 +6,7 @@ impl ['data] Drop for Diagnostic['data] {
     }
 }
 pub struct Rejected['diag,'data,T] { pub item:T,pub state:T,pub diagnostic:mut[diag] Diagnostic['data] }
-pub fn attempt['diag,'data,T](good:Bool,diagnostic:mut[diag] Diagnostic['data],replacement:ByteView['data],item:T,state:T)->Result[T,Rejected['diag,'data,T]] {
+pub fn attempt['diag,'data,T](good:bool,diagnostic:mut[diag] Diagnostic['data],replacement:ByteView['data],item:T,state:T)->Result[T,Rejected['diag,'data,T]] {
     diagnostic.code=diagnostic.code+1
     diagnostic.message=replacement
     if good {let _=state;Ok(item)} else {Err(Rejected{item,state,diagnostic})}

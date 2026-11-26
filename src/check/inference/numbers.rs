@@ -103,7 +103,7 @@ impl Numbers {
                 return Err(Diagnostic::new(
                     site,
                     "T001",
-                    "scalar byte literal has type U8",
+                    "scalar byte literal has type u8",
                 ));
             }
             Ok(byte)

@@ -1,7 +1,7 @@
 import std.process
 
 
-fn io_code(error:IoError)->I64{match error{
+fn io_code(error:IoError)->i64{match error{
     IoError.Argument=>{1},IoError.Open=>{2},IoError.Read=>{3},IoError.TooLarge=>{4},IoError.Write=>{5}
 }}
 fn rejected(n:int)->Result[void,IoError]{
@@ -13,12 +13,12 @@ fn rejected(n:int)->Result[void,IoError]{
     Ok(())
 }
 fn marked(n:int)->int{let _=print_i64(-1);n}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let delta=process.args().get(0).ok_or(IoError.Argument)?.len()
     rejected(int.MAX)?
     rejected(-1-delta)?
     print_int(marked(0))?
-    print_u64(U64.MAX)?
+    print_u64(u64.MAX)?
     print_i64(-9223372036854775808)?
     print_i64(9223372036854775807)?
     Ok(0)

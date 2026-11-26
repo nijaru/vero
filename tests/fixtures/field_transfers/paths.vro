@@ -4,20 +4,20 @@ struct Pair{left:Token,right:Token}
 struct Outer{pair:Pair,last:Token}
 struct Row{values:List[int]}
 struct Indexed{rows:List[Row],token:Token}
-fn conditional(flag:Bool)->void{
+fn conditional(flag:bool)->void{
     var pair=Pair{left:Token{n:1},right:Token{n:2}}
     if flag{let taken=pair.left}else{let taken=pair.right}
     pair.left=Token{n:3}
     pair.right=Token{n:4}
     let whole=pair
 }
-fn same(flag:Bool)->void{
+fn same(flag:bool)->void{
     var pair=Pair{left:Token{n:5},right:Token{n:6}}
     if flag{let taken=pair.left}else{let taken=pair.left}
     pair.left=Token{n:7}
     let whole=pair
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     conditional(true)
     conditional(false)
     same(true)

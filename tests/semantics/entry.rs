@@ -31,12 +31,12 @@ fn beginner_examples_build_and_run_from_their_published_paths() {
 fn library_checking_does_not_require_an_entry_or_skip_function_bodies() {
     for source in [
         "",
-        "pub fn answer()->I64{42}",
+        "pub fn answer()->i64{42}",
         "pub fn identity[T](value:T)->T{value}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
-    let error = vero::check_source("fn invalid()->I64{true}")
+    let error = vero::check_source("fn invalid()->i64{true}")
         .err()
         .expect("library bodies must still be checked");
     assert_eq!(error.code, "T001");
@@ -45,11 +45,11 @@ fn library_checking_does_not_require_an_entry_or_skip_function_bodies() {
 #[test]
 fn library_cli_checks_imports_but_native_output_requires_root_main() {
     let directory = Directory::new();
-    directory.write("dependency.vro", "pub fn main(value:I64)->I64{value}");
+    directory.write("dependency.vro", "pub fn main(value:i64)->i64{value}");
     let library = directory
         .write(
             "library.vro",
-            "import \"dependency.vro\" as dependency\npub fn answer()->I64{dependency.main(42)}",
+            "import \"dependency.vro\" as dependency\npub fn answer()->i64{dependency.main(42)}",
         )
         .canonicalize()
         .unwrap();
@@ -93,12 +93,12 @@ fn library_cli_checks_imports_but_native_output_requires_root_main() {
     }
     let driver = directory.write(
         "driver.vro",
-        "import \"library.vro\" as library\nfn main()->I64{library.answer()}",
+        "import \"library.vro\" as library\nfn main()->i64{library.answer()}",
     );
     let binary = directory.build_file(&driver, "driver");
     expect(&Command::new(binary).output().unwrap(), 42, b"", b"");
 
-    directory.write("dependency.vro", "pub fn main(value:I64)->I64{true}");
+    directory.write("dependency.vro", "pub fn main(value:i64)->i64{true}");
     let invalid = Command::new(env!("CARGO_BIN_EXE_vero"))
         .arg("check")
         .arg(&library)
@@ -114,36 +114,36 @@ fn library_cli_checks_imports_but_native_output_requires_root_main() {
 fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     for source in [
         "fn main()->void{}",
-        "fn main['a]()->I64{0}",
+        "fn main['a]()->i64{0}",
         "fn main()->Result[void,IoError]{Ok(())}",
-        "fn main()->Result[I64,NumericError]{(1).try_add(2)}",
-        "fn main()->Result[void,Bool]{Err(true)}",
-        "fn main()->Result[void,F32]{Err(F32.NAN)}",
+        "fn main()->Result[i64,NumericError]{(1).try_add(2)}",
+        "fn main()->Result[void,bool]{Err(true)}",
+        "fn main()->Result[void,f32]{Err(f32.NAN)}",
         "fn main()->Result[void,Bytes]{Err(bytes())}",
-        "fn main()->Result[void,List[ref[static] I64]]{Err(list())}",
+        "fn main()->Result[void,List[ref[static] i64]]{Err(list())}",
         "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[void,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
-        "struct Phantom['a]{}\nfn main()->Result[I64,Phantom['static]]{Err(Phantom{})}",
+        "struct Phantom['a]{}\nfn main()->Result[i64,Phantom['static]]{Err(Phantom{})}",
         "enum Empty{}\nfn main()->Result[void,Empty]{Ok(())}",
         "fn main()->Result[void,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
     for (source, code) in [
-        ("fn main(n:I64)->I64{n}", "T001"),
-        ("fn main[T]()->I64{0}", "T001"),
-        ("fn main['a,T]()->I64{0}", "T001"),
+        ("fn main(n:i64)->i64{n}", "T001"),
+        ("fn main[T]()->i64{0}", "T001"),
+        ("fn main['a,T]()->i64{0}", "T001"),
         (
-            "struct Phantom['a]{}\nfn main['a]()->Result[I64,Phantom['a]]{Err(Phantom{})}",
+            "struct Phantom['a]{}\nfn main['a]()->Result[i64,Phantom['a]]{Err(Phantom{})}",
             "T001",
         ),
-        ("fn main()->Bool{true}", "T001"),
-        ("fn main()->U8{0}", "T001"),
-        ("fn main()->Result[U8,IoError]{Ok(0)}", "T001"),
+        ("fn main()->bool{true}", "T001"),
+        ("fn main()->u8{0}", "T001"),
+        ("fn main()->Result[u8,IoError]{Ok(0)}", "T001"),
         (
             "fn main()->Result[void,ByteView['static]]{Err(b\"x\")}",
             "T001",
         ),
-        ("fn main()->Result[void,ref[static] I64]{loop{}}", "T001"),
+        ("fn main()->Result[void,ref[static] i64]{loop{}}", "T001"),
         (
             "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[void,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
             "B003",
@@ -175,21 +175,21 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "numeric_ok",
-            "fn main()->Result[I64,NumericError]{Ok(255)}",
+            "fn main()->Result[i64,NumericError]{Ok(255)}",
             255,
             "",
         ),
         (
             "numeric_error",
-            "fn main()->Result[I64,NumericError]{Err(NumericError.Inexact)}",
+            "fn main()->Result[i64,NumericError]{Err(NumericError.Inexact)}",
             1,
             "NumericError.Inexact\n",
         ),
         (
             "scalar_error",
-            "fn main()->Result[void,F32]{Err(F32.NAN)}",
+            "fn main()->Result[void,f32]{Err(f32.NAN)}",
             1,
-            "F32\n",
+            "f32\n",
         ),
         (
             "owned_error",
@@ -199,15 +199,15 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "list_error",
-            "fn main()->Result[void,List[I8]]{Err(list())}",
+            "fn main()->Result[void,List[i8]]{Err(list())}",
             1,
-            "List[I8]\n",
+            "List[i8]\n",
         ),
         (
             "nested_error",
-            "enum Fault{Payload(Bytes)}\nfn main()->Result[void,Result[I64,Fault]]{Err(Err(Fault.Payload(bytes())))}",
+            "enum Fault{Payload(Bytes)}\nfn main()->Result[void,Result[i64,Fault]]{Err(Err(Fault.Payload(bytes())))}",
             1,
-            "Result[I64, nested_error.Fault].Err\n",
+            "Result[i64, nested_error.Fault].Err\n",
         ),
         (
             "static_error",
@@ -223,7 +223,7 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "status_trap",
-            "fn main()->Result[I64,NumericError]{Ok(256)}",
+            "fn main()->Result[i64,NumericError]{Ok(256)}",
             70,
             "vero trap: exit status outside 0..255\n",
         ),
@@ -254,8 +254,8 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         "errors/failure-file.vro",
         r#"import std.process
 
-        pub struct Resource{n:I64}
-        impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
+        pub struct Resource{n:i64}
+        impl Resource{pub fn new(n:i64)->Resource{Resource{n:n}}}
         impl Drop for Resource{
             fn drop(self:mut Resource)->void{
                 let _=print_i64(self.n);
@@ -269,7 +269,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         pub enum Failure{Bare,Full(Resource)}
         impl Drop for Failure{fn drop(self:mut Failure)->void{let _=print_view(b"D")}}
         pub type Fault=Failure
-        pub fn fail(flag:Bool)->Fault{
+        pub fn fail(flag:bool)->Fault{
             if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}
         }
     "#,

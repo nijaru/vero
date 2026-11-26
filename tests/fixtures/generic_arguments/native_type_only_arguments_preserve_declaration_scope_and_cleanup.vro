@@ -16,8 +16,8 @@ pub fn both[T](value:ref T)->Both[T]{Pair{left:value,right:value}}
 pub fn select[T](value:ref T)->Choice[T]{Choice.Found(value)}
 pub fn forward['data,T](value:ref[data] T)->ref[data] T{value}
 pub fn second[L,'left,R,'right](left:ref[left] L,right:ref[right] R)->ref[right] R{right}
-pub fn acquire['call,T](witness:ref[call] I64,value:T)->T{value}
-pub fn nested['data](value:ref[data] I64)->ref[data] I64{acquire[ref[data] I64](value,value)}
-pub fn borrow['data](value:ref[data] I64)->ref[data] I64{value}
-pub struct Token{pub value:I64}
+pub fn acquire['call,T](witness:ref[call] i64,value:T)->T{value}
+pub fn nested['data](value:ref[data] i64)->ref[data] i64{acquire[ref[data] i64](value,value)}
+pub fn borrow['data](value:ref[data] i64)->ref[data] i64{value}
+pub struct Token{pub value:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.value)}}

@@ -6,7 +6,7 @@ use vero::check_source;
 
 const HELPERS: &str = r#"
 fn discard[T](value:T)->void{}
-fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}
+fn choose[T](first:bool,left:T,right:T)->T{if first{left}else{right}}
 fn overwrite[T](target:mut T,value:T)->void{deref target=value}
 "#;
 
@@ -17,17 +17,17 @@ fn native_unknown_cleanup_preserves_owners_order_and_abandoned_inputs() {
         &format!(
             r#"
 {HELPERS}
-struct Token{{id:I64}}
+struct Token{{id:i64}}
 impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.id)}}}}
 struct Pair[T]{{first:T,second:T}}
 fn discard_pair[T](pair:Pair[T])->void{{}}
-fn discard_result[T](value:Result[T,I64])->void{{}}
+fn discard_result[T](value:Result[T,i64])->void{{}}
 fn discard_list[T](values:List[T])->void{{}}
 fn ignore[T](value:T)->void{{let _=value}}
-fn later[T](value:T,number:I64)->void{{let _=print_i64(99)}}
-fn fail()->Result[I64,IoError]{{Err(IoError.Read)}}
+fn later[T](value:T,number:i64)->void{{let _=print_i64(99)}}
+fn fail()->Result[i64,IoError]{{Err(IoError.Read)}}
 fn interrupted[T](value:T)->Result[void,IoError]{{later(value,fail()?);Ok(())}}
-fn main()->I64{{
+fn main()->i64{{
     discard(Token{{id:1}})
     {{let selected=choose(true,Token{{id:2}},Token{{id:3}})}}
     {{let selected=choose(false,Token{{id:4}},Token{{id:5}})}}
@@ -64,12 +64,12 @@ fn native_cleanup_of_borrowed_owners_releases_only_ended_occurrences() {
         &format!(
             r#"
 {HELPERS}
-struct Edit['a]{{counter:mut[a] I64}}
+struct Edit['a]{{counter:mut[a] i64}}
 impl['a] Drop for Edit['a]{{
     fn drop(self:mut Edit['a])->void{{deref self.counter=deref self.counter+1}}
 }}
-fn discard_result[T](value:Result[T,I64])->void{{}}
-fn main()->I64{{
+fn discard_result[T](value:Result[T,i64])->void{{}}
+fn main()->i64{{
     var first=0
     var second=0
     {{let selected=choose(true,Edit{{counter:mut first}},Edit{{counter:mut second}})}}
@@ -121,7 +121,7 @@ fn opaque_hook_publication_releases_only_the_ended_destination_backing() {
 struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
 fn consume_pair[T](var values:Pair[T])->void{swap(mut values.left,mut values.right)}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
     var second=Pool.new(mut b)
@@ -191,7 +191,7 @@ struct Slot[T]{item:T}
 struct Handle['a,T]{slot:mut[a] Slot[T]}
 fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}
 fn discard[T](value:T)->void{}
-fn main()->I64{
+fn main()->i64{
  var a=bytes()
  var b=bytes()
  var fresh=bytes()
@@ -227,7 +227,7 @@ fn main()->I64{
 fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inputs() {
     let setup = r#"
 fn consume[T](left:T,right:T)->void{}
-fn main()->I64 {
+fn main()->i64 {
  var a=bytes();var b=bytes()
  var first=Pool.new(mut a);var second=Pool.new(mut b)
  let left=match first.checkout(){Ok(value)=>{value},Err(_)=>{return 1}}
@@ -260,7 +260,7 @@ fn main()->I64 {
 }
 
 const PUBLISH: &str = r#"
-struct Publish['slot,'data]{slot:mut[slot] ref[data] I64,item:ref[data] I64}
+struct Publish['slot,'data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
 impl['slot,'data] Drop for Publish['slot,'data]{
     fn drop(self:mut Publish['slot,'data])->void{deref self.slot=self.item}
 }
@@ -286,7 +286,7 @@ fn generic_destruction_keeps_publication_and_historical_copies() {
 {PUBLISH}
 struct Wrap[T]{{value:T}}
 fn consume[T,U](plain:T,wrapped:U)->void{{}}
-fn main()->I64{{
+fn main()->i64{{
     let initial=7
     var item=9
     var slot=ref initial
@@ -325,7 +325,7 @@ fn main()->I64{{
             "let initial=7;var slot=ref initial;discard(Publish{slot:mut slot,item:ref 9});deref slot",
         ),
     ] {
-        let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->I64{{{body}}}");
+        let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->i64{{{body}}}");
         let error = check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
@@ -340,7 +340,7 @@ fn hook_free_disposal_does_not_skip_an_independent_owned_publisher() {
 {PUBLISH}
 struct Wrap[T]{{value:T}}
 fn consume[T,U](plain:T,wrapped:U)->void{{}}
-fn main()->I64{{
+fn main()->i64{{
     let initial=7
     var item=9
     var slot=ref initial
@@ -365,22 +365,22 @@ fn main()->I64{{
 #[test]
 fn opaque_cleanup_does_not_skip_known_siblings_or_held_results() {
     let declarations = r#"
-struct Mixed[T,'a]{value:T,view:ref[a] I64}
-struct Edit['a]{p:mut[a] I64}
+struct Mixed[T,'a]{value:T,view:ref[a] i64}
+struct Edit['a]{p:mut[a] i64}
 impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.p=7}}
 struct Both[U,'a]{unknown:U,guard:Edit['a]}
-fn bad['a,T,U](out:T,discarded:U,p:mut[a] I64)->Mixed[T,'a]{
+fn bad['a,T,U](out:T,discarded:U,p:mut[a] i64)->Mixed[T,'a]{
     let both=Both{unknown:discarded,guard:Edit{p:p}}
     Mixed{value:out,view:ref deref both.guard.p}
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#;
     let error = check_source(declarations)
         .err()
         .expect("held view conflicts with Edit cleanup");
     assert_eq!(error.code, "B002", "{error:?}");
     let shared = declarations
-        .replace("p:mut[a] I64", "p:ref[a] I64")
+        .replace("p:mut[a] i64", "p:ref[a] i64")
         .replace("deref self.p=7", "let _=print_i64(deref self.p)");
     check_source(&shared).unwrap();
 }
@@ -390,11 +390,11 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     for (code, source) in [
         (
             "B002",
-            "fn bad[T](var value:T,new:T)->T{let held=ref value;value=new;let _=ref deref held;value}\nfn main()->I64{0}",
+            "fn bad[T](var value:T,new:T)->T{let held=ref value;value=new;let _=ref deref held;value}\nfn main()->i64{0}",
         ),
         (
             "B003",
-            "fn bad[T](value:T)->ref[static] T where T:'static{ref value}\nfn main()->I64{0}",
+            "fn bad[T](value:T)->ref[static] T where T:'static{ref value}\nfn main()->i64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -405,8 +405,8 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     let source = format!(
         r#"
 {HELPERS}
-struct Graph['a]{{parent:mut[a] I64,child:ref[a] I64}}
-fn main()->I64{{
+struct Graph['a]{{parent:mut[a] i64,child:ref[a] i64}}
+fn main()->i64{{
     var n=7
     let other=2
     let graph=Graph{{parent:mut n,child:ref other}}

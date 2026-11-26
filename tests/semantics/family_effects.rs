@@ -6,7 +6,7 @@ use support::{Directory, expect};
 #[test]
 fn finite_hidden_mutation_paths_and_shared_clamps_run_natively() {
     let source = r#"
-enum E { Empty, Full(I64) }
+enum E { Empty, Full(i64) }
 struct Handle['a] { slot: mut[a] E }
 struct Outer['a] { inner: mut[a] Handle['a] }
 
@@ -14,7 +14,7 @@ fn identity[T](value: T) -> T { value }
 fn inspect[T](value: mut T) -> void {}
 fn readonly[T](value: ref T) -> void {}
 
-fn run(empty: Bool) -> I64 {
+fn run(empty: bool) -> i64 {
     var e = if empty { E.Empty } else { E.Full(7) }
     var handle = Handle { slot: mut e }
     let outer = Outer { inner: mut handle }
@@ -28,7 +28,7 @@ fn run(empty: Bool) -> I64 {
     }
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     let _ = print_i64(run(true))
     let _ = print_i64(run(false))
     0

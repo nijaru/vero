@@ -3,7 +3,7 @@ import "sort_algorithm.vro" as sort
 import "search_algorithm.vro" as search
 
 struct Token {
-    id: I64
+    id: i64
 }
 impl Drop for Token {
     fn drop(self: mut Token) {
@@ -15,20 +15,20 @@ struct Row {
     token: Token
 }
 
-fn checked_before(left: ref Row, right: ref Row) -> Result[Bool, sort.Refusal] {
+fn checked_before(left: ref Row, right: ref Row) -> Result[bool, sort.Refusal] {
     if left.key == 4 {
         Err(sort.Refusal {key: left.key})
     } else {
         Ok(left.key < right.key)
     }
 }
-fn before(left: ref Row, right: ref Row) -> Result[Bool, sort.Refusal] {
+fn before(left: ref Row, right: ref Row) -> Result[bool, sort.Refusal] {
     Ok(left.key < right.key)
 }
-fn refuse_any(left: ref Row, _right: ref Row) -> Result[Bool, sort.Refusal] {
+fn refuse_any(left: ref Row, _right: ref Row) -> Result[bool, sort.Refusal] {
     Err(sort.Refusal {key: left.key})
 }
-fn before_key(ref row: Row, ref key: int) -> Bool {
+fn before_key(ref row: Row, ref key: int) -> bool {
     row.key < key
 }
 

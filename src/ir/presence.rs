@@ -313,7 +313,7 @@ mod tests {
     use super::*;
     use crate::ir::{Expr, Stmt};
 
-    const TYPES: &str = "struct Leaf{n:I64}\nimpl Drop for Leaf{fn drop(self:mut Leaf)->void{}}\nenum Choice{Empty,Full(Leaf)}";
+    const TYPES: &str = "struct Leaf{n:i64}\nimpl Drop for Leaf{fn drop(self:mut Leaf)->void{}}\nenum Choice{Empty,Full(Leaf)}";
 
     fn tags(value: &Expr) -> BTreeSet<usize> {
         value
@@ -347,33 +347,33 @@ mod tests {
     fn empty_collections_survive_value_flow_but_not_population_or_opaque_effects() {
         let program = crate::check_source(
             r#"
-fn grow['a](target:mut List[ref[a] I64],value:ref[a] I64)->void{target.push(value)}
-fn empty['a](value:ref[a] I64)->List[ref[a] I64]{list()}
-struct Saved['a]{items:List[ref[a] I64]}
-fn probe['a](value:ref[a] I64,flag:Bool)->void{
-    let fresh:List[ref[a] I64]=list()
+fn grow['a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value)}
+fn empty['a](value:ref[a] i64)->List[ref[a] i64]{list()}
+struct Saved['a]{items:List[ref[a] i64]}
+fn probe['a](value:ref[a] i64,flag:bool)->void{
+    let fresh:List[ref[a] i64]=list()
     let moved=move fresh
-    var changed:List[ref[a] I64]=list()
+    var changed:List[ref[a] i64]=list()
     changed.push(value)
     let pushed=move changed
-    var nested:List[List[ref[a] I64]]=list()
+    var nested:List[List[ref[a] i64]]=list()
     nested.push(list())
     let nested_pushed=move nested
-    var target:List[ref[a] I64]=list()
+    var target:List[ref[a] i64]=list()
     grow(mut target,value)
     let mutated=move target
     let returned=empty(value)
-    let both:List[ref[a] I64]=if flag{list()}else{list()}
-    let mixed:List[ref[a] I64]=if flag{list()}else{empty(value)}
+    let both:List[ref[a] i64]=if flag{list()}else{list()}
+    let mixed:List[ref[a] i64]=if flag{list()}else{empty(value)}
     let record:Saved['a]=Saved{items:list()}
     let Saved{items:field}=move record
     let field_moved=move field
-    var looped:List[ref[a] I64]=list()
+    var looped:List[ref[a] i64]=list()
     while flag{looped.push(value)}
     let after_loop=move looped
-    let choice:Result[List[ref[a] I64],void]=if flag{Ok(list())}else{Err(())}
+    let choice:Result[List[ref[a] i64],void]=if flag{Ok(list())}else{Err(())}
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
         )
         .unwrap();
@@ -458,9 +458,9 @@ fn main()->I64{0}
         use Component::{Element, Variant};
         let program = crate::check_source(
             r#"
-enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
-fn change['a](values:mut List[Choice['a]],anchor:ref[a] I64)->void{values.push(Choice.A(anchor))}
-fn probe['a](anchor:ref[a] I64,flag:Bool)->void{
+enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
+fn change['a](values:mut List[Choice['a]],anchor:ref[a] i64)->void{values.push(Choice.A(anchor))}
+fn probe['a](anchor:ref[a] i64,flag:bool)->void{
     var one:List[Choice['a]]=list()
     one.push(Choice.Empty)
     while flag{one.push(Choice.B(anchor))}
@@ -477,15 +477,15 @@ fn probe['a](anchor:ref[a] I64,flag:Bool)->void{
     change(mut unknown,anchor)
     let opaque=move unknown
 }
-struct Leaf{n:I64}
+struct Leaf{n:i64}
 impl Drop for Leaf{fn drop(self:mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
-fn recursive(flag:Bool)->void{
+fn recursive(flag:bool)->void{
     var forest:List[Node]=list()
     while flag{let previous=move forest;forest=list();forest.push(Node.Many(move previous))}
     let bounded=move forest
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
         )
         .unwrap();
@@ -566,22 +566,22 @@ fn main()->I64{0}
     fn untouched_incoming_collections_and_weak_choices_remain_unknown() {
         let program = crate::check_source(
             r#"
-fn lazy['a,'slot](target:mut[slot] List[ref[a] I64],flag:Bool)->int
+fn lazy['a,'slot](target:mut[slot] List[ref[a] i64],flag:bool)->int
 where 'a:'slot{
     if flag{deref target=list()}
     target.len()
 }
-fn pick['a,'slot](flag:Bool,left:mut[slot] List[ref[a] I64],
-    right:mut[slot] List[ref[a] I64])->mut[slot] List[ref[a] I64]
+fn pick['a,'slot](flag:bool,left:mut[slot] List[ref[a] i64],
+    right:mut[slot] List[ref[a] i64])->mut[slot] List[ref[a] i64]
 where 'a:'slot{if flag{left}else{right}}
-fn probe['a](value:ref[a] I64,flag:Bool)->void{
-    var left:List[ref[a] I64]=list()
-    var right:List[ref[a] I64]=list()
+fn probe['a](value:ref[a] i64,flag:bool)->void{
+    var left:List[ref[a] i64]=list()
+    var right:List[ref[a] i64]=list()
     right.push(value)
     let selected=pick(flag,mut left,mut right)
     let length=selected.len()
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
         )
         .unwrap();
@@ -621,7 +621,7 @@ fn main()->I64{0}
 {TYPES}
 fn mutate(choice:mut Choice)->void{{deref choice=Choice.Full(Leaf{{n:1}})}}
 fn write(target:mut Choice)->void{{deref target=Choice.Full(Leaf{{n:2}})}}
-fn probe()->I64{{
+fn probe()->i64{{
     var choice=Choice.Empty
     let old=replace(mut choice,Choice.Full(Leaf{{n:0}}))
     let selected=move choice
@@ -633,7 +633,7 @@ fn probe()->I64{{
     let unknown_ref=move referenced
     0
 }}
-fn main()->I64{{0}}
+fn main()->i64{{0}}
 "#
         ))
         .unwrap();
@@ -672,13 +672,13 @@ fn main()->I64{{0}}
     #[test]
     fn enclosing_retention_is_not_an_exact_subobject_shape() {
         let program=crate::check_source(r#"
-struct Leaf{n:I64}
+struct Leaf{n:i64}
 impl Drop for Leaf{fn drop(self:mut Leaf)->void{}}
 enum Inner{Empty,Full(Leaf)}
 enum Outer{A(Inner),B(Inner),C(Inner)}
 fn get(value:ref Outer)->ref Inner{match value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
 fn get_mut(value:mut Outer)->mut Inner{match mut deref value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
-fn probe()->I64{
+fn probe()->i64{
     var outer=Outer.C(Inner.Empty)
     let selected=get(ref outer)
     match selected{Inner.Empty=>{},Inner.Full(leaf)=>{}};
@@ -686,7 +686,7 @@ fn probe()->I64{
     let moved=move outer
     0
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#).unwrap();
         let id = program
             .signatures
@@ -719,15 +719,15 @@ fn main()->I64{0}
     fn enclosing_retention_survives_derived_field_views() {
         let source = r#"
 fn make()->Bytes{var b=bytes();b.push(65);b}
-struct Inner{head:I64,payload:Bytes}
-struct Outer{inner:Inner,padding:I64}
+struct Inner{head:i64,payload:Bytes}
+struct Outer{inner:Inner,padding:i64}
 fn get(value:ref Outer)->ref Inner{ref value.inner}
-fn main()->I64{
+fn main()->i64{
     var outer=Outer{inner:Inner{head:0,payload:make()},padding:0}
     let selected=get(ref outer)
     let child=selected.payload.view()
     outer.inner=Inner{head:1,payload:make()}
-    I64.from(child.at(0))
+    i64.from(child.at(0))
 }
 "#;
         let error = crate::check_source(source)
@@ -740,13 +740,13 @@ fn main()->I64{
     fn equal_recursive_types_do_not_identify_the_selected_address() {
         let program = crate::check_source(
             r#"
-struct Leaf{n:I64}
+struct Leaf{n:i64}
 impl Drop for Leaf{fn drop(self:mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
 fn first(value:ref Node)->ref Node{
     match value{Node.Empty=>{value},Node.Many(nodes)=>{ref nodes[0]},Node.Full(leaf)=>{value}}
 }
-fn probe()->I64{
+fn probe()->i64{
     var children:List[Node]=list()
     children.push(Node.Full(Leaf{n:1}))
     let node=Node.Many(move children)
@@ -754,7 +754,7 @@ fn probe()->I64{
     match selected{Node.Empty=>{},Node.Many(nodes)=>{},Node.Full(leaf)=>{}};
     0
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
         )
         .unwrap();
@@ -781,11 +781,11 @@ fn main()->I64{0}
         let program = crate::check_source(&format!(
             r#"
 {TYPES}
-fn probe(target:mut mut Choice,flag:Bool)->void{{
+fn probe(target:mut mut Choice,flag:bool)->void{{
     if flag{{deref deref target=Choice.Empty}}
     match mut deref deref target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
 }}
-fn main()->I64{{0}}
+fn main()->i64{{0}}
 "#
         ))
         .unwrap();
@@ -806,12 +806,12 @@ fn main()->I64{{0}}
         let program = crate::check_source(&format!(
             r#"
 {TYPES}
-fn choose(flag:Bool)->Result[Choice,IoError]{{
+fn choose(flag:bool)->Result[Choice,IoError]{{
     if flag{{Ok(Choice.Empty)}}else{{Err(IoError.Read)}}
 }}
 fn opaque()->Choice{{Choice.Empty}}
 fn forward()->Choice{{opaque()}}
-fn main()->I64{{0}}
+fn main()->i64{{0}}
 "#
         ))
         .unwrap();

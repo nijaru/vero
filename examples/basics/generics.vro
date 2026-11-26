@@ -10,17 +10,17 @@ fn as_ref['data, T](borrowed: ref Borrowed['data, T]) -> ref[data] T {
     borrowed.value
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let integer = 42
     let reference = {
         let borrowed = wrap(ref integer)
         # Select the type explicitly; the data origin is still inferred.
-        as_ref[I64](ref borrowed)
+        as_ref[i64](ref borrowed)
     }
     print_i64(deref reference)?
 
-    let byte: U8 = 65
+    let byte: u8 = 65
     let borrowed = wrap(ref byte)
-    print_u64(U64.from(deref as_ref(ref borrowed)))?
+    print_u64(u64.from(deref as_ref(ref borrowed)))?
     Ok(0)
 }

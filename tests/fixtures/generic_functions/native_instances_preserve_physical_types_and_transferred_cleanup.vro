@@ -12,15 +12,15 @@ fn quad[T](a:T,b:T,c:T,d:T)->Quad[T] {
     Quad{first:a,second:b,third:c,fourth:d}
 }
 fn route_quad[T](value:Quad[T])->Quad[T] { value }
-struct Guard { tag:I64 }
+struct Guard { tag:i64 }
 impl Drop for Guard {
     fn drop(self:mut Guard)->void { let _=print_i64(self.tag) }
 }
-fn main()->I64 {
-    let small=inspected_id(id[U8](7))
-    let wide=id[U64](18446744073709551615)
+fn main()->i64 {
+    let small=inspected_id(id[u8](7))
+    let wide=id[u64](18446744073709551615)
     let _=print_u64(wide)
-    let _=print_i64(I64.from(small))
+    let _=print_i64(i64.from(small))
     var n=1
     let parent=id(mut n)
     deref parent=9

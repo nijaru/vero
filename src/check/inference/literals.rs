@@ -199,7 +199,7 @@ mod tests {
                         value as f64
                     };
                     let Some(Value::Float(bits)) = literal.float(FloatType::F64) else {
-                        panic!("finite F64: {literal:?}");
+                        panic!("finite f64: {literal:?}");
                     };
                     assert_eq!(bits, f64.to_bits(), "{literal:?}");
                 }

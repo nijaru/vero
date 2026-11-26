@@ -1,7 +1,7 @@
 import std.process
 import parser as rows
 import "../report"
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let args = process.args()
     let path = args.get(0).ok_or(IoError.Argument)?
     let key = args.get(1).ok_or(IoError.Argument)?

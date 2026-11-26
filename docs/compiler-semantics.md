@@ -129,7 +129,7 @@ intrinsic, native Option emitter or cursor-specific checking is added.
 
 The shadowable assert prelude name resolves to the actual std.core function declaration,
 including ordinary function-value formation. Its source body and Option.unwrap share a
-private `_trap() -> Never` primitive admitted only in those two keyed embedded modules.
+private `_trap() -> never` primitive admitted only in those two keyed embedded modules.
 Unwrap itself is an ordinary consuming enum match. Constructor lookup leaves registered
 inherent members to function-value resolution, including through enum aliases; method
 names are not mistaken for missing variants. Constructor-specific application-site
@@ -170,7 +170,7 @@ propagate it. Abstract parameters carry no visible marker; applied nominal/resul
 types use their actual stored types. Transparent expansion preserves the underlying
 obligation. This is the accepted shallow rule. Expression statements reject
 inhabited marked types, independently of affinity; other inhabited non-void,
-non-Never statements emit W001 unless explicitly discarded or bound.
+non-never statements emit W001 unless explicitly discarded or bound.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.
 Cleanup still checks referent permissions and retained results. Unknown non-Copy
@@ -194,7 +194,7 @@ holes resolve through structural equations and deferred contextual demands in
 `typing/components.rs` and `typing/constraints.rs`. Revisit lexical types while
 constraints refine, delaying member lookup, Copy-sensitive bindings, and uncertain
 continuing edges. Concrete aggregate contracts precede contextual scalar/argument
-selection; a later Never component cannot be prematurely fixed by a branch or
+selection; a later never component cannot be prematurely fixed by a branch or
 numeric operand. Occurs checks reject infinite inferred types; unresolved
 components require annotations. Numeric defaults apply only after this resolution.
 Private facts retain lexical declaration types, expression contexts, resolved
@@ -260,8 +260,8 @@ or analysis of possible code-pointer targets is needed.
 Opaque-family results outside the checked whole-value relay, writable opaque
 families, repeated descriptor outputs/writable slots and dependent nested
 invocation binders remain rejected. A nullary pointer can already produce a
-fresh owner through a direct `Result[void,E]` or `Result[Bool,E]` relay; a
-caller-supplied E is not required. A Bool arm carries no owner or loan and uses
+fresh owner through a direct `Result[void,E]` or `Result[bool,E]` relay; a
+caller-supplied E is not required. A bool arm carries no owner or loan and uses
 ordinary result lowering. A direct relay can also forward shared reference
 descriptors with fixed origins and matching operand types. The concrete call
 uses the pointer contract for result loans. Fresh invocation origins and
@@ -973,7 +973,7 @@ numeric constraint graph and its mathematical literal facts, independently of
 origin evidence.
 Annotations, assignments, operators, and declared signatures constrain one type
 per binding before defaulting open integer literal variables to int and floats
-to F64. Integer literals may select a floating type; concrete runtime integers
+to f64. Integer literals may select a floating type; concrete runtime integers
 cannot. Literal magnitudes do not choose a fitting width. Integer-pattern bounds
 join the same numeric equations with an integer-only domain. Width-dependent
 catchall/exhaustiveness decisions wait for selection: if lexical and contextual
@@ -982,7 +982,7 @@ order (mutually dependent heads together), and elaboration resumes before litera
 validation. Arm-result and downstream head variables remain open for newly available
 contexts, including escaping loop-result equations withheld by a provisional arm.
 Such a loop remains provisional; dependencies retain its eventual result variable,
-not an early break-type snapshot or Never. An already-admitted break still
+not an early break-type snapshot or never. An already-admitted break still
 constrains that provisional result, so later uses reach its established type.
 Catchall-only matches have no
 width-dependent tests and need no such deferral. Size-type ranges cannot prove
@@ -1044,7 +1044,7 @@ explicit request or dot-receiver adjustment.
 Collection/text builtin headers constrain lengths, counts, indexes, slice endpoints,
 capacity requests and UTF-8/slice error offsets to int. I/O argument indexes and
 file limits also use int.
-`print_u64` accepts U64; `print_i64` accepts I64; `print_int` and `print_uint`
+`print_u64` accepts u64; `print_i64` accepts i64; `print_int` and `print_uint`
 accept the distinct native integer types. On the current hosted64 target their
 lowering reuses the corresponding signed/unsigned 64-bit runtime printers without
 source coercion. Fixed-width/native mismatches require explicit numeric conversion;
@@ -1059,11 +1059,11 @@ owned output; numeric conversion failure remains a numeric error or trap.
 Float arithmetic lowers with no fast-math flags; comparisons distinguish ordered
 equality/order from unordered inequality. `mul_add` has a distinct resolved
 Builtin and uses LLVM fma, not optional contraction of ordinary multiply/add.
-Integer MIN/MAX and F32/F64 infinity/NaN constants resolve through numeric type
+Integer MIN/MAX and f32/f64 infinity/NaN constants resolve through numeric type
 prefixes with the same alias visibility/bounds and value-shadowing rules as integer conversions.
 Floating conversions share the resolved conversion identity and ordinary Result
 construction. Integer-to-float exactness compares a guarded integer round trip;
-a rounded U64 maximum can become 2^64, so this cast also needs validation.
+a rounded u64 maximum can become 2^64, so this cast also needs validation.
 Float-to-integer casts receive a sanitized zero on every invalid path before
 LLVM fptosi/fptoui executes, rather than masking poison afterward. Truncating
 conversion checks the truncated value; exact conversion checks the original
@@ -1920,7 +1920,7 @@ borrow witnesses its actual referent, not another candidate's type. Standalone
 reference shortening still uses its actual suppliers. Coverage retains
 source-arm boundaries: alternatives may overlap, but exact duplicate predicates in
 different unguarded arms retain their diagnostics. Guarded candidates inspect the
-residual without subtracting it; their Bool expression is typed once using the same
+residual without subtracting it; their bool expression is typed once using the same
 common binding contracts. They cannot establish exhaustiveness.
 
 Operational selection builds a checked decision graph against frozen Typing. Each
@@ -1946,7 +1946,7 @@ full-expression temporaries. Guard-local borrows may use their real scopes; ordi
 expression-temporary retention still rejects. Expiration checks prevent slot promotion
 or a retained head borrow surviving relocation.
 
-After freezing the Bool and finishing guard cleanup, true selection releases
+After freezing the bool and finishing guard cleanup, true selection releases
 inspection-only uses, installs the real bindings, disposes residue, completes the
 head's auxiliary region and processes the original body. The head region is separate
 from earlier outer preparations; selected bindings occupy the arm region above it.
@@ -1970,7 +1970,7 @@ caller permission.
 Native lowering evaluates the head once, follows checked predicate/guard edges and
 uses each selected node's ordinary regions. Every parent tag dominates its payload
 reads. Guard aliases are borrowed addresses or temporary descriptor slots, never
-initialized binding owners. Bool bits freeze before temporary cleanup; only a true
+initialized binding owners. bool bits freeze before temporary cleanup; only a true
 edge installs bindings, discards residue and destroys head auxiliaries before the
 body. Every decision node registers the same head owners; initialization flags
 preserve actual ownership across retry edges and crossed exits. Match result storage
@@ -1978,12 +1978,12 @@ belongs outside the head region. Outgoing results move before selected binding
 cleanup. No runtime cleanup selector or semantic source scan is required.
 Declaration alternatives use the same original-tree selections and per-name
 contracts. Their joint product coverage is proved after ordinary type/numeric
-inference; unknown payloads remain possible, rather than becoming invented Never.
+inference; unknown payloads remain possible, rather than becoming invented never.
 Single-pattern declarations without else retain their existing irrefutability obligations.
 Early-exit declarations instead retain an explicit failure path. The same public
 product subtraction computes successful-candidate and residual failure reachability;
 unknown rigid payloads remain possible. An empty success domain makes the declaration
-noncontinuing. The else block is typed without an expected Never constraint and must
+noncontinuing. The else block is typed without an expected never constraint and must
 be publicly noncontinuing after inference. Impossible else blocks cannot supply actual
 escaping loop-result equations; width-dependent failure uses the existing deferred
 numeric-control contexts rather than choosing widths to make the pattern exhaustive.
@@ -2083,7 +2083,7 @@ modular outgoing-store effects into surviving caller slots still reject temporar
 owners. Own-destination and capability checks remain unchanged.
 
 Lexical matching records each source arm's ordered checked candidates and their
-reachability for operational checking. Finite tags and Bool values use remaining cases; integers subtract
+reachability for operational checking. Finite tags and bool values use remaining cases; integers subtract
 inclusive mathematical intervals without enumerating values. Empty/fully covered
 integer arms contribute no continuing result, but still undergo source checking.
 A final wildcard is checked against the remaining cases/intervals. It has no
@@ -2103,7 +2103,7 @@ lowering use ordinary branch typing, transfer, and cleanup.
 Declaration-owned inhabitation is the least fixed point of record fields and
 enum alternatives. References require inhabited referents; empty lists do not
 require inhabited elements. Checked expressions retain their precise types;
-noncontinuing blocks have type Never. Checked match arms carry reachability:
+noncontinuing blocks have type never. Checked match arms carry reachability:
 impossible arms and bodies following an uninhabited condition undergo validation
 in isolated memory and inference state, retaining access checks but discarding
 hypothetical outgoing observations. The same isolation applies to operand
@@ -2189,11 +2189,11 @@ and executes each hook before its fields.
 
 ## Control flow
 
-Bool conditions and short-circuit operands use explicit cleanup regions. Checking
-acquires the Bool before completing its region; native lowering loads the SSA bits
+bool conditions and short-circuit operands use explicit cleanup regions. Checking
+acquires the bool before completing its region; native lowering loads the SSA bits
 before emitting destruction. Each if/while condition and each evaluated `and`/`or`
 operand completes before its branch, loop body/exit, or next logical operand/result.
-Skipped operands execute no cleanup. An operand's outgoing Bool and an if's eventual
+Skipped operands execute no cleanup. An operand's outgoing bool and an if's eventual
 result storage belong outside that operand/head region; earlier outer preparations
 remain outside too. The right-operand path joins the skipped path after its own
 cleanup, retaining actual publication and loans. Noncontinuing evaluation emits its
@@ -2544,7 +2544,7 @@ body check is introduced.
 
 ## Hosted entry
 
-Checking resolves the entry function, void/I64 success policy, and canonical
+Checking resolves the entry function, void/i64 success policy, and canonical
 error report labels into the checked program. Error types must be closed, sized,
 non-reference/non-view values with static embedded borrows. Phantom origin
 arguments are checked independently of actual borrowed components. Ordinary
@@ -2601,7 +2601,7 @@ checked inspection expression records the reference dereferences introduced for 
 rooted in one acquired scrutinee. Tuple decomposition uses the same checked field
 projections and leaf acquisition plans as records; it introduces no second owner or
 implicit reference adjustment at binding leaves. Arm tests distinguish variant
-tags, Bool values, integer intervals, and catchalls. Scalar tests load the selected Bool/integer width,
+tags, bool values, integer intervals, and catchalls. Scalar tests load the selected bool/integer width,
 not an enum tag; interval comparisons use the selected signedness. Lowering evaluates
 that root once, then projects its inspection address. Constructor payloads use that
 address, while a whole-binding catchall acquires the original value with all reference layers intact. Failed

@@ -1,4 +1,4 @@
-pub struct Row { pub id: I64, pub payload: List[U8] }
+pub struct Row { pub id: i64, pub payload: List[u8] }
 impl Drop for Row {
     fn drop(self: mut Row) -> void { let _ = print_i64(self.id) }
 }

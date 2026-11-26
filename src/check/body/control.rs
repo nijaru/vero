@@ -48,7 +48,7 @@ impl FunctionChecker<'_> {
             .map_err(|mut error| {
                 if error.code == "B002" {
                     error.message =
-                        "implicit Drop of a Bool-expression temporary conflicts with a live loan"
+                        "implicit Drop of a bool-expression temporary conflicts with a live loan"
                             .into();
                 }
                 error.related(syntax.span, boundary)

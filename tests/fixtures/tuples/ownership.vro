@@ -6,7 +6,7 @@ fn first[A,B](value:(A,B))->A{value.0}
 fn project['data,T](values:ref Slice[(ref[data] T,Token)])->ref[data] T{values[0].0}
 fn old(n:int)->int{n+1}
 fn new(n:int)->int{n+10}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let callback:fnptr((Token,Token))->Token=first[Token,Token]
     let kept=callback((Token{n:1},Token{n:2}))
     print_int(0)?

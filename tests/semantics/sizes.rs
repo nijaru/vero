@@ -5,7 +5,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
     for source in [
         "fn length[T](values:ref List[T])->int{values.len()}",
         "fn inspect(data:ref Bytes,view:ByteView,text:TextView,owned:ref Text)->int{let bytes:int=data.len();let slice:int=view.len();let utf8:int=text.len();let scalars:int=text.count_scalars();let length:int=owned.len();let count:int=owned.count_scalars();bytes+slice+utf8+scalars+length+count}",
-        "fn index(values:ref List[U8],data:ref Bytes,view:ByteView,index:int)->U8{let _=values[index];let _=data.at(index);view.at(index)}",
+        "fn index(values:ref List[u8],data:ref Bytes,view:ByteView,index:int)->u8{let _=values[index];let _=data.at(index);view.at(index)}",
         "fn update(data:mut Bytes,index:int)->void{data.set(index,b'A')}",
         "fn slices(data:ref Bytes,view:ByteView,text:TextView,owned:ref Text,start:int,end:int)->void{let _=data.slice(start,end);let _=view.try_slice(start,end);let _=text.try_slice(start,end);let _=owned.try_slice(start,end)}",
         "import std.process\nfn io(index:int,limit:int)->Result[void,IoError]{let path=process.args().get(index).ok_or(IoError.Argument)?;let _=read_file(path.view(),limit)?;Ok(())}",
@@ -15,16 +15,16 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         check_source(&format!("import std.text\nimport std.alloc\ntype Text=text.Text\ntype AllocationError=alloc.AllocationError\n{source}")).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
-        "fn wrong(data:ref Bytes)->U64{data.len()}",
-        "fn wrong(data:ref Bytes)->I64{data.len()}",
+        "fn wrong(data:ref Bytes)->u64{data.len()}",
+        "fn wrong(data:ref Bytes)->i64{data.len()}",
         "fn wrong(data:ref Bytes)->void{let _=print_u64(data.len())}",
-        "fn wrong(data:ref Bytes,index:U64)->U8{data.at(index)}",
-        "fn wrong(data:ref List[U8],index:U64)->U8{data[index]}",
-        "fn wrong(data:mut Bytes,index:U64)->void{data.set(index,0)}",
-        "fn wrong(data:ByteView,start:U64)->void{let _=data.slice(start,start)}",
-        "import std.process\nfn wrong(index:U64)->void{let _=process.args().get(index)}",
-        "fn wrong(limit:U64)->void{let _=read_file(b\"missing\",limit)}",
-        "fn wrong(data:mut Bytes,additional:U64)->void{let _=data.try_reserve(additional)}",
+        "fn wrong(data:ref Bytes,index:u64)->u8{data.at(index)}",
+        "fn wrong(data:ref List[u8],index:u64)->u8{data[index]}",
+        "fn wrong(data:mut Bytes,index:u64)->void{data.set(index,0)}",
+        "fn wrong(data:ByteView,start:u64)->void{let _=data.slice(start,start)}",
+        "import std.process\nfn wrong(index:u64)->void{let _=process.args().get(index)}",
+        "fn wrong(limit:u64)->void{let _=read_file(b\"missing\",limit)}",
+        "fn wrong(data:mut Bytes,additional:u64)->void{let _=data.try_reserve(additional)}",
     ] {
         let error = check_source(&format!("import std.alloc\n{source}"))
             .err()

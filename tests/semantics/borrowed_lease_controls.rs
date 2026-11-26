@@ -4,8 +4,8 @@ use std::process::Command;
 const POOL: &str = include_str!("../../examples/resources/pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_recovery/recovery.vro");
 const CONTROLS: &str = r#"
-pub struct Decision { pub allow: Bool }
-pub fn scalar_control[T](good: ref Bool, item: T, state: T) -> Result[T, Rejected[T]] {
+pub struct Decision { pub allow: bool }
+pub fn scalar_control[T](good: ref bool, item: T, state: T) -> Result[T, Rejected[T]] {
     attempt(deref good, item, state)
 }
 pub fn record_control[T](good: ref Decision, item: T, state: T) -> Result[T, Rejected[T]] {
@@ -89,7 +89,7 @@ fn program(before: &str, argument: &str, between: &str, retained: &str, after: &
 {POOL}
 {RECOVERY}
 {CONTROLS}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var x=7;var y=9;var control=true
     {before}
     {{
@@ -189,7 +189,7 @@ fn a_control_view_into_an_owned_argument_still_prevents_acquisition() {
 {POOL}
 {RECOVERY}
 {CONTROLS}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var x=Decision{{allow:true}};var y=Decision{{allow:false}}
     var a=Pool.new(mut x);var b=Pool.new(mut y)
     let left=a.checkout() catch _=>{{return Ok(1)}}

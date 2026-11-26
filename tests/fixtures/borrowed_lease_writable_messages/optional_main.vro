@@ -1,6 +1,6 @@
 import "pool.vro"
 import "optional_recovery.vro"
-fn exercise['data](seed:ByteView['data])->Result[I64,IoError] {
+fn exercise['data](seed:ByteView['data])->Result[i64,IoError] {
     let _=seed.len()
     var diagnostic=optional_recovery.Diagnostic['data]{code:0,message:Err(0)}
     var x=7;var y=9
@@ -21,7 +21,7 @@ fn exercise['data](seed:ByteView['data])->Result[I64,IoError] {
     print_view(saved)?;print_view(b"\n")?
     Ok(0)
 }
-fn main()->Result[I64,IoError] {
+fn main()->Result[i64,IoError] {
     var source=bytes();source.push(65)
     exercise(source.view())
 }

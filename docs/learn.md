@@ -24,7 +24,7 @@ fn finish(var data: Bytes) -> Bytes {
     data
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var data = bytes()
     data.push(65)
     let length = measure(ref data)
@@ -51,10 +51,10 @@ successful process completion. See [errors and control flow](language.md#express
 
 ## Read bracketed parameters
 
-`Result[I64, IoError]` supplies two compile-time type arguments: a success value
-and an error value. `List[U8]` similarly chooses a list's element type. A generic
+`Result[i64, IoError]` supplies two compile-time type arguments: a success value
+and an error value. `List[u8]` similarly chooses a list's element type. A generic
 function declares a parameter with `fn id[T](value: T) -> T`; a call can supply it
-as `id[I64](7)`, though routine arguments usually infer.
+as `id[i64](7)`, though routine arguments usually infer.
 
 Names prefixed with `'`, such as `'data`, describe reference-validity relationships,
 not runtime arguments. Routine helpers often need no names:
@@ -65,7 +65,7 @@ fn view(input: ref Bytes) -> ByteView { input.view() }
 
 The result depends on the input borrow. Function inputs/results can also omit
 origin arguments on an ordinary record or alias while supplying required types:
-`Borrowed[T]` can replace `Borrowed['_, T]`. Calls such as `as_ref[I64]` likewise
+`Borrowed[T]` can replace `Borrowed['_, T]`. Calls such as `as_ref[i64]` likewise
 select a type without repeating inferred origins. The runnable
 [generic borrowed-record example](../examples/basics/generics.vro) shows both.
 If you write any origin argument, use the full declaration-ordered vector. Use named

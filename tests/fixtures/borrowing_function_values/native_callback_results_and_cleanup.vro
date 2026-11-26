@@ -1,20 +1,20 @@
 struct Row['data]{key:ByteView['data]}
-struct Edit['a]{counter:mut[a] I64,id:I64}
+struct Edit['a]{counter:mut[a] i64,id:i64}
 impl['a] Drop for Edit['a]{
     fn drop(self:mut Edit['a])->void{deref self.counter=deref self.counter+1;let _=print_i64(self.id)}
 }
 fn borrow[T](value:ref T)->ref T{value}
 fn relay[T](f:fnptr(ref T)->ref T,value:ref T)->ref T{f(value)}
-fn exclusive(value:mut I64)->mut I64{value}
+fn exclusive(value:mut i64)->mut i64{value}
 fn key['data](row:ref Row['data])->ByteView['data]{row.key}
-fn read(value:ref I64)->I64{deref value}
-fn reader()->fnptr(ref I64)->I64{read}
+fn read(value:ref i64)->i64{deref value}
+fn reader()->fnptr(ref i64)->i64{read}
 fn identity[T](value:T)->T{value}
-fn discard[T](value:T)->I64{11}
-fn invoke[T](f:fnptr(T)->I64,value:T)->I64{f(value)}
-fn consume(value:Edit,n:I64)->void{let _=print_i64(n)}
-fn abandon(counter:mut I64)->Result[void,I64]{
-    let f:fnptr(Edit,I64)->void=consume
+fn discard[T](value:T)->i64{11}
+fn invoke[T](f:fnptr(T)->i64,value:T)->i64{f(value)}
+fn consume(value:Edit,n:i64)->void{let _=print_i64(n)}
+fn abandon(counter:mut i64)->Result[void,i64]{
+    let f:fnptr(Edit,i64)->void=consume
     f(Edit{counter,id:7},Err(1)?)
     Ok(())
 }
@@ -22,7 +22,7 @@ fn main()->Result[void,IoError]{
     let n=3
     print_i64(deref relay(borrow,ref n))?
     var value=4
-    {let f:fnptr(mut I64)->mut I64=exclusive;let p=f(mut value);deref p=deref p+1}
+    {let f:fnptr(mut i64)->mut i64=exclusive;let p=f(mut value);deref p=deref p+1}
     print_i64(value)?
     var data=bytes()
     data.push(65)
@@ -30,7 +30,7 @@ fn main()->Result[void,IoError]{
     let view={let row=Row{key:data.view()};get(ref row)}
     print_view(view)?
     data.push(66)
-    let factory:fnptr()->fnptr(ref I64)->I64=reader
+    let factory:fnptr()->fnptr(ref i64)->i64=reader
     let f=identity(factory())
     print_i64(f(ref n))?
     var count=0

@@ -32,17 +32,17 @@ fn maybe_empty_pool_frontiers_survive_concrete_collection_forwarding() {
         "{}\n{}",
         include_str!("../../examples/resources/pool.vro"),
         r#"
-fn make_pool[T](keep:Bool,item:T)->Pool[T]{
+fn make_pool[T](keep:bool,item:T)->Pool[T]{
     if keep{Pool{free:Ok(item)}}else{let _=item;Pool{free:Err(Unavailable.Empty)}}
 }
-fn forward['p,'d](items:List[Lease['p,mut[d] I64]])->List[Lease['p,mut[d] I64]]{items}
-fn exercise(first_present:Bool,second_present:Bool)->Result[I64,IoError]{
+fn forward['p,'d](items:List[Lease['p,mut[d] i64]])->List[Lease['p,mut[d] i64]]{items}
+fn exercise(first_present:bool,second_present:bool)->Result[i64,IoError]{
     var a=7;var b=9
     {
         var first=make_pool(first_present,mut a)
         var second=make_pool(second_present,mut b)
         {
-            var items:List[Lease[mut I64]]=list()
+            var items:List[Lease[mut i64]]=list()
             match first.checkout(){Ok(lease)=>{items.push(lease)},Err(_)=>{}}
             match second.checkout(){Ok(lease)=>{items.push(lease)},Err(_)=>{}}
             let forwarded=forward(items)
@@ -53,7 +53,7 @@ fn exercise(first_present:Bool,second_present:Bool)->Result[I64,IoError]{
     }
     print_i64(a+b)?;Ok(0)
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let _=exercise(true,true)?
     let _=exercise(false,true)?
     let _=exercise(true,false)?

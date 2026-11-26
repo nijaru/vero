@@ -4,7 +4,7 @@ fn forward['data](lines: List[line.Line['data]]) -> List[line.Line['data]] {
     lines
 }
 
-pub fn run() -> Result[I64, IoError] {
+pub fn run() -> Result[i64, IoError] {
     var first = bytes()
     first.push(65)
     var second = bytes()
@@ -26,6 +26,6 @@ pub fn run() -> Result[I64, IoError] {
     Ok(0)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     run()
 }

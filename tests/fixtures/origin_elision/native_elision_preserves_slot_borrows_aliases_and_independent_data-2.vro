@@ -1,6 +1,6 @@
 
 import "views.vro" as v
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let n=7
     print_i64(deref v.forward(v.direct(ref n)))?
     print_i64(deref v.ignore(ref n,0))?

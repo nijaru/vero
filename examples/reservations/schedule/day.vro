@@ -4,7 +4,7 @@ pub enum Refusal {
 }
 
 pub struct Day {
-    booked: U32
+    booked: u32
 }
 
 impl Day {
@@ -13,7 +13,7 @@ impl Day {
     }
 
     # Reserve [start, end) in a 24-hour day. Refusal leaves all slots unchanged.
-    pub fn reserve(self: mut Day, start: I64, end: I64) -> Result[void, Refusal] {
+    pub fn reserve(self: mut Day, start: i64, end: i64) -> Result[void, Refusal] {
         if start < 0 or end > 24 or start >= end {
             return Err(Refusal.InvalidHours)
         }

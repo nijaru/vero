@@ -9,7 +9,7 @@ fn print_line(view: ByteView) -> Result[void, IoError] {
     print_view(b"\n")
 }
 
-pub fn run() -> Result[I64, IoError] {
+pub fn run() -> Result[i64, IoError] {
     var a = bytes()
     a.push(65)
     var b = bytes()
@@ -77,6 +77,6 @@ pub fn run() -> Result[I64, IoError] {
     Ok(0)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     run()
 }

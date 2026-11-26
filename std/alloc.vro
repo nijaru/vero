@@ -41,7 +41,7 @@ impl Bytes {
         Ok(())
     }
 
-    pub fn try_push(self: mut Bytes, value: U8) -> Result[void, PushError[U8]] {
+    pub fn try_push(self: mut Bytes, value: u8) -> Result[void, PushError[u8]] {
         match self.try_reserve(1) {
             Ok(unit) => {
             },

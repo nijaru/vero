@@ -1,16 +1,16 @@
 
-fn choose['s,'d](left:mut[s] mut[d] I64,right:mut[s] mut[d] I64,parent:mut[d] I64,first:Bool)->mut[s] mut[d] I64{
+fn choose['s,'d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
     if first{deref left=parent;left}
     else{deref right=parent;right}
 }
-fn forward['s,'d](left:mut[s] mut[d] I64,right:mut[s] mut[d] I64,parent:mut[d] I64,first:Bool)->mut[s] mut[d] I64{
+fn forward['s,'d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
     choose(left,right,parent,first)
 }
-fn exercise(first:Bool)->void{
+fn exercise(first:bool)->void{
     var x=1;var y=2;var z=3;
     var left=mut x;var right=mut y;
     let selected=loop{break forward(mut left,mut right,mut z,first)};
     deref deref selected=7;
     let _=print_i64(z);
 }
-fn main()->I64{exercise(true);exercise(false);0}
+fn main()->i64{exercise(true);exercise(false);0}

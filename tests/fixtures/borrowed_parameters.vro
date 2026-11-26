@@ -1,5 +1,5 @@
 struct Token {
-    id: I64
+    id: i64
 }
 impl Drop for Token {
     fn drop(mut self: Token) {
@@ -7,13 +7,13 @@ impl Drop for Token {
     }
 }
 impl Token {
-    fn update(mut self: Token, next: I64) {
+    fn update(mut self: Token, next: i64) {
         self = {
             let _ = print_i64(90)
             Token {id: next}
         }
     }
-    fn inspect(ref self: Token) -> I64 {
+    fn inspect(ref self: Token) -> i64 {
         self.id
     }
 }
@@ -42,7 +42,7 @@ fn set_items(mut values: Slice[int]) {
 fn swap_slot['a, T](mut slot: mut[a] T, next: mut[a] T) -> mut[a] T {
     replace(mut slot, next)
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var token = Token {id: 1}
     token.update(next: 2)
     assert(token.inspect() == 2)
@@ -50,7 +50,7 @@ fn main() -> I64 {
     new.update(3)
     let moved = transport(new)
     assert(moved.inspect() == 3)
-    let copy: fnptr(ref I64) -> I64 = read[I64]
+    let copy: fnptr(ref i64) -> i64 = read[i64]
     assert(copy(token.id) == 3)
     var x: int = 0
     overwrite(mut x)

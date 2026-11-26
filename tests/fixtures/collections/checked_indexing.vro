@@ -2,15 +2,15 @@ fn element['data,T](s:ref[data] Slice[T],i:int)->ref[data] T{ref s[i]}
 fn element_mut['data,T](s:mut[data] Slice[T],i:int)->mut[data] T{mut s[i]}
 fn install[T](s:mut Slice[T],i:int,value:T)->void{s[i]=value}
 fn add(target:mut int,delta:int)->void{deref target=deref target+delta}
-struct Token{n:I64}
+struct Token{n:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}}
 struct Row['a]{key:ref[a] int,token:Token}
 struct Nest{inner:List[int]}
 fn make(n:int)->List[int]{var xs:List[int]=list();xs.push(n);xs}
-fn marked(n:I64)->I64{let _=print_i64(n);n}
+fn marked(n:i64)->i64{let _=print_i64(n);n}
 fn plus_one(n:int)->int{n+1}
 fn plus_ten(n:int)->int{n+10}
-fn target['a](xs:mut[a] List[I64])->mut[a] List[I64]{let _=print_i64(2);xs}
+fn target['a](xs:mut[a] List[i64])->mut[a] List[i64]{let _=print_i64(2);xs}
 fn abandoned()->int{
  var outer:List[Nest]=list();outer.push(Nest{inner:make(4)})
  let _=outer[0].inner[{return 9}]
@@ -22,7 +22,7 @@ fn abandoned_hook()->int{
  var outer:List[HookNest]=list();outer.push(HookNest{inner:make(1),token:Token{n:63}})
  let _=ref outer[0].inner[{return 15}]
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
  var first=make(10);var second=make(20)
  var v=first.view()
  let held=ref v[{v=second.view();0}]
@@ -75,7 +75,7 @@ fn main()->Result[I64,IoError]{
   let writable_row=element_mut(rows.view_mut(),0)
   print_int(deref writable_row.key)?
  }
- var numbers:List[I64]=list();numbers.push(0)
+ var numbers:List[i64]=list();numbers.push(0)
  target(mut numbers)[{let _=marked(3);0}]=marked(1)
  print_i64(numbers[0])?
  {var tokens:List[Token]=list();tokens.push(Token{n:81});tokens[0]=Token{n:82}}

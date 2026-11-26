@@ -1,7 +1,7 @@
 import "ops.vro"
 import "pool.vro"
 
-pub fn run(mode: I64) -> Result[I64, IoError] {
+pub fn run(mode: i64) -> Result[i64, IoError] {
     var a = bytes()
     a.push(65)
     var b = bytes()
@@ -71,7 +71,7 @@ pub fn run(mode: I64) -> Result[I64, IoError] {
     Ok(0)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let first = run(0)?
     if first != 0 {
         return Ok(first)

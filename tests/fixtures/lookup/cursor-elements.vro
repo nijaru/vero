@@ -10,7 +10,7 @@ struct ExclusiveRow['key] {
 }
 
 struct Token {
-    value: I64
+    value: i64
 }
 impl Drop for Token {
     fn drop(self: mut Token) -> void {
@@ -25,7 +25,7 @@ impl Drop for Empty {
     }
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     {
         let a = 100
         let b = 200
@@ -99,7 +99,7 @@ fn main() -> I64 {
         let _ = print_int(1)
     }
     {
-        var empty: List[Never] = list()
+        var empty: List[never] = list()
         var cursor = lending.Cursor { remaining: Some(empty.view_mut()) }
         let _ = match cursor.next() {
             .None => { print_int(0) },
@@ -108,7 +108,7 @@ fn main() -> I64 {
         let _ = empty
     }
     {
-        var pairs: List[(U8, I64)] = list()
+        var pairs: List[(u8, i64)] = list()
         pairs.push((1, 10))
         pairs.push((2, 20))
         var cursor = lending.Cursor { remaining: Some(pairs.view_mut()) }

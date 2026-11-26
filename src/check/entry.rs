@@ -95,7 +95,7 @@ fn signature_error(span: Span) -> Diagnostic {
     Diagnostic::new(
         span,
         "T001",
-        "main must take no parameters and return void, I64, Result[void, E], or Result[I64, E]",
+        "main must take no parameters and return void, i64, Result[void, E], or Result[i64, E]",
     )
 }
 

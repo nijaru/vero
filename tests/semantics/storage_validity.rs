@@ -4,22 +4,22 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const HEADERS: &str = r#"
-fn exclusive['slot,'data](slot:mut[slot] mut[data] I64)->mut[slot] I64 where 'data:'slot {mut deref deref slot}
-fn shared['slot,'data](slot:ref[slot] mut[data] I64)->ref[slot] I64 where 'data:'slot {ref deref deref slot}
-fn copied['slot,'data](slot:ref[slot] ref[data] I64)->ref[data] I64 where 'data:'slot {deref slot}
-struct Descriptors['data]{previous:mut[data] I64,current:mut[data] I64}
-fn displaced['data](var slot:mut[data] I64,next:mut[data] I64)->Descriptors['data]{let previous=replace(mut slot,next);Descriptors{previous:previous,current:slot}}
+fn exclusive['slot,'data](slot:mut[slot] mut[data] i64)->mut[slot] i64 where 'data:'slot {mut deref deref slot}
+fn shared['slot,'data](slot:ref[slot] mut[data] i64)->ref[slot] i64 where 'data:'slot {ref deref deref slot}
+fn copied['slot,'data](slot:ref[slot] ref[data] i64)->ref[data] i64 where 'data:'slot {deref slot}
+struct Descriptors['data]{previous:mut[data] i64,current:mut[data] i64}
+fn displaced['data](var slot:mut[data] i64,next:mut[data] i64)->Descriptors['data]{let previous=replace(mut slot,next);Descriptors{previous:previous,current:slot}}
 "#;
 
 #[test]
 fn continuing_exclusive_slots_limit_child_lifetimes_without_limiting_displacement_or_shared_copy() {
-    vero::check_source(&format!("{HEADERS}\nfn main()->I64{{0}}")).unwrap();
+    vero::check_source(&format!("{HEADERS}\nfn main()->i64{{0}}")).unwrap();
     for (ty, expression) in [
-        ("ref[data] I64", "ref deref deref slot"),
-        ("mut[data] I64", "mut deref deref slot"),
+        ("ref[data] i64", "ref deref deref slot"),
+        ("mut[data] i64", "mut deref deref slot"),
     ] {
         let source = format!(
-            "fn bad['slot,'data](slot:mut[slot] mut[data] I64)->{ty} where 'data:'slot {{{expression}}}\nfn main()->I64{{0}}"
+            "fn bad['slot,'data](slot:mut[slot] mut[data] i64)->{ty} where 'data:'slot {{{expression}}}\nfn main()->i64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -66,7 +66,7 @@ fn slot_guards_block_replacement_and_expiration_but_not_child_data_access() {
             "slot",
         ),
     ] {
-        let source = format!("{HEADERS}\nfn main()->I64{{var n=1;var m=2;{body}}}");
+        let source = format!("{HEADERS}\nfn main()->i64{{var n=1;var m=2;{body}}}");
         let error = vero::check_source(&source)
             .err()
             .expect("live child retains descriptor storage");
@@ -84,7 +84,7 @@ fn slot_guards_block_replacement_and_expiration_but_not_child_data_access() {
         "var Descriptors{previous:old,current:slot}=displaced(mut n,mut m);deref old=3;slot=mut m;n",
     ] {
         vero::check_source(&format!(
-            "{HEADERS}\nfn main()->I64{{var n=1;var m=2;{body}}}"
+            "{HEADERS}\nfn main()->i64{{var n=1;var m=2;{body}}}"
         ))
         .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
@@ -96,7 +96,7 @@ fn native_slot_lending_copy_and_whole_descriptor_exchange_preserve_independent_d
     let binary = directory.build(
         &format!(
             r#"{HEADERS}
-fn main()->I64{{
+fn main()->i64{{
     var n=1;var m=2;var slot=mut n;
     {{let child=exclusive(mut slot);deref child=3;let _=print_i64(deref child)}};
     let Descriptors{{previous:previous,current:current}}=displaced(slot,mut m);

@@ -75,13 +75,13 @@ var x=7;var y=9
 var first=Pool.new(mut x);var second=Pool.new(mut y)
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-var items:List[Lease[mut I64]]=list()
+var items:List[Lease[mut i64]]=list()
 if keep{items.push(right);items.push(left)}
 let _=items
 "#;
     let program = |operation| {
         format!(
-            "{declarations}\nfn exercise(keep:Bool)->Result[I64,IoError]{{\n{setup}\n{operation}\nOk(0)\n}}\nfn main()->Result[I64,IoError]{{exercise(false)}}"
+            "{declarations}\nfn exercise(keep:bool)->Result[i64,IoError]{{\n{setup}\n{operation}\nOk(0)\n}}\nfn main()->Result[i64,IoError]{{exercise(false)}}"
         )
     };
     vero::check_source(&program("")).expect("the complete cleanup prefix is valid");
@@ -127,7 +127,7 @@ items.push(left);items.push(right)
         ),
     ] {
         let source =
-            format!("{declarations}\nfn main()->Result[I64,IoError]{{\n{setup}\n{operation}\n}}");
+            format!("{declarations}\nfn main()->Result[i64,IoError]{{\n{setup}\n{operation}\n}}");
         let error = vero::check_source(&source).err().expect(
             "complete disposal cannot release published backing or acquire a suspended owner",
         );
@@ -166,11 +166,11 @@ fn imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members() 
 #[test]
 fn detached_long_child_is_independent_of_the_replaced_current_slot() {
     let source = r#"
-fn detach['s,'d](slot:mut[s] mut[d] I64,spare:mut[d] I64)->mut[d] I64{
+fn detach['s,'d](slot:mut[s] mut[d] i64,spare:mut[d] i64)->mut[d] i64{
     let old=replace(slot,spare)
     mut deref old
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var x=7;var y=9
     {
         var slot=mut x
@@ -223,7 +223,7 @@ let forwarded=forward(items)
 "#;
     let backing = format!(
         r#"{declarations}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var a=bytes();a.push(65);var b=bytes();b.push(66)
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {{{checkout}}}
@@ -235,7 +235,7 @@ fn main()->Result[I64,IoError]{{
     );
     let getter = format!(
         r#"{declarations}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var a=bytes();a.push(65);var b=bytes();b.push(66)
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {checkout}
@@ -247,9 +247,9 @@ fn main()->Result[I64,IoError]{{
 "#
     );
     let outside = r#"
-struct Arguments['slot,'data]{slot:mut[slot] mut[data] I64,child:mut[data] I64}
-fn relay['slot,'data](slot:mut[slot] mut[data] I64,child:mut[data] I64)->mut[data] I64{child}
-fn exercise(first:Bool)->I64{
+struct Arguments['slot,'data]{slot:mut[slot] mut[data] i64,child:mut[data] i64}
+fn relay['slot,'data](slot:mut[slot] mut[data] i64,child:mut[data] i64)->mut[data] i64{child}
+fn exercise(first:bool)->i64{
     var x=1;var y=2;var a=mut x;var b=mut y
     let args=if first{
         Arguments{slot:mut b,child:mut deref a}
@@ -262,7 +262,7 @@ fn exercise(first:Bool)->I64{
     deref result=3
     observed
 }
-fn main()->I64{exercise(true)}
+fn main()->i64{exercise(true)}
 "#;
     for (source, conflicting_use) in [
         (backing.as_str(), "a.push(67)"),

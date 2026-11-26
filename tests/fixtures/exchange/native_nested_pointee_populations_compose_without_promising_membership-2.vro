@@ -1,6 +1,6 @@
 
 import "pointees.vro"
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
  var a=1;var b=2;var ra=mut a;var rb=mut b
  {
   let xs=pointees.collect(mut ra,mut rb)

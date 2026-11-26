@@ -1,6 +1,6 @@
 
 import "vault.vro"
-fn main()->Result[I64,IoError] {
+fn main()->Result[i64,IoError] {
     var token=vault.make(7)
     token.count=3
     print_i64(token.count)?

@@ -626,7 +626,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.cond(&test, selected, next);
             }
             MatchTest::Bool(value_test) => {
-                let value = value.expect("Bool match value");
+                let value = value.expect("bool match value");
                 if value_test {
                     self.cond(value, selected, next);
                 } else {

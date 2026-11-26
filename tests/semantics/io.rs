@@ -9,18 +9,18 @@ fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
         "let index:int=-1;let _=process.args().get(index)",
         "let limit:int=-1;let _=read_file(b\"missing\",limit)",
         "let _=print_u64(18446744073709551615)",
-        "let source:I64=-1;let _=process.args().get(int.from(source))",
-        "let source:I64=-1;let _=read_file(b\"missing\",int.from(source))",
+        "let source:i64=-1;let _=process.args().get(int.from(source))",
+        "let source:i64=-1;let _=read_file(b\"missing\",int.from(source))",
     ] {
         vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}")).unwrap();
     }
     for body in [
-        "let index:U64=1;let _=process.args().get(index)",
-        "let limit:U64=1;let _=read_file(b\"missing\",limit)",
-        "let source:I64=1;let _=process.args().get(source)",
-        "let source:I64=1;let _=read_file(b\"missing\",source)",
-        "let source:I64=1;let _=print_u64(source)",
-        "let source:U64=1;let _=print_i64(source)",
+        "let index:u64=1;let _=process.args().get(index)",
+        "let limit:u64=1;let _=read_file(b\"missing\",limit)",
+        "let source:i64=1;let _=process.args().get(source)",
+        "let source:i64=1;let _=read_file(b\"missing\",source)",
+        "let source:i64=1;let _=print_u64(source)",
+        "let source:u64=1;let _=print_i64(source)",
     ] {
         let error =
             vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}"))
@@ -79,7 +79,7 @@ fn checked(index:int)->Result[void,IoError]{{
     let _={operation}?
     Ok(())
 }}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     let index=process.args().get(0).ok_or(IoError.Argument)?.len()-1
     match checked(index){{Ok(_)=>{{print_view(b"accepted")?}},Err(error)=>{{
         match error{{

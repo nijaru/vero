@@ -66,7 +66,7 @@ fn swapped_descriptors() -> void {
     let _ = print_int(deref first.key + deref second.key + first.value + second.value)
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     let _ = shared_keys()
     let _ = exclusive_keys()
     let _ = swapped_descriptors()

@@ -170,7 +170,7 @@ fn append(buffer: mut Bytes, part: ByteView) -> void {
     }
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let input = read_file(process.args().get(0).ok_or(IoError.Argument)?.view(), 1048576)?
     let index = match rows.parse(input) {
         Ok(index) => { index },
@@ -245,7 +245,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         ),
     ] {
         let source = format!(
-            "import std.process\nimport \"rows.vro\"\nfn main()->Result[I64,IoError]{{\n\
+            "import std.process\nimport \"rows.vro\"\nfn main()->Result[i64,IoError]{{\n\
              let input=read_file(process.args().get(0).ok_or(IoError.Argument)?.view(),1048576)?\n\
              let index=match rows.parse(input){{Ok(index)=>{{index}},Err(error)=>{{return Ok(2)}}}}\n\
              {body}\n}}"

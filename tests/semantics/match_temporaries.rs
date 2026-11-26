@@ -31,7 +31,7 @@ fn independent_copies_survive_head_cleanup_and_cleanup_does_not_reselect() {
 
 #[test]
 fn match_support_expires_at_the_surrounding_expression() {
-    let source = "struct Pair{left:I64};fn f()->I64{let value=match (ref Pair{left:1}){Pair{left}=>left};deref value}";
+    let source = "struct Pair{left:i64};fn f()->i64{let value=match (ref Pair{left:1}){Pair{left}=>left};deref value}";
     let error = check_source(source)
         .err()
         .expect("temporary escaped initializer");
@@ -41,16 +41,16 @@ fn match_support_expires_at_the_surrounding_expression() {
 #[test]
 fn borrowed_match_result_reaches_an_immediate_consumer_before_support_drops() {
     let source = r#"
-struct Guard['a] { count: mut[a] I64, value: I64 }
+struct Guard['a] { count: mut[a] i64, value: i64 }
 impl['a] Drop for Guard['a] {
     fn drop(self: mut Guard['a]) { deref self.count = deref self.count + 1 }
 }
 impl['a] Guard['a] {
-    fn peek(self: ref Guard['a]) -> Option[ref I64] { Some(ref self.value) }
+    fn peek(self: ref Guard['a]) -> Option[ref i64] { Some(ref self.value) }
 }
-fn read(value: ref I64) -> I64 { deref value }
-fn main() -> Result[I64, IoError] {
-    var count: I64 = 0
+fn read(value: ref i64) -> i64 { deref value }
+fn main() -> Result[i64, IoError] {
+    var count: i64 = 0
     let result = read(match (Guard { count: mut count, value: 7 }).peek() {
         Some(view) => view,
         .None => { return Ok(1) }

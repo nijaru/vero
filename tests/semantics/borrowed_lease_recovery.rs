@@ -66,7 +66,7 @@ fn program(before: &str, between: &str, retained: &str, after: &str) -> String {
         r#"
 {POOL}
 {RECOVERY}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var a=Pool.new(mut x);var b=Pool.new(mut y)
@@ -182,16 +182,16 @@ fn recovery_keeps_empty_and_inactive_opaque_values_as_whole_owners() {
     let source = format!(
         r#"
 {RECOVERY}
-fn main()->Result[I64,IoError]{{
-    let empty:List[I64]=list()
-    var full:List[I64]=list();full.push(7)
+fn main()->Result[i64,IoError]{{
+    let empty:List[i64]=list()
+    var full:List[i64]=list();full.push(7)
     let outcome=attempt(false,empty,full)
     let kept=recover(outcome)
-    print_i64(I64.from(kept.len()))?
-    let empty:Result[Bytes,I64]=Err(3)
-    let full:Result[Bytes,I64]=Ok(bytes())
+    print_i64(i64.from(kept.len()))?
+    let empty:Result[Bytes,i64]=Err(3)
+    let full:Result[Bytes,i64]=Ok(bytes())
     let kept=recover(attempt(false,empty,full))
-    match kept{{Ok(value)=>{{print_i64(I64.from(value.len()))?}},Err(code)=>{{print_i64(code)?}}}}
+    match kept{{Ok(value)=>{{print_i64(i64.from(value.len()))?}},Err(code)=>{{print_i64(code)?}}}}
     Ok(0)
 }}
 "#
@@ -206,14 +206,14 @@ fn concrete_unknown_sum_entries_preserve_returned_reference_provenance() {
     let source = format!(
         r#"
 {RECOVERY}
-fn relay['a](input:Result[mut[a] I64,Rejected[mut[a] I64]])->mut[a] I64{{recover(input)}}
-fn produce['a](good:Bool,left:mut[a] I64,right:mut[a] I64)->Result[mut[a] I64,Rejected[mut[a] I64]]{{
+fn relay['a](input:Result[mut[a] i64,Rejected[mut[a] i64]])->mut[a] i64{{recover(input)}}
+fn produce['a](good:bool,left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected[mut[a] i64]]{{
     if good{{let _=right;Ok(left)}}else{{Err(Rejected{{item:left,state:right}})}}
 }}
 @derive(Copy) struct CopyRejected[T]{{item:T,state:T}}
 fn copy_recover[T](input:Result[T,CopyRejected[T]])->T{{input catch CopyRejected{{item,state}}=>{{let _=state;item}}}}
-fn read['a](input:ref Result[ref[a] I64,CopyRejected[ref[a] I64]])->ref[a] I64{{copy_recover(deref input)}}
-fn main()->Result[I64,IoError]{{
+fn read['a](input:ref Result[ref[a] i64,CopyRejected[ref[a] i64]])->ref[a] i64{{copy_recover(deref input)}}
+fn main()->Result[i64,IoError]{{
     var x=7;var y=9
     let actual=relay(Err(Rejected{{item:mut x,state:mut y}}))
     deref actual=8
@@ -245,7 +245,7 @@ fn incompatible_owner_case_pairs_share_the_alternative_work_budget() {
     // Each side has 1,024 cases, but none can supply the other's color.
     // Even candidates that produce no image must consume bounded work.
     source
-        .push_str("fn impossible[T,U](input:C9[T])->C9[U]{impossible(input)}\nfn main()->I64{0}\n");
+        .push_str("fn impossible[T,U](input:C9[T])->C9[U]{impossible(input)}\nfn main()->i64{0}\n");
     let error = vero::check_source(&source)
         .err()
         .expect("incompatible alternatives must not bypass the work budget");
@@ -264,7 +264,7 @@ fn recovered_copy_values_do_not_consume_outside_shared_holders() {
     let source = format!(
         r#"
 {RECOVERY}
-fn main()->I64{{
+fn main()->i64{{
     var x=7;var y=9
     let left=ref x;let right=ref y
     let actual=recover(attempt(true,left,right))

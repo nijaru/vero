@@ -2464,7 +2464,7 @@ mod tests {
     #[test]
     fn named_result_annotations_preserve_omission_and_written_types() {
         let module = parse(
-            "fn omitted() {}\nfn named() -> void {}\nfn structural() -> () {}\nfn bounded['a,'b](value:ref[a] I64) where 'a:'b {}",
+            "fn omitted() {}\nfn named() -> void {}\nfn structural() -> () {}\nfn bounded['a,'b](value:ref[a] i64) where 'a:'b {}",
             0,
         ).unwrap();
         let functions = module
@@ -2547,7 +2547,7 @@ mod tests {
             matches!(&value.kind, ExprKind::Field(base, name) if name == "1" && matches!(&base.kind, ExprKind::Field(_, name) if name == "0"))
         );
         let neutral = parse(
-            "fn f()->void{let _=id[(int,(Bool,),())]((1,(true,),()));()}",
+            "fn f()->void{let _=id[(int,(bool,),())]((1,(true,),()));()}",
             0,
         )
         .unwrap();
@@ -2573,7 +2573,7 @@ mod tests {
 
     #[test]
     fn implementations_preserve_member_visibility_receiver_bindings_and_spans() {
-        let source = "impl Counter {\n pub fn peek['a](self:mut[a] Counter)->ref[a] I64 { ref self.value }\n fn new()->Counter { Counter{value:0} }\n}";
+        let source = "impl Counter {\n pub fn peek['a](self:mut[a] Counter)->ref[a] i64 { ref self.value }\n fn new()->Counter { Counter{value:0} }\n}";
         let module = parse(source, 2).unwrap();
         let Decl::Implementation {
             ty,
@@ -2649,7 +2649,7 @@ mod tests {
 
     #[test]
     fn aliases_preserve_public_names_target_types_and_declaration_spans() {
-        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=ref[static] I64\ntype Ref['a,'b]=ref[a] I64 where 'a:'b\nfn main()->I64{0}";
+        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=ref[static] i64\ntype Ref['a,'b]=ref[a] i64 where 'a:'b\nfn main()->i64{0}";
         let module = parse(text, 3).unwrap();
         let Decl::Alias {
             name,
@@ -2707,9 +2707,9 @@ mod tests {
         );
         assert_eq!(
             &text[span.start..span.end],
-            "type Ref['a,'b]=ref[a] I64 where 'a:'b"
+            "type Ref['a,'b]=ref[a] i64 where 'a:'b"
         );
-        for invalid in ["type", "type A", "type A=", "type A=I64 type B=Bool"] {
+        for invalid in ["type", "type A", "type A=", "type A=i64 type B=bool"] {
             assert!(parse(invalid, 0).is_err(), "{invalid}");
         }
     }
@@ -2874,7 +2874,7 @@ mod tests {
             "a |> f",
             "|x| x",
         ] {
-            let source = format!("fn f()->Bool{{{expression}}}");
+            let source = format!("fn f()->bool{{{expression}}}");
             let error = parse(&source, 0).unwrap_err();
             assert_eq!(error.code, "parse", "{expression}");
             if !expression.contains('|') {
@@ -2963,8 +2963,8 @@ mod tests {
             if matches!(right.kind, ExprKind::Binary(Binary::Mul, ..)))
         );
         assert!(matches!(block.tail.unwrap().kind, ExprKind::Name(name) if name == "x"));
-        assert!(parse("fn f()->I64 { 1\n+ 2 }", 0).is_err());
-        assert!(parse("fn f()->I64 { 1 +;\n2 }", 0).is_err());
+        assert!(parse("fn f()->i64 { 1\n+ 2 }", 0).is_err());
+        assert!(parse("fn f()->i64 { 1 +;\n2 }", 0).is_err());
     }
 
     #[test]
@@ -3017,7 +3017,7 @@ pub enum Event {
 }
 pub fn handle(var
     state: rows.Index, items: List[Int], event: Event, var
-    delta: I64) -> Result[Int, Error] {
+    delta: i64) -> Result[Int, Error] {
     let entry: Entry = rows.Entry{index: state, values: items}
     state.offset = 1
     match entry.read(move items)? {
@@ -3136,7 +3136,7 @@ pub fn handle(var
             "value\nother: 2,",
             "value, # kept\nother: 2",
         ] {
-            let source = format!("fn f()->void{{items.Holder[I64]{{{fields}}}}}");
+            let source = format!("fn f()->void{{items.Holder[i64]{{{fields}}}}}");
             let module = parse(&source, 3).unwrap();
             let Decl::Function(function) = &module.declarations[0] else {
                 panic!("function");
@@ -3167,7 +3167,7 @@ pub fn handle(var
     #[test]
     fn record_bindings_preserve_written_order_aliases_and_member_spans() {
         let text =
-            "fn f()->I64{var mod.Pair['a,'static]{\nright:_,\nleft:local,\n}=move owner;local}";
+            "fn f()->i64{var mod.Pair['a,'static]{\nright:_,\nleft:local,\n}=move owner;local}";
         let module = parse(text, 0).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!("function");
@@ -3485,9 +3485,9 @@ pub fn handle(var
             "fn f() { a && b }",
             "fn f() { a || b }",
             "fn f() { &&value }",
-            "type Nested = &&I64",
-            "type Old = &I64",
-            "type Old = &mut I64",
+            "type Nested = &&i64",
+            "type Old = &i64",
+            "type Old = &mut i64",
             "fn f() { &value }",
             "fn f() { &mut value }",
             "fn f() { !flag }",
@@ -3503,7 +3503,7 @@ pub fn handle(var
         let (conjunction, _) = bin(&expr, Binary::Or);
         let (expr, right) = bin(conjunction, Binary::And);
         assert!(matches!(right.kind, ExprKind::Unary(Unary::Not, _)));
-        let error = parse("fn f(a: Bool, b: Bool) -> Bool { a == not b }", 0).unwrap_err();
+        let error = parse("fn f(a: bool, b: bool) -> bool { a == not b }", 0).unwrap_err();
         assert!(error.message.contains("parenthesize 'not'"));
         let block = body("a == (not b)");
         let (_, grouped) = bin(block.tail.as_ref().unwrap(), Binary::Eq);
@@ -3833,8 +3833,8 @@ pub fn handle(var
             matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Result"] && args.as_ref().unwrap().len() == 2)
         );
         assert_eq!(&source[ty.span.start..ty.span.end], "Result[Bytes,IoError]");
-        assert!(parse("fn f()->void{(replace[I64]\n(x,1))}", 0).is_ok());
-        assert!(parse("fn f()->void{replace[I64][I64](x,1)}", 0).is_ok());
+        assert!(parse("fn f()->void{(replace[i64]\n(x,1))}", 0).is_ok());
+        assert!(parse("fn f()->void{replace[i64][i64](x,1)}", 0).is_ok());
     }
 
     #[test]
@@ -3869,7 +3869,7 @@ pub fn handle(var
         for prefix in [
             "move", "move mut", "mut move", "read", "take", "var mut", "var ref",
         ] {
-            let text = format!("fn f({prefix} x:I64)->void{{}}");
+            let text = format!("fn f({prefix} x:i64)->void{{}}");
             assert_eq!(parse(&text, 0).unwrap_err().code, "parse", "{text}");
         }
     }
@@ -3987,11 +3987,11 @@ pub fn handle(var
     #[test]
     fn invocation_for_lists_scope_origin_binders_and_domain_predicates() {
         for source in [
-            "type Inspect=for[origin a] fnptr(ref[a] I64)->I64",
-            "type Inspect=for[origin a,origin b where origin a:origin b] fnptr(ref[a] I64)->ref[b] I64",
-            "type Inspect[T]=for[where T:Copy] fnptr(T)->Bool",
-            "type Inspect[T]=for[origin a where T:origin a] fnptr(ref[a] T)->Bool",
-            "type Inspect=for[\norigin a,\nwhere origin a:origin static,\n] fnptr(ref[a] I64)->I64",
+            "type Inspect=for[origin a] fnptr(ref[a] i64)->i64",
+            "type Inspect=for[origin a,origin b where origin a:origin b] fnptr(ref[a] i64)->ref[b] i64",
+            "type Inspect[T]=for[where T:Copy] fnptr(T)->bool",
+            "type Inspect[T]=for[origin a where T:origin a] fnptr(ref[a] T)->bool",
+            "type Inspect=for[\norigin a,\nwhere origin a:origin static,\n] fnptr(ref[a] i64)->i64",
         ] {
             let module = parse(source, 3).unwrap();
             let Decl::Alias { ty, .. } = &module.declarations[0] else {
@@ -4010,12 +4010,12 @@ pub fn handle(var
             assert_eq!(ty.span.end, source.len());
         }
         for source in [
-            "type Inspect=for[] fnptr(I64)->I64",
+            "type Inspect=for[] fnptr(i64)->i64",
             "type Inspect=for[T] fnptr(T)->T",
-            "type Inspect=for[const n] fnptr(I64)->I64",
-            "type Inspect=for[origin a origin b] fnptr(I64)->I64",
-            "type Inspect=for[where] fnptr(I64)->I64",
-            "type Inspect=for[origin a] I64",
+            "type Inspect=for[const n] fnptr(i64)->i64",
+            "type Inspect=for[origin a origin b] fnptr(i64)->i64",
+            "type Inspect=for[where] fnptr(i64)->i64",
+            "type Inspect=for[origin a] i64",
         ] {
             assert!(parse(source, 3).is_err(), "{source}");
         }

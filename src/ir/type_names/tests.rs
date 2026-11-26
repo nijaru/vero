@@ -5,54 +5,54 @@ use crate::ir::origins::{Bounds, Owner};
 fn source_contract_names_are_alpha_normalized_and_round_trip() {
     for (source, expected) in [
         (
-            "for[origin a] fnptr(ref[a] I64)->ref[a] I64",
-            "for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64",
+            "for[origin a] fnptr(ref[a] i64)->ref[a] i64",
+            "for[origin call0] fnptr(ref[call0] i64) -> ref[call0] i64",
         ),
         (
-            "for[origin renamed] fnptr(ref[renamed] I64)->ref[renamed] I64",
-            "for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64",
+            "for[origin renamed] fnptr(ref[renamed] i64)->ref[renamed] i64",
+            "for[origin call0] fnptr(ref[call0] i64) -> ref[call0] i64",
         ),
         (
-            "for[where T:Sized] fnptr()->Bool",
-            "for[where T: Sized] fnptr() -> Bool",
+            "for[where T:Sized] fnptr()->bool",
+            "for[where T: Sized] fnptr() -> bool",
         ),
-        ("fnptr(T)->Bool", "for[where T: Sized] fnptr(T) -> Bool"),
-        ("((I64,),(),(Bool,I64))", "((I64,), void, (Bool, I64))"),
+        ("fnptr(T)->bool", "for[where T: Sized] fnptr(T) -> bool"),
+        ("((i64,),(),(bool,i64))", "((i64,), void, (bool, i64))"),
         (
-            "for[origin a,origin b] fnptr(mut[a] I64,mut[b] I64)->(mut[a] I64,mut[b] I64)",
-            "for[origin call0, origin call1] fnptr(mut[call0] I64, mut[call1] I64) -> (mut[call0] I64, mut[call1] I64)",
-        ),
-        (
-            "for[where T:Copy] fnptr(T)->Bool",
-            "for[where T: Copy] fnptr(T) -> Bool",
+            "for[origin a,origin b] fnptr(mut[a] i64,mut[b] i64)->(mut[a] i64,mut[b] i64)",
+            "for[origin call0, origin call1] fnptr(mut[call0] i64, mut[call1] i64) -> (mut[call0] i64, mut[call1] i64)",
         ),
         (
-            "for[origin unused] fnptr()->Bool",
-            "for[origin call0] fnptr() -> Bool",
+            "for[where T:Copy] fnptr(T)->bool",
+            "for[where T: Copy] fnptr(T) -> bool",
         ),
         (
-            "fnptr(ref[static] I64)->ref[static] I64",
-            "fnptr(ref[static] I64) -> ref[static] I64",
+            "for[origin unused] fnptr()->bool",
+            "for[origin call0] fnptr() -> bool",
         ),
         (
-            "fnptr(fnptr(ref I64)->ref I64,fnptr(ref I64)->ref I64)->Bool",
-            "fnptr(for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64, for[origin call1] fnptr(ref[call1] I64) -> ref[call1] I64) -> Bool",
+            "fnptr(ref[static] i64)->ref[static] i64",
+            "fnptr(ref[static] i64) -> ref[static] i64",
         ),
         (
-            "for[origin a,origin b where 'a:'b] fnptr(ref[a] I64,ref[b] I64)->ref[b] I64",
-            "for[origin call0, origin call1 where 'call0: 'call1] fnptr(ref[call0] I64, ref[call1] I64) -> ref[call1] I64",
+            "fnptr(fnptr(ref i64)->ref i64,fnptr(ref i64)->ref i64)->bool",
+            "fnptr(for[origin call0] fnptr(ref[call0] i64) -> ref[call0] i64, for[origin call1] fnptr(ref[call1] i64) -> ref[call1] i64) -> bool",
         ),
         (
-            "fnptr(ByteView,TextView)->Bool",
-            "for[origin call0, origin call1] fnptr(ByteView['call0], TextView['call1]) -> Bool",
+            "for[origin a,origin b where 'a:'b] fnptr(ref[a] i64,ref[b] i64)->ref[b] i64",
+            "for[origin call0, origin call1 where 'call0: 'call1] fnptr(ref[call0] i64, ref[call1] i64) -> ref[call1] i64",
         ),
         (
-            "fnptr(ref Row)->Bool",
-            "for[origin call0, origin call1 where 'call1: 'call0] fnptr(ref[call0] Row['call1]) -> Bool",
+            "fnptr(ByteView,TextView)->bool",
+            "for[origin call0, origin call1] fnptr(ByteView['call0], TextView['call1]) -> bool",
         ),
         (
-            "Result[List[fnptr(mut I64)->void],fnptr(ref I64)->I64]",
-            "Result[List[for[origin call0] fnptr(mut[call0] I64) -> void], for[origin call1] fnptr(ref[call1] I64) -> I64]",
+            "fnptr(ref Row)->bool",
+            "for[origin call0, origin call1 where 'call1: 'call0] fnptr(ref[call0] Row['call1]) -> bool",
+        ),
+        (
+            "Result[List[fnptr(mut i64)->void],fnptr(ref i64)->i64]",
+            "Result[List[for[origin call0] fnptr(mut[call0] i64) -> void], for[origin call1] fnptr(ref[call1] i64) -> i64]",
         ),
     ] {
         let declaration = |contract| {
@@ -73,7 +73,7 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
 
 #[test]
 fn empty_nested_scopes_do_not_rebind_outer_origins_or_leak_sibling_labels() {
-    let program = crate::check_source("fn main()->I64{0}").unwrap();
+    let program = crate::check_source("fn main()->i64{0}").unwrap();
     let outer = Origin::Bound { depth: 0, index: 0 };
     let through_empty = Ty::FunctionPointer(Box::new(PointerContract::closed(
         vec![Ty::ByteView(Origin::Bound { depth: 1, index: 0 })],
@@ -97,7 +97,7 @@ fn empty_nested_scopes_do_not_rebind_outer_origins_or_leak_sibling_labels() {
     }));
     assert_eq!(
         program.type_name(&ty),
-        "for[origin call0] fnptr(fnptr(ByteView['call0]) -> Bool, for[origin call1] fnptr(TextView['call1]) -> Bool) -> ByteView['call0]"
+        "for[origin call0] fnptr(fnptr(ByteView['call0]) -> bool, for[origin call1] fnptr(TextView['call1]) -> bool) -> ByteView['call0]"
     );
     assert_eq!(program.type_name(&Ty::ByteView(outer)), "ByteView['@0.0]");
 }
@@ -127,6 +127,6 @@ fn fixed_origins_in_nested_domain_terms_are_reserved_before_binding() {
     }));
     assert_eq!(
         program.type_name(&ty),
-        "for[origin call1 where 'call1: 'static, for[where List[TextView['call0]]: Copy] fnptr() -> Bool: 'call1] fnptr() -> Bool"
+        "for[origin call1 where 'call1: 'static, for[where List[TextView['call0]]: Copy] fnptr() -> bool: 'call1] fnptr() -> bool"
     );
 }

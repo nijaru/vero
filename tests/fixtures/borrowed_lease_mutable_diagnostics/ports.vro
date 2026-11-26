@@ -5,13 +5,13 @@ struct Ports['a,T] {
     right: mut[a] recovery.Diagnostic
 }
 fn package['a,T](
-    swapped: Bool, item: T,
+    swapped: bool, item: T,
     left: mut[a] recovery.Diagnostic, right: mut[a] recovery.Diagnostic
 ) -> Result[Ports['a,T],Ports['a,T]] {
     if swapped { Err(Ports { item, left: right, right: left }) }
     else { Ok(Ports { item, left, right }) }
 }
-fn exercise(swapped: Bool) -> Result[I64,IoError] {
+fn exercise(swapped: bool) -> Result[i64,IoError] {
     var first = recovery.Diagnostic { code: 1, phase: recovery.Phase.Fresh(0) }
     var second = recovery.Diagnostic { code: 2, phase: recovery.Phase.Fresh(0) }
     var third = recovery.Diagnostic { code: 7, phase: recovery.Phase.Fresh(0) }
@@ -30,4 +30,4 @@ fn exercise(swapped: Bool) -> Result[I64,IoError] {
     print_i64(second.code)?
     Ok(0)
 }
-fn main() -> Result[I64,IoError] { let _ = exercise(false)?; exercise(true) }
+fn main() -> Result[i64,IoError] { let _ = exercise(false)?; exercise(true) }

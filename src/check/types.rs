@@ -295,9 +295,9 @@ impl Names<'_> {
                     [name] if args.is_empty() && crate::ir::FloatType::named(name).is_some() => {
                         Ty::Float(crate::ir::FloatType::named(name).expect("float name"))
                     }
-                    [name] if args.is_empty() && name == "Bool" => Ty::Bool,
+                    [name] if args.is_empty() && name == "bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
-                    [name] if args.is_empty() && name == "Never" => Ty::Never,
+                    [name] if args.is_empty() && name == "never" => Ty::Never,
                     _ => {
                         if args.is_empty()
                             && let [name] = path.as_slice()

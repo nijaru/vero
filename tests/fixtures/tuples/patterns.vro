@@ -1,12 +1,12 @@
 struct Token{n:int}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 enum Packet{Item((Token,int))}
-fn produce(count:mut int)->(Bool,(Token,Token)){
+fn produce(count:mut int)->(bool,(Token,Token)){
     deref count=deref count+1
     (true,(Token{n:1},Token{n:2}))
 }
-fn early(value:(Bool,int))->int{let (true,n)=value else{return 0};n}
-fn main()->Result[I64,IoError]{
+fn early(value:(bool,int))->int{let (true,n)=value else{return 0};n}
+fn main()->Result[i64,IoError]{
     var count:int=0
     match produce(mut count){
         (true,(ignored,_)) if {print_int(3)?;false}=>{let _=ignored},

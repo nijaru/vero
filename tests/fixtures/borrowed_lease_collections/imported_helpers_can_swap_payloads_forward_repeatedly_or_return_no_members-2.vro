@@ -1,7 +1,7 @@
 
 import "pool.vro"
 import "helpers.vro"
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var x=7;var y=9
     {
         var first=pool.Pool.new(mut x);var second=pool.Pool.new(mut y)

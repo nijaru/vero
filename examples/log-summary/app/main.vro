@@ -9,7 +9,7 @@ enum SummaryError {
     Allocation(AllocationError)
 }
 
-fn valid_level(level: ByteView) -> Bool {
+fn valid_level(level: ByteView) -> bool {
     if level.len() == 0 {
         return false
     }
@@ -42,7 +42,7 @@ fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] 
     Ok(counts)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let args = process.args()
     if args.len() != 1 {
         var output = stderr()

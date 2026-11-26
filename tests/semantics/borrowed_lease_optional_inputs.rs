@@ -4,19 +4,19 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const CHOOSER: &str = r#"
-pub fn choose[T](keep:Bool,left:Result[T,I64],first:Bool,right:Result[T,I64],left_first:Bool)->Result[T,I64]{
+pub fn choose[T](keep:bool,left:Result[T,i64],first:bool,right:Result[T,i64],left_first:bool)->Result[T,i64]{
     if keep{if first{left}else{right}}else{
         if left_first{let _=left;let _=right}else{let _=right;let _=left}
         Err(0)
     }
 }
-pub fn relay[T](keep:Bool,left:Result[T,I64],first:Bool,right:Result[T,I64],left_first:Bool)->Result[T,I64]{choose(keep,left,first,right,left_first)}
-pub fn reverse[T](keep:Bool,left:Result[I64,T],first:Bool,right:Result[I64,T])->Result[I64,T]{
+pub fn relay[T](keep:bool,left:Result[T,i64],first:bool,right:Result[T,i64],left_first:bool)->Result[T,i64]{choose(keep,left,first,right,left_first)}
+pub fn reverse[T](keep:bool,left:Result[i64,T],first:bool,right:Result[i64,T])->Result[i64,T]{
     if keep{if first{left}else{right}}else{Ok(0)}
 }
 pub enum Maybe[T]{Kept(T),Empty}
 impl[T] Drop for Maybe[T]{fn drop(self:mut Maybe[T])->void{let _=print_i64(707)}}
-pub fn nominal[T](swap_payloads:Bool,keep:Bool,var left:Maybe[T],first:Bool,var right:Maybe[T],left_first:Bool)->Maybe[T]{
+pub fn nominal[T](swap_payloads:bool,keep:bool,var left:Maybe[T],first:bool,var right:Maybe[T],left_first:bool)->Maybe[T]{
     if swap_payloads{
         match mut left{Maybe.Kept(l)=>{match mut right{Maybe.Kept(r)=>{swap(l,r)},Maybe.Empty=>{}}},Maybe.Empty=>{}}
     }
@@ -43,7 +43,7 @@ fn optional_inputs_retain_possible_receivers_and_published_backings() {
         format!(
             r#"{}
 {CHOOSER}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var a=Pool.new(mut x);var b=Pool.new(mut y)
@@ -88,12 +88,12 @@ fn optional_input_acquisition_and_outside_shared_copies_remain_checked() {
         format!(
             r#"
 {CHOOSER}
-struct Observe['a]{{p:mut[a] I64}}
+struct Observe['a]{{p:mut[a] i64}}
 impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
-fn main()->I64{{
+fn main()->i64{{
     var x=7;var y=9
-    let left:Result[Observe,I64]=Ok(Observe{{p:mut x}})
-    let right:Result[Observe,I64]=Ok(Observe{{p:mut y}})
+    let left:Result[Observe,i64]=Ok(Observe{{p:mut x}})
+    let right:Result[Observe,i64]=Ok(Observe{{p:mut y}})
     {before}
     let _=choose(false,left,true,right,true)
     {after}
@@ -121,7 +121,7 @@ fn main()->I64{{
     }
     let copied = |mutation| {
         format!(
-            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left:Result[ref I64,I64]=Ok(ref x);let right:Result[ref I64,I64]=Ok(ref y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{deref l+deref r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
+            "{CHOOSER}\nfn main()->i64{{var x=7;var y=9;let left:Result[ref i64,i64]=Ok(ref x);let right:Result[ref i64,i64]=Ok(ref y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{deref l+deref r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
         )
     };
     vero::check_source(&copied(""))

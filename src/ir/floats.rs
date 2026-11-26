@@ -7,15 +7,15 @@ pub(crate) enum FloatType {
 impl FloatType {
     pub fn name(self) -> &'static str {
         match self {
-            Self::F32 => "F32",
-            Self::F64 => "F64",
+            Self::F32 => "f32",
+            Self::F64 => "f64",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
         match name {
-            "F32" => Some(Self::F32),
-            "F64" => Some(Self::F64),
+            "f32" => Some(Self::F32),
+            "f64" => Some(Self::F64),
             _ => None,
         }
     }

@@ -7,7 +7,7 @@ impl['a] Drop for Watch['a]{
     }
 }
 fn relay[T](items:List[T])->List[T]{items}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
     {

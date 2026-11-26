@@ -133,9 +133,9 @@ fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
         .unwrap();
     }
     for source in [
-        "fn f[T](callback:fnptr(T)->Bool)->void{}",
+        "fn f[T](callback:fnptr(T)->bool)->void{}",
         "fn f[T,'a](callback:fnptr()->ref[a] List[T])->void where T:'a {}",
-        "type Empty[T:Sized]=Bool\nfn f[T](callback:fnptr()->Empty[T])->void{}",
+        "type Empty[T:Sized]=bool\nfn f[T](callback:fnptr()->Empty[T])->void{}",
     ] {
         front_end(source, |program, _, _| {
             let signature = &program.signatures[0];
@@ -165,7 +165,7 @@ fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
 
 #[test]
 fn nominal_sized_requirements_follow_inline_storage_not_phantom_arguments() {
-    let program = crate::check_source("struct Inline[T]{value:T}\nstruct RefOnly['a,T]{value:ref[a] T}\nstruct Phantom[T]{id:I64}\nstruct Container[T]{values:List[T]}\nenum Maybe[T]{Some(T),None}\nfn main()->I64{0}").unwrap();
+    let program = crate::check_source("struct Inline[T]{value:T}\nstruct RefOnly['a,T]{value:ref[a] T}\nstruct Phantom[T]{id:i64}\nstruct Container[T]{values:List[T]}\nenum Maybe[T]{Some(T),None}\nfn main()->i64{0}").unwrap();
     for (name, required) in [
         ("Inline", true),
         ("RefOnly", false),
@@ -285,11 +285,11 @@ fn output_elision_filters_only_publicly_static_input_origins() {
             Some(1),
         ),
         (
-            "fn f(data:ref I64,label:ByteView['static])->ref I64{loop{}}",
+            "fn f(data:ref i64,label:ByteView['static])->ref i64{loop{}}",
             Some(0),
         ),
         (
-            "fn f(data:ByteView,value:ref[static] I64)->ref I64{loop{}}",
+            "fn f(data:ByteView,value:ref[static] i64)->ref i64{loop{}}",
             Some(0),
         ),
         (
@@ -317,7 +317,7 @@ fn output_elision_filters_only_publicly_static_input_origins() {
             Some(0),
         ),
         (
-            "fn f['a](data:ByteView,slot:ref[static] ref[a] I64)->ByteView{loop{}}",
+            "fn f['a](data:ByteView,slot:ref[static] ref[a] i64)->ByteView{loop{}}",
             Some(0),
         ),
         ("fn f(label:ByteView['static])->ByteView{loop{}}", None),
@@ -326,11 +326,11 @@ fn output_elision_filters_only_publicly_static_input_origins() {
             None,
         ),
         (
-            "type Erased['a]=I64 where 'a:'static\nfn f['a](data:ByteView,ignored:Erased['a])->ByteView{loop{}}",
+            "type Erased['a]=i64 where 'a:'static\nfn f['a](data:ByteView,ignored:Erased['a])->ByteView{loop{}}",
             Some(0),
         ),
         (
-            "fn f(data:ByteView,value:ref[static] I64)->ref[static] I64{loop{}}",
+            "fn f(data:ByteView,value:ref[static] i64)->ref[static] i64{loop{}}",
             None,
         ),
     ] {
@@ -389,25 +389,25 @@ fn infer(source: &str, expected: &[Ty]) -> Result<()> {
 #[test]
 fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
     let u8_ty = Ty::Integer(IntegerType::U8);
-    for application in ["id(n)", "id[_](n)", "id[U8](n)", "id[Id[_]](n)"] {
-        infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:U8)->void{{()}}\nfn main()->U8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
+    for application in ["id(n)", "id[_](n)", "id[u8](n)", "id[Id[_]](n)"] {
+        infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:u8)->void{{()}}\nfn main()->u8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
     }
     infer(
-        "fn make[T]()->List[T]{list()}\nfn main()->List[U8]{make()}",
+        "fn make[T]()->List[T]{list()}\nfn main()->List[u8]{make()}",
         std::slice::from_ref(&u8_ty),
     )
     .unwrap();
     infer(
-        "fn id[T](value:T)->T{value}\nfn main()->I64{id(7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->i64{id(7)}",
         &[Ty::Integer(IntegerType::I64)],
     )
     .unwrap();
     for source in [
-        "fn unused[T](n:I64)->I64{n}\nfn main()->I64{unused(7)}",
-        "fn same[T](a:T,b:T)->T{a}\nfn main()->I64{same(1,true)}",
-        "fn id[T](value:T)->T{value}\nfn main()->I64{id[Bool](7)}",
-        "fn id[T,'a](value:T)->T{value}\nfn main()->I64{id['static,I64](7)}",
-        "fn id[T](value:T)->T{value}\nfn main()->I64{id[I64,'static](7)}",
+        "fn unused[T](n:i64)->i64{n}\nfn main()->i64{unused(7)}",
+        "fn same[T](a:T,b:T)->T{a}\nfn main()->i64{same(1,true)}",
+        "fn id[T](value:T)->T{value}\nfn main()->i64{id[bool](7)}",
+        "fn id[T,'a](value:T)->T{value}\nfn main()->i64{id['static,i64](7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->i64{id[i64,'static](7)}",
     ] {
         assert_eq!(infer(source, &[]).unwrap_err().code, "T001", "{source}");
     }
@@ -415,7 +415,7 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
 
 #[test]
 fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
-    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:ref Row['owner],p:ref[call] I64,q:ref I64)->I64{deref p+deref q}}\nfn main()->I64{0}").unwrap();
+    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:ref Row['owner],p:ref[call] i64,q:ref i64)->i64{deref p+deref q}}\nfn main()->i64{0}").unwrap();
     let function = program
         .signatures
         .iter()
@@ -438,7 +438,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
     let explicit = [
         ast::TypeArg::Type(ast::TypeExpr {
             kind: ast::TypeExprKind::Named {
-                path: vec!["U8".into()],
+                path: vec!["u8".into()],
                 args: None,
             },
             span,
@@ -480,9 +480,9 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
 #[test]
 fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     for source in [
-        "fn f[T:Copy](n:I64)->I64{n}\nfn main()->I64{f[Bytes](7)}",
-        "type Checked[T:Copy]=void\nfn f[T](n:Checked[T])->I64{7}\nfn main()->I64{f[Bytes](())}",
-        "type Checked[T:Copy]=void\nfn f[T](n:I64)->I64{n}\nfn main()->I64{f[Checked[Bytes]](7)}",
+        "fn f[T:Copy](n:i64)->i64{n}\nfn main()->i64{f[Bytes](7)}",
+        "type Checked[T:Copy]=void\nfn f[T](n:Checked[T])->i64{7}\nfn main()->i64{f[Bytes](())}",
+        "type Checked[T:Copy]=void\nfn f[T](n:i64)->i64{n}\nfn main()->i64{f[Checked[Bytes]](7)}",
     ] {
         assert_eq!(infer(source, &[]).unwrap_err().code, "T001", "{source}");
     }
@@ -499,24 +499,24 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     assert_eq!(error.code, "T010");
     assert!(error.message.contains("type-size limit"), "{error:?}");
     infer(
-        "fn f[T:Copy](n:I64)->I64{n}\nfn main()->I64{f[U8](7)}",
+        "fn f[T:Copy](n:i64)->i64{n}\nfn main()->i64{f[u8](7)}",
         &[Ty::Integer(IntegerType::U8)],
     )
     .unwrap();
-    let error = crate::check_source("fn bad[T](n:T)->T{n+n}\nfn main()->I64{bad[I64](7)}")
+    let error = crate::check_source("fn bad[T](n:T)->T{n+n}\nfn main()->i64{bad[i64](7)}")
         .err()
         .unwrap();
     assert_eq!(error.code, "T001");
     assert_eq!(
-        crate::check_source("fn main[T]()->I64{0}")
+        crate::check_source("fn main[T]()->i64{0}")
             .err()
             .unwrap()
             .code,
         "T001"
     );
-    for actual in ["ByteView", "ref[_] I64", "Erase[ByteView]"] {
+    for actual in ["ByteView", "ref[_] i64", "Erase[ByteView]"] {
         let source = format!(
-            "type Erase[T]=void\nfn f[T](n:I64)->I64{{n}}\nfn main()->I64{{f[{actual}](7)}}"
+            "type Erase[T]=void\nfn f[T](n:i64)->i64{{n}}\nfn main()->i64{{f[{actual}](7)}}"
         );
         let error = crate::check_source(&source).err().unwrap();
         assert_eq!(error.code, "T001", "{error:?}");
@@ -525,10 +525,10 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
             "{error:?}"
         );
     }
-    crate::check_source("fn f[T](n:I64)->I64{n}\nfn main()->I64{f[ByteView['static]](7)}").unwrap();
+    crate::check_source("fn f[T](n:i64)->i64{n}\nfn main()->i64{f[ByteView['static]](7)}").unwrap();
     // Typed, phantom function binders and ordinary methods need no family storage.
     crate::check_source(
-        "struct S{}\nimpl S{fn value[T:Copy](self:ref S)->I64{7}}\nfn main()->I64{S{}.value[U8]()}",
+        "struct S{}\nimpl S{fn value[T:Copy](self:ref S)->i64{7}}\nfn main()->i64{S{}.value[u8]()}",
     )
     .unwrap();
 }

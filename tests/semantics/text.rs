@@ -8,32 +8,32 @@ fn owning_text_is_a_private_library_record_with_ordinary_moves_and_loans() {
         r#"import std.text
 type Text=text.Text
 fn lend['a](value:ref[a] Text)->TextView['a]{value.view()}
-fn main()->I64{var value=Text.from_view("é");let part=lend(ref value);let n=part.count_scalars();value.append("🌍");let raw=(move value).into_bytes();I64.from(n+raw.len())}"#,
+fn main()->i64{var value=Text.from_view("é");let part=lend(ref value);let n=part.count_scalars();value.append("🌍");let raw=(move value).into_bytes();i64.from(n+raw.len())}"#,
         r#"import std.text as words
-fn main()->Result[I64,words.InvalidText]{var raw=bytes();raw.push(195);raw.push(169);let value=words.Text.from_bytes(move raw)?;Ok(I64.from(value.count_scalars()))}"#,
+fn main()->Result[i64,words.InvalidText]{var raw=bytes();raw.push(195);raw.push(169);let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row['a]{part:TextView['a]}
-fn main()->Result[I64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved[0].count_scalars()))}"#,
+fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=list();saved.push(row.part);Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
-fn main()->I64{var value=text.Text.from_view("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=(move value).into_bytes();I64.from(raw.len())}"#,
+fn main()->i64{var value=text.Text.from_view("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=(move value).into_bytes();i64.from(raw.len())}"#,
         r#"import std.text
-fn main()->I64{match text.Text.from_bytes(bytes()){Ok(value)=>{let raw=(move value).into_bytes();I64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;I64.from(bytes.len())}}}"#,
+fn main()->i64{match text.Text.from_bytes(bytes()){Ok(value)=>{let raw=(move value).into_bytes();i64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;i64.from(bytes.len())}}}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"import std.text
-fn main()->I64{var value=text.Text.from_view("A");let part=value.view();value.append("é");I64.from(part.len())}"#,
+fn main()->i64{var value=text.Text.from_view("A");let part=value.view();value.append("é");i64.from(part.len())}"#,
         r#"import std.text
-fn main()->I64{let value=text.Text.from_view("A");let part=value.view();let raw=(move value).into_bytes();let _=raw;I64.from(part.len())}"#,
+fn main()->i64{let value=text.Text.from_view("A");let part=value.view();let raw=(move value).into_bytes();let _=raw;i64.from(part.len())}"#,
         r#"import std.text
-fn main()->I64{let part={let value=text.Text.from_view("A");value.view()};I64.from(part.len())}"#,
+fn main()->i64{let part={let value=text.Text.from_view("A");value.view()};i64.from(part.len())}"#,
         r#"import std.text
-fn main()->I64{let part=text.Text.from_view("A").view();I64.from(part.len())}"#,
+fn main()->i64{let part=text.Text.from_view("A").view();i64.from(part.len())}"#,
         r#"import std.text
-fn main()->I64{var value=text.Text.from_view("A");value.append(value.view());0}"#,
+fn main()->i64{var value=text.Text.from_view("A");value.append(value.view());0}"#,
         r#"import std.text
-fn main()->I64{let value=text.Text.from_view("A");let again=value;I64.from(value.len()+again.len())}"#,
+fn main()->i64{let value=text.Text.from_view("A");let again=value;i64.from(value.len()+again.len())}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -42,16 +42,16 @@ fn main()->I64{let value=text.Text.from_view("A");let again=value;I64.from(value
     }
     for source in [
         r#"import std.text
-fn main()->I64{let value=text.Text{data:bytes()};let _=value;0}"#,
+fn main()->i64{let value=text.Text{data:bytes()};let _=value;0}"#,
         r#"import std.text
-fn main()->I64{let value=text.Text.new();let _=value.data;0}"#,
+fn main()->i64{let value=text.Text.new();let _=value.data;0}"#,
         r#"import std.text
-fn main()->I64{let _=text.Text.from_view(b"\xff");0}"#,
+fn main()->i64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
-fn main()->I64{var value=text.Text.new();value.append(b"\xff");0}"#,
-        r#"fn main()->I64{let _=_text_view(ref bytes());0}"#,
+fn main()->i64{var value=text.Text.new();value.append(b"\xff");0}"#,
+        r#"fn main()->i64{let _=_text_view(ref bytes());0}"#,
         r#"import std.text
-fn main()->I64{let _=text._text_view(ref bytes());0}"#,
+fn main()->i64{let _=text._text_view(ref bytes());0}"#,
     ] {
         assert!(vero::check_source(source).is_err(), "{source}");
     }
@@ -83,7 +83,7 @@ pub fn make()->words.Text{words.Text.from_view("é")}"#,
     let binary = directory.build(
         r#"import std.text
 import "nested/writer.vro" as maker
-fn main()->I64{let value:text.Text=maker.make();I64.from(value.count_scalars())}"#,
+fn main()->i64{let value:text.Text=maker.make();i64.from(value.count_scalars())}"#,
         "text-identity",
     );
     expect(&Command::new(binary).output().unwrap(), 1, b"", b"");
@@ -95,7 +95,7 @@ pub fn forge['a](raw:ref[a] Bytes)->TextView['a]{_text_view(raw)}"#,
     let main = directory.write(
         "forged.vro",
         r#"import "std/text.vro" as text
-fn main()->I64{0}"#,
+fn main()->i64{0}"#,
     );
     let error = vero::compile(&main)
         .err()
@@ -103,9 +103,9 @@ fn main()->I64{0}"#,
     assert!(error.contains("N002"), "{error}");
     assert!(error.contains("_text_view"), "{error}");
     for source in [
-        "import std.missing\nfn main()->I64{0}",
-        "import std.text as Bytes\nfn main()->I64{0}",
-        "import std.text\nimport std.text\nfn main()->I64{0}",
+        "import std.missing\nfn main()->i64{0}",
+        "import std.text as Bytes\nfn main()->i64{0}",
+        "import std.text\nimport std.text\nfn main()->i64{0}",
     ] {
         assert_eq!(
             vero::check_source(source)

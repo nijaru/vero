@@ -18,7 +18,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         "let read=Read{view:b\"static\"};let Read{view}=move read;0",
         "var reads:List[Read['static]]=list();reads.push(Read{view:b\"static\"});0",
     ] {
-        vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{SHARED}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         (
@@ -35,18 +35,18 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
             "B003",
         ),
     ] {
-        let error = vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{SHARED}\nfn main()->i64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     // Even an empty hook conservatively uses borrowed referents.
     let empty = "struct Read['a]{view:ByteView['a]}\nimpl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{}}";
-    let error=vero::check_source(&format!("{empty}\nfn main()->I64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
+    let error=vero::check_source(&format!("{empty}\nfn main()->i64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
     assert_eq!(error.code, "B002");
     // A scalar result does not release a temporary receiver's cleanup loans.
     let method = "impl['a] Read['a]{fn size(self:ref Read['a])->int{self.view.len()}}\nfn add(a:int,b:int)->int{a+b}";
-    let error=vero::check_source(&format!("{SHARED}\n{method}\nfn main()->I64{{let data=bytes();I64.from(add(Read{{view:data.view()}}.size(),{{let taken=move data;0}}))}}")).err().unwrap();
+    let error=vero::check_source(&format!("{SHARED}\n{method}\nfn main()->i64{{let data=bytes();i64.from(add(Read{{view:data.view()}}.size(),{{let taken=move data;0}}))}}")).err().unwrap();
     assert_eq!(error.code, "B002");
 }
 
@@ -62,7 +62,7 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
         "let outer=Outer{inner:Read{view:b\"S\"}};0",
         "var data=bytes();let reads={var reads:List[Read]=list();reads.push(Read{view:data.view()});move reads};0",
     ] {
-        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for wrapper in [
         "let held=Choice.Full(Read{view:data.view()})",
@@ -70,7 +70,7 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
         "let held=Outer{inner:Read{view:data.view()}}",
     ] {
         let error = vero::check_source(&format!(
-            "{declarations}\nfn main()->I64{{var data=bytes();{wrapper};data.push(65);0}}"
+            "{declarations}\nfn main()->i64{{var data=bytes();{wrapper};data.push(65);0}}"
         ))
         .err()
         .unwrap();
@@ -81,21 +81,21 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 #[test]
 fn borrowed_drop_keeps_readonly_dependencies_guarded() {
     vero::check_source(
-        "struct R['a]{p:mut[a] I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:mut R['a])->void{}}\nfn main()->I64{0}",
+        "struct R['a]{p:mut[a] i64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:mut R['a])->void{}}\nfn main()->i64{0}",
     )
     .unwrap();
-    let readonly = "enum R['a]{Full(ref[a] I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:mut R['a])->void{match self{R.Full(p)=>{deref deref p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
+    let readonly = "enum R['a]{Full(ref[a] i64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:mut R['a])->void{match self{R.Full(p)=>{deref deref p=1},R.Empty=>{}}}}\nfn main()->i64{0}";
     assert_eq!(vero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"
 struct Via['a,'b]{view:ref[a] ByteView['b]}
 impl['a,'b] Drop for Via['a,'b]{fn drop(self:mut Via['a,'b])->void{let _=print_view(deref self.view)}}
-fn main()->I64{var data=bytes();let carrier=data.view();let via=Via{view:ref carrier};data.push(65);0}
+fn main()->i64{var data=bytes();let carrier=data.view();let via=Via{view:ref carrier};data.push(65);0}
 "#;
     assert_eq!(vero::check_source(via).err().unwrap().code, "B002");
     let hidden = r#"
-struct Read['a]{p:ref[a] I64}
+struct Read['a]{p:ref[a] i64}
 impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{}}
-fn main()->I64{var n=0;let parent=mut n;let read=Read{p:ref deref parent};deref parent=1;0}
+fn main()->i64{var n=0;let parent=mut n;let read=Read{p:ref deref parent};deref parent=1;0}
 "#;
     assert_eq!(vero::check_source(hidden).err().unwrap().code, "B002");
 }
@@ -124,7 +124,7 @@ impl['a] Drop for Maybe['a]{{fn drop(self:mut Maybe['a])->void{{}}}}
         "let choice=Choice.Full(Read{view:b\"S\"});let moved=move choice;0",
         "var data=bytes();{let choice=Choice.Full(Read{view:data.view()})};data.push(65);0",
     ] {
-        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         (
@@ -156,7 +156,7 @@ impl['a] Drop for Maybe['a]{{fn drop(self:mut Maybe['a])->void{{}}}}
             "B001",
         ),
     ] {
-        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
@@ -174,16 +174,16 @@ impl['a] Drop for Choice['a]{{
         match mut deref self{{
             Choice.Empty=>{{let _=print_view(b"0")}},
             Choice.Full(read)=>{{let _=print_view(b"1");let _=print_view(read.view)}},
-            Choice.Many(reads)=>{{let _=print_i64(I64.from(reads.len()));reads.push(Read{{view:b"+"}})}}
+            Choice.Many(reads)=>{{let _=print_i64(i64.from(reads.len()));reads.push(Read{{view:b"+"}})}}
         }}
     }}
 }}
 struct Batch['a]{{items:List[Read['a]]}}
-impl['a] Drop for Batch['a]{{fn drop(self:mut Batch['a])->void{{let _=print_view(b"X");let _=print_i64(I64.from(self.items.len()))}}}}
+impl['a] Drop for Batch['a]{{fn drop(self:mut Batch['a])->void{{let _=print_view(b"X");let _=print_i64(i64.from(self.items.len()))}}}}
 fn take['a](choice:Choice['a])->void{{}}
 fn error()->Result[void,IoError]{{Err(IoError.Read)}}
 fn fail['a](view:ByteView['a])->Result[void,IoError]{{let choice=Choice.Full(Read{{view:view}});error()?;Ok(())}}
-fn main()->I64{{
+fn main()->i64{{
     {{let empty:Choice['static]=Choice.Empty}}
     {{let full=Choice.Full(Read{{view:b"A"}})}}
     {{let empty:Choice['static]=Choice.Many(list())}}
@@ -214,11 +214,11 @@ fn native_shared_borrowed_hooks_run_before_fields_through_transfers_and_errors()
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"
 {SHARED}
-struct Log{{n:I64}}
+struct Log{{n:i64}}
 impl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}
 struct Pair['a]{{view:ByteView['a],log:Log}}
 impl['a] Drop for Pair['a]{{fn drop(self:mut Pair['a])->void{{let _=print_view(self.view)}}}}
-struct Scalar['a]{{value:ref[a] I64}}
+struct Scalar['a]{{value:ref[a] i64}}
 impl['a] Drop for Scalar['a]{{fn drop(self:mut Scalar['a])->void{{let _=print_i64(deref self.value)}}}}
 struct Via['a,'b]{{view:ref[a] ByteView['b]}}
 impl['a,'b] Drop for Via['a,'b]{{fn drop(self:mut Via['a,'b])->void{{let _=print_view(deref self.view)}}}}
@@ -226,8 +226,8 @@ enum Choice['a]{{Full(Read['a]),Empty}}
 fn take['a](read:Read['a])->void{{}}
 fn forward['a](view:ByteView['a])->ByteView['a]{{let read=Read{{view:view}};read.view}}
 fn error()->Result[void,IoError]{{Err(IoError.Read)}}
-fn fail['a](view:ByteView['a])->Result[I64,IoError]{{let read=Read{{view:view}};error()?;Ok(99)}}
-fn main()->I64{{
+fn fail['a](view:ByteView['a])->Result[i64,IoError]{{let read=Read{{view:view}};error()?;Ok(99)}}
+fn main()->i64{{
     var data=bytes()
     data.push(65)
     {{let pair=Pair{{view:data.view(),log:Log{{n:1}}}}}}

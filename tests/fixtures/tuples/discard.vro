@@ -2,7 +2,7 @@ struct Token{n:int}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 struct Pair{left:Token,right:Token}
 struct Nested{pair:Pair,last:Token}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     (Token{n:1},Token{n:2});
     Pair{left:Token{n:3},right:Token{n:4}};
     ((Token{n:5},Token{n:6}),Token{n:7});

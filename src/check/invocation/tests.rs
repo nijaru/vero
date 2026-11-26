@@ -142,18 +142,18 @@ fn pointer(ty: &Ty) -> &PointerContract {
 #[test]
 fn completed_outer_inputs_supply_copy_composition_without_querying_signature() {
     for params in [
-        "p:fnptr()->Checked[Result[T,I64]], witness:Checked[T]",
-        "witness:Checked[T], p:fnptr()->Checked[Result[T,I64]]",
+        "p:fnptr()->Checked[Result[T,i64]], witness:Checked[T]",
+        "witness:Checked[T], p:fnptr()->Checked[Result[T,i64]]",
     ] {
         interface(
             "",
-            &format!("type Checked[T:Copy]=I64\nfn f[T]({params})->I64{{0}}"),
+            &format!("type Checked[T:Copy]=i64\nfn f[T]({params})->i64{{0}}"),
         )
         .unwrap();
     }
     let error = interface(
         "",
-        "type Checked[T:Copy]=I64\nfn f[T](p:fnptr()->Checked[T])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f[T](p:fnptr()->Checked[T])->i64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "T001");
@@ -163,7 +163,7 @@ fn completed_outer_inputs_supply_copy_composition_without_querying_signature() {
 fn private_input_domain_never_becomes_an_outer_or_sibling_assumption() {
     let (inputs, bounds, assumptions) = interface(
         "",
-        "type Checked[T:Copy]=I64\nfn f[T](p:fnptr(Checked[T])->Checked[Result[T,I64]])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f[T](p:fnptr(Checked[T])->Checked[Result[T,i64]])->i64{0}",
     )
     .unwrap();
     assert!(assumptions.is_empty());
@@ -178,7 +178,7 @@ fn private_input_domain_never_becomes_an_outer_or_sibling_assumption() {
     );
     let error = interface(
         "",
-        "type Checked[T:Copy]=I64\nfn f[T](p:fnptr(Checked[T])->I64,q:fnptr()->Checked[T])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f[T](p:fnptr(Checked[T])->i64,q:fnptr()->Checked[T])->i64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "T001");
@@ -188,7 +188,7 @@ fn private_input_domain_never_becomes_an_outer_or_sibling_assumption() {
 fn nominal_input_well_formedness_stays_inside_the_pointer_domain() {
     let (inputs, outer, assumptions) = interface(
         "struct Row['data]{key:ByteView['data]}",
-        "fn f(compare:fnptr(ref Row,ref Row)->Bool)->I64{0}",
+        "fn f(compare:fnptr(ref Row,ref Row)->bool)->i64{0}",
     )
     .unwrap();
     assert_eq!(outer.iter().count(), 0);
@@ -216,7 +216,7 @@ fn late_outer_static_facts_affect_elision_in_either_parameter_order() {
         "p:fnptr(ByteView['a],ByteView['b])->ByteView,w:Static['a]",
         "w:Static['a],p:fnptr(ByteView['a],ByteView['b])->ByteView",
     ] {
-        let (inputs, _, _) = interface(base, &format!("fn f['a,'b]({params})->I64{{0}}")).unwrap();
+        let (inputs, _, _) = interface(base, &format!("fn f['a,'b]({params})->i64{{0}}")).unwrap();
         let contract = inputs
             .iter()
             .find_map(|ty| {
@@ -242,7 +242,7 @@ fn late_outer_static_facts_affect_elision_in_either_parameter_order() {
 fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
     let (inputs, _, _) = interface(
         "struct Phantom['a]{}",
-        "fn f(p:fnptr(Phantom,Phantom)->I64)->I64{0}",
+        "fn f(p:fnptr(Phantom,Phantom)->i64)->i64{0}",
     )
     .unwrap();
     let contract = pointer(&inputs[0]);
@@ -255,7 +255,7 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
     }
     let (inputs, _, _) = interface(
         "",
-        "fn f(p:fnptr(fnptr(ref I64)->ref I64,ref I64)->ref I64)->I64{0}",
+        "fn f(p:fnptr(fnptr(ref i64)->ref i64,ref i64)->ref i64)->i64{0}",
     )
     .unwrap();
     let outer = pointer(&inputs[0]);
@@ -274,7 +274,7 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
     );
     let (inputs, _, _) = interface(
         "",
-        "fn f(p:for[origin a] fnptr(fnptr(ref[a] I64)->ref[a] I64)->I64)->I64{0}",
+        "fn f(p:for[origin a] fnptr(fnptr(ref[a] i64)->ref[a] i64)->i64)->i64{0}",
     )
     .unwrap();
     let inner = pointer(&pointer(&inputs[0]).params[0]);
@@ -289,20 +289,20 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
 fn output_bounds_are_goals_and_erased_output_arguments_still_validate() {
     let error = interface(
         "",
-        "fn f(p:for[origin a,origin b] fnptr(ByteView['a])->ref[a] ByteView['b])->I64{0}",
+        "fn f(p:for[origin a,origin b] fnptr(ByteView['a])->ref[a] ByteView['b])->i64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "B003");
-    let error = interface("", "type Erase[T]=I64\ntype Checked[T:Copy]=I64\nfn f(p:fnptr()->Erase[Checked[Bytes]])->I64{0}").unwrap_err();
+    let error = interface("", "type Erase[T]=i64\ntype Checked[T:Copy]=i64\nfn f(p:fnptr()->Erase[Checked[Bytes]])->i64{0}").unwrap_err();
     assert_eq!(error.code, "T001");
     assert!(error.message.contains("Copy"));
 }
 
 #[test]
 fn aliases_instantiate_pending_free_terms_and_preserve_erased_outer_requirements() {
-    let (inputs, _, _) = interface("", "type Checked[T:Copy]=I64\ntype P[T]=fnptr()->Checked[T]\nfn f[T](p:P[T],w:Checked[T])->I64{0}").unwrap();
+    let (inputs, _, _) = interface("", "type Checked[T:Copy]=i64\ntype P[T]=fnptr()->Checked[T]\nfn f[T](p:P[T],w:Checked[T])->i64{0}").unwrap();
     assert_eq!(pointer(&inputs[0]).result, Ty::Integer(IntegerType::I64));
-    let (_, _, assumptions) = interface("", "type Checked[T:Copy]=I64\ntype Erase[T]=fnptr()->I64\nfn f[T](p:Erase[Checked[T]])->I64{0}").unwrap();
+    let (_, _, assumptions) = interface("", "type Checked[T:Copy]=i64\ntype Erase[T]=fnptr()->i64\nfn f[T](p:Erase[Checked[T]])->i64{0}").unwrap();
     assert!(
         assumptions.contains(&TypeRequirement::Copy(Ty::Parameter(TypeParameter {
             owner: Owner::Function(0),
@@ -315,7 +315,7 @@ fn aliases_instantiate_pending_free_terms_and_preserve_erased_outer_requirements
 fn alias_arguments_insert_complete_independent_invocation_frames() {
     let (inputs, _, _) = interface(
         "",
-        "type P[T]=fnptr(T)->I64\nfn f(p:P[fnptr(ref I64)->ref I64])->I64{0}",
+        "type P[T]=fnptr(T)->i64\nfn f(p:P[fnptr(ref i64)->ref i64])->i64{0}",
     )
     .unwrap();
     let inner = pointer(&pointer(&inputs[0]).params[0]);
@@ -329,7 +329,7 @@ fn alias_arguments_insert_complete_independent_invocation_frames() {
 
 #[test]
 fn nominal_owners_keep_pointer_domains_private_and_later_nominal_inputs_supply_real_facts() {
-    let program = checked("type Checked[T:Copy]=I64\n@derive(Copy) struct Holder[T]{callback:fnptr(Checked[T])->Bool}\n@derive(Copy) enum Choice[T]{Some(fnptr(Checked[T])->Bool),None}").unwrap();
+    let program = checked("type Checked[T:Copy]=i64\n@derive(Copy) struct Holder[T]{callback:fnptr(Checked[T])->bool}\n@derive(Copy) enum Choice[T]{Some(fnptr(Checked[T])->bool),None}").unwrap();
     assert!(program.records[0].type_requirements.is_empty());
     assert!(program.enums[0].type_requirements.is_empty());
     for ty in [
@@ -340,10 +340,10 @@ fn nominal_owners_keep_pointer_domains_private_and_later_nominal_inputs_supply_r
         assert!(!program.contains_borrow(&ty));
     }
     for params in [
-        "p:fnptr()->Checked[Result[T,I64]],w:Witness[T]",
-        "w:Witness[T],p:fnptr()->Checked[Result[T,I64]]",
+        "p:fnptr()->Checked[Result[T,i64]],w:Witness[T]",
+        "w:Witness[T],p:fnptr()->Checked[Result[T,i64]]",
     ] {
-        let program = checked(&format!("type Checked[T:Copy]=I64\nstruct Witness[T]{{value:Checked[T]}}\nfn f[T]({params})->I64{{0}}")).unwrap();
+        let program = checked(&format!("type Checked[T:Copy]=i64\nstruct Witness[T]{{value:Checked[T]}}\nfn f[T]({params})->i64{{0}}")).unwrap();
         assert!(
             program.signatures[0]
                 .type_requirements
@@ -359,18 +359,18 @@ fn nominal_owners_keep_pointer_domains_private_and_later_nominal_inputs_supply_r
 fn nominal_copy_proof_is_structural_but_requires_the_positive_marker() {
     interface(
         "@derive(Copy) struct Wrapper[T]{value:T}",
-        "type Checked[T:Copy]=I64\nfn f[T](p:fnptr(Checked[T])->Checked[Wrapper[T]])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f[T](p:fnptr(Checked[T])->Checked[Wrapper[T]])->i64{0}",
     )
     .unwrap();
     let error = interface(
         "struct Wrapper[T]{value:T}",
-        "type Checked[T:Copy]=I64\nfn f[T](p:fnptr(Checked[T])->Checked[Wrapper[T]])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f[T](p:fnptr(Checked[T])->Checked[Wrapper[T]])->i64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "T001");
     interface(
         "@derive(Copy) struct Phantom[T]{}",
-        "type Checked[T:Copy]=I64\nfn f(p:fnptr()->Checked[Phantom[Bytes]])->I64{0}",
+        "type Checked[T:Copy]=i64\nfn f(p:fnptr()->Checked[Phantom[Bytes]])->i64{0}",
     )
     .unwrap();
 }
@@ -378,19 +378,19 @@ fn nominal_copy_proof_is_structural_but_requires_the_positive_marker() {
 #[test]
 fn output_elision_uses_unary_correlated_static_and_fixed_sources_not_new_binders() {
     for source in [
-        "fn f(p:fnptr(ref I64)->ref I64)->I64{0}",
-        "fn f(p:for[origin a] fnptr(ref[a] I64,ref[a] I64)->ref I64)->I64{0}",
-        "fn f(p:fnptr(ref[static] I64)->ref I64)->I64{0}",
-        "fn f['a](p:fnptr(ref[a] I64)->ref I64)->I64{0}",
+        "fn f(p:fnptr(ref i64)->ref i64)->i64{0}",
+        "fn f(p:for[origin a] fnptr(ref[a] i64,ref[a] i64)->ref i64)->i64{0}",
+        "fn f(p:fnptr(ref[static] i64)->ref i64)->i64{0}",
+        "fn f['a](p:fnptr(ref[a] i64)->ref i64)->i64{0}",
     ] {
         let (inputs, _, _) = interface("", source).unwrap();
         let contract = pointer(&inputs[0]);
         assert_eq!(contract.params[0], contract.result, "{source}");
     }
     for source in [
-        "fn f(p:fnptr()->ref I64)->I64{0}",
-        "fn f(p:fnptr(ref I64,ref I64)->ref I64)->I64{0}",
-        "fn f(p:fnptr(ref ByteView,ByteView)->ByteView)->I64{0}",
+        "fn f(p:fnptr()->ref i64)->i64{0}",
+        "fn f(p:fnptr(ref i64,ref i64)->ref i64)->i64{0}",
+        "fn f(p:fnptr(ref ByteView,ByteView)->ByteView)->i64{0}",
     ] {
         assert_eq!(interface("", source).unwrap_err().code, "B003", "{source}");
     }
@@ -398,7 +398,7 @@ fn output_elision_uses_unary_correlated_static_and_fixed_sources_not_new_binders
 
 #[test]
 fn real_header_invalid_generic_pointer_reports_copy_not_a_signature_panic() {
-    let error = checked("type Checked[T:Copy]=I64\nfn f[T](p:fnptr()->Checked[T])->I64{0}")
+    let error = checked("type Checked[T:Copy]=i64\nfn f[T](p:fnptr()->Checked[T])->i64{0}")
         .err()
         .expect("invalid pointer output");
     assert_eq!(error.code, "T001");
@@ -407,8 +407,8 @@ fn real_header_invalid_generic_pointer_reports_copy_not_a_signature_panic() {
 
 #[test]
 fn aliases_wait_for_final_nominal_fields_and_keep_identical_erased_shapes_distinct() {
-    checked("type Checked[T:Copy]=I64\ntype P=fnptr()->Checked[Later]\n@derive(Copy) struct Later{value:I64}\nfn value()->I64{7}\nfn main()->I64{let f:P=value;f()}").unwrap();
-    let program = checked("struct Need['a,'b] where 'a:'b {}\ntype Erase[T]=I64\ntype P['a,'b]=fnptr(Erase[Need['a,'b]])->I64\nfn f['a,'b,'c,'d](p:P['a,'b],q:P['c,'d])->I64{0}").unwrap();
+    checked("type Checked[T:Copy]=i64\ntype P=fnptr()->Checked[Later]\n@derive(Copy) struct Later{value:i64}\nfn value()->i64{7}\nfn main()->i64{let f:P=value;f()}").unwrap();
+    let program = checked("struct Need['a,'b] where 'a:'b {}\ntype Erase[T]=i64\ntype P['a,'b]=fnptr(Erase[Need['a,'b]])->i64\nfn f['a,'b,'c,'d](p:P['a,'b],q:P['c,'d])->i64{0}").unwrap();
     let signature = &program.signatures[0];
     assert_eq!(signature.bounds.iter().count(), 0);
     let origin = |index| Origin::Parameter {
@@ -434,7 +434,7 @@ fn aliases_wait_for_final_nominal_fields_and_keep_identical_erased_shapes_distin
 
 #[test]
 fn local_free_output_obligations_survive_for_operational_admission_but_bound_goals_do_not() {
-    let program = checked("fn host[T](x:T)->I64{0}").unwrap();
+    let program = checked("fn host[T](x:T)->i64{0}").unwrap();
     let span = Span {
         source: 0,
         start: 0,
@@ -495,8 +495,8 @@ fn local_free_output_obligations_survive_for_operational_admission_but_bound_goa
 fn actual_local_applications_prove_copy_instead_of_discarding_unknown_requirements() {
     for source in [
         "fn id[T:Copy](x:T)->T{x}\nfn f[T](x:T)->T{id(x)}",
-        "type Checked[T:Copy]=I64\nfn f[T](x:T)->I64{let n:Checked[T]=0;n}",
-        "type Checked[T:Copy]=I64\nfn id[T:Copy](x:T)->T{x}\nfn f[T](p:fnptr(Checked[T])->Bool,x:T)->T{id(x)}",
+        "type Checked[T:Copy]=i64\nfn f[T](x:T)->i64{let n:Checked[T]=0;n}",
+        "type Checked[T:Copy]=i64\nfn id[T:Copy](x:T)->T{x}\nfn f[T](p:fnptr(Checked[T])->bool,x:T)->T{id(x)}",
     ] {
         let error = checked(source).err().expect("unknown Copy must be proved");
         assert_eq!(error.code, "T001", "{source}: {error:?}");
@@ -504,8 +504,8 @@ fn actual_local_applications_prove_copy_instead_of_discarding_unknown_requiremen
     }
     for source in [
         "fn id[T:Copy](x:T)->T{x}\nfn f[T:Copy](x:T)->T{id(x)}",
-        "fn id[T:Copy](x:T)->T{x}\nfn f[T:Copy](x:Result[T,I64])->Result[T,I64]{id(x)}",
-        "type Checked[T:Copy]=I64\nfn id[T:Copy](x:T)->T{x}\nfn f[T](witness:Checked[T],x:T)->T{id(x)}",
+        "fn id[T:Copy](x:T)->T{x}\nfn f[T:Copy](x:Result[T,i64])->Result[T,i64]{id(x)}",
+        "type Checked[T:Copy]=i64\nfn id[T:Copy](x:T)->T{x}\nfn f[T](witness:Checked[T],x:T)->T{id(x)}",
     ] {
         checked(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
@@ -513,7 +513,7 @@ fn actual_local_applications_prove_copy_instead_of_discarding_unknown_requiremen
 
 #[test]
 fn pointer_is_copy_and_outlives_independently_of_signature_dependencies() {
-    let (inputs, _, _) = interface("", "fn f[T](p:fnptr(T,ByteView)->I64)->I64{0}").unwrap();
+    let (inputs, _, _) = interface("", "fn f[T](p:fnptr(T,ByteView)->i64)->i64{0}").unwrap();
     let ty = &inputs[0];
     let program = crate::check::check(&[Input {
         name: "empty".into(),

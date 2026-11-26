@@ -1,29 +1,29 @@
 
-struct Row { left: I64, right: I64, data: Bytes }
-fn read(value: ref I64) -> I64 { deref value }
-fn edit(value: mut I64) -> void { deref value = deref value + 1 }
+struct Row { left: i64, right: i64, data: Bytes }
+fn read(value: ref i64) -> i64 { deref value }
+fn edit(value: mut i64) -> void { deref value = deref value + 1 }
 fn field(row: ref Row) -> ref Bytes { ref row.data }
-fn left(row: mut Row) -> mut I64 { mut row.left }
-fn choose['a, 'b, 'out](a: ref[a] I64, b: ref[b] I64, first: Bool) -> ref[out] I64
+fn left(row: mut Row) -> mut i64 { mut row.left }
+fn choose['a, 'b, 'out](a: ref[a] i64, b: ref[b] i64, first: bool) -> ref[out] i64
 where 'a: 'out, 'b: 'out { if first { a } else { b } }
 fn prefix(view: ByteView, end: int) -> ByteView { view.slice(0, end) }
-fn shared_child['slot,'data](parent: ref[slot] mut[data] I64) -> ref[slot] I64 { ref deref deref parent }
-fn exclusive_child['slot,'data](parent: mut[slot] mut[data] I64) -> mut[slot] I64 { mut deref deref parent }
-fn snapshot(value: ref I64, ignored: I64) -> I64 { deref value }
+fn shared_child['slot,'data](parent: ref[slot] mut[data] i64) -> ref[slot] i64 { ref deref deref parent }
+fn exclusive_child['slot,'data](parent: mut[slot] mut[data] i64) -> mut[slot] i64 { mut deref deref parent }
+fn snapshot(value: ref i64, ignored: i64) -> i64 { deref value }
 fn save['a](target: mut ByteView['a], source: ByteView['a]) -> void { deref target = source }
-fn save_child['a](target: mut ref[a] I64, source: ref[a] I64) -> void { deref target = source }
-fn choose_taken['a](a:mut[a] I64,b:mut[a] I64,first:Bool)->mut[a] I64{
+fn save_child['a](target: mut ref[a] i64, source: ref[a] i64) -> void { deref target = source }
+fn choose_taken['a](a:mut[a] i64,b:mut[a] i64,first:bool)->mut[a] i64{
     if first {return forward_taken(move a)}
     move b
 }
-fn roundtrip(var value:mut I64)->mut I64{
+fn roundtrip(var value:mut i64)->mut i64{
     var i=0
     while i<2 {value=relay_taken(move value);i=i+1}
     move value
 }
-fn forward_taken(value:mut I64)->mut I64{relay_taken(move value)}
-fn relay_taken(value:mut I64)->mut I64{move value}
-fn correlated(first:Bool)->I64{
+fn forward_taken(value:mut i64)->mut i64{relay_taken(move value)}
+fn relay_taken(value:mut i64)->mut i64{move value}
+fn correlated(first:bool)->i64{
     var a=1
     var b=2
     var parent=mut a
@@ -39,7 +39,7 @@ fn correlated(first:Bool)->I64{
     deref parent
 }
 enum Side{Left,Right}
-fn correlated_match(side:Side)->I64{
+fn correlated_match(side:Side)->i64{
     var a=1
     var b=2
     var parent=mut a
@@ -53,7 +53,7 @@ fn correlated_match(side:Side)->I64{
     deref child=40
     deref parent
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var count = 1
     print_i64(read(ref count))?
     edit(mut count)

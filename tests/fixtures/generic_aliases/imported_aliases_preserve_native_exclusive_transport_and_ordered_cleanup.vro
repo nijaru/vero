@@ -1,11 +1,11 @@
 
 import "aliases.vro" as types
-struct Guard { value:I64 }
+struct Guard { value:i64 }
 impl Drop for Guard {
     fn drop(self:mut Guard)->void { let _=print_i64(self.value) }
 }
-fn forward['a](x:types.Ref['a,I64])->types.Id[mut[a] I64] { x }
-fn main()->I64 {
+fn forward['a](x:types.Ref['a,i64])->types.Id[mut[a] i64] { x }
+fn main()->i64 {
     var n=7
     let p:types.Id[_]=forward(mut n)
     deref p=9
@@ -17,7 +17,7 @@ fn main()->I64 {
     guards.push(Err(()))
     guards.push(Ok(Guard{value:2}))
     {
-        let value:types.Either[_,Never]=Ok(Guard{value:3})
+        let value:types.Either[_,never]=Ok(Guard{value:3})
         match value { Ok(g)=>{let _=print_i64(g.value)}, }
     }
     var buffer:types.Id=bytes()

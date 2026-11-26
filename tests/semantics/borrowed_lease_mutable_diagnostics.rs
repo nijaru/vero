@@ -173,7 +173,7 @@ fn a_view_into_an_owned_argument_still_blocks_its_acquisition() {
         r#"
 {RECOVERY}
 struct Holder {{ diagnostic: Diagnostic }}
-fn main()->I64 {{
+fn main()->i64 {{
     var owner = Holder {{ diagnostic: Diagnostic {{ code:0, phase:Phase.Fresh(0) }} }}
     let control = mut owner.diagnostic
     let other = Holder {{ diagnostic: Diagnostic {{ code:1, phase:Phase.Fresh(0) }} }}

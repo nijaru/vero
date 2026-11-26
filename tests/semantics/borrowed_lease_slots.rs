@@ -4,13 +4,13 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const RETAINER: &str = r#"
-pub fn retain[T](keep:Bool,slot:mut Result[T,I64])->void{if not keep{deref slot=Err(0)}}
-pub fn relay[T](keep:Bool,slot:mut Result[T,I64])->void{retain(keep,slot)}
-pub fn reverse[T](keep:Bool,slot:mut Result[I64,T])->void{if not keep{deref slot=Ok(0)}}
-pub fn ignore[T](slot:mut Result[T,I64])->void{let moved=slot;let _=moved}
+pub fn retain[T](keep:bool,slot:mut Result[T,i64])->void{if not keep{deref slot=Err(0)}}
+pub fn relay[T](keep:bool,slot:mut Result[T,i64])->void{retain(keep,slot)}
+pub fn reverse[T](keep:bool,slot:mut Result[i64,T])->void{if not keep{deref slot=Ok(0)}}
+pub fn ignore[T](slot:mut Result[T,i64])->void{let moved=slot;let _=moved}
 pub enum Maybe[T]{Kept(T),Empty}
 impl[T] Drop for Maybe[T]{fn drop(self:mut Maybe[T])->void{let _=print_i64(101)}}
-pub fn nominal[T](keep:Bool,slot:mut Maybe[T])->void{if not keep{deref slot=Maybe.Empty}}
+pub fn nominal[T](keep:bool,slot:mut Maybe[T])->void{if not keep{deref slot=Maybe.Empty}}
 "#;
 
 fn resources() -> Directory {
@@ -30,14 +30,14 @@ fn optional_slots_keep_receiver_loans_and_republished_backings() {
             r#"{}
 {RETAINER}
 struct Pair[T]{{left:T,right:T}}
-fn exercise()->Result[I64,IoError]{{
+fn exercise()->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var first=Pool.new(mut x);var second=Pool.new(mut y)
         {{
             let left=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var slot:Result[Pair[Lease[mut I64]],I64]=Ok(Pair{{left:left,right:right}})
+            var slot:Result[Pair[Lease[mut i64]],i64]=Ok(Pair{{left:left,right:right}})
             ignore(mut slot);relay(false,mut slot)
             {inside}
         }}
@@ -47,7 +47,7 @@ fn exercise()->Result[I64,IoError]{{
     }}
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{exercise()}}
+fn main()->Result[i64,IoError]{{exercise()}}
 "#,
             include_str!("../../examples/resources/pool.vro")
         )
@@ -77,11 +77,11 @@ fn slot_calls_require_ready_payloads_and_preserve_external_shared_copies() {
         format!(
             r#"
 {RETAINER}
-struct Observe['a]{{p:mut[a] I64}}
+struct Observe['a]{{p:mut[a] i64}}
 impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
-fn main()->I64{{
+fn main()->i64{{
     var n=7
-    var slot:Result[Observe,I64]=Ok(Observe{{p:mut n}})
+    var slot:Result[Observe,i64]=Ok(Observe{{p:mut n}})
     {before}
     retain(false,mut slot)
     {after}
@@ -105,7 +105,7 @@ fn main()->I64{{
 
     let program = |mutation| {
         format!(
-            "{RETAINER}\nfn main()->I64{{var n=7;let original=ref n;var slot:Result[ref I64,I64]=Ok(original);retain(false,mut slot);{mutation};deref original}}"
+            "{RETAINER}\nfn main()->i64{{var n=7;let original=ref n;var slot:Result[ref i64,i64]=Ok(original);retain(false,mut slot);{mutation};deref original}}"
         )
     };
     vero::check_source(&program("")).expect("discarding a copied payload preserves its original");

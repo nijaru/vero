@@ -4,28 +4,28 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const WRAPPER: &str = r#"
-pub struct MaybeBox[T]{pub value:Result[T,I64]}
+pub struct MaybeBox[T]{pub value:Result[T,i64]}
 pub struct WholeBox[T]{pub value:T}
-pub struct Nested[T]{pub marker:I64,pub inner:MaybeBox[T]}
-pub struct Deep[T]{pub inner:Nested[T],pub flag:Bool}
+pub struct Nested[T]{pub marker:i64,pub inner:MaybeBox[T]}
+pub struct Deep[T]{pub inner:Nested[T],pub flag:bool}
 pub struct Outer[T]{pub value:T}
-pub fn deep_reverse[T](keep:Bool,value:T)->Outer[Outer[Reversed[T]]]{
+pub fn deep_reverse[T](keep:bool,value:T)->Outer[Outer[Reversed[T]]]{
     Outer{value:Outer{value:reverse(keep,value)}}
 }
-pub fn nested[T](keep:Bool,value:T)->Deep[T]{
+pub fn nested[T](keep:bool,value:T)->Deep[T]{
     Deep{inner:Nested{marker:23,inner:make(keep,value)},flag:keep}
 }
-pub struct Code{pub value:I64}
-pub fn affine[T](keep:Bool,value:T)->Result[T,Code]{
+pub struct Code{pub value:i64}
+pub fn affine[T](keep:bool,value:T)->Result[T,Code]{
     if keep{Ok(value)}else{let _=value;Err(Code{value:31})}
 }
-pub struct Reversed[T]{pub marker:I64,pub value:Result[I64,T],pub flag:Bool}
-pub fn make[T](keep:Bool,value:T)->MaybeBox[T]{
+pub struct Reversed[T]{pub marker:i64,pub value:Result[i64,T],pub flag:bool}
+pub fn make[T](keep:bool,value:T)->MaybeBox[T]{
     if keep{MaybeBox{value:Ok(value)}}else{let _=value;MaybeBox{value:Err(31)}}
 }
 pub fn whole[T](value:T)->WholeBox[T]{WholeBox{value}}
-pub fn optional[T](value:T)->Result[T,I64]{Ok(value)}
-pub fn reverse[T](keep:Bool,value:T)->Reversed[T]{
+pub fn optional[T](value:T)->Result[T,i64]{Ok(value)}
+pub fn reverse[T](keep:bool,value:T)->Reversed[T]{
     let value=if keep{Err(value)}else{let _=value;Ok(31)}
     Reversed{marker:23,value,flag:keep}
 }
@@ -42,14 +42,14 @@ fn program(construction: &str, inside: &str, after: &str) -> String {
 
 fn exercise(name: &str, construction: &str, inside: &str, after: &str) -> String {
     format!(
-        r#"fn {name}()->Result[I64,IoError]{{
+        r#"fn {name}()->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var items:List[Lease[mut I64]]=list();items.push(left);items.push(right)
+            var items:List[Lease[mut i64]]=list();items.push(left);items.push(right)
             let result={construction}
             {inside}
         }}
@@ -127,14 +127,14 @@ import "pool.vro"
 import "wrapper.vro"
 struct Observe[T]{item:T}
 impl[T] Drop for Observe[T]{fn drop(self:mut Observe[T])->void{let _=print_i64(909)}}
-fn exercise(keep:Bool)->Result[I64,IoError]{
+fn exercise(keep:bool)->Result[i64,IoError]{
     var x=7;var y=9
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[mut I64]]=list();items.push(left);items.push(right)
+            var items:List[pool.Lease[mut i64]]=list();items.push(left);items.push(right)
             let result=FACTORY(keep,Observe{item:items})
             print_i64(RESULT.marker)?
             match ref RESULT.value{
@@ -151,7 +151,7 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
     }
     print_i64(x+y)?;Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}
 "#;
     for (factory, result) in [
         ("wrapper.reverse", "result"),

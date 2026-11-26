@@ -7,18 +7,18 @@ use support::{Directory, expect};
 fn local_components_follow_insertions_assignments_and_later_contracts() {
     let declarations = r#"
 @derive(Copy)
-struct Row { n: I64 }
-fn integers(values: ref List[U16]) -> I64 { I64.from(values[0]) }
-fn result(value: Result[U8, IoError]) -> I64 {
-    match value { Ok(n) => { I64.from(n) }, Err(_) => { 0 } }
+struct Row { n: i64 }
+fn integers(values: ref List[u16]) -> i64 { i64.from(values[0]) }
+fn result(value: Result[u8, IoError]) -> i64 {
+    match value { Ok(n) => { i64.from(n) }, Err(_) => { 0 } }
 }
-fn consume(value: Result[Bytes, Bool]) -> I64 {
-    match value { Ok(data) => { I64.from(data.len()) }, Err(_) => { 0 } }
+fn consume(value: Result[Bytes, bool]) -> i64 {
+    match value { Ok(data) => { i64.from(data.len()) }, Err(_) => { 0 } }
 }
-fn number(n: U8) -> void {}
-fn empty(value: Result[Never, void]) -> I64 { 0 }
-fn dead(values: ref List[Never]) -> I64 { 0 }
-fn pair(left: I64, right: I64) -> I64 { left + right }
+fn number(n: u8) -> void {}
+fn empty(value: Result[never, void]) -> i64 { 0 }
+fn dead(values: ref List[never]) -> i64 { 0 }
+fn pair(left: i64, right: i64) -> i64 { left + right }
 "#;
     for body in [
         "var values=list();values.push(65535);integers(ref values)",
@@ -34,18 +34,18 @@ fn pair(left: I64, right: I64) -> I64 { left + right }
         "var values=list();let _=loop{if true{break values[0]}else{break true}};dead(ref values)",
         "var values=list();pair(values[0]+1,dead(ref values))",
         "var values=list();let n=-values[0];values.push(1);n",
-        "var values=list();let tag:Result[I64,Bool]=Ok(1);let _=match tag{Ok(_)=>{values[0]},Err(_)=>{2}};integers(ref values)",
-        "var values=list();values.push(list());let _:List[List[Bool]]=values;0",
-        "var values=list();let item=values[0];let count=match item{Ok(n)=>{n},Err(_)=>{0}};values.push(Err(false));let _:List[Result[I64,Bool]]=values;count",
+        "var values=list();let tag:Result[i64,bool]=Ok(1);let _=match tag{Ok(_)=>{values[0]},Err(_)=>{2}};integers(ref values)",
+        "var values=list();values.push(list());let _:List[List[bool]]=values;0",
+        "var values=list();let item=values[0];let count=match item{Ok(n)=>{n},Err(_)=>{0}};values.push(Err(false));let _:List[Result[i64,bool]]=values;count",
         "let value=Err(IoError.Read);result(value)",
         "let value=if true{Ok(7)}else{Err(IoError.Read)};result(value)",
         "var value=Ok(bytes());value=Err(false);consume(value)",
-        "var values=list();var inner=list();inner.push(7);values.push(inner);I64.from(values.len())",
-        "var saved=list();saved.push(b\"A\");var data=bytes();saved.push(data.view());I64.from(saved[0].len())",
-        "var data=bytes();var saved=list();saved.push(data.view());saved.push(b\"A\");I64.from(saved[0].len())",
-        "let error=Err(false);var values=list();values.push(error);let _:List[Result[I64,Bool]]=values;0",
+        "var values=list();var inner=list();inner.push(7);values.push(inner);i64.from(values.len())",
+        "var saved=list();saved.push(b\"A\");var data=bytes();saved.push(data.view());i64.from(saved[0].len())",
+        "var data=bytes();var saved=list();saved.push(data.view());saved.push(b\"A\");i64.from(saved[0].len())",
+        "let error=Err(false);var values=list();values.push(error);let _:List[Result[i64,bool]]=values;0",
     ] {
-        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
     }
 }
@@ -61,7 +61,7 @@ fn unresolved_conflicting_and_recursive_components_diagnose_without_defaults() {
         "var values=list();values.push(values);0",
         "var a=list();var b=list();a.push(b);b.push(a);0",
     ] {
-        let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, "T001", "{body}: {}", error.message);
@@ -72,27 +72,27 @@ fn unresolved_conflicting_and_recursive_components_diagnose_without_defaults() {
 fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
     for (body, code) in [
         (
-            "var values=list();values.push(bytes());let other=values;I64.from(values.len()+other.len())",
+            "var values=list();values.push(bytes());let other=values;i64.from(values.len()+other.len())",
             "B001",
         ),
         (
-            "var saved=list();{let data=bytes();saved.push(data.view())};I64.from(saved[0].len())",
+            "var saved=list();{let data=bytes();saved.push(data.view())};i64.from(saved[0].len())",
             "B003",
         ),
         (
-            "var saved=list();saved.push(bytes().view());I64.from(saved.len())",
+            "var saved=list();saved.push(bytes().view());i64.from(saved.len())",
             "B003",
         ),
         (
-            "var data=bytes();var saved=list();saved.push(data.view());data.push(65);I64.from(saved[0].len())",
+            "var data=bytes();var saved=list();saved.push(data.view());data.push(65);i64.from(saved[0].len())",
             "B002",
         ),
         (
-            "var values=list();values.push(bytes());let stolen=values[0];I64.from(stolen.len())",
+            "var values=list();values.push(bytes());let stolen=values[0];i64.from(stolen.len())",
             "B001",
         ),
     ] {
-        let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {}", error.message);
@@ -102,13 +102,13 @@ fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
 #[test]
 fn native_component_inference_matches_annotations_and_once_only_cleanup() {
     let source = r#"
-struct Item { id: I64 }
+struct Item { id: i64 }
 impl Drop for Item { fn drop(self: mut Item) -> void { let _=print_i64(self.id) } }
-fn first(values: ref List[U16]) -> I64 { I64.from(values[0]) }
-fn consume(value: Result[Item, Bool]) -> I64 {
+fn first(values: ref List[u16]) -> i64 { i64.from(values[0]) }
+fn consume(value: Result[Item, bool]) -> i64 {
     match value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var values LIST_TYPE = list()
     values.push(65535)
     print_i64(first(ref values))?
@@ -132,8 +132,8 @@ fn main() -> Result[I64, IoError] {
         ("inferred", "", "", ""),
         (
             "annotated",
-            ":List[U16]",
-            ":Result[Item,Bool]",
+            ":List[u16]",
+            ":Result[Item,bool]",
             ":List[ByteView]",
         ),
     ] {

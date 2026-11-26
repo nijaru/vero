@@ -22,13 +22,13 @@ fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
         b"",
     );
 
-    const RECORD: &str = "struct Pair['r]{view:ref[r] I64,value:I64}";
+    const RECORD: &str = "struct Pair['r]{view:ref[r] i64,value:i64}";
     let legal = format!(
-        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:ref n,value:n+1}};deref pair.view+pair.value}}"
+        "{RECORD}\nfn main()->i64{{var n=1;let pair=Pair{{view:ref n,value:n+1}};deref pair.view+pair.value}}"
     );
     vero::check_source(&legal).unwrap();
     let conflict = format!(
-        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:ref n,value:{{n=3;2}}}};deref pair.view}}"
+        "{RECORD}\nfn main()->i64{{var n=1;let pair=Pair{{view:ref n,value:{{n=3;2}}}};deref pair.view}}"
     );
     let error = vero::check_source(&conflict).err().expect("prepared loan");
     assert_eq!(error.code, "B002", "{error:?}");
@@ -39,21 +39,21 @@ fn products_activate_direct_borrows_after_later_fields() {
     let directory = Directory::new();
     let binary = directory.build(
         r#"
-struct Pair['a, 'b] { a: mut[a] I64, b: mut[b] I64, value: I64 }
-struct Trace { id: I64 }
+struct Pair['a, 'b] { a: mut[a] i64, b: mut[b] i64, value: i64 }
+struct Trace { id: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) { let _ = print_i64(self.id) }
 }
-struct Guard['a] { target: mut[a] I64 }
+struct Guard['a] { target: mut[a] i64 }
 impl['a] Drop for Guard['a] {
     fn drop(self: mut Guard['a]) { let _ = print_i64(deref self.target) }
 }
-fn abandon() -> I64 {
+fn abandon() -> i64 {
     var n = 11
     var guard = Guard {target: mut n}
     let _ = (Trace {id: 7}, mut guard, { return 23 })
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     var m = 2
     let pair = Pair {b: mut m, a: mut n, value: n + m}
@@ -78,7 +78,7 @@ fn main() -> I64 {
         ("(({mut n}), n+1)", "live loan"),
         ("((mut n,), n+1)", "live loan"),
     ] {
-        let source = format!("fn main()->I64{{var n=1;let _={expression};0}}");
+        let source = format!("fn main()->i64{{var n=1;let _={expression};0}}");
         let error = vero::check_source(&source).err().expect("invalid product");
         assert_eq!(error.code, "B002", "{expression}: {error:?}");
         assert!(error.message.contains(reason), "{expression}: {error:?}");
@@ -90,18 +90,18 @@ fn named_calls_prepare_in_written_order_deliver_in_parameter_order_and_cancel_cl
     let directory = Directory::new();
     let binary = directory.build(
         r#"
-struct Token { id: I64 }
+struct Token { id: i64 }
 impl Drop for Token {
     fn drop(self: mut Token) { let _ = print_i64(self.id) }
 }
-fn mark(id: I64) -> Token {
+fn mark(id: i64) -> Token {
     let _ = print_i64(id * 10)
     Token {id: id}
 }
 fn inspect(left: Token, right: Token) {
     assert(left.id == 1 and right.id == 2)
 }
-fn abandon() -> I64 {
+fn abandon() -> i64 {
     inspect(right: mark(3), left: { return 7 })
 }
 struct State { value: int }
@@ -111,7 +111,7 @@ impl State {
     }
 }
 fn sink(slot: mut int, value: int) { deref slot = value }
-fn main() -> I64 {
+fn main() -> i64 {
     inspect(right: mark(2), left: mark(1))
     let _ = print_i64(abandon())
     var state = State {value: 3}
@@ -154,7 +154,7 @@ fn named_calls_reject_unknown_duplicate_and_missing_parameters() {
         ),
     ] {
         let source = format!(
-            "fn f(left:I64,right:I64)->I64{{left+right}};fn main()->I64{{let callback=f;{expression}}}"
+            "fn f(left:i64,right:i64)->i64{{left+right}};fn main()->i64{{let callback=f;{expression}}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -169,7 +169,7 @@ fn named_calls_reject_unknown_duplicate_and_missing_parameters() {
     }
 }
 
-const HEADER: &str = "fn set_to(slot:mut I64,value:I64)->void{deref slot=value}\nfn pair(a:mut I64,b:mut I64)->void{deref a=1;deref b=2}";
+const HEADER: &str = "fn set_to(slot:mut i64,value:i64)->void{deref slot=value}\nfn pair(a:mut i64,b:mut i64)->void{deref a=1;deref b=2}";
 
 #[test]
 fn native_exclusive_list_projection_reserves_the_selected_list_and_transfers_descriptors() {
@@ -179,10 +179,10 @@ fn native_exclusive_list_projection_reserves_the_selected_list_and_transfers_des
 fn fill(data: mut Slice[int], value: int) {
     data[0] = value
 }
-fn abandon(var values: List[int]) -> I64 {
-    fill(mut values, { return I64.from(values.len()) })
+fn abandon(var values: List[int]) -> i64 {
+    fill(mut values, { return i64.from(values.len()) })
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var rows: List[int] = list()
     rows.push(0)
     let call: fnptr(mut Slice[int], int) -> void = fill
@@ -238,7 +238,7 @@ fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
         ("fill(ref rows,1)", "T001", "expected mut", "ref rows"),
     ] {
         let source = format!(
-            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->I64{{var rows:List[int]=list();rows.push(0);{body};0}}"
+            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->i64{{var rows:List[int]=list();rows.push(0);{body};0}}"
         );
         crate::rejected_at(&source, code, reason, operation);
     }
@@ -258,7 +258,7 @@ fn only_immediate_addresses_defer_exclusive_activation() {
         "set_to(mut n,loop{var other=1;set_to(mut other,{break n+2})});n",
         "var p=mut n;set_to(mut deref p,{if true{p=mut m};3});let v=deref p;n+v",
     ] {
-        let source = format!("{HEADER}\nfn main()->I64{{var n=7;var m=9;{body}}}");
+        let source = format!("{HEADER}\nfn main()->i64{{var n=7;var m=9;{body}}}");
         vero::check_source(&source).unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for body in [
@@ -274,14 +274,14 @@ fn only_immediate_addresses_defer_exclusive_activation() {
         "let child=mut n;set_to(mut n,0);deref child",
         "var p=mut n;let outer=mut p;set_to(mut deref deref outer,{deref outer=mut m;1});n",
     ] {
-        let source = format!("{HEADER}\nfn main()->I64{{var n=7;var m=9;{body}}}");
+        let source = format!("{HEADER}\nfn main()->i64{{var n=7;var m=9;{body}}}");
         let error = vero::check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, "B002", "{body}: {error:?}");
     }
     let source = format!(
-        "{HEADER}\nfn identity(p:mut I64)->mut I64{{p}}\nfn main()->I64{{var n=7;set_to(identity(mut n),n+1);n}}"
+        "{HEADER}\nfn identity(p:mut i64)->mut i64{{p}}\nfn main()->i64{{var n=7;set_to(identity(mut n),n+1);n}}"
     );
     assert_eq!(
         vero::check_source(&source)
@@ -295,28 +295,28 @@ fn only_immediate_addresses_defer_exclusive_activation() {
 #[test]
 fn builtin_receivers_share_the_reservation_lifecycle() {
     for body in [
-        "var values:List[int]=list();values.push(values.len());I64.from(values[0])",
-        "var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);I64.from(bytes.at(0))",
-        "var bytes=bytes();let view=bytes.view();bytes.push(U8.from(view.len()));I64.from(bytes.len())",
-        "var bytes=bytes();let p=mut bytes;p.push(U8.from(p.len()));I64.from(p.len())",
+        "var values:List[int]=list();values.push(values.len());i64.from(values[0])",
+        "var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
+        "var bytes=bytes();let view=bytes.view();bytes.push(u8.from(view.len()));i64.from(bytes.len())",
+        "var bytes=bytes();let p=mut bytes;p.push(u8.from(p.len()));i64.from(p.len())",
         "var bytes=bytes();let p=mut bytes;p.push({return 8})",
     ] {
-        vero::check_source(&format!("fn main()->I64{{{body}}}"))
+        vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for (body, code) in [
         (
-            "var bytes=bytes();let view=bytes.view();bytes.push(1);I64.from(view.len())",
+            "var bytes=bytes();let view=bytes.view();bytes.push(1);i64.from(view.len())",
             "B002",
         ),
         ("var bytes=bytes();bytes.push({bytes.push(1);2});0", "B002"),
         (
-            "var bytes=bytes();(mut bytes).push(U8.from(bytes.len()));0",
+            "var bytes=bytes();(mut bytes).push(u8.from(bytes.len()));0",
             "B002",
         ),
         ("var bytes=bytes();let p=ref bytes;p.push(1);0", "B004"),
     ] {
-        let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {error:?}");
@@ -340,16 +340,16 @@ fn builtin_receivers_share_the_reservation_lifecycle() {
 fn native_activation_captures_addresses_and_cancels_before_crossed_cleanup() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"{HEADER}
-struct Cell{{value:I64}}
-impl Cell{{fn set(self:mut Cell,value:I64)->void{{self.value=value}}}}
-struct Guard['data]{{slot:mut[data] I64,tag:I64}}
+struct Cell{{value:i64}}
+impl Cell{{fn set(self:mut Cell,value:i64)->void{{self.value=value}}}}
+struct Guard['data]{{slot:mut[data] i64,tag:i64}}
 impl['data] Drop for Guard['data]{{fn drop(self:mut Guard['data])->void{{deref self.slot=self.tag;let _=print_i64(self.tag)}}}}
-struct Token{{tag:I64}}
+struct Token{{tag:i64}}
 impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.tag)}}}}
-fn consume['data](prefix:Token,guard:mut Guard['data],value:I64)->void{{deref guard.slot=value}}
-fn abandoned()->I64{{var n=1;var guard=Guard{{slot:mut n,tag:20}};consume(Token{{tag:21}},mut guard,{{return 5}})}}
-fn branch(change:Bool)->I64{{var n=7;var m=9;var p=mut n;set_to(mut deref p,{{if change{{p=mut m}};3}});let v=deref p;n+v}}
-fn main()->I64{{
+fn consume['data](prefix:Token,guard:mut Guard['data],value:i64)->void{{deref guard.slot=value}}
+fn abandoned()->i64{{var n=1;var guard=Guard{{slot:mut n,tag:20}};consume(Token{{tag:21}},mut guard,{{return 5}})}}
+fn branch(change:bool)->i64{{var n=7;var m=9;var p=mut n;set_to(mut deref p,{{if change{{p=mut m}};3}});let v=deref p;n+v}}
+fn main()->i64{{
     var n=7;set_to(mut n,n+1);let _=print_i64(n);
     let p=mut n;set_to(mut deref p,deref p+1);let _=print_i64(deref p);
     var m=4;var selected=mut n;

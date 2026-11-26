@@ -1,6 +1,6 @@
 
 import std.alloc
-struct Guard{number:I64}
+struct Guard{number:i64}
 impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.number)}}
 fn fail()->Result[void,alloc.AllocationError]{
     let _guard=Guard{number:99}

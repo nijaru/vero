@@ -234,7 +234,7 @@ mod tests {
     }
 
     fn program() -> CheckedProgram {
-        crate::check_source("fn generic[T](x:ref T)->Bool{true}\nfn main()->I64{0}").unwrap()
+        crate::check_source("fn generic[T](x:ref T)->bool{true}\nfn main()->i64{0}").unwrap()
     }
     fn origin(index: usize) -> Origin {
         Origin::Bound { depth: 0, index }

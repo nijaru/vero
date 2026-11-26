@@ -1,5 +1,5 @@
 
-struct Bundle { mark: Bool, data: Bytes, spare: List[Bytes] }
+struct Bundle { mark: bool, data: Bytes, spare: List[Bytes] }
 enum Failure { Input(Bytes), Other }
 fn make() -> Bundle {
     var data = bytes()
@@ -8,27 +8,27 @@ fn make() -> Bundle {
     spare.push(bytes())
     Bundle { mark: true, data: move data, spare: move spare }
 }
-fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
-fn read(data: ref Bytes) -> I64 { I64.from(data.len()) }
-fn fail(effects: mut I64) -> Result[List[Bytes], Failure] {
+fn choose(flag: bool) -> Bundle { if flag { make() } else { make() } }
+fn read(data: ref Bytes) -> i64 { i64.from(data.len()) }
+fn fail(effects: mut i64) -> Result[List[Bytes], Failure] {
     deref effects = deref effects + 1
     Err(Failure.Input(bytes()))
 }
-fn partial(effects: mut I64) -> Result[Bundle, Failure] {
+fn partial(effects: mut i64) -> Result[Bundle, Failure] {
     Ok(Bundle { mark: true, data: bytes(), spare: fail(mut deref effects)? })
 }
-fn early(keep: Bundle, effects: mut I64) -> Result[Bundle, Failure] {
+fn early(keep: Bundle, effects: mut i64) -> Result[Bundle, Failure] {
     let _ = fail(mut deref effects)?
     Ok(move keep)
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var sum = read(ref make().data)
     var bundles: List[Bundle] = list()
     var index = 0
     while index < 4 {
         bundles.push(choose(index % 2 == 0))
         if bundles[index].mark {
-            sum = sum + I64.from(bundles[index].data.len())
+            sum = sum + i64.from(bundles[index].data.len())
         }
         index = index + 1
     }
@@ -36,13 +36,13 @@ fn main() -> I64 {
     units.push(())
     units.push(())
     units.push(())
-    sum = sum + I64.from(units.len())
+    sum = sum + i64.from(units.len())
     var effects = 0
     let result = partial(mut effects)
     sum = sum + match result {
-        Ok(value) => { I64.from(value.data.len()) },
+        Ok(value) => { i64.from(value.data.len()) },
         Err(error) => { match error {
-            Failure.Input(data) => { I64.from(data.len()) },
+            Failure.Input(data) => { i64.from(data.len()) },
             Failure.Other => { 99 }
         } }
     }

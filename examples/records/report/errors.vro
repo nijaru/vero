@@ -1,6 +1,6 @@
 import parser.ParseError
 
-pub fn parse_error(error: ParseError) -> Result[I64, IoError] {
+pub fn parse_error(error: ParseError) -> Result[i64, IoError] {
     match error {
         ParseError.InvalidByte(offset) => {
             print_view(b"invalid byte at ")?

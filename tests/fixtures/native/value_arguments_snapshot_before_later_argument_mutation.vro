@@ -1,15 +1,15 @@
 
 @derive(Copy)
-struct Counter { value: I64 }
-fn bump(counter: mut Counter) -> I64 {
+struct Counter { value: i64 }
+fn bump(counter: mut Counter) -> i64 {
     counter.value = counter.value + 1
     counter.value
 }
-fn read(before: Counter, later: I64) -> I64 { before.value * 10 + later }
-fn scalar(before: I64, later: I64) -> I64 { before * 10 + later }
-fn descriptor(before: ByteView, ignored: I64) -> I64 { I64.from(before.len()) }
-fn first[T: Copy](before: T, ignored: I64) -> T { before }
-fn main() -> Result[I64, IoError] {
+fn read(before: Counter, later: i64) -> i64 { before.value * 10 + later }
+fn scalar(before: i64, later: i64) -> i64 { before * 10 + later }
+fn descriptor(before: ByteView, ignored: i64) -> i64 { i64.from(before.len()) }
+fn first[T: Copy](before: T, ignored: i64) -> T { before }
+fn main() -> Result[i64, IoError] {
     var counter = Counter { value: 1 }
     print_i64(read(counter, bump(mut counter)))?
     print_i64(scalar(counter.value, bump(mut counter)))?
@@ -17,7 +17,7 @@ fn main() -> Result[I64, IoError] {
     var view = b"ab"
     print_i64(descriptor(view, { view = b"longer"
 0 }))?
-    print_i64(I64.from(view.len()))?
+    print_i64(i64.from(view.len()))?
     var number = 5
     print_i64(first(number, { number = 9
 0 }))?

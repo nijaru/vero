@@ -1,6 +1,6 @@
 pub struct Line['data] {
     output: mut[data] Bytes,
-    finished: Bool,
+    finished: bool,
 }
 
 impl ['data] Line['data] {

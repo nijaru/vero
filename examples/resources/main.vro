@@ -1,7 +1,7 @@
 import "pool.vro"
 import "buffer.vro"
 
-pub fn run() -> Result[I64, IoError] {
+pub fn run() -> Result[i64, IoError] {
     var backing = bytes()
     {
         let detached = {
@@ -88,6 +88,6 @@ pub fn run() -> Result[I64, IoError] {
     Ok(0)
 }
 
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     run()
 }

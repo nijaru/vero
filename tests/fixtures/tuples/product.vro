@@ -1,4 +1,4 @@
 pub fn pack[A,B](first:A,second:B)->(A,B){(first,second)}
 pub fn first[A,B](value:(A,B))->A{value.0}
-pub fn optional[T](keep:Bool,value:T)->((Result[T,int],),void){((if keep{Ok(value)}else{let _=value;Err(0)},),())}
+pub fn optional[T](keep:bool,value:T)->((Result[T,int],),void){((if keep{Ok(value)}else{let _=value;Err(0)},),())}
 pub fn pair_views['a,'b,T](first:mut[a] Slice[T],second:mut[b] Slice[T])->(mut[a] Slice[T],mut[b] Slice[T]){pack(first,second)}

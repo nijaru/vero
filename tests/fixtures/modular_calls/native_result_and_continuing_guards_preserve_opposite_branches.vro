@@ -1,9 +1,9 @@
-enum Child['s]{Empty,Full(mut[s] I64)}
-fn conditional['s,'d](parent:mut[s] mut[d] I64,out:mut Child['s],first:Bool)->Result[mut[s] mut[d] I64,IoError]{
+enum Child['s]{Empty,Full(mut[s] i64)}
+fn conditional['s,'d](parent:mut[s] mut[d] i64,out:mut Child['s],first:bool)->Result[mut[s] mut[d] i64,IoError]{
  if first{Ok(parent)}else{deref out=Child.Full(mut deref deref parent);Err(IoError.Read)}
 }
-fn show(n:I64)->void{let _=print_i64(n);}
-fn exercise(first:Bool)->void{
+fn show(n:i64)->void{let _=print_i64(n);}
+fn exercise(first:bool)->void{
  var n=1;var m=2;var parent=mut n;var child=Child.Empty;
  let result=conditional(mut parent,mut child,first);
  match result{
@@ -13,4 +13,4 @@ fn exercise(first:Bool)->void{
  let _=move child;
  show(deref parent);deref parent=9;show(n);show(m)
 }
-fn main()->I64{exercise(true);exercise(false);0}
+fn main()->i64{exercise(true);exercise(false);0}

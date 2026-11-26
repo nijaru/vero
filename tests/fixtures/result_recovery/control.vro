@@ -1,20 +1,20 @@
-struct Trace { n: I64 }
+struct Trace { n: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
-fn choose(good: Bool) -> Result[I64, I64] { if good { Ok(10) } else { Err(20) } }
-fn prepare(owner: Trace, value: Result[I64, I64]) -> Result[I64, I64] {
+fn choose(good: bool) -> Result[i64, i64] { if good { Ok(10) } else { Err(20) } }
+fn prepare(owner: Trace, value: Result[i64, i64]) -> Result[i64, i64] {
     let _ = owner
     value
 }
-fn fail() -> Result[void, I64] { Err(91) }
-fn head_return(exit: Bool) -> I64 {
+fn fail() -> Result[void, i64] { Err(91) }
+fn head_return(exit: bool) -> i64 {
     prepare(Trace { n: 120 }, if exit { return 9 } else { Ok(1) }) catch error => {
         let _ = print_i64(999)
         error
     }
 }
-fn head_error() -> Result[I64, I64] {
+fn head_error() -> Result[i64, i64] {
     let value = prepare(Trace { n: 130 }, {
         fail()?
         Err(55)
@@ -24,14 +24,14 @@ fn head_error() -> Result[I64, I64] {
     }
     Ok(value)
 }
-fn handler_error() -> Result[I64, I64] {
+fn handler_error() -> Result[i64, i64] {
     let value = choose(false) catch _ => { fail()?; 0 }
     Ok(value)
 }
-fn nested() -> Result[Result[I64, I64], I64] { Ok(Err(20)) }
-enum Failure { Invalid(I64), Dead(Never) }
-fn invalid() -> Result[I64, Failure] { Err(Failure.Invalid(33)) }
-fn main() -> I64 {
+fn nested() -> Result[Result[i64, i64], i64] { Ok(Err(20)) }
+enum Failure { Invalid(i64), Dead(never) }
+fn invalid() -> Result[i64, Failure] { Err(Failure.Invalid(33)) }
+fn main() -> i64 {
     let _ = print_i64(head_return(true))
     let _ = print_i64(head_error() catch error => { error })
     let _ = print_i64(handler_error() catch error => { error })

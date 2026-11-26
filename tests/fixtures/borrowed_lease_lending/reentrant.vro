@@ -1,19 +1,19 @@
 
-struct Observe['a]{p:mut[a] I64}
+struct Observe['a]{p:mut[a] i64}
 impl['a] Drop for Observe['a]{fn drop(self:mut Observe['a])->void{let _=print_i64(deref self.p)}}
-struct Carrier[T]{item:Result[T,I64]}
+struct Carrier[T]{item:Result[T,i64]}
 impl[T] Drop for Carrier[T]{fn drop(self:mut Carrier[T])->void{self.item=Err(0)}}
-fn choose[T](left:mut Result[T,I64],right:mut Result[T,I64])->Result[T,I64]{
+fn choose[T](left:mut Result[T,i64],right:mut Result[T,i64])->Result[T,i64]{
     match replace(right,Err(0)){
         Ok(value)=>{deref left=Err(0);Ok(value)},
         Err(_)=>{replace(left,Err(0))}
     }
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var x=7;var y=9
     {
-        var left:Result[Carrier[Observe],I64]=Ok(Carrier{item:Ok(Observe{p:mut x})})
-        var right:Result[Carrier[Observe],I64]=Ok(Carrier{item:Ok(Observe{p:mut y})})
+        var left:Result[Carrier[Observe],i64]=Ok(Carrier{item:Ok(Observe{p:mut x})})
+        var right:Result[Carrier[Observe],i64]=Ok(Carrier{item:Ok(Observe{p:mut y})})
         let result=choose(mut left,mut right)
         match ref result{
             Ok(value)=>{match ref value.item{Ok(observed)=>{print_i64(deref observed.p)?},Err(_)=>{return Ok(1)}}},

@@ -56,11 +56,11 @@ fn sequence() {
     assert(alias[0] == 6 and alias[1] == 13)
 }
 
-fn terminal() -> I64 {
+fn terminal() -> i64 {
     let mut a = { return 8 }
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     update()
     sequence()
     assert(terminal() == 8)

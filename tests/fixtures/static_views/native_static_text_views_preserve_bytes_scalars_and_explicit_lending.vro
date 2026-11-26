@@ -3,18 +3,18 @@ struct Row['a]{text:TextView['a]}
 fn mark()->TextView['static]{let _=print_i64(1);"Aé🌍\0é"}
 fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{let _=raw; text}
 fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let row=Row{text:mark()}
     var raw=bytes()
     let text=choose(row.text,ref raw)
     raw.push(255)
-    print_i64(I64.from(text.len()))?
-    print_i64(I64.from(text.count_scalars()))?
+    print_i64(i64.from(text.len()))?
+    print_i64(i64.from(text.count_scalars()))?
     print_view(bytes_of(text))?
-    print_i64(I64.from(b"\xff\x00".at(0)))?
-    print_i64(I64.from(b"\xff\x00".at(1)))?
-    print_i64(I64.from("".count_scalars()))?
-    print_i64(I64.from("世界".len()))?
-    print_i64(I64.from("世界".count_scalars()))?
+    print_i64(i64.from(b"\xff\x00".at(0)))?
+    print_i64(i64.from(b"\xff\x00".at(1)))?
+    print_i64(i64.from("".count_scalars()))?
+    print_i64(i64.from("世界".len()))?
+    print_i64(i64.from("世界".count_scalars()))?
     Ok(0)
 }

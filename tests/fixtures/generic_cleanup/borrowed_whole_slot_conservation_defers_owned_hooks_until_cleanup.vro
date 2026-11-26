@@ -1,4 +1,4 @@
-struct Slot['a] {item: mut[a] I64}
+struct Slot['a] {item: mut[a] i64}
 struct Handle['a,'b] {slot: mut[a] Slot['b]}
 impl['a,'b] Drop for Handle['a,'b] {
     fn drop(self: mut Handle['a,'b]) -> void {
@@ -6,7 +6,7 @@ impl['a,'b] Drop for Handle['a,'b] {
     }
 }
 fn exchange[T](slot: mut T, incoming: T) -> T {replace(slot,incoming)}
-fn main() -> Result[I64,IoError] {
+fn main() -> Result[i64,IoError] {
     var first_data=1
     var second_data=2
     {

@@ -1,8 +1,8 @@
 
-pub struct Statistics{messages:I64,bytes:I64}
-pub struct Config{multiplier:I64}
-pub struct Processor{pending:Bytes,statistics:Statistics,audit:I64,config:Config}
-pub struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] I64}
+pub struct Statistics{messages:i64,bytes:i64}
+pub struct Config{multiplier:i64}
+pub struct Processor{pending:Bytes,statistics:Statistics,audit:i64,config:Config}
+pub struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] i64}
 pub struct Work['a]{pub pending:ref[a] Bytes,pub accounting:Accounting['a],pub config:ref[a] Config}
 pub fn make()->Processor{
     var data=bytes();data.push(65);data.push(66);
@@ -13,7 +13,7 @@ pub fn work['a](p:mut[a] Processor)->Work['a]{
 }
 pub fn update['a](a:mut Accounting['a],config:ref Config,message:ByteView)->void{
     a.statistics.messages=a.statistics.messages+1;
-    a.statistics.bytes=a.statistics.bytes+I64.from(message.len())*config.multiplier;
+    a.statistics.bytes=a.statistics.bytes+i64.from(message.len())*config.multiplier;
     deref a.audit=deref a.audit+1
 }
 pub fn report['a](a:ref Accounting['a])->void{

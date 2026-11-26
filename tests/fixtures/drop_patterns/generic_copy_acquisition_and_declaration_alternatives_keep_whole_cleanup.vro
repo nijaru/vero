@@ -7,11 +7,11 @@ fn extract[T: Copy](owner: Tagged[T]) -> T {
     let Tagged { value } = owner
     value
 }
-enum Single { Value(I64) }
+enum Single { Value(i64) }
 impl Drop for Single {
     fn drop(self: mut Single) -> void { let _ = print_i64(8) }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     let _ = print_i64(extract(Tagged { value: 4 }))
     var data = bytes()
     data.push(65)

@@ -1,9 +1,9 @@
 
 import "pool.vro"
-struct Token{id:I64}
+struct Token{id:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn relay[T](items:List[T])->List[T]{items}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     {
         var first=pool.Pool.new(Token{id:1})
         var second=pool.Pool.new(Token{id:2})

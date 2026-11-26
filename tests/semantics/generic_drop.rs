@@ -8,11 +8,11 @@ use vero::check_source;
 fn generic_drop_instantiates_for_type_and_origin_parameters() {
     let directory = Directory::new();
     let source = r#"
-struct Marker[T] { value: I64, marker: T }
+struct Marker[T] { value: i64, marker: T }
 impl[T] Drop for Marker[T] {
     fn drop(self: mut Marker[T]) -> void { let _=print_i64(self.value) }
 }
-struct ViewGuard['a, T] { view: ref[a] T, n: I64 }
+struct ViewGuard['a, T] { view: ref[a] T, n: i64 }
 impl['a, T] Drop for ViewGuard['a, T] {
     fn drop(self: mut ViewGuard['a, T]) -> void { let _=print_i64(self.n) }
 }
@@ -24,7 +24,7 @@ struct Outer[T] { inner: Inner[T] }
 impl[T] Drop for Outer[T] {
     fn drop(self: mut Outer[T]) -> void { let _=print_i64(2) }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     { let marker = Marker { value: 9, marker: 0 } }
     let n = 7
     { let guard = ViewGuard { view: ref n, n: 5 } }
@@ -63,7 +63,7 @@ fn unused_layouts_and_hooks_do_not_select_generic_cleanup() {
         ),
     ] {
         let source = format!(
-            "struct G[{parameter}] {{ n: I64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\nfn unused() -> void {{ let g: G[I64] = G {{ n: 0 }} }}\nstruct Unused {{ g: G[I64] }}\nstruct UnusedHook {{}}\nimpl Drop for UnusedHook {{ fn drop(self: mut UnusedHook) -> void {{ let g: G[I64] = G {{ n: 0 }} }} }}\nfn phantom[T]() -> I64 {{ 0 }}\nfn main() -> I64 {{ phantom[G[I64]]() }}"
+            "struct G[{parameter}] {{ n: i64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\nfn unused() -> void {{ let g: G[i64] = G {{ n: 0 }} }}\nstruct Unused {{ g: G[i64] }}\nstruct UnusedHook {{}}\nimpl Drop for UnusedHook {{ fn drop(self: mut UnusedHook) -> void {{ let g: G[i64] = G {{ n: 0 }} }} }}\nfn phantom[T]() -> i64 {{ 0 }}\nfn main() -> i64 {{ phantom[G[i64]]() }}"
         );
         let binary = directory.build(&source, name);
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -77,7 +77,7 @@ fn selected_cleanup_growth_diagnoses_without_rejecting_symbolic_source() {
         ("direct", "", "let x: G[List[T]] = G { n: 0 }"),
         (
             "mutual",
-            "struct H[T:Sized] { n: I64 }\nimpl[T] Drop for H[T] { fn drop(self: mut H[T]) -> void { let g: G[T] = G { n: 0 } } }",
+            "struct H[T:Sized] { n: i64 }\nimpl[T] Drop for H[T] { fn drop(self: mut H[T]) -> void { let g: G[T] = G { n: 0 } } }",
             "let h: H[List[T]] = H { n: 0 }",
         ),
         (
@@ -87,7 +87,7 @@ fn selected_cleanup_growth_diagnoses_without_rejecting_symbolic_source() {
         ),
     ] {
         let source = format!(
-            "struct G[T:Sized] {{ n: I64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\n{extra}\nfn main() -> I64 {{ let g: G[I64] = G {{ n: 0 }}; 0 }}"
+            "struct G[T:Sized] {{ n: i64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\n{extra}\nfn main() -> i64 {{ let g: G[i64] = G {{ n: 0 }}; 0 }}"
         );
         check_source(&source).unwrap_or_else(|error| panic!("{name}: {error:?}"));
         let path = directory.write(&format!("{name}.vro"), source);
@@ -118,7 +118,7 @@ fn nominal_substitution_budget_applies_before_expanding_fields_and_payloads() {
     let arguments = vec!["T"; 64].join(",");
     // T10 is a balanced 2047-node source term, accepted by source checking.
     // Substituting it 64 times would allocate 131009 nodes in a single term.
-    let mut declarations = format!("struct P[{parameters}] {{}}\ntype T0 = I64\n");
+    let mut declarations = format!("struct P[{parameters}] {{}}\ntype T0 = i64\n");
     for level in 1..=10 {
         declarations.push_str(&format!(
             "type T{level} = Result[T{}, T{}]\n",
@@ -137,11 +137,11 @@ fn nominal_substitution_budget_applies_before_expanding_fields_and_payloads() {
         ),
     ] {
         let finite =
-            format!("{declarations}{nominal}\nfn main()->I64{{let empty:List[Box[T4]]=list();0}}");
+            format!("{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T4]]=list();0}}");
         let binary = directory.build(&finite, &format!("{name}-finite"));
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
         let source =
-            format!("{declarations}{nominal}\nfn main()->I64{{let empty:List[Box[T10]]=list();0}}");
+            format!("{declarations}{nominal}\nfn main()->i64{{let empty:List[Box[T10]]=list();0}}");
         check_source(&source).unwrap();
         let path = directory.write(&format!("{name}.vro"), source);
         let output = Command::new(env!("CARGO_BIN_EXE_vero"))
@@ -169,13 +169,13 @@ fn deep_nominal_layouts_build_in_either_declaration_order() {
         for index in 0..2048 {
             let id = if reverse { 2047 - index } else { index };
             let field = if id == 2047 {
-                "I64".into()
+                "i64".into()
             } else {
                 format!("R{}", id + 1)
             };
             source.push_str(&format!("struct R{id} {{ x: {field} }}\n"));
         }
-        source.push_str("fn main()->I64{let empty:List[R0]=list();0}");
+        source.push_str("fn main()->i64{let empty:List[R0]=list();0}");
         let binary = directory.build(
             &source,
             if reverse {

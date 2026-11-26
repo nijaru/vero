@@ -19,7 +19,7 @@ impl[T] Cursor[T] {
     }
 }
 
-pub fn run[T](var items: Cursor[T], var state: List[T], allow: fnptr(int) -> Bool) -> Result[List[T], Failure[T]] {
+pub fn run[T](var items: Cursor[T], var state: List[T], allow: fnptr(int) -> bool) -> Result[List[T], Failure[T]] {
     loop {
         match items.next() {
             Ok(item) => {

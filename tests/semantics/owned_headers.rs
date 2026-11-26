@@ -6,13 +6,13 @@ use support::{Directory, expect};
 #[test]
 fn parameter_ownership_is_independent_of_binding_writability() {
     let declarations = r#"
-struct Token{n:I64}
-fn consume(value:Token)->I64{value.n}
+struct Token{n:i64}
+fn consume(value:Token)->i64{value.n}
 fn identity[T](value:T)->T{value}
 fn inspect[T](value:ref T)->void{}
-fn relay(value:mut I64)->mut I64{value}
-fn local(var value:I64)->I64{value=value+1;value}
-fn redirect['a](var value:mut[a] I64,next:mut[a] I64)->mut[a] I64{
+fn relay(value:mut i64)->mut i64{value}
+fn local(var value:i64)->i64{value=value+1;value}
+fn redirect['a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
     deref value=10;value=next;deref value=20;value
 }
 "#;
@@ -24,24 +24,24 @@ fn redirect['a](var value:mut[a] I64,next:mut[a] I64)->mut[a] I64{
         "var n=7;let parent=mut n;let moved=relay(parent);deref moved",
         "var n=1;var m=2;let result=redirect(mut n,mut m);deref result=30;n+m",
     ] {
-        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for (source, code) in [
         (
-            "fn main()->I64{let t=Token{n:7};consume(t)+consume(t)}",
+            "fn main()->i64{let t=Token{n:7};consume(t)+consume(t)}",
             "B001",
         ),
         (
-            "fn main()->I64{var n=7;let p=mut n;let q=relay(p);deref p}",
+            "fn main()->i64{var n=7;let p=mut n;let q=relay(p);deref p}",
             "B001",
         ),
         (
-            "fn bad(value:I64)->void{value=1}\nfn main()->I64{0}",
+            "fn bad(value:i64)->void{value=1}\nfn main()->i64{0}",
             "B004",
         ),
         (
-            "fn bad['a](value:mut[a] I64,next:mut[a] I64)->void{value=next}\nfn main()->I64{0}",
+            "fn bad['a](value:mut[a] i64,next:mut[a] i64)->void{value=next}\nfn main()->i64{0}",
             "B004",
         ),
     ] {
@@ -61,7 +61,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         "Token['a]",
     ] {
         let source = format!(
-            "struct Token['a]{{n:I64}}\nimpl['a] Drop for Token['a]{{fn drop(self:{receiver})->void{{}}}}\nfn main()->I64{{0}}"
+            "struct Token['a]{{n:i64}}\nimpl['a] Drop for Token['a]{{fn drop(self:{receiver})->void{{}}}}\nfn main()->i64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -69,7 +69,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         assert_eq!(error.code, "T001", "{receiver}: {error:?}");
         assert!(error.message.contains("Drop requires"), "{error:?}");
     }
-    vero::check_source("struct Token['a,'b]{n:I64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:mut Token['y,'x])->void{}}\nfn main()->I64{let token=Token['static,'static]{n:7};0}").unwrap();
+    vero::check_source("struct Token['a,'b]{n:i64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:mut Token['y,'x])->void{}}\nfn main()->i64{let token=Token['static,'static]{n:7};0}").unwrap();
 }
 
 #[test]

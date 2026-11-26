@@ -10,16 +10,16 @@ fn rejects(source: &str, message: &str) {
 fn drop_targets_must_bijectively_cover_type_and_origin_binders() {
     for (declaration, binders, target) in [
         ("struct Pair[A,B]{first:A,second:B}", "T,U", "Pair[T,T]"),
-        ("struct G[T]{n:I64}", "T", "G[I64]"),
+        ("struct G[T]{n:i64}", "T", "G[i64]"),
         ("struct G[T]{value:T}", "T", "G[List[T]]"),
         ("struct G[T]{value:T}", "T,U", "G[T]"),
-        ("enum G[T]{Value(T),Empty}", "T", "G[Bool]"),
-        ("struct G['a,'b]{n:I64}", "'x,'y", "G['x,'x]"),
+        ("enum G[T]{Value(T),Empty}", "T", "G[bool]"),
+        ("struct G['a,'b]{n:i64}", "'x,'y", "G['x,'x]"),
         ("struct G[T,'a]{value:T}", "T,'a", "G[T,'static]"),
     ] {
         rejects(
             &format!(
-                "{declaration}\nimpl[{binders}] Drop for {target}{{fn drop(self:mut {target})->void{{}}}}\nfn main()->I64{{0}}"
+                "{declaration}\nimpl[{binders}] Drop for {target}{{fn drop(self:mut {target})->void{{}}}}\nfn main()->i64{{0}}"
             ),
             "Drop must cover every nominal instantiation",
         );
@@ -37,14 +37,14 @@ fn aliases_cannot_introduce_copy_assumptions_in_targets_or_receivers() {
         rejects(
             &format!(
                 r#"
-struct Log{{n:I64}}
+struct Log{{n:i64}}
 impl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}
 struct G[T]{{value:T}}
 type RequireCopy[T:Copy,U]=U
 type CopyG[T]=RequireCopy[T,G[T]]
 type CopyResultG[T]=RequireCopy[Result[T,void],G[T]]
 impl[T] Drop for {target}{{fn drop(self:mut {receiver})->void{{let duplicate=self.value}}}}
-fn main()->I64{{let guard=G{{value:Log{{n:42}}}};0}}
+fn main()->i64{{let guard=G{{value:Log{{n:42}}}};0}}
 "#
             ),
             "Copy requirement",
@@ -58,7 +58,7 @@ fn erased_nominal_alias_arguments_cannot_hide_requirements() {
         for (gate, message) in [("T:Copy", "Copy requirement"), ("T:'a", "requirement")] {
             rejects(
                 &format!(
-                    "struct G[T,'a]{{value:T}}\nstruct Gate[T,'a] where {gate}{{value:T}}\ntype Erase[X,U]=U\ntype Gated[T,'a]=Erase[Gate[T,'a],G[T,'a]]\nimpl[T,'a] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->I64{{0}}"
+                    "struct G[T,'a]{{value:T}}\nstruct Gate[T,'a] where {gate}{{value:T}}\ntype Erase[X,U]=U\ntype Gated[T,'a]=Erase[Gate[T,'a],G[T,'a]]\nimpl[T,'a] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->i64{{0}}"
                 ),
                 message,
             );
@@ -72,7 +72,7 @@ fn aliases_cannot_introduce_type_or_origin_outlives_assumptions() {
         for (target, receiver) in [("LongG[T,'a]", "G[T,'a]"), ("G[T,'a]", "LongG[T,'a]")] {
             rejects(
                 &format!(
-                    "struct G[T,'a]{{value:T}}\ntype LongG[T,'a]=G[T,'a] where {requirement}\nimpl[T,'a] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->I64{{0}}"
+                    "struct G[T,'a]{{value:T}}\ntype LongG[T,'a]=G[T,'a] where {requirement}\nimpl[T,'a] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->i64{{0}}"
                 ),
                 if requirement.starts_with('T') {
                     "requirement"
@@ -88,16 +88,16 @@ fn aliases_cannot_introduce_type_or_origin_outlives_assumptions() {
 fn mixed_parameters_use_nominal_origin_indices_and_allow_permutations() {
     check_source(
         r#"
-struct G[T,'a,'b] where 'a:'b {n:I64}
+struct G[T,'a,'b] where 'a:'b {n:i64}
 impl[T,'a,'b] Drop for G[T,'a,'b]{fn drop(self:mut G[T,'a,'b])->void{}}
-struct H['a,T,'b] where 'a:'b {n:I64}
+struct H['a,T,'b] where 'a:'b {n:i64}
 impl['y,T,'x] Drop for H['x,T,'y]{fn drop(self:mut H['x,T,'y])->void{}}
 enum Pair[A,'a,B,'b] where 'a:'b {First(A),Second(B),Empty}
 type Renamed[X,'x,Y,'y]=Pair[Y,'y,X,'x] where 'y:'x
 impl['q,U,'p,T] Drop for Renamed[U,'q,T,'p]{
     fn drop(self:mut Pair[T,'p,U,'q])->void{}
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
     )
     .unwrap();
@@ -115,7 +115,7 @@ type Same[U,'x,'y]=H['x,U,'y] where 'x:'y
 impl['y,U,'x] Drop for Same[U,'x,'y]{
     fn drop(self:mut Same[U,'x,'y])->void{}
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
     )
     .unwrap();
@@ -130,7 +130,7 @@ fn structural_nominal_bounds_do_not_admit_alias_strengthening() {
         ] {
             rejects(
                 &format!(
-                    "struct W[T,'a]{{view:ByteView['a]}}\nstruct G[T,'a,'b] where W[T,'a]:'b {{value:T}}\ntype Strong[U,'x,'y]=G[U,'x,'y] where {requirement}\nimpl['y,U,'x] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->I64{{0}}"
+                    "struct W[T,'a]{{view:ByteView['a]}}\nstruct G[T,'a,'b] where W[T,'a]:'b {{value:T}}\ntype Strong[U,'x,'y]=G[U,'x,'y] where {requirement}\nimpl['y,U,'x] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->i64{{0}}"
                 ),
                 message,
             );
@@ -142,12 +142,12 @@ fn structural_nominal_bounds_do_not_admit_alias_strengthening() {
 fn permuted_alias_bounds_must_be_implied_not_strengthened() {
     check_source(
         r#"
-struct G[T,'a,'b,'c] where 'a:'b,'b:'c {n:I64}
+struct G[T,'a,'b,'c] where 'a:'b,'b:'c {n:i64}
 type Equivalent[T,'x,'y,'z]=G[T,'z,'y,'x] where 'z:'y,'y:'x,'z:'x
 impl['x,T,'z,'y] Drop for Equivalent[T,'x,'y,'z]{
     fn drop(self:mut Equivalent[T,'x,'y,'z])->void{}
 }
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
     )
     .unwrap();
@@ -157,7 +157,7 @@ fn main()->I64{0}
     ] {
         rejects(
             &format!(
-                "struct G[T,'a,'b] where 'a:'b{{n:I64}}\ntype Strong[T,'x,'y]=G[T,'y,'x] where 'x:'y\nimpl['x,T,'y] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->I64{{0}}"
+                "struct G[T,'a,'b] where 'a:'b{{n:i64}}\ntype Strong[T,'x,'y]=G[T,'y,'x] where 'x:'y\nimpl['x,T,'y] Drop for {target}{{fn drop(self:mut {receiver})->void{{}}}}\nfn main()->i64{{0}}"
             ),
             "Drop cannot add bounds",
         );
@@ -179,7 +179,7 @@ impl['x,U] Drop for Same[U,'x]{
 struct H[T] where Wrapper[T]:Copy {value:T}
 type SameH[T]=H[T] where Result[T,void]:Copy
 impl[T] Drop for SameH[T]{fn drop(self:mut SameH[T])->void{let duplicate=self.value}}
-fn main()->I64{let guard=G[I64,'static]{value:42};0}
+fn main()->i64{let guard=G[i64,'static]{value:42};0}
 "#,
     )
     .unwrap();
@@ -189,12 +189,12 @@ fn main()->I64{let guard=G[I64,'static]{value:42};0}
 fn ordinary_generic_drop_keeps_affine_fields_and_fresh_receiver_validity() {
     check_source(
         r#"
-struct Log{n:I64}
+struct Log{n:i64}
 impl Drop for Log{fn drop(self:mut Log)->void{let _=print_i64(self.n)}}
 struct G[T]{value:T}
 type Same[T]=G[T]
 impl[T] Drop for Same[T]{fn drop(self:mut Same[T])->void{}}
-fn main()->I64{
+fn main()->i64{
     let n=7
     let borrowed=G{value:ref n}
     let affine=G{value:Log{n:42}}
@@ -204,7 +204,7 @@ fn main()->I64{
     )
     .unwrap();
     let error = check_source(
-        "struct G[T]{value:T}\nimpl[T] Drop for G[T]{fn drop(self:mut G[T])->void{let duplicate=self.value}}\nfn main()->I64{0}",
+        "struct G[T]{value:T}\nimpl[T] Drop for G[T]{fn drop(self:mut G[T])->void{let duplicate=self.value}}\nfn main()->i64{0}",
     )
     .err()
     .expect("unknown T cannot be copied out of borrowed storage");

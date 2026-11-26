@@ -1,4 +1,4 @@
-struct Row['data] { target: mut[data] I64, id: I64 }
+struct Row['data] { target: mut[data] i64, id: i64 }
 impl['data] Drop for Row['data] {
     fn drop(self: mut Row['data]) { let _ = print_i64(self.id) }
 }
@@ -8,7 +8,7 @@ type Select['data] = fnptr(Row['data], Row['data]) -> Row['data]
 fn first[T, U](left: T, _right: U) -> T { left }
 fn second[T, U](_left: T, right: U) -> U { right }
 
-fn choose_row['data](select_second: Bool, left: Row['data], right: Row['data]) -> Row['data] {
+fn choose_row['data](select_second: bool, left: Row['data], right: Row['data]) -> Row['data] {
     let choose: Select['data] = if select_second {
         second[Row['data], Row['data]]
     } else {
@@ -17,7 +17,7 @@ fn choose_row['data](select_second: Bool, left: Row['data], right: Row['data]) -
     choose(left, right)
 }
 
-fn exercise(select_second: Bool) {
+fn exercise(select_second: bool) {
     var left = 1
     var right = 2
     {
@@ -28,4 +28,4 @@ fn exercise(select_second: Bool) {
     assert(right == if select_second { 3 } else { 2 })
 }
 
-fn main() -> I64 { exercise(false); exercise(true); 0 }
+fn main() -> i64 { exercise(false); exercise(true); 0 }

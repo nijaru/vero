@@ -4,11 +4,11 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const KEEPER: &str = r#"
-pub fn keep[T](keep:Bool,value:T)->Result[T,I64]{if keep{Ok(value)}else{Err(0)}}
-pub fn relay[T](retain:Bool,value:T)->Result[T,I64]{keep(retain,value)}
-pub fn reverse[T](keep:Bool,value:T)->Result[I64,T]{if keep{Err(value)}else{Ok(0)}}
+pub fn keep[T](keep:bool,value:T)->Result[T,i64]{if keep{Ok(value)}else{Err(0)}}
+pub fn relay[T](retain:bool,value:T)->Result[T,i64]{keep(retain,value)}
+pub fn reverse[T](keep:bool,value:T)->Result[i64,T]{if keep{Err(value)}else{Ok(0)}}
 pub enum Maybe[T]{Kept(T),Empty}
-pub fn nominal[T](keep:Bool,value:T)->Maybe[T]{if keep{Maybe.Kept(value)}else{Maybe.Empty}}
+pub fn nominal[T](keep:bool,value:T)->Maybe[T]{if keep{Maybe.Kept(value)}else{Maybe.Empty}}
 "#;
 
 fn resources() -> Directory {
@@ -28,7 +28,7 @@ fn optional_choices_keep_retained_leases_and_republished_backings() {
             r#"{}
 {KEEPER}
 struct Pair[T]{{left:T,right:T}}
-fn exercise(keep:Bool)->Result[I64,IoError]{{
+fn exercise(keep:bool)->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var first=Pool.new(mut x);var second=Pool.new(mut y)
@@ -44,7 +44,7 @@ fn exercise(keep:Bool)->Result[I64,IoError]{{
     }}
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{exercise(false)}}
+fn main()->Result[i64,IoError]{{exercise(false)}}
 "#,
             include_str!("../../examples/resources/pool.vro")
         )

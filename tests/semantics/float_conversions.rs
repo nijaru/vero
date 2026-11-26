@@ -5,18 +5,18 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const INTEGERS: [(&str, u32, bool); 10] = [
-    ("I8", 8, true),
-    ("I16", 16, true),
-    ("I32", 32, true),
-    ("I64", 64, true),
-    ("U8", 8, false),
-    ("U16", 16, false),
-    ("U32", 32, false),
-    ("U64", 64, false),
+    ("i8", 8, true),
+    ("i16", 16, true),
+    ("i32", 32, true),
+    ("i64", 64, true),
+    ("u8", 8, false),
+    ("u16", 16, false),
+    ("u32", 32, false),
+    ("u64", 64, false),
     ("int", 64, true),
     ("uint", 64, false),
 ];
-const PRELUDE: &str = "import std.process\nfn code(e:NumericError)->I64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[I64,IoError]{let zero=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1\n";
+const PRELUDE: &str = "import std.process\nfn code(e:NumericError)->i64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[i64,IoError]{let zero=i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1\n";
 
 fn result_check(source: &mut String, operation: &str, expected: Result<&str, i64>) {
     let (ok, err) = match expected {
@@ -31,27 +31,27 @@ fn result_check(source: &mut String, operation: &str, expected: Result<&str, i64
 #[test]
 fn conversions_keep_source_typing_policies_and_result_obligations_explicit() {
     for source in [
-        "fn main()->I64{let _:F32=F32.round_from(16777217);let _=F64.try_from(1);0}",
-        "type Small=F32\nfn main()->I64{let _:Result[Small,NumericError]=Small.try_from(1.0);let _=U8.try_from(1.0);let _=U8.try_from_trunc(-0.5);0}",
-        "fn use32(x:F32)->void{()}\nfn main()->I64{let x=1.0;let _=I64.try_from(x);use32(x);0}",
-        "fn stop()->Never{loop{}}\nfn main()->I64{F32.round_from(stop())}",
-        "fn main()->I64{let n:F32=1;let _=F64.round_from(deref (ref n));0}",
+        "fn main()->i64{let _:f32=f32.round_from(16777217);let _=f64.try_from(1);0}",
+        "type Small=f32\nfn main()->i64{let _:Result[Small,NumericError]=Small.try_from(1.0);let _=u8.try_from(1.0);let _=u8.try_from_trunc(-0.5);0}",
+        "fn use32(x:f32)->void{()}\nfn main()->i64{let x=1.0;let _=i64.try_from(x);use32(x);0}",
+        "fn stop()->never{loop{}}\nfn main()->i64{f32.round_from(stop())}",
+        "fn main()->i64{let n:f32=1;let _=f64.round_from(deref (ref n));0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }
     for source in [
-        "fn main()->I64{let _=F32.from(1);0}",
-        "fn main()->I64{let _=F64.wrapping_from(1);0}",
-        "fn main()->I64{let _=F32.saturating_from(1);0}",
-        "fn main()->I64{let _=F32.from_trunc(1.0);0}",
-        "fn main()->I64{let _=U8.round_from(1);0}",
-        "fn main()->I64{let _=I64.from(1.0);0}",
-        "fn main()->I64{let _=U8.wrapping_from(1.0);0}",
-        "fn main()->I64{let n:I64=1;let _=U8.from_trunc(n);0}",
-        "fn main()->I64{let _=F32.try_from(true);0}",
-        "fn main()->I64{let _=F32.round_from(1,2);0}",
-        "fn main()->I64{let _:I64=F32.round_from(1);0}",
-        "fn main()->I64{let _=F32.round_from(18446744073709551615);0}",
+        "fn main()->i64{let _=f32.from(1);0}",
+        "fn main()->i64{let _=f64.wrapping_from(1);0}",
+        "fn main()->i64{let _=f32.saturating_from(1);0}",
+        "fn main()->i64{let _=f32.from_trunc(1.0);0}",
+        "fn main()->i64{let _=u8.round_from(1);0}",
+        "fn main()->i64{let _=i64.from(1.0);0}",
+        "fn main()->i64{let _=u8.wrapping_from(1.0);0}",
+        "fn main()->i64{let n:i64=1;let _=u8.from_trunc(n);0}",
+        "fn main()->i64{let _=f32.try_from(true);0}",
+        "fn main()->i64{let _=f32.round_from(1,2);0}",
+        "fn main()->i64{let _:i64=f32.round_from(1);0}",
+        "fn main()->i64{let _=f32.round_from(18446744073709551615);0}",
     ] {
         let error = check_source(source)
             .err()
@@ -59,8 +59,8 @@ fn conversions_keep_source_typing_policies_and_result_obligations_explicit() {
         assert_eq!(error.code, "T001", "{source}");
     }
     for source in [
-        "fn main()->I64{F32.try_from(1);0}",
-        "fn main()->I64{I8.try_from_trunc(1.0);0}",
+        "fn main()->i64{f32.try_from(1);0}",
+        "fn main()->i64{i8.try_from_trunc(1.0);0}",
     ] {
         assert_eq!(check_source(source).err().unwrap().code, "T003");
     }
@@ -81,8 +81,8 @@ fn integers_round_directly_to_both_formats_and_report_only_real_precision_loss()
             source.push_str(&format!(
                 "{{let base:{kind}={value};let x=base.wrapping_add({kind}.wrapping_from(zero));\n"
             ));
-            for target in ["F32", "F64"] {
-                let rounded = if target == "F32" {
+            for target in ["f32", "f64"] {
+                let rounded = if target == "f32" {
                     (value as f32) as f64
                 } else {
                     value as f64
@@ -120,12 +120,12 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
     let mut source = String::from(PRELUDE);
     let mut helpers = String::new();
     let mut lines = 0;
-    for float in ["F32", "F64"] {
+    for float in ["f32", "f64"] {
         for (kind, width, signed) in INTEGERS {
             // Bound each function's control-flow graph while retaining one native build.
             let helper = format!("test_{float}_{kind}");
             source.push_str(&format!("{helper}(zero)?\n"));
-            helpers.push_str(&format!("fn {helper}(zero:I64)->Result[void,IoError]{{\n"));
+            helpers.push_str(&format!("fn {helper}(zero:i64)->Result[void,IoError]{{\n"));
             let min = if signed { -(1_i128 << (width - 1)) } else { 0 };
             let max = (1_i128 << (width - u32::from(signed))) - 1;
             let values = [
@@ -150,7 +150,7 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
             ];
             let mut seen = std::collections::BTreeSet::new();
             for value in values {
-                let value = if float == "F32" {
+                let value = if float == "f32" {
                     (value as f32) as f64
                 } else {
                     value
@@ -218,12 +218,12 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
 #[test]
 fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_effects() {
     let directory = Directory::new();
-    directory.write("numbers.vro", "pub type Small=F32\ntype Hidden=F64\n");
+    directory.write("numbers.vro", "pub type Small=f32\ntype Hidden=f64\n");
     let mut source = format!("import \"numbers.vro\" as nums\n{PRELUDE}");
     source.push_str("if nums.Small.round_from(3)==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=nums.Small.try_from(1.5);\n");
     let mut lines = 1;
-    for from in ["F32", "F64"] {
-        for to in ["F32", "F64"] {
+    for from in ["f32", "f64"] {
+        for to in ["f32", "f64"] {
             for value in [
                 0.0,
                 -0.0,
@@ -238,7 +238,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
                 f64::NEG_INFINITY,
                 f64::NAN,
             ] {
-                let value = if from == "F32" {
+                let value = if from == "f32" {
                     (value as f32) as f64
                 } else {
                     value
@@ -253,7 +253,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
                 } else {
                     format!("{value:?}")
                 };
-                let rounded = if to == "F32" {
+                let rounded = if to == "f32" {
                     (value as f32) as f64
                 } else {
                     value
@@ -292,7 +292,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             }
         }
     }
-    source.push_str("let _=exact(F64.NAN);let _=exact(1.5);print_i64(match I8.try_from_trunc(effect()){Ok(n)=>{I64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->F64{let _=print_view(b\"E\");128.0}\nfn exact(x:F64)->Result[F32,NumericError]{var owner=bytes();owner.push(65);let y=F32.try_from(x)?;Ok(y)}");
+    source.push_str("let _=exact(f64.NAN);let _=exact(1.5);print_i64(match i8.try_from_trunc(effect()){Ok(n)=>{i64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->f64{let _=print_view(b\"E\");128.0}\nfn exact(x:f64)->Result[f32,NumericError]{var owner=bytes();owner.push(65);let y=f32.try_from(x)?;Ok(y)}");
     let binary = directory.build(&source, "float-formats");
     expect(
         &Command::new(binary).arg("A").output().unwrap(),
@@ -302,11 +302,11 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
     );
     let hidden = directory.write(
         "hidden.vro",
-        "import \"numbers.vro\" as nums\nfn main()->I64{let _=nums.Hidden.try_from(unknown);0}",
+        "import \"numbers.vro\" as nums\nfn main()->i64{let _=nums.Hidden.try_from(unknown);0}",
     );
     let error = vero::compile(&hidden).err().expect("private numeric alias");
     assert!(error.contains("N003"), "{error}");
-    let binary=directory.build("import std.process\nfn main()->Result[I64,IoError]{let mode=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len());print_view(b\"A\")?;let _=I8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(b\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
+    let binary=directory.build("import std.process\nfn main()->Result[i64,IoError]{let mode=i64.from(process.args().get(0).ok_or(IoError.Argument)?.len());print_view(b\"A\")?;let _=i8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:i64)->f64{let _=print_view(b\"E\");if mode==1{f64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
     for argument in ["A", "AA", "AAA"] {
         expect(
             &Command::new(&binary).arg(argument).output().unwrap(),
@@ -314,7 +314,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             b"AE",
             trap::message(
                 &binary.with_extension("vro"),
-                "I8.from_trunc(effect(mode))",
+                "i8.from_trunc(effect(mode))",
                 "integer conversion outside the destination range",
             )
             .as_bytes(),

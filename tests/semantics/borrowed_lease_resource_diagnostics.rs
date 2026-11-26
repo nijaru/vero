@@ -164,7 +164,7 @@ fn recovery_does_not_release_outcomes_pools_or_independent_message_copies() {
 #[test]
 fn abandoned_calls_return_acquired_leases_without_destroying_the_borrowed_observer() {
     let mut main = MAIN
-        .replace("exercise(good:Bool)", "exercise(good:Bool,cancel:Bool)")
+        .replace("exercise(good:bool)", "exercise(good:bool,cancel:bool)")
         .replace("exercise(true)", "exercise(true,true)")
         .replace("exercise(false)", "exercise(false,true)")
         .replace(

@@ -13,11 +13,11 @@ fn compact_affine_product_dags_check_without_expanding_untouched_fields() {
                 level - 1
             ));
         }
-        let intact = format!("{source}fn unused(value:D{depth})->void{{()}};fn main()->I64{{0}}");
+        let intact = format!("{source}fn unused(value:D{depth})->void{{()}};fn main()->i64{{0}}");
         check_source(&intact).unwrap();
         if depth == 12 {
             let source = format!(
-                "{source}fn unused(value:D{depth})->void{{let selected=value.left.left.left;let sibling=value.right}};fn main()->I64{{let pointer=unused;0}}"
+                "{source}fn unused(value:D{depth})->void{{let selected=value.left.left.left;let sibling=value.right}};fn main()->i64{{let pointer=unused;0}}"
             );
             let directory = Directory::new();
             let binary = directory.build(&source, "compact-affine-dag");
@@ -183,7 +183,7 @@ fn partial_storage_is_not_a_ready_whole_and_missing_ancestors_cannot_be_rebuilt(
             "p.left",
         ),
     ] {
-        let source = format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->void{{{body};()}}");
+        let source = format!("{PRODUCTS}fn f(flag:bool,repair:bool)->void{{{body};()}}");
         let error = check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
@@ -209,7 +209,7 @@ fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
         "var p=Outer{inner:pair(),last:Empty{}};let left=p.inner.left;p.inner=pair();let whole=p",
         "var p=pair();let left=p.left;p=pair();let whole=p",
     ] {
-        let source = format!("{PRODUCTS}fn f(flag:Bool)->void{{{body};()}}");
+        let source = format!("{PRODUCTS}fn f(flag:bool)->void{{{body};()}}");
         check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     check_source(&format!(
@@ -218,8 +218,8 @@ fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
     .unwrap();
     check_source("struct P{left:Empty,n:int};struct Empty{};fn f(p:P)->int{let moved=p.left;p.n}")
         .unwrap();
-    check_source("struct Hold[T]{value:T};fn f[T:Copy](p:Hold[T])->Hold[T]{let copied=p.value;p};fn main()->I64{f(Hold{value:1}).value}").unwrap();
-    let source = "struct Hold[T]{value:T};fn f[T](p:Hold[T])->T{let first=p.value;p.value};fn main()->I64{f(Hold{value:1})}";
+    check_source("struct Hold[T]{value:T};fn f[T:Copy](p:Hold[T])->Hold[T]{let copied=p.value;p};fn main()->i64{f(Hold{value:1}).value}").unwrap();
+    let source = "struct Hold[T]{value:T};fn f[T](p:Hold[T])->T{let first=p.value;p.value};fn main()->i64{f(Hold{value:1})}";
     let error = check_source(source)
         .err()
         .expect("specialization changed generic acquisition");
@@ -279,7 +279,7 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
 #[test]
 fn zero_sized_drop_fields_have_distinct_logical_flags() {
     let directory = Directory::new();
-    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:mut A)->void{let _=print_int(1)}};impl Drop for B{fn drop(self:mut B)->void{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[I64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
+    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:mut A)->void{let _=print_int(1)}};impl Drop for B{fn drop(self:mut B)->void{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[i64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
     let binary = directory.build(source, "zero-fields");
     expect(
         &Command::new(binary).output().unwrap(),

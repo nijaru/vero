@@ -1,20 +1,20 @@
-struct Trace { n: I64 }
+struct Trace { n: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
 impl Trace {
-    fn result(self: ref Trace, good: Bool) -> Result[I64, I64] {
+    fn result(self: ref Trace, good: bool) -> Result[i64, i64] {
         if good { Ok(self.n) } else { Err(self.n) }
     }
-    fn rejected(self: ref Trace) -> Result[I64, Trace] { Err(Trace { n: 30 }) }
-    fn owned(self: ref Trace) -> Result[Trace, Never] { Ok(Trace { n: 41 }) }
+    fn rejected(self: ref Trace) -> Result[i64, Trace] { Err(Trace { n: 30 }) }
+    fn owned(self: ref Trace) -> Result[Trace, never] { Ok(Trace { n: 41 }) }
 }
 struct Rejected { input: Bytes, state: Trace }
 fn recover[T](value: Result[T, T]) -> T { value catch error => { error } }
-fn choose(good: Bool, input: Bytes) -> Result[Bytes, Bytes] {
+fn choose(good: bool, input: Bytes) -> Result[Bytes, Bytes] {
     if good { Ok(input) } else { Err(input) }
 }
-fn load(good: Bool, state: Trace, input: Bytes) -> Result[Bytes, Rejected] {
+fn load(good: bool, state: Trace, input: Bytes) -> Result[Bytes, Rejected] {
     let loaded = choose(good, input) catch input => {
         return Err(Rejected { input, state })
     }
@@ -28,21 +28,21 @@ fn restore(input: Result[Bytes, Rejected]) -> Bytes {
         input
     }
 }
-fn payload(byte: U8) -> Bytes { var result = bytes(); result.push(byte); result }
-fn combine(owner: Trace, value: I64) -> I64 {
+fn payload(byte: u8) -> Bytes { var result = bytes(); result.push(byte); result }
+fn combine(owner: Trace, value: i64) -> i64 {
     let _ = print_i64(1000)
     let _ = owner
     value
 }
-fn set_to(slot: mut I64, value: I64) -> void { deref slot = value }
-struct Guard['a] { slot: mut[a] I64 }
+fn set_to(slot: mut i64, value: i64) -> void { deref slot = value }
+struct Guard['a] { slot: mut[a] i64 }
 impl['a] Drop for Guard['a] {
     fn drop(self: mut Guard['a]) -> void { deref self.slot = 7 }
 }
 impl['a] Guard['a] {
-    fn rejected(self: ref Guard['a]) -> Result[I64, I64] { Err(1) }
+    fn rejected(self: ref Guard['a]) -> Result[i64, i64] { Err(1) }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     let _ = print_i64((Trace { n: 10 }).result(true) catch error => { error + 1 })
     let _ = print_i64((Trace { n: 20 }).result(false) catch error => {
         let _ = print_i64(900)
@@ -61,9 +61,9 @@ fn main() -> I64 {
     let _ = print_i64(retained.n)
     let _ = retained
     let first = restore(load(true, Trace { n: 101 }, payload(65)))
-    let _ = print_i64(I64.from(first.at(0)))
+    let _ = print_i64(i64.from(first.at(0)))
     let second = restore(load(false, Trace { n: 102 }, payload(66)))
-    let _ = print_i64(I64.from(second.at(0)))
+    let _ = print_i64(i64.from(second.at(0)))
     let _ = print_i64(combine(Trace { n: 70 }, (Trace { n: 71 }).result(false) catch error => {
         let _ = print_i64(72)
         error + 1

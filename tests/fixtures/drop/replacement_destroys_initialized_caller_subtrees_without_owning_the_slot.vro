@@ -1,5 +1,5 @@
 
-struct Item['a,'b] where 'a:'b {n:I64}
+struct Item['a,'b] where 'a:'b {n:i64}
 impl['x,'y] Drop for Item['y,'x] {
     fn drop(self:mut Item['y,'x])->void{let _=print_i64(self.n)}
 }
@@ -11,7 +11,7 @@ fn clear['a,'b](slot:mut List[Item['a,'b]])->void where 'a:'b {deref slot=list()
 fn reset['a,'b](slot:mut Wrapper['a,'b])->void where 'a:'b {
     deref slot=Wrapper{items:list()}
 }
-fn main()->I64 {
+fn main()->i64 {
     var wrapper:Wrapper['static,'static]=Wrapper{items:list()}
     wrapper.items.push(Item{n:1})
     wrapper.items.push(Item{n:2})

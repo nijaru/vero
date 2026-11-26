@@ -1,49 +1,49 @@
 
-fn same_result['a](x: Result[ByteView['a], I64], y: Result[ByteView['a], I64]) -> void {}
-fn anchor_result['a](x: Result[ByteView['a], I64], witness: Result[ByteView['a], I64]) -> void {}
-fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
-    let x: Result[ByteView, I64] = Ok(left)
-    let y: Result[ByteView, I64] = Ok(right)
+fn same_result['a](x: Result[ByteView['a], i64], y: Result[ByteView['a], i64]) -> void {}
+fn anchor_result['a](x: Result[ByteView['a], i64], witness: Result[ByteView['a], i64]) -> void {}
+fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], i64]) -> i64 where 'a: 'b {
+    let x: Result[ByteView, i64] = Ok(left)
+    let y: Result[ByteView, i64] = Ok(right)
     var i = 0
     while i < 2 { same_result(x, y)
         i = i + 1 }
     anchor_result(x, witness)
-    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
+    match x { Ok(v) => { i64.from(v.at(0)) }, Err(n) => { n } }
 }
-fn requires_result['a, 'b](x: Result[ByteView['a], I64], y: Result[ByteView['b], I64]) -> void where 'a: 'b {}
-fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
-    let x: Result[ByteView, I64] = Ok(left)
-    let y: Result[ByteView, I64] = Ok(right)
+fn requires_result['a, 'b](x: Result[ByteView['a], i64], y: Result[ByteView['b], i64]) -> void where 'a: 'b {}
+fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], i64]) -> i64 where 'a: 'b {
+    let x: Result[ByteView, i64] = Ok(left)
+    let y: Result[ByteView, i64] = Ok(right)
     var i = 0
     while i < 2 { requires_result(x, y)
         i = i + 1 }
     anchor_result(y, witness)
-    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
+    match x { Ok(v) => { i64.from(v.at(0)) }, Err(n) => { n } }
 }
 fn same_list['a](x: ref List[ByteView['a]], y: ref List[ByteView['a]]) -> void {}
 fn anchor_list['a](x: ref List[ByteView['a]], witness: ref List[ByteView['a]]) -> void {}
-fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: ref List[ByteView['b]]) -> I64 where 'a: 'b {
+fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: ref List[ByteView['b]]) -> i64 where 'a: 'b {
     var x: List[ByteView] = list()
     var y: List[ByteView] = list()
     x.push(left)
     y.push(right)
     same_list(ref x, ref y)
     anchor_list(ref x, witness)
-    I64.from(y[0].at(0))
+    i64.from(y[0].at(0))
 }
 fn shorten_success['a, 'b](r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
 fn shorten_error['a, 'b](r: Result[ByteView['b], ByteView['a]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
-fn descriptor['a](input: ByteView['a], witness: Result[ByteView['a], I64]) -> I64 {
+fn descriptor['a](input: ByteView['a], witness: Result[ByteView['a], i64]) -> i64 {
     var value = input
-    let wrapped: Result[ByteView, I64] = Ok(value)
+    let wrapped: Result[ByteView, i64] = Ok(value)
     anchor_result(wrapped, witness)
     var local = bytes()
     local.push(9)
     value = local.view()
-    I64.from(value.at(0))
+    i64.from(value.at(0))
 }
-fn main() -> Result[I64, IoError] {
-    let witness: Result[ByteView['static], I64] = Ok(b"B")
+fn main() -> Result[i64, IoError] {
+    let witness: Result[ByteView['static], i64] = Ok(b"B")
     var list_witness: List[ByteView['static]] = list()
     list_witness.push(b"B")
     print_i64(results(b"A", b"B", witness))?
@@ -52,7 +52,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(ordered(b"A", b"B", witness))?
     let success: Result[ByteView['static], ByteView['static]] = Ok(b"C")
     let failure: Result[ByteView['static], ByteView['static]] = Err(b"D")
-    print_i64(I64.from(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
-    print_i64(I64.from(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
+    print_i64(i64.from(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
+    print_i64(i64.from(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
     Ok(0)
 }

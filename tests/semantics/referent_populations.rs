@@ -61,7 +61,7 @@ var out=identity(relay(items))
             "out",
         ),
     ] {
-        let source = format!("{PACKETS}\nfn main()->Result[I64,IoError]{{{setup}{tail}}}");
+        let source = format!("{PACKETS}\nfn main()->Result[i64,IoError]{{{setup}{tail}}}");
         let error = vero::check_source(&source)
             .err()
             .expect("conflicting use admitted");

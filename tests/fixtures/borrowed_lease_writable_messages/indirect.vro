@@ -1,6 +1,6 @@
 struct Message['slot,'data] { view:ref[slot] ByteView['data] }
 struct Diagnostic['message,'slot,'data] {
-    code:I64, note:ref[message] Message['slot,'data], other:ref[message] Message['slot,'data]
+    code:i64, note:ref[message] Message['slot,'data], other:ref[message] Message['slot,'data]
 }
 fn rotate['message,'slot,'data,T](diagnostic:mut Diagnostic['message,'slot,'data],item:T,state:T)->T {
     let prior=diagnostic.note
@@ -10,7 +10,7 @@ fn rotate['message,'slot,'data,T](diagnostic:mut Diagnostic['message,'slot,'data
     let _=state
     item
 }
-fn exercise(which:Bool)->Result[I64,IoError] {
+fn exercise(which:bool)->Result[i64,IoError] {
     var before=bytes();before.push(65)
     var after=bytes();after.push(66)
     var first=bytes();first.push(67)
@@ -34,4 +34,4 @@ fn exercise(which:Bool)->Result[I64,IoError] {
     before.push(33);after.push(33)
     Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}

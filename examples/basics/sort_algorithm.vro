@@ -4,7 +4,7 @@ pub struct Refusal { pub key: int }
 
 pub fn try_insertion_sort[T](
     data: mut Slice[T],
-    before: fnptr(ref T, ref T) -> Result[Bool, Refusal],
+    before: fnptr(ref T, ref T) -> Result[bool, Refusal],
 ) -> Result[void, Refusal] {
     var index: int = 1
     while index < data.len() {

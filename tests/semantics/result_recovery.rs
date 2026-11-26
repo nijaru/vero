@@ -25,12 +25,12 @@ fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
 #[test]
 fn three_owner_envelope_preserves_the_selected_row_and_drops_the_rest() {
     let source = r#"
-struct Row['a] { target: mut[a] I64, id: I64 }
+struct Row['a] { target: mut[a] i64, id: i64 }
 impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
-fn step[T](first: T, current: T, tail: T, accept: Bool) -> Result[T, T] {
+fn step[T](first: T, current: T, tail: T, accept: bool) -> Result[T, T] {
     if accept { Ok(first) } else { Err(current) }
 }
-fn exercise(accept: Bool) {
+fn exercise(accept: bool) {
     var a = 1
     var b = 2
     var c = 3
@@ -42,7 +42,7 @@ fn exercise(accept: Bool) {
     assert(b == if accept { 2 } else { 22 })
     assert(c == 3)
 }
-fn main() -> I64 { exercise(true); exercise(false); 0 }
+fn main() -> i64 { exercise(true); exercise(false); 0 }
 "#;
     let directory = Directory::new();
     let binary = directory.build(source, "three-owner-envelope");
@@ -166,10 +166,10 @@ fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
 #[test]
 fn named_generic_refusal_can_form_a_concrete_callback() {
     let source = r#"
-struct Token { id: I64 }
+struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
-struct Row['data] { target: mut[data] I64, token: Token }
-struct Refused[T] { reason: I64, item: T }
+struct Row['data] { target: mut[data] i64, token: Token }
+struct Refused[T] { reason: i64, item: T }
 fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { reason: 17, item }) }
 fn retry['data](row: Row['data]) -> Row['data] {
     let step = refuse[Row['data]]
@@ -178,7 +178,7 @@ fn retry['data](row: Row['data]) -> Row['data] {
         Err(refusal) => { assert(refusal.reason == 17); refusal.item },
     }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var value = 3
     {
         let row = retry(Row { target: mut value, token: Token { id: 20 } })
@@ -326,15 +326,15 @@ struct Ticket { value: int }
 impl Drop for Ticket {
     fn drop(self: mut Ticket) { let _ = print_int(self.value) }
 }
-fn relay[E](callback: fnptr() -> Result[Bool, E]) -> Result[Bool, E] {
+fn relay[E](callback: fnptr() -> Result[bool, E]) -> Result[bool, E] {
     let accepted = callback()?
     Ok(accepted)
 }
-fn direct[E](callback: fnptr() -> Result[Bool, E]) -> Result[Bool, E] {
+fn direct[E](callback: fnptr() -> Result[bool, E]) -> Result[bool, E] {
     callback()
 }
-fn succeed() -> Result[Bool, Ticket] { Ok(false) }
-fn refuse() -> Result[Bool, Ticket] { Err(Ticket { value: 7 }) }
+fn succeed() -> Result[bool, Ticket] { Ok(false) }
+fn refuse() -> Result[bool, Ticket] { Err(Ticket { value: 7 }) }
 fn main() {
     match direct(refuse) {
         Err(ticket) => { assert(ticket.value == 7); let _ = ticket },
@@ -363,24 +363,24 @@ fn main() {
 fn shared_comparator_relay_retains_the_error_backing() {
     let source = r#"
 struct Refusal['a] { value: ref[a] int }
-fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
-    left: ref[a] int, right: ref[b] int) -> Result[Bool,E] {
+fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
+    left: ref[a] int, right: ref[b] int) -> Result[bool,E] {
     Ok(callback(left,right)?)
 }
-fn ignore_order['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
+fn ignore_order['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
     left: ref[a] int, right: ref[b] int) -> Result[void,E] {
     let _ = callback(left,right)?
     Ok(())
 }
-fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
+fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal['a]] {
     if deref left < deref right { Ok(true) } else { Err(Refusal { value: left }) }
 }
-fn compare['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
-    let callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,Refusal['a]] = before
+fn compare['a,'b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal['a]] {
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal['a]] = before
     relay['a,'b,Refusal['a]](callback,left,right)
 }
 fn check_order['a,'b](left: ref[a] int, right: ref[b] int) -> Result[void,Refusal['a]] {
-    let callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,Refusal['a]] = before
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal['a]] = before
     ignore_order['a,'b,Refusal['a]](callback,left,right)
 }
 fn main() {
@@ -463,7 +463,7 @@ fn policy_wrapper_must_keep_the_tag_and_not_run_extra_effects() {
     ] {
         let modified = source.replace(reconstruct, replacement);
         assert_ne!(modified, source);
-        let modified = format!("{modified}\nfn reason() -> I64 {{ let _ = print_i64(9); 9 }}");
+        let modified = format!("{modified}\nfn reason() -> i64 {{ let _ = print_i64(9); 9 }}");
         let error = check_source(&modified).err().expect("effect or tag change");
         assert_eq!(error.code, "T010", "{}", error.message);
         assert!(
@@ -523,7 +523,7 @@ fn one_pointer_contract_can_return_either_owned_loan() {
 
 #[test]
 fn catch_chains_apply_the_parser_budget_incrementally() {
-    let source = format!("fn main()->I64{{r{} }}", " catch _=>{r}".repeat(5000));
+    let source = format!("fn main()->i64{{r{} }}", " catch _=>{r}".repeat(5000));
     let error = check_source(&source)
         .err()
         .expect("deep catch chain must reject");
@@ -547,17 +547,17 @@ fn native_catch_finishes_heads_but_preserves_payloads_outer_owners_and_reservati
 #[test]
 fn catch_uses_public_inhabitation_and_ordinary_branch_inference() {
     for source in [
-        "fn f(r:Result[Never,I64])->I64{r catch error=>{error}}",
-        "fn f[T](r:Result[T,Never])->T{r catch _=>{true}}",
-        "fn f(r:Result[I64,U8])->I64{r catch b'\\0'..=b'\\xff'=>{0}}",
-        "enum One[T]{Only(T),Dead(Never)};fn f[T](r:Result[T,One[T]])->T{r catch One.Only(error)=>{error}}",
-        "fn f()->I64{Err(7) catch error=>{error}}",
-        "fn f()->Never{Err(7) catch _=>{loop{}}}",
-        "fn f()->I64{let n=Err(7) catch error=>{error};n}",
-        "fn f(r:Result[I64,I64])->I64{(r catch error=>{error+1})+1}",
-        "fn f(r:Result[Result[I64,I64],I64])->I64{r catch error=>{Ok(error)} catch error=>{error}}",
+        "fn f(r:Result[never,i64])->i64{r catch error=>{error}}",
+        "fn f[T](r:Result[T,never])->T{r catch _=>{true}}",
+        "fn f(r:Result[i64,u8])->i64{r catch b'\\0'..=b'\\xff'=>{0}}",
+        "enum One[T]{Only(T),Dead(never)};fn f[T](r:Result[T,One[T]])->T{r catch One.Only(error)=>{error}}",
+        "fn f()->i64{Err(7) catch error=>{error}}",
+        "fn f()->never{Err(7) catch _=>{loop{}}}",
+        "fn f()->i64{let n=Err(7) catch error=>{error};n}",
+        "fn f(r:Result[i64,i64])->i64{(r catch error=>{error+1})+1}",
+        "fn f(r:Result[Result[i64,i64],i64])->i64{r catch error=>{Ok(error)} catch error=>{error}}",
     ] {
-        check_source(&format!("{source}\nfn main()->I64{{0}}"))
+        check_source(&format!("{source}\nfn main()->i64{{0}}"))
             .unwrap_or_else(|error| panic!("{error:?}: {source}"));
     }
 }
@@ -566,38 +566,38 @@ fn catch_uses_public_inhabitation_and_ordinary_branch_inference() {
 fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction() {
     for (source, code, message) in [
         (
-            "fn f(r:Result[I64,Bool])->I64{r catch true=>{0}}",
+            "fn f(r:Result[i64,bool])->i64{r catch true=>{0}}",
             "T004",
             "every error case",
         ),
         (
-            "fn f()->I64{let r:Result[I64,Bool]=Ok(7);r catch true=>{0}}",
+            "fn f()->i64{let r:Result[i64,bool]=Ok(7);r catch true=>{0}}",
             "T004",
             "every error case",
         ),
         (
-            "fn f(r:Result[I64,U8])->I64{r catch b'0'..=b'9'=>{0}}",
+            "fn f(r:Result[i64,u8])->i64{r catch b'0'..=b'9'=>{0}}",
             "T004",
             "every error case",
         ),
         (
-            "fn f[T](r:Result[T,I64])->I64{r catch error=>{error}}",
+            "fn f[T](r:Result[T,i64])->i64{r catch error=>{error}}",
             "T001",
             "expected",
         ),
-        ("fn f()->I64{Ok(7) catch _=>{0}}", "T001", "infer"),
+        ("fn f()->i64{Ok(7) catch _=>{0}}", "T001", "infer"),
         (
-            "fn f(r:Result[I64,Never])->I64{r catch _=>{missing}}",
+            "fn f(r:Result[i64,never])->i64{r catch _=>{missing}}",
             "N002",
             "unknown",
         ),
         (
-            "enum Option[T]{Some(T),None};fn f(r:Option[I64])->I64{r catch _=>{0}}",
+            "enum Option[T]{Some(T),None};fn f(r:Option[i64])->i64{r catch _=>{0}}",
             "T001",
             "requires a Result",
         ),
         (
-            "fn f(r:ref Result[I64,I64])->I64{r catch error=>{error}}",
+            "fn f(r:ref Result[i64,i64])->i64{r catch error=>{error}}",
             "T001",
             "requires a Result",
         ),
@@ -607,22 +607,22 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "borrowed",
         ),
         (
-            "fn f(r:Result[I64,I64])->I64{r catch _ if true=>{0}}",
+            "fn f(r:Result[i64,i64])->i64{r catch _ if true=>{0}}",
             "parse",
             "'=>'",
         ),
         (
-            "fn f(r:Result[I64,Bool])->I64{r catch (true|false)=>{0}}",
+            "fn f(r:Result[i64,bool])->i64{r catch (true|false)=>{0}}",
             "parse",
             "or-patterns",
         ),
         (
-            "enum Wrapped{Value(Bool)};fn f(r:Result[I64,Wrapped])->I64{r catch Wrapped.Value((true|false))=>{0}}",
+            "enum Wrapped{Value(bool)};fn f(r:Result[i64,Wrapped])->i64{r catch Wrapped.Value((true|false))=>{0}}",
             "parse",
             "or-patterns",
         ),
         (
-            "fn f(r:Result[I64,I64])->I64{r catch error=>{error}+1}",
+            "fn f(r:Result[i64,i64])->i64{r catch error=>{error}+1}",
             "parse",
             "newline",
         ),
@@ -637,7 +637,7 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "infer",
         ),
     ] {
-        let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
+        let error = check_source(&format!("{source}\nfn main()->i64{{0}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted: {source}"));
         assert_eq!(error.code, code, "{error:?}: {source}");
@@ -647,19 +647,19 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
 
 #[test]
 fn successful_catch_retains_support_but_cannot_extend_the_expression() {
-    let prefix = "struct Holder{n:I64};impl Holder{fn read(self:ref Holder)->Result[ref I64,Never]{Ok(ref self.n)}}";
+    let prefix = "struct Holder{n:i64};impl Holder{fn read(self:ref Holder)->Result[ref i64,never]{Ok(ref self.n)}}";
     check_source(&format!(
-        "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read()?)}}"
+        "{prefix}\nfn main()->i64{{deref ((Holder{{n:1}}).read()?)}}"
     ))
     .unwrap_or_else(|error| {
         panic!("ordinary extraction should keep its expression region: {error:?}")
     });
     check_source(&format!(
-        "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
+        "{prefix}\nfn main()->i64{{deref ((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
     ))
     .unwrap();
     let error = check_source(&format!(
-        "{prefix}\nfn main()->I64{{let view=(Holder{{n:1}}).read() catch _=>{{loop{{}}}};deref view}}"
+        "{prefix}\nfn main()->i64{{let view=(Holder{{n:1}}).read() catch _=>{{loop{{}}}};deref view}}"
     )).err().expect("catch must not extend the initializer's backing owner");
     assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
 }
@@ -667,7 +667,7 @@ fn successful_catch_retains_support_but_cannot_extend_the_expression() {
 #[test]
 fn native_catch_cleans_failure_before_recovery_and_success_after_consumption() {
     let source = r#"
-struct Guard['a] { count: mut[a] I64, value: I64 }
+struct Guard['a] { count: mut[a] i64, value: i64 }
 impl['a] Drop for Guard['a] {
     fn drop(self: mut Guard['a]) {
         deref self.count = deref self.count + 1
@@ -675,20 +675,20 @@ impl['a] Drop for Guard['a] {
     }
 }
 impl['a] Guard['a] {
-    fn attempt(self: ref Guard['a], good: Bool) -> Result[ref I64, void] {
+    fn attempt(self: ref Guard['a], good: bool) -> Result[ref i64, void] {
         if good { Ok(ref self.value) } else { Err(()) }
     }
-    fn ready(self: ref Guard['a], good: Bool) -> Result[I64, void] {
+    fn ready(self: ref Guard['a], good: bool) -> Result[i64, void] {
         if good { Ok(self.value) } else { Err(()) }
     }
 }
-fn observe(value: ref I64) -> Result[I64, IoError] {
+fn observe(value: ref i64) -> Result[i64, IoError] {
     print_i64(deref value)?
     Ok(deref value)
 }
-fn run(good: Bool) -> Result[I64, IoError] {
-    var count: I64 = 0
-    let fallback: I64 = 42
+fn run(good: bool) -> Result[i64, IoError] {
+    var count: i64 = 0
+    let fallback: i64 = 42
     let result = observe((Guard { count: mut count, value: 7 }).attempt(good) catch _ => {
         print_i64(count)?
         ref fallback
@@ -696,8 +696,8 @@ fn run(good: Bool) -> Result[I64, IoError] {
     print_i64(count)?
     Ok(result)
 }
-fn continuing_recovery(good: Bool) -> Result[I64, IoError] {
-    var count: I64 = 0
+fn continuing_recovery(good: bool) -> Result[i64, IoError] {
+    var count: i64 = 0
     let result = (Guard { count: mut count, value: 7 }).ready(good) catch _ => {
         print_i64(count)?
         42
@@ -706,7 +706,7 @@ fn continuing_recovery(good: Bool) -> Result[I64, IoError] {
     print_i64(count)?
     Ok(result)
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let _ = run(true)?
     let _ = run(false)?
     let _ = continuing_recovery(true)?
@@ -743,14 +743,14 @@ fn native_catch_forwards_success_and_recovers_actual_error_without_a_callback() 
     let directory = Directory::new();
     let binary = directory.build(
         r#"
-fn choose(good:Bool)->Result[I64,I64]{if good{Ok(10)}else{Err(20)}}
+fn choose(good:bool)->Result[i64,i64]{if good{Ok(10)}else{Err(20)}}
 fn recover[T](value:Result[T,T])->T{value catch error=>{error}}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     print_i64(choose(true) catch error=>{error+1})?;
     print_i64(choose(false) catch error=>{error+1})?;
     var payload=bytes();payload.push(65);
     let actual=recover[Bytes](Err(payload));
-    print_i64(I64.from(actual.at(0)))?;
+    print_i64(i64.from(actual.at(0)))?;
     Ok(0)
 }
 "#,

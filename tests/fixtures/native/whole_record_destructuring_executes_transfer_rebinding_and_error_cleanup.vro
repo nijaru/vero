@@ -1,14 +1,14 @@
 import std.process
 
 
-struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
-struct Both['a]{p:mut[a] I64,c:mut[a] I64}
-struct Handle['a]{p:mut[a] I64}
+struct Packet{bytes:Bytes,rows:List[Bytes],count:i64}
+struct Both['a]{p:mut[a] i64,c:mut[a] i64}
+struct Handle['a]{p:mut[a] i64}
 fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
 fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
-fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=process.args().get(998).ok_or(IoError.Argument)?;Ok(count+I64.from(arg.len()))}
-fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=mut n;deref p}
-fn main()->Result[I64,IoError]{
+fn early(packet:Packet)->Result[i64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=process.args().get(998).ok_or(IoError.Argument)?;Ok(count+i64.from(arg.len()))}
+fn rebind['a](h:Handle['a])->i64{var Handle{p}=move h;var n=7;p=mut n;deref p}
+fn main()->Result[i64,IoError]{
     let bytes=split(packet())
     print_view(bytes.view())?
     match early(packet()){Ok(n)=>{print_i64(n)?},Err(e)=>{print_i64(5)?}}

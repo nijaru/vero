@@ -1,4 +1,4 @@
-fn hours(start: I64, end: I64) -> U32 {
-    let one: U32 = 1
+fn hours(start: i64, end: i64) -> u32 {
+    let one: u32 = 1
     (one << end) - (one << start)
 }

@@ -684,7 +684,7 @@ mod tests {
             parameters::{Argument, TypeParameter},
         };
         let mut program = crate::check_source(
-            "struct Pair[T]{left:T,right:T}\nfn schema[T]()->I64{0}\nfn main()->I64{0}",
+            "struct Pair[T]{left:T,right:T}\nfn schema[T]()->i64{0}\nfn main()->i64{0}",
         )
         .unwrap();
         let parameter = TypeParameter {

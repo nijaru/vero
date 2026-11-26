@@ -325,7 +325,7 @@ impl Elaborator<'_> {
                 return Err(Diagnostic::new(
                     pattern.span,
                     "T004",
-                    "Bool declaration pattern is refutable",
+                    "bool declaration pattern is refutable",
                 ));
             }
             resolved.tests.push(crate::ir::PatternTest {

@@ -82,11 +82,11 @@ Source checking invokes no backend tools or build scripts.
 ## Internal runtime boundary
 
 The hosted layout is currently 64-bit. Native int/uint are distinct source and
-instance types, each lowered to i64 on this target; fixed I64/U64 remain separate
+instance types, each lowered to i64 on this target; fixed i64/u64 remain separate
 types even though they have the same physical width. No native32 target is supported.
-void is zero-sized, Bool occupies one
+void is zero-sized, bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
-handles occupy eight bytes. F32/F64 occupy four/eight bytes.
+handles occupy eight bytes. f32/f64 occupy four/eight bytes.
 Ordinary references contain an eight-byte storage pointer. References to Slice[T]
 contain an inline data pointer and int length (16 bytes); Slice[T] itself has no
 value layout. A reference to ByteView/TextView still points to its descriptor and
@@ -100,7 +100,7 @@ identity is selected, while parameter/result shapes remain in specialization key
 private bridge for the selected source instance. Every bridge has the same result
 convention: `{ i64, f64 }(context, output_pointer, arguments...)`. Primitive scalar
 and pointer-valued results use the appropriate register lane; other results use
-caller-owned output storage. F32 bits occupy one vector lane of the floating
+caller-owned output storage. f32 bits occupy one vector lane of the floating
 carrier without numeric widening, preserving their bits and register class. The output argument is always present and is an ordinary pointer, never
 `sret`; it is null when unused. This prevents a wide aggregate destination from
 shifting arguments when the actual target's public result is uninhabited. The
@@ -317,12 +317,12 @@ operations lower in `src/backend/mlir/numerics.rs` from checked identities.
 
 `src/backend/mlir/conversions.rs` lowers explicit conversions from their frozen
 destination and policy. Internal i128 comparisons preserve mathematical signed
-values and the U64 high bit. Checked conversions guard range before truncation;
+values and the u64 high bit. Checked conversions guard range before truncation;
 fallible conversions publish OutOfRange rather than an invalid payload.
 Wrapping conversions extend or truncate bit patterns; saturation clamps first.
 No public i128 type or runtime-object representation is introduced.
 
-F32/F64 literals arrive as selected-format bit patterns. Arithmetic uses typed
+f32/f64 literals arrive as selected-format bit patterns. Arithmetic uses typed
 floating operations without fast-math flags; ordinary multiply/add are separate,
 while resolved `mul_add` emits LLVM fma. Equality/order use ordered comparisons;
 inequality also succeeds for unordered NaN operands. Signed zero and gradual
@@ -349,7 +349,7 @@ there is no ambient last-operation location or runtime source-file lookup. Neste
 operands and callees use their own spans, and the enclosing operation resumes its
 span afterward. Hosted exit-status checks identify the main body. Internal ABI
 violations may lack a source site; allocator abort remains a separate termination
-policy. U8 byte arguments cannot carry an out-of-range value;
+policy. u8 byte arguments cannot carry an out-of-range value;
 there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
@@ -366,7 +366,7 @@ Arguments and paths preserve Unix bytes. Output uses a temporary owned duplicate
 of stdout, preserving typed write and flush failures even when stdout is invalid.
 Flushing is not disk
 synchronization, and destruction is not successful finalization. Hosted entry
-accepts void/I64 success and closed application errors. The checked entry policy
+accepts void/i64 success and closed application errors. The checked entry policy
 selects status; reporting lends a static qualified type/outer-variant byte label
 to the runtime rather than passing an IoError ordinal. It allocates no message
 and ignores reporting failures. After reporting, generated code destroys the

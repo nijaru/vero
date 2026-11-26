@@ -12,7 +12,7 @@ impl Drop for Ticket {
 fn enter(ticket: Ticket, other: void) {
     let _ = print_int(99)
 }
-fn cancel(skip: Bool) {
+fn cancel(skip: bool) {
     enter(Ticket {number: 11}, {
             if skip {
                 return
@@ -38,8 +38,8 @@ fn main() {
     units.push(())
     let structural: List[()] = units
     let _ = print_int(structural.len())
-    let ready: Result[void, I64] = Ok(())
-    let same: Result[(), I64] = ready
+    let ready: Result[void, i64] = Ok(())
+    let same: Result[(), i64] = ready
     match same {
         Ok(()) => {
         },

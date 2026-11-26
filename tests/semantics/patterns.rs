@@ -15,21 +15,21 @@ fn rejects(source: &str, code: &str) {
 #[test]
 fn sequential_shadowing_resolves_initializers_before_fresh_local_identities() {
     for source in [
-        "fn main()->I64{let n=1;let n=n+1;var n=n+1;n=4;n}",
-        "fn main()->I64{let owner=bytes();let view=owner.view();let owner=7;owner+I64.from(view.len())}",
-        "struct Pair{a:I64,b:I64}\nfn main()->I64{let a=1;let Pair{a,b}=Pair{a:a+1,b:a};a+b}",
-        "fn f(n:I64)->I64{let n=n+1;n}\nfn main()->I64{f(1)}",
+        "fn main()->i64{let n=1;let n=n+1;var n=n+1;n=4;n}",
+        "fn main()->i64{let owner=bytes();let view=owner.view();let owner=7;owner+i64.from(view.len())}",
+        "struct Pair{a:i64,b:i64}\nfn main()->i64{let a=1;let Pair{a,b}=Pair{a:a+1,b:a};a+b}",
+        "fn f(n:i64)->i64{let n=n+1;n}\nfn main()->i64{f(1)}",
     ] {
         check_source(source).unwrap();
     }
-    rejects("fn f(n:I64,n:I64)->I64{n}\nfn main()->I64{0}", "N001");
-    rejects("fn main()->I64{let n=n;0}", "N002");
+    rejects("fn f(n:i64,n:i64)->i64{n}\nfn main()->i64{0}", "N001");
+    rejects("fn main()->i64{let n=n;0}", "N002");
     // Shadowing the holder cannot end its destructor's dependency on owner.
     rejects(
         r#"
 struct Hold['a]{owner:ref[a] Bytes}
 impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
-fn main()->I64{var owner=bytes();let h=Hold{owner:ref owner};let h=1;let taken=move owner;h}
+fn main()->i64{var owner=bytes();let h=Hold{owner:ref owner};let h=1;let taken=move owner;h}
 "#,
         "B002",
     );
@@ -38,15 +38,15 @@ fn main()->I64{var owner=bytes();let h=Hold{owner:ref owner};let h=1;let taken=m
 #[test]
 fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     let types =
-        "struct Inner{a:Bytes,b:I64}\nstruct Outer{inner:Inner,n:I64}\nenum Event{Full(Outer)}\n";
+        "struct Inner{a:Bytes,b:i64}\nstruct Outer{inner:Inner,n:i64}\nenum Event{Full(Outer)}\n";
     for body in [
-        "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:bytes(),b:2},n:3};I64.from(a.len())+b",
-        "let e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
-        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
+        "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:bytes(),b:2},n:3};i64.from(a.len())+b",
+        "let e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{i64.from(a.len())+b}}",
+        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{i64.from(a.len())+b}}",
         "let Outer{..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
         "let Outer{inner:Inner{a:_,b:_},n:_,..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
     ] {
-        let source = format!("{types}fn main()->I64{{{body}}}");
+        let source = format!("{types}fn main()->i64{{{body}}}");
         check_source(&source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
     for (pattern, code) in [
@@ -59,28 +59,28 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     ] {
         rejects(
             &format!(
-                "{types}fn main()->I64{{let {pattern}=Outer{{inner:Inner{{a:bytes(),b:2}},n:3}};0}}"
+                "{types}fn main()->i64{{let {pattern}=Outer{{inner:Inner{{a:bytes(),b:2}},n:3}};0}}"
             ),
             code,
         );
         rejects(
             &format!(
-                "{types}fn inspect(e:ref Event)->I64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->I64{{0}}"
+                "{types}fn inspect(e:ref Event)->i64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->i64{{0}}"
             ),
             code,
         );
     }
     let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:mut Inner)->void{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
-    check_source(&format!("{drop_types}fn f(e:ref Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}\nfn main()->I64{{0}}")).unwrap();
+    check_source(&format!("{drop_types}fn f(e:ref Event)->i64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{i64.from(n.len())}}}}}}\nfn main()->i64{{0}}")).unwrap();
     rejects(
         &format!(
-            "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:bytes()}}}};I64.from(n.len())}}"
+            "{drop_types}fn main()->i64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:bytes()}}}};i64.from(n.len())}}"
         ),
         "B001",
     );
     rejects(
         &format!(
-            "{drop_types}fn main()->I64{{match Event.Full(Outer{{inner:Inner{{n:bytes()}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}"
+            "{drop_types}fn main()->i64{{match Event.Full(Outer{{inner:Inner{{n:bytes()}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{i64.from(n.len())}}}}}}"
         ),
         "B001",
     );
@@ -90,40 +90,40 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
 fn nested_leaves_preserve_origins_and_release_discarded_guard_dependencies() {
     check_source(
         r#"
-struct Inner{bytes:Bytes,n:I64}
+struct Inner{bytes:Bytes,n:i64}
 struct Outer{inner:Inner}
 enum Event{Full(Outer)}
 fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Inner{bytes,..}})=>{bytes}}}
-fn main()->I64{0}
+fn main()->i64{0}
 "#,
     )
     .unwrap();
     let guards = r#"
 struct Hold['a]{owner:ref[a] Bytes}
 impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
-struct Inner['a]{hold:Hold['a],n:I64}
+struct Inner['a]{hold:Hold['a],n:i64}
 struct Outer['a]{inner:Inner['a]}
 "#;
-    check_source(&format!("{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
+    check_source(&format!("{guards}\nfn main()->i64{{let owner=bytes();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
     rejects(
         &format!(
-            "{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,hold:_guard}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}"
+            "{guards}\nfn main()->i64{{let owner=bytes();let Outer{{inner:Inner{{n,hold:_guard}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}"
         ),
         "B002",
     );
     rejects(
         r#"
-struct Inner{n:I64,data:Bytes}
+struct Inner{n:i64,data:Bytes}
 enum Event{Full(Inner)}
-fn bad['a](e:ref[a] Event)->ref[a] ref[a] I64{match e{Event.Full(Inner{n,..})=>{ref n}}}
-fn main()->I64{0}
+fn bad['a](e:ref[a] Event)->ref[a] ref[a] i64{match e{Event.Full(Inner{n,..})=>{ref n}}}
+fn main()->i64{0}
 "#,
         "B003",
     );
     let relocated = r#"
-struct Inner['a]{parent:mut[a] I64,child:mut[a] I64}
+struct Inner['a]{parent:mut[a] i64,child:mut[a] i64}
 struct Outer['a]{inner:Inner['a]}
-fn main()->I64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
+fn main()->i64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
 "#;
     check_source(&format!("{relocated}deref child=3;deref parent}}")).unwrap();
     rejects(
@@ -132,7 +132,7 @@ fn main()->I64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{p
     );
     // Named extraction leaves the enclosing subtree incomplete for whole use.
     rejects(
-        "struct Inner{data:Bytes}\nstruct Outer{inner:Inner}\nfn main()->I64{let o=Outer{inner:Inner{data:bytes()}};let data=move o.inner.data;let _=o.inner;0}",
+        "struct Inner{data:Bytes}\nstruct Outer{inner:Inner}\nfn main()->i64{let o=Outer{inner:Inner{data:bytes()}};let data=move o.inner.data;let _=o.inner;0}",
         "B001",
     );
 }
@@ -172,19 +172,19 @@ struct Parts['a]{read:Read['a],view:ByteView['a]}
 
 #[test]
 fn discarded_views_may_use_expression_local_owners_but_named_views_may_not() {
-    let record = "struct Parts['a]{view:ByteView['a],n:I64}";
+    let record = "struct Parts['a]{view:ByteView['a],n:i64}";
     for body in [
         "let _=bytes().view();0",
         "let Parts{view:_,n}=Parts{view:bytes().view(),n:7};n",
         "let Parts{n,..}=Parts{view:bytes().view(),n:7};n",
     ] {
-        check_source(&format!("{record}\nfn main()->I64{{{body}}}")).unwrap();
+        check_source(&format!("{record}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for body in [
         "let _guard=bytes().view();0",
         "let Parts{view,n}=Parts{view:bytes().view(),n:7};n",
     ] {
-        rejects(&format!("{record}\nfn main()->I64{{{body}}}"), "B003");
+        rejects(&format!("{record}\nfn main()->i64{{{body}}}"), "B003");
     }
 }
 
@@ -208,7 +208,7 @@ fn native_wildcards_dispose_whole_values_not_borrowed_referents() {
 #[test]
 fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
     let directory = Directory::new();
-    directory.write("data.vro", "pub struct Inner{pub n:I64,secret:I64}\npub struct Outer{pub inner:Inner}\npub enum Event{Full(Outer)}\npub fn make()->Outer{Outer{inner:Inner{n:1,secret:2}}}\npub fn event()->Event{Event.Full(make())}");
+    directory.write("data.vro", "pub struct Inner{pub n:i64,secret:i64}\npub struct Outer{pub inner:Inner}\npub enum Event{Full(Outer)}\npub fn make()->Outer{Outer{inner:Inner{n:1,secret:2}}}\npub fn event()->Event{Event.Full(make())}");
     for body in [
         "let data.Outer{inner:data.Inner{n,..}}=data.make();n",
         "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{n,..}})=>{n}}",
@@ -218,7 +218,7 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
     ] {
         let source = directory.write(
             "main.vro",
-            format!("import \"data.vro\"\nfn main()->I64{{{body}}}"),
+            format!("import \"data.vro\"\nfn main()->i64{{{body}}}"),
         );
         let error = vero::compile(&source)
             .err()
@@ -234,16 +234,16 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
 fn native_nested_patterns_preserve_owning_shared_and_exclusive_access() {
     let directory = Directory::new();
     let source = r#"
-struct Inner{data:Bytes,n:I64}
+struct Inner{data:Bytes,n:i64}
 type Parts=Inner
-struct Outer{inner:Inner,unused:I64,spare:I64}
+struct Outer{inner:Inner,unused:i64,spare:i64}
 enum Event{Full(Outer)}
 fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var data=bytes();data.push(65)
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})
-    print_i64(I64.from(lend(ref e).len()))?
-    let n=match ref e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+I64.from(data.len())}}
+    print_i64(i64.from(lend(ref e).len()))?
+    let n=match ref e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+i64.from(data.len())}}
     match mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);deref n=7;()}}
     print_i64(n)?
     match e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}

@@ -7,19 +7,19 @@ use support::{Directory, expect};
 fn inherent_members_resolve_headers_and_receiver_contracts_without_overloading() {
     let declarations = r#"
 @derive(Copy)
-struct Counter { value:I64 }
+struct Counter { value:i64 }
 impl Counter {
-    fn new(value:I64)->Counter { Counter{value:value} }
-    fn get(self:Counter)->I64 { self.value }
-    fn len(self:Counter)->I64 { self.value }
-    fn read_ref(c:ref Counter)->I64 { c.value }
-    fn from['a](n:ref[a] I64)->Counter { Counter{value:deref n} }
-    fn take(self:Counter)->I64 { self.value }
-    fn add(self:mut Counter,n:I64)->void { self.value=self.value+n }
-    fn peek['a](self:ref[a] Counter)->ref[a] I64 { ref self.value }
-    fn bump['a](self:mut[a] Counter,n:I64)->void { self.value=self.value+n }
-    fn inspect['a](self:ref[a] Counter)->I64 { self.value }
-    fn independent['a,'b](self:ref[b] Counter,n:ref[a] I64)->ref[a] I64 { n }
+    fn new(value:i64)->Counter { Counter{value:value} }
+    fn get(self:Counter)->i64 { self.value }
+    fn len(self:Counter)->i64 { self.value }
+    fn read_ref(c:ref Counter)->i64 { c.value }
+    fn from['a](n:ref[a] i64)->Counter { Counter{value:deref n} }
+    fn take(self:Counter)->i64 { self.value }
+    fn add(self:mut Counter,n:i64)->void { self.value=self.value+n }
+    fn peek['a](self:ref[a] Counter)->ref[a] i64 { ref self.value }
+    fn bump['a](self:mut[a] Counter,n:i64)->void { self.value=self.value+n }
+    fn inspect['a](self:ref[a] Counter)->i64 { self.value }
+    fn independent['a,'b](self:ref[b] Counter,n:ref[a] i64)->ref[a] i64 { n }
     fn slot['a](slot:mut[a] mut Counter)->void { slot.value=slot.value+1 }
 }
 "#;
@@ -39,14 +39,14 @@ impl Counter {
         "var c=Counter.new(1);let r=mut c;let p=ref r;p.inspect()",
         "var c=Counter.new(1);var r=mut c;let p=mut r;Counter.slot(mut deref p);p.inspect()",
     ] {
-        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
-    vero::check_source(&format!("{declarations}\nfn forward(s:ref[static] I64)->ref[static] I64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->I64{{0}}" )).unwrap();
-    vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->I64{{let n=2;let a=Gate.from(ref n);let b=Gate['static].from(ref n);let c=Gate.from['_](ref n);a.get()+b.get()+c.get()}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\nfn forward(s:ref[static] i64)->ref[static] i64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->i64{{0}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->i64{{let n=2;let a=Gate.from(ref n);let b=Gate['static].from(ref n);let c=Gate.from['_](ref n);a.get()+b.get()+c.get()}}" )).unwrap();
     crate::rejected_at(
         &format!(
-            "{declarations}\nfn main()->I64{{let c=Counter.new(1);let n=(move c).take();c.get()+n}}"
+            "{declarations}\nfn main()->i64{{let c=Counter.new(1);let n=(move c).take();c.get()+n}}"
         ),
         "B001",
         "moved",
@@ -83,34 +83,34 @@ impl Counter {
         ("let c=Counter.new(1);c.new(2);0", "T001"),
         ("let c=Counter.new(1);let f=c.get;0", "T010"),
     ] {
-        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     for source in [
-        "struct C{x:I64}\nimpl C{fn x(self:C)->I64{0}}\nfn main()->I64{0}",
-        "struct C{x:I64}\nimpl C{fn get(self:C)->I64{0}}\nimpl C{fn get(self:C)->I64{1}}\nfn main()->I64{0}",
-        "enum E{Empty}\nimpl E{fn Empty()->E{E.Empty}}\nfn main()->I64{0}",
+        "struct C{x:i64}\nimpl C{fn x(self:C)->i64{0}}\nfn main()->i64{0}",
+        "struct C{x:i64}\nimpl C{fn get(self:C)->i64{0}}\nimpl C{fn get(self:C)->i64{1}}\nfn main()->i64{0}",
+        "enum E{Empty}\nimpl E{fn Empty()->E{E.Empty}}\nfn main()->i64{0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "N001");
     }
     for source in [
-        "struct C{x:I64}\nimpl C{fn get(self:I64)->I64{0}}\nfn main()->I64{0}",
-        "struct C{x:I64}\nimpl C{fn get(n:I64,self:C)->I64{0}}\nfn main()->I64{0}",
-        "impl I64{fn get(self:I64)->I64{self}}\nfn main()->I64{0}",
+        "struct C{x:i64}\nimpl C{fn get(self:i64)->i64{0}}\nfn main()->i64{0}",
+        "struct C{x:i64}\nimpl C{fn get(n:i64,self:C)->i64{0}}\nfn main()->i64{0}",
+        "impl i64{fn get(self:i64)->i64{self}}\nfn main()->i64{0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "T001");
     }
     for parameter in ["self:Counter", "var self:Counter"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->ref[a] I64{{ref self.value}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->ref[a] i64{{ref self.value}}}}\nfn main()->i64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B003");
     }
     for body in ["self.value=1", "self.bump(1)"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn wrong['a](self:ref[a] Counter)->void{{{body}}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn wrong['a](self:ref[a] Counter)->void{{{body}}}}}\nfn main()->i64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B004");
     }
@@ -135,10 +135,10 @@ fn native_methods_use_existing_calls_borrows_slots_and_owned_cleanup() {
     );
     let hidden = directory.write(
         "hidden.vro",
-        "import \"counter.vro\" as c\nfn main()->I64{c.Counter.new(1).hidden(unknown)}",
+        "import \"counter.vro\" as c\nfn main()->i64{c.Counter.new(1).hidden(unknown)}",
     );
     let error = vero::compile(&hidden).err().unwrap();
     assert!(error.contains("N003"), "{error}");
-    let foreign=directory.write("foreign.vro", "import \"counter.vro\" as c\nimpl c.Counter{fn steal(self:c.Counter)->I64{0}}\nfn main()->I64{0}");
+    let foreign=directory.write("foreign.vro", "import \"counter.vro\" as c\nimpl c.Counter{fn steal(self:c.Counter)->i64{0}}\nfn main()->i64{0}");
     assert!(vero::compile(&foreign).err().unwrap().contains("N003"));
 }

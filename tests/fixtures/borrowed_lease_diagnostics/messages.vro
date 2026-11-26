@@ -1,6 +1,6 @@
-pub struct Diagnostic['message] { pub code:I64, pub message:ByteView['message] }
+pub struct Diagnostic['message] { pub code:i64, pub message:ByteView['message] }
 pub struct Rejected['message,T] { pub item:T, pub state:T, pub diagnostic:Diagnostic['message] }
-pub fn attempt['message,T](good:Bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[T,Rejected['message,T]]{
+pub fn attempt['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[T,Rejected['message,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
 pub fn recover['message,T](input:Result[T,Rejected['message,T]])->T{
@@ -8,7 +8,7 @@ pub fn recover['message,T](input:Result[T,Rejected['message,T]])->T{
 }
 
 pub struct Envelope['message,T] { pub outcome:Result[T,Rejected['message,T]], pub message:ByteView['message] }
-pub fn stage['message,T](good:Bool,diagnostic:Diagnostic['message],item:T,state:T)->Envelope['message,T]{
+pub fn stage['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Envelope['message,T]{
     let message=diagnostic.message
     Envelope{outcome:attempt(good,diagnostic,item,state),message}
 }
@@ -16,7 +16,7 @@ pub fn finish['message,T](input:Envelope['message,T])->T{
     let Envelope{outcome,message:_}=input
     recover(outcome)
 }
-pub fn package['message,T](good:Bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[Rejected['message,T],I64]{
+pub fn package['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[Rejected['message,T],i64]{
     if good{Ok(Rejected{item,state,diagnostic})}else{let _=item;let _=state;Err(0)}
 }
-pub fn abandon['message,T](input:Result[Rejected['message,T],I64])->void{let _=input}
+pub fn abandon['message,T](input:Result[Rejected['message,T],i64])->void{let _=input}

@@ -7,10 +7,10 @@ pub type Buffer=Bytes
 type Hidden=Bytes
 pub fn new()->Cell{var a=bytes();a.push(65);var b=bytes();b.push(66);Cell{value:Optional.Some(move a),other:move b}}
 pub fn extract(c:mut Cell)->Bytes{match replace(mut c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
-pub struct Refs['a]{pub a:mut[a] I64,pub b:mut[a] I64}
-pub fn references['a](var a:mut[a] I64,var b:mut[a] I64)->Refs['a]{swap(mut a,mut b);Refs{a:a,b:b}}
-pub fn take_old['a](var a:mut[a] I64,b:mut[a] I64)->Refs['a]{let previous=replace[mut[a] I64](mut a,b);Refs{a:a,b:previous}}
+pub struct Refs['a]{pub a:mut[a] i64,pub b:mut[a] i64}
+pub fn references['a](var a:mut[a] i64,var b:mut[a] i64)->Refs['a]{swap(mut a,mut b);Refs{a:a,b:b}}
+pub fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace[mut[a] i64](mut a,b);Refs{a:a,b:previous}}
 pub fn destination['a](c:mut[a] Cell)->mut[a] Cell{let _=print_view(b"L");move c}
 pub fn fresh()->Bytes{let _=print_view(b"R");var b=bytes();b.push(67);move b}
 pub fn fail()->Result[Bytes,IoError]{let _=print_view(b"F");Err(IoError.Read)}
-pub fn attempt(b:mut Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(I64.from(old.len()))}
+pub fn attempt(b:mut Bytes)->Result[i64,IoError]{let old=replace[Buffer](b,fail()?);Ok(i64.from(old.len()))}

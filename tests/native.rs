@@ -155,13 +155,13 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
         r#"
         @derive(Copy)
         @must_use
-        pub struct Receipt{pub number:I64}
+        pub struct Receipt{pub number:i64}
         @derive(Copy) @must_use pub enum Ack{Ready(Receipt),Empty}
         pub type Ticket=Receipt
         @derive(Copy) pub struct Envelope{pub result:Result[Ticket,IoError]}
         pub enum Carrier{Full(Envelope),Empty}
-        pub struct Opaque{hidden:Result[I64,IoError]}
-        pub fn issue(number:I64)->Ticket{Receipt{number:number}}
+        pub struct Opaque{hidden:Result[i64,IoError]}
+        pub fn issue(number:i64)->Ticket{Receipt{number:number}}
         pub fn identity(receipt:Receipt)->Receipt{receipt}
         pub fn opaque()->Opaque{Opaque{hidden:Ok(4)}}
     "#,
@@ -170,7 +170,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
         "main.vro",
         r#"
         import "library.vro" as lib
-        fn main()->Result[I64,IoError]{
+        fn main()->Result[i64,IoError]{
             let receipt=lib.issue(3)
             let copied=receipt
             let _=lib.identity(receipt)
@@ -202,7 +202,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     for expression in ["lib.issue(1)", "lib.Ack.Empty"] {
         directory.write(
             "main.vro",
-            format!("import \"library.vro\" as lib\nfn main()->I64{{{expression};0}}"),
+            format!("import \"library.vro\" as lib\nfn main()->i64{{{expression};0}}"),
         );
         let output = cli().arg("check").arg(&source).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -218,7 +218,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     ] {
         directory.write(
             "main.vro",
-            format!("import \"library.vro\" as lib\nfn main()->I64{{{expression};0}}"),
+            format!("import \"library.vro\" as lib\nfn main()->i64{{{expression};0}}"),
         );
         let output = cli().arg("check").arg(&source).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{output:?}");
@@ -236,8 +236,8 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         pub enum Choice['a]{Full(Packet['a,'static]),Empty}
         pub type Selected['a]=Choice['a]
         pub type Answer['a]=Result[Packet['a,'static],IoError]
-        pub type Count['a]=I64 where 'a:'static
-        pub struct Handle['a]{pub p:mut[a] I64}
+        pub type Count['a]=i64 where 'a:'static
+        pub struct Handle['a]{pub p:mut[a] i64}
         pub struct Secret['a]{hidden:ByteView['a]}
         pub fn make['a](tag:ByteView['a])->Answer['a]{
             var data:Bytes=bytes()
@@ -250,7 +250,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         "main.vro",
         r#"
         import "library.vro" as lib
-        fn main()->Result[I64,IoError]{
+        fn main()->Result[i64,IoError]{
             var input:Bytes=bytes()
             input.push(65)
             let family=lib.Family['_,'static]{tag:input.view(),data:bytes()}
@@ -261,7 +261,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
                 lib.Selected['_].Full(packet)=>{
                     let lib.Family['_,'static]{tag,data}=move packet
                     print_view(tag)?
-                    print_i64(I64.from(data.len()))?
+                    print_i64(i64.from(data.len()))?
                 },
                 lib.Choice['_].Empty=>{}
             }
@@ -289,15 +289,15 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     );
     for (program, code) in [
         (
-            "import \"library.vro\" as lib\nfn main()->I64{let secret=lib.Secret['static]{hidden:missing};0}",
+            "import \"library.vro\" as lib\nfn main()->i64{let secret=lib.Secret['static]{hidden:missing};0}",
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};I64.from(packet.tag.len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};i64.from(packet.tag.len())}",
             "B003",
         ),
         (
-            "import \"library.vro\" as lib\nfn f['a](p:lib.Packet['a,'static])->I64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->I64{0}",
+            "import \"library.vro\" as lib\nfn f['a](p:lib.Packet['a,'static])->i64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->i64{0}",
             "B003",
         ),
     ] {
@@ -320,8 +320,8 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
         pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
         pub fn cleanup['a](owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
-        pub fn bump['a](p:mut[a] I64)->mut[a] I64{deref p=deref p+1;p}
-        pub fn rebind['a](slot:mut ref[a] I64,next:ref[a] I64)->ref[a] I64{deref slot=next;deref slot}
+        pub fn bump['a](p:mut[a] i64)->mut[a] i64{deref p=deref p+1;p}
+        pub fn rebind['a](slot:mut ref[a] i64,next:ref[a] i64)->ref[a] i64{deref slot=next;deref slot}
         fn hidden['a](v:ByteView['a])->ByteView['a]{v}
     "#,
     );
@@ -329,7 +329,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         "main.vro",
         r#"
         import "library.vro" as lib
-        fn main()->Result[I64,IoError]{
+        fn main()->Result[i64,IoError]{
             print_view(lib.echo['static](b"A"))?
             var buffer:Bytes=bytes()
             buffer.push(66)
@@ -342,7 +342,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             print_i64(number)?
             let left=12
             let right=13
-            var slot:ref I64=ref left
+            var slot:ref i64=ref left
             let result=lib.rebind['_](mut slot,ref right)
             print_i64(deref result)?
             print_i64(deref slot)?
@@ -361,11 +361,11 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     );
     for (program, code) in [
         (
-            "import \"library.vro\" as lib\nfn main()->I64{I64.from(lib.hidden['static](b\"A\").len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{i64.from(lib.hidden['static](b\"A\").len())}",
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);I64.from(lib.echo['static](data.view()).len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=bytes();data.push(65);i64.from(lib.echo['static](data.view()).len())}",
             "B003",
         ),
     ] {
@@ -385,15 +385,15 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     directory.write(
         "numbers.vro",
         r#"
-        pub type Count=I64
-        type Hidden=I64
-        pub fn convert(owned:Bytes,n:I64)->Result[I64,NumericError]{Ok(Count.try_from(n)?)}
-        pub enum Wrapper{from(I64)}
+        pub type Count=i64
+        type Hidden=i64
+        pub fn convert(owned:Bytes,n:i64)->Result[i64,NumericError]{Ok(Count.try_from(n)?)}
+        pub enum Wrapper{from(i64)}
         pub type Wrapped=Wrapper
     "#,
     );
     let mut text = String::from(
-        "import std.process\nimport \"numbers.vro\" as numbers\nfn main()->Result[I64,IoError]{\n",
+        "import std.process\nimport \"numbers.vro\" as numbers\nfn main()->Result[i64,IoError]{\n",
     );
     let mut expected = String::new();
     for value in [i64::MIN, -1, 0, 1, i64::MAX] {
@@ -407,14 +407,14 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     text.push_str(r#"
 
         var number=1
-        print_i64(I64.from({print_i64(2)?;number=3;number}))?
+        print_i64(i64.from({print_i64(2)?;number=3;number}))?
         print_i64(number)?
-        match I64.try_from({print_i64(4)?;5}){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
+        match i64.try_from({print_i64(4)?;5}){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
         match numbers.Wrapped.from(6){numbers.Wrapped.from(n)=>{print_i64(n)?;()}}
-        let dynamic=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
-        print_i64(I64.from(dynamic))?
-        print_i64(I64.wrapping_from(dynamic))?
-        print_i64(I64.saturating_from(dynamic))?
+        let dynamic=i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
+        print_i64(i64.from(dynamic))?
+        print_i64(i64.wrapping_from(dynamic))?
+        print_i64(i64.saturating_from(dynamic))?
         match numbers.Count.try_from(dynamic){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
         Ok(0)
     }
@@ -434,7 +434,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     }
     directory.write(
         "main.vro",
-        "import \"numbers.vro\" as numbers\nfn main()->I64{numbers.Hidden.from(1)}",
+        "import \"numbers.vro\" as numbers\nfn main()->i64{numbers.Hidden.from(1)}",
     );
     let output = cli().arg("check").arg(&source).output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -456,10 +456,10 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         pub type Family['a]=Packet['a]
         pub type Choice['a]=Reply['a]
         pub type Outcome['a]=Result[Family['a],IoError]
-        pub type Gate['a]=I64 where 'a:'static
+        pub type Gate['a]=i64 where 'a:'static
         pub type Relay['b]=Gate['b]
-        pub type Ref['a]=ref[a] I64
-        pub type Exclusive['a]=mut[a] I64
+        pub type Ref['a]=ref[a] i64
+        pub type Exclusive['a]=mut[a] i64
         pub fn make['a](tag:ByteView['a])->Outcome['a]{
             var owned=bytes()
             owned.push(88)
@@ -469,22 +469,22 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         }
         pub fn identity['a](p:Ref['a])->Ref['a]{p}
         pub fn mutate['a](p:Exclusive['a])->void{deref p=7}
-        pub fn strict['a](tag:ByteView['a],token:Relay['a])->I64{I64.from(tag.len())+token+app.tick()}
+        pub fn strict['a](tag:ByteView['a],token:Relay['a])->i64{i64.from(tag.len())+token+app.tick()}
     "#,
     );
     let source = directory.write(
         "main.vro",
         r#"
         import "library.vro" as lib
-        pub fn tick()->I64{3}
-        fn main()->Result[I64,IoError]{
+        pub fn tick()->i64{3}
+        fn main()->Result[i64,IoError]{
             var data=bytes()
             data.push(65)
             let packet=lib.make(data.view())?
             let lib.Family{tag,owned,values}=move packet
             print_view(tag)?
             print_view(owned.view())?
-            print_i64(I64.from(values.len()))?
+            print_i64(i64.from(values.len()))?
             let choice:lib.Choice['_]=lib.Choice.Full(data.view())
             match choice{lib.Choice.Full(piece)=>{print_view(piece)?;()},lib.Choice.None=>{()}}
             var number=1
@@ -514,8 +514,8 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         "main.vro",
         r#"
         import "library.vro" as lib
-        pub fn tick()->I64{3}
-        fn main()->I64{let data=bytes();lib.strict(data.view(),4)}
+        pub fn tick()->i64{3}
+        fn main()->i64{let data=bytes();lib.strict(data.view(),4)}
     "#,
     );
     let output = cli().arg("check").arg(&source).output().unwrap();
@@ -539,7 +539,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         pub enum Choice {Data(Bag),Empty}
         pub type Outcome=Choice
         pub type Label=ByteView['static]
-        type Private=I64
+        type Private=i64
         pub struct Opaque {secret:Count}
         pub type Token=Opaque
         pub fn make()->Bag {
@@ -553,14 +553,14 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         "main.vro",
         r#"
         import "library.vro" as library
-        pub type Count=I64
+        pub type Count=i64
         type Payload=library.Bag
         type Exit=Result[Count,IoError]
         fn main()->Exit {
             let Payload{data,n}=library.make()
             print_view(data.view())?
             print_i64(n)?
-            print_i64(I64.from(library.label(b"hello").len()))?
+            print_i64(i64.from(library.label(b"hello").len()))?
             let choice=library.Outcome.Data(library.Bag{data:bytes(),n:8})
             match choice {
                 library.Outcome.Data(p)=>{
@@ -589,17 +589,17 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     for (name, body, code) in [
         (
             "private-alias",
-            "pub type Count=I64\ntype X=library.Private\nfn main()->I64{0}",
+            "pub type Count=i64\ntype X=library.Private\nfn main()->i64{0}",
             "N003",
         ),
         (
             "private-field",
-            "pub type Count=I64\nfn main()->I64{let token=library.Token{secret:7};0}",
+            "pub type Count=i64\nfn main()->i64{let token=library.Token{secret:7};0}",
             "N003",
         ),
         (
             "alias-cycle",
-            "pub type Count=library.Count\nfn main()->I64{0}",
+            "pub type Count=library.Count\nfn main()->i64{0}",
             "T001",
         ),
     ] {
@@ -622,8 +622,8 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
     let source = directory.write(
         "loops.vro",
         r#"
-        fn unfinished(b:Bytes,n:I64)->I64 { 999 }
-        fn keep(b:ref Bytes,n:I64)->I64 { I64.from(b.len())+n }
+        fn unfinished(b:Bytes,n:i64)->i64 { 999 }
+        fn keep(b:ref Bytes,n:i64)->i64 { i64.from(b.len())+n }
         fn early()->Bytes {
             'done:loop {
                 var discarded=bytes();discarded.push(90)
@@ -639,10 +639,10 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 break parts
             }
         }
-        fn forward['a](p:mut[a] I64)->mut[a] I64 { loop{break p} }
+        fn forward['a](p:mut[a] i64)->mut[a] i64 { loop{break p} }
         fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
-            let pieces=parts();print_i64(I64.from(pieces.len()))?
+            let pieces=parts();print_i64(i64.from(pieces.len()))?
             var prefix=bytes();prefix.push(67)
             print_i64(keep(ref prefix,loop{break 4}))?
             var n=0
@@ -669,7 +669,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 if n<3{continue}
                 break work.len()
             }
-            print_i64(I64.from(last))?
+            print_i64(i64.from(last))?
             var x=1;var y=2;var p=mut x
             let old=loop{let saved=move p;p=mut y;break saved}
             deref old=7;deref p=8
@@ -679,7 +679,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             print_i64(x)?
             Ok(())
         }
-        fn main()->I64{match run(){Ok(u)=>{0},Err(e)=>{1}}}
+        fn main()->i64{match run(){Ok(u)=>{0},Err(e)=>{1}}}
     "#,
     );
     let binary = directory.build_file(&source, "loops");
@@ -697,62 +697,62 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
     for (name, body, prefix) in [
         (
             "short-move",
-            "let b = bytes()\nlet n = flag and { let _ = consume(move b)\nreturn 7 }\nI64.from(b.len())",
+            "let b = bytes()\nlet n = flag and { let _ = consume(move b)\nreturn 7 }\ni64.from(b.len())",
             "",
         ),
         (
             "short-origin",
-            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\nI64.from(v.len())",
+            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\ni64.from(v.len())",
             "",
         ),
         (
             "assignment",
-            "var b = bytes()\nlet v = b.view()\nif flag { b = { return 7 } }\nI64.from(v.len())",
+            "var b = bytes()\nlet v = b.view()\nif flag { b = { return 7 } }\ni64.from(v.len())",
             "",
         ),
         (
             "if-condition",
-            "let b = bytes()\nif flag { if { let _ = consume(move b)\nreturn 7 } {} }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { if { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
             "",
         ),
         (
             "while-condition",
-            "let b = bytes()\nif flag { while { let _ = consume(move b)\nreturn 7 } {} }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { while { let _ = consume(move b)\nreturn 7 } {} }\ni64.from(b.len())",
             "",
         ),
         (
             "call",
-            "let b = bytes()\nif flag { let n = number({ let _ = consume(move b)\nreturn 7 }) }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = number({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "unary",
-            "let b = bytes()\nif flag { let n = -{ let _ = consume(move b)\nreturn 7 } }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = -{ let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
             "",
         ),
         (
             "binary",
-            "let b = bytes()\nif flag { let n = effect(3) + { let _ = consume(move b)\nreturn 7 } }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = effect(3) + { let _ = consume(move b)\nreturn 7 } }\ni64.from(b.len())",
             "3\n",
         ),
         (
             "record",
-            "let b = bytes()\nif flag { let n = Pending { data: bytes(), marker: effect(4), n: { let _ = consume(move b)\nreturn 7 } } }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = Pending { data: bytes(), marker: effect(4), n: { let _ = consume(move b)\nreturn 7 } } }\ni64.from(b.len())",
             "4\n",
         ),
         (
             "variant",
-            "let b = bytes()\nif flag { let n = Choice.Value({ let _ = consume(move b)\nreturn 7 }) }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = Choice.Value({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "builtin",
-            "let b = bytes()\nif flag { let _ = print_i64({ let _ = consume(move b)\nreturn 7 }) }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let _ = print_i64({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
         (
             "mut-argument",
-            "let b = bytes()\nif flag { let n = mutate({ let _ = consume(move b)\nreturn 7 }) }\nI64.from(b.len())",
+            "let b = bytes()\nif flag { let n = mutate({ let _ = consume(move b)\nreturn 7 }) }\ni64.from(b.len())",
             "",
         ),
     ] {
@@ -772,16 +772,16 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
             "never.vro",
             format!(
                 r#"
-struct Pending {{ data: Bytes, marker: I64, n: I64 }}
-enum Choice {{ Value(I64) }}
-fn consume(b: Bytes) -> I64 {{ I64.from(b.len()) }}
-fn number(n: I64) -> I64 {{ n }}
-fn mutate(n: mut I64) -> I64 {{ deref n = deref n + 1
+struct Pending {{ data: Bytes, marker: i64, n: i64 }}
+enum Choice {{ Value(i64) }}
+fn consume(b: Bytes) -> i64 {{ i64.from(b.len()) }}
+fn number(n: i64) -> i64 {{ n }}
+fn mutate(n: mut i64) -> i64 {{ deref n = deref n + 1
 deref n }}
-fn effect(n: I64) -> I64 {{ let _ = print_i64(n)
+fn effect(n: i64) -> i64 {{ let _ = print_i64(n)
 n }}
-fn scenario(flag: Bool) -> I64 {{ {body} }}
-fn main() -> Result[I64, IoError] {{
+fn scenario(flag: bool) -> i64 {{ {body} }}
+fn main() -> Result[i64, IoError] {{
     print_i64(scenario({continuing_flag}))?
     print_i64(scenario({returning_flag}))?
     Ok(0)
@@ -826,10 +826,10 @@ fn main() -> Result[I64, IoError] {{
             "bottom.vro",
             format!(
                 r#"
-fn stop()->Never{{let list:List[Never]=list();list[0]}}
-fn target(a:I64,b:I64)->I64{{let _=print_i64(999);a+b}}
-fn effect()->I64{{let _=print_i64(2);2}}
-fn main()->I64{{{body}}}
+fn stop()->never{{let list:List[never]=list();list[0]}}
+fn target(a:i64,b:i64)->i64{{let _=print_i64(999);a+b}}
+fn effect()->i64{{let _=print_i64(2);2}}
+fn main()->i64{{{body}}}
 "#
             ),
         );
@@ -849,7 +849,7 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     let directory = Directory::new();
-    let source = directory.write("main.vro", "import std.process\nfn main() -> Result[I64, IoError] { let data = process.args().get(0).ok_or(IoError.Argument)?\nprint_view(data.view())?\nOk(0) }");
+    let source = directory.write("main.vro", "import std.process\nfn main() -> Result[i64, IoError] { let data = process.args().get(0).ok_or(IoError.Argument)?\nprint_view(data.view())?\nOk(0) }");
     let argument = OsString::from_vec(b"-\xff".to_vec());
     let binary = directory.build_file(&source, "arguments");
     expect(
@@ -888,11 +888,11 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
         (
             "constructor",
             r#"
-struct Handle['a] { p: mut[a] I64 }
-fn make['a](p: mut[a] I64)->Handle['a] { Handle {p:move p} }
-fn read['a](h:ref Handle['a])->I64 {deref h.p}
+struct Handle['a] { p: mut[a] i64 }
+fn make['a](p: mut[a] i64)->Handle['a] { Handle {p:move p} }
+fn read['a](h:ref Handle['a])->i64 {deref h.p}
 fn increment['a](h:mut Handle['a])->void {deref h.p = deref h.p + 1}
-fn main()->Result[I64,IoError] {
+fn main()->Result[i64,IoError] {
  var x = 10
  var h = make(mut x)
  print_i64(read(ref h))?
@@ -908,11 +908,11 @@ fn main()->Result[I64,IoError] {
         (
             "peers",
             r#"
-struct Point { x:I64,y:I64 }
-struct Pair['a] { left:mut[a] I64,right:mut[a] I64 }
+struct Point { x:i64,y:i64 }
+struct Pair['a] { left:mut[a] i64,right:mut[a] i64 }
 fn split['a](p:mut[a] Point)->Pair['a] {Pair{left:mut p.x,right:mut p.y}}
-fn edit['a](p:ref Pair['a])->I64 {deref p.left+deref p.right}
-fn main()->Result[I64,IoError]{
+fn edit['a](p:ref Pair['a])->i64 {deref p.left+deref p.right}
+fn main()->Result[i64,IoError]{
  var point=Point{x:1,y:2}
  let pair=split(mut point)
  deref pair.left=3
@@ -929,8 +929,8 @@ fn main()->Result[I64,IoError]{
             // Both handles must be owned results: references to their caller slots
             // would not establish independence of the slots' mutable contents.
             r#"
-struct Handle['a] { p: mut[a] I64 }
-fn rebind_field['outer,'a](h:mut[outer] Handle['a], n:mut[a] I64)->mut[outer] I64 {
+struct Handle['a] { p: mut[a] i64 }
+fn rebind_field['outer,'a](h:mut[outer] Handle['a], n:mut[a] i64)->mut[outer] i64 {
  h.p = move n
  mut deref h.p
 }
@@ -939,7 +939,7 @@ fn rebind['a](var h:Handle['a], n:Handle['a])->Rebound['a] {
  let original=replace(mut h,n)
  Rebound{original:original,current:h}
 }
-fn main()->Result[I64,IoError] {
+fn main()->Result[i64,IoError] {
  var a=10
  var b=20
  var c=30
@@ -970,14 +970,14 @@ fn main()->Result[I64,IoError] {
         (
             "cleanup",
             r#"
-struct Bundle['a] { p:mut[a] I64, data:Bytes }
-fn bundle['a](p:mut[a] I64, mark:I64)->Bundle['a] {
+struct Bundle['a] { p:mut[a] i64, data:Bytes }
+fn bundle['a](p:mut[a] i64, mark:i64)->Bundle['a] {
  var data=bytes()
- data.push(U8.from(mark))
+ data.push(u8.from(mark))
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
-fn attempt['a](b:mut Bundle['a],replacement:mut[a] I64)->Result[I64,IoError]{
+fn attempt['a](b:mut Bundle['a],replacement:mut[a] i64)->Result[i64,IoError]{
  deref b=Bundle{p:move replacement,data:fail()?}
  Ok(deref b.p)
 }
@@ -986,7 +986,7 @@ fn consume['a](b:Bundle['a])->Result[void,IoError]{
  print_view(b.data.view())?
  Ok(())
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
  var x=5
  var y=6
  var b=bundle(mut x,65)
@@ -1017,7 +1017,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
         ("rotate_right", i64::rotate_right),
     ];
     let directory = Directory::new();
-    let mut source = String::from("fn main()->Result[I64,IoError]{\n");
+    let mut source = String::from("fn main()->Result[i64,IoError]{\n");
     let mut expected = String::new();
     for (method, reference) in operations {
         for value in [0, 1, -1, i64::MIN, i64::MAX, 0x1234_5678_9abc_def0] {
@@ -1043,9 +1043,9 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
             format!(
                 r#"import std.process
 
-            fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775807)}}
-            fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
-            fn main()->Result[I64,IoError]{{
+            fn left()->Result[i64,IoError]{{print_i64(1)?;Ok(-9223372036854775807)}}
+            fn right()->Result[i64,IoError]{{print_i64(2)?;Ok(i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
+            fn main()->Result[i64,IoError]{{
                 print_i64(left()?.{method}(right()?))?
                 print_i64(999)?
                 Ok(0)
@@ -1086,8 +1086,8 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
 fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects() {
     const HELPERS: &str = r#"
         type Fault=NumericError
-        type Answer=Result[I64,Fault]
-        fn classify(error:Fault)->I64 {
+        type Answer=Result[i64,Fault]
+        fn classify(error:Fault)->i64 {
             match error {
                 Fault.Overflow=>{0},Fault.ZeroDivisor=>{1},Fault.OutOfRange=>{2},
                 Fault.InvalidShift=>{3},Fault.Inexact=>{4}
@@ -1110,10 +1110,10 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             owner.data.push(10)
             let _scratch=bytes()
             let amount=(9223372036854775807).try_add(1)?
-            owner.data.push(U8.from(amount))
+            owner.data.push(u8.from(amount))
             Ok(move owner)
         }
-        fn caught()->I64 {
+        fn caught()->i64 {
             match consume(owned()) {
                 Ok(value)=>{let _=move value;9},
                 Err(error)=>{classify(error)}
@@ -1177,7 +1177,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             }
         };
     let directory = Directory::new();
-    let mut source = format!("{HELPERS}\nfn main()->Result[I64,IoError]{{\n");
+    let mut source = format!("{HELPERS}\nfn main()->Result[i64,IoError]{{\n");
     let mut expected = String::new();
     for (operation, reference) in operations {
         for (left, right) in cases {
@@ -1209,9 +1209,9 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
     let mut source = format!(
         r#"import std.process
 {HELPERS}
-        fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775808)}}
-        fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
-        fn main()->Result[I64,IoError]{{
+        fn left()->Result[i64,IoError]{{print_i64(1)?;Ok(-9223372036854775808)}}
+        fn right()->Result[i64,IoError]{{print_i64(2)?;Ok(i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
+        fn main()->Result[i64,IoError]{{
     "#
     );
     for operation in ["div", "rem", "shl", "shr"] {
@@ -1244,7 +1244,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
 #[test]
 fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluation() {
     let directory = Directory::new();
-    let mut source = String::from("fn main()->Result[I64,IoError]{\n");
+    let mut source = String::from("fn main()->Result[i64,IoError]{\n");
     let mut expected = String::new();
     for (policy, operations) in [
         (
@@ -1316,9 +1316,9 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
             format!(
                 r#"import std.process
 
-            fn left()->Result[I64,IoError]{{ print_i64(1)?; Ok(-9223372036854775808) }}
-            fn right()->Result[I64,IoError]{{ print_i64(2)?; Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-3) }}
-            fn main()->Result[I64,IoError]{{
+            fn left()->Result[i64,IoError]{{ print_i64(1)?; Ok(-9223372036854775808) }}
+            fn right()->Result[i64,IoError]{{ print_i64(2)?; Ok(i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-3) }}
+            fn main()->Result[i64,IoError]{{
                 print_i64(left()?.{policy}_div(right()?))?
                 print_i64(999)?
                 Ok(0)
@@ -1355,7 +1355,7 @@ fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
     let source = directory.write(
         "literals.vro",
         r#"
-        fn main()->Result[I64,IoError]{
+        fn main()->Result[i64,IoError]{
             print_i64(1_000)?
             print_i64(0xAB_cd)?
             print_i64(0b1010_1010)?
@@ -1382,11 +1382,11 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
     let source = directory.write(
         "bits.vro",
         r#"
-        fn left()->Result[I64,IoError]{print_i64(1)?;Ok(0)}
-        fn right()->Result[I64,IoError]{print_i64(2)?;Ok(3)}
-        fn equal(a:Bool,b:Bool)->I64{if a==b {11} else {22}}
-        fn flag(mark:I64,value:Bool)->Result[Bool,IoError]{print_i64(mark)?;Ok(value)}
-        fn main()->Result[I64,IoError]{
+        fn left()->Result[i64,IoError]{print_i64(1)?;Ok(0)}
+        fn right()->Result[i64,IoError]{print_i64(2)?;Ok(3)}
+        fn equal(a:bool,b:bool)->i64{if a==b {11} else {22}}
+        fn flag(mark:i64,value:bool)->Result[bool,IoError]{print_i64(mark)?;Ok(value)}
+        fn main()->Result[i64,IoError]{
             print_i64(~0)?
             print_i64(~-9223372036854775808)?
             print_i64(-9223372036854775808 & -1)?
@@ -1429,10 +1429,10 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
             format!(
                 r#"import std.process
 
-            fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(1)}}
-            fn right(count:I64)->Result[I64,IoError]{{print_i64(2)?;Ok(count)}}
-            fn main()->Result[I64,IoError]{{
-                let count=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
+            fn left()->Result[i64,IoError]{{print_i64(1)?;Ok(1)}}
+            fn right(count:i64)->Result[i64,IoError]{{print_i64(2)?;Ok(count)}}
+            fn main()->Result[i64,IoError]{{
+                let count=i64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
                 print_i64(left()? {operator} right(count)?)?
                 Ok(0)
             }}
@@ -1479,7 +1479,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         "remainder.vro",
         r#"import std.process
 
-        fn main()->Result[I64,IoError] {
+        fn main()->Result[i64,IoError] {
             let minus_one = if process.args().len() == 0 {-1} else {-2}
             print_i64(-9223372036854775808 % minus_one)?
             print_i64(9223372036854775807 % minus_one)?
@@ -1509,17 +1509,17 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
             "neg-parenthesized",
             "let n = -((0x8000_0000_0000_0000))\n-n",
         ),
-        ("maximum-native-index", "I64.from(b\"x\".at(int.MAX))"),
-        ("bounds", "I64.from(b\"x\".at(1))"),
-        ("slice", "let v = b\"x\".slice(1, 0)\nI64.from(v.len())"),
+        ("maximum-native-index", "i64.from(b\"x\".at(int.MAX))"),
+        ("bounds", "i64.from(b\"x\".at(1))"),
+        ("slice", "let v = b\"x\".slice(1, 0)\ni64.from(v.len())"),
         (
             "byte-conversion",
-            "var b = bytes()\nb.push(U8.from(256))\n0",
+            "var b = bytes()\nb.push(u8.from(256))\n0",
         ),
         ("set", "var b = bytes()\nb.set(0, 1)\n0"),
         ("status", "256"),
     ] {
-        let source = directory.write("trap.vro", format!("fn main() -> I64 {{ {body} }}"));
+        let source = directory.write("trap.vro", format!("fn main() -> i64 {{ {body} }}"));
         let binary = directory.build_file(&source, name);
         let output = Command::new(binary).output().unwrap();
         assert_eq!(output.status.code(), Some(70), "{name}: {output:?}");
@@ -1548,7 +1548,7 @@ fn aggregate_layout_and_owned_error_payloads_survive_scope_transfers() {
 #[test]
 fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
-    let source = directory.write("main.vro", "fn main() -> I64 { 0 }");
+    let source = directory.write("main.vro", "fn main() -> i64 { 0 }");
     let binary = directory.build_file(&source, "existing");
     let missing_llvm = directory.as_ref().join("no-llvm");
     let failed_toolchain = directory.write("failed-rustc", "#!/bin/sh\nexit 23\n");
@@ -1589,7 +1589,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     );
     assert_eq!(
         fs::read_to_string(&source).unwrap(),
-        "fn main() -> I64 { 0 }"
+        "fn main() -> i64 { 0 }"
     );
     let output = cli()
         .env("RUSTC", &missing_toolchain)
@@ -1602,9 +1602,9 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         fs::write(
             &source,
             if invalid {
-                "fn main() -> I64 { missing() }"
+                "fn main() -> i64 { missing() }"
             } else {
-                "fn main() -> I64 { 7 }"
+                "fn main() -> i64 { 7 }"
             },
         )
         .unwrap();
@@ -1628,7 +1628,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         );
         expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     }
-    fs::write(&source, "fn main() -> I64 { 7 }").unwrap();
+    fs::write(&source, "fn main() -> i64 { 7 }").unwrap();
     expect(
         &cli()
             .env("LLVM_BIN_DIR", &missing_llvm)
@@ -1670,12 +1670,12 @@ fn project_cli_checks_directory_modules_and_preserves_private_helpers() {
     let app = directory.write(
         "root/app/main.vro",
         "import \"../parser\"
-fn main() -> I64 { parser.parse() }",
+fn main() -> i64 { parser.parse() }",
     );
-    let parser = directory.write("root/parser/index.vro", "pub fn parse() -> I64 { digit() }");
-    let digits = directory.write("root/parser/digits.vro", "fn digit() -> I64 { 0 }");
+    let parser = directory.write("root/parser/index.vro", "pub fn parse() -> i64 { digit() }");
+    let digits = directory.write("root/parser/digits.vro", "fn digit() -> i64 { 0 }");
     directory.write("root/parser/notes.txt", "not Vero source");
-    directory.write("elsewhere/outside.vro", "pub fn value() -> I64 { 1 }");
+    directory.write("elsewhere/outside.vro", "pub fn value() -> i64 { 1 }");
     let root = app.parent().unwrap().parent().unwrap();
     let outside = root.parent().unwrap().join("elsewhere");
     let invoke = |verb: &str, target: &std::path::Path| {
@@ -1717,7 +1717,7 @@ fn main() -> I64 { parser.parse() }",
     fs::write(
         &app,
         "import \"../parser\"
-fn main() -> I64 { parser.digit() }",
+fn main() -> i64 { parser.digit() }",
     )
     .unwrap();
     let out = invoke("check", &app);
@@ -1725,7 +1725,7 @@ fn main() -> I64 { parser.digit() }",
     fs::write(
         &app,
         "import \"../../elsewhere\"
-fn main() -> I64 { 0 }",
+fn main() -> i64 { 0 }",
     )
     .unwrap();
     let out = invoke("check", &app);
@@ -1739,13 +1739,13 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
         "outer/vero.toml",
         "source-root = \"src\"\nentry = \"app\"\n",
     );
-    let app = directory.write("outer/src/app/main.vro", "fn main() -> I64 { 0 }");
+    let app = directory.write("outer/src/app/main.vro", "fn main() -> i64 { 0 }");
     let nested = directory.write("outer/src/nested/vero.toml", "");
-    let client = directory.write("outer/src/nested/main.vro", "pub fn value() -> I64 { 0 }");
+    let client = directory.write("outer/src/nested/main.vro", "pub fn value() -> i64 { 0 }");
     let other = directory.write("elsewhere/vero.toml", "not valid TOML");
     let standalone = directory.write(
         "adhoc/main.vro",
-        "import \"../outer/src/nested/main.vro\" as nested\nfn main() -> I64 { nested.value() }",
+        "import \"../outer/src/nested/main.vro\" as nested\nfn main() -> i64 { nested.value() }",
     );
     let out = cli().arg("check").arg(&standalone).output().unwrap();
     assert!(!out.status.success());
@@ -1799,7 +1799,7 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
     fs::write(
         &app,
-        "import \"../nested\"\nfn main() -> I64 { nested.value() }",
+        "import \"../nested\"\nfn main() -> i64 { nested.value() }",
     )
     .unwrap();
     let out = check().arg(&app).output().unwrap();
@@ -1825,7 +1825,7 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
             app.parent().unwrap().join("alias"),
         )
         .unwrap();
-        fs::write(&app, "import \"alias\"\nfn main() -> I64 { alias.value() }").unwrap();
+        fs::write(&app, "import \"alias\"\nfn main() -> i64 { alias.value() }").unwrap();
         let out = check().arg(&app).output().unwrap();
         assert!(!out.status.success());
         assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
@@ -1848,25 +1848,25 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
         "lib/vero.toml",
         "name = \"example.parser\"\nsource-root = \"src\"\n[dependencies]\nvalues = \"../values\"\n",
     );
-    directory.write("lib/src/api.vro", "import \"internal\"\nimport values\npub struct Row { pub value: I64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> I64 { row.value }\npub fn read_token(token: values.Token) -> I64 { token.value }");
+    directory.write("lib/src/api.vro", "import \"internal\"\nimport values\npub struct Row { pub value: i64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> i64 { row.value }\npub fn read_token(token: values.Token) -> i64 { token.value }");
     directory.write("values/vero.toml", "name = \"example.values\"\n");
-    directory.write("values/api.vro", "pub struct Token { pub value: I64 }\npub fn token() -> Token { Token { value: 42 } }\npub fn answer() -> I64 { 42 }");
+    directory.write("values/api.vro", "pub struct Token { pub value: i64 }\npub fn token() -> Token { Token { value: 42 } }\npub fn answer() -> i64 { 42 }");
     directory.write(
         "lib/src/internal/implementation.vro",
-        "import values\npub fn value() -> I64 { values.answer() }",
+        "import values\npub fn value() -> i64 { values.answer() }",
     );
-    let main = directory.write("app/app/main.vro", "import parser\nimport other as second\nfn main() -> I64 { second.read(parser.parse()) - 42 }");
+    let main = directory.write("app/app/main.vro", "import parser\nimport other as second\nfn main() -> i64 { second.read(parser.parse()) - 42 }");
     let out = cli().arg("run").arg(&main).output().unwrap();
     expect(&out, 0, b"", b"");
 
-    fs::write(&main, "import parser\nfn main() -> I64 { parser.value() }").unwrap();
+    fs::write(&main, "import parser\nfn main() -> i64 { parser.value() }").unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration parser.value"));
 
     fs::write(
         &main,
-        "import parser\nimport values\nfn main() -> I64 { 0 }",
+        "import parser\nimport values\nfn main() -> i64 { 0 }",
     )
     .unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
@@ -1880,14 +1880,14 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     );
     fs::write(
         &main,
-        "import parser\nimport values\nfn main() -> I64 { parser.read_token(values.token()) - 42 }",
+        "import parser\nimport values\nfn main() -> i64 { parser.read_token(values.token()) - 42 }",
     )
     .unwrap();
     expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
 
     fs::write(
         &main,
-        "import \"../../lib/src/internal\"\nfn main() -> I64 { internal.value() }",
+        "import \"../../lib/src/internal\"\nfn main() -> i64 { internal.value() }",
     )
     .unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
@@ -1895,12 +1895,12 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     assert!(String::from_utf8_lossy(&out.stderr).contains("outside source root"));
 
     directory.write("collision/vero.toml", "name = \"example.parser\"");
-    directory.write("collision/value.vro", "pub fn value() -> I64 { 1 }");
+    directory.write("collision/value.vro", "pub fn value() -> i64 { 1 }");
     directory.write(
         "app/vero.toml",
         "[dependencies]\nparser = \"../lib\"\nother = \"../collision\"\n",
     );
-    fs::write(&main, "import parser\nimport other\nfn main() -> I64 { 0 }").unwrap();
+    fs::write(&main, "import parser\nimport other\nfn main() -> i64 { 0 }").unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     let error = String::from_utf8_lossy(&out.stderr);
@@ -1915,7 +1915,7 @@ fn byte_lines_views_outlive_the_cursor_and_preserve_exact_delimiters() {
     let directory = Directory::new();
     let source = r#"
 import std.bytes.{equal, lines}
-fn main() -> I64 {
+fn main() -> i64 {
     var data = bytes()
     data.push(65)
     data.push(13)
@@ -2139,7 +2139,7 @@ fn fallible_list_growth_preserves_contents_and_accepts_affine_items() {
 fn insert[T](target: mut List[T], item: T) -> Result[void, PushError[T]] {
     target.try_push(item)
 }
-fn main() -> Result[I64, AllocationError] {
+fn main() -> Result[i64, AllocationError] {
     var values: List[Bytes] = list()
     var item = bytes()
     item.push(77)
@@ -2172,7 +2172,7 @@ fn byte_equality_compares_contents_of_independent_views() {
     let source = directory.write(
         "main.vro",
         r#"import std.bytes as byte
-fn main() -> I64 {
+fn main() -> i64 {
     var data = bytes()
     data.push(0xff)
     data.push(0)
@@ -2197,7 +2197,7 @@ fn process_args_exclude_invocation_name_and_preserve_unix_bytes() {
     let main = directory.write(
         "main.vro",
         r#"import std.process
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let args = process.args()
     print_int(args.len())?
     assert(match args.get(-1) { .None => { true }, Some(_) => { false } })
@@ -2234,7 +2234,7 @@ fn bounded_stdin_preserves_bytes_and_does_not_read_past_detection_byte() {
         "main.vro",
         r#"import std.process
 import std.io.read_stdin
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let args = process.args().get(0).ok_or(IoError.Argument)?
     let limit = if args.at(0) == b'0' { 0 } else { 2 }
     match read_stdin(-1) {
@@ -2299,7 +2299,7 @@ fn standard_writers_route_exact_bytes_and_propagate_refusal() {
     let main = directory.write(
         "main.vro",
         r#"import std.io.{stdout, stderr}
-fn main() -> I64 {
+fn main() -> i64 {
     var out = stdout()
     var err = stderr()
     assert(match err.write_all(b"") { Ok(()) => { true }, Err(_) => { false } })
@@ -2343,10 +2343,10 @@ fn build_cannot_replace_project_manifests() {
     let manifest = directory.write("vero.toml", config);
     let dependency_config = "name = \"schedule\"\n";
     let dependency = directory.write("schedule/vero.toml", dependency_config);
-    directory.write("schedule/api.vro", "pub fn answer() -> I64 { 0 }");
+    directory.write("schedule/api.vro", "pub fn answer() -> i64 { 0 }");
     directory.write(
         "app/main.vro",
-        "import schedule.answer\nfn main() -> I64 { answer() }",
+        "import schedule.answer\nfn main() -> i64 { answer() }",
     );
     let alias = directory.as_ref().join("alias.toml");
     std::os::unix::fs::symlink(&dependency, &alias).unwrap();
@@ -2373,14 +2373,14 @@ fn build_cannot_replace_project_manifests() {
 #[test]
 fn standalone_standard_member_imports_bind_only_public_selected_names() {
     let directory = Directory::new();
-    let source = "import std.{text.{Text as OwnedText, InvalidText}, text as words, alloc.AllocationError,}\nimport words.Text\nfn main() -> I64 { let value: OwnedText = Text.new()\nif value.len() == 0 { 0 } else { 1 } }";
+    let source = "import std.{text.{Text as OwnedText, InvalidText}, text as words, alloc.AllocationError,}\nimport words.Text\nfn main() -> i64 { let value: OwnedText = Text.new()\nif value.len() == 0 { 0 } else { 1 } }";
     assert!(vero::check_source(source).is_ok());
     let main = directory.write("main.vro", source);
     expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
 
     fs::write(
         &main,
-        "import std.text.Text\nfn main() -> I64 { text.Text.new().len() }",
+        "import std.text.Text\nfn main() -> i64 { text.Text.new().len() }",
     )
     .unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
@@ -2398,13 +2398,13 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
         "pub import .bridge.{Row as Record, new, new,}\n",
     );
     directory.write("lib/bridge/exports.vro", "import \"../impl\" as implementation\npub import implementation.Row\npub import implementation.new\n");
-    directory.write("lib/impl/row.vro", "pub struct Row { value: I64 }\nimpl Row { pub fn get(self: ref Row) -> I64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> I64 { 1 }");
+    directory.write("lib/impl/row.vro", "pub struct Row { value: i64 }\nimpl Row { pub fn get(self: ref Row) -> i64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> i64 { 1 }");
     let main = directory.write(
         "app/main.vro",
-        "import api.{Record as Row, new as make}\nfn main() -> I64 { let row: Row = make()\nrow.get() - 42 }",
+        "import api.{Record as Row, new as make}\nfn main() -> i64 { let row: Row = make()\nrow.get() - 42 }",
     );
     expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
-    let sibling = directory.write("app/sibling.vro", "fn unrelated() -> I64 { make().get() }");
+    let sibling = directory.write("app/sibling.vro", "fn unrelated() -> i64 { make().get() }");
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration make"));
@@ -2412,14 +2412,14 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
 
     fs::write(
         &main,
-        "import api.Record\nfn main() -> I64 { api.new().get() }",
+        "import api.Record\nfn main() -> i64 { api.new().get() }",
     )
     .unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration api"));
 
-    fs::write(&main, "import api\nfn main() -> I64 { api.new().value }").unwrap();
+    fs::write(&main, "import api\nfn main() -> i64 { api.new().value }").unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("private"));
@@ -2442,7 +2442,7 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("cyclic re-export"));
 
-    fs::write(&main, "import ..lib.{Row}\nfn main() -> I64 { 0 }").unwrap();
+    fs::write(&main, "import ..lib.{Row}\nfn main() -> i64 { 0 }").unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("outside source root"));
@@ -2455,7 +2455,7 @@ fn project_selects_only_host_os_sources() {
     let manifest = directory.write("project/vero.toml", "entry = \"app\"\n[source-os]\n\"app/darwin.vro\" = \"macos\"\n\"app/linux.vro\" = \"linux\"\n");
     let main = directory.write(
         "project/app/main.vro",
-        "fn main() -> I64 { platform() - 42 }",
+        "fn main() -> i64 { platform() - 42 }",
     );
     let (active, inactive) = if cfg!(target_os = "macos") {
         ("darwin", "linux")
@@ -2464,7 +2464,7 @@ fn project_selects_only_host_os_sources() {
     };
     directory.write(
         &format!("project/app/{active}.vro"),
-        "fn platform() -> I64 { 42 }",
+        "fn platform() -> i64 { 42 }",
     );
     let inactive_file = directory.write(&format!("project/app/{inactive}.vro"), "not valid source");
     let out = cli()
@@ -2504,7 +2504,7 @@ fn test_list_previews_manifest_selection_without_loading_sources() {
         "source-root = \"src\"\ntests = [\"tests/zeta\", \"tests/alpha\"]",
     );
     let broken = directory.write("project/src/tests/zeta/main.vro", "not valid source");
-    directory.write("project/src/tests/alpha/main.vro", "fn main() -> I64 { 7 }");
+    directory.write("project/src/tests/alpha/main.vro", "fn main() -> i64 { 7 }");
     let list = |args: &[&str]| {
         cli()
             .current_dir(broken.parent().unwrap())
@@ -2543,22 +2543,22 @@ fn declared_test_modules_run_independently_and_report_failure() {
         "project/vero.toml",
         "entry = \"app\"\ntests = [\"tests/passes\", \"tests/fails\", \"tests/broken\", \"tests/last\"]",
     );
-    directory.write("project/app/main.vro", "fn main() -> I64 { 0 }");
+    directory.write("project/app/main.vro", "fn main() -> i64 { 0 }");
     directory.write(
         "project/tests/passes/helper.vro",
-        "fn private() -> I64 { 0 }",
+        "fn private() -> i64 { 0 }",
     );
     let companion = directory.write(
         "project/tests/passes/main.test.vro",
-        "import \"../../app\"\nfn main() -> I64 { private() }",
+        "import \"../../app\"\nfn main() -> i64 { private() }",
     );
     directory.write("project/app/never.test.vro", "not valid source");
     let out = cli().arg("check").arg(&companion).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("is a test source"));
-    directory.write("project/tests/fails/main.vro", "fn main() -> I64 { 7 }");
+    directory.write("project/tests/fails/main.vro", "fn main() -> i64 { 7 }");
     directory.write("project/tests/broken/main.vro", "not valid source");
-    directory.write("project/tests/last/main.vro", "fn main() -> I64 { 0 }");
+    directory.write("project/tests/last/main.vro", "fn main() -> i64 { 0 }");
     let unselected = directory.write("project/tests/untargeted/main.vro", "not valid source");
     let out = cli()
         .arg("check")
@@ -2668,9 +2668,9 @@ fn declared_test_modules_run_independently_and_report_failure() {
 #[test]
 fn project_discovery_rejects_invalid_roots_without_falling_back() {
     let directory = Directory::new();
-    let target = directory.write("project/main.vro", "fn main() -> I64 { 0 }");
-    directory.write("project/src/lib.vro", "pub fn value() -> I64 { 0 }");
-    let foreign = directory.write("foreign/lib.vro", "pub fn value() -> I64 { 0 }");
+    let target = directory.write("project/main.vro", "fn main() -> i64 { 0 }");
+    directory.write("project/src/lib.vro", "pub fn value() -> i64 { 0 }");
+    let foreign = directory.write("foreign/lib.vro", "pub fn value() -> i64 { 0 }");
     let manifest = target.with_file_name("vero.toml");
     let check = || cli().arg("check").arg(&target).output().unwrap();
     assert!(check().status.success());
@@ -2721,11 +2721,11 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
     let anchor = directory.write("root/app/anchor.vro", "# Not the entry declaration.\n");
     let main = directory.write(
         "root/app/run.vro",
-        "import \"../parser\" as parser\nimport \"../parser/../parser\" as parser\npub fn seed() -> I64 { 2 }\nfn main() -> I64 { parser.parse() - 2 }",
+        "import \"../parser\" as parser\nimport \"../parser/../parser\" as parser\npub fn seed() -> i64 { 2 }\nfn main() -> i64 { parser.parse() - 2 }",
     );
     directory.write(
         "root/parser/parse.vro",
-        "import \"../app\"\npub fn parse() -> I64 { app.seed() }",
+        "import \"../app\"\npub fn parse() -> i64 { app.seed() }",
     );
     let root = anchor.parent().unwrap().parent().unwrap();
     let output = cli()
@@ -2741,7 +2741,7 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
         7
     );
 
-    fs::write(&anchor, "pub fn seed() -> I64 { 3 }").unwrap();
+    fs::write(&anchor, "pub fn seed() -> i64 { 3 }").unwrap();
     let error = vero::compile_project(root, &main)
         .err()
         .expect("accepted duplicate declaration");
@@ -2754,10 +2754,10 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
         "{error}"
     );
 
-    directory.write("root/other/lib.vro", "pub fn parse() -> I64 { 0 }");
+    directory.write("root/other/lib.vro", "pub fn parse() -> i64 { 0 }");
     fs::write(
         &main,
-        "import \"../parser\" as parser\nimport \"../other\" as parser\nfn main() -> I64 { 0 }",
+        "import \"../parser\" as parser\nimport \"../other\" as parser\nfn main() -> i64 { 0 }",
     )
     .unwrap();
     let error = vero::compile_project(root, &main)
@@ -2769,29 +2769,29 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
 #[test]
 fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     let directory = Directory::new();
-    directory.write("shared.vro", "pub fn value() -> I64 { 4 }");
+    directory.write("shared.vro", "pub fn value() -> i64 { 4 }");
     directory.write(
         "left.vro",
-        "import \"shared.vro\"\npub fn value() -> I64 { shared.value() }",
+        "import \"shared.vro\"\npub fn value() -> i64 { shared.value() }",
     );
     directory.write(
         "right.vro",
-        "import \"./shared.vro\"\npub fn value() -> I64 { shared.value() }",
+        "import \"./shared.vro\"\npub fn value() -> i64 { shared.value() }",
     );
-    let main = directory.write("main.vro", "import \"left.vro\"\nimport \"right.vro\"\nfn main() -> I64 { left.value() + right.value() }");
+    let main = directory.write("main.vro", "import \"left.vro\"\nimport \"right.vro\"\nfn main() -> i64 { left.value() + right.value() }");
     assert_eq!(vero::compile(&main).unwrap().source_count(), 8);
     fs::write(
         &main,
-        "import \"shared.vro\"\nimport \"./shared.vro\"\nfn main() -> I64 { 0 }",
+        "import \"shared.vro\"\nimport \"./shared.vro\"\nfn main() -> i64 { 0 }",
     )
     .unwrap();
     let error = vero::compile(&main).err().expect("invalid graph accepted");
     assert!(error.contains("duplicate import alias"), "{error}");
     fs::create_dir(main.parent().unwrap().join("library")).unwrap();
-    directory.write("library/lib.vro", "pub fn value() -> I64 { 4 }");
+    directory.write("library/lib.vro", "pub fn value() -> i64 { 4 }");
     fs::write(
         &main,
-        "import \"library\"\nfn main() -> I64 { library.value() }",
+        "import \"library\"\nfn main() -> i64 { library.value() }",
     )
     .unwrap();
     let error = vero::compile(&main)
@@ -2804,23 +2804,23 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     assert!(error.contains("import a .vro file explicitly"), "{error}");
     fs::write(
         &main,
-        "import \"library/lib.vro\" as library\nfn main() -> I64 { library.value() }",
+        "import \"library/lib.vro\" as library\nfn main() -> i64 { library.value() }",
     )
     .unwrap();
     assert!(vero::compile(&main).is_ok());
 
-    directory.write("IoError.vro", "pub fn value() -> I64 { 4 }");
-    fs::write(&main, "import \"IoError.vro\"\nfn main() -> I64 { 0 }").unwrap();
+    directory.write("IoError.vro", "pub fn value() -> i64 { 4 }");
+    fs::write(&main, "import \"IoError.vro\"\nfn main() -> i64 { 0 }").unwrap();
     assert!(
         vero::compile(&main)
             .err()
             .unwrap()
             .contains("reserved builtin name")
     );
-    directory.write("types.vro", "pub fn exported() -> I64 { 4 }");
+    directory.write("types.vro", "pub fn exported() -> i64 { 4 }");
     for source in [
-        "import \"types.vro\"\nstruct R { invalid: types.exported }\nfn main() -> I64 { 0 }",
-        "import \"types.vro\"\nfn invalid(x: types.exported) -> I64 { 0 }\nfn main() -> I64 { 0 }",
+        "import \"types.vro\"\nstruct R { invalid: types.exported }\nfn main() -> i64 { 0 }",
+        "import \"types.vro\"\nfn invalid(x: types.exported) -> i64 { 0 }\nfn main() -> i64 { 0 }",
     ] {
         fs::write(&main, source).unwrap();
         let error = vero::compile(&main).err().unwrap();
@@ -2829,26 +2829,26 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
             "{error}"
         );
     }
-    directory.write("private.vro", "fn value() -> I64 { 4 }");
+    directory.write("private.vro", "fn value() -> i64 { 4 }");
     fs::write(
         &main,
-        "import \"private.vro\"\nfn main() -> I64 { private.value() }",
+        "import \"private.vro\"\nfn main() -> i64 { private.value() }",
     )
     .unwrap();
     assert!(vero::compile(&main).err().unwrap().contains("N003"));
 
     directory.write(
         "worker-file.vro",
-        "import \"main.vro\" as root\npub fn value()->I64{root.finish()}",
+        "import \"main.vro\" as root\npub fn value()->i64{root.finish()}",
     );
-    fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
+    fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->i64{4}\nfn main()->i64{worker.value()}").unwrap();
     assert_eq!(vero::compile(&main).unwrap().source_count(), 6);
     let binary = directory.build_file(&main, "cycle");
     expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
     for source in [
-        "import \"worker-file.vro\" as I64\nfn main()->I64{0}",
-        "import \"if.vro\"\nfn main()->I64{0}",
-        "import \"worker-file.vro\" as worker\nimport \"worker-file.vro\" as worker\nfn main()->I64{0}",
+        "import \"worker-file.vro\" as i64\nfn main()->i64{0}",
+        "import \"if.vro\"\nfn main()->i64{0}",
+        "import \"worker-file.vro\" as worker\nimport \"worker-file.vro\" as worker\nfn main()->i64{0}",
     ] {
         fs::write(&main, source).unwrap();
         assert!(vero::compile(&main).err().unwrap().contains("N004"));
@@ -2885,7 +2885,7 @@ fn module_privacy_preserves_opaque_records_and_checks_external_access() {
     ] {
         fs::write(
             &main,
-            format!("import \"vault.vro\"\nfn main()->I64{{{body}}}"),
+            format!("import \"vault.vro\"\nfn main()->i64{{{body}}}"),
         )
         .unwrap();
         let error = vero::compile(&main).err().expect("private field accepted");

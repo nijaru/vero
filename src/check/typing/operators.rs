@@ -21,7 +21,7 @@ impl Elaborator<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "equality requires matching numeric or Bool operands",
+                "equality requires matching numeric or bool operands",
             ));
         }
         Ok(())

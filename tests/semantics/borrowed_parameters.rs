@@ -21,7 +21,7 @@ fn target_parameters_share_the_reference_abi_and_preserve_replacement_cleanup() 
 fn target_parameters_do_not_expose_the_hidden_slot_or_erase_loans() {
     for (source, code, message, operation) in [
         (
-            "fn invalid(ref value: I64) { value = 3 }",
+            "fn invalid(ref value: i64) { value = 3 }",
             "B004",
             "modification requires",
             "value = 3",
@@ -33,7 +33,7 @@ fn target_parameters_do_not_expose_the_hidden_slot_or_erase_loans() {
             "value }",
         ),
         (
-            "fn invalid(ref slot: mut I64) { deref slot = 3 }",
+            "fn invalid(ref slot: mut i64) { deref slot = 3 }",
             "B004",
             "modification requires",
             "deref slot = 3",

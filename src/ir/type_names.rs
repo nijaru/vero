@@ -142,7 +142,7 @@ impl<'a> TypeNames<'a> {
                 format!("({contents}{})", if items.len() == 1 { "," } else { "" })
             }
             Ty::Unit => "void".into(),
-            Ty::Never => "Never".into(),
+            Ty::Never => "never".into(),
             Ty::Integer(kind) => kind.name().into(),
             Ty::Float(kind) => kind.name().into(),
             Ty::NumericVariable(_) => "number".into(),
@@ -150,7 +150,7 @@ impl<'a> TypeNames<'a> {
             Ty::Parameter(parameter) => {
                 self.program.parameters(parameter.owner).types[parameter.index].clone()
             }
-            Ty::Bool => "Bool".into(),
+            Ty::Bool => "bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::ByteView(origin) => format!("ByteView[{}]", self.origin(*origin)),
             Ty::TextView(origin) => format!("TextView[{}]", self.origin(*origin)),

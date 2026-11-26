@@ -1,4 +1,4 @@
-fn total(values: ref List[I64]) -> I64 {
+fn total(values: ref List[i64]) -> i64 {
     var sum = 0
     var index: int = 0
     while index < values.len() {
@@ -8,13 +8,13 @@ fn total(values: ref List[I64]) -> I64 {
     sum
 }
 
-fn append(var values: List[I64]) -> List[I64] {
+fn append(var values: List[i64]) -> List[i64] {
     values.push(30)
     values
 }
 
-fn main() -> Result[I64, IoError] {
-    var values: List[I64] = list()
+fn main() -> Result[i64, IoError] {
+    var values: List[i64] = list()
     values.push(10)
     values.push(20)
     print_i64(total(ref values))?

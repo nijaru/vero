@@ -1,7 +1,7 @@
-struct Row['a] { target: mut[a] I64, id: I64 }
+struct Row['a] { target: mut[a] i64, id: i64 }
 impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
-struct Spare['a] { target: mut[a] I64 }
-struct Refused[T] { item: T, reason: I64 }
+struct Spare['a] { target: mut[a] i64 }
+struct Refused[T] { item: T, reason: i64 }
 type Step['a] = fnptr(Row['a], Spare['a]) -> Result[void, Refused[Row['a]]]
 fn original['a](row: Row['a], _spare: Spare['a]) -> Result[void, Refused[Row['a]]] { Err(Refused { item: row, reason: 0 }) }
 fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, Refused[Row['a]]] {
@@ -12,7 +12,7 @@ fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, Refused[Row['
 fn attempt['a](row: Row['a], spare: Spare['a], policy: Step['a]) -> Result[void, Refused[Row['a]]] {
     policy(row, spare)
 }
-fn exercise(replace: Bool) {
+fn exercise(replace: bool) {
     var a = 11
     var b = 22
     let policy: Step = if replace { replacement } else { original }
@@ -26,4 +26,4 @@ fn exercise(replace: Bool) {
     assert(a == if replace { 11 } else { 99 })
     assert(b == if replace { 99 } else { 22 })
 }
-fn main() -> I64 { exercise(false); exercise(true); 0 }
+fn main() -> i64 { exercise(false); exercise(true); 0 }

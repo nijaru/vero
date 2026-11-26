@@ -5,28 +5,28 @@ enum Envelope['a]{Data(Owned['a])}
 enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
 fn read(packet:ref Packet)->ref Bytes{match packet{Packet.Data(data)=>{data}}}
 fn edit(packet:mut Packet)->mut Bytes{match mut deref packet{Packet.Data(data)=>{data}}}
-fn inspect(data:ref Bytes)->I64{I64.from(data.len())}
+fn inspect(data:ref Bytes)->i64{i64.from(data.len())}
 fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
 fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
-fn failed()->Result[I64,void]{
-match factory(){Packet.Data(data)=>{let result:Result[I64,void]=Err(());let value=result?;Ok(value)}}
+fn failed()->Result[i64,void]{
+match factory(){Packet.Data(data)=>{let result:Result[i64,void]=Err(());let value=result?;Ok(value)}}
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
 var b=bytes()
 b.push(65)
 var packet=Packet.Data(move b)
-print_i64(I64.from(match ref packet{Packet.Data(data)=>{data.len()}}))?
-print_i64(I64.from(read(ref packet).len()))?
+print_i64(i64.from(match ref packet{Packet.Data(data)=>{data.len()}}))?
+print_i64(i64.from(read(ref packet).len()))?
 let child=edit(mut packet)
 child.push(66)
-print_i64(I64.from(child.len()))?
+print_i64(i64.from(child.len()))?
 let owned=match packet{Packet.Data(data)=>{move data}}
 print_view(owned.view())?
 print_view(b"\n")?
 let produced=factory()
 print_i64(inspect(match ref produced{Packet.Data(data)=>{data}}))?
 let _=produced
-var n:Result[I64,void]=Ok(7)
+var n:Result[i64,void]=Ok(7)
 match mut n{Ok(value)=>{deref value=9},Err(unit)=>{()}}
 print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?
 let copied=match envelope(owned.view()){Envelope.Data(payload)=>{payload.label}}
@@ -37,11 +37,11 @@ released.push(88)
 var choice=Choice.Left(released.view())
 match mut choice{Choice.Left(view)=>{deref view=b"fixed"},Choice.Right(view)=>{deref view=b"fixed"}}
 released.push(89)
-print_i64(I64.from(released.len()))?
+print_i64(i64.from(released.len()))?
 var i=0
 while i<3{
 let second=match factory(){Packet.Data(data)=>{move data}}
-print_i64(I64.from(second.len()))?
+print_i64(i64.from(second.len()))?
 match failed(){Ok(value)=>{print_i64(value)?},Err(unit)=>{()}}
 i=i+1
 }

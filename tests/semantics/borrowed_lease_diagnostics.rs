@@ -90,7 +90,7 @@ fn an_unrefined_outcome_retains_its_diagnostic_and_both_possible_pool_receivers(
 }
 
 const SHARED: &str = r#"
-fn exercise(good:Bool)->Result[I64,IoError]{
+fn exercise(good:bool)->Result[i64,IoError]{
     var diagnostic=Diagnostic{code:41}
     var first=Diagnostic{code:7};var second=Diagnostic{code:9}
     let outcome=attempt(good,ref diagnostic,ref first,ref second)
@@ -99,7 +99,7 @@ fn exercise(good:Bool)->Result[I64,IoError]{
     print_i64(actual.code)?;print_i64(diagnostic.code)?
     Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}
 "#;
 
 #[test]
@@ -264,7 +264,7 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
             }
         }
         driver.push_str(&format!(
-            "fn main() -> Result[I64,IoError] {{\n{calls}    Ok(0)\n}}"
+            "fn main() -> Result[i64,IoError] {{\n{calls}    Ok(0)\n}}"
         ));
         let binary = directory.build(&driver, "message-recovery");
         expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
@@ -320,7 +320,7 @@ fn known_message_ports_do_not_become_opaque_view_suppliers_or_erase_acquisition_
         let observed = if text { "actual.as_bytes()" } else { "actual" };
         let source = format!(
             r#"{helper}
-fn exercise(good:Bool)->Result[I64,IoError]{{
+fn exercise(good:bool)->Result[i64,IoError]{{
     var message=bytes();message.push(109)
     var first=bytes();first.push(97);var second=bytes();second.push(98)
     let message_view={}
@@ -332,7 +332,7 @@ fn exercise(good:Bool)->Result[I64,IoError]{{
     print_view({observed})?;print_view(message.view())?;print_view(b"\n")?
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}"#,
+fn main()->Result[i64,IoError]{{let _=exercise(true)?;exercise(false)}}"#,
             view("message"),
             view("first"),
             view("second")
@@ -353,7 +353,7 @@ fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}"#,
         reject_at(&aliases, "message.push(33)", "message.push(33)");
         let acquisition = format!(
             r#"{helper}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var first=bytes();first.push(109);let second=bytes()
     let diagnostic=Diagnostic{{code:41,message:{}}}
     let _=attempt(false,diagnostic,first,second)
@@ -438,7 +438,7 @@ fn indirect_metadata_keeps_opaque_suppliers_and_acquisition_loans_distinct() {
     let helper = include_str!("../fixtures/borrowed_lease_diagnostics/indirect.vro");
     let source = format!(
         r#"{helper}
-fn exercise(good:Bool)->Result[I64,IoError]{{
+fn exercise(good:bool)->Result[i64,IoError]{{
     var message=bytes();message.push(109)
     var first_data=bytes();first_data.push(97);var second_data=bytes();second_data.push(98)
     var diagnostic=Diagnostic{{code:41,message:message.view()}}
@@ -451,7 +451,7 @@ fn exercise(good:Bool)->Result[I64,IoError]{{
     print_view(actual.message)?;print_view(message.view())?;print_view(b"\n")?
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}
+fn main()->Result[i64,IoError]{{let _=exercise(true)?;exercise(false)}}
 "#
     );
     let directory = Directory::new();
@@ -468,7 +468,7 @@ fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}
 
     let acquisition = format!(
         r#"{helper}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var first=bytes();first.push(109);let second=bytes()
     let diagnostic=Diagnostic{{code:41,message:first.view()}}
     let _=attempt(false,ref diagnostic,first,second)
@@ -479,7 +479,7 @@ fn main()->Result[I64,IoError]{{
 
     let shared_data = format!(
         r#"{helper}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var message=bytes();message.push(109)
     let view=message.view()
     var diagnostic=Diagnostic{{code:41,message:view}}
@@ -597,7 +597,7 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
             ("right_supplier", "Err(0)".to_owned(), format!("Ok({view})")),
         ] {
             let body = format!(
-                "\nfn {name}()->Result[I64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    let _=outcome\n    Ok(0)\n}}"
+                "\nfn {name}()->Result[i64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    let _=outcome\n    Ok(0)\n}}"
             );
             let invalid = body.replace("    let _=outcome", "    seed.push(67)\n    let _=outcome");
             reject_at(
@@ -617,7 +617,7 @@ fn collapsed_message_tags_preserve_independent_cleanup_publication() {
     let source = format!(
         r#"{POOL}
 {helper}
-fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{{
+fn exercise(good:bool,present:bool)->Result[i64,IoError]{{
     var first=bytes();first.push(97)
     var second=bytes();second.push(98)
     {{
@@ -645,7 +645,7 @@ fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{{
     print_view(first.view())?;print_view(second.view())?;print_view(b"\n")?
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     let _=exercise(true,true)?;let _=exercise(true,false)?
     let _=exercise(false,true)?;exercise(false,false)
 }}
@@ -671,11 +671,11 @@ fn main()->Result[I64,IoError]{{
 #[test]
 fn shared_message_batches_with_opaque_owners_do_not_expand_metadata_case_products() {
     let fields = (0..10)
-        .map(|index| format!("f{index}:Result[ByteView['a],I64]"))
+        .map(|index| format!("f{index}:Result[ByteView['a],i64]"))
         .collect::<Vec<_>>()
         .join(",");
     let source = format!(
-        "struct Batch['a]{{{fields}}}\nstruct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}\nfn attempt['a,T](ok:Bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{\n if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}\n}}\nfn forward['a](meta:Batch['a],left:mut[a] I64,right:mut[a] I64)->Result[mut[a] I64,Rejected['a,mut[a] I64]]{{\n attempt(false,meta,left,right)\n}}"
+        "struct Batch['a]{{{fields}}}\nstruct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}\nfn attempt['a,T](ok:bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{\n if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}\n}}\nfn forward['a](meta:Batch['a],left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected['a,mut[a] i64]]{{\n attempt(false,meta,left,right)\n}}"
     );
     vero::check_source(&source).unwrap();
 }
@@ -685,14 +685,14 @@ fn known_only_message_batches_do_not_expand_opaque_owner_cases() {
     // Known Shared ports need ordinary reference analysis, not a Cartesian
     // product of source/result tags for an interface with no opaque owners.
     let fields = (0..10)
-        .map(|index| format!("f{index}:Result[ByteView['a],I64]"))
+        .map(|index| format!("f{index}:Result[ByteView['a],i64]"))
         .collect::<Vec<_>>()
         .join(",");
     let source = format!(
         "struct Batch['a]{{{fields}}}
 fn relay['a,T](batch:Batch['a])->Batch['a]{{batch}}
-fn forward['a](batch:Batch['a])->Batch['a]{{relay['a,I64](batch)}}
-fn main()->I64{{0}}"
+fn forward['a](batch:Batch['a])->Batch['a]{{relay['a,i64](batch)}}
+fn main()->i64{{0}}"
     );
     vero::check_source(&source).unwrap();
 }

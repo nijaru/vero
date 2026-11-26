@@ -1,5 +1,5 @@
 
-struct Pair { flag: Bool, left: I64, right: I64 }
+struct Pair { flag: bool, left: i64, right: i64 }
 struct Guard['a] { pair: mut[a] Pair }
 impl['a] Drop for Guard['a] {
     fn drop(self: mut Guard['a]) -> void {
@@ -11,11 +11,11 @@ fn select(pair: mut Pair) -> void {
     let Guard { pair: Pair { flag: true, .. } } | Guard { pair: Pair { flag: false, .. } } = Guard { pair: mut deref pair }
     let _ = print_i64(pair.left)
 }
-fn early(pair: mut Pair) -> I64 {
+fn early(pair: mut Pair) -> i64 {
     let Guard { pair: Pair { flag: true, .. } } = Guard { pair: mut deref pair } else { return pair.left }
     pair.left
 }
-fn main() -> I64 {
+fn main() -> i64 {
     var pair = Pair { flag: true, left: 1, right: 2 }
     let Guard { pair: Pair { .. } } = Guard { pair: mut pair }
     let _ = print_i64(pair.left)

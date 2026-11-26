@@ -1,6 +1,6 @@
 
 import "parts.vro" as parts
-fn main()->I64{
+fn main()->i64{
     var processor=parts.make();var work=parts.work(mut processor);
     let message=work.pending.view();
     parts.update(mut work.accounting,work.config,message);

@@ -11,7 +11,7 @@ fn install[T](slot: mut T, incoming: T) -> void {deref slot = incoming}
 fn exchange[T](slot: mut T, incoming: T) -> T {replace(slot, incoming)}
 fn discard[T](value: T) -> void {}
 fn consume_list[T](values: List[T]) -> void {}
-fn run(mode: I64) -> Result[I64, IoError] {
+fn run(mode: i64) -> Result[i64, IoError] {
     var a = bytes()
     a.push(65)
     var b = bytes()
@@ -63,7 +63,7 @@ fn run(mode: I64) -> Result[I64, IoError] {
     print_view(b"\n")?
     Ok(0)
 }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     let status = run(0)?
     if status != 0 {return Ok(status)}
     let status = run(1)?

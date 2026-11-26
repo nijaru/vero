@@ -1,10 +1,10 @@
 
-struct Mark { n: I64 }
+struct Mark { n: i64 }
 impl Drop for Mark {
     fn drop(self: mut Mark) -> void { let _ = print_i64(self.n) }
 }
 enum Choice { Full(Mark), Empty }
-struct Owner { tag: I64, child: Mark, choice: Choice }
+struct Owner { tag: i64, child: Mark, choice: Choice }
 impl Drop for Owner {
     fn drop(self: mut Owner) -> void {
         let _ = print_i64(self.tag)
@@ -14,7 +14,7 @@ impl Drop for Owner {
     }
 }
 struct Plain { before: Mark, owner: Owner, after: Mark }
-fn main() -> I64 {
+fn main() -> i64 {
     var iteration = 0
     while iteration < 2 {
         let Plain { owner: Owner { tag, .. }, .. } = Plain {

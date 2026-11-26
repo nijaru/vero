@@ -93,12 +93,12 @@ fn copy_patterns_do_not_allow_affine_extraction_source_reuse_or_loan_erasure() {
             "custom Drop",
         ),
         (
-            "struct R[T]{value:T};impl[T] Drop for R[T]{fn drop(self:mut R[T])->void{}};fn extract[T](owner:R[T])->T{let R{value}=owner;value};fn main()->I64{extract(R{value:7})}",
+            "struct R[T]{value:T};impl[T] Drop for R[T]{fn drop(self:mut R[T])->void{}};fn extract[T](owner:R[T])->T{let R{value}=owner;value};fn main()->i64{extract(R{value:7})}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct R{value:I64};impl Drop for R{fn drop(self:mut R)->void{}};fn f(owner:R)->I64{let R{value}=owner;let _=owner;value}",
+            "struct R{value:i64};impl Drop for R{fn drop(self:mut R)->void{}};fn f(owner:R)->i64{let R{value}=owner;let _=owner;value}",
             "B001",
             "moved",
         ),

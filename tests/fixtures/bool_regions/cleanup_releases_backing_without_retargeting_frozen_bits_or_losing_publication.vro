@@ -1,17 +1,17 @@
 
-struct Counter['a] { count: mut[a] I64 }
+struct Counter['a] { count: mut[a] i64 }
 impl['a] Drop for Counter['a] {
     fn drop(self: mut Counter['a]) -> void { deref self.count = deref self.count + 1 }
 }
-impl['a] Counter['a] { fn choose(self: ref Counter['a], value: Bool) -> Bool { value } }
-struct Flip['a] { flag: mut[a] Bool }
+impl['a] Counter['a] { fn choose(self: ref Counter['a], value: bool) -> bool { value } }
+struct Flip['a] { flag: mut[a] bool }
 impl['a] Drop for Flip['a] { fn drop(self: mut Flip['a]) -> void { deref self.flag = false } }
-struct Publish['s, 'd] { sink: mut[s] Result[ref[d] I64, void], value: ref[d] I64 }
+struct Publish['s, 'd] { sink: mut[s] Result[ref[d] i64, void], value: ref[d] i64 }
 impl['s, 'd] Drop for Publish['s, 'd] {
     fn drop(self: mut Publish['s, 'd]) -> void { deref self.sink = Ok(self.value) }
 }
-fn yes[T](value: ref T) -> Bool { true }
-fn main() -> I64 {
+fn yes[T](value: ref T) -> bool { true }
+fn main() -> i64 {
     var count = 0
     if (Counter { count: mut count }).choose(true) { let _ = print_i64(count) } else {}
     let _ = (Counter { count: mut count }).choose(true) and { let _ = print_i64(count); true }
@@ -26,7 +26,7 @@ fn main() -> I64 {
     flag = true
     while deref (Flip { flag: mut flag }).flag { let _ = print_i64(if flag { 102 } else { 202 }); break }
     let n = 7
-    var out: Result[ref I64, void] = Err(())
+    var out: Result[ref i64, void] = Err(())
     if yes(ref Publish { sink: mut out, value: ref n }) {
         let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
     } else {}

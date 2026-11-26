@@ -1,4 +1,4 @@
-pub struct Diagnostic['data] { pub code:I64, pub message:Result[ByteView['data],I64] }
+pub struct Diagnostic['data] { pub code:i64, pub message:Result[ByteView['data],i64] }
 pub fn finish['diag,'data,T](
     diagnostic:mut[diag] Diagnostic['data], item:T, state:T
 )->T {

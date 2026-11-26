@@ -8,7 +8,7 @@ fn cli_formats_directory_sources_in_order_without_following_symlinks() {
     use std::os::unix::fs::symlink;
 
     let directory = Directory::new();
-    let input = "fn main()->I64{0}";
+    let input = "fn main()->i64{0}";
     let nested = directory.write("project/nested/example.test.vro", input);
     let first = directory.write("project/a.vro", input);
     let ignored = directory.write("project/not-source.txt", input);
@@ -50,7 +50,7 @@ fn cli_formats_directory_sources_in_order_without_following_symlinks() {
     for file in [first, nested] {
         assert_eq!(
             fs::read_to_string(file).unwrap(),
-            "fn main() -> I64 {\n    0\n}\n"
+            "fn main() -> i64 {\n    0\n}\n"
         );
     }
     for file in [external, ignored] {
@@ -77,10 +77,10 @@ fn formatting_keeps_derive_lists_and_attribute_comments() {
 fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     let source = concat!(
         "# UTF-8 é; #[must_use] in a comment\r\n",
-        "@must_use pub struct Row['a]{pub value:ref[a] I64, count:I64}\n",
-        "type Read['a]=ref ref[a] I64\n",
-        "fn f['a](var x:ref[a] I64)->ref[a] I64 where 'a:'static {x}\n",
-        "fn main()->I64{let raw=\"#not a comment é\\0\";",
+        "@must_use pub struct Row['a]{pub value:ref[a] i64, count:i64}\n",
+        "type Read['a]=ref ref[a] i64\n",
+        "fn f['a](var x:ref[a] i64)->ref[a] i64 where 'a:'static {x}\n",
+        "fn main()->i64{let raw=\"#not a comment é\\0\";",
         "let a=0xFF;let b=0b1_0;let c=1.00e+0;",
         "if a&b==b {1}else{0}}\n",
     );
@@ -88,9 +88,9 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     assert!(
         formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n@must_use\npub struct Row")
     );
-    assert!(formatted.contains("value: ref[a] I64"));
-    assert!(formatted.contains("var x: ref[a] I64"));
-    assert!(formatted.contains("type Read['a] = ref ref[a] I64"));
+    assert!(formatted.contains("value: ref[a] i64"));
+    assert!(formatted.contains("var x: ref[a] i64"));
+    assert!(formatted.contains("type Read['a] = ref ref[a] i64"));
     assert!(formatted.contains("\"#not a comment é\\0\""));
     assert!(
         formatted.contains("0xFF") && formatted.contains("0b1_0") && formatted.contains("1.00e+0")
@@ -99,16 +99,16 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
 
     for source in [
-        "import std.text as words\nfn main()->I64{let text=words.Text.new();I64.from(text.len())}",
-        "fn main()->I64{(1)|2==3}",
-        "fn main()->I64{(1 | 2)==3}",
-        "fn main()->I64{(1) | (2)==3}",
-        "fn main()->I64{1<<2>=3}",
-        "fn main()->I64{1 & (2==3)}",
-        "fn main()->I64{(1|2\n)==3}",
-        "fn main()->I64{let x=(1 #inner\n+2);x}",
-        "fn main()->I64{1\n(2)}",
-        "fn main()->I64{return\n1}",
+        "import std.text as words\nfn main()->i64{let text=words.Text.new();i64.from(text.len())}",
+        "fn main()->i64{(1)|2==3}",
+        "fn main()->i64{(1 | 2)==3}",
+        "fn main()->i64{(1) | (2)==3}",
+        "fn main()->i64{1<<2>=3}",
+        "fn main()->i64{1 & (2==3)}",
+        "fn main()->i64{(1|2\n)==3}",
+        "fn main()->i64{let x=(1 #inner\n+2);x}",
+        "fn main()->i64{1\n(2)}",
+        "fn main()->i64{return\n1}",
         "fn main()->void{1;}",
         "# only a comment without a final newline",
         "",
@@ -118,9 +118,9 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     }
     for source in [
         ")",
-        "fn main()->I64{(}",
-        "fn main()->I64{1<2<3}",
-        "fn main()->I64{é}",
+        "fn main()->i64{(}",
+        "fn main()->i64{1<2<3}",
+        "fn main()->i64{é}",
     ] {
         let error = vero::format_source(source).unwrap_err();
         assert!(error.span.start <= error.span.end && error.span.end <= source.len());
@@ -130,7 +130,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
 #[test]
 fn formatting_keeps_record_shorthand_explicit_fields_and_attached_comments() {
     let source =
-        "fn main()->I64{let value=7;let row=Row{value,# retained field\nother:value};row.value}";
+        "fn main()->i64{let value=7;let row=Row{value,# retained field\nother:value};row.value}";
     let formatted = vero::format_source(source).unwrap();
     assert!(
         formatted.contains("value, # retained field\n"),
@@ -144,14 +144,14 @@ fn formatting_keeps_record_shorthand_explicit_fields_and_attached_comments() {
 fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() {
     let source = concat!(
         "\n\n# setup\n\n \t\n",
-        "fn main()->I64{\n",
+        "fn main()->i64{\n",
         "let x=1 # inline\n\n\n",
         "# second group\n# explanation\nlet y=2\n\n",
         "x+y\n}\n\n\n",
     );
     let expected = concat!(
         "# setup\n\n",
-        "fn main() -> I64 {\n",
+        "fn main() -> i64 {\n",
         "    let x = 1 # inline\n\n",
         "    # second group\n    # explanation\n    let y = 2\n\n",
         "    x + y\n}\n",
@@ -175,8 +175,8 @@ fn nested_references_format_idempotently_without_changing_logical_and() {
     assert!(formatted.contains("type Nested['a] = ref mut[a] Item"));
     assert!(formatted.contains("x: ref ref Item"));
     assert_eq!(
-        vero::format_source("type Pair['a] = ref [a](I64,I64)\n").unwrap(),
-        "type Pair['a] = ref[a] (I64, I64)\n"
+        vero::format_source("type Pair['a] = ref [a](i64,i64)\n").unwrap(),
+        "type Pair['a] = ref[a] (i64, i64)\n"
     );
     assert!(formatted.contains("ref ref value;"));
     assert!(formatted.contains("ref mut deref slot;"));
@@ -191,7 +191,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     let directory = Directory::new();
     let path = directory.write(
         "sub/worker-file.vro",
-        "import \"missing.vro\" as missing\n\nfn main()->I64{1}\n",
+        "import \"missing.vro\" as missing\n\nfn main()->i64{1}\n",
     );
     let cli = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_vero"))
@@ -224,7 +224,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     assert!(write.stdout.is_empty() && write.stderr.is_empty());
     assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
     assert!(cli(&["--check"]).status.success());
-    for source in ["fn main()->I64{(}", "#[other]\nfn main()->I64{0}"] {
+    for source in ["fn main()->i64{(}", "#[other]\nfn main()->i64{0}"] {
         fs::write(&path, source).unwrap();
         let invalid = fs::read(&path).unwrap();
         let failure = cli(&["--write"]);
@@ -243,7 +243,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     #[cfg(unix)]
     {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        fs::write(&path, "fn main()->I64{1}").unwrap();
+        fs::write(&path, "fn main()->i64{1}").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         let link = path.parent().unwrap().join("linked.vro");
         symlink(&path, &link).unwrap();
@@ -266,18 +266,18 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
 fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects() {
     let directory = Directory::new();
     let source = r#"
-@must_use struct Resource{n:I64}
-impl Resource{fn new(n:I64)->Resource{Resource{n:n}}}
+@must_use struct Resource{n:i64}
+impl Resource{fn new(n:i64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n);}}
-fn forward['a](x:ref[a] I64)->ref[a] I64{x}
-fn marked(n:I64)->I64{let _=print_i64(n);n}
+fn forward['a](x:ref[a] i64)->ref[a] i64{x}
+fn marked(n:i64)->i64{let _=print_i64(n);n}
 fn unit()->void{99;}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
 let first=Resource.new(1);let second=Resource.new(2);
 var n=0;let inner=ref n;let r=ref inner;print_i64(deref deref r)?;
 
-let minimum:I8=-128;print_i64(I64.from(minimum))?;
-let f:F32=1.0000000596046448;print_i64(if f>1{1}else{0})?;
+let minimum:i8=-128;print_i64(i64.from(minimum))?;
+let f:f32=1.0000000596046448;print_i64(if f>1{1}else{0})?;
 print_view(b"é#\0")?;print_i64(deref forward(ref 3))?;
 let bits=if marked(5)&marked(1)==1{7}else{9};print_i64(bits)?;
 let tail={40+2
@@ -285,7 +285,7 @@ let tail={40+2
 
 'outer:loop{while n<2{n=n+1;continue;};break 'outer;};
 var x=1;let old=replace(mut x,2);swap(mut x,mut n);print_i64(old+x+n)?;
-let result:Result[I64,NumericError]=(8).try_add(1);
+let result:Result[i64,NumericError]=(8).try_add(1);
 let value=match result{Ok(v)=>{v},Err(e)=>{0}};print_i64(value)?;Ok(0)
 }
 "#;

@@ -1,11 +1,11 @@
 import std.process
 
-fn left(value:F64)->F64{value+1.0}
-fn right(value:F64)->F64{value+2.0}
-fn main()->Result[I64,IoError]{
+fn left(value:f64)->f64{value+1.0}
+fn right(value:f64)->f64{value+2.0}
+fn main()->Result[i64,IoError]{
     let mode=process.args().get(0).ok_or(IoError.Argument)?
-    let callback:fnptr(F64)->F64=if mode.len()>3{left}else{right}
-    var value:F64=1.0
+    let callback:fnptr(f64)->f64=if mode.len()>3{left}else{right}
+    var value:f64=1.0
     var i=0
     loop{
         if i>=50000000{break}

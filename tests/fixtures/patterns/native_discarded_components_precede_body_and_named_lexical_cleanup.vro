@@ -1,14 +1,14 @@
 
-struct Log{n:I64}
+struct Log{n:i64}
 impl Drop for Log{fn drop(self:mut Log)->void{let _=print_i64(self.n)}}
 struct Inner{first:Log,middle:Log,last:Log}
 struct Outer{before:Log,inner:Inner,after:Log}
 enum Event{Full(Outer)}
 fn make()->Outer{Outer{before:Log{n:4},inner:Inner{first:Log{n:1},middle:Log{n:2},last:Log{n:3}},after:Log{n:5}}}
 fn taken()->Log{match Event.Full(make()){Event.Full(Outer{after:_,inner:Inner{last:c,..,first:a},..})=>{move a}}}
-fn fail()->Result[void,I64]{Err(1)}
-fn error()->Result[void,I64]{let Outer{after:_,inner:Inner{last:c,..,first:a},..}=make();fail()?;Ok(())}
-fn main()->Result[I64,IoError]{
+fn fail()->Result[void,i64]{Err(1)}
+fn error()->Result[void,i64]{let Outer{after:_,inner:Inner{last:c,..,first:a},..}=make();fail()?;Ok(())}
+fn main()->Result[i64,IoError]{
     let returned=taken()
     print_i64(88)?
     let _=error()

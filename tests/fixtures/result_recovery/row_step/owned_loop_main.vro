@@ -1,30 +1,30 @@
 import "owned_loop.vro" as fold
 
-struct Row { id: I64, payload: List[U8] }
+struct Row { id: i64, payload: List[u8] }
 impl Drop for Row { fn drop(self: mut Row) { let _ = print_i64(self.id) } }
 
-fn row(id: I64, byte: U8) -> Row {
-    var payload: List[U8] = list()
+fn row(id: i64, byte: u8) -> Row {
+    var payload: List[u8] = list()
     payload.push(byte)
     Row { id, payload }
 }
 
-fn bounded(count: int) -> Bool {
+fn bounded(count: int) -> bool {
     let _ = print_int(100 + count)
     count < 1
 }
 
-fn unbounded(count: int) -> Bool {
+fn unbounded(count: int) -> bool {
     let _ = print_int(200 + count)
     true
 }
 
-fn exercise(retry: Bool, limit: Bool) {
+fn exercise(retry: bool, limit: bool) {
     var items = fold.cursor[Row]()
     items.push(row(10, b'A'))
     items.push(row(20, b'B'))
     items.push(row(30, b'C'))
-    let policy: fnptr(int) -> Bool = if limit { bounded } else { unbounded }
+    let policy: fnptr(int) -> bool = if limit { bounded } else { unbounded }
     let outcome = fold.run(items, list(), policy)
     match outcome {
         Ok(rows) => { assert(not limit and rows.len() == 3) },
@@ -50,7 +50,7 @@ fn exercise(retry: Bool, limit: Bool) {
     }
 }
 
-struct LoanRow['a] { target: mut[a] I64 }
+struct LoanRow['a] { target: mut[a] i64 }
 
 fn exercise_loans() {
     var prefix = 1
@@ -71,7 +71,7 @@ fn exercise_loans() {
     assert(prefix == 1 and current == 42 and tail == 3)
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     exercise(false, true)
     exercise(true, true)
     exercise(false, false)

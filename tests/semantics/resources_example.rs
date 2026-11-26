@@ -100,7 +100,7 @@ impl['a] Drop for Watch['a]{
  fn drop(self:mut Watch['a])->void{let _=print_view(self.view)}
 }
 fn relay[T](items:List[T])->List[T]{items}
-fn main()->I64{
+fn main()->i64{
  var backing=bytes()
  var available=pool.Pool.new(Watch{view:backing.view()})
  {
@@ -118,7 +118,7 @@ fn main()->I64{
         (
             "metadata-alias",
             r#"
-struct Cell['a]{value:I64,link:ref[a] I64}
+struct Cell['a]{value:i64,link:ref[a] i64}
 struct Touch['slot,'data]{cell:mut[slot] Cell['data]}
 impl['slot,'data] Drop for Touch['slot,'data]{
  fn drop(self:mut Touch['slot,'data])->void{
@@ -126,7 +126,7 @@ impl['slot,'data] Drop for Touch['slot,'data]{
   let _=print_i64(deref self.cell.link)
  }
 }
-fn main()->I64{
+fn main()->i64{
  let outside=0
  var first=Cell{value:1,link:ref outside}
  var second=Cell{value:2,link:ref first.value}
@@ -141,7 +141,7 @@ fn main()->I64{
         (
             "publication-retention",
             r#"
-struct Publish['slot,'data]{source:Result[mut[data] I64,void],destination:mut[slot] ref[data] I64}
+struct Publish['slot,'data]{source:Result[mut[data] i64,void],destination:mut[slot] ref[data] i64}
 impl['slot,'data] Drop for Publish['slot,'data]{
  fn drop(self:mut Publish['slot,'data])->void{
   let source=replace(mut self.source,Err(()))
@@ -152,7 +152,7 @@ impl['slot,'data] Drop for Publish['slot,'data]{
  }
 }
 fn relay[T](items:List[T])->List[T]{items}
-fn main()->I64{
+fn main()->i64{
  var a=1
  let b=2
  var output=ref b
@@ -187,7 +187,7 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "shared-copy-retention",
-            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65);I64.from(saved.len())",
+            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65);i64.from(saved.len())",
             "B002",
         ),
         (
@@ -197,7 +197,7 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "collection-held",
-            "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;I64.from(held.len())",
+            "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
             "B002",
         ),
         (
@@ -222,18 +222,18 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "refused",
-            "var backing=bytes();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();I64.from(refused.item.get().len())",
+            "var backing=bytes();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();i64.from(refused.item.get().len())",
             "B002",
         ),
         (
             "backing",
-            "var backing=bytes();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{I64.from(lease.get().len())},Err(_)=>{1}}",
+            "var backing=bytes();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{i64.from(lease.get().len())},Err(_)=>{1}}",
             "B002",
         ),
     ] {
         let file = directory.write(
             &format!("{name}.vro"),
-            format!("import \"pool.vro\"\nimport \"buffer.vro\"\nfn relay[T](items:List[T])->List[T]{{items}}\nfn main()->I64{{{body}}}"),
+            format!("import \"pool.vro\"\nimport \"buffer.vro\"\nfn relay[T](items:List[T])->List[T]{{items}}\nfn main()->i64{{{body}}}"),
         );
         let error = vero::compile(&file)
             .err()

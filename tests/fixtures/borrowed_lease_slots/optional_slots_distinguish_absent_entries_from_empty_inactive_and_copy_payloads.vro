@@ -1,24 +1,24 @@
 
 import "retainer.vro"
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let original=7
-    var copied:Result[I64,I64]=Ok(original)
+    var copied:Result[i64,i64]=Ok(original)
     retainer.relay(false,mut copied);print_i64(original)?
     let item=9;let shared=ref item
-    var shared_slot:Result[ref I64,I64]=Ok(shared)
+    var shared_slot:Result[ref i64,i64]=Ok(shared)
     retainer.relay(false,mut shared_slot);print_i64(deref shared)?
-    let inner:Result[mut[static] I64,I64]=Err(3)
-    var nested:Result[Result[mut[static] I64,I64],I64]=Ok(inner)
+    let inner:Result[mut[static] i64,i64]=Err(3)
+    var nested:Result[Result[mut[static] i64,i64],i64]=Ok(inner)
     retainer.ignore(mut nested);retainer.relay(true,mut nested)
     match nested{
         Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(1)}}},
         Err(_)=>{return Ok(2)}
     }
-    let empty:List[mut[static] I64]=list()
-    var collection:Result[List[mut[static] I64],I64]=Ok(empty)
+    let empty:List[mut[static] i64]=list()
+    var collection:Result[List[mut[static] i64],i64]=Ok(empty)
     retainer.relay(true,mut collection)
     match collection{Ok(value)=>{print_i64(if value.len()==0{0}else{9})?},Err(_)=>{return Ok(3)}}
-    var absent:Result[List[mut[static] I64],I64]=Err(5)
+    var absent:Result[List[mut[static] i64],i64]=Err(5)
     retainer.relay(true,mut absent)
     match ref absent{Err(code)=>{print_i64(deref code)?},Ok(_)=>{return Ok(4)}}
     retainer.relay(false,mut absent)

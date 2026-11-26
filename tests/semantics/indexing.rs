@@ -129,7 +129,7 @@ fn field_metadata_retarget_ends_only_overwritten_component_demand() {
         "holder.left[{'again:loop{if choose{holder.left=third.view();break 'again}else{first=list();continue 'again}};0}]",
         "holder.left={match choose{true if {first=list();false}=>{third.view()},_=>{third.view()}}};read(holder)",
     ] {
-        let source = format!("{FIELD_VIEWS}fn probe(choose:Bool)->int{{{FIELD_OWNERS}{tail}}}");
+        let source = format!("{FIELD_VIEWS}fn probe(choose:bool)->int{{{FIELD_OWNERS}{tail}}}");
         check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     let source = "struct Holder['a]{view:ref[a] Slice[int]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();holder.view=second.view();0}]}";
@@ -183,7 +183,7 @@ fn field_demand_preserves_siblings_aliases_and_nonoverwriting_paths() {
         ),
     ] {
         reject(
-            &format!("{FIELD_VIEWS}fn probe(choose:Bool)->int{{{FIELD_OWNERS}{tail}}}"),
+            &format!("{FIELD_VIEWS}fn probe(choose:bool)->int{{{FIELD_OWNERS}{tail}}}"),
             "B002",
             operation,
         );
@@ -228,7 +228,7 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
     // An exit before installation still runs the ancestor's hook on the old
     // field. Static destination addressing does not erase that cleanup use.
     reject(
-        "struct Holder['a]{view:ref[a] Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:mut Holder['a])->void{let _=print_int(self.view[0])}};fn probe(leave:Bool)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();if leave{return 0};holder.view=second.view();0}]}",
+        "struct Holder['a]{view:ref[a] Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:mut Holder['a])->void{let _=print_int(self.view[0])}};fn probe(leave:bool)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();if leave{return 0};holder.view=second.view();0}]}",
         "B002",
         "first",
     );
@@ -236,7 +236,7 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
 
 #[test]
 fn native_field_metadata_retarget_reads_current_slot() {
-    let source = "struct Holder['a]{view:ref[a] Slice[int]};fn main()->I64{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};let _=print_int(holder.view[{first=list();holder.view=second.view();0}]);0}";
+    let source = "struct Holder['a]{view:ref[a] Slice[int]};fn main()->i64{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};let _=print_int(holder.view[{first=list();holder.view=second.view();0}]);0}";
     let directory = Directory::new();
     let binary = directory.build(source, "field-metadata-retarget");
     expect(&Command::new(binary).output().unwrap(), 0, b"20\n", b"");
@@ -275,7 +275,7 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
             "s[0]",
         ),
         (
-            "struct Handle['a]{p:mut[a] I64};fn ghost()->ref[static] Slice[Handle['static]]{loop{}};fn probe()->I64{deref ghost()[0].p}",
+            "struct Handle['a]{p:mut[a] i64};fn ghost()->ref[static] Slice[Handle['static]]{loop{}};fn probe()->i64{deref ghost()[0].p}",
             "B002",
             "ghost()",
         ),
@@ -317,7 +317,7 @@ fn generic_brackets_and_runtime_indices_choose_one_head_category() {
     }
     for (source, code, message) in [
         (
-            "fn f[T]()->int{0};fn probe()->int{f[{missing_effect();I64}]()}",
+            "fn f[T]()->int{0};fn probe()->int{f[{missing_effect();i64}]()}",
             "T001",
             "type or origin",
         ),
@@ -337,7 +337,7 @@ fn generic_brackets_and_runtime_indices_choose_one_head_category() {
             "List or Slice",
         ),
         (
-            "struct T{};fn f[U]()->int{0};fn probe()->int{let T=1;f[for[where T:Copy]fnptr()->Bool]()}",
+            "struct T{};fn f[U]()->int{0};fn probe()->int{let T=1;f[for[where T:Copy]fnptr()->bool]()}",
             "T001",
             "value binding",
         ),
@@ -394,7 +394,7 @@ fn native_index_bounds_trap_after_effects_before_addresses_without_unwind() {
         ("empty-never", "0", true),
     ] {
         let element = if name == "empty-never" {
-            "Never"
+            "never"
         } else {
             "Token"
         };
@@ -406,7 +406,7 @@ fn native_index_bounds_trap_after_effects_before_addresses_without_unwind() {
         };
         let base = if view { "xs.view()" } else { "xs" };
         let source = format!(
-            "struct Token{{}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_int(99)}}}};fn main()->I64{{var xs:List[{element}]=list();{push};let _=ref {base}[{{let _=print_int(1);{index}}}]{tail}}}"
+            "struct Token{{}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_int(99)}}}};fn main()->i64{{var xs:List[{element}]=list();{push};let _=ref {base}[{{let _=print_int(1);{index}}}]{tail}}}"
         );
         let directory = Directory::new();
         let file = directory.write("bounds.vro", &source);

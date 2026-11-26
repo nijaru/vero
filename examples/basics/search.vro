@@ -1,6 +1,6 @@
 import "search_algorithm.vro" as search
 
-fn less(ref left: int, ref right: int) -> Bool {
+fn less(ref left: int, ref right: int) -> bool {
     left < right
 }
 

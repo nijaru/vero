@@ -2,7 +2,7 @@
 import "line.vro"
 struct Item['a,'b]{writer:line.Line['a],view:ByteView['b]}
 fn identity[T](x:T)->T{x}
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66);b.push(10)
     let saved={

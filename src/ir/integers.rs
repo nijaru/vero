@@ -28,14 +28,14 @@ impl IntegerType {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::I8 => "I8",
-            Self::I16 => "I16",
-            Self::I32 => "I32",
-            Self::I64 => "I64",
-            Self::U8 => "U8",
-            Self::U16 => "U16",
-            Self::U32 => "U32",
-            Self::U64 => "U64",
+            Self::I8 => "i8",
+            Self::I16 => "i16",
+            Self::I32 => "i32",
+            Self::I64 => "i64",
+            Self::U8 => "u8",
+            Self::U16 => "u16",
+            Self::U32 => "u32",
+            Self::U64 => "u64",
             Self::Int => "int",
             Self::Uint => "uint",
         }
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn checked_literal_defaults_keep_native_identity_and_contextual_types() {
-        let program = crate::check_source("fn fixed(n:I64)->void{}\nfn main()->void{let native=1;let converted=U64.from(native);let decimal=1.0;let byte=b'A';let unsigned:uint=1;let single:F32=1.0;let negative=-1;let contextual=1;fixed(contextual)}").unwrap();
+        let program = crate::check_source("fn fixed(n:i64)->void{}\nfn main()->void{let native=1;let converted=u64.from(native);let decimal=1.0;let byte=b'A';let unsigned:uint=1;let single:f32=1.0;let negative=-1;let contextual=1;fixed(contextual)}").unwrap();
         let locals = &program.functions[program.entry.as_ref().unwrap().function].locals;
         for (name, expected) in [
             ("native", Ty::Integer(IntegerType::Int)),

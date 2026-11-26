@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 #[test]
 fn lending_candidate_queries_do_not_anchor_flexible_origins() {
-    let source = "struct Item['a]{value:ref[a] I64}\nfn main()->I64{0}\nfn witness['a,'b](left:ref[a] I64,right:ref[b] I64)->void{}";
+    let source = "struct Item['a]{value:ref[a] i64}\nfn main()->i64{0}\nfn witness['a,'b](left:ref[a] i64,right:ref[b] i64)->void{}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "test".into(),

@@ -1,9 +1,9 @@
 
 import "pool.vro"
 import "chooser.vro"
-struct Wrap[T]{marker:I64,item:T}
+struct Wrap[T]{marker:i64,item:T}
 impl[T] Drop for Wrap[T]{fn drop(self:mut Wrap[T])->void{let _=print_i64(self.marker)}}
-fn exercise(left_present:Bool,right_present:Bool,keep:Bool,first:Bool,left_first:Bool)->Result[I64,IoError]{
+fn exercise(left_present:bool,right_present:bool,keep:bool,first:bool,left_first:bool)->Result[i64,IoError]{
     var x=7;var y=9
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
@@ -26,7 +26,7 @@ fn exercise(left_present:Bool,right_present:Bool,keep:Bool,first:Bool,left_first
     }
     x=11;y=13;print_i64(x+y)?;Ok(0)
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     let _=exercise(true,true,true,true,true)?
     let _=exercise(true,true,true,false,false)?
     let _=exercise(true,true,false,false,true)?

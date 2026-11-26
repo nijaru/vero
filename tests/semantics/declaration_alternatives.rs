@@ -7,19 +7,19 @@ use vero::check_source;
 fn joint_coverage_uses_complete_products_and_final_ordinary_types() {
     for source in [
         "fn f[T](v:Result[T,T])->T{let Ok(n)|Err(n)=v;n}",
-        "fn f(v:Bool)->void{let true|false=v;()}",
-        "fn f(v:U8)->void{let 0..=127|64..=255=v;()}",
-        "fn f()->void{let 0..=127|128..=255:U8=1;()}",
-        "struct R[T]{n:T,tag:T};fn f()->U8{let R{n:x,tag:(0..=127|128..=255)}=R{n:1,tag:1};x}",
-        "struct R{a:Bool,b:Bool};fn f(v:R)->void{let R{a:(true|false),b:(true|false)}=v;()}",
-        "enum E{A(Result[Bool,U8]),B,Dead(Never)};fn f(v:E)->void{let E.A((Ok(true)|Ok(false)|Err(0..=255)))|E.B=v;()}",
-        "enum Inner{Dead(Never)};enum E{A(Inner),B(Bool)};fn f(v:E)->void{let E.B((true|false))=v;()}",
-        "fn f['a,'b,'r](v:Result[ref[a] I64,ref[b] I64])->ref[r] I64 where 'a:'r,'b:'r{let Ok(x)|Err(x)=v;x}",
-        "fn f['a](v:mut[a] Result[I64,I64])->mut[a] I64{let Ok(x)|Err(x)=v;x}",
-        "fn f(v:Result[I64,I64])->I64{var Ok(x)|Err(x)=v;x=x+1;x}",
+        "fn f(v:bool)->void{let true|false=v;()}",
+        "fn f(v:u8)->void{let 0..=127|64..=255=v;()}",
+        "fn f()->void{let 0..=127|128..=255:u8=1;()}",
+        "struct R[T]{n:T,tag:T};fn f()->u8{let R{n:x,tag:(0..=127|128..=255)}=R{n:1,tag:1};x}",
+        "struct R{a:bool,b:bool};fn f(v:R)->void{let R{a:(true|false),b:(true|false)}=v;()}",
+        "enum E{A(Result[bool,u8]),B,Dead(never)};fn f(v:E)->void{let E.A((Ok(true)|Ok(false)|Err(0..=255)))|E.B=v;()}",
+        "enum Inner{Dead(never)};enum E{A(Inner),B(bool)};fn f(v:E)->void{let E.B((true|false))=v;()}",
+        "fn f['a,'b,'r](v:Result[ref[a] i64,ref[b] i64])->ref[r] i64 where 'a:'r,'b:'r{let Ok(x)|Err(x)=v;x}",
+        "fn f['a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(x)|Err(x)=v;x}",
+        "fn f(v:Result[i64,i64])->i64{var Ok(x)|Err(x)=v;x=x+1;x}",
         "fn f[T:Copy](v:Result[T,T])->T{let Ok(x)|Err(x)=v;let y=x;x}",
         "fn f[T](v:Result[T,T])->void{let Ok(_)|Err(_)=v;()}",
-        "struct D{n:I64};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
+        "struct D{n:i64};fn f()->i64{let D{n:x}|D{n:x}:D=loop{}}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -29,53 +29,53 @@ fn joint_coverage_uses_complete_products_and_final_ordinary_types() {
 fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
     for (source, code, message) in [
         (
-            "fn f(v:Bool)->void{let true|true=v;()}",
+            "fn f(v:bool)->void{let true|true=v;()}",
             "T004",
             "every case",
         ),
         (
-            "struct R{a:Bool,b:Bool};fn f(v:R)->void{let R{a:true,b:true}|R{a:false,b:false}=v;()}",
+            "struct R{a:bool,b:bool};fn f(v:R)->void{let R{a:true,b:true}|R{a:false,b:false}=v;()}",
             "T004",
             "every case",
         ),
         (
-            "fn f[E](v:Result[I64,E])->I64{let Ok(n)|Ok(n)=v;n}",
+            "fn f[E](v:Result[i64,E])->i64{let Ok(n)|Ok(n)=v;n}",
             "T004",
             "every case",
         ),
         (
-            "fn f(v:U8)->void{let 0..=254|0..=127=v;()}",
+            "fn f(v:u8)->void{let 0..=254|0..=127=v;()}",
             "T004",
             "every case",
         ),
-        ("fn f(v:U8)->void{let 0..=255|256=v;()}", "T001", ""),
+        ("fn f(v:u8)->void{let 0..=255|256=v;()}", "T001", ""),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};fn f()->i64{let D{n:x}|D{n:x}:D=loop{}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};struct R{d:D,tag:Bool};fn f()->I64{let R{d:D{n:x},tag:true}|R{d:D{n:x},tag:false}:R=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};struct R{d:D,tag:bool};fn f()->i64{let R{d:D{n:x},tag:true}|R{d:D{n:x},tag:false}:R=loop{}}",
             "B001",
             "custom Drop",
         ),
         (
-            "fn f()->U8{let 0..=127|128..=255=1;1}",
+            "fn f()->u8{let 0..=127|128..=255=1;1}",
             "T004",
             "every case",
         ),
         (
-            "fn f(v:Result[I64,I64])->I64{let Ok(x)|Err(y)=v;x}",
+            "fn f(v:Result[i64,i64])->i64{let Ok(x)|Err(y)=v;x}",
             "N001",
             "same names",
         ),
         (
-            "fn f(v:Result[I64,Bool])->I64{let Ok(x)|Err(x)=v;x}",
+            "fn f(v:Result[i64,bool])->i64{let Ok(x)|Err(x)=v;x}",
             "T001",
             "",
         ),
         (
-            "fn f(v:Result[I64,I64])->I64{let Ok(var x)|Err(x)=v;x}",
+            "fn f(v:Result[i64,i64])->i64{let Ok(var x)|Err(x)=v;x}",
             "T001",
             "same binding permissions",
         ),
@@ -85,32 +85,32 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
             "",
         ),
         (
-            "fn f()->ref[static] I64{let Ok(x)|Err(x):Result[I64,I64]=Ok(1);ref x}",
+            "fn f()->ref[static] i64{let Ok(x)|Err(x):Result[i64,i64]=Ok(1);ref x}",
             "B003",
             "",
         ),
         (
-            "fn f(v:ref Result[I64,I64])->void{let Ok(var x)|Err(var x)=v;deref x=2}",
+            "fn f(v:ref Result[i64,i64])->void{let Ok(var x)|Err(var x)=v;deref x=2}",
             "B004",
             "",
         ),
         (
-            "struct R['a]{r:ref[a] I64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{let Ok(x)|Err(x)=v;x}",
+            "struct R['a]{r:ref[a] i64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "fn bad['a,'b](v:Result[ref[a] ref[a] I64,ref[b] ref[b] I64])->ref[a] ref[a] I64{let Ok(x)|Err(x)=v;x}",
+            "fn bad['a,'b](v:Result[ref[a] ref[a] i64,ref[b] ref[b] i64])->ref[a] ref[a] i64{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "struct R['a]{r:ref[a] I64};fn bad['a,'b,'h](v:ref[h] Result[R['a],R['b]])->void{let Ok(x)|Err(x)=v;()}",
+            "struct R['a]{r:ref[a] i64};fn bad['a,'b,'h](v:ref[h] Result[R['a],R['b]])->void{let Ok(x)|Err(x)=v;()}",
             "B003",
             "",
         ),
         (
-            "enum E{A(I64),B(I64)};struct H['d]{r:mut[d] E};fn f['h,'d](v:mut[h] H['d])->mut[d] I64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
+            "enum E{A(i64),B(i64)};struct H['d]{r:mut[d] E};fn f['h,'d](v:mut[h] H['d])->mut[d] i64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
             "B003",
             "",
         ),
@@ -125,11 +125,11 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
 
 #[test]
 fn sequential_continuation_expansion_is_bounded_and_warnings_are_lexical() {
-    let program = check_source("fn f(v:Bool)->I64{let true|false=v;1;0}").unwrap();
+    let program = check_source("fn f(v:bool)->i64{let true|false=v;1;0}").unwrap();
     assert_eq!(program.warnings().len(), 1);
     assert_eq!(program.warnings()[0].code, "W001");
     let source = format!(
-        "fn f(v:Bool)->I64{{{}0}}",
+        "fn f(v:bool)->i64{{{}0}}",
         "let true|false|true|false|true|false|true|false=v;".repeat(6)
     );
     let error = check_source(&source)
@@ -140,9 +140,9 @@ fn sequential_continuation_expansion_is_bounded_and_warnings_are_lexical() {
 }
 
 const NATIVE: &str = r#"
-struct Trace{n:I64}
+struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
-struct P{a:Trace,b:Trace,tag:Bool}
+struct P{a:Trace,b:Trace,tag:bool}
 fn order(v:P)->void{
     let prior=Trace{n:1}
     let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v
@@ -150,33 +150,33 @@ fn order(v:P)->void{
     let x=Trace{n:5}
     let _=print_i64(100)
 }
-struct Aux{n:I64}
+struct Aux{n:i64}
 impl Drop for Aux{fn drop(self:mut Aux)->void{let _=print_i64(self.n)}}
 impl Aux{fn out(self:ref Aux)->P{P{a:Trace{n:901},b:Trace{n:902},tag:false}}}
 fn auxiliary()->void{let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=(Aux{n:900}).out();let _=print_i64(300)}
 fn take[T](v:Result[T,T])->T{let Ok(x)|Err(x)=v;x}
 fn discarded[T](v:Result[T,T])->void{let Ok(_)|Err(_)=v;()}
 fn called[T](x:T)->T{x}
-fn wrapped(v:Result[I64,I64])->I64{10+{let Ok(n)|Err(n)=v;called(n)}}
-fn conditional(flag:Bool,v:Result[I64,I64])->I64{if flag{let Ok(n)|Err(n)=v;n}else{0}}
-fn through_match(v:Result[I64,I64])->I64{match true{true=>{let Ok(n)|Err(n)=v;n},false=>{0}}}
-fn view['a](v:mut[a] Result[I64,I64])->mut[a] I64{let Ok(n)|Err(n)=v;n}
+fn wrapped(v:Result[i64,i64])->i64{10+{let Ok(n)|Err(n)=v;called(n)}}
+fn conditional(flag:bool,v:Result[i64,i64])->i64{if flag{let Ok(n)|Err(n)=v;n}else{0}}
+fn through_match(v:Result[i64,i64])->i64{match true{true=>{let Ok(n)|Err(n)=v;n},false=>{0}}}
+fn view['a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(n)|Err(n)=v;n}
 fn returned(v:P)->Trace{
     let prior=Trace{n:6}
     let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v
     let later=Trace{n:7}
     return x
 }
-fn head_exit()->I64{let prior=Trace{n:400};let Ok(x)|Err(x):Result[I64,I64]={return 42}}
-fn fail()->Result[void,I64]{Err(9)}
-fn failed(v:P)->Result[void,I64]{
+fn head_exit()->i64{let prior=Trace{n:400};let Ok(x)|Err(x):Result[i64,i64]={return 42}}
+fn fail()->Result[void,i64]{Err(9)}
+fn failed(v:P)->Result[void,i64]{
     let prior=Trace{n:8}
     let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v
     let later=Trace{n:9}
     fail()?
     Ok(())
 }
-fn jumped(v:P)->I64{loop{let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v;break x.n+y.n}}
+fn jumped(v:P)->i64{loop{let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v;break x.n+y.n}}
 fn repeated()->void{
     var i=0
     while i<2{
@@ -186,11 +186,11 @@ fn repeated()->void{
         continue
     }
 }
-fn inside(v:Result[I64,I64])->I64{let Ok(n)|Err(n)=v;var i=0;while i<n{i=i+1};i}
-fn once(counter:mut I64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
-struct Cell{p:Trace,q:Trace,tag:Bool}
+fn inside(v:Result[i64,i64])->i64{let Ok(n)|Err(n)=v;var i=0;while i<n{i=i+1};i}
+fn once(counter:mut i64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
+struct Cell{p:Trace,q:Trace,tag:bool}
 struct Pair{left:Cell,right:Cell}
-fn nested(v:Pair)->I64{
+fn nested(v:Pair)->i64{
     let Pair{
         left:(Cell{tag:true,p:x,q:_}|Cell{p:_,q:x,..}),
         right:(Cell{tag:true,p:y,q:_}|Cell{p:_,q:y,..})
@@ -198,11 +198,11 @@ fn nested(v:Pair)->I64{
     let _=print_i64(200)
     x.n*100+y.n
 }
-enum Watched{A(I64),B(I64)}
+enum Watched{A(i64),B(i64)}
 impl Drop for Watched{fn drop(self:mut Watched)->void{let Watched.A(n)|Watched.B(n)=ref deref self;let _=print_i64(deref n)}}
 struct Holder['d]{r:mut[d] Watched}
-fn detached['d](v:Holder['d])->mut[d] I64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
-fn main()->Result[I64,IoError]{
+fn detached['d](v:Holder['d])->mut[d] i64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
+fn main()->Result[i64,IoError]{
     auxiliary()
     print_i64(head_exit())?
     var counter=0
@@ -211,7 +211,7 @@ fn main()->Result[I64,IoError]{
     let item=take(Err(Trace{n:50}));print_i64(item.n)?;let _=item
     discarded(Ok(Trace{n:55}))
     print_i64(wrapped(Err(3)))?;print_i64(conditional(true,Ok(4)))?;print_i64(through_match(Err(5)))?
-    var v:Result[I64,I64]=Err(60)
+    var v:Result[i64,i64]=Err(60)
     {let n=view(mut v);deref n=61}
     print_i64(match ref v{Ok(n)|Err(n)=>{deref n}})?
     let item=returned(P{a:Trace{n:71},b:Trace{n:72},tag:false});print_i64(item.n)?;let _=item

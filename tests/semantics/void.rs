@@ -21,17 +21,17 @@ fn omitted_results_and_void_are_ordinary_across_imports_calls_and_cleanup() {
 #[test]
 fn omitted_results_are_fixed_before_bodies_and_callers_are_checked() {
     for (source, operation) in [
-        ("fn action(){let value:I64=1;value}", ";value}"),
-        ("fn action(){let value:I64=1;return value}", "return value"),
-        ("fn action(){};fn caller()->I64{action()}", "{action()}"),
+        ("fn action(){let value:i64=1;value}", ";value}"),
+        ("fn action(){let value:i64=1;return value}", "return value"),
+        ("fn action(){};fn caller()->i64{action()}", "{action()}"),
         (
-            "fn action(){};fn caller(){let f:fnptr()->I64=action;let _=f}",
+            "fn action(){};fn caller(){let f:fnptr()->i64=action;let _=f}",
             "=action",
         ),
     ] {
         rejected_at(source, "T001", "void", operation);
     }
-    rejected_at("fn action()->Never{()}", "T001", "void", "()}");
+    rejected_at("fn action()->never{()}", "T001", "void", "()}");
 }
 
 #[test]

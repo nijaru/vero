@@ -46,24 +46,24 @@ fn native_empty_and_partial_arguments_infer_suffixes_without_changing_mapping() 
 fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
     let declarations =
         "fn pick['left,L,'right,R](left:ref[left] L,right:ref[right] R)->ref[right] R{right}\n";
-    for arguments in ["[I64]", "['_]", "['_ ,I64,'_]"] {
+    for arguments in ["[i64]", "['_]", "['_ ,i64,'_]"] {
         check_source(&format!(
-            "{declarations}\nfn main()->I64{{let n=1;deref pick{arguments}(ref n,ref n)}}"
+            "{declarations}\nfn main()->i64{{let n=1;deref pick{arguments}(ref n,ref n)}}"
         ))
         .unwrap();
     }
     for (body, message) in [
         (
-            "let n=1;pick['_ ,I64,I64](ref n,ref n);0",
+            "let n=1;pick['_ ,i64,i64](ref n,ref n);0",
             "expected an origin",
         ),
         (
-            "let n=1;pick[I64,'_,I64,'_](ref n,ref n);0",
+            "let n=1;pick[i64,'_,i64,'_](ref n,ref n);0",
             "expected an origin",
         ),
-        ("let n=1;pick[I64,I64,I64](ref n,ref n);0", "wrong number"),
+        ("let n=1;pick[i64,i64,i64](ref n,ref n);0", "wrong number"),
     ] {
-        let error = check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let error = check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, "T001", "{body}: {error:?}");
@@ -75,13 +75,13 @@ fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
 fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
     let declarations = "struct Affine{}\nstruct Pair[T,U]{first:T,second:U}\nstruct Tail['left,T,'right]{left:ref[left] T,right:ref[right] T}\ntype Erased[T,U]=void\ntype RequiresCopy[T:Copy]=T\ntype ErasedCopy[T:Copy,U]=U\ntype ErasedSized[T:Sized,U]=U\nfn identity[T](value:T)->T{value}\nfn duplicate[T:Copy](value:T)->T{value}\nfn phantom[T]()->void{}\n";
     for (source, message) in [
-        ("fn bad(value:Pair[I64])->void{}", "wrong number"),
-        ("type Bad=Erased[I64]", "wrong number"),
+        ("fn bad(value:Pair[i64])->void{}", "wrong number"),
+        ("type Bad=Erased[i64]", "wrong number"),
         ("fn bad(value:Tail['static])->void{}", "wrong number"),
-        ("struct Bad{value:Tail['static,I64]}", "explicitly"),
-        ("type Bad=Tail['static,I64]", "explicitly"),
+        ("struct Bad{value:Tail['static,i64]}", "explicitly"),
+        ("type Bad=Tail['static,i64]", "explicitly"),
         ("struct Bad{values:List[]}", "wrong number"),
-        ("fn bad()->Result[I64]{loop{}}", "wrong number"),
+        ("fn bad()->Result[i64]{loop{}}", "wrong number"),
         ("fn bad(value:ref Slice[])->void{}", "wrong number"),
         ("fn bad()->void{let values:List[]=list()}", "cannot infer"),
         ("fn bad()->void{phantom[]()}", "cannot infer"),
@@ -103,11 +103,11 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
             "expected a type",
         ),
         (
-            "fn bad()->void{let _:Result[I64,void,U8]=Ok(1)}",
+            "fn bad()->void{let _:Result[i64,void,u8]=Ok(1)}",
             "wrong number",
         ),
     ] {
-        let error = check_source(&format!("{declarations}\n{source}\nfn main()->I64{{0}}"))
+        let error = check_source(&format!("{declarations}\n{source}\nfn main()->i64{{0}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, "T001", "{source}: {error:?}");
@@ -122,9 +122,9 @@ fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
         ("struct Bad['data,T]{value:Holder[T]}", "T001", "explicitly"),
         ("type Bad['data,T]=Holder[T]", "T001", "explicitly"),
         ("impl['data,T] Holder[T]{}", "T001", "explicitly"),
-        ("fn bad(input:ref I64)->Static[I64]{0}", "B003", "outlives"),
+        ("fn bad(input:ref i64)->Static[i64]{0}", "B003", "outlives"),
         (
-            "fn bad['data](value:Holder[I64])->Holder['data,I64]{value}",
+            "fn bad['data](value:Holder[i64])->Holder['data,i64]{value}",
             "B003",
             "",
         ),
@@ -134,34 +134,34 @@ fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
             "cannot infer",
         ),
         (
-            "fn bad['data](value:ref[data] I64)->Holder['data,I64]{let local=0;Holder[I64]{value:ref local}}",
+            "fn bad['data](value:ref[data] i64)->Holder['data,i64]{let local=0;Holder[i64]{value:ref local}}",
             "B003",
             "",
         ),
         (
-            "fn bad(value:ref I64)->ref I64{forward['static,I64](value)}",
+            "fn bad(value:ref i64)->ref i64{forward['static,i64](value)}",
             "B003",
             "",
         ),
         (
-            "fn bad(value:ref I64)->ref I64{forward['static](value)}",
+            "fn bad(value:ref i64)->ref i64{forward['static](value)}",
             "B003",
             "",
         ),
         (
-            "fn bad(value:ref I64)->I64{let local={let n=7;forward[I64](ref n)};deref local}",
+            "fn bad(value:ref i64)->i64{let local={let n=7;forward[i64](ref n)};deref local}",
             "B003",
             "",
         ),
     ] {
-        let error = check_source(&format!("{declarations}\n{source}\nfn main()->I64{{0}}"))
+        let error = check_source(&format!("{declarations}\n{source}\nfn main()->i64{{0}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}: {error:?}");
         assert!(error.message.contains(message), "{source}: {error:?}");
     }
     check_source(&format!(
-        "{declarations}\nfn choose['data,T](a:Holder['data,T],b:Holder[T])->Holder['data,T]{{a}}\nfn main()->I64{{0}}"
+        "{declarations}\nfn choose['data,T](a:Holder['data,T],b:Holder[T])->Holder['data,T]{{a}}\nfn main()->i64{{0}}"
     ))
     .unwrap();
 }

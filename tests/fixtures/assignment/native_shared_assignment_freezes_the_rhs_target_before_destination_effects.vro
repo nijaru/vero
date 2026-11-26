@@ -1,9 +1,9 @@
-fn main() -> Result[I64, IoError] {
-    var first: I64 = 4
-    var second: I64 = 9
-    let spare: I64 = 0
+fn main() -> Result[i64, IoError] {
+    var first: i64 = 4
+    var second: i64 = 9
+    let spare: i64 = 0
     var parent = mut first
-    var saved: ref I64 = ref spare
+    var saved: ref i64 = ref spare
     deref {
         print_i64(2)?
         parent = mut second

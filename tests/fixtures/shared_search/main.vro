@@ -2,7 +2,7 @@ import "search.vro" as search
 import "../../../examples/basics/search_algorithm.vro" as algorithm
 
 struct Token {
-    id: I64
+    id: i64
 }
 impl Drop for Token {
     fn drop(self: mut Token) -> void {
@@ -14,13 +14,13 @@ struct Row['data] {
     token: Token
 }
 
-fn less(left: ref int, right: ref int) -> Bool {
+fn less(left: ref int, right: ref int) -> bool {
     deref left < deref right
 }
-fn before_row(row: ref Row, key: ref int) -> Bool {
+fn before_row(row: ref Row, key: ref int) -> bool {
     deref row.key < deref key
 }
-fn before_width(row: ref Row, width: ref Slice[int]) -> Bool {
+fn before_width(row: ref Row, width: ref Slice[int]) -> bool {
     deref row.key < width.len()
 }
 

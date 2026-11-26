@@ -11,4 +11,4 @@ fn escaped() -> ByteView['static] {
         Err(error) => { b"" }
     }
 }
-fn main() -> I64 { 0 }
+fn main() -> i64 { 0 }

@@ -9,30 +9,30 @@ fn cases_receive_public_applied_types_across_the_lexical_region() {
     for source in [
         "enum E{A,B};fn f()->E{.A}",
         "enum E{A};fn f()->E{.A()}",
-        "enum State[T]{Item(T),Empty};fn f()->void{let v:State[U8]=.Item(255);()}",
-        "enum State[T]{Item(T),Empty};fn need(v:State[U8])->void{};fn f()->void{let v=.Item(255);need(v)}",
-        "enum State[T]{Item(T),Empty};fn need(v:State[U8])->void{};fn f()->void{let v=.Empty;need(v)}",
+        "enum State[T]{Item(T),Empty};fn f()->void{let v:State[u8]=.Item(255);()}",
+        "enum State[T]{Item(T),Empty};fn need(v:State[u8])->void{};fn f()->void{let v=.Item(255);need(v)}",
+        "enum State[T]{Item(T),Empty};fn need(v:State[u8])->void{};fn f()->void{let v=.Empty;need(v)}",
         "enum State[T]{Item(T),Empty};fn f[T](v:T)->State[T]{.Item(v)}",
-        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->State[U8]{id(.Item(255))}",
-        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->void{let v=id(.Item(255));let _:State[U8]=v;()}",
+        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->State[u8]{id(.Item(255))}",
+        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->void{let v=id(.Item(255));let _:State[u8]=v;()}",
         "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->Shell[E]{.Some(.A)}",
         "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->void{let v=.Some(.A);let _:Shell[E]=v;()}",
         "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->void{let v:Shell[_]=.Some(.A);let _:Shell[E]=v;()}",
-        "enum E{A};fn f()->Result[E,Never]{.Ok(.A)}",
-        "enum E{A};fn f()->Result[I64,E]{let v=.Err(.A);v}",
-        "enum E{A};fn f()->Result[I64,E]{let v=.Ok(1);let n=v?;.Ok(n)}",
-        "enum E{A};fn f()->Result[I64,E]{let n=.Ok(1)?;.Ok(n)}",
+        "enum E{A};fn f()->Result[E,never]{.Ok(.A)}",
+        "enum E{A};fn f()->Result[i64,E]{let v=.Err(.A);v}",
+        "enum E{A};fn f()->Result[i64,E]{let v=.Ok(1);let n=v?;.Ok(n)}",
+        "enum E{A};fn f()->Result[i64,E]{let n=.Ok(1)?;.Ok(n)}",
         "enum E{A};fn f()->E{if true{.A}else{E.A}}",
         "enum E{A};fn f()->E{match true{true=>{.A},false=>{E.A}}}",
         "enum E{A};fn f()->E{loop{break .A}}",
         "enum E{A};fn need(v:ref E)->void{};fn f()->void{let v=.A;let .A=ref v;need(ref v)}",
-        "enum E{A(Never)};fn f()->E{.A(loop{})}",
-        "enum State[T]{Item(T),Empty};fn f()->State[U8]{.Item(loop{})}",
-        "type Alias[T]=Result[T,Never];fn f[T](v:T)->Alias[T]{.Ok(v)}",
+        "enum E{A(never)};fn f()->E{.A(loop{})}",
+        "enum State[T]{Item(T),Empty};fn f()->State[u8]{.Item(loop{})}",
+        "type Alias[T]=Result[T,never];fn f[T](v:T)->Alias[T]{.Ok(v)}",
         "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f()->void{let v:Gate[_]=.Item(1);()}",
         "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let owner=id(.A);let v=ref owner;let _:ref E=v;()}",
         "enum E['a,T]{Item(ref[a] T)};fn f['a,T](v:ref[a] T)->E['a,T]{.Item(v)}",
-        "enum E['a]{Item(mut[a] I64)};fn f['a](v:mut[a] I64)->E['a]{let x=.Item(v);x}",
+        "enum E['a]{Item(mut[a] i64)};fn f['a](v:mut[a] i64)->E['a]{let x=.Item(v);x}",
         "fn f()->Utf8Error{.InvalidSequence(2)}",
         "enum E{A};fn f()->E{let A=1;.A}",
     ] {
@@ -56,9 +56,9 @@ fn pending_payloads_cannot_establish_enclosing_returnability() {
         "replace(mut n,same(.Make(loop{}),A.Other))",
     ] {
         let source = format!(
-            "enum A{{Make(I64),Other}};enum B{{Done}};enum Choice{{Item(I64)}};\
-             struct Record{{value:I64}};fn id[T](v:T)->T{{v}};\
-             fn same[T](a:T,b:T)->I64{{0}};fn f()->B{{var n=0;{expression}}}"
+            "enum A{{Make(i64),Other}};enum B{{Done}};enum Choice{{Item(i64)}};\
+             struct Record{{value:i64}};fn id[T](v:T)->T{{v}};\
+             fn same[T](a:T,b:T)->i64{{0}};fn f()->B{{var n=0;{expression}}}"
         );
         check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -73,7 +73,7 @@ fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
             "cannot infer enum",
         ),
         (
-            "enum E{A(I64)};fn f()->void{let v=.A(1);()}",
+            "enum E{A(i64)};fn f()->void{let v=.A(1);()}",
             "T001",
             "cannot infer enum",
         ),
@@ -88,27 +88,27 @@ fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
             "T001",
             "cannot infer",
         ),
-        ("enum E{A};fn f()->I64{.A}", "T001", "enum type"),
+        ("enum E{A};fn f()->i64{.A}", "T001", "enum type"),
         ("struct R{};fn f()->R{.R}", "T001", "enum type"),
         ("fn f[T]()->T{.A}", "T001", "enum type"),
-        ("enum E{A};fn f()->Never{.A}", "T001", "enum type"),
+        ("enum E{A};fn f()->never{.A}", "T001", "enum type"),
         (
-            "enum E{A};fn f()->Result[E,Never]{.A}",
+            "enum E{A};fn f()->Result[E,never]{.A}",
             "N002",
             "Result variant",
         ),
         ("enum E{A};fn f()->E{.Ok(1)}", "N002", "variant"),
         ("enum E{A};fn f()->E{.A(1)}", "T001", "arguments"),
-        ("enum E{A(I64)};fn f()->E{.A}", "T001", "payload"),
-        ("enum E{A(I64)};fn f()->E{.A()}", "T001", "arguments"),
-        ("enum E{A(I64)};fn f()->E{.A(1,2)}", "T001", "arguments"),
+        ("enum E{A(i64)};fn f()->E{.A}", "T001", "payload"),
+        ("enum E{A(i64)};fn f()->E{.A()}", "T001", "arguments"),
+        ("enum E{A(i64)};fn f()->E{.A(1,2)}", "T001", "arguments"),
         (
-            "enum State[T]{Item(T)};fn f(v:I64)->State[U8]{.Item(v)}",
+            "enum State[T]{Item(T)};fn f(v:i64)->State[u8]{.Item(v)}",
             "T001",
             "",
         ),
         ("enum E{A};fn f()->E{._}", "parse", "case name"),
-        ("enum E{A};fn f()->E{.A[U8]()}", "T010", ""),
+        ("enum E{A};fn f()->E{.A[u8]()}", "T010", ""),
         (
             "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f(v:Bytes)->void{let x:Gate[_]=.Item(v);()}",
             "T001",
@@ -141,15 +141,15 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
             "B001",
         ),
         (
-            "enum E['a]{A(mut[a] I64)};fn f['a](v:ref[a] I64)->E['a]{.A(v)}",
+            "enum E['a]{A(mut[a] i64)};fn f['a](v:ref[a] i64)->E['a]{.A(v)}",
             "T001",
         ),
         (
-            "enum E['a]{A(mut[a] I64)};fn f['a,'b](v:mut[a] I64)->E['b]{.A(v)}",
+            "enum E['a]{A(mut[a] i64)};fn f['a,'b](v:mut[a] i64)->E['b]{.A(v)}",
             "B003",
         ),
         (
-            "enum E[T]{A(T)};fn f(v:mut E[I64])->void{let x=mut deref v;let y:E[I64]=.A(1);deref v=y;let _=x;()}",
+            "enum E[T]{A(T)};fn f(v:mut E[i64])->void{let x=mut deref v;let y:E[i64]=.A(1);deref v=y;let _=x;()}",
             "B002",
         ),
     ] {
@@ -161,7 +161,7 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
 }
 
 const NATIVE: &str = r#"
-struct Trace{n:I64}
+struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 enum Slot[T]{Some(T),None}
 enum Error{Bad(Trace)}
@@ -173,9 +173,9 @@ fn later()->Slot[Trace]{
 }
 fn generic()->Slot[Trace]{id(.Some(Trace{n:2}))}
 fn early()->Slot[Trace]{id[Error](.Bad({return .Some(Trace{n:6})}))}
-fn fail()->Result[I64,Error]{let n=.Err(.Bad(Trace{n:3}))?;.Ok(n)}
+fn fail()->Result[i64,Error]{let n=.Err(.Bad(Trace{n:3}))?;.Ok(n)}
 fn view['a,T](v:ref[a] T)->View['a,T]{.Item(v)}
-fn main()->I64{
+fn main()->i64{
  let .Some(a)=later() else{return 9}
  let .Some(b)=generic() else{return 9}
  let _=print_i64(a.n+b.n)
@@ -190,7 +190,7 @@ fn main()->I64{
  let source=5
  let .Item(n)=view(ref source)
  let _=print_i64(deref n)
- let _:Slot[U8]=if true{.None}else{.Some(255)}
+ let _:Slot[u8]=if true{.None}else{.Some(255)}
  0
 }
 "#;

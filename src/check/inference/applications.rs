@@ -202,7 +202,7 @@ mod tests {
             index,
         };
         let nominal = |a, b| Ty::Record(0, vec![Argument::Origin(a), Argument::Origin(b)]);
-        let program = crate::check_source("fn main()->I64{0}").unwrap();
+        let program = crate::check_source("fn main()->i64{0}").unwrap();
         let mut inference = Inference::default();
         inference.supply(
             flexible,

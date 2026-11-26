@@ -1,6 +1,6 @@
 struct Token{n:int}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
-fn conditional(flag:Bool)->void{
+fn conditional(flag:bool)->void{
     var pair=(Token{n:1},Token{n:2})
     if flag{let taken=pair.0}else{let taken=pair.1}
     pair.0=Token{n:3}
@@ -13,7 +13,7 @@ fn interrupted()->Token{
     let extracted=pair.0
     pair.0={let prefix=Token{n:9};return Token{n:10}}
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     conditional(true)
     conditional(false)
     {let selected=make().0;print_int(0)?}

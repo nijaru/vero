@@ -1,6 +1,6 @@
 
-fn install['a](value:mut mut[a] I64,replacement:mut[a] I64,ignored:I64)->void{deref value=move replacement}
-fn main()->I64{
+fn install['a](value:mut mut[a] i64,replacement:mut[a] i64,ignored:i64)->void{deref value=move replacement}
+fn main()->i64{
     var n=0;var m=10;var k=20
     {
         var left=mut n;var right=mut m;var cursor=mut left

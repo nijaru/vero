@@ -1,9 +1,9 @@
 
-struct Mark { n: I64 }
+struct Mark { n: i64 }
 impl Drop for Mark {
     fn drop(self: mut Mark) -> void { let _ = print_i64(self.n) }
 }
-struct Payload { n: I64, child: Mark }
+struct Payload { n: i64, child: Mark }
 enum Event { Full(Payload), Empty }
 impl Drop for Event {
     fn drop(self: mut Event) -> void {
@@ -14,7 +14,7 @@ impl Drop for Event {
         }
     }
 }
-fn select(event: Event) -> I64 {
+fn select(event: Event) -> i64 {
     match event {
         Event.Empty => { 0 },
         Event.Full(Payload { n: 0, .. }) => { 0 },
@@ -22,7 +22,7 @@ fn select(event: Event) -> I64 {
         Event.Full(Payload { n, .. }) => { let _ = print_i64(n); n }
     }
 }
-fn main() -> I64 {
+fn main() -> i64 {
     let _ = print_i64(select(Event.Full(Payload { n: 7, child: Mark { n: 3 } })))
     let _ = print_i64(select(Event.Empty))
     {

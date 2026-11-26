@@ -4,8 +4,8 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const CHOOSER: &str = r#"
-pub fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}
-pub fn relay[T](first:Bool,left:T,right:T)->T{choose(first,left,right)}
+pub fn choose[T](first:bool,left:T,right:T)->T{if first{left}else{right}}
+pub fn relay[T](first:bool,left:T,right:T)->T{choose(first,left,right)}
 "#;
 
 #[test]
@@ -14,7 +14,7 @@ fn choices_keep_survivor_receiver_loans_and_disposed_payload_backings() {
         format!(
             r#"{}
 {CHOOSER}
-fn exercise(keep:Bool)->Result[I64,IoError]{{
+fn exercise(keep:bool)->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var first=Pool.new(mut x);var second=Pool.new(mut y)
@@ -30,7 +30,7 @@ fn exercise(keep:Bool)->Result[I64,IoError]{{
     }}
     Ok(0)
 }}
-fn main()->Result[I64,IoError]{{exercise(false)}}
+fn main()->Result[i64,IoError]{{exercise(false)}}
 "#,
             include_str!("../../examples/resources/pool.vro")
         )

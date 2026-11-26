@@ -11,11 +11,11 @@ fn changing_suppliers_return_ready_peers_through_a_generic_relay() {
     let source = r#"
 struct Pair[T] { left: T, right: T }
 
-fn relay[T](left: T, right: T, first: Bool) -> Pair[T] {
+fn relay[T](left: T, right: T, first: bool) -> Pair[T] {
     permute(left, right, first)
 }
 
-fn permute[T](left: T, right: T, first: Bool) -> Pair[T] {
+fn permute[T](left: T, right: T, first: bool) -> Pair[T] {
     if first {
         Pair[T] { left: left, right: right }
     } else {
@@ -23,7 +23,7 @@ fn permute[T](left: T, right: T, first: Bool) -> Pair[T] {
     }
 }
 
-fn run(first: Bool) -> I64 {
+fn run(first: bool) -> i64 {
     var n = 1
     var m = 2
     let pair = relay(mut n, mut m, first)
@@ -36,7 +36,7 @@ fn run(first: Bool) -> I64 {
     0
 }
 
-fn main() -> I64 { let _ = run(true); run(false) }
+fn main() -> i64 { let _ = run(true); run(false) }
 "#;
     let directory = Directory::new();
     let binary = directory.build(source, "family-permutation");
@@ -63,7 +63,7 @@ fn compatible_suppliers_not_private_layout_control_retention_and_guards() {
         let source = format!(
             "{header}{}",
             r#"
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     var m = 2
     let Pair { left: left, right: right } = move pack(mut n, mut m)
@@ -83,7 +83,7 @@ fn main() -> I64 {
         let guarded = format!(
             "{header}{}",
             r#"
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     var m = 2
     let kept = {
@@ -116,7 +116,7 @@ fn pack[T,U](left: T, right: U) -> Pair[T,U] {
     Pair[T,U] { left: left, right: right }
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     var m = 2
     let Pair { left: left, right: right } = move pack(mut n, mut m)
@@ -133,12 +133,12 @@ fn main() -> I64 {
 #[test]
 fn readonly_copy_suppliers_do_not_restore_embedded_exclusive_access() {
     let source = r#"
-struct Cell['a] { ptr: mut[a] I64 }
+struct Cell['a] { ptr: mut[a] i64 }
 @derive(Copy)
 struct View['a] { cell: ref[a] Cell['a] }
 fn copied[T: Copy](value: ref T) -> T { deref value }
 
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     let cell = Cell { ptr: mut n }
     let view = View { cell: ref cell }
@@ -162,10 +162,10 @@ fn main() -> I64 {
 #[test]
 fn reference_to_a_family_qualifies_nested_peers_but_keeps_fresh_slot_guards() {
     let source = r#"
-struct Refs['a] { left: mut[a] I64, right: mut[a] I64 }
+struct Refs['a] { left: mut[a] i64, right: mut[a] i64 }
 fn lend[T](value: mut T) -> mut T { value }
 
-fn main() -> I64 {
+fn main() -> i64 {
     var n = 1
     var m = 2
     var refs = Refs { left: mut n, right: mut m }

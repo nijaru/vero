@@ -12,7 +12,7 @@ pub struct Packet[T] {
     pub extra: List[T]
 }
 pub struct Holder[T] {
-    pub value: Result[T, I64]
+    pub value: Result[T, i64]
 }
 impl [T] Drop for Holder[T] {
     fn drop(self: mut Holder[T]) -> void {
@@ -37,7 +37,7 @@ pub fn reorder[T](values: Pair[T]) -> Pair[T] {
     let Pair {left, right} = values;
     Pair {left: right, right: left}
 }
-pub fn choice[T](value: T, first: Bool) -> Choice[T] {
+pub fn choice[T](value: T, first: bool) -> Choice[T] {
     if first {
         Choice.First(value)
     } else {

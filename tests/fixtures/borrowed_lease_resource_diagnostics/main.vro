@@ -1,6 +1,6 @@
 import "pool.vro"
 import "recovery.vro"
-fn exercise(good:Bool)->Result[I64,IoError] {
+fn exercise(good:bool)->Result[i64,IoError] {
     var before=bytes();before.push(65)
     var after=bytes();after.push(66)
     var x=7;var y=9
@@ -26,4 +26,4 @@ fn exercise(good:Bool)->Result[I64,IoError] {
     print_view(before.view())?;print_view(after.view())?;print_view(b"\n")?
     Ok(0)
 }
-fn main()->Result[I64,IoError] {let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError] {let _=exercise(true)?;exercise(false)}

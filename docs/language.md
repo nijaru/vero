@@ -50,7 +50,7 @@ distinct entries; only `Copy` is implemented. `Equal` and `Debug` are recognized
 not yet supported. `@must_use` takes no arguments. An unused expression statement of
 a marked nominal type (or an alias of one) is an error; the marker does not propagate
 through fields or generic substitution. Other unused inhabited non-void,
-non-Never expression statements report W001. Use `let _ =` to explicitly discard
+non-`never` expression statements report W001. Use `let _ =` to explicitly discard
 the result, or bind it for later use.
 
 Unknown, malformed, duplicate, and misplaced attributes diagnose in checking and
@@ -91,7 +91,7 @@ another file fails to format. A directory requires one of these two flags.
 
 ```vero
 fn write(input: ByteView) -> Result[void, IoError] { print_view(input) }
-fn main() -> Result[I64, IoError] {
+fn main() -> Result[i64, IoError] {
     var data = bytes()
     data.push(75)
     write(data.view())?
@@ -270,16 +270,16 @@ fn identity[T](value: T) -> T { value }
 fn reference[T](value: ref T) -> ref T { value }
 fn copied[T: Copy](value: ref T) -> T { deref value }
 fn discard[T](value: T) -> void {}
-fn choose[T](first: Bool, left: T, right: T) -> T {
+fn choose[T](first: bool, left: T, right: T) -> T {
     if first { left } else { right }
 }
 fn overwrite[T](target: mut T, value: T) -> void { deref target = value }
-fn main() -> I64 {
+fn main() -> i64 {
     var data = choose(true, bytes(), bytes())
     overwrite(mut data, bytes())
     discard(data)
-    let n: U8 = identity(7)
-    I64.from(copied(reference(ref n)))
+    let n: u8 = identity(7)
+    i64.from(copied(reference(ref n)))
 }
 ```
 
@@ -363,7 +363,7 @@ lease collections, including generic wrappers with borrowing child hooks and imp
 helper calls. The pools keep published backing loans; held getter views still prevent
 acquiring the collection. This does not qualify partial `List[T] -> List[T]` survival.
 
-A finite choice also supports `fn choose[T](first:Bool,left:T,right:T)->T`.
+A finite choice also supports `fn choose[T](first:bool,left:T,right:T)->T`.
 For affine T, one original whole value survives and the other is destroyed. The
 checker keeps each value's hidden fields together and holds the result throughout
 the other's checked cleanup. Other parameters must be known Copy and borrow-free;
@@ -373,7 +373,7 @@ ending retained backing loans. T may itself be a List: selecting between two who
 lists is not partial survival within one `List[T] -> List[T]` operation.
 
 The same finite bound supports one or two direct T inputs and a two-variant result
-with exactly one direct T payload. Examples are `Result[T,I64]`, `Result[I64,T]`, and
+with exactly one direct T payload. Examples are `Result[T,i64]`, `Result[i64,T]`, and
 `enum Maybe[T]{Kept(T),Empty}`. The other payload, when present, must be known
 borrow-free and need no cleanup; it need not be Copy. All other parameters must be
 known Copy and borrow-free. One original whole T survives in its payload while every
@@ -382,7 +382,7 @@ before the absent variant returns. With two inputs, both complete disposal order
 checked; the public interface does not promise a private order. For example:
 
 ```vero
-fn choose[T](keep:Bool,first:Bool,left:T,right:T)->Result[T,I64]{
+fn choose[T](keep:bool,first:bool,left:T,right:T)->Result[T,i64]{
     if keep{Ok(if first{left}else{right})}else{Err(0)}
 }
 ```
@@ -394,14 +394,14 @@ wrapped leases, both disposal orders, and optional whole collections have native
 including mirrored payloads, nominal result hooks and pool reuse in a borrowed absent
 arm. Retained leases, outside shared copies and republished backing loans still prevent
 conflicting access. Both inputs require ready acquisition even with a literal false
-control; the private body and caller Bool do not select the caller's effect summary.
+control; the private body and caller bool do not select the caller's effect summary.
 
 One direct owned T input may also return this optional payload beneath nested record
 shells, so extracting a literal wrapper construction into a helper preserves cleanup:
 
 ```vero
-struct MaybeBox[T]{value:Result[T,I64]}
-fn pack[T](keep:Bool,value:T)->MaybeBox[T]{
+struct MaybeBox[T]{value:Result[T,i64]}
+fn pack[T](keep:bool,value:T)->MaybeBox[T]{
     if keep{MaybeBox{value:Ok(value)}}else{MaybeBox{value:Err(0)}}
 }
 ```
@@ -409,7 +409,7 @@ fn pack[T](keep:Bool,value:T)->MaybeBox[T]{
 Each record shell must have no own Drop hook and exactly one field leading to the
 optional T payload; sibling fields must be Copy and borrow-free. The sum and control restrictions above still
 apply. The checker retains or destroys the entire T, including a whole lease List,
-without selecting a fate from the private body or a literal Bool. Affine errors such
+without selecting a fate from the private body or a literal bool. Affine errors such
 as `enum Unavailable{Empty}` qualify without adding Copy: `Pool.new(T)->Pool[T]`,
 with `Pool[T]{free:Result[T,Unavailable]}`, preserves the same whole-T cleanup as
 inline construction. This constructor route alone does not qualify outer-pool checkout;
@@ -426,9 +426,9 @@ coexistent owners; three direct owned inputs of the same generic type also suppo
 up to three coexistent results in hook-free shells. For example:
 
 ```vero
-struct Diagnostic{code:I64}
+struct Diagnostic{code:i64}
 struct Rejected['diag,T]{item:T,state:T,diagnostic:ref[diag] Diagnostic}
-fn attempt['diag,T](good:Bool,diagnostic:ref[diag] Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
+fn attempt['diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
 fn recover['diag,T](input:Result[T,Rejected['diag,T]])->T{
@@ -474,8 +474,8 @@ for every optional message field. Joint results remain usable across named helpe
 boundaries, including metadata supplied from static literals when all incoming
 message fields are absent; this does not release old suppliers or parent loans.
 
-The same rule covers top-level controls such as `good:ref Bool` and `good:ref Decision`
-for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
+The same rule covers top-level controls such as `good:ref bool` and `good:ref Decision`
+for `struct Decision{allow:bool}`. The referent need not be Copy. These descriptors
 still undergo ordinary acquisition and remain held through discarded-owner cleanup.
 Only invocation-local descriptors end with the call: passing a shared copy does
 not end its original holder. Borrowing a control from an owned argument still
@@ -526,7 +526,7 @@ Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
 
 ```vero
-fn choose_optional[T](keep:Bool,first:Bool,left:Result[T,I64],right:Result[T,I64])->Result[T,I64]{
+fn choose_optional[T](keep:bool,first:bool,left:Result[T,i64],right:Result[T,i64])->Result[T,i64]{
     if keep{if first{left}else{right}}else{Err(0)}
 }
 ```
@@ -545,7 +545,7 @@ outside this finite bound.
 One continuing optional slot also supports this bound:
 
 ```vero
-fn retain[T](keep:Bool,slot:mut Result[T,I64])->void{
+fn retain[T](keep:bool,slot:mut Result[T,i64])->void{
     if not keep{deref slot=Err(0)}
 }
 ```
@@ -562,7 +562,7 @@ Imported/repeated helpers, swapped lease pairs and whole lease collections have
 native coverage, including nominal Drop hooks and pool reuse in a borrowed empty
 arm. Hook execution and current post-hook field cleanup remain ordered; surviving
 backing loans, external shared copies and suspended observing payloads retain their
-ordinary restrictions. A literal caller Bool or a void result proves no loan release.
+ordinary restrictions. A literal caller bool or a void result proves no loan release.
 Multiple optional slots, extra owner/reference inputs and other escaping results
 remain outside this continuing-slot bound.
 
@@ -583,7 +583,7 @@ is still a present T, independently of its missing descriptors. Known references
 the resulting population, so an empty pool can remain borrowed without retaining a
 payload that was destroyed. Cleanup uses the actual hook, post-hook fields and List
 members; frozen destinations do not confer replacement authority. Public fates are
-checked together, not selected from a private body or literal Bool.
+checked together, not selected from a private body or literal bool.
 
 This supports imported generic Source.next/nonempty composition, predicate-helper
 extraction, rejected-frame cleanup, retry, exhaustion, and later pool/backing reuse
@@ -705,12 +705,17 @@ recursive borrowed schemas remain restricted.
 
 ## Types and access
 
-Current types include void, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
-Bytes, List[T], Slice[T], Result[T,E], structural tuples, nominal records/enums,
-ByteView, TextView, shared and exclusive references, and the builtin error types below. Text is a shipped
-ordinary record, not a primitive. Slice[T] has no owned value layout: use `ref Slice[T]`
+Scalar type names are lowercase: `bool`, `int`, `uint`, `i8`, `i16`, `i32`, `i64`,
+`u8`, `u16`, `u32`, `u64`, `f32`, and `f64`. The old capitalized spellings
+are not aliases. The lowercase names also qualify scalar conversions and constants,
+as in `i64.from(n)` and `u8.MAX`.
+
+Other types include `void`, `never`, Bytes, List[T], Slice[T], Result[T,E],
+structural tuples, nominal records and enums, ByteView, TextView, shared and exclusive
+references, and the builtin errors below. Text is an ordinary library record,
+not a primitive. Slice[T] has no owned value layout: use `ref Slice[T]`
 or `mut Slice[T]`, whose inline descriptors carry a data address and int length.
-Even an empty slice is unsized; an empty Slice[Never] is valid despite Never having
+Even an empty slice is unsized; an empty Slice[never] is valid despite never having
 no values. Box, arrays, and full-domain callable contracts are not
 implemented. Finite borrowing `fnptr` value types are supported.
 
@@ -745,7 +750,7 @@ storage: its backing remains borrowed there, rather than being globally released
 Dot calls and closed method function values use the normal preparation and type
 application rules. Further adapters such as map are not delivered.
 
-Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
+Tuples are by-value structural products: `(int, bool)` is a type, `(1, true)`
 a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
 group one type or expression; `()` is the same void type/value, not another
 zero-tuple identity. Nested and multiline forms allow trailing commas. Every
@@ -759,7 +764,7 @@ exponent and underscore spellings are not selectors, and an oversized ordinal
 diagnoses rather than overflowing. Projection alone cannot infer an unknown
 tuple's arity or expose a rigid T. Ordinary type constraints can resolve local
 holes before projection. Neutral application brackets accept structural type
-forms such as `identity[(int, Bool)]((1, true))`, including nested singleton
+forms such as `identity[(int, bool)]((1, true))`, including nested singleton
 and void types. The same tuple/void expressions used as runtime List/Slice
 indices reject: indexing still requires native int.
 
@@ -811,7 +816,7 @@ leaves are not implemented.
 
 ```vero
 fn size(ref input: Bytes) -> int { input.len() }
-fn append(mut input: Bytes, byte: U8) -> void { input.push(byte) }
+fn append(mut input: Bytes, byte: u8) -> void { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
 fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
@@ -837,8 +842,8 @@ does not retarget that view. Explicit type arguments, annotations and independen
 supplied result contexts can expose a shared input;
 operand-driven inference cannot turn an ordinary `T` slot into a borrow request.
 For `observe[T](a:ref T,b:ref T)` with unknown T, both operands contribute their immediate
-referent or storage type jointly. A `ref I64` and a `ref ref I64` therefore conflict in either
-order; `observe[I64]` permits both views. Fresh owners use ordinary temporaries without
+referent or storage type jointly. A `ref i64` and a `ref ref i64` therefore conflict in either
+order; `observe[i64]` permits both views. Fresh owners use ordinary temporaries without
 lifetime extension. Explicit `move` acquires the original operand before viewing it.
 
 Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
@@ -986,8 +991,8 @@ positional. Parameter defaults are not implemented.
 contract determines its type, not the selected declaration or its local parameter
 names. Calls are positional. Named free and qualified functions can form pointers;
 generic functions select one type instantiation per binding, inferred from context
-or written explicitly, such as `let f: fnptr(I64) -> I64 = identity` or
-`let f = identity[I64]`. A later call does not reinstantiate that binding.
+or written explicitly, such as `let f: fnptr(i64) -> i64 = identity` or
+`let f = identity[i64]`. A later call does not reinstantiate that binding.
 Pointers can be stored in fields, passed through generic helpers, and returned.
 Taking a bound method still requires an explicit closure, which is not implemented.
 
@@ -999,9 +1004,9 @@ cannot equate distinct named origins or create an invocation binder. Output elis
 pointer's own inputs and never introduces an output binder. For example:
 
 ```vero
-struct Row['data] { key: ByteView['data], rank: I64 }
-type Compare = fnptr(ref Row, ref Row) -> Bool
-type First = for[origin a, origin b] fnptr(ref[a] I64, ref[b] I64) -> ref[a] I64
+struct Row['data] { key: ByteView['data], rank: i64 }
+type Compare = fnptr(ref Row, ref Row) -> bool
+type First = for[origin a, origin b] fnptr(ref[a] i64, ref[b] i64) -> ref[a] i64
 ```
 
 `Compare` can compare rows with different backing-data lifetimes and can be reused
@@ -1011,7 +1016,7 @@ the domain and input/result relationships are part of the contract.
 
 A `for[...]` clause binds origins only. Its `where` clause and input
 well-formedness requirements constrain invocation; they do not become promises of
-the enclosing function. For example, `for[where T:Copy] fnptr() -> Bool` requires
+the enclosing function. For example, `for[where T:Copy] fnptr() -> bool` requires
 Copy(T) when called, not merely when stored. Output well-formedness must follow
 from the input domain and independently established enclosing facts. Adapting a
 named function or another pointer checks the published contract under those
@@ -1020,8 +1025,8 @@ accept two independently borrowed inputs by shortening them together; a
 common-origin result cannot thereby become a result tied only to the first input.
 
 A publicly uninhabited result can adapt to another result type: for example,
-`stop[T](ref T) -> Never` can form `fnptr(ref I64) -> I64`, with T inferred as I64.
-This does not equate Never with I64 or use a private body's divergence as proof.
+`stop[T](ref T) -> never` can form `fnptr(ref i64) -> i64`, with T inferred as i64.
+This does not equate never with i64 or use a private body's divergence as proof.
 Ordinary context still infers unresolved source arguments, including components
 of an uninhabited result. Nested callback inputs adapt in the opposite direction
 to results; reference referents and stored nominal/container arguments remain invariant.
@@ -1064,18 +1069,18 @@ for each used result arm. This does not admit newly exposed writable ports or ge
 family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
-`fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 for fresh invocation
+`fnptr(ref T, ref T) -> Result[bool, E]` diagnoses T010 for fresh invocation
 origins at the generic definition. Unsupported operand and result shapes have
 separate T010 messages.
-A relay can also return `Ok(callback(...)?)` directly or extract Bool with `?`
+A relay can also return `Ok(callback(...)?)` directly or extract bool with `?`
 and immediately return `Ok` of that same binding. For `Result[void, E]`, a
-relay can instead explicitly discard the Bool (`let _ = callback(...)?`) and
+relay can instead explicitly discard the bool (`let _ = callback(...)?`) and
 return `Ok(())`, preserving the same error. The sort's fresh invocation origins and loop propagation remain
 outside the supported relay. A direct relay can
 forward shared reference operands with matching fixed origins supplied by the
 enclosing generic function. Concrete errors can retain loans from those operands.
 A nullary pointer returning
-`Result[void, E]` or `Result[Bool, E]` can produce a fresh E through a direct
+`Result[void, E]` or `Result[bool, E]` can produce a fresh E through a direct
 relay, without a caller-supplied E. These are
 implementation limits, not language restrictions. Recursive targets use the same
 normal-return contracts as named calls; merely forming an unused function value
@@ -1105,8 +1110,8 @@ fields, as in `Ok(Err(code))` or
 `let Ok(item) | Err(item) = value` without else must jointly cover the head's public type.
 A single constructor declaration without else requires all other variants to be publicly
 uninhabited and its payload pattern to be irrefutable. All declaration patterns accept a head annotation, for example
-`let Ok(item): Result[I64, Never] = Ok(7)`. The annotation supplies ordinary
-initializer context, not an emptiness assumption. This proof follows ordinary inference; it never infers Never to make
+`let Ok(item): Result[i64, never] = Ok(7)`. The annotation supplies ordinary
+initializer context, not an emptiness assumption. This proof follows ordinary inference; it never infers never to make
 a declaration valid. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
@@ -1118,12 +1123,12 @@ not `_` or a record subtree. Writability controls the new slot only: it changes
 neither acquisition nor reference access. A writable `ref T` slot may be rebound but
 cannot mutate T; an immutable `mut T` slot may mutate T but cannot be rebound.
 Root match arms and scalar leaves in record or variant payload patterns support
-integer literals/ranges and Bool literals, including nested decompositions such as
+integer literals/ranges and bool literals, including nested decompositions such as
 `Header { kind: 0..=9, ready: true, .. }` and `Ok(Header { kind: 0..=9, .. })`. Integer tests in declarations,
 including nested record leaves, require joint coverage of the entire selected type when there is no else; without alternatives or else, each range must cover that type,
-for example `let 0..=255 = byte` for U8. Their bounds must fit that type. Later uses can supply the width; without such context the
+for example `let 0..=255 = byte` for u8. Their bounds must fit that type. Later uses can supply the width; without such context the
 ordinary int default applies, not a width selected to make the range irrefutable.
-A single Bool/integer literal declaration or partial/empty range is refutable
+A single bool/integer literal declaration or partial/empty range is refutable
 and requires else; alternatives can cover the domain jointly, including `true | false`.
 Range tests peel safe references and discard their inspected scalar projection;
 they never destroy a borrowed referent or retain an unnamed resource. Recursive
@@ -1137,7 +1142,7 @@ refutable patterns, including recursive alternatives. The else block must have n
 continuing edge under ordinary structural control flow and public type facts:
 return, an enclosing-loop jump, divergence, or propagation whose success path also
 exits. A possibly successful `?` alone does not suffice; a private body's apparent
-divergence is not a Never contract. Even an unreachable else is source-checked.
+divergence is not a never contract. Even an unreachable else is source-checked.
 A publicly impossible success pattern has no continuing edge.
 
 Parse the complete initializer first: an else belonging to its if remains part of
@@ -1162,7 +1167,7 @@ identity must come independently from the scrutinee, annotation or ordinary publ
 type constraints, including later uses and selected guard/body parameter contracts.
 Selection uses that already-applied enum's type/origin arguments and holes, without
 creating a second nominal application. It never searches enums by case name,
-falls back to a prelude constructor, infers Never or changes numeric defaults to
+falls back to a prelude constructor, infers never or changes numeric defaults to
 obtain an identity. If identity remains unknown, qualify the enum or add type context.
 Bare identifiers still bind names.
 
@@ -1375,7 +1380,7 @@ joins preserve whether a guard-holder and target can coexist, including a return
 parent versus a child stored only on the opposite branch. A new borrowed-slot load
 adds its guard unconditionally; it cannot reuse that earlier absence guarantee.
 Grounded, supplier-less generic outputs such as
-`fn empty[T]() -> Result[T, I64] { Err(0) }` and flat `List[T]` factories now work
+`fn empty[T]() -> Result[T, i64] { Err(0) }` and flat `List[T]` factories now work
 through whole-value wrappers and cleanup, including borrowed T. This proves only
 that the T occurrence is vacant; it imports no private tag, fabricated descriptor
 contents or supplier. Real supplied values and later population still retain their
@@ -1402,7 +1407,7 @@ whole collection receivers. For example, an ordinary helper can repeatedly excha
 two borrowed descriptor slots without making their referents appear to alias:
 
 ```vero
-fn exchange['s, 'data](left: mut[s] mut[data] I64, right: mut[s] mut[data] I64) -> void {
+fn exchange['s, 'data](left: mut[s] mut[data] i64, right: mut[s] mut[data] i64) -> void {
     swap(mut deref left, mut deref right)
 }
 ```
@@ -1415,7 +1420,7 @@ Receiver identities and addresses remain separate. This also covers concrete nes
 descriptor lists through repeated and imported helpers:
 
 ```vero
-fn forward['p, 'data](xs: List[mut[p] mut[data] I64]) -> List[mut[p] mut[data] I64] {
+fn forward['p, 'data](xs: List[mut[p] mut[data] i64]) -> List[mut[p] mut[data] i64] {
     xs
 }
 ```
@@ -1462,7 +1467,7 @@ chosen exclusive roots can direct assignment/calls to one of several destination
 without retargeting earlier results; more general correlations remain conservative.
 Each reference layer has its own origin and access contract. For example,
 `ref mut T` is a shared reference to an exclusive descriptor. Retain a nested
-reference by borrowing a named descriptor (`let p = ref value; let nested: ref ref I64 = ref p`),
+reference by borrowing a named descriptor (`let p = ref value; let nested: ref ref i64 = ref p`),
 not by storing `ref ref value`, whose inner descriptor is temporary.
 
 ## Expressions, control flow, and errors
@@ -1473,20 +1478,21 @@ short-circuit. `if` and `match` are expressions with agreeing continuing result 
 or scrutinees whose braces would otherwise open the required body.
 
 Each `if`/`while` condition and each evaluated `and`/`or` operand has its own temporary
-region. Acquire and freeze its Bool, then destroy remaining auxiliary owners before
+region. Acquire and freeze its bool, then destroy remaining auxiliary owners before
 entering a branch/body, exiting the loop, or continuing the logical expression.
-Cleanup can mutate the Bool's source, but does not change that frozen decision.
+Cleanup can mutate the bool's source, but does not change that frozen decision.
 Only that region ends: earlier prepared outer arguments remain alive. Ordinary
-Bool-valued arguments do not gain an early-cleanup boundary. Loans published by
+bool-valued arguments do not gain an early-cleanup boundary. Loans published by
 cleanup remain in their surviving holders.
 
-`while` requires Bool and a void-valued continuing body; `loop` takes its result from
+`while` requires bool and a void-valued continuing body; `loop` takes its result from
 agreeing break values and has a void continuing body. With no structurally reachable
-break it is Never. While breaks carry no written value. Apostrophe labels select
+break it is never. While breaks carry no written value. Apostrophe labels select
 outer loops; break/continue unwind only crossed lexical/expression regions. Constant
 branches still check: `while true` remains void and an `if false { break 1 }` still
 contributes a structurally possible loop result. Diverging operands skip the unfinished
-operation while preserving earlier completed effects. Never uses no dummy value.
+operation while preserving earlier completed effects. An expression of type `never`
+produces no dummy value.
 
 `if let PATTERN = VALUE { ... } else { ... }` uses ordinary match pattern
 selection, with bindings visible only in the then block. A failed pattern
@@ -1542,8 +1548,8 @@ decomposition. Residual owners and consuming catchalls use immediate disposal as
 described above.
 
 Current arm syntax is a record pattern `Record { field: pattern, .. }`, a constructor
-path, a Bool or integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
-`var name`), optionally followed by `if condition`. Bool matches require both literals or a final unguarded catchall; duplicate unguarded Bool
+path, a bool or integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
+`var name`), optionally followed by `if condition`. bool matches require both literals or a final unguarded catchall; duplicate unguarded bool
 arms diagnose. Integer matches require every value of the selected type covered
 by literals/ranges or a final catchall. Bounds are integer literals of that same
 type, including negated signed literals and decimal/hexadecimal/binary spellings.
@@ -1551,7 +1557,7 @@ Native int/uint additionally require a final wildcard or whole binding, even whe
 ranges cover the current target's domain. Both bounds must fit even in an empty
 or unreachable arm. Literal magnitudes do not select a fitting width: ordinary inference and the int default still apply.
 Ranges overlap in source order, so `0..=9`, `10..=15`, `0..=255` is an exhaustive
-U8 match. Reversed ranges are empty. Fully covered and empty arms still undergo
+u8 match. Reversed ranges are empty. Fully covered and empty arms still undergo
 source checking but contribute no continuing type or state. Open-ended, floating,
 and computed bounds reject.
 
@@ -1559,9 +1565,9 @@ An unguarded whole binding acquires the scrutinee without dereferencing it and m
 final arm. It may follow constructor arms: their tests inspect the same acquired value, but
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
-those layers. Bool and integer tests likewise inspect through references without
+those layers. bool and integer tests likewise inspect through references without
 changing a catchall's descriptor type. Root record patterns and scalar leaves in
-nested record or variant payload patterns can have Bool or integer literal/range
+nested record or variant payload patterns can have bool or integer literal/range
 tests. A record's tests form a conjunction; exhaustiveness covers combinations of field values, not
 each field independently. Repeated constructors retain separate remaining payload
 cases: `Ok(0..=9)` followed by `Ok(item)` covers the rest of Ok, not Err.
@@ -1589,7 +1595,7 @@ lexical scope ends; they do not introduce a new source scope. Their alternatives
 must jointly cover the head after ordinary inference and numeric defaulting unless
 an early-exit else handles failure.
 A guard, `pattern if condition => { body }`, runs only after all of that candidate's
-predicates succeed. Its condition must be Bool. Pattern names retain their prospective
+predicates succeed. Its condition must be bool. Pattern names retain their prospective
 body types but expose shared places: Copy reads, shared borrows and Shared receiver
 methods work; affine moves, consuming calls, mutation, replacement and exclusive
 borrows reject. This includes bindings whose body types are exclusive references.
@@ -1601,7 +1607,7 @@ Dereferencing it instead addresses the real matched place. Real owner and stored
 exclusive-descriptor leases remain; shared descriptor copies retain their independent
 data origins. No provisional slot is promoted into the body.
 
-The Bool is frozen before guard-expression cleanup. False retries the next complete
+The bool is frozen before guard-expression cleanup. False retries the next complete
 candidate in the same arm, then later arms, without acquiring bindings or discarding
 residue. Real side effects, outer-owner moves and loans surviving cleanup remain and
 constrain those attempts. Overlapping alternatives can therefore run the guard again;
@@ -1639,7 +1645,7 @@ or void. Generic errors without that proof remain possibly inhabited: they requi
 an enclosing Result with the same physical error type, allowing ordinary safe
 origin adaptation. A known Ok tag, private body or favorable specialization does
 not supply an empty-error proof. Ordinary inference must determine the operand's
-error type; `?` never invents Never to make extraction apply. A proved-empty error
+error type; `?` never invents never to make extraction apply. A proved-empty error
 needs no conversion or error-return destination, but acquisition, borrowing and
 cleanup still apply under the [extraction rule](core-design.md#11-errors-hosted-entry-and-io).
 
@@ -1672,7 +1678,7 @@ operand; catch handles a returned value, not a throwing scope.
 Continuing branches use ordinary result inference. Publicly empty success permits
 recovery to a different type; an unknown success type is not assumed empty.
 Expected results and continuing handlers may fill source type holes, but ignoring
-an unresolved error does not infer Never. Impossible written handlers are still
+an unresolved error does not infer never. Impossible written handlers are still
 checked. Catch clauses associate left and bind after binary operators. Group the
 whole recovery before a later call, projection or operator. Prefix `try` and
 argument-slot pipes remain migration work; propagation currently uses postfix `?`.
@@ -1695,7 +1701,7 @@ conveniences, including Result.map_err and Result.unwrap, are future work.
 ## Numbers and conversions
 
 Native and fixed-width integer operators require matching types except independently
-typed shift counts. Bool is not numeric. No implicit numeric/reference conversion,
+typed shift counts. bool is not numeric. No implicit numeric/reference conversion,
 mixed arithmetic, user operators, or chaining of comparisons. Precedence is postfix
 calls/fields/?, then prefix, multiplicative, additive, shifts, bitwise &, ^, |,
 comparisons, Boolean `not`, `and`, then `or`. For example, `not a < b and ready`
@@ -1704,27 +1710,27 @@ operator: `a == (not b)`. `!=` remains inequality. Postfix binds before minus; u
 receiver. The formatter groups bitwise/comparison mixtures.
 
 Integer literals support decimal, 0x, 0b, separators between digits, no suffixes.
-Literal negation is considered before selection/range checking; I8 minimum is valid
+Literal negation is considered before selection/range checking; i8 minimum is valid
 as `-(128)`, but negating an already typed minimum traps. Negative unsigned literals,
 including negative zero, diagnose. Local constraints are solved before defaulting
-integers to int and floats to F64. Later uses may infer U8, for example, but cannot give one
+integers to int and floats to f64. Later uses may infer u8, for example, but cannot give one
 binding different types. Integer literals may select a float without a runtime cast.
 
-`int` and `uint` are distinct from I64 and U64, even where their layouts coincide.
+`int` and `uint` are distinct from i64 and u64, even where their layouts coincide.
 The current hosted target is 64-bit: int has bounds -2^63 through 2^63-1, and uint
 has bounds 0 through 2^64-1. There is no 32-bit target checking/lowering yet.
 Every integer type provides typed MIN/MAX constants through its primitive or alias
 prefix. Size-typed matches require a wildcard or whole binding; finite ranges do
 not establish portable exhaustiveness or declaration irrefutability.
 
-Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type U8 in
+Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type u8 in
 expressions and integer patterns, including range bounds. They accept exactly one
 printable ASCII character or a supported escape; the
 [byte spelling contract](core-design.md#scalar-byte-literals) defines the complete
 grammar and invalid forms. They do not widen, select a float, or retype a rigid
-parameter. Byte patterns can constrain an unresolved local to U8 after ordinary
+parameter. Byte patterns can constrain an unresolved local to u8 after ordinary
 reference adjustment, but cannot change an already selected integer type. Ordinary
-numeric range bounds can share that U8 context. `b'\xff' + 1` is checked U8
+numeric range bounds can share that u8 context. `b'\xff' + 1` is checked u8
 arithmetic; widen explicitly before adding to produce 256. A borrowed scalar literal
 has ordinary temporary storage, not a byte string's static backing. Named constants
 and generic defaults remain unimplemented, including their byte-literal witnesses.
@@ -1747,8 +1753,8 @@ NumericError variants are Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexa
 Integer destinations offer from (trapping representability), try_from (typed range
 error), wrapping_from, and saturating_from for integer sources. Negative-to-unsigned
 behavior follows the selected policy. Destination types do not choose source width:
-`U8.try_from(300)` converts a default int literal rather than rejecting a U8 literal.
-Bool and references are not numeric inputs. Collection/text lengths, counts, indexes,
+`u8.try_from(300)` converts a default int literal rather than rejecting a u8 literal.
+bool and references are not numeric inputs. Collection/text lengths, counts, indexes,
 offsets, capacity requests, argument indexes and file limits use int, with no implicit
 conversion to or from fixed-width integers. [search.vro](../examples/basics/search.vro)
 calls a generic shared-Slice lower-bound module with native int arithmetic and a
@@ -1761,7 +1767,7 @@ refusal leaves the actual initialized permutation in place. An opaque generic
 error from the indirect comparator is not supported. These examples do not
 deliver the complete trait-based algorithm specimen.
 
-F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
+f32/f64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit
 reassociation, fusion, or fast-math. `mul_add` explicitly fuses. NaN payloads are not
 portable. `%`/bitwise are integer-only. INFINITY/NAN constants use type prefixes.
@@ -1783,9 +1789,9 @@ to a machine-integer intermediate.
 
 Exact floating results preserve signed zero and same-signed infinity; NaN is not
 exact. Either floating zero converts exactly to integer zero; infinity/NaN fail
-integer range checks. `U8.try_from(-0.5)` is OutOfRange but try_from_trunc succeeds
-with zero. `U8.try_from(255.5)` is OutOfRange, 1.5 is Inexact. Source literals in
-`F32.round_from(0.1)` default to F64; an F32-typed literal rounds directly to F32.
+integer range checks. `u8.try_from(-0.5)` is OutOfRange but try_from_trunc succeeds
+with zero. `u8.try_from(255.5)` is OutOfRange, 1.5 is Inexact. Source literals in
+`f32.round_from(0.1)` default to f64; an f32-typed literal rounds directly to f32.
 Float printing is not implemented. Numeric operations lower with guarded casts and
 without silently accepting LLVM poison/undefined arithmetic as source behavior.
 
@@ -1834,7 +1840,7 @@ formatting for these handles yet.
 
 ## Bytes and builtins
 
-`std.bytes.equal(left: ByteView, right: ByteView) -> Bool` compares exact byte
+`std.bytes.equal(left: ByteView, right: ByteView) -> bool` compares exact byte
 contents. It does not require shared backing storage, decode UTF-8, or allocate.
 Unequal lengths reject immediately; otherwise comparison stops at the first
 unequal byte. It is not a constant-time comparison.
@@ -1858,7 +1864,7 @@ and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byt
 literals are allowed. No locale, normalization, or replacement decoding is implied.
 Byte lengths/offsets are int, not scalar/grapheme counts. `"é".len()` is 2;
 count_scalars scans explicitly. `.as_bytes()` is constant-time, preserving origin.
-Scalar byte literals such as `b'A'` have type U8, unlike byte-string views.
+Scalar byte literals such as `b'A'` have type u8, unlike byte-string views.
 
 TextView.validate scans a ByteView once, returns a same-storage view with the input
 origin or Utf8Error.InvalidSequence(offset), and allocates/copies nothing. The int
@@ -1875,13 +1881,13 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 
 | Free operation | Current result |
 |---|---|
-| assert(condition) | Bool input, void on true; defined trap on false |
+| assert(condition) | bool input, void on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |
 | print_i64(value) | Result[void,IoError], signed decimal plus LF then flush |
-| print_u64(value) | Result[void,IoError], U64 decimal plus LF then flush |
+| print_u64(value) | Result[void,IoError], u64 decimal plus LF then flush |
 | print_int(value) | Result[void,IoError], native signed decimal plus LF then flush |
 | print_uint(value) | Result[void,IoError], native unsigned decimal plus LF then flush |
 
@@ -1907,7 +1913,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | len() | Bytes/ByteView/TextView/List and shared/exclusive Slice references -> int |
 | as_bytes() | TextView -> same-origin ByteView |
 | count_scalars() | TextView -> scanned int count |
-| at(index) | Bytes/ByteView, int index -> U8 |
+| at(index) | Bytes/ByteView, int index -> u8 |
 | view() | Bytes -> borrowed ByteView; shared List -> ref Slice[T] |
 | view_mut() | Exclusive List -> mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
@@ -1915,11 +1921,11 @@ original input may duplicate it. Structured native causes/writers are not delive
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
-| set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
+| set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
 | try_reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
-| try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[U8 or T]], returning the uninserted item on refusal |
+| try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[u8 or T]], returning the uninserted item on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
@@ -1945,7 +1951,7 @@ The [imported generic cursor](../tests/fixtures/lookup/cursor.vro) composes Opti
 replace, matching, split_at_mut and get_mut. It takes out its ready remainder,
 reinstalls only the tail, and can return successive exclusive elements while earlier
 ones remain live. Native callers cover affine Drop, nonstatic shared/exclusive-reference
-rows, logical ZSTs, empty Never slices and tuple elements. This is an ordinary helper,
+rows, logical ZSTs, empty never slices and tuple elements. This is an ordinary helper,
 not an Iterator trait or for-loop implementation.
 
 The [imported nested Link helper](../tests/fixtures/lookup/nested.vro) replaces a
@@ -2011,8 +2017,8 @@ embedded exclusive descriptor in one half, reloading it while a child of the oth
 half survives may reject. This is a current storage-summary limit, not an element-type
 bound or a consuming-split requirement.
 
-Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
-is not an alias for ref Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
+Bytes still has a dedicated representation, not List[u8] alias semantics; ByteView
+is not an alias for ref Slice[u8]. `at` remains a Bytes/ByteView operation and `set`
 remains Bytes-only; List.at is removed. Array slicing is not delivered.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
@@ -2083,7 +2089,7 @@ than snapshotting.
 Bytes.try_push reserves one insertion before mutating. Success appends the byte;
 refusal preserves owner, length, contents, and capacity and returns the actual
 uninserted byte in an ordinary public-field PushError record
-`{ item: U8, error: AllocationError }`. Packaging the error allocates and destroys
+`{ item: u8, error: AllocationError }`. Packaging the error allocates and destroys
 nothing, and PushError has no Drop. Refusal inherits try_reserve's tested
 allocator/OOM contract, but native fault injection into a Vero program is not
 available, so Vero-level refusal is not runtime-injected.
@@ -2220,7 +2226,7 @@ proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
 termination, and process termination promise no cleanup/unwind. The shadowable prelude
-`assert(condition: Bool) -> void` is an ordinary eagerly evaluated std.core function,
+`assert(condition: bool) -> void` is an ordinary eagerly evaluated std.core function,
 not a macro. True returns void; false invokes a defined trap. Its function value and
 qualified import follow ordinary calls. Argument cancellation occurs before invocation.
 Source-defined hosted traps report best-effort reason and path:line:column
@@ -2234,8 +2240,8 @@ and imports. Imported functions named main are ordinary functions, not entry poi
 If the root declares main, its hosted signature is checked; native build/run require
 that root entry before invoking native tools or replacing an output.
 
-Current main has no parameters and returns void, I64, Result[void,E], or Result[I64,E].
-void success is zero; I64 must be 0-255 or trap. E must be closed/sized and cannot be a
+Current main has no parameters and returns void, i64, Result[void,E], or Result[i64,E].
+void success is zero; i64 must be 0-255 or trap. E must be closed/sized and cannot be a
 top-level reference/view, although aggregates containing actually static borrowing
 are allowed. The top-level exclusion is a compiler limitation; the new contract permits
 real static descriptors without a wrapper. A type bound alone is not static provenance.
@@ -2301,7 +2307,7 @@ queries, generated opaque families and universal known-output callable contracts
 remain accepted design; this reconciliation qualifies none of them.
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
-and U64-for-all-native-sizes are superseded plans. They are not features to implement
+and u64-for-all-native-sizes are superseded plans. They are not features to implement
 because an old document or test mentions them. The current compiler's different rules
 remain facts until the complete corresponding slice is migrated and this reference
 updated. General effects/transport contracts, reset/retyping, pinning, FFI, async,

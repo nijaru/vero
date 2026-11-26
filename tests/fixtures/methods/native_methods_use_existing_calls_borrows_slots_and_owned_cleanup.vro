@@ -1,29 +1,29 @@
 
 @derive(Copy)
-pub struct Counter { value:I64 }
+pub struct Counter { value:i64 }
 pub type Count=Counter
 impl Counter {
-    pub fn new(value:I64)->Counter { Counter{value:value} }
-    pub fn get(self:Counter)->I64 { self.value }
-    pub fn snapshot(self:Counter,n:I64)->I64 { self.value+n }
-    pub fn add(self:mut Counter,n:I64)->void { self.value=self.value+n }
-    pub fn peek['a](self:ref[a] Counter)->ref[a] I64 { ref self.value }
-    pub fn bump['a](self:mut[a] Counter,n:I64)->void { self.value=self.value+n }
-    pub fn inspect['a](self:ref[a] Counter)->I64 { self.value }
+    pub fn new(value:i64)->Counter { Counter{value:value} }
+    pub fn get(self:Counter)->i64 { self.value }
+    pub fn snapshot(self:Counter,n:i64)->i64 { self.value+n }
+    pub fn add(self:mut Counter,n:i64)->void { self.value=self.value+n }
+    pub fn peek['a](self:ref[a] Counter)->ref[a] i64 { ref self.value }
+    pub fn bump['a](self:mut[a] Counter,n:i64)->void { self.value=self.value+n }
+    pub fn inspect['a](self:ref[a] Counter)->i64 { self.value }
     pub fn redirect['a](slot:mut mut[a] Counter,other:mut[a] Counter)->void { deref slot=move other }
-    fn hidden(self:Counter)->I64 { self.value }
+    fn hidden(self:Counter)->i64 { self.value }
 }
 pub struct Bag { data:Bytes }
 impl Bag {
     pub fn new()->Bag { var b=bytes();b.push(65);Bag{data:move b} }
-    pub fn len(self:ref Bag)->I64 { I64.from(self.data.len()) }
-    pub fn try_len(self:ref Bag)->Result[I64,IoError] { Ok(I64.from(self.data.len())) }
-    pub fn consume(self:Bag)->I64 { I64.from(self.data.len()) }
+    pub fn len(self:ref Bag)->i64 { i64.from(self.data.len()) }
+    pub fn try_len(self:ref Bag)->Result[i64,IoError] { Ok(i64.from(self.data.len())) }
+    pub fn consume(self:Bag)->i64 { i64.from(self.data.len()) }
     pub fn append(var self:Bag)->Bag { self.data.push(66);move self }
 }
-impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }
-pub enum Code { Ready(I64), Empty }
+impl Count { pub fn doubled(self:Count)->i64 { self.get()+self.get() } }
+pub enum Code { Ready(i64), Empty }
 impl Code {
-    pub fn new(n:I64)->Code { Code.Ready(n) }
-    pub fn value(self:ref Code)->I64 { match self { Code.Ready(n)=>{deref n},Code.Empty=>{0} } }
+    pub fn new(n:i64)->Code { Code.Ready(n) }
+    pub fn value(self:ref Code)->i64 { match self { Code.Ready(n)=>{deref n},Code.Empty=>{0} } }
 }

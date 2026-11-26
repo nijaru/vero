@@ -1,7 +1,7 @@
 
 import "pool.vro"
 fn dispose[T](items:List[T])->void{}
-fn exercise(keep:Bool)->Result[I64,IoError]{
+fn exercise(keep:bool)->Result[i64,IoError]{
     var x=7;var y=9;var z=11
     {
         var first=pool.Pool.new(mut x);var second=pool.Pool.new(mut y)
@@ -9,7 +9,7 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
         {
             var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[mut I64]]=list()
+            var items:List[pool.Lease[mut i64]]=list()
             if keep{items.push(right);items.push(left)}
             dispose(items)
             left=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
@@ -29,4 +29,4 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
     }
     print_i64(x+y+z)?;Ok(0)
 }
-fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}

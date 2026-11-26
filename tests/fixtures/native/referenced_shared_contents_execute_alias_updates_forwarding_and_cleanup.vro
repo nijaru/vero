@@ -1,5 +1,5 @@
 struct Row['a]{piece:ByteView['a], other:ByteView['a]}
-struct Outer['a]{row:Row['a],count:I64}
+struct Outer['a]{row:Row['a],count:i64}
 struct Owned['a]{piece:ByteView['a],payload:Bytes}
 fn copy['r,'a](row:ref[r] Row['a])->ByteView['a]{row.piece}
 fn slot['r,'a](row:ref[r] Row['a])->ref[r] ByteView['a]{ref row.piece}
@@ -16,7 +16,7 @@ fn owned_piece['r,'a](owned:ref[r] Owned['a])->ByteView['a]{owned.piece}
 fn save_owned['a](owned:mut[a] Owned['a],piece:ByteView['a])->void{owned.piece=piece}
 fn reset_slot['a](slot:mut ByteView['a])->ByteView['static]{deref slot=b"P";deref slot}
 fn reset_row['a](row:mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
-fn reset_branch['a](slot:mut ByteView['a],first:Bool)->ByteView['static]{
+fn reset_branch['a](slot:mut ByteView['a],first:bool)->ByteView['static]{
     if first {deref slot=b"R"}else{deref slot=b"S"}
     deref slot
 }
@@ -30,7 +30,7 @@ fn release_slot['a](slot:mut ByteView['a],data:mut[a] Bytes)->void{
     deref slot=b"V"
     data.set(0,87)
 }
-fn main()->Result[I64,IoError] {
+fn main()->Result[i64,IoError] {
     let escaped={let row=Row{piece:b"A",other:b"unused"}
 copy(ref row)}
     print_view(escaped)?

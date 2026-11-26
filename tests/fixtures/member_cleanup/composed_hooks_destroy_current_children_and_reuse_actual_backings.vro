@@ -1,6 +1,6 @@
 
 import "line.vro"
-struct Counted['a,'b]{writer:line.Line['a],count:mut[b] I64}
+struct Counted['a,'b]{writer:line.Line['a],count:mut[b] i64}
 impl['a,'b] Drop for Counted['a,'b]{
     fn drop(self:mut Counted['a,'b])->void{
         self.writer.finish()
@@ -8,7 +8,7 @@ impl['a,'b] Drop for Counted['a,'b]{
     }
 }
 fn forward['a,'b](xs:List[Counted['a,'b]])->List[Counted['a,'b]]{xs}
-struct Child['a]{value:mut[a] I64}
+struct Child['a]{value:mut[a] i64}
 impl['a] Drop for Child['a]{
     fn drop(self:mut Child['a])->void{
         deref self.value=deref self.value+10
@@ -33,7 +33,7 @@ impl['a] Drop for Pair['a]{
         self.second=first
     }
 }
-fn main()->Result[I64,IoError]{
+fn main()->Result[i64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
     var first=0;var second=0

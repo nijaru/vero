@@ -1,6 +1,6 @@
 import "parts.vro"
 
-struct Token { pub n: I64 }
+struct Token { pub n: i64 }
 impl Drop for Token {
     fn drop(self: mut Token) -> void { let _ = print_i64(self.n) }
 }
@@ -10,7 +10,7 @@ fn tokens(data: mut Slice[Token], mid: int) -> (mut Slice[Token], mut Slice[Toke
     parts.split(data, mid)
 }
 
-fn main() -> I64 {
+fn main() -> i64 {
     var items: List[int] = list()
     items.push(1)
     items.push(2)

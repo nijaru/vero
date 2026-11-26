@@ -1,6 +1,6 @@
 import "../../../examples/basics/search_algorithm.vro" as algorithm
 
-pub fn first_not_before['data, T, K](values: ref[data] Slice[T], key: ref K, before: fnptr(ref T, ref K) -> Bool) -> Result[ref[data] T, void] {
+pub fn first_not_before['data, T, K](values: ref[data] Slice[T], key: ref K, before: fnptr(ref T, ref K) -> bool) -> Result[ref[data] T, void] {
     let index = algorithm.lower_bound(values, key, before)
     if index < values.len() {
         Ok(ref values[index])

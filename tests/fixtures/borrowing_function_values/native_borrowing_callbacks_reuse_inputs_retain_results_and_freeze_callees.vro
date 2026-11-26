@@ -1,9 +1,9 @@
 
-struct Row['data]{key:ByteView['data],rank:I64}
-fn less(left:ref Row,right:ref Row)->Bool{left.rank<right.rank}
-fn read(value:ref I64)->I64{deref value}
-fn add(value:mut I64,amount:I64)->void{deref value=deref value+amount}
-fn subtract(value:mut I64,amount:I64)->void{deref value=deref value-amount}
+struct Row['data]{key:ByteView['data],rank:i64}
+fn less(left:ref Row,right:ref Row)->bool{left.rank<right.rank}
+fn read(value:ref i64)->i64{deref value}
+fn add(value:mut i64,amount:i64)->void{deref value=deref value+amount}
+fn subtract(value:mut i64,amount:i64)->void{deref value=deref value-amount}
 fn view(data:ref Bytes)->ByteView{data.view()}
 fn identity[T](value:T)->T{value}
 fn main()->Result[void,IoError]{
@@ -11,7 +11,7 @@ fn main()->Result[void,IoError]{
     let left=3
     print_i64(inspect(ref left))?
     {let right=7;print_i64(inspect(ref right))?}
-    var change:fnptr(mut I64,I64)->void=add
+    var change:fnptr(mut i64,i64)->void=add
     var value=2
     change(mut value,{change=subtract;value+8})
     print_i64(value)?
@@ -27,7 +27,7 @@ fn main()->Result[void,IoError]{
     print_int(part.len())?
     data.push(67)
     print_int(data.len())?
-    let compare:fnptr(ref Row,ref Row)->Bool=less
+    let compare:fnptr(ref Row,ref Row)->bool=less
     let first=Row{key:b"a",rank:3}
     {var short=bytes();short.push(66);let second=Row{key:short.view(),rank:7};print_i64(if compare(ref first,ref second){1}else{0})?}
     Ok(())

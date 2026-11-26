@@ -1,4 +1,4 @@
-fn main() -> Result[I64, InvalidField] {
+fn main() -> Result[i64, InvalidField] {
     let input = b"\"a,\"\"b\n\",z\r\n,"
     let quoted = field(input, 0)?
     assert(quoted.equals(b"a,\"b\n"))

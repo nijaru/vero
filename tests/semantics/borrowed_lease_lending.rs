@@ -37,14 +37,14 @@ fn returning_frames_keep_receivers_and_possible_republished_backings_suspended()
             r#"
 import "source.vro"
 import "pool.vro"
-fn main()->Result[I64,IoError]{{
+fn main()->Result[i64,IoError]{{
     var x=7;var y=9
     {{
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var items:List[pool.Lease[mut I64]]=list();items.push(left);items.push(right)
+            var items:List[pool.Lease[mut i64]]=list();items.push(left);items.push(right)
             var input=source.Source.new(items)
             let frame=match input.next(){{Ok(frame)=>{{frame}},Err(_)=>{{return Ok(3)}}}}
             {inside}

@@ -5,11 +5,11 @@ impl['a] Drop for Token['a]{
 fn identity[T](value:T)->T{value}
 fn discard[T](value:T)->void{()}
 fn discard_both[A,B](left:A,right:B)->void{()}
-fn choose[T](flag:Bool,left:T,right:T)->T{if flag{left}else{right}}
-fn optional[T](flag:Bool,value:T)->Result[T,void]{if flag{Ok(value)}else{let _=value;Err(())}}
+fn choose[T](flag:bool,left:T,right:T)->T{if flag{left}else{right}}
+fn optional[T](flag:bool,value:T)->Result[T,void]{if flag{Ok(value)}else{let _=value;Err(())}}
 fn envelope[T](value:T)->(T,void){(value,())}
 fn coerce['a,'b](value:(Token['a],))->(Token['b],) where 'a:'b,'b:'a{move value}
-fn exercise(flag:Bool)->Result[void,IoError]{
+fn exercise(flag:bool)->Result[void,IoError]{
     var counter:int=0
     (Token{counter:mut counter},);
     print_int(counter)?
@@ -68,4 +68,4 @@ fn exercise(flag:Bool)->Result[void,IoError]{
     print_int(counter)?
     Ok(())
 }
-fn main()->Result[I64,IoError]{exercise(true)?;exercise(false)?;Ok(0)}
+fn main()->Result[i64,IoError]{exercise(true)?;exercise(false)?;Ok(0)}

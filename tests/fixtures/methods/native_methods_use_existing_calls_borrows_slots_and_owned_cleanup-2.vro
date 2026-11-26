@@ -1,7 +1,7 @@
 
 import "counter.vro" as c
-fn effect()->I64 { let _=print_view(b"E");2 }
-fn main()->Result[I64,IoError] {
+fn effect()->i64 { let _=print_view(b"E");2 }
+fn main()->Result[i64,IoError] {
     var a=c.Count.new(1)
     a.add(effect())
     print_i64(a.get())?

@@ -10,39 +10,39 @@ fn validation_preserves_source_origins_and_readonly_retention() {
         r#"fn validate['a](raw:ByteView['a])->ByteView['a]{raw}
 struct Decoder{}
 impl Decoder{fn validate['a](raw:ByteView['a])->ByteView['a]{raw}}
-fn main()->I64{I64.from(validate['static](b"x").len()+Decoder.validate['static](b"y").len())}"#,
+fn main()->i64{i64.from(validate['static](b"x").len()+Decoder.validate['static](b"y").len())}"#,
         // The alias prefix's independent (including phantom) origins are not
         // the validation argument/result origin inference site.
         r#"type Valid['prefix,'data]=TextView['data] where 'prefix:'static
 fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{Valid.validate(raw)}
-fn main()->I64{0}"#,
+fn main()->i64{0}"#,
         r#"type Valid['a]=TextView['a]
 fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{Valid.validate(raw)}
-fn main()->Result[I64,Utf8Error]{let text=decode(b"é")?;Ok(I64.from(text.count_scalars()))}"#,
+fn main()->Result[i64,Utf8Error]{let text=decode(b"é")?;Ok(i64.from(text.count_scalars()))}"#,
         r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
-fn main()->I64{var raw=bytes();raw.push(65);let result=decode(ref raw);let _=result;raw.push(66);0}"#,
+fn main()->i64{var raw=bytes();raw.push(65);let result=decode(ref raw);let _=result;raw.push(66);0}"#,
         r#"struct Row['a]{text:TextView['a]}
 fn decode['a](raw:ByteView['a])->Result[Row['a],Utf8Error]{Ok(Row{text:TextView.validate(raw)?})}
-fn main()->Result[I64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=list();saved.push(row.text);Ok(I64.from(saved[0].count_scalars()))}"#,
-        r#"fn main()->I64{var raw=bytes();raw.push(255);match TextView.validate(raw.view()){
-Ok(text)=>{I64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{I64.from(offset)}}}}}"#,
+fn main()->Result[i64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=list();saved.push(row.text);Ok(i64.from(saved[0].count_scalars()))}"#,
+        r#"fn main()->i64{var raw=bytes();raw.push(255);match TextView.validate(raw.view()){
+Ok(text)=>{i64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{i64.from(offset)}}}}}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
-fn main()->I64{var raw=bytes();let text=match decode(ref raw){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.push(255);I64.from(text.count_scalars())}"#,
-        r#"fn main()->I64{let result=TextView.validate(bytes().view());match result{Ok(text)=>{I64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->I64{var raw=bytes();let result=TextView.validate(raw.view());raw.push(65);match result{Ok(text)=>{I64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn main()->I64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.set(0,255);I64.from(text.count_scalars())}"#,
-        r#"fn main()->I64{var raw=bytes();let text={let local=bytes();match TextView.validate(local.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}}};let _=raw;I64.from(text.len())}"#,
-        r#"fn main()->I64{var raw=bytes();let parent=mut raw;let text=match TextView.validate(parent.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};parent.push(255);I64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=bytes();let text=match decode(ref raw){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.push(255);i64.from(text.count_scalars())}"#,
+        r#"fn main()->i64{let result=TextView.validate(bytes().view());match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=bytes();let result=TextView.validate(raw.view());raw.push(65);match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->i64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.set(0,255);i64.from(text.count_scalars())}"#,
+        r#"fn main()->i64{var raw=bytes();let text={let local=bytes();match TextView.validate(local.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}}};let _=raw;i64.from(text.len())}"#,
+        r#"fn main()->i64{var raw=bytes();let parent=mut raw;let text=match TextView.validate(parent.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};parent.push(255);i64.from(text.count_scalars())}"#,
         // Either input is a legitimate text supplier now. Private body choice
         // cannot exempt compatible raw storage from conservative retention.
         r#"fn choose['a](text:TextView['a],raw:ref[a] Bytes)->TextView['a]{text}
-fn main()->I64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);I64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
         r#"fn choose['a](text:TextView['a],raw:ByteView['a])->TextView['a]{text}
-fn main()->I64{var raw=bytes();let text=choose("é",raw.view());raw.push(255);I64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=bytes();let text=choose("é",raw.view());raw.push(255);i64.from(text.count_scalars())}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -51,16 +51,16 @@ fn main()->I64{var raw=bytes();let text=choose("é",raw.view());raw.push(255);I6
     }
     for source in [
         r#"fn bad(raw:Bytes)->Result[TextView,Utf8Error]{TextView.validate(raw.view())}
-fn main()->I64{0}"#,
+fn main()->i64{0}"#,
         r#"fn bad['a](raw:ByteView['a])->Result[TextView['static],Utf8Error]{TextView.validate(raw)}
-fn main()->I64{0}"#,
-        r#"fn main()->I64{let _=TextView.validate("é");0}"#,
-        r#"fn main()->I64{let _=TextView.validate(bytes());0}"#,
+fn main()->i64{0}"#,
+        r#"fn main()->i64{let _=TextView.validate("é");0}"#,
+        r#"fn main()->i64{let _=TextView.validate(bytes());0}"#,
         r#"type StaticText=TextView['static]
 fn bad['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{StaticText.validate(raw)}
-fn main()->I64{0}"#,
-        r#"fn main()->I64{let _=TextView.validate();0}"#,
-        r#"fn main()->I64{let _=Utf8Error.InvalidSequence();0}"#,
+fn main()->i64{0}"#,
+        r#"fn main()->i64{let _=TextView.validate();0}"#,
+        r#"fn main()->i64{let _=Utf8Error.InvalidSequence();0}"#,
     ] {
         assert!(vero::check_source(source).is_err(), "{source}");
     }
@@ -96,16 +96,16 @@ fn native_validation_reports_sequence_offsets_and_keeps_borrowed_text() {
 type Valid['a]=TextView['a]
 type Failure=Utf8Error
 struct Row['a]{{text:TextView['a]}}
-struct Mark{{number:I64}}
+struct Mark{{number:i64}}
 impl Drop for Mark{{fn drop(self:mut Mark)->void{{let _=print_i64(self.number)}}}}
 fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{{Valid.validate(raw)}}
 fn from_owner['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{{decode(raw.view())}}
 fn report(raw:ByteView)->void{{match decode(raw){{
-    Ok(text)=>{{let _=print_i64(I64.from(text.count_scalars()))}},
-    Err(error)=>{{match error{{Failure.InvalidSequence(offset)=>{{let _=print_i64(I64.from(offset))}}}}}}
+    Ok(text)=>{{let _=print_i64(i64.from(text.count_scalars()))}},
+    Err(error)=>{{match error{{Failure.InvalidSequence(offset)=>{{let _=print_i64(i64.from(offset))}}}}}}
 }}}}
-fn early()->Result[I64,Utf8Error]{{let _mark=Mark{{number:99}};let text=decode(b"x\xff")?;Ok(I64.from(text.len()))}}
-fn main()->Result[I64,Utf8Error]{{
+fn early()->Result[i64,Utf8Error]{{let _mark=Mark{{number:99}};let text=decode(b"x\xff")?;Ok(i64.from(text.len()))}}
+fn main()->Result[i64,Utf8Error]{{
     {calls}
     report(b"")
     report(b"Aé🌍\0é")
@@ -116,12 +116,12 @@ fn main()->Result[I64,Utf8Error]{{
     raw.push(169)
     let row=Row{{text:from_owner(ref raw)?}}
     let _=print_view(row.text.as_bytes())
-    let _=print_i64(I64.from(row.text.len()))
-    let _=print_i64(I64.from(row.text.count_scalars()))
+    let _=print_i64(i64.from(row.text.len()))
+    let _=print_i64(i64.from(row.text.count_scalars()))
     raw.push(255)
-    match from_owner(ref raw){{Ok(text)=>{{let _=print_i64(I64.from(text.len()))}},Err(error)=>{{
+    match from_owner(ref raw){{Ok(text)=>{{let _=print_i64(i64.from(text.len()))}},Err(error)=>{{
         raw.push(65)
-        match error{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(I64.from(offset))}}}}
+        match error{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(i64.from(offset))}}}}
     }}}}
     let explicit:Utf8Error=Failure.InvalidSequence(9223372036854775807)
     match explicit{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(if offset==9223372036854775807{{1}}else{{0}})}}}}

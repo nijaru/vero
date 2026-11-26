@@ -10,19 +10,19 @@ fn pass['a](value:mut[a] Slice[int])->mut[a] Slice[int]{value}
 fn inspect['slot,'data](slot:mut[slot] mut[data] Slice[int])->int{slot.len()}
 fn inspect_record['slot,'data](slot:mut[slot] Exclusive['data])->int{slot.value.len()}
 fn exchange[T](slot:mut T,next:T)->T{replace(slot,next)}
-fn join[T](which:Bool,left:T,right:T)->T{if which{left}else{right}}
+fn join[T](which:bool,left:T,right:T)->T{if which{left}else{right}}
 fn first['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{left}
 fn second['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{right}
 fn unused[T]()->void{}
-fn main()->I64{
+fn main()->i64{
     unused[Slice[int]]()
-    let scalar:I64=91
-    let number=wrap[I64](ref scalar)
+    let scalar:i64=91
+    let number=wrap[i64](ref scalar)
     let _=print_i64(deref number.data)
-    var longs:List[I64]=list()
+    var longs:List[i64]=list()
     longs.push(101)
     longs.push(102)
-    let sequence=wrap[Slice[I64]](longs.view())
+    let sequence=wrap[Slice[i64]](longs.view())
     let _=print_int(sequence.data.len())
     var one:List[int]=list()
     one.push(11)

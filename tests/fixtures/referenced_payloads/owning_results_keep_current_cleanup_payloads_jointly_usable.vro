@@ -1,10 +1,10 @@
 
-struct Edit['a]{value:mut[a] I64}
+struct Edit['a]{value:mut[a] i64}
 impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
 struct WorkPair['a]{left:Work['a],right:Work['a]}
 fn noop['a](left:Work['a],right:Work['a])->WorkPair['a]{WorkPair{left:move left,right:move right}}
-fn main()->I64{
+fn main()->i64{
     var n=0
     var m=10
     {let left=Work.Left(Edit{value:mut n});let right=Work.Right(Edit{value:mut m});let WorkPair{left:left,right:right}=noop(move left,move right)}

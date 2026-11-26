@@ -1,6 +1,6 @@
 
 import "rows.vro"
-fn main() -> I64 {
+fn main() -> i64 {
     var entries: List[rows.Entry[ByteView]] = list()
     entries.push(rows.Entry { key: b"k", value: b"v" })
     entries.push(entries[0])

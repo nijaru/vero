@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn earlier_choices_vary_slower_and_inactive_branches_do_not_multiply() {
-        let pattern = pattern("fn f(v:R)->I64{match v{R{a:(true|false),b:(true|false)}=>{0}}}");
+        let pattern = pattern("fn f(v:R)->i64{match v{R{a:(true|false),b:(true|false)}=>{0}}}");
         let ast::PatternKind::Record(record) = &pattern.kind else {
             panic!()
         };
@@ -202,7 +202,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(0, 0), (0, 1), (1, 0), (1, 1)]
         );
-        let nested = self::pattern("fn f(v:Bool)->I64{match v{true|(true|false)=>{0}}}");
+        let nested = self::pattern("fn f(v:bool)->i64{match v{true|(true|false)=>{0}}}");
         let choices = selections(&nested, &mut Budget::new()).unwrap();
         assert_eq!(choices.len(), 3);
         assert_eq!(

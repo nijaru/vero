@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn hosted_layouts_preserve_padding_and_payload_alignment() {
         let program = crate::check_source(
-            "struct Empty {}\nstruct Mixed { flag: Bool, unit: void, n: I64, bytes: Bytes, last: Bool }\nenum Choice { Empty, Value(Mixed) }\nfn main() -> I64 { 0 }",
+            "struct Empty {}\nstruct Mixed { flag: bool, unit: void, n: i64, bytes: Bytes, last: bool }\nenum Choice { Empty, Value(Mixed) }\nfn main() -> i64 { 0 }",
         ).unwrap();
         let mut types = Types::default();
         let cases = [
@@ -374,7 +374,7 @@ mod tests {
         use crate::ir::parameters::Argument;
         use crate::ir::{IntegerType, loans::Access, origins::Origin};
         let program =
-            crate::check_source("struct Holder['a,T]{data:ref[a] T}\nfn main()->I64{0}").unwrap();
+            crate::check_source("struct Holder['a,T]{data:ref[a] T}\nfn main()->i64{0}").unwrap();
         let integer = Ty::Integer(IntegerType::I64);
         let slice = Ty::Slice(Box::new(integer.clone()));
         let reference = |referent: Ty, access| Ty::Reference {
@@ -415,11 +415,11 @@ mod tests {
     }
 
     fn graph(depth: usize) -> CheckedProgram {
-        let mut source = String::from("struct R0 { a: I64, b: I64 }\n");
+        let mut source = String::from("struct R0 { a: i64, b: i64 }\n");
         for id in 1..depth {
             writeln!(source, "struct R{id} {{ a: R{}, b: R{} }}", id - 1, id - 1).unwrap();
         }
-        source.push_str("fn main() -> I64 { 0 }");
+        source.push_str("fn main() -> i64 { 0 }");
         crate::check_source(&source).unwrap()
     }
 

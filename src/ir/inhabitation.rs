@@ -135,7 +135,7 @@ mod tests {
             ir::{TypeVariable, parameters::Argument},
             source::Span,
         };
-        let program = crate::check_source("struct Single[T]{item:T}\nstruct Container[T]{item:List[T]}\nstruct Dead[T]{item:T,dead:Never}\nenum Choice[T]{Full(T),Empty}\nenum Only[T]{Full(T)}\nfn main()->I64{0}").unwrap();
+        let program = crate::check_source("struct Single[T]{item:T}\nstruct Container[T]{item:List[T]}\nstruct Dead[T]{item:T,dead:never}\nenum Choice[T]{Full(T),Empty}\nenum Only[T]{Full(T)}\nfn main()->i64{0}").unwrap();
         let hole = Ty::TypeVariable(TypeVariable::Call(
             Span {
                 source: 0,
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn inhabitation_follows_definitions_not_layout_or_declaration_order() {
-        let program = crate::check_source("struct Forward {live:Later}\nstruct Dead{n:Never,data:Bytes}\nstruct Later{}\nenum Empty{}\nenum Missing{Data(Dead)}\nenum Choice{Missing(Dead),Present(Later)}\nfn main()->I64{0}").unwrap();
+        let program = crate::check_source("struct Forward {live:Later}\nstruct Dead{n:never,data:Bytes}\nstruct Later{}\nenum Empty{}\nenum Missing{Data(Dead)}\nenum Choice{Missing(Dead),Present(Later)}\nfn main()->i64{0}").unwrap();
         for (ty, expected) in [
             (Ty::Never, false),
             (Ty::Record(0, vec![]), true),

@@ -25,7 +25,7 @@ impl ['a] Field['a] {
     }
 
     # Compare decoded bytes without allocating, including doubled quotes.
-    pub fn equals(self: ref Field['a], needle: ByteView) -> Bool {
+    pub fn equals(self: ref Field['a], needle: ByteView) -> bool {
         var cursor: int = 0
         var index: int = 0
         while cursor < self.body.len() {

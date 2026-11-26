@@ -9,14 +9,14 @@ enum Maybe[T] { Empty, Full(T) }
 fn empty[T,E](error:E)->Result[T,E]{Err(error)}
 fn identity[T](value:T)->T{value}
 fn relay[T,E](error:E)->Result[T,E]{identity(empty[T,E](error))}
-fn nested[T]()->Result[Maybe[T],I64]{Ok(Maybe.Empty)}
-fn discard_source[T,U](value:U)->Result[T,I64]{Err(0)}
-fn fill[T](slot:mut Result[T,I64],value:T)->void{deref slot=Ok(value)}
-fn choose[T](value:T,flag:Bool)->Result[T,I64]{
-    if flag{empty[T,I64](0)}else{Ok(value)}
+fn nested[T]()->Result[Maybe[T],i64]{Ok(Maybe.Empty)}
+fn discard_source[T,U](value:U)->Result[T,i64]{Err(0)}
+fn fill[T](slot:mut Result[T,i64],value:T)->void{deref slot=Ok(value)}
+fn choose[T](value:T,flag:bool)->Result[T,i64]{
+    if flag{empty[T,i64](0)}else{Ok(value)}
 }
-fn reverse[T](value:T,flag:Bool)->Result[T,I64]{
-    if flag{Ok(value)}else{empty[T,I64](0)}
+fn reverse[T](value:T,flag:bool)->Result[T,i64]{
+    if flag{Ok(value)}else{empty[T,i64](0)}
 }
 "#;
 
@@ -24,25 +24,25 @@ fn reverse[T](value:T,flag:Bool)->Result[T,I64]{
 fn vacant_families_survive_wrapping_cleanup_and_error_propagation_natively() {
     let source = format!(
         r#"{FACTORIES}
-struct Token {{ id:I64 }}
+struct Token {{ id:i64 }}
 impl Drop for Token {{ fn drop(self:mut Token)->void{{let _=print_i64(self.id)}} }}
-fn propagate[T](error:I64)->Result[T,I64]{{let _=relay[T,I64](error)?;loop{{}}}}
+fn propagate[T](error:i64)->Result[T,i64]{{let _=relay[T,i64](error)?;loop{{}}}}
 fn vacant_carriers[T:Sized]()->void{{
-    var rows:List[Result[T,I64]]=list()
-    rows.push(empty[T,I64](0))
-    rows.push(empty[T,I64](1))
+    var rows:List[Result[T,i64]]=list()
+    rows.push(empty[T,i64](0))
+    rows.push(empty[T,i64](1))
 }}
-fn carrier_cleanup[T](value:T,keep:Bool)->void{{
-    var rows:List[Result[T,I64]]=list()
-    rows.push(empty[T,I64](0))
-    rows.push(empty[T,I64](1))
+fn carrier_cleanup[T](value:T,keep:bool)->void{{
+    var rows:List[Result[T,i64]]=list()
+    rows.push(empty[T,i64](0))
+    rows.push(empty[T,i64](1))
     if keep{{rows.push(Ok(value))}}
 }}
-fn main()->I64{{
+fn main()->i64{{
     vacant_carriers[Token]()
-    let _=relay[Token,I64](10)
-    let _=relay[ref I64,I64](11)
-    let _=relay[mut I64,I64](12)
+    let _=relay[Token,i64](10)
+    let _=relay[ref i64,i64](11)
+    let _=relay[mut i64,i64](12)
     match nested[Token]() {{
         Ok(value)=>{{match value{{Maybe.Empty=>{{let _=print_i64(20)}},Maybe.Full(item)=>{{}}}}}},
         Err(error)=>{{let _=print_i64(99)}}
@@ -55,11 +55,11 @@ fn main()->I64{{
     carrier_cleanup(Token{{id:5}},true)
     carrier_cleanup(Token{{id:6}},false)
     var n=0
-    let absent=discard_source[mut I64,mut I64](mut n)
+    let absent=discard_source[mut i64,mut i64](mut n)
     n=7
     let _=absent
     let _=print_i64(n)
-    var slot=empty[mut I64,I64](0)
+    var slot=empty[mut i64,i64](0)
     fill(mut slot,mut n)
     match slot{{Ok(value)=>{{deref value=8}},Err(error)=>{{}}}}
     let _=print_i64(n)
@@ -84,10 +84,10 @@ fn vacancy_never_erases_supplied_or_newly_published_backing_loans() {
         "var slot=choose(mut n,false)",
         "var slot=reverse(mut n,true)",
         "var slot=reverse(mut n,false)",
-        "var slot=empty[mut I64,I64](0);fill(mut slot,mut n)",
-        "var slot=relay[mut I64,mut I64](mut n)",
+        "var slot=empty[mut i64,i64](0);fill(mut slot,mut n)",
+        "var slot=relay[mut i64,mut i64](mut n)",
     ] {
-        let source = format!("{FACTORIES}\nfn main()->I64{{var n=0;{operation};n=9;let _=slot;0}}");
+        let source = format!("{FACTORIES}\nfn main()->i64{{var n=0;{operation};n=9;let _=slot;0}}");
         let error = check_source(&source).err().expect(operation);
         assert_eq!(error.code, "B002", "{operation}: {error:?}");
     }
@@ -96,25 +96,25 @@ fn vacancy_never_erases_supplied_or_newly_published_backing_loans() {
 #[test]
 fn proof_only_vacancies_need_neither_reference_loans_nor_exact_borrow_free_addresses() {
     for referent in [
-        "ref[a] I64",
-        "mut[a] I64",
-        "ref[static] I64",
-        "mut[static] I64",
+        "ref[a] i64",
+        "mut[a] i64",
+        "ref[static] i64",
+        "mut[static] i64",
     ] {
         let source = format!(
-            "{FACTORIES}\nfn produce['a]()->Result[{referent},I64]{{relay[{referent},I64](0)}}\nfn main()->I64{{0}}"
+            "{FACTORIES}\nfn produce['a]()->Result[{referent},i64]{{relay[{referent},i64](0)}}\nfn main()->i64{{0}}"
         );
         check_source(&source).unwrap_or_else(|error| panic!("{referent}: {error:?}"));
     }
     let source = format!(
         r#"{FACTORIES}
-fn slot(value:mut Result[I64,I64])->mut Result[I64,I64]{{value}}
-fn main()->I64{{
-    var value:Result[I64,I64]=Ok(1)
+fn slot(value:mut Result[i64,i64])->mut Result[i64,i64]{{value}}
+fn main()->i64{{
+    var value:Result[i64,i64]=Ok(1)
     let pointer=slot(mut value)
-    deref pointer=empty[I64,I64](0)
+    deref pointer=empty[i64,i64](0)
     let pointer=slot(mut value)
-    let previous=replace(pointer,empty[I64,I64](2))
+    let previous=replace(pointer,empty[i64,i64](2))
     match previous{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
     match value{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
     0
@@ -129,11 +129,11 @@ fn main()->I64{{
 #[test]
 fn recursive_owned_wrapping_widens_vacancy_history_and_keeps_real_cleanup() {
     let source = r#"
-fn empty[T]()->Result[T,I64]{Err(0)}
-struct Node{children:List[Result[Node,I64]],id:I64}
+fn empty[T]()->Result[T,i64]{Err(0)}
+struct Node{children:List[Result[Node,i64]],id:i64}
 impl Drop for Node{fn drop(self:mut Node)->void{let _=print_i64(self.id)}}
-fn wrap(count:I64)->void{
-    var forest:List[Result[Node,I64]]=list()
+fn wrap(count:i64)->void{
+    var forest:List[Result[Node,i64]]=list()
     forest.push(empty[Node]())
     var remaining=count
     while remaining>0{
@@ -143,7 +143,7 @@ fn wrap(count:I64)->void{
         remaining=remaining-1
     }
 }
-fn main()->I64{wrap(0);wrap(3);0}
+fn main()->i64{wrap(0);wrap(3);0}
 "#;
     let directory = Directory::new();
     let binary = directory.build(source, "recursive-vacancy");
@@ -158,11 +158,11 @@ fn main()->I64{wrap(0);wrap(3);0}
 #[test]
 fn source_less_cycles_do_not_bootstrap_family_contracts() {
     for source in [
-        "fn f[T]()->Result[T,I64]{f[T]()} fn main()->I64{let _=f[I64]();0}",
-        "fn f[T](stop:Bool)->Result[T,I64]{if stop{Err(0)}else{f[T](true)}} fn main()->I64{let _=f[I64](false);0}",
-        "fn f[T]()->Result[T,I64]{g[T]()} fn g[T]()->Result[T,I64]{f[T]()} fn main()->I64{let _=f[I64]();0}",
-        "fn f[T]()->T{f[T]()} fn main()->I64{let _=f[I64]();0}",
-        "fn f[T]()->T{loop{}} fn main()->I64{let _=f[I64]();0}",
+        "fn f[T]()->Result[T,i64]{f[T]()} fn main()->i64{let _=f[i64]();0}",
+        "fn f[T](stop:bool)->Result[T,i64]{if stop{Err(0)}else{f[T](true)}} fn main()->i64{let _=f[i64](false);0}",
+        "fn f[T]()->Result[T,i64]{g[T]()} fn g[T]()->Result[T,i64]{f[T]()} fn main()->i64{let _=f[i64]();0}",
+        "fn f[T]()->T{f[T]()} fn main()->i64{let _=f[i64]();0}",
+        "fn f[T]()->T{loop{}} fn main()->i64{let _=f[i64]();0}",
     ] {
         let error = check_source(&source.replace(" fn ", "\nfn "))
             .err()
