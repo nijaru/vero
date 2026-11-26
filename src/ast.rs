@@ -272,7 +272,7 @@ pub enum StmtKind {
     Expr(Expr),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetBinding {
     Shared,
     Exclusive,
@@ -293,6 +293,7 @@ pub enum BindingPatternKind {
     Name {
         name: String,
         mutable: bool,
+        target: Option<TargetBinding>,
     },
     Record(RecordPattern),
     Constructor {
@@ -581,6 +582,7 @@ pub enum PatternKind {
     Binding {
         name: String,
         mutable: bool,
+        target: Option<TargetBinding>,
     },
     Bool(bool),
     Integer(IntegerPattern),

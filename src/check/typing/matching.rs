@@ -365,11 +365,12 @@ impl Elaborator<'_> {
                     "a catchall must be the final match arm",
                 );
                 let note = match &previous.kind {
-                    ast::PatternKind::Binding { name, .. }
-                        if self
-                            .values
-                            .contextual_constructor(name, &self.resolved(&value_ty), previous.span)
-                            .is_ok_and(|case| case.payload.is_none()) =>
+                    ast::PatternKind::Binding {
+                        name, target: None, ..
+                    } if self
+                        .values
+                        .contextual_constructor(name, &self.resolved(&value_ty), previous.span)
+                        .is_ok_and(|case| case.payload.is_none()) =>
                     {
                         format!(
                             "`{name}` binds a variable here; write `.{name}` to match the variant"

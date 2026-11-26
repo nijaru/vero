@@ -849,8 +849,9 @@ lifetime extension. Explicit `move` acquires the original operand before viewing
 Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
 for that acquisition. An `mut T` input transfers an existing descriptor unless the
 caller explicitly creates a child with `mut deref parent`; it never requests an automatic
-exclusive reborrow. Local and pattern target-binding leaves from the accepted
-[reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
+exclusive reborrow. Borrowed parameters, local target bindings, and
+[borrowed pattern leaves](#patterns-and-partial-ownership) expose one reference
+target rather than a replaceable descriptor slot.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses) feeding an exclusive input, and for an exclusive
 dot-receiver adjustment. Record and tuple literals also reserve a direct
@@ -1546,6 +1547,16 @@ Pattern bindings freeze at declaration checking: specialization does not turn a
 transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
 retain type-validity evidence; transferred reference patterns use the ordinary
 validity-region relation. Nested records and tuples inherit the adjusted access.
+
+A `ref name` or `mut name` leaf binds the target of exactly one reference
+layer after that adjustment. For example, `if let Some(mut item) =
+values.get_mut(0) { item += 1 }` uses the existing exclusive reference returned
+by the accessor. A record leaf is written `field: ref name` or `field: mut name`.
+The leaf requires the corresponding access kind; it does not add a borrow to an
+owned field or turn a shared reference into an exclusive one. A `var` declaration
+cannot cover a borrowed leaf. Use `let` with `var name` on any owned leaves
+that need writable bindings. Alternatives must agree on binding permissions.
+
 Custom Drop prevents ownership-removing field transfers through that ancestor, not Copy-only
 decomposition. Residual owners and consuming catchalls use immediate disposal as
 described above.
@@ -2299,7 +2310,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Local and pattern target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |

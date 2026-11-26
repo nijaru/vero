@@ -92,7 +92,9 @@ impl FunctionChecker<'_> {
                     self.warn_case_like_match_binding(alternative, head);
                 }
             }
-            ast::PatternKind::Binding { name, .. } => {
+            ast::PatternKind::Binding {
+                name, target: None, ..
+            } => {
                 let empty_case = match head {
                     Ty::Enum(id, _) => self.program.enums[*id]
                         .variants

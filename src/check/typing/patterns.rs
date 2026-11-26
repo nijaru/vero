@@ -774,24 +774,66 @@ impl Elaborator<'_> {
         };
         let binding_ty = if context.uncertain {
             self.pending = true;
-            self.components.variable(variable)
+            None
         } else if passing.borrowed() {
-            Ty::Reference {
+            Some(Ty::Reference {
                 // One remainder may introduce several independent descriptors
                 // at its real source span, so use local identity as the slot.
                 origin: Origin::inferred(self.values.function, site, local),
                 access: context.borrow.expect("borrowed pattern access"),
                 referent: Box::new(ty.clone()),
-            }
+            })
         } else if ty.borrow().is_some() {
-            self.open_descriptor(&ty, site, local)
+            Some(self.open_descriptor(&ty, site, local))
         } else {
-            ty.clone()
+            Some(ty)
         };
-        let common = self.components.variable(variable);
-        if !context.uncertain {
-            self.constrain_shape(&binding_ty, &common, span)?;
-        }
+        let common = if let Some(target) = self.flow.target_binding(local) {
+            let access = match target {
+                ast::TargetBinding::Shared => Access::Shared,
+                ast::TargetBinding::Exclusive => Access::Exclusive,
+            };
+            // This is the type of the hidden backing local, not that of the
+            // name. Even a temporarily unresolved pattern exposes exactly
+            // one target layer to the lexical walk.
+            let referent = self.components.variable(TypeVariable::TargetBinding(site));
+            let common = Ty::Reference {
+                origin: Origin::inferred(self.values.function, site, local),
+                access,
+                referent: Box::new(referent.clone()),
+            };
+            match &binding_ty {
+                None => {}
+                Some(Ty::Never) => self.constrain_shape(&Ty::Never, &referent, span)?,
+                Some(input)
+                    if matches!(input, Ty::TypeVariable(_))
+                        || matches!(input, Ty::Reference { access: actual, .. } if *actual == access) =>
+                {
+                    self.constrain_shape(input, &common, span)?;
+                }
+                Some(_) => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        match target {
+                            ast::TargetBinding::Shared => {
+                                "ref pattern binding requires a shared reference"
+                            }
+                            ast::TargetBinding::Exclusive => {
+                                "mut pattern binding requires an exclusive reference"
+                            }
+                        },
+                    ));
+                }
+            }
+            common
+        } else {
+            let common = self.components.variable(variable);
+            if let Some(binding_ty) = &binding_ty {
+                self.constrain_shape(binding_ty, &common, span)?;
+            }
+            common
+        };
         self.facts.locals.insert(local, common);
         resolved.bindings.push(PatternBinding {
             projection: projection.to_vec(),
