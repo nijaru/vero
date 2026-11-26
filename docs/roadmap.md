@@ -412,9 +412,9 @@ remaining matching slices.
 
 Preserve owning headers, ordinary reference values, bounded shared-input plans and
 checked acquisition while completing callable and modular invocation. Borrowed
-parameters expose targets through the normalized reference input. Local and pattern
-borrowed leaves and their initializer requests remain; shared-input borrowing does not
-supply general operator read-through or managed-storage projection.
+parameters and single local bindings expose targets through ordinary reference
+values. Borrowed leaves in patterns remain; shared-input borrowing does not supply
+general operator read-through or managed-storage projection.
 Keep frozen addresses, whole-boundary
 activation, no first-class reservation value, cancellation before crossed cleanup,
 and genuine retained-loan negatives. Resource guards remain independent of access

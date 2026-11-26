@@ -10,7 +10,10 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{self, Builtin, CheckedProgram, FloatType, Tag, Ty, origins::Owner},
+    ir::{
+        self, Builtin, CheckedProgram, FloatType, Tag, Ty,
+        origins::{Origin, Owner},
+    },
     source::{Diagnostic, Result, Span},
 };
 
@@ -67,7 +70,11 @@ pub(super) struct ValueTypes<'a> {
 }
 
 impl ValueTypes<'_> {
-    pub fn local(&self, syntax: &ast::TypeExpr) -> Result<TypeUse> {
+    pub fn local(
+        &self,
+        syntax: &ast::TypeExpr,
+        target: Option<(crate::ir::loans::Access, Origin)>,
+    ) -> Result<TypeUse> {
         Ok(TypeUse {
             application: TypeApplication::local(
                 self.program,
@@ -75,6 +82,7 @@ impl ValueTypes<'_> {
                 self.module,
                 self.function,
                 syntax,
+                target,
             )?,
             context: None,
             span: syntax.span,
@@ -553,7 +561,7 @@ impl ValueTypes<'_> {
                     self.nominal(Owner::Enum(id), type_arguments, None, base.span)?
                 }
                 MemberOwner::Slice | MemberOwner::List => {
-                    self.local(&base.type_form().expect("primitive type prefix"))?
+                    self.local(&base.type_form().expect("primitive type prefix"), None)?
                 }
                 MemberOwner::Bytes => {
                     if type_arguments.is_some() {

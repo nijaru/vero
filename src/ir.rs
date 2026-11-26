@@ -32,6 +32,7 @@ pub(crate) enum TypeVariable {
     Result(Span, bool),
     Expression(Span),
     Input(Span),
+    TargetBinding(Span),
     Pattern(Span, usize),
     Payload(Span),
     Case(Span),
@@ -44,6 +45,7 @@ impl TypeVariable {
             | Self::Result(span, _)
             | Self::Expression(span)
             | Self::Input(span)
+            | Self::TargetBinding(span)
             | Self::Pattern(span, _)
             | Self::Payload(span)
             | Self::Case(span)

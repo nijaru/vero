@@ -1,0 +1,68 @@
+fn relay['a](p: mut[a] int) -> mut[a] int {
+    p
+}
+
+fn read(ref n: int) -> int {
+    n
+}
+
+fn update() {
+    var a: int = 1
+    var b: int = 9
+    var p = mut a
+    {
+        let mut child = p
+        child += 2
+    }
+    assert(deref p == 3)
+    {
+        let ref child = p
+        assert(child == 3 and read(child) == 3)
+    }
+    {
+        let mut slot = mut p
+        slot = mut b
+    }
+    {
+        let mut child = p
+        p = mut a
+        child += 1
+    }
+    assert(b == 10 and deref p == 3)
+    let mut child = relay(p)
+    child += 1
+    assert(a == 4)
+}
+
+fn sequence() {
+    var xs: List[int] = list()
+    xs.push(4)
+    xs.push(5)
+    {
+        let mut alias: Slice[int] = xs
+        alias[1] += alias[0]
+    }
+    {
+        let outer = mut xs
+        let mut alias: Slice[int] = outer
+        alias[1] += alias[0]
+    }
+    {
+        let mut entry = xs[{ let _ = print_i64(10); 0 }]
+        entry += 1
+        entry += 1
+    }
+    let ref alias: Slice[int] = xs
+    assert(alias[0] == 6 and alias[1] == 13)
+}
+
+fn terminal() -> I64 {
+    let mut a = { return 8 }
+}
+
+fn main() -> I64 {
+    update()
+    sequence()
+    assert(terminal() == 8)
+    0
+}

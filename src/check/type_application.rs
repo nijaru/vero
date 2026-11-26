@@ -204,9 +204,19 @@ impl TypeApplication {
         module: usize,
         function: usize,
         syntax: &ast::TypeExpr,
+        target: Option<(crate::ir::loans::Access, Origin)>,
     ) -> Result<Self> {
         let mut origins = Scope::checked_body(program, function);
         let ty = names.type_in(program, module, syntax, &mut origins, Position::Local)?;
+        let ty = if let Some((access, origin)) = target {
+            Ty::Reference {
+                access,
+                origin,
+                referent: Box::new(ty),
+            }
+        } else {
+            ty
+        };
         let mut obligations = Obligations::for_type(program, &ty, syntax.span)?;
         for argument in &origins.type_arguments {
             obligations.extend(Obligations::for_type(program, argument, syntax.span)?);

@@ -524,7 +524,15 @@ impl Elaborator<'_> {
     }
 
     fn local_type(&mut self, syntax: &ast::TypeExpr) -> Result<Ty> {
-        let facts = self.values.local(syntax)?;
+        self.local_type_application(syntax, None)
+    }
+
+    fn local_type_application(
+        &mut self,
+        syntax: &ast::TypeExpr,
+        target: Option<(Access, Origin)>,
+    ) -> Result<Ty> {
+        let facts = self.values.local(syntax, target)?;
         self.prepare_use(&facts)?;
         self.facts.uses.insert(syntax.span, facts);
         self.close_ready_pointers()?;
@@ -608,7 +616,22 @@ impl Elaborator<'_> {
             }
             let ty = match &statement.kind {
                 ast::StmtKind::Let {
-                    annotation, value, ..
+                    target: Some(binding),
+                    annotation,
+                    value,
+                    ..
+                } => self.target_binding(
+                    *binding,
+                    annotation.as_ref(),
+                    value,
+                    statement.span,
+                    admitted,
+                )?,
+                ast::StmtKind::Let {
+                    target: None,
+                    annotation,
+                    value,
+                    ..
                 } => {
                     let annotation = annotation
                         .as_ref()

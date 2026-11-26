@@ -775,6 +775,7 @@ impl<'a> FunctionChecker<'a> {
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
                     name,
+                    target,
                     annotation,
                     value,
                     ..
@@ -786,15 +787,17 @@ impl<'a> FunctionChecker<'a> {
                     if let Some(ty) = &annotation {
                         self.require_type(ty, statement.span)?;
                     }
-                    let value = self.expr(value, annotation.as_ref())?;
-                    let value = if annotation.is_none() && value.ty.borrow().is_some() {
-                        let inferred = self
-                            .typing
-                            .local(self.flow.bindings[&statement.span])
-                            .clone();
-                        self.coerce(value, &inferred)?
+                    let id = self.flow.bindings[&statement.span];
+                    let value = if target.is_some() {
+                        let descriptor = self.typing.local(id).clone();
+                        self.expr(value, Some(&descriptor))?
                     } else {
-                        value
+                        let value = self.expr(value, annotation.as_ref())?;
+                        if annotation.is_none() && value.ty.borrow().is_some() {
+                            self.coerce(value, &self.typing.local(id).clone())?
+                        } else {
+                            value
+                        }
                     };
                     let value = self.own(value)?;
                     if name != "_"
@@ -813,8 +816,7 @@ impl<'a> FunctionChecker<'a> {
                     } else {
                         // Metadata and IDs already exist; only a returning
                         // initializer activates initialized storage.
-                        let local =
-                            self.bind(self.flow.bindings[&statement.span], value.borrowing.clone());
+                        let local = self.bind(id, value.borrowing.clone());
                         if name == "_" {
                             ir::Stmt::Discard { local, value }
                         } else {
@@ -1045,6 +1047,12 @@ impl<'a> FunctionChecker<'a> {
                 typing::View::ExclusiveListSlice => {
                     let descriptor = self.own(value)?;
                     value = self.exclusive_list_view(descriptor, syntax.span)?;
+                }
+                typing::View::ExclusiveBorrow { dereference, slice } => {
+                    if dereference {
+                        value = self.dereference(value, syntax.span, false)?;
+                    }
+                    value = self.borrow_target(value, slice, syntax.span)?;
                 }
                 typing::View::Borrow(depth) | typing::View::ListSlice(depth) => {
                     for _ in 0..depth {

@@ -1042,7 +1042,38 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
-        let pattern = self.binding_alternatives()?;
+        let target = match self.peek().kind {
+            Kind::Ref => Some(TargetBinding::Shared),
+            Kind::Mut => Some(TargetBinding::Exclusive),
+            _ => None,
+        };
+        let pattern = if target.is_some() {
+            let prefix = self.bump();
+            if mutable {
+                return Err(Diagnostic::new(
+                    prefix.span,
+                    "parse",
+                    "borrowed target bindings require 'let', not 'var'",
+                ));
+            }
+            let (name, span) = self.name()?;
+            if name == "_" {
+                return Err(Diagnostic::new(
+                    span,
+                    "parse",
+                    "borrowed target requires a name",
+                ));
+            }
+            BindingPattern {
+                kind: BindingPatternKind::Name {
+                    name,
+                    mutable: false,
+                },
+                span: prefix.span.join(span),
+            }
+        } else {
+            self.binding_alternatives()?
+        };
         let annotation = if self.eat(&Kind::Colon).is_some() {
             Some(self.ty(false)?)
         } else {
@@ -1058,7 +1089,14 @@ impl<'a> Parser<'a> {
             .is_some_and(|token| token.kind == Kind::Else);
         let otherwise = if has_else {
             self.newlines();
-            self.bump();
+            let otherwise = self.bump();
+            if target.is_some() {
+                return Err(Diagnostic::new(
+                    otherwise.span,
+                    "parse",
+                    "a single borrowed target has no 'else' block",
+                ));
+            }
             self.newlines();
             Some(self.block()?)
         } else {
@@ -1072,6 +1110,7 @@ impl<'a> Parser<'a> {
             } if otherwise.is_none() => StmtKind::Let {
                 name,
                 mutable: mutable || leaf_mutable,
+                target,
                 annotation,
                 value,
             },

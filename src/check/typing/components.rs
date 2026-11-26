@@ -190,6 +190,7 @@ impl Components {
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",
                     TypeVariable::Input(_) => "input result",
+                    TypeVariable::TargetBinding(_) => "borrowed target type",
                     TypeVariable::Payload(_) => "pattern payload",
                     TypeVariable::Case(_) => "contextual enum",
                     TypeVariable::TypeArgument(_, _) => {

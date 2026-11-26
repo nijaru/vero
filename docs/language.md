@@ -797,6 +797,17 @@ of borrowed storage. Assignment to a writable target replaces its contents, not 
 hidden descriptor. Use a descriptor binding when forwarding or replacing the
 reference itself. Target parameters cannot be declared `var`.
 
+A single local declaration can bind a target too: `let ref alias = value`
+uses ordinary shared-input borrowing, and `let mut alias = value` borrows a
+writable place immediately. Given an exclusive descriptor place `p`,
+`let mut alias = p` reborrows its immediate target without consuming `p`.
+Use `let mut slot = mut p` to borrow the descriptor slot itself, or a computed
+reference (including `move p`) to transfer the descriptor. An annotation names
+the target type, not the hidden reference. For example, `let mut items: Slice[int] = values`
+borrows a slice of a writable `List[int]` named `values` without allocating.
+These bindings do not extend temporaries. Borrowed prefixes on nested pattern
+leaves are not implemented.
+
 ```vero
 fn size(ref input: Bytes) -> int { input.len() }
 fn append(mut input: Bytes, byte: U8) -> void { input.push(byte) }

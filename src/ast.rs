@@ -240,6 +240,7 @@ pub enum StmtKind {
     Let {
         name: String,
         mutable: bool,
+        target: Option<TargetBinding>,
         annotation: Option<TypeExpr>,
         value: Expr,
     },
@@ -269,6 +270,12 @@ pub enum StmtKind {
         body: Block,
     },
     Expr(Expr),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum TargetBinding {
+    Shared,
+    Exclusive,
 }
 
 #[derive(Clone, Debug)]

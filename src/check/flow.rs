@@ -631,11 +631,17 @@ impl Resolver {
                 StmtKind::Let {
                     name,
                     mutable,
+                    target,
                     value,
                     ..
                 } => {
                     self.expression(value)?;
                     self.bind(name, *mutable, statement.span);
+                    if target.is_some() {
+                        self.flow
+                            .target_bindings
+                            .insert(self.flow.bindings[&statement.span]);
+                    }
                 }
                 StmtKind::Destructure {
                     pattern,

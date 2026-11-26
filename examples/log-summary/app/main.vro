@@ -33,10 +33,10 @@ fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] 
         if not valid_level(level) {
             return Err(SummaryError.InvalidLine(line_number))
         }
-        let count = counts.try_get_or_insert(level, 0) catch refusal => {
+        let mut count = counts.try_get_or_insert(level, 0) catch refusal => {
             return Err(SummaryError.Allocation(refusal.error))
         }
-        deref count += 1
+        count += 1
         line_number += 1
     }
     Ok(counts)

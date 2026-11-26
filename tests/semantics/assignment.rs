@@ -228,9 +228,71 @@ fn native_compound_assignment_traps_at_the_place_before_rhs_and_checks_overflow(
 }
 
 #[test]
-fn formatter_keeps_compound_assignment_as_one_operator() {
-    let formatted = vero::format_source("fn half(mut x: I64){x>>=1}").unwrap();
-    assert!(formatted.contains("x >>= 1"), "{formatted}");
+fn native_borrowed_local_targets_select_once_and_keep_real_loans() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/assignment/borrowed_locals.vro"),
+        "borrowed-local-targets",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"10\n", b"");
+}
+
+#[test]
+fn borrowed_local_targets_do_not_grant_new_permissions_or_extend_temporaries() {
+    for (source, code, message, operation) in [
+        (
+            "fn bad() { let n: int = 1; let mut a = n; a += 2 }",
+            "B004",
+            "modification requires",
+            "n; a += 2",
+        ),
+        (
+            "fn bad() { var n: int = 1; var p = mut n; let mut slot: mut int = p; let _ = deref slot }",
+            "T001",
+            "expected mut[_] int, found int",
+            "p; let _",
+        ),
+        (
+            "fn bad() { let ref a = bytes(); let _ = a.len() }",
+            "B003",
+            "cannot retain a temporary owner",
+            "bytes()",
+        ),
+        (
+            "fn bad() { var n: int = 1; let ref a = n; a += 1 }",
+            "B004",
+            "modification requires",
+            "a += 1",
+        ),
+        (
+            "fn bad() { var n: int = 1; let mut a = n; n += 2; a += 3 }",
+            "B002",
+            "live loan",
+            "n += 2",
+        ),
+        (
+            "fn bad(p: ref mut int) { let mut a = deref p; a += 2 }",
+            "B004",
+            "modification requires",
+            "deref p",
+        ),
+        (
+            "fn bad() { var n: int = 1; var mut a = n }",
+            "parse",
+            "require 'let', not 'var'",
+            "mut a",
+        ),
+    ] {
+        rejected_at(source, code, message, operation);
+    }
+}
+
+#[test]
+fn formatter_keeps_borrowed_bindings_and_compound_operators() {
+    let formatted =
+        vero::format_source("fn half(mut x: I64){let mut target=x;target>>=1}").unwrap();
+    assert!(formatted.contains("let mut target = x"), "{formatted}");
+    assert!(formatted.contains("target >>= 1"), "{formatted}");
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     check_source(&formatted).unwrap();
 }
