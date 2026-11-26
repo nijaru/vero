@@ -136,10 +136,21 @@ impl FunctionChecker<'_> {
         };
         self.inference
             .witness_type(self.program, &address.ty, origin);
+        let referent = if matches!(
+            self.typing.view(span),
+            Some(super::typing::View::ExclusiveListSlice)
+        ) {
+            let Ty::List(item) = &address.ty else {
+                unreachable!("selected exclusive List address");
+            };
+            Ty::Slice(item.clone())
+        } else {
+            address.ty.clone()
+        };
         let ty = Ty::Reference {
             origin,
             access: Access::Exclusive,
-            referent: Box::new(address.ty.clone()),
+            referent: Box::new(referent),
         };
         let index = self.active_arguments.len();
         self.active_arguments

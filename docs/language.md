@@ -805,7 +805,7 @@ known to be `Slice[T]`, a `List[T]` can supply its shared view without an
 explicit `.view()` call. The target may still infer T, but inputs must agree
 on their element type. The resulting view borrows the list's backing storage
 without acquiring any elements or extending a temporary owner's lifetime.
-This does not insert exclusive or owning conversions.
+This shared rule never supplies exclusive access or an owning conversion.
 
 This rule applies to free, qualified, intrinsic and function-pointer calls, constructor
 fields and payloads, typed local initializers, results, and assignment RHSs. Assignment
@@ -828,6 +828,12 @@ Function and intrinsic calls defer exclusive activation for a direct outer `mut 
 argument (including parentheses) feeding an exclusive input, and for an exclusive
 dot-receiver adjustment. A shared view of an explicit `mut` expression instead checks
 that actual exclusive request before weakening it.
+An independently known `mut Slice[T]` input also accepts `mut list_place` or
+an existing `mut List[T]` descriptor. A direct `mut list_place` at a call
+reserves the selected list before later arguments; an existing descriptor
+is transferred, and a computed borrow remains active during later arguments.
+Use `mut deref parent` to lend from a descriptor without transferring it;
+`mut parent` borrows the descriptor slot and does not project the list.
 `set_to(mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
 must end before activation. All arguments complete before the call creates its

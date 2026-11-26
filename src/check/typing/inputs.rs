@@ -11,11 +11,13 @@ use std::{borrow::Cow, collections::BTreeMap};
 pub(in crate::check) enum View {
     Borrow(usize),
     ListSlice(usize),
+    ExclusiveListSlice,
 }
 
 #[derive(Clone)]
 enum Kind {
     Value,
+    ExclusiveSlice,
     Shared { target: Option<Ty> },
 }
 
@@ -70,7 +72,7 @@ impl Elaborator<'_> {
             .get(&span)
             .is_some_and(|input| match input.kind {
                 Some(Kind::Shared { .. }) => true,
-                Some(Kind::Value) => false,
+                Some(Kind::Value | Kind::ExclusiveSlice) => false,
                 None => matches!(
                     self.resolved(&input.expected),
                     Ty::Reference {
@@ -134,6 +136,11 @@ impl Elaborator<'_> {
                         access: Access::Shared,
                         ..
                     } => Kind::Shared { target: None },
+                    Ty::Reference {
+                        access: Access::Exclusive,
+                        referent,
+                        ..
+                    } if matches!(*referent, Ty::Slice(_)) => Kind::ExclusiveSlice,
                     _ => Kind::Value,
                 };
                 (span, kind)
@@ -149,7 +156,7 @@ impl Elaborator<'_> {
             .inputs
             .0
             .iter()
-            .filter(|(_, input)| matches!(input.kind, Some(Kind::Value)))
+            .filter(|(_, input)| matches!(input.kind, Some(Kind::Value | Kind::ExclusiveSlice)))
             .filter_map(|(&span, input)| {
                 input
                     .actual
@@ -169,8 +176,33 @@ impl Elaborator<'_> {
                 }
                 context = true;
             }
-            self.constrain(&actual, &expected, span)?;
+            let input = &self.inputs.0[&span];
+            let actual = self.resolved(&actual);
+            let projected = if matches!(input.kind, Some(Kind::ExclusiveSlice)) {
+                match &actual {
+                    Ty::Reference {
+                        access: Access::Exclusive,
+                        origin,
+                        referent,
+                    } => match referent.as_ref() {
+                        Ty::List(item) => Some(Ty::Reference {
+                            access: Access::Exclusive,
+                            origin: *origin,
+                            referent: Box::new(Ty::Slice(item.clone())),
+                        }),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            self.constrain(projected.as_ref().unwrap_or(&actual), &expected, span)?;
             let input = self.inputs.0.get_mut(&span).expect("collected input");
+            if projected.is_some() {
+                input.view = Some(View::ExclusiveListSlice);
+                self.facts.views.insert(span, View::ExclusiveListSlice);
+            }
             completed |= !input.done;
             input.done = true;
             // A contextual width can make a later pattern candidate impossible.
@@ -351,7 +383,7 @@ impl Elaborator<'_> {
             .iter()
             .filter_map(|(&span, input)| {
                 let target = match &input.kind {
-                    Some(Kind::Value) => return None,
+                    Some(Kind::Value | Kind::ExclusiveSlice) => return None,
                     Some(Kind::Shared {
                         target: Some(target),
                     }) => target.clone(),

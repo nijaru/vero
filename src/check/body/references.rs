@@ -88,7 +88,22 @@ impl FunctionChecker<'_> {
                 BorrowSite::Argument => Origin::adjustment(self.function, span),
             },
             access,
-            referent: Box::new(value.ty.clone()),
+            referent: Box::new(
+                if exclusive
+                    && matches!(site, BorrowSite::Source)
+                    && matches!(
+                        self.typing.view(span),
+                        Some(crate::check::typing::View::ExclusiveListSlice)
+                    )
+                {
+                    let Ty::List(item) = &value.ty else {
+                        unreachable!("selected exclusive List address");
+                    };
+                    Ty::Slice(item.clone())
+                } else {
+                    value.ty.clone()
+                },
+            ),
         };
         let origin = ty.borrow().expect("new reference").0;
         self.inference.witness_type(self.program, &value.ty, origin);

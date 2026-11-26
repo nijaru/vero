@@ -1446,9 +1446,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn reference_bits(&mut self, place: &Value, reference: &Ty) -> String {
         if reference.is_slice_reference() {
-            assert!(matches!(place.ty, Ty::Slice(_)));
             let llvm = self.module.llvm(reference);
-            self.load_raw(&place.ptr, &llvm)
+            if matches!(place.ty, Ty::List(_)) {
+                let (data, len) = self.descriptor(place);
+                let bits = self.op(format!("llvm.mlir.undef : {llvm}"));
+                let bits = self.op(format!("llvm.insertvalue {data}, {bits}[0] : {llvm}"));
+                self.op(format!("llvm.insertvalue {len}, {bits}[1] : {llvm}"))
+            } else {
+                assert!(matches!(place.ty, Ty::Slice(_)));
+                self.load_raw(&place.ptr, &llvm)
+            }
         } else {
             place.ptr.clone()
         }

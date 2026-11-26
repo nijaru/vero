@@ -1010,29 +1010,43 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
         required: bool,
     ) -> Result<Expr> {
-        if let Some(view) = self.typing.view(syntax.span) {
-            let raw = self.typing.ty(syntax.span).clone();
-            let mut value = self.raw_expression(syntax, Some(&raw), false, true)?;
-            if self.program.inhabited(&value.ty) {
-                let depth = match view {
-                    typing::View::Borrow(depth) | typing::View::ListSlice(depth) => depth,
-                };
-                for _ in 0..depth {
-                    value = self.dereference(value, syntax.span, false)?;
+        let Some(view) = self.typing.view(syntax.span) else {
+            return self.raw_expression(syntax, expected, reading, required);
+        };
+        if matches!(view, typing::View::ExclusiveListSlice)
+            && matches!(
+                syntax.kind,
+                ast::ExprKind::Borrow {
+                    exclusive: true,
+                    ..
                 }
-                value = match view {
-                    typing::View::Borrow(_) => self.borrow_argument(value, false, syntax.span)?,
-                    typing::View::ListSlice(_) => self.shared_list_view(value, syntax.span)?,
-                };
-            }
-            return self.finish_expression(
-                value,
-                expected.filter(|_| required),
-                reading,
-                syntax.span,
-            );
+            )
+        {
+            // Immediate non-call borrows form the projected reference directly.
+            return self.raw_expression(syntax, expected, reading, required);
         }
-        self.raw_expression(syntax, expected, reading, required)
+        let raw = self.typing.ty(syntax.span).clone();
+        let exclusive = matches!(view, typing::View::ExclusiveListSlice);
+        let mut value = self.raw_expression(syntax, Some(&raw), exclusive, true)?;
+        if self.program.inhabited(&value.ty) {
+            match view {
+                typing::View::ExclusiveListSlice => {
+                    let descriptor = self.own(value)?;
+                    value = self.exclusive_list_view(descriptor, syntax.span)?;
+                }
+                typing::View::Borrow(depth) | typing::View::ListSlice(depth) => {
+                    for _ in 0..depth {
+                        value = self.dereference(value, syntax.span, false)?;
+                    }
+                    value = if matches!(view, typing::View::Borrow(_)) {
+                        self.borrow_argument(value, false, syntax.span)?
+                    } else {
+                        self.shared_list_view(value, syntax.span)?
+                    };
+                }
+            }
+        }
+        self.finish_expression(value, expected.filter(|_| required), reading, syntax.span)
     }
 
     fn raw_expression(

@@ -2,15 +2,22 @@
 import "sort_algorithm.vro" as sort
 import "search_algorithm.vro" as search
 
-struct Token { id: I64 }
-impl Drop for Token {
-    fn drop(self: mut Token) { let _ = print_i64(self.id) }
+struct Token {
+    id: I64
 }
-struct Row { key: int, token: Token }
+impl Drop for Token {
+    fn drop(self: mut Token) {
+        let _ = print_i64(self.id)
+    }
+}
+struct Row {
+    key: int,
+    token: Token
+}
 
 fn checked_before(left: ref Row, right: ref Row) -> Result[Bool, sort.Refusal] {
     if left.key == 4 {
-        Err(sort.Refusal { key: left.key })
+        Err(sort.Refusal {key: left.key})
     } else {
         Ok(left.key < right.key)
     }
@@ -19,19 +26,25 @@ fn before(left: ref Row, right: ref Row) -> Result[Bool, sort.Refusal] {
     Ok(left.key < right.key)
 }
 fn refuse_any(left: ref Row, _right: ref Row) -> Result[Bool, sort.Refusal] {
-    Err(sort.Refusal { key: left.key })
+    Err(sort.Refusal {key: left.key})
 }
-fn before_key(row: ref Row, key: ref int) -> Bool { row.key < deref key }
+fn before_key(row: ref Row, key: ref int) -> Bool {
+    row.key < deref key
+}
 
 fn main() -> Result[void, IoError] {
     var rows: List[Row] = list()
-    rows.push(Row { key: 3, token: Token { id: 30 } })
-    rows.push(Row { key: 1, token: Token { id: 11 } })
-    rows.push(Row { key: 4, token: Token { id: 40 } })
-    rows.push(Row { key: 1, token: Token { id: 12 } })
-    match sort.try_insertion_sort(rows.view_mut(), checked_before) {
-        Err(error) => { print_int(error.key)? },
-        Ok(_) => { assert(false) },
+    rows.push(Row {key: 3, token: Token {id: 30}})
+    rows.push(Row {key: 1, token: Token {id: 11}})
+    rows.push(Row {key: 4, token: Token {id: 40}})
+    rows.push(Row {key: 1, token: Token {id: 12}})
+    match sort.try_insertion_sort(mut rows, checked_before) {
+        Err(error) => {
+            print_int(error.key)?
+        },
+        Ok(_) => {
+            assert(false)
+        },
     }
     assert(rows[0].token.id == 11 and rows[1].token.id == 30)
     assert(rows[2].token.id == 40 and rows[3].token.id == 12)
@@ -39,12 +52,18 @@ fn main() -> Result[void, IoError] {
     let (prefix, singleton) = rows.view_mut().split_at_mut(3)
     let _ = prefix
     match sort.try_insertion_sort(singleton, refuse_any) {
-        Ok(_) => {},
-        Err(_) => { assert(false) },
+        Ok(_) => {
+        },
+        Err(_) => {
+            assert(false)
+        },
     }
-    match sort.try_insertion_sort(rows.view_mut(), before) {
-        Ok(_) => {},
-        Err(_) => { assert(false) },
+    match sort.try_insertion_sort(mut rows, before) {
+        Ok(_) => {
+        },
+        Err(_) => {
+            assert(false)
+        },
     }
     assert(rows[0].token.id == 11 and rows[1].token.id == 12)
     assert(rows[2].token.id == 30 and rows[3].token.id == 40)

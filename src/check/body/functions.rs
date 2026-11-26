@@ -590,7 +590,10 @@ impl FunctionChecker<'_> {
                     exclusive: true,
                     place,
                 } = &syntax.kind
-                    && self.typing.view(syntax.span).is_none()
+                    && matches!(
+                        self.typing.view(syntax.span),
+                        None | Some(crate::check::typing::View::ExclusiveListSlice)
+                    )
                 {
                     let address = self.expr_access(place, None, false)?;
                     self.reserve_call_address(address, syntax.span, false)?

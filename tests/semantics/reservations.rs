@@ -37,6 +37,79 @@ fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
 const HEADER: &str = "fn set_to(slot:mut I64,value:I64)->void{deref slot=value}\nfn pair(a:mut I64,b:mut I64)->void{deref a=1;deref b=2}";
 
 #[test]
+fn native_exclusive_list_projection_reserves_the_selected_list_and_transfers_descriptors() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn fill(data: mut Slice[int], value: int) {
+    data[0] = value
+}
+fn abandon(var values: List[int]) -> I64 {
+    fill(mut values, { return I64.from(values.len()) })
+}
+fn main() -> I64 {
+    var rows: List[int] = list()
+    rows.push(0)
+    let call: fnptr(mut Slice[int], int) -> void = fill
+    call(mut rows, rows.len())
+    assert(rows[0] == 1)
+
+    var other: List[int] = list()
+    other.push(3)
+    var parent = mut rows
+    fill(mut deref parent, { parent = mut other; 5 })
+    assert(rows[0] == 5 and parent[0] == 3)
+    fill(parent, 7)
+    assert(other[0] == 7)
+    let slice: mut Slice[int] = mut other
+    fill(slice, 9)
+    assert(other[0] == 9)
+    assert(abandon(rows) == 1)
+    0
+}
+"#,
+        "exclusive-list-projection",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
+    for (body, code, reason, operation) in [
+        (
+            "let parent=mut rows;fill(parent,1);let _=parent.len()",
+            "B001",
+            "moved",
+            "parent.len()",
+        ),
+        (
+            "fill({mut rows},rows.len())",
+            "B002",
+            "overlapping call arguments",
+            "rows.len()",
+        ),
+        (
+            "fill(mut rows,{rows.push(2);1})",
+            "B002",
+            "pending call protects reserved storage",
+            "rows.push(2)",
+        ),
+        (
+            "let parent=mut rows;fill(mut parent,1)",
+            "T001",
+            "expected Slice",
+            "mut parent",
+        ),
+        ("fill(ref rows,1)", "T001", "expected mut", "ref rows"),
+    ] {
+        let source = format!(
+            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->I64{{var rows:List[int]=list();rows.push(0);{body};0}}"
+        );
+        crate::rejected_at(&source, code, reason, operation);
+    }
+}
+
+#[test]
 fn only_immediate_addresses_defer_exclusive_activation() {
     for body in [
         "set_to(mut n,n+1);n",

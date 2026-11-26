@@ -252,6 +252,25 @@ impl FunctionChecker<'_> {
         self.builtin(Builtin::View, header, Some(value), &[], span)
     }
 
+    pub(super) fn exclusive_list_view(&mut self, value: Expr, span: Span) -> Result<Expr> {
+        if !self.program.inhabited(&value.ty) {
+            return Ok(value);
+        }
+        let Ty::Reference { referent, .. } = &value.ty else {
+            unreachable!("selected exclusive List descriptor");
+        };
+        let Ty::List(item) = referent.as_ref() else {
+            unreachable!("selected exclusive List projection");
+        };
+        let header = crate::check::builtin_header::BuiltinHeader::list_view(
+            self.function,
+            span,
+            item,
+            Access::Exclusive,
+        );
+        self.builtin(Builtin::ViewMut, header, Some(value), &[], span)
+    }
+
     fn builtin(
         &mut self,
         builtin: Builtin,
