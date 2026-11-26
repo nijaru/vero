@@ -97,6 +97,7 @@ libraries; this is not a cross-compilation or portable binary packaging workflow
 - test runs the executable test modules declared by the project. Use
   `vero test --keep-going` to run all modules and see pass/fail totals, or
   `vero test --filter parser` to rerun modules with `parser` in their declared path.
+  Add `--list` to preview those paths without compiling or running them.
 
 Failed checks/builds preserve an existing output. RUSTC selects the compiler used for
 the standalone runtime. The [backend](docs/backend.md) documents installation and

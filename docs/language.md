@@ -180,6 +180,9 @@ failure, runs the remaining modules, and prints pass/fail totals. The command
 exits nonzero if any target failed. `--filter TEXT` selects declared test paths by
 case-sensitive substring, without loading or building unselected source graphs.
 The manifest's target directories are still validated, and no match is an error.
+`vero test --list` prints the selected paths as declared, one per line in manifest
+order, without loading the test sources or invoking the native toolchain.
+It accepts `--filter` and `--project`, but not `--keep-going`.
 Use `--project` to select the manifest from elsewhere. Declaring a test does not add its files to
 the application graph. Files ending in `.test.vro` are included only in the
 module selected as a test target, not its imported modules. They share the target

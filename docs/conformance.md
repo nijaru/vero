@@ -49,8 +49,12 @@ and leaves neither executable nor runtime staging behind. The same fixture
 checks that default execution stops after a failed module and that `--keep-going`
 reports both execution and source failures, runs later modules, and exits nonzero
 with the correct totals. A substring filter skips the broken source and a
-case-mismatched filter fails without running a target. The `project_discovery_`
-CLI tests cover target-based
+case-mismatched filter fails without running a target.
+`test_list_previews_manifest_selection_without_loading_sources` checks manifest
+order, filtering, target-directory validation, and `--keep-going` rejection.
+It lists both malformed source and a module whose `main` would exit nonzero,
+so checking or running either would fail the test.
+The `project_discovery_` CLI tests cover target-based
 manifest lookup, nested boundaries, invalid roots and symlink escapes, and verify
 that bad project configuration does not fall back to standalone checking. The
 records workload uses separate entry modules and consumes the parser as a named

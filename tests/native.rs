@@ -2497,6 +2497,46 @@ fn project_selects_only_host_os_sources() {
 }
 
 #[test]
+fn test_list_previews_manifest_selection_without_loading_sources() {
+    let directory = Directory::new();
+    directory.write(
+        "project/vero.toml",
+        "source-root = \"src\"\ntests = [\"tests/zeta\", \"tests/alpha\"]",
+    );
+    let broken = directory.write("project/src/tests/zeta/main.vro", "not valid source");
+    directory.write("project/src/tests/alpha/main.vro", "fn main() -> I64 { 7 }");
+    let list = |args: &[&str]| {
+        cli()
+            .current_dir(broken.parent().unwrap())
+            .args(["test", "--list"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    expect(&list(&[]), 0, b"tests/zeta\ntests/alpha\n", b"");
+    expect(&list(&["--filter", "zeta"]), 0, b"tests/zeta\n", b"");
+    let no_match = list(&["--filter", "ZETA"]);
+    assert_eq!(no_match.status.code(), Some(1));
+    assert!(no_match.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&no_match.stderr).contains("no test modules match filter"));
+
+    let conflict = list(&["--keep-going"]);
+    assert!(!conflict.status.success());
+    assert!(conflict.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("--keep-going"));
+
+    // Listing validates the full declaration just like running a filtered test.
+    fs::remove_dir_all(broken.parent().unwrap().with_file_name("alpha")).unwrap();
+    let invalid = list(&["--filter", "zeta"]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&invalid.stderr).contains("cannot open test target tests/alpha")
+    );
+}
+
+#[test]
 fn declared_test_modules_run_independently_and_report_failure() {
     let directory = Directory::new();
     let manifest = directory.write(

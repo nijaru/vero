@@ -142,6 +142,11 @@ pub struct TestPlan<I> {
 
 pub type TestTarget<T> = (PathBuf, Result<T, String>);
 
+/// List selected test paths as declared in the manifest, without loading their sources.
+pub fn list_tests(project: Option<&Path>, filter: Option<&str>) -> Result<Vec<String>, String> {
+    load::list_tests(project, filter)
+}
+
 /// Check each explicitly declared test module as an independent executable target.
 pub fn compile_tests(
     project: Option<&Path>,

@@ -21,7 +21,7 @@ enum Commands {
     Build(Build),
     /// Build and run natively; program arguments follow --.
     Run(Run),
-    /// Run the project’s declared executable test modules.
+    /// Run or list the project’s declared executable test modules.
     Test(Test),
 }
 
@@ -85,10 +85,13 @@ struct Test {
     /// Select a vero.toml project instead of discovering one from the working directory.
     #[usage(long, value_hint = usage::ValueHint::FilePath)]
     project: Option<PathBuf>,
+    /// List selected manifest test paths without compiling or running them.
+    #[usage(long, conflicts("--keep-going"))]
+    list: bool,
     /// Run remaining test modules after a failure and report totals.
     #[usage(long)]
     keep_going: bool,
-    /// Run only test modules whose declared path contains this case-sensitive substring.
+    /// Select test modules whose declared path contains this case-sensitive substring.
     #[usage(long)]
     filter: Option<String>,
 }
@@ -210,6 +213,13 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Test(command) => {
+            if command.list {
+                for path in vero::list_tests(command.project.as_deref(), command.filter.as_deref())?
+                {
+                    println!("{path}");
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             let plan = vero::compile_filtered_tests(
                 command.project.as_deref(),
                 command.filter.as_deref(),

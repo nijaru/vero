@@ -202,6 +202,28 @@ pub(crate) fn tests(
     explicit: Option<&Path>,
     filter: Option<&str>,
 ) -> Result<crate::TestPlan<impl Iterator<Item = crate::TestTarget<Graph>>>, String> {
+    let (config, targets) = select_tests(explicit, filter)?;
+    Ok(crate::TestPlan {
+        working_directory: config.manifest.parent().unwrap().to_owned(),
+        targets: targets.into_iter().map(move |(_, target)| {
+            let graph = load_project(&config.root, &target, Some(config.clone()), true);
+            (target, graph)
+        }),
+    })
+}
+
+pub(crate) fn list_tests(
+    explicit: Option<&Path>,
+    filter: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let (_, targets) = select_tests(explicit, filter)?;
+    Ok(targets.into_iter().map(|(declared, _)| declared).collect())
+}
+
+fn select_tests(
+    explicit: Option<&Path>,
+    filter: Option<&str>,
+) -> Result<(Project, Vec<(String, PathBuf)>), String> {
     let manifest = project_manifest(None, explicit)?.ok_or("no project found; use --project")?;
     let config = read_project(manifest.clone())?;
     if config.tests.is_empty() {
@@ -229,7 +251,7 @@ pub(crate) fn tests(
             ));
         }
         if filter.is_none_or(|filter| test.contains(filter)) {
-            targets.push(target);
+            targets.push((test.clone(), target));
         }
     }
     if let Some(filter) = filter
@@ -240,13 +262,7 @@ pub(crate) fn tests(
             manifest.display()
         ));
     }
-    Ok(crate::TestPlan {
-        working_directory: manifest.parent().unwrap().to_owned(),
-        targets: targets.into_iter().map(move |target| {
-            let graph = load_project(&config.root, &target, Some(config.clone()), true);
-            (target, graph)
-        }),
-    })
+    Ok((config, targets))
 }
 
 #[derive(Clone)]
