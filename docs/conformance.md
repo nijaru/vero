@@ -161,6 +161,15 @@ sorted layouts by exact binding keys to avoid comparing keys on every pair
 no material difference (116–128 ms medians). These do not support another local
 factoring shortcut; they do not rule out a different representation or analysis.
 
+At `bc90b82`, copy-on-write sharing of the current relation's three derived maps
+(descriptor, role, and initialization projections) removed eager copies on
+snapshots without changing the stored relation. In three alternating release
+pairs the lender check's median moved from 19.67 s to 19.48 s. Seven paired checks
+per ordinary application moved CSV report from 125 to 122 ms and log summary from
+81 to 80 ms. All checks succeeded with empty stderr. The change was discarded:
+the improvement was too small to justify the extra representation. The probe
+left the frame's separate permissions, storage, and referent maps unchanged.
+
 To reproduce the imported workload from the repository root, assemble the same
 three-file fixture as the integration test. Checking `lending.vro` in place fails
 because `source.vro` imports the example pool as a local fixture file.
