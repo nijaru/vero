@@ -388,11 +388,15 @@ impl FunctionChecker<'_> {
                     | Builtin::ViewMut
                     | Builtin::Slice
                     | Builtin::TrySlice
+                    | Builtin::TrySliceElements
                     | Builtin::AsBytes
                     | Builtin::ValidateText
                     | Builtin::TrustedTextView
             ) {
-                let path = if matches!(builtin, Builtin::ValidateText | Builtin::TrySlice) {
+                let path = if matches!(
+                    builtin,
+                    Builtin::ValidateText | Builtin::TrySlice | Builtin::TrySliceElements
+                ) {
                     vec![Tag::Ok.component()]
                 } else {
                     vec![]

@@ -1807,8 +1807,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &count)
             }
             Builtin::SplitAtMut => self.split_at_mut(args, ty),
-            Builtin::Slice | Builtin::TrySlice => {
-                self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
+            Builtin::Slice | Builtin::TrySlice | Builtin::TrySliceElements => {
+                self.slice_view(args, ty, !matches!(builtin, Builtin::Slice))
             }
             Builtin::Push | Builtin::TryReserveList => {
                 let (site, length) = self.location();

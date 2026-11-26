@@ -1890,8 +1890,8 @@ end-exclusive window without copying or dropping elements. It returns
 `Err(SliceError.Bounds)` if `0 <= start <= end <= len` does not hold; that
 branch retains no result loan. Empty windows are valid. A successful subslice
 keeps the backing borrow and any inherited lease, not an independent local
-view binding. Generic `Slice[T]` currently supports the checked method form,
-not a trapping `slice` or a first-class `try_slice` method item.
+view binding. `Slice[T].try_slice` is also an unbound method value: its
+public function-pointer contract preserves the same origin for input and result.
 
 Slice `split_at_mut(mid)` checks `0 <= mid <= len` before forming child addresses,
 then returns jointly usable exclusive references to [0,mid) and [mid,len).
@@ -1941,8 +1941,8 @@ bound or a consuming-split requirement.
 
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
 is not an alias for ref Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
-remains Bytes-only; List.at is removed. Array and generic slice slicing are
-not delivered.
+remains Bytes-only; List.at is removed. Array slicing and the trapping
+`Slice[T].slice` operation are not delivered.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
 requires Copy; `ref sequence[index]` and `mut sequence[index]` do not. Exclusive borrowing

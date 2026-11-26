@@ -25,7 +25,8 @@ fn native_lookup_bounds_source_methods_and_closed_function_values() {
 const GENERIC_WINDOW: &str = r#"
 fn window['a, T](data: ref[a] Slice[T], start: int, end: int)
     -> Result[ref[a] Slice[T], SliceError] {
-    data.try_slice(start, end)
+    let cut: fnptr(ref[a] Slice[T], int, int) -> Result[ref[a] Slice[T], SliceError] = Slice[T].try_slice
+    cut(data, start, end)
 }
 "#;
 
@@ -52,7 +53,7 @@ fn main() -> Result[I64, SliceError] {
         match element(tail, 0) { Some(value) => value, .None => { return Ok(1) } }
     }
     assert(row.id == 9)
-    assert(window(rows.view(), 2, 2)?.len() == 0)
+    assert(rows.view().try_slice(2, 2)?.len() == 0)
     for_bounds(rows.view())?
     var units: List[void] = list()
     units.push(())
@@ -205,6 +206,12 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
         "B004",
         "exclusive mut reference",
         "shell.get_mut(0)",
+    );
+    rejected_at(
+        "fn invalid(data:ref Slice[int])->Result[ref Slice[int],SliceError]{data._slice_try_slice(0,0)}",
+        "N002",
+        "unknown method _slice_try_slice",
+        "data._slice_try_slice(0,0)",
     );
     for sequence in ["Slice", "List"] {
         let implementation =

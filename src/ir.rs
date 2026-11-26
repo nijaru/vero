@@ -829,6 +829,7 @@ impl Expr {
                     | Builtin::Trap
                     | Builtin::Slice
                     | Builtin::TrySlice
+                    | Builtin::TrySliceElements
                     | Builtin::View
                     | Builtin::ViewMut
                     | Builtin::SplitAtMut
@@ -977,6 +978,7 @@ pub(crate) enum Builtin {
     Trap,
     Slice,
     TrySlice,
+    TrySliceElements,
     View,
     ViewMut,
     SplitAtMut,

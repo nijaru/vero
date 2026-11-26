@@ -286,7 +286,7 @@ impl BuiltinHeader {
                             ],
                         )
                     }
-                    Builtin::TrySlice if matches!(receiver, Ty::Slice(_)) => (
+                    Builtin::TrySliceElements if matches!(receiver, Ty::Slice(_)) => (
                         result(
                             Ty::Reference {
                                 origin: Origin::adjustment(function, span),
