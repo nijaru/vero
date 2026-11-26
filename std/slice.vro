@@ -26,6 +26,18 @@ impl [T] List[T] {
         Ok(())
     }
 
+    pub fn extend_from_slice['src](self: mut List[T], source: ref[src] Slice[T])
+    -> Result[void, AllocationError] where T: Copy {
+        let length = source.len()
+        self.try_reserve(length)?
+        var index: int = 0
+        while index < length {
+            self.push(source[index])
+            index = index + 1
+        }
+        Ok(())
+    }
+
     pub fn get['s](self: ref[s] List[T], index: int) -> Option[ref[s] T] {
         self.view().get(index)
     }

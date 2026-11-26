@@ -148,6 +148,43 @@ fn bytes_try_push_inserts_after_reservation_and_uses_a_record_error() {
 }
 
 #[test]
+fn list_bulk_copy_preserves_order_and_retains_the_copied_elements_backing() {
+    let source = include_str!("../fixtures/allocation/list_bulk_copy.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "list-bulk-copy");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let invalid = source.replace("let backing:", "var backing:").replace(
+        "assert(deref retained[0]",
+        "backing = 8\n    assert(deref retained[0]",
+    );
+    crate::rejected_at(&invalid, "B002", "live loan", "backing = 8");
+}
+
+#[test]
+fn list_bulk_copy_requires_copy_and_disjoint_arguments() {
+    let program = |body| {
+        format!(
+            "import std.alloc.{{AllocationError}}\nfn main() -> Result[I64, AllocationError] {{ {body}; Ok(0) }}"
+        )
+    };
+    crate::rejected_at(
+        &program("var dst:List[int]=list();let input=dst.view();dst.extend_from_slice(input)?"),
+        "B002",
+        "overlapping call arguments",
+        "dst.extend_from_slice(input)",
+    );
+    crate::rejected_at(
+        &program(
+            "var dst:List[Bytes]=list();let input:List[Bytes]=list();dst.extend_from_slice(input.view())?",
+        ),
+        "T001",
+        "Copy requirement",
+        "dst.extend_from_slice(input.view())",
+    );
+}
+
+#[test]
 fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     let directory = Directory::new();
     let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std/alloc.vro");

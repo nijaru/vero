@@ -627,14 +627,18 @@ inherit qualification merely because a nearby finite case passes:
 - Physically enormous collections and arbitrary-stack safety are unqualified. The
   source-depth and alternative-work budgets cover the cataloged cases, not every
   compiler graph or arbitrary input.
-- Native fault-injected OutOfMemory conversion is unqualified; allocator refusal injection
-  remains a standalone Rust route. The accepted
+- The maintained allocator refusal tests exercise the standalone Rust runtime.
+  A disposable macOS arm64 native probe also injected one allocator refusal during
+  `List[int].extend_from_slice` preflight (two destination elements, 64 source
+  elements). It observed `OutOfMemory`, unchanged operands, and successful reuse of
+  the destination. There is no general native refusal-injection harness. The accepted
   [hosted-storage optimization policy](core-design.md#optimization-effects-and-hosted-storage)
   adds no native qualification of allocation elision/coallocation or deferred
   materialization, including reservation coverage and stack-exhaustion behavior under
-  those transformations. Fallible List/Text growth, generic List/Slice bulk append
-  and explicit resource completion are not
-  delivered. OS termination is not recoverable refusal.
+  those transformations. The native `list_bulk_copy` fixture covers the source
+  implementation with scalar, zero-sized, and borrowed elements. Migration to
+  fallible defaults, fallible Text growth, and explicit resource completion remain
+  unfinished. OS termination is not recoverable refusal.
 - Printing errors may follow partial output or failed flush after complete output,
   without a retry offset. Progress-bearing writer contracts are not delivered.
 - Earlier Miri runs covered aligned growth, nested owner transfer, Copy slots,

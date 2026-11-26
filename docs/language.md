@@ -1845,6 +1845,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
 | try_reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
+| extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
 | try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[U8 or T]], returning the uninserted item on refusal |
 
@@ -1994,6 +1995,12 @@ It leaves length unchanged and preserves contents and capacity on failure.
 Successful reservation admits that many additional pushes without another allocation,
 including zero-sized elements. List.try_push reserves before transferring the item;
 on refusal it returns the original item, including affine values.
+
+`List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
+source before inserting any element, then appends copies in order. An empty
+source allocates nothing; reservation refusal leaves the destination unchanged.
+Copied values retain their embedded loans, not a loan of the source element slots.
+An overlapping source view of the destination is rejected.
 
 Bytes.try_extend_from_slice reserves the complete addition, then copies source bytes in
 order; refusal inserts no prefix and preserves the old owner, length, contents, and
