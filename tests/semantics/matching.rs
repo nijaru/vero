@@ -5,10 +5,10 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const TYPES: &str = r#"
-enum Pick['a]{Empty,Full(mut[a] i64)}
+enum Pick[origin a]{Empty,Full(mut[a] i64)}
 enum Packet{Data(Bytes),Empty}
 enum Pair{One(i64),Two(i64)}
-enum Wrap['a]{Wrap(mut[a] i64)}
+enum Wrap[origin a]{Wrap(mut[a] i64)}
 fn shared_packet(packet:ref Packet)->i64{
     match packet{Packet.Data(data)=>{i64.from(data.len())},Packet.Empty=>{0}}
 }
@@ -19,11 +19,11 @@ fn take_packet(packet:Packet)->Bytes{
     match packet{Packet.Data(data)=>{data},Packet.Empty=>{Bytes.new()}}
 }
 fn first(pair:ref Pair)->ref i64{match pair{Pair.One(n)=>{n},Pair.Two(n)=>{n}}}
-fn read_wrap['a](wrapped:ref Wrap['a])->i64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
-fn write_wrap['a](wrapped:mut Wrap['a])->i64{match mut deref wrapped{Wrap.Wrap(v)=>{deref deref v=7;deref deref v}}}
-fn take_pick['a](value:Pick['a])->i64{match value{Pick.Empty=>{0},Pick.Full(v)=>{deref v}}}
+fn read_wrap[origin a](wrapped:ref Wrap[origin a])->i64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
+fn write_wrap[origin a](wrapped:mut Wrap[origin a])->i64{match mut deref wrapped{Wrap.Wrap(v)=>{deref deref v=7;deref deref v}}}
+fn take_pick[origin a](value:Pick[origin a])->i64{match value{Pick.Empty=>{0},Pick.Full(v)=>{deref v}}}
 fn touch(value:ref Packet)->i64{0}
-fn same['a](value:ref[a] Packet)->ref[a] Packet{match value{whole=>{whole}}}
+fn same[origin a](value:ref[a] Packet)->ref[a] Packet{match value{whole=>{whole}}}
 fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{Bytes.new()}}}}}
 "#;
 
@@ -90,14 +90,14 @@ fn dispose(value:Traced)->void{{
 fn fallback(packet:Packet)->Bytes{{
     match packet{{Packet.Empty=>{{Bytes.new()}},whole=>{{take_packet(whole)}}}}
 }}
-fn remaining['a](value:mut[a] Pair)->mut[a] Pair{{
+fn remaining[origin a](value:mut[a] Pair)->mut[a] Pair{{
     match value{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
-fn observe['a](value:ref[a] Pair,count:mut i64)->ref[a] Pair{{deref count=deref count+1;value}}
+fn observe[origin a](value:ref[a] Pair,count:mut i64)->ref[a] Pair{{deref count=deref count+1;value}}
 fn keep[T](value:Result[T,i64])->Result[T,i64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
-fn keep_shared['a,T](value:ref[a] Result[T,i64])->ref[a] Result[T,i64]{{
+fn keep_shared[origin a,T](value:ref[a] Result[T,i64])->ref[a] Result[T,i64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
 fn main()->Result[i64,IoError]{{
@@ -227,7 +227,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B002",
         ),
         (
-            "enum Wrap['a]{Wrap(mut[a] i64)}\nfn f['a](wrapped:ref Wrap['a])->i64{match wrapped{Wrap.Wrap(v)=>{deref deref v=9;0}}}\nfn main()->i64{0}",
+            "enum Wrap[origin a]{Wrap(mut[a] i64)}\nfn f[origin a](wrapped:ref Wrap[origin a])->i64{match wrapped{Wrap.Wrap(v)=>{deref deref v=9;0}}}\nfn main()->i64{0}",
             "B004",
         ),
         (

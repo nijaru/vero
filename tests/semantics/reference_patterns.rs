@@ -6,15 +6,15 @@ use vero::check_source;
 
 const TYPES: &str = r#"
 struct Pair{left:i64,right:i64}
-struct Holder['a]{pair:mut[a] Pair}
-struct Layer['s,'d]{value:ref[s] Holder['d]}
-fn deep['s,'d](layer:ref Layer['s,'d])->i64{let Layer{value:Holder{pair:Pair{left,..}}}=layer;deref left}
+struct Holder[origin a]{pair:mut[a] Pair}
+struct Layer[origin s,origin d]{value:ref[s] Holder[origin d]}
+fn deep[origin s,origin d](layer:ref Layer[origin s,origin d])->i64{let Layer{value:Holder{pair:Pair{left,..}}}=layer;deref left}
 struct Box[T]{item:T}
 type Boxed=Box[i64]
-type BorrowBox['a]=Box[ref[a] i64]
+type BorrowBox[origin a]=Box[ref[a] i64]
 fn empty[T]()->Box[List[T]]{Box{item:List[_].new()}}
 fn identity[T](value:T)->T{value}
-struct Cell['a]{value:mut[a] i64}
+struct Cell[origin a]{value:mut[a] i64}
 fn identity_record()->i64{
     var n=1
     let Cell{value}=identity(Cell{value:mut n})
@@ -40,36 +40,36 @@ fn from_pending()->i64{
     let Box{item}=loop{match a{0..=255=>{()},_=>{break ref value}}}
     deref item
 }
-fn alias['a](value:ref BorrowBox['a])->i64{let BorrowBox['a]{item}=value;deref deref item}
+fn alias[origin a](value:ref BorrowBox[origin a])->i64{let BorrowBox[origin a]{item}=value;deref deref item}
 struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
-struct Resources['a]{pair:mut[a] Pair,first:Trace,last:Trace}
+struct Resources[origin a]{pair:mut[a] Pair,first:Trace,last:Trace}
 struct Watched{left:i64,right:i64}
 impl Drop for Watched{fn drop(self:mut Watched)->void{let _=print_i64(self.left)}}
-struct WatchHolder['a]{value:mut[a] Watched}
+struct WatchHolder[origin a]{value:mut[a] Watched}
 struct Empty{}
-struct EmptyHolder['a]{value:mut[a] Empty}
+struct EmptyHolder[origin a]{value:mut[a] Empty}
 struct EmptyDrop{}
 impl Drop for EmptyDrop{fn drop(self:mut EmptyDrop)->void{let _=print_i64(79)}}
-struct EmptyDropHolder['a]{value:mut[a] EmptyDrop}
+struct EmptyDropHolder[origin a]{value:mut[a] EmptyDrop}
 fn shared(value:ref Pair)->ref i64{let Pair{left,..}=value;left}
-fn project['a,T](value:ref[a] Box[T])->ref[a] T{let Box{item}=value;item}
-fn owned['a](value:Holder['a])->mut[a] i64{let Holder{pair:Pair{left,..}}=value;left}
-fn borrowed['h,'d](value:mut[h] Holder['d])->mut[h] i64{
+fn project[origin a,T](value:ref[a] Box[T])->ref[a] T{let Box{item}=value;item}
+fn owned[origin a](value:Holder[origin a])->mut[a] i64{let Holder{pair:Pair{left,..}}=value;left}
+fn borrowed[origin h,origin d](value:mut[h] Holder[origin d])->mut[h] i64{
     let Holder{pair:Pair{left,..}}=value
     left
 }
-fn inspect['a](value:ref Holder['a])->i64{
+fn inspect[origin a](value:ref Holder[origin a])->i64{
     let Holder{pair:Pair{left,right}}=value
     deref left+deref right
 }
-fn observe['a](value:mut[a] Pair,count:mut i64)->mut[a] Pair{deref count=deref count+1;value}
-enum Packet['a]{Full(mut[a] Pair),Empty}
-fn packet['a](value:Packet['a])->mut[a] i64{
+fn observe[origin a](value:mut[a] Pair,count:mut i64)->mut[a] Pair{deref count=deref count+1;value}
+enum Packet[origin a]{Full(mut[a] Pair),Empty}
+fn packet[origin a](value:Packet[origin a])->mut[a] i64{
     match value{Packet.Full(Pair{right,..})=>{right},Packet.Empty=>{loop{}}}
 }
 fn read(value:ref i64)->i64{deref value}
-fn shared_packet['a](value:ref Packet['a])->i64{
+fn shared_packet[origin a](value:ref Packet[origin a])->i64{
     match identity(value){Packet.Full(Pair{left,right})=>{read(left)+read(right)},Packet.Empty=>{0}}
 }
 enum Number{Full(i64)}
@@ -157,7 +157,7 @@ fn reference_patterns_preserve_descriptor_layers_and_real_slot_leases() {
     check_source(
         r#"
 struct Box[T]{item:T}
-fn make[T]()->ref[static] Box[T] where T:'static{loop{}}
+fn make[T]()->ref[static] Box[T] where T:origin static{loop{}}
 fn direct()->i64{let Box[i64]{item}=loop{break make()};deref item}
 fn branches()->i64{let Box[i64]{item}=if true{make()}else{make()};deref item}
 fn selected()->i64{let Box[i64]{item}=match true{true=>{make()},false=>{make()}};deref item}
@@ -189,11 +189,11 @@ fn main()->i64{0}
     .unwrap();
     for (body, code) in [
         (
-            "fn invalid['h,'d](value:mut[h] Holder['d])->mut[d] i64{let Holder{pair:Pair{left,..}}=value;left}\nfn main()->i64{0}",
+            "fn invalid[origin h,origin d](value:mut[h] Holder[origin d])->mut[d] i64{let Holder{pair:Pair{left,..}}=value;left}\nfn main()->i64{0}",
             "B003",
         ),
         (
-            "fn invalid['a](value:ref Holder['a])->void{let Holder{pair:Pair{left,..}}=value;deref left=9}\nfn main()->i64{0}",
+            "fn invalid[origin a](value:ref Holder[origin a])->void{let Holder{pair:Pair{left,..}}=value;deref left=9}\nfn main()->i64{0}",
             "B004",
         ),
         (
@@ -213,7 +213,7 @@ fn main()->i64{0}
             "B004",
         ),
         (
-            "struct Guard['a]{pair:mut[a] Pair}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{}}\nfn main()->i64{var pair=Pair{left:1,right:2};let Guard{pair:Pair{left,..}}=Guard{pair:mut pair};deref left}",
+            "struct Guard[origin a]{pair:mut[a] Pair}\nimpl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{}}\nfn main()->i64{var pair=Pair{left:1,right:2};let Guard{pair:Pair{left,..}}=Guard{pair:mut pair};deref left}",
             "B002",
         ),
         (

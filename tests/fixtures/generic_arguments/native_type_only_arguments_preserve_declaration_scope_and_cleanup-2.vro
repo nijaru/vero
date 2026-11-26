@@ -16,7 +16,7 @@ fn main()->Result[i64,IoError]{
     }
     let byte:u8=66
     print_u64(u64.from(deref h.second[i64,u8](ref value,ref byte)))?
-    print_u64(u64.from(deref h.second[i64,'_,u8,'_](ref value,ref byte)))?
+    print_u64(u64.from(deref h.second[i64,origin _,u8,origin _](ref value,ref byte)))?
     print_i64(deref h.nested(ref value))?
     print_i64(deref h.borrow[](ref value))?
     let view:h.ViewAlias[]=h.ViewAlias[]{data:b"AB"}

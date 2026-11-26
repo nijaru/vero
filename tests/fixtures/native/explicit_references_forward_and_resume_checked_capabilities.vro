@@ -4,15 +4,15 @@ fn read(value: ref i64) -> i64 { deref value }
 fn edit(value: mut i64) -> void { deref value = deref value + 1 }
 fn field(row: ref Row) -> ref Bytes { ref row.data }
 fn left(row: mut Row) -> mut i64 { mut row.left }
-fn choose['a, 'b, 'out](a: ref[a] i64, b: ref[b] i64, first: bool) -> ref[out] i64
-where 'a: 'out, 'b: 'out { if first { a } else { b } }
+fn choose[origin a, origin b, origin out](a: ref[a] i64, b: ref[b] i64, first: bool) -> ref[out] i64
+where origin a: out, origin b: out { if first { a } else { b } }
 fn prefix(view: ByteView, end: int) -> ByteView { view.slice(0, end) }
-fn shared_child['slot,'data](parent: ref[slot] mut[data] i64) -> ref[slot] i64 { ref deref deref parent }
-fn exclusive_child['slot,'data](parent: mut[slot] mut[data] i64) -> mut[slot] i64 { mut deref deref parent }
+fn shared_child[origin slot,origin data](parent: ref[slot] mut[data] i64) -> ref[slot] i64 { ref deref deref parent }
+fn exclusive_child[origin slot,origin data](parent: mut[slot] mut[data] i64) -> mut[slot] i64 { mut deref deref parent }
 fn snapshot(value: ref i64, ignored: i64) -> i64 { deref value }
-fn save['a](target: mut ByteView['a], source: ByteView['a]) -> void { deref target = source }
-fn save_child['a](target: mut ref[a] i64, source: ref[a] i64) -> void { deref target = source }
-fn choose_taken['a](a:mut[a] i64,b:mut[a] i64,first:bool)->mut[a] i64{
+fn save[origin a](target: mut ByteView[origin a], source: ByteView[origin a]) -> void { deref target = source }
+fn save_child[origin a](target: mut ref[a] i64, source: ref[a] i64) -> void { deref target = source }
+fn choose_taken[origin a](a:mut[a] i64,b:mut[a] i64,first:bool)->mut[a] i64{
     if first {return forward_taken(move a)}
     move b
 }

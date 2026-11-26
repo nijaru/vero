@@ -42,7 +42,7 @@ fn main() {
 fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     for source in [
         "fn main()->i64{var b=Bytes.new();let _=b.try_reserve(8);0}",
-        "import std.alloc\nfn grow['a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow(mut b)}",
+        "import std.alloc\nfn grow[origin a](b:mut[a] Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();grow(mut b)}",
         "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=Bytes.new();Buffer.try_reserve(mut b,0)}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -71,7 +71,7 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "T003",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();let _=Bytes['static].try_reserve(b,0);0}",
+            "fn main()->i64{var b=Bytes.new();let _=Bytes[origin static].try_reserve(b,0);0}",
             "T",
         ),
         (

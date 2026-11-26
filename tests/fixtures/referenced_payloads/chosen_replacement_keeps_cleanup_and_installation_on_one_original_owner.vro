@@ -1,9 +1,9 @@
 
-struct EditPair['a]{first:mut[a] i64,second:mut[a] i64}
-impl['a] Drop for EditPair['a]{fn drop(self:mut EditPair['a])->void{deref self.first=deref self.first+1;deref self.second=deref self.second+2}}
-enum PairWork['a]{Empty,Full(EditPair['a])}
-struct PairWorks['a]{left:PairWork['a],right:PairWork['a]}
-fn clear['a](first:bool,var left:PairWork['a],var right:PairWork['a])->PairWorks['a]{let destination=if first{mut left}else{mut right};deref destination=PairWork.Empty;PairWorks{left:move left,right:move right}}
+struct EditPair[origin a]{first:mut[a] i64,second:mut[a] i64}
+impl[origin a] Drop for EditPair[origin a]{fn drop(self:mut EditPair[origin a])->void{deref self.first=deref self.first+1;deref self.second=deref self.second+2}}
+enum PairWork[origin a]{Empty,Full(EditPair[origin a])}
+struct PairWorks[origin a]{left:PairWork[origin a],right:PairWork[origin a]}
+fn clear[origin a](first:bool,var left:PairWork[origin a],var right:PairWork[origin a])->PairWorks[origin a]{let destination=if first{mut left}else{mut right};deref destination=PairWork.Empty;PairWorks{left:move left,right:move right}}
 fn exercise(first:bool)->void{
     var n1=0;var n2=0;var m1=10;var m2=10
     {let left=PairWork.Full(EditPair{first:mut n1,second:mut n2});let right=PairWork.Full(EditPair{first:mut m1,second:mut m2});let PairWorks{left:left,right:right}=clear(first,move left,move right)}

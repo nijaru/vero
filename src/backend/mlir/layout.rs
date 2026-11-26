@@ -374,7 +374,8 @@ mod tests {
         use crate::ir::parameters::Argument;
         use crate::ir::{IntegerType, loans::Access, origins::Origin};
         let program =
-            crate::check_source("struct Holder['a,T]{data:ref[a] T}\nfn main()->i64{0}").unwrap();
+            crate::check_source("struct Holder[origin a,T]{data:ref[a] T}\nfn main()->i64{0}")
+                .unwrap();
         let integer = Ty::Integer(IntegerType::I64);
         let slice = Ty::Slice(Box::new(integer.clone()));
         let reference = |referent: Ty, access| Ty::Reference {

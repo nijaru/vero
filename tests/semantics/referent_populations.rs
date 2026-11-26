@@ -5,12 +5,12 @@ use support::{Directory, expect};
 // A packet owns its payload descriptor and borrows independently stored metadata.
 // The metadata may itself retain a payload after an ordinary helper call.
 const PACKETS: &str = r#"
-pub enum Slot['d]{Empty,Full(mut[d] Bytes)}
-pub struct Cell['d]{pub slot:Slot['d]}
-pub struct Packet['p,'d]{pub cell:mut[p] Cell['d],pub data:mut[d] Bytes}
-pub fn forward['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{items}
+pub enum Slot[origin d]{Empty,Full(mut[d] Bytes)}
+pub struct Cell[origin d]{pub slot:Slot[origin d]}
+pub struct Packet[origin p,origin d]{pub cell:mut[p] Cell[origin d],pub data:mut[d] Bytes}
+pub fn forward[origin p,origin d](items:List[Packet[origin p,origin d]])->List[Packet[origin p,origin d]]{items}
 pub fn identity[T](value:T)->T{value}
-pub fn relay['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{identity(forward(items))}
+pub fn relay[origin p,origin d](items:List[Packet[origin p,origin d]])->List[Packet[origin p,origin d]]{identity(forward(items))}
 "#;
 
 #[test]

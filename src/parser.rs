@@ -115,18 +115,42 @@ impl<'a> Parser<'a> {
         Ok((name.into(), token.span))
     }
 
-    fn origin(&mut self) -> Result<OriginExpr> {
-        if !matches!(self.peek().kind, Kind::Origin(_)) {
-            return Err(self.error("expected an apostrophe origin name"));
-        }
+    fn loop_label_name(&mut self) -> OriginExpr {
         let token = self.bump();
-        let Kind::Origin(name) = token.kind else {
-            unreachable!()
+        let Kind::Label(name) = token.kind else {
+            unreachable!("checked loop label")
         };
-        Ok(OriginExpr {
+        OriginExpr {
             name: name.into(),
             span: token.span,
-        })
+        }
+    }
+
+    fn at_origin_marker(&self) -> bool {
+        self.at(&Kind::Ident("origin"))
+            && self.tokens.as_slice()[1..]
+                .iter()
+                .find(|token| token.kind != Kind::Newline)
+                .is_some_and(|token| matches!(token.kind, Kind::Ident(_)))
+    }
+
+    fn named_origin(&mut self) -> Result<OriginExpr> {
+        let (name, span) = self.name()?;
+        Ok(OriginExpr { name, span })
+    }
+
+    fn marked_origin(&mut self) -> Result<OriginExpr> {
+        let start = self.expect(&Kind::Ident("origin"), "origin name, written origin name")?;
+        self.newlines();
+        let mut origin = self.named_origin()?;
+        origin.span = start.join(origin.span);
+        Ok(origin)
+    }
+
+    fn retired_origin(&self) -> Diagnostic {
+        self.error(
+            "apostrophes now mark loop labels; write origin name in a type argument or binder",
+        )
     }
 
     fn application_arguments(&mut self) -> Result<(Vec<TypeArg>, Span)> {
@@ -154,14 +178,17 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut terms = Vec::new();
         while !self.at(&Kind::RBracket) {
-            let origin = matches!(self.peek().kind, Kind::Origin(_))
+            if matches!(self.peek().kind, Kind::Label(_))
                 && !self
                     .tokens
                     .as_slice()
                     .get(1)
-                    .is_some_and(|t| t.kind == Kind::Colon);
-            terms.push(if origin {
-                BracketArg::Origin(self.origin()?)
+                    .is_some_and(|t| t.kind == Kind::Colon)
+            {
+                return Err(self.retired_origin());
+            }
+            terms.push(if self.at_origin_marker() {
+                BracketArg::Origin(self.marked_origin()?)
             } else {
                 BracketArg::Term(self.expr(0, true, true)?)
             });
@@ -194,11 +221,7 @@ impl<'a> Parser<'a> {
             self.newlines();
             self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
-            let requirement = if !matches!(self.peek().kind, Kind::Origin(_)) {
-                TypeArg::Type(self.ty(false)?)
-            } else {
-                TypeArg::Origin(self.origin()?)
-            };
+            let requirement = self.requirement(&longer, false)?;
             bounds.push(GenericBound {
                 subject: longer,
                 requirement,
@@ -627,7 +650,7 @@ impl<'a> Parser<'a> {
                     self.newlines();
                     bounds.push(GenericBound {
                         subject: parameter.clone(),
-                        requirement: self.type_arg()?,
+                        requirement: self.requirement(&parameter, true)?,
                     });
                     self.newlines();
                 }
@@ -897,10 +920,13 @@ impl<'a> Parser<'a> {
         let token = self.bump();
         let origin = if self.eat(&Kind::LBracket).is_some() {
             self.newlines();
-            let (name, span) = self.name()?;
+            if matches!(self.peek().kind, Kind::Label(_)) {
+                return Err(self.error("write the bare origin name in a ref or mut bracket"));
+            }
+            let origin = self.named_origin()?;
             self.newlines();
             self.expect(&Kind::RBracket, "']' after reference origin")?;
-            Some(OriginExpr { name, span })
+            Some(origin)
         } else {
             None
         };
@@ -1018,13 +1044,7 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut origins = Vec::new();
         while !self.at(&Kind::Where) && !self.at(&Kind::RBracket) {
-            self.expect(
-                &Kind::Ident("origin"),
-                "an origin binder, written origin name",
-            )?;
-            self.newlines();
-            let (name, span) = self.name()?;
-            origins.push(OriginExpr { name, span });
+            origins.push(self.marked_origin()?);
             self.newlines();
             if self.eat(&Kind::Comma).is_none() {
                 break;
@@ -1035,11 +1055,11 @@ impl<'a> Parser<'a> {
         if self.eat(&Kind::Where).is_some() {
             loop {
                 self.newlines();
-                let subject = self.invocation_argument()?;
+                let subject = self.type_arg()?;
                 self.newlines();
                 self.expect(&Kind::Colon, "':' in an invocation requirement")?;
                 self.newlines();
-                let requirement = self.invocation_argument()?;
+                let requirement = self.requirement(&subject, true)?;
                 bounds.push(GenericBound {
                     subject,
                     requirement,
@@ -1067,22 +1087,28 @@ impl<'a> Parser<'a> {
         Ok((start, Invocation { origins, bounds }))
     }
 
-    fn invocation_argument(&mut self) -> Result<TypeArg> {
-        if let Some(start) = self.eat(&Kind::Ident("origin")) {
-            self.newlines();
-            let (name, end) = self.name()?;
-            Ok(TypeArg::Origin(OriginExpr {
-                name,
-                span: start.join(end),
-            }))
+    fn requirement(&mut self, subject: &TypeArg, multiline: bool) -> Result<TypeArg> {
+        if matches!(self.peek().kind, Kind::Label(_)) {
+            return Err(self.retired_origin());
+        }
+        if matches!(subject, TypeArg::Origin(_)) {
+            if self.at_origin_marker() {
+                return Err(self.error("an origin outlives bound writes origin longer: shorter"));
+            }
+            Ok(TypeArg::Origin(self.named_origin()?))
+        } else if self.at_origin_marker() {
+            Ok(TypeArg::Origin(self.marked_origin()?))
         } else {
-            self.type_arg()
+            Ok(TypeArg::Type(self.ty(multiline)?))
         }
     }
 
     fn type_arg(&mut self) -> Result<TypeArg> {
-        if matches!(self.peek().kind, Kind::Origin(_)) {
-            Ok(TypeArg::Origin(self.origin()?))
+        if matches!(self.peek().kind, Kind::Label(_)) {
+            return Err(self.retired_origin());
+        }
+        if self.at_origin_marker() {
+            Ok(TypeArg::Origin(self.marked_origin()?))
         } else {
             Ok(TypeArg::Type(self.ty(true)?))
         }
@@ -1408,7 +1434,7 @@ impl<'a> Parser<'a> {
                 }
                 Kind::Break | Kind::Continue => self.jump()?,
                 Kind::While => self.while_stmt()?,
-                Kind::Origin(_) if self.labeled_while() => self.while_stmt()?,
+                Kind::Label(_) if self.labeled_while() => self.while_stmt()?,
                 _ => {
                     let value = self.expr(0, true, false)?;
                     let assignment = match self.peek().kind {
@@ -1479,8 +1505,8 @@ impl<'a> Parser<'a> {
 
     fn jump(&mut self) -> Result<Stmt> {
         let token = self.bump();
-        let label = if matches!(self.peek().kind, Kind::Origin(_)) {
-            Some(self.origin()?)
+        let label = if matches!(self.peek().kind, Kind::Label(_)) {
+            Some(self.loop_label_name())
         } else {
             None
         };
@@ -1511,10 +1537,10 @@ impl<'a> Parser<'a> {
     }
 
     fn loop_label(&mut self) -> Result<Option<OriginExpr>> {
-        if !matches!(self.peek().kind, Kind::Origin(_)) {
+        if !matches!(self.peek().kind, Kind::Label(_)) {
             return Ok(None);
         }
-        let label = self.origin()?;
+        let label = self.loop_label_name();
         self.expect(&Kind::Colon, "':' after loop label")?;
         Ok(Some(label))
     }
@@ -2018,7 +2044,7 @@ impl<'a> Parser<'a> {
             }
             Kind::If => return self.if_expr(multiline),
             Kind::Match => return self.match_expr(multiline),
-            Kind::Loop | Kind::Origin(_) => return self.loop_expr(),
+            Kind::Loop | Kind::Label(_) => return self.loop_expr(),
             _ => return Err(self.error("expected an expression")),
         };
         Ok(Expr { kind, span: start })
@@ -2480,7 +2506,7 @@ mod tests {
     #[test]
     fn named_result_annotations_preserve_omission_and_written_types() {
         let module = parse(
-            "fn omitted() {}\nfn named() -> void {}\nfn structural() -> () {}\nfn bounded['a,'b](value:ref[a] i64) where 'a:'b {}",
+            "fn omitted() {}\nfn named() -> void {}\nfn structural() -> () {}\nfn bounded[origin a,origin b](value:ref[a] i64) where origin a:b {}",
             0,
         ).unwrap();
         let functions = module
@@ -2589,7 +2615,7 @@ mod tests {
 
     #[test]
     fn implementations_preserve_member_visibility_receiver_bindings_and_spans() {
-        let source = "impl Counter {\n pub fn peek['a](self:mut[a] Counter)->ref[a] i64 { ref self.value }\n fn new()->Counter { Counter{value:0} }\n}";
+        let source = "impl Counter {\n pub fn peek[origin a](self:mut[a] Counter)->ref[a] i64 { ref self.value }\n fn new()->Counter { Counter{value:0} }\n}";
         let module = parse(source, 2).unwrap();
         let Decl::Implementation {
             ty,
@@ -2623,7 +2649,7 @@ mod tests {
 
     #[test]
     fn implementation_origins_and_bounds_scope_over_member_headers() {
-        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:ref Row['data])->ByteView['data]{self.data} }";
+        let source = "impl[origin data,origin short] Row[origin data] where origin data:short { pub fn read[origin out](self:ref Row[origin data])->ByteView[origin data]{self.data} }";
         let module = parse(source, 0).unwrap();
         let Decl::Implementation {
             parameters,
@@ -2665,7 +2691,7 @@ mod tests {
 
     #[test]
     fn aliases_preserve_public_names_target_types_and_declaration_spans() {
-        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=ref[static] i64\ntype Ref['a,'b]=ref[a] i64 where 'a:'b\nfn main()->i64{0}";
+        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=ref[static] i64\ntype Ref[origin a,origin b]=ref[a] i64 where origin a:b\nfn main()->i64{0}";
         let module = parse(text, 3).unwrap();
         let Decl::Alias {
             name,
@@ -2723,7 +2749,7 @@ mod tests {
         );
         assert_eq!(
             &text[span.start..span.end],
-            "type Ref['a,'b]=ref[a] i64 where 'a:'b"
+            "type Ref[origin a,origin b]=ref[a] i64 where origin a:b"
         );
         for invalid in ["type", "type A", "type A=", "type A=i64 type B=bool"] {
             assert!(parse(invalid, 0).is_err(), "{invalid}");
@@ -3182,8 +3208,7 @@ pub fn handle(var
 
     #[test]
     fn record_bindings_preserve_written_order_aliases_and_member_spans() {
-        let text =
-            "fn f()->i64{var mod.Pair['a,'static]{\nright:_,\nleft:local,\n}=move owner;local}";
+        let text = "fn f()->i64{var mod.Pair[origin a,origin static]{\nright:_,\nleft:local,\n}=move owner;local}";
         let module = parse(text, 0).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!("function");
@@ -3215,7 +3240,7 @@ pub fn handle(var
         );
         assert_eq!(
             &text[path.span.start..path.span.end],
-            "mod.Pair['a,'static]"
+            "mod.Pair[origin a,origin static]"
         );
         assert!(*mutable);
         assert_eq!(
@@ -3243,7 +3268,7 @@ pub fn handle(var
 
     #[test]
     fn nested_references_and_heterogeneous_type_arguments_preserve_spans() {
-        let text = "fn f['a](x: mut[a] ref mut rows.Item, y: Slice['a, List[Result[ref Item, E]]]) -> ByteView['_] {}";
+        let text = "fn f[origin a](x: mut[a] ref mut rows.Item, y: Slice[origin a, List[Result[ref Item, E]]]) -> ByteView[origin _] {}";
         let module = parse(text, 5).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -3300,7 +3325,7 @@ pub fn handle(var
 
     #[test]
     fn function_origin_headers_treat_newlines_as_whitespace_until_body() {
-        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nvar\nleft\n:\nmut[a]\n\n\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\nmut deref left\n}";
+        let text = "pub\nfn\nchoose\n[\norigin a,\norigin b,\norigin out,\n]\n(\nvar\nleft\n:\nmut[a]\n\n\nrows\n.\nItem,\nright: ByteView\n[\norigin b\n],\n)\n->\nByteView\n[\norigin out\n]\nwhere\norigin\na\n:\nout,\norigin b:\nout,\n{\nmut deref left\n}";
         let module = parse(text, 8).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -3338,7 +3363,7 @@ pub fn handle(var
         };
         assert!(matches!(place.kind, ExprKind::Deref(_)));
 
-        let compact = "fn choose['a,'b,'out](left: ByteView['a], right: ByteView['b]) -> ByteView['out] where 'a:'out, 'b:'out { left }";
+        let compact = "fn choose[origin a,origin b,origin out](left: ByteView[origin a], right: ByteView[origin b]) -> ByteView[origin out] where origin a:out, origin b:out { left }";
         assert!(parse(compact, 0).is_ok());
     }
 
@@ -3382,18 +3407,20 @@ pub fn handle(var
     #[test]
     fn nominal_origin_headers_preserve_names_bounds_and_spans() {
         for text in [
-            "pub struct Entry['a,'b] where 'a:'b { field:ByteView['a]\nother:ByteView['b] }\nenum Choice['a] where 'a:'static { Good(ByteView['a]), Empty }",
-            "pub\nstruct\nEntry\n[\n'a,\n'b,\n]\nwhere\n'a\n:\n'b,\n{ field:ByteView['a]\nother:ByteView['b] }\nenum\nChoice\n[\n'a,\n]\nwhere\n'a\n:\n'static,\n{ Good(ByteView['a]), Empty }",
+            "pub struct Entry[origin a,origin b] where origin a:b { field:ByteView[origin a]\nother:ByteView[origin b] }\nenum Choice[origin a] where origin a:static { Good(ByteView[origin a]), Empty }",
+            "pub\nstruct\nEntry\n[\norigin a,\norigin b,\n]\nwhere\norigin a\n:\nb,\n{ field:ByteView[origin a]\nother:ByteView[origin b] }\nenum\nChoice\n[\norigin a,\n]\nwhere\norigin a\n:\nstatic,\n{ Good(ByteView[origin a]), Empty }",
         ] {
             let module = parse(text, 6).unwrap();
             assert_eq!(module.declarations.len(), 2);
-            let check_origin = |origin: &OriginExpr, expected: &str| {
+            let check_origin = |origin: &OriginExpr, expected: &str, marked| {
                 assert_eq!(origin.name, expected);
                 assert_eq!(origin.span.source, 6);
-                assert_eq!(
-                    &text[origin.span.start..origin.span.end],
-                    format!("'{expected}")
-                );
+                let slice = &text[origin.span.start..origin.span.end];
+                if marked {
+                    assert_eq!(slice, format!("origin {expected}"));
+                } else {
+                    assert_eq!(slice, expected);
+                }
             };
             let Decl::Record {
                 name,
@@ -3410,11 +3437,11 @@ pub fn handle(var
             assert_eq!(name, "Entry");
             assert!(*public);
             assert_eq!(origins.len(), 2);
-            check_origin(origins[0].origin().unwrap(), "a");
-            check_origin(origins[1].origin().unwrap(), "b");
+            check_origin(origins[0].origin().unwrap(), "a", true);
+            check_origin(origins[1].origin().unwrap(), "b", true);
             assert_eq!(bounds.len(), 1);
-            check_origin(bounds[0].subject.origin().unwrap(), "a");
-            check_origin(bounds[0].requirement.origin().unwrap(), "b");
+            check_origin(bounds[0].subject.origin().unwrap(), "a", true);
+            check_origin(bounds[0].requirement.origin().unwrap(), "b", false);
             assert_eq!(fields.len(), 2);
             for (field, origin_name) in fields.iter().zip(["a", "b"]) {
                 let (path, args) = named(&field.ty);
@@ -3423,10 +3450,10 @@ pub fn handle(var
                 let TypeArg::Origin(origin) = &args[0] else {
                     panic!()
                 };
-                check_origin(origin, origin_name);
+                check_origin(origin, origin_name, true);
                 assert_eq!(
                     &text[field.span.start..field.span.end],
-                    format!("{}:ByteView['{origin_name}]", field.name)
+                    format!("{}:ByteView[origin {origin_name}]", field.name)
                 );
             }
             assert_eq!(fields[0].name, "field");
@@ -3450,14 +3477,17 @@ pub fn handle(var
             assert_eq!(name, "Choice");
             assert!(!public);
             assert_eq!(origins.len(), 1);
-            check_origin(origins[0].origin().unwrap(), "a");
+            check_origin(origins[0].origin().unwrap(), "a", true);
             assert_eq!(bounds.len(), 1);
-            check_origin(bounds[0].subject.origin().unwrap(), "a");
-            check_origin(bounds[0].requirement.origin().unwrap(), "static");
+            check_origin(bounds[0].subject.origin().unwrap(), "a", true);
+            check_origin(bounds[0].requirement.origin().unwrap(), "static", false);
             assert_eq!(variants.len(), 2);
             assert_eq!(variants[0].name, "Good");
             let payload = variants[0].payload.as_ref().unwrap();
-            assert_eq!(&text[payload.span.start..payload.span.end], "ByteView['a]");
+            assert_eq!(
+                &text[payload.span.start..payload.span.end],
+                "ByteView[origin a]"
+            );
             assert!(matches!(&named(payload).1[0], TypeArg::Origin(o) if o.name == "a"));
             assert_eq!(variants[1].name, "Empty");
             assert!(variants[1].payload.is_none());
@@ -3465,7 +3495,7 @@ pub fn handle(var
             assert!(text[span.start..].starts_with("enum"));
             assert_eq!(span.end, text.len());
         }
-        for text in ["struct Item['a] {}", "enum Item['a] {}"] {
+        for text in ["struct Item[origin a] {}", "enum Item[origin a] {}"] {
             assert!(parse(text, 0).is_ok(), "{text}");
         }
     }
@@ -3474,16 +3504,16 @@ pub fn handle(var
     fn nominal_headers_reject_malformed_syntax() {
         for text in [
             "struct Entry[] {}",
-            "struct Entry['a 'b] {}",
-            "enum Choice['a {}",
-            "struct Entry['a] where {}",
-            "enum Choice['a] where 'a {}",
-            "struct Entry['a] where 'a: {}",
-            "enum Choice['a] where 'a:'b 'b:'static {}",
-            "struct Entry['a]; {}",
-            "enum Choice['a] where 'a:'static",
-            "struct Entry['a] { field\n:ByteView['a] }",
-            "enum Choice['a] { Good\n(ByteView['a]) }",
+            "struct Entry[origin a 'b] {}",
+            "enum Choice[origin a {}",
+            "struct Entry[origin a] where {}",
+            "enum Choice[origin a] where origin a {}",
+            "struct Entry[origin a] where origin a: {}",
+            "enum Choice[origin a] where origin a:b origin b:static {}",
+            "struct Entry[origin a]; {}",
+            "enum Choice[origin a] where origin a:static",
+            "struct Entry[origin a] { field\n:ByteView[origin a] }",
+            "enum Choice[origin a] { Good\n(ByteView[origin a]) }",
         ] {
             let error = parse(text, 7).unwrap_err();
             assert_eq!(error.code, "parse", "{text}");
@@ -3606,7 +3636,7 @@ pub fn handle(var
             "ref mut[a] Item",
             "mut[a] ref ref Item",
         ] {
-            let source = format!("type Nested['a] = {ty}");
+            let source = format!("type Nested[origin a] = {ty}");
             let module = parse(&source, 7).unwrap();
             let Decl::Alias {
                 ty: mut referent, ..
@@ -3781,7 +3811,7 @@ pub fn handle(var
 
     #[test]
     fn call_origin_arguments_preserve_order_spans_and_list_continuations() {
-        let source = "fn f()->void{module.forward[\n'a,\n'_,\n'static,\n](1)}";
+        let source = "fn f()->void{module.forward[\norigin a,\norigin _,\norigin static,\n](1)}";
         let program = parse(source, 0).unwrap();
         let Decl::Function(function) = &program.declarations[0] else {
             panic!("function")
@@ -3810,16 +3840,16 @@ pub fn handle(var
         for origin in origins {
             assert_eq!(
                 &source[origin.span.start..origin.span.end],
-                format!("'{}", origin.name)
+                format!("origin {}", origin.name)
             );
         }
         assert_eq!(args.len(), 1);
         assert_eq!(
             &source[expression.span.start..expression.span.end],
-            "module.forward[\n'a,\n'_,\n'static,\n](1)"
+            "module.forward[\norigin a,\norigin _,\norigin static,\n](1)"
         );
-        assert!(parse("fn f()->void{(g['static]\n(1))}", 0).is_ok());
-        let separated = body("g['static]\n(x)");
+        assert!(parse("fn f()->void{(g[origin static]\n(1))}", 0).is_ok());
+        let separated = body("g[origin static]\n(x)");
         assert!(matches!(
             &separated.statements[0].kind,
             StmtKind::Expr(Expr {
@@ -3895,18 +3925,23 @@ pub fn handle(var
         for text in [
             "fn f[]() -> void {}",
             "fn f() -> void where {}",
-            "fn f() -> void where 'a {}",
-            "fn f() -> void where 'a: {}",
-            "fn f() -> void where 'a:'b 'c:'d {}",
+            "fn f() -> void where origin a {}",
+            "fn f() -> void where origin a: {}",
+            "fn f() -> void where origin a:b origin c:d {}",
             "fn f(x:ref &) -> void {}",
             "fn f(x: mut 'a Item) -> void {}",
+            "fn f['a](x:ref[a] i64) {}",
+            "fn f(x:ByteView['static]) {}",
+            "fn f(x:ref['static] i64) {}",
+            "fn f(){g['static]()}",
+            "fn f[origin a,origin b]() where origin a: origin b {}",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");
         }
         // The parser preserves nominal origin applications; their support and
         // origin relationships are deliberately decided by the checker.
-        assert!(parse("fn f(x: Custom['a]) -> Custom['static] {}", 0).is_ok());
-        let text = "fn f['a](x: mut List[ref[a] Item]) -> ByteView['a] where 'a:'a { mut deref x }";
+        assert!(parse("fn f(x: Custom[origin a]) -> Custom[origin static] {}", 0).is_ok());
+        let text = "fn f[origin a](x: mut List[ref[a] Item]) -> ByteView[origin a] where origin a:a { mut deref x }";
         for (end, _) in text.char_indices() {
             if let Err(error) = parse(&text[..end], 0) {
                 assert!(error.span.end <= end);
@@ -4004,10 +4039,10 @@ pub fn handle(var
     fn invocation_for_lists_scope_origin_binders_and_domain_predicates() {
         for source in [
             "type Inspect=for[origin a] fnptr(ref[a] i64)->i64",
-            "type Inspect=for[origin a,origin b where origin a:origin b] fnptr(ref[a] i64)->ref[b] i64",
+            "type Inspect=for[origin a,origin b where origin a:b] fnptr(ref[a] i64)->ref[b] i64",
             "type Inspect[T]=for[where T:Copy] fnptr(T)->bool",
             "type Inspect[T]=for[origin a where T:origin a] fnptr(ref[a] T)->bool",
-            "type Inspect=for[\norigin a,\nwhere origin a:origin static,\n] fnptr(ref[a] i64)->i64",
+            "type Inspect=for[\norigin a,\nwhere origin a:static,\n] fnptr(ref[a] i64)->i64",
         ] {
             let module = parse(source, 3).unwrap();
             let Decl::Alias { ty, .. } = &module.declarations[0] else {

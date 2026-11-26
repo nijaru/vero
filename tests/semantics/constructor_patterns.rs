@@ -71,7 +71,7 @@ fn recursive_constructors_reject_gaps_refutable_declarations_and_bad_ownership()
             "B004",
         ),
         (
-            "enum E{A(i64)};struct Holder['d]{r:mut[d] E};fn f['h,'d](v:mut[h] Holder['d])->mut[d] i64{match v{Holder{r:E.A(n)}=>{n}}}",
+            "enum E{A(i64)};struct Holder[origin d]{r:mut[d] E};fn f[origin h,origin d](v:mut[h] Holder[origin d])->mut[d] i64{match v{Holder{r:E.A(n)}=>{n}}}",
             "B003",
         ),
         (
@@ -133,9 +133,9 @@ fn signed(v:Result[Result[i8,never],never])->i64{
 fn extract[T](v:Result[Result[T,never],never])->T{let Ok(Ok(n))=v;n}
 enum Watched{Item(i64),Empty}
 impl Drop for Watched{fn drop(self:mut Watched)->void{match ref deref self{Watched.Item(n)=>{let _=print_i64(deref n)},Watched.Empty=>{()}}}}
-struct Holder['d]{r:mut[d] Watched}
-fn detached['d](v:Holder['d])->mut[d] i64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
-fn borrowed['h,'d](v:mut[h] Holder['d])->mut[h] i64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
+struct Holder[origin d]{r:mut[d] Watched}
+fn detached[origin d](v:Holder[origin d])->mut[d] i64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
+fn borrowed[origin h,origin d](v:mut[h] Holder[origin d])->mut[h] i64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
 fn inspect(v:ref Holder)->i64{match v{Holder{r:Watched.Item(n)}=>{deref n},Holder{r:Watched.Empty}=>{0}}}
 enum Inner{Only(never)}
 enum Outer{Dead(Inner),Live(bool)}

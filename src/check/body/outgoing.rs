@@ -525,9 +525,9 @@ mod tests {
             // Error payloads here are Shared (Ex beneath Result is guarded).
             // A continuing Ex caller slot still provides an observable port.
             let header = if input == "slot" {
-                "fn ghost['a,'slot](p:mut[slot] mut[a] i64)"
+                "fn ghost[origin a,origin slot](p:mut[slot] mut[a] i64)"
             } else {
-                "fn ghost['a](p:mut[a] i64)"
+                "fn ghost[origin a](p:mut[a] i64)"
             };
             let source = format!(
                 "struct Pair{{a:i64,b:i64}}\nfn stop()->never{{stop()}}\n{header}->{result}{{{body}}}\nfn target(a:i64,b:i64)->i64{{a+b}}\nfn main()->i64{{0}}"
@@ -561,10 +561,10 @@ mod tests {
     fn referenced_slot_observations_survive_taken_pointer_rebinding() {
         let syntax = crate::parser::parse(
             r#"
-            struct Row['data] { v: ByteView['data] }
-            fn rebind['row,'data](var old: mut[row] Row['data],
-                replacement: mut[row] Row['data]) -> mut[row] ByteView['data]
-            where 'data:'row {
+            struct Row[origin data] { v: ByteView[origin data] }
+            fn rebind[origin row,origin data](var old: mut[row] Row[origin data],
+                replacement: mut[row] Row[origin data]) -> mut[row] ByteView[origin data]
+            where origin data:row {
                 old = move replacement
                 mut old.v
             }

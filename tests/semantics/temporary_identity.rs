@@ -2,7 +2,7 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
-const TOKEN: &str = "struct Token['a]{counter:mut[a] int};impl['a] Drop for Token['a]{fn drop(self:mut Token['a])->void{deref self.counter=deref self.counter+1}};";
+const TOKEN: &str = "struct Token[origin a]{counter:mut[a] int};impl[origin a] Drop for Token[origin a]{fn drop(self:mut Token[origin a])->void{deref self.counter=deref self.counter+1}};";
 
 #[test]
 fn redundant_move_preserves_an_exclusively_borrowing_temporary_owner() {

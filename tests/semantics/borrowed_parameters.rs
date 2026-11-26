@@ -64,8 +64,8 @@ fn target_parameters_do_not_expose_the_hidden_slot_or_erase_loans() {
 #[test]
 fn formatter_preserves_the_side_of_the_colon_that_has_the_access_prefix() {
     let formatted = vero::format_source(
-        "fn lend['a](mut[a]   value: int)->mut[a] int {mut value}\n\
-         fn forward['a](value:mut[a]int)->mut[a]int{value}",
+        "fn lend[origin a](mut[a]   value: int)->mut[a] int {mut value}\n\
+         fn forward[origin a](value:mut[a]int)->mut[a]int{value}",
     )
     .unwrap();
     assert!(formatted.contains("(mut[a] value: int)"), "{formatted}");

@@ -74,7 +74,7 @@ fn extraction_does_not_invent_empty_errors_convert_or_bypass_ownership() {
             "borrowed",
         ),
         (
-            "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn f()->ByteView['static]{let owner=Bytes.new();pure(owner.view())?}",
+            "fn pure[T](value:T)->Result[T,never]{Ok(value)}\nfn f()->ByteView[origin static]{let owner=Bytes.new();pure(owner.view())?}",
             "B003",
             "",
         ),

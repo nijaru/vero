@@ -217,7 +217,7 @@ to stderr, and exits with status 2 if the diagnostic write succeeds.
 
 ### Reuse the byte-key map
 
-`ByteMap['keys, V]` is a local library with borrowed lookup, mutable lookup,
+`ByteMap[origin keys, V]` is a local library with borrowed lookup, mutable lookup,
 and fallible insertion for arbitrary owned values `V`. Replacement returns
 the old value; allocation refusal returns the uninserted value.
 `try_get_or_insert(key, default)` lends the value for an in-place update. It

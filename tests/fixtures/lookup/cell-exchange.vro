@@ -1,5 +1,5 @@
-struct Cell['key] { key: ref[key] int, value: int }
-fn advance['slot, 'data, 'key](slot: mut[slot] mut[data] Cell['key], spare: mut[data] Cell['key]) -> mut[data] Cell['key] {
+struct Cell[origin key] { key: ref[key] int, value: int }
+fn advance[origin slot, origin data, origin key](slot: mut[slot] mut[data] Cell[origin key], spare: mut[data] Cell[origin key]) -> mut[data] Cell[origin key] {
     replace(slot, spare)
 }
 fn main() -> i64 {

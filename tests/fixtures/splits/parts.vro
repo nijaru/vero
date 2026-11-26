@@ -1,11 +1,11 @@
-pub fn split['s, T](data: mut[s] Slice[T], mid: int)
+pub fn split[origin s, T](data: mut[s] Slice[T], mid: int)
     -> (mut[s] Slice[T], mut[s] Slice[T]) {
     data.split_at_mut(mid)
 }
 
 pub fn relay[T](value: T) -> T { value }
 
-pub fn nested['s, T](data: mut[s] Slice[T])
+pub fn nested[origin s, T](data: mut[s] Slice[T])
     -> ((mut[s] Slice[T], mut[s] Slice[T]), mut[s] Slice[T]) {
     let halves = split(data, 2)
     let right = halves.1

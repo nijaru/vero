@@ -67,7 +67,7 @@ fn shared_search_results_retain_sequence_and_backing_loans_until_their_last_use(
 import "search.vro" as search
 struct Token{id:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
-struct Row['data]{key:ref[data] int,token:Token}
+struct Row[origin data]{key:ref[data] int,token:Token}
 fn before(row:ref Row,key:ref int)->bool{deref row.key<deref key}
 "#;
     let use_result = "match found{Ok(row)=>{let _=print_int(deref row.key)},Err(_)=>{}}";

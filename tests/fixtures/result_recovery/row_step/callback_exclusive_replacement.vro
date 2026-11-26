@@ -1,15 +1,15 @@
-struct Row['a] { target: mut[a] i64, id: i64 }
-impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
-struct Spare['a] { target: mut[a] i64 }
+struct Row[origin a] { target: mut[a] i64, id: i64 }
+impl[origin a] Drop for Row[origin a] { fn drop(self: mut Row[origin a]) { let _ = print_i64(self.id) } }
+struct Spare[origin a] { target: mut[a] i64 }
 struct Refused[T] { item: T, reason: i64 }
-type Step['a] = fnptr(Row['a], Spare['a]) -> Result[void, Refused[Row['a]]]
-fn original['a](row: Row['a], _spare: Spare['a]) -> Result[void, Refused[Row['a]]] { Err(Refused { item: row, reason: 0 }) }
-fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, Refused[Row['a]]] {
+type Step[origin a] = fnptr(Row[origin a], Spare[origin a]) -> Result[void, Refused[Row[origin a]]]
+fn original[origin a](row: Row[origin a], _spare: Spare[origin a]) -> Result[void, Refused[Row[origin a]]] { Err(Refused { item: row, reason: 0 }) }
+fn replacement[origin a](row: Row[origin a], spare: Spare[origin a]) -> Result[void, Refused[Row[origin a]]] {
     let _ = row
     let Spare { target } = spare
     Err(Refused { item: Row { target, id: 3 }, reason: 1 })
 }
-fn attempt['a](row: Row['a], spare: Spare['a], policy: Step['a]) -> Result[void, Refused[Row['a]]] {
+fn attempt[origin a](row: Row[origin a], spare: Spare[origin a], policy: Step[origin a]) -> Result[void, Refused[Row[origin a]]] {
     policy(row, spare)
 }
 fn exercise(replace: bool) {

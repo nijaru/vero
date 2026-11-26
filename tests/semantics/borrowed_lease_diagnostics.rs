@@ -671,11 +671,11 @@ fn main()->Result[i64,IoError]{{
 #[test]
 fn shared_message_batches_with_opaque_owners_do_not_expand_metadata_case_products() {
     let fields = (0..10)
-        .map(|index| format!("f{index}:Result[ByteView['a],i64]"))
+        .map(|index| format!("f{index}:Result[ByteView[origin a],i64]"))
         .collect::<Vec<_>>()
         .join(",");
     let source = format!(
-        "struct Batch['a]{{{fields}}}\nstruct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}\nfn attempt['a,T](ok:bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{\n if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}\n}}\nfn forward['a](meta:Batch['a],left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected['a,mut[a] i64]]{{\n attempt(false,meta,left,right)\n}}"
+        "struct Batch[origin a]{{{fields}}}\nstruct Rejected[origin a,T]{{item:T,state:T,meta:Batch[origin a]}}\nfn attempt[origin a,T](ok:bool,meta:Batch[origin a],item:T,state:T)->Result[T,Rejected[origin a,T]]{{\n if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}\n}}\nfn forward[origin a](meta:Batch[origin a],left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected[origin a,mut[a] i64]]{{\n attempt(false,meta,left,right)\n}}"
     );
     vero::check_source(&source).unwrap();
 }
@@ -685,13 +685,13 @@ fn known_only_message_batches_do_not_expand_opaque_owner_cases() {
     // Known Shared ports need ordinary reference analysis, not a Cartesian
     // product of source/result tags for an interface with no opaque owners.
     let fields = (0..10)
-        .map(|index| format!("f{index}:Result[ByteView['a],i64]"))
+        .map(|index| format!("f{index}:Result[ByteView[origin a],i64]"))
         .collect::<Vec<_>>()
         .join(",");
     let source = format!(
-        "struct Batch['a]{{{fields}}}
-fn relay['a,T](batch:Batch['a])->Batch['a]{{batch}}
-fn forward['a](batch:Batch['a])->Batch['a]{{relay['a,i64](batch)}}
+        "struct Batch[origin a]{{{fields}}}
+fn relay[origin a,T](batch:Batch[origin a])->Batch[origin a]{{batch}}
+fn forward[origin a](batch:Batch[origin a])->Batch[origin a]{{relay[origin a,i64](batch)}}
 fn main()->i64{{0}}"
     );
     vero::check_source(&source).unwrap();

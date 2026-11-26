@@ -61,12 +61,12 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "custom Drop",
         ),
         (
-            "struct R{flag:bool,n:i64};enum E['d]{Full(mut[d] R),Empty};fn f['h,'d](v:mut[h] E['d])->mut[d] i64{match v{E.Full(R{flag:true,n})=>{n},E.Full(R{flag:false,n})=>{n},E.Empty=>{loop{}}}}",
+            "struct R{flag:bool,n:i64};enum E[origin d]{Full(mut[d] R),Empty};fn f[origin h,origin d](v:mut[h] E[origin d])->mut[d] i64{match v{E.Full(R{flag:true,n})=>{n},E.Full(R{flag:false,n})=>{n},E.Empty=>{loop{}}}}",
             "B003",
             "",
         ),
         (
-            "struct R{flag:bool,n:i64};enum E['d]{Full(mut[d] R),Empty};fn f(v:ref E)->void{let _=match v{E.Full(R{flag:true,n})=>{deref n=1},_=>{()}}}",
+            "struct R{flag:bool,n:i64};enum E[origin d]{Full(mut[d] R),Empty};fn f(v:ref E)->void{let _=match v{E.Full(R{flag:true,n})=>{deref n=1},_=>{()}}}",
             "B004",
             "",
         ),
@@ -165,9 +165,9 @@ fn extract[T](v:Result[Wrap[T],never])->T{
 }
 struct Watched{flag:bool,code:u8,value:i64}
 impl Drop for Watched{fn drop(self:mut Watched)->void{let _=print_i64(self.value)}}
-struct Layer['d]{inner:mut[d] Watched}
-enum Borrow['d]{Full(Layer['d]),Empty}
-fn project['d](v:Borrow['d])->mut[d] i64{
+struct Layer[origin d]{inner:mut[d] Watched}
+enum Borrow[origin d]{Full(Layer[origin d]),Empty}
+fn project[origin d](v:Borrow[origin d])->mut[d] i64{
     match v{
         Borrow.Full(Layer{inner:Watched{flag:true,code:0..=9,value}})=>{value},
         Borrow.Full(Layer{inner:Watched{flag:true,code:10..=255,value}})=>{value},

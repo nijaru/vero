@@ -1,8 +1,8 @@
 
-struct Pair['a]{first:mut[a] i64,second:mut[a] i64}
-struct Pairs['a]{left:Pair['a],right:Pair['a]}
-fn swap_one['a](var value:Pair['a])->Pair['a]{swap(mut value.first,mut value.second);move value}
-fn swap_pair['a](first:bool,left:Pair['a],right:Pair['a])->Pairs['a]{if first{Pairs{left:swap_one(move left),right:move right}}else{Pairs{left:move left,right:swap_one(move right)}}}
+struct Pair[origin a]{first:mut[a] i64,second:mut[a] i64}
+struct Pairs[origin a]{left:Pair[origin a],right:Pair[origin a]}
+fn swap_one[origin a](var value:Pair[origin a])->Pair[origin a]{swap(mut value.first,mut value.second);move value}
+fn swap_pair[origin a](first:bool,left:Pair[origin a],right:Pair[origin a])->Pairs[origin a]{if first{Pairs{left:swap_one(move left),right:move right}}else{Pairs{left:move left,right:swap_one(move right)}}}
 fn exercise(first:bool)->void{
     var n1=1;var n2=2;var m1=10;var m2=20
     {

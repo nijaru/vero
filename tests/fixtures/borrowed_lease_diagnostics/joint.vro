@@ -1,28 +1,28 @@
-pub struct Batch['data] {
-    pub first: Result[ByteView['data], i64],
-    pub second: Result[ByteView['data], i64]
+pub struct Batch[origin data] {
+    pub first: Result[ByteView[origin data], i64],
+    pub second: Result[ByteView[origin data], i64]
 }
-pub struct Rejected['data, T] {
+pub struct Rejected[origin data, T] {
     pub item: T,
     pub state: T,
-    pub metadata: Batch['data]
+    pub metadata: Batch[origin data]
 }
-pub fn empty['data, 'loan](
+pub fn empty[origin data, origin loan](
     good: bool, left: mut[loan] i64, right: mut[loan] i64
-) -> Result[mut[loan] i64, Rejected['data, mut[loan] i64]] {
-    let metadata: Batch['data] = Batch { first: Err(0), second: Err(0) }
+) -> Result[mut[loan] i64, Rejected[origin data, mut[loan] i64]] {
+    let metadata: Batch[origin data] = Batch { first: Err(0), second: Err(0) }
     attempt(good, metadata, left, right)
 }
 
-pub fn forward['data, 'loan](
-    good: bool, metadata: Batch['data], left: mut[loan] i64, right: mut[loan] i64
-) -> Result[mut[loan] i64, Rejected['data, mut[loan] i64]] {
+pub fn forward[origin data, origin loan](
+    good: bool, metadata: Batch[origin data], left: mut[loan] i64, right: mut[loan] i64
+) -> Result[mut[loan] i64, Rejected[origin data, mut[loan] i64]] {
     attempt(good, metadata, left, right)
 }
 
-pub fn attempt['data, T](
-    good: bool, metadata: Batch['data], item: T, state: T
-) -> Result[T, Rejected['data, T]] {
+pub fn attempt[origin data, T](
+    good: bool, metadata: Batch[origin data], item: T, state: T
+) -> Result[T, Rejected[origin data, T]] {
     if good {
         let _ = state
         let _ = metadata

@@ -10,15 +10,15 @@ fn alternatives_share_names_types_and_joint_match_coverage() {
         "fn f[T](v:Result[T,T])->T{match v{Ok(x)|Err(x)=>{x}}}",
         "enum E[T]{A(T),B(T)};fn make[T](x:T)->E[T]{E.A(x)};fn f()->i16{let e=make(1);match e{E.A(-128..=127)=>{loop{}},E.B(0..=255)=>{loop{}},E.A(n)|E.B(n)=>{n}}}",
         "fn f[T:Copy](v:Result[T,T])->T{match v{Ok(x)|Err(x)=>{let y=x;x}}}",
-        "fn f['a,'b,'r](v:Result[ref[a] i64,ref[b] i64])->ref[r] i64 where 'a:'r,'b:'r{match v{Ok(x)|Err(x)=>{x}}}",
-        "struct R['a]{r:ref[a] i64};fn f['a,'b](v:Result[R['a],R['b]])->R['a] where 'a:'b,'b:'a{match v{Ok(x)|Err(x)=>{x}}}",
-        "enum E{A(i64),B(i64)};struct H['d]{r:mut[d] E};fn f['d](v:H['d])->mut[d] i64{match v{H{r:E.A(n)}|H{r:E.B(n)}=>{n}}}",
+        "fn f[origin a,origin b,origin r](v:Result[ref[a] i64,ref[b] i64])->ref[r] i64 where origin a:r,origin b:r{match v{Ok(x)|Err(x)=>{x}}}",
+        "struct R[origin a]{r:ref[a] i64};fn f[origin a,origin b](v:Result[R[origin a],R[origin b]])->R[origin a] where origin a:b,origin b:a{match v{Ok(x)|Err(x)=>{x}}}",
+        "enum E{A(i64),B(i64)};struct H[origin d]{r:mut[d] E};fn f[origin d](v:H[origin d])->mut[d] i64{match v{H{r:E.A(n)}|H{r:E.B(n)}=>{n}}}",
         "fn f(v:bool)->i64{match v{true|true|false=>{1}}}",
         "fn f(v:u8)->i64{match v{0..=127|64..=255=>{1}}}",
         "struct R{a:bool,b:bool};fn f(v:R)->i64{match v{R{a:(true|false),b:(false|true)}=>{1}}}",
         "enum E{A(i64),B(i64)};fn f(v:Result[E,never])->i64{match v{Ok((E.A(n)|E.B(n)))=>{n}}}",
         "struct P{a:i64,b:i64};enum E{A(P),B(P)};fn f(v:E)->i64{match v{E.A(P{a:x,b:y})|E.B(P{b:y,a:x})=>{x+y}}}",
-        "fn f['a](v:mut[a] Result[i64,i64])->mut[a] i64{match v{Ok(n)|Err(n)=>{n}}}",
+        "fn f[origin a](v:mut[a] Result[i64,i64])->mut[a] i64{match v{Ok(n)|Err(n)=>{n}}}",
         "fn f(v:ref Result[i64,i64])->i64{match v{Ok(var n)|Err(var n)=>{let v=deref n;n=n;v}}}",
         "fn f[T](v:T)->T{match v{x|x=>{x}}}",
         "fn f(v:Result[bool,never])->i64{match v{Ok((true|(true|false)))=>{1}}}",
@@ -94,7 +94,7 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "struct Inner{n:i64};struct P['a]{direct:ref[a] i64,nested:ref[a] Inner};fn f['a](v:P['a])->i64{match v{P{direct:x,nested:_}|P{direct:_,nested:Inner{n:x}}=>{deref x}}}",
+            "struct Inner{n:i64};struct P[origin a]{direct:ref[a] i64,nested:ref[a] Inner};fn f[origin a](v:P[origin a])->i64{match v{P{direct:x,nested:_}|P{direct:_,nested:Inner{n:x}}=>{deref x}}}",
             "T001",
             "same acquisition kind",
         ),
@@ -104,7 +104,7 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "enum E{A(i64),B(i64)};struct H['d]{r:mut[d] E};fn f['h,'d](v:mut[h] H['d])->mut[d] i64{match v{H{r:E.A(n)}|H{r:E.B(n)}=>{n}}}",
+            "enum E{A(i64),B(i64)};struct H[origin d]{r:mut[d] E};fn f[origin h,origin d](v:mut[h] H[origin d])->mut[d] i64{match v{H{r:E.A(n)}|H{r:E.B(n)}=>{n}}}",
             "B003",
             "",
         ),
@@ -134,10 +134,10 @@ fn operational_paths_do_not_duplicate_source_warnings() {
 #[test]
 fn alternative_bindings_do_not_relabel_invariant_or_nested_origins() {
     for source in [
-        "struct R['a]{r:ref[a] i64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{match v{Ok(x)|Err(x)=>{x}}};fn leak['b](p:ref[b] i64)->R['static]{bad['static,'b](Err(R{r:p}))}",
-        "fn bad['a,'b,'c](v:Result[ref[a] ref[b] i64,ref[a] ref[c] i64])->ref[a] ref[b] i64{match v{Ok(x)|Err(x)=>{x}}}",
-        "struct R['a]{r:ref[a] i64};fn bad['h,'a,'b](v:mut[h] Result[R['a],R['b]])->mut[h] R['a]{match v{Ok(x)|Err(x)=>{x}}}",
-        "struct R['a]{r:ref[a] i64};fn bad['a,'b](v:Result[List[R['a]],List[R['b]]])->List[R['a]]{match v{Ok(x)|Err(x)=>{x}}}",
+        "struct R[origin a]{r:ref[a] i64};fn bad[origin a,origin b](v:Result[R[origin a],R[origin b]])->R[origin a]{match v{Ok(x)|Err(x)=>{x}}};fn leak[origin b](p:ref[b] i64)->R[origin static]{bad[origin static,origin b](Err(R{r:p}))}",
+        "fn bad[origin a,origin b,origin c](v:Result[ref[a] ref[b] i64,ref[a] ref[c] i64])->ref[a] ref[b] i64{match v{Ok(x)|Err(x)=>{x}}}",
+        "struct R[origin a]{r:ref[a] i64};fn bad[origin h,origin a,origin b](v:mut[h] Result[R[origin a],R[origin b]])->mut[h] R[origin a]{match v{Ok(x)|Err(x)=>{x}}}",
+        "struct R[origin a]{r:ref[a] i64};fn bad[origin a,origin b](v:Result[List[R[origin a]],List[R[origin b]]])->List[R[origin a]]{match v{Ok(x)|Err(x)=>{x}}}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->i64{{0}}"))
             .err()
@@ -187,7 +187,7 @@ fn nested(v:Pair)->i64{
     }=>{x.n*100+y.n}}
 }
 fn take[T](v:Result[T,T])->T{match v{Ok(x)|Err(x)=>{x}}}
-fn view['a](v:mut[a] Result[i64,i64])->mut[a] i64{match v{Ok(n)|Err(n)=>{n}}}
+fn view[origin a](v:mut[a] Result[i64,i64])->mut[a] i64{match v{Ok(n)|Err(n)=>{n}}}
 fn classify(v:u8)->i64{match v{0..=127|64..=255=>{1}}}
 fn returned(v:P)->Trace{match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{return x}}}
 fn fail()->Result[void,i64]{Err(7)}
@@ -202,8 +202,8 @@ fn repeated()->void{
 }
 enum Watched{A(i64),B(i64)}
 impl Drop for Watched{fn drop(self:mut Watched)->void{match ref deref self{Watched.A(n)|Watched.B(n)=>{let _=print_i64(deref n)}}}}
-struct Holder['d]{r:mut[d] Watched}
-fn detached['d](v:Holder['d])->mut[d] i64{match v{Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=>{n}}}
+struct Holder[origin d]{r:mut[d] Watched}
+fn detached[origin d](v:Holder[origin d])->mut[d] i64{match v{Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=>{n}}}
 fn once(counter:mut i64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
 fn main()->Result[i64,IoError]{
     var counter=0

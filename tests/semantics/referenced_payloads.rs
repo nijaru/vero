@@ -4,31 +4,31 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const TYPES: &str = r#"
-enum Pick['data]{Empty,Full(mut[data] i64)}
-fn read['data](value:Pick['data])->i64{match value{Pick.Empty=>{0},Pick.Full(p)=>{deref p}}}
-fn inspect['slot,'data](value:ref[slot] Pick['data])->i64{match value{Pick.Empty=>{0},Pick.Full(p)=>{deref deref p}}}
-fn child['slot,'data](value:mut[slot] Pick['data])->Pick['slot]{match mut deref value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(mut deref deref p)}}}
-fn install['slot,'data](value:mut[slot] Pick['data],parent:mut[data] i64)->Pick['slot]{let old=replace(mut deref value,Pick.Full(move parent));let _=move old;child(move value)}
-fn rebind['slot,'data](var original:mut[slot] Pick['data],other:mut[slot] Pick['data])->Pick['slot]{original=move other;child(move original)}
-fn result_child['slot,'data](value:mut[slot] Result[mut[data] i64,IoError])->Pick['slot]{match mut deref value{Ok(p)=>{Pick.Full(mut deref deref p)},Err(_)=>{Pick.Empty}}}
-enum Pointer['slot,'data]{Empty,Full(mut[slot] Pick['data])}
-fn deep['slot,'data](value:Pointer['slot,'data])->Pick['slot]{match value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
-fn touch['outer,'slot,'data](value:mut[outer] Pointer['slot,'data])->void{}
-struct Picks['data]{original:Pick['data],selected:Pick['data]}
-fn rebind_owned['data](var original:Pick['data],other:Pick['data])->Picks['data]{let previous=replace(mut original,move other);Picks{original:move previous,selected:move original}}
-fn increment_choice['data](var left:Pick['data],var right:Pick['data],first:bool)->Picks['data]{let selected=if first{mut left}else{mut right};match mut deref selected{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=deref deref p+1}};Picks{original:move left,selected:move right}}
+enum Pick[origin data]{Empty,Full(mut[data] i64)}
+fn read[origin data](value:Pick[origin data])->i64{match value{Pick.Empty=>{0},Pick.Full(p)=>{deref p}}}
+fn inspect[origin slot,origin data](value:ref[slot] Pick[origin data])->i64{match value{Pick.Empty=>{0},Pick.Full(p)=>{deref deref p}}}
+fn child[origin slot,origin data](value:mut[slot] Pick[origin data])->Pick[origin slot]{match mut deref value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(mut deref deref p)}}}
+fn install[origin slot,origin data](value:mut[slot] Pick[origin data],parent:mut[data] i64)->Pick[origin slot]{let old=replace(mut deref value,Pick.Full(move parent));let _=move old;child(move value)}
+fn rebind[origin slot,origin data](var original:mut[slot] Pick[origin data],other:mut[slot] Pick[origin data])->Pick[origin slot]{original=move other;child(move original)}
+fn result_child[origin slot,origin data](value:mut[slot] Result[mut[data] i64,IoError])->Pick[origin slot]{match mut deref value{Ok(p)=>{Pick.Full(mut deref deref p)},Err(_)=>{Pick.Empty}}}
+enum Pointer[origin slot,origin data]{Empty,Full(mut[slot] Pick[origin data])}
+fn deep[origin slot,origin data](value:Pointer[origin slot,origin data])->Pick[origin slot]{match value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
+fn touch[origin outer,origin slot,origin data](value:mut[outer] Pointer[origin slot,origin data])->void{}
+struct Picks[origin data]{original:Pick[origin data],selected:Pick[origin data]}
+fn rebind_owned[origin data](var original:Pick[origin data],other:Pick[origin data])->Picks[origin data]{let previous=replace(mut original,move other);Picks{original:move previous,selected:move original}}
+fn increment_choice[origin data](var left:Pick[origin data],var right:Pick[origin data],first:bool)->Picks[origin data]{let selected=if first{mut left}else{mut right};match mut deref selected{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=deref deref p+1}};Picks{original:move left,selected:move right}}
 "#;
 
 #[test]
 fn referenced_payloads_preserve_original_slots_and_displaced_children() {
     for body in [
-        "var empty:Pick['static]=Pick.Empty;read(child(mut empty))+inspect(ref empty)",
+        "var empty:Pick[origin static]=Pick.Empty;read(child(mut empty))+inspect(ref empty)",
         "var n=7;var value=Pick.Full(mut n);let selected=child(mut value);let _=read(move selected);inspect(ref value)",
         "var n=7;var value:Pick=Pick.Empty;let selected=install(mut value,mut n);let _=read(move selected);inspect(ref value)",
         "var n=7;var value=Pick.Full(mut n);var old=replace(mut value,Pick.Empty);let selected=child(mut old);inspect(ref value)+read(move selected)",
         "var n=1;var m=2;let left=Pick.Full(mut n);let right=Pick.Full(mut m);var Picks{original:left,selected:right}=rebind_owned(move left,move right);let selected=child(mut right);let independent=inspect(ref left);independent+read(move selected)",
         "var n=7;var value:Result[mut i64,IoError]=Ok(mut n);read(result_child(mut value))",
-        "var empty:Pick['static]=Pick.Empty;read(deep(Pointer.Full(mut empty)))",
+        "var empty:Pick[origin static]=Pick.Empty;read(deep(Pointer.Full(mut empty)))",
         "var n=7;var value=Pick.Full(mut n);read(deep(Pointer.Full(mut value)))",
     ] {
         vero::check_source(&format!("{TYPES}\nfn main()->i64{{{body}}}")).unwrap();
@@ -51,17 +51,17 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
 fn referenced_payload_access_preserves_readonly_and_ownership_limits() {
     for (declaration, body, code) in [
         (
-            "fn bad['slot,'data](value:ref[slot] Pick['data])->void{match mut deref value{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=9}}}",
+            "fn bad[origin slot,origin data](value:ref[slot] Pick[origin data])->void{match mut deref value{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=9}}}",
             "0",
             "B004",
         ),
         (
-            "fn bad['slot,'data](value:mut[slot] Pick['data])->void{match ref deref value{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=9}}}",
+            "fn bad[origin slot,origin data](value:mut[slot] Pick[origin data])->void{match ref deref value{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=9}}}",
             "0",
             "B004",
         ),
         (
-            "fn bad['slot,'data](value:mut[slot] Result[mut[data] i64,IoError])->Result[mut[data] i64,IoError]{let p=(deref value)?;Ok(move p)}",
+            "fn bad[origin slot,origin data](value:mut[slot] Result[mut[data] i64,IoError])->Result[mut[data] i64,IoError]{let p=(deref value)?;Ok(move p)}",
             "0",
             "B001",
         ),
@@ -75,17 +75,17 @@ fn referenced_payload_access_preserves_readonly_and_ownership_limits() {
     // The root reference's contract does not supply the independent descriptor
     // roles inside a referent with no incoming owner.
     let error = vero::check_source(&format!(
-        "{TYPES}\nfn ghost()->mut[static] Pick['static]{{ghost()}}\nfn main()->i64{{read(child['static,'static](ghost()))}}"
+        "{TYPES}\nfn ghost()->mut[static] Pick[origin static]{{ghost()}}\nfn main()->i64{{read(child[origin static,origin static](ghost()))}}"
     )).err().expect("unestablished referenced payload");
     assert_eq!(error.code, "B002", "{}", error.message);
     // The public postconditions also apply to recursive calls. These programs
     // are checked, not run: no payload access follows a normally returning call.
     for (declaration, body) in [
         (
-            "fn ghost()->Pick['static]{ghost()}",
+            "fn ghost()->Pick[origin static]{ghost()}",
             "var value=ghost();read(child(mut value))",
         ),
-        ("fn ghost()->Pick['static]{ghost()}", "0"),
+        ("fn ghost()->Pick[origin static]{ghost()}", "0"),
     ] {
         vero::check_source(&format!("{TYPES}\n{declaration}\nfn main()->i64{{{body}}}")).unwrap();
     }
@@ -93,7 +93,7 @@ fn referenced_payload_access_preserves_readonly_and_ownership_limits() {
 
 #[test]
 fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
-    let pair = "struct Pair['a]{left:mut[a] i64,right:mut[a] i64}";
+    let pair = "struct Pair[origin a]{left:mut[a] i64,right:mut[a] i64}";
     vero::check_source(&format!("{pair}\nfn main()->i64{{var a=1;var b=2;var pair=Pair{{left:mut a,right:mut b}};let selected=if true{{mut pair.left}}else{{mut pair.right}};deref deref selected=3;deref pair.left+deref pair.right}}" )).unwrap();
     for body in [
         "var n=1;let parent=mut n;let child=mut deref parent;var pair=Pair{left:move parent,right:move child};let selected=if true{mut pair.left}else{mut pair.right};deref deref selected=3;deref pair.right",
@@ -109,29 +109,29 @@ fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
     // Ambiguous finite destruction checks payloads as alternatives. The input
     // objects' tags stay unknown; choosing one does not refine every owner.
     vero::check_source(r#"
-struct Edit['a]{value:mut[a] i64}
-impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1}}
-enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:bool,left:mut Work['a],right:mut Work['a])->void{let dest=if first{mut deref left}else{mut deref right};deref dest=Work.Empty}
+struct Edit[origin a]{value:mut[a] i64}
+impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{deref self.value=deref self.value+1}}
+enum Work[origin a]{Empty,Left(Edit[origin a]),Right(Edit[origin a])}
+fn clear[origin a](first:bool,left:mut Work[origin a],right:mut Work[origin a])->void{let dest=if first{mut deref left}else{mut deref right};deref dest=Work.Empty}
 fn main()->i64{0}
 "#).unwrap();
 }
 
 const CHOSEN_REPLACEMENT: &str = r#"
-struct Edit['a]{value:mut[a] i64}
-impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1;let _=print_i64(deref self.value)}}
-enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:bool,left:mut Work['a],right:mut Work['a])->void{
+struct Edit[origin a]{value:mut[a] i64}
+impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{deref self.value=deref self.value+1;let _=print_i64(deref self.value)}}
+enum Work[origin a]{Empty,Left(Edit[origin a]),Right(Edit[origin a])}
+fn clear[origin a](first:bool,left:mut Work[origin a],right:mut Work[origin a])->void{
     let destination=if first{mut deref left}else{mut deref right}
     deref destination=Work.Empty
 }
-struct WorkPair['a]{left:Work['a],right:Work['a]}
-fn clear_owned['a](first:bool,var left:Work['a],var right:Work['a])->WorkPair['a]{
+struct WorkPair[origin a]{left:Work[origin a],right:Work[origin a]}
+fn clear_owned[origin a](first:bool,var left:Work[origin a],var right:Work[origin a])->WorkPair[origin a]{
     let destination=if first{mut left}else{mut right}
     deref destination=Work.Empty
     WorkPair{left:move left,right:move right}
 }
-fn install_owned['a](first:bool,var left:Work['a],var right:Work['a],value:Work['a])->WorkPair['a]{
+fn install_owned[origin a](first:bool,var left:Work[origin a],var right:Work[origin a],value:Work[origin a])->WorkPair[origin a]{
     let destination=if first{mut left}else{mut right}
     deref destination=move value
     WorkPair{left:move left,right:move right}
@@ -177,7 +177,7 @@ fn main()->i64{{exercise(true,false);exercise(false,false);exercise(true,true);e
         r#"
 struct Item{n:i64}
 impl Drop for Item{fn drop(self:mut Item)->void{}}
-struct Slots['a]{left:mut[a] Item,right:mut[a] Item}
+struct Slots[origin a]{left:mut[a] Item,right:mut[a] Item}
 fn probe(first:bool)->i64{
     var left=Item{n:1};var right=Item{n:2}
     var slots=Slots{left:mut left,right:mut right}
@@ -199,7 +199,7 @@ fn main()->i64{probe(true)+probe(false)+alive(true)+alive(false)}
     // authority epoch. Both direct address alternatives remain checked.
     vero::check_source(&format!(r#"
 {CHOSEN_REPLACEMENT}
-fn repeat['a](first:bool,var left:Work['a],var right:Work['a])->WorkPair['a]{{
+fn repeat[origin a](first:bool,var left:Work[origin a],var right:Work[origin a])->WorkPair[origin a]{{
     var count=0
     while count<2{{let destination=if first{{mut left}}else{{mut right}};deref destination=Work.Empty;count=count+1}}
     WorkPair{{left:move left,right:move right}}
@@ -228,7 +228,7 @@ fn selected_recursive_references_preserve_supplied_data() {
     // These recursive prototypes are checked, not executed. Their contract
     // remains grounded in the ready incoming Work, not a private body route.
     let declarations = format!(
-        "{CHOSEN_REPLACEMENT}\nfn relay['a,'b](value:mut[a] Work['b])->mut[a] Work['b]{{relay(move value)}}\nfn clear_one['a](value:mut Work['a])->void{{deref value=Work.Empty}}\nfn clear_ref['a](value:mut Work['a])->void{{deref value=Work.Empty}}"
+        "{CHOSEN_REPLACEMENT}\nfn relay[origin a,origin b](value:mut[a] Work[origin b])->mut[a] Work[origin b]{{relay(move value)}}\nfn clear_one[origin a](value:mut Work[origin a])->void{{deref value=Work.Empty}}\nfn clear_ref[origin a](value:mut Work[origin a])->void{{deref value=Work.Empty}}"
     );
     for operation in [
         "deref selected=Work.Empty",
@@ -247,9 +247,9 @@ fn selected_mutable_calls_correlate_original_slots_and_returned_owners() {
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {CHOSEN_REPLACEMENT}
-struct Envelope['a]{{item:Work['a]}}
-fn clear_one['a](value:mut Work['a])->void{{deref value=Work.Empty}}
-fn take_one['a](value:mut Work['a])->Work['a]{{replace(value,Work.Empty)}}
+struct Envelope[origin a]{{item:Work[origin a]}}
+fn clear_one[origin a](value:mut Work[origin a])->void{{deref value=Work.Empty}}
+fn take_one[origin a](value:mut Work[origin a])->Work[origin a]{{replace(value,Work.Empty)}}
 fn exercise(first:bool,take:bool)->void{{
     var n=0;var m=10
     {{
@@ -260,7 +260,7 @@ fn exercise(first:bool,take:bool)->void{{
     }}
     let _=print_i64(n);let _=print_i64(m)
 }}
-fn via_owned['data](first:bool,var left:Work['data],var right:Work['data])->WorkPair['data]{{
+fn via_owned[origin data](first:bool,var left:Work[origin data],var right:Work[origin data])->WorkPair[origin data]{{
     let selected=if first{{mut left}}else{{mut right}}
     clear_one(mut deref selected)
     WorkPair{{left:move left,right:move right}}
@@ -300,8 +300,8 @@ fn main()->i64{{exercise(true,false);exercise(false,false);exercise(true,true);e
     vero::check_source(&format!(
         r#"
 {CHOSEN_REPLACEMENT}
-struct TakenPair['a]{{left:Work['a],right:Work['a],removed:Work['a]}}
-fn take_pair['a](first:bool,var left:Work['a],var right:Work['a])->TakenPair['a]{{
+struct TakenPair[origin a]{{left:Work[origin a],right:Work[origin a],removed:Work[origin a]}}
+fn take_pair[origin a](first:bool,var left:Work[origin a],var right:Work[origin a])->TakenPair[origin a]{{
     if first{{
         let removed=replace(mut left,Work.Empty)
         TakenPair{{left:move left,right:move right,removed:move removed}}
@@ -335,10 +335,10 @@ fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
     let declarations = format!(
         r#"
 {CHOSEN_REPLACEMENT}
-fn clear_one['a](value:mut Work['a])->void{{deref value=Work.Empty}}
-fn both['a](left:mut Work['a],right:mut Work['a])->void{{deref left=Work.Empty;deref right=Work.Empty}}
-fn later['a](value:mut Work['a],n:i64)->void{{deref value=Work.Empty}}
-fn child['slot,'data](value:mut[slot] Work['data])->Work['slot]{{match mut deref value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:mut deref e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:mut deref e.value}})}}}}}}
+fn clear_one[origin a](value:mut Work[origin a])->void{{deref value=Work.Empty}}
+fn both[origin a](left:mut Work[origin a],right:mut Work[origin a])->void{{deref left=Work.Empty;deref right=Work.Empty}}
+fn later[origin a](value:mut Work[origin a],n:i64)->void{{deref value=Work.Empty}}
+fn child[origin slot,origin data](value:mut[slot] Work[origin data])->Work[origin slot]{{match mut deref value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:mut deref e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:mut deref e.value}})}}}}}}
 "#
     );
     // Qualify every helper before checking each caller's rejection.
@@ -359,13 +359,13 @@ fn child['slot,'data](value:mut[slot] Work['data])->Work['slot]{{match mut deref
 // These outputs own whole displaced Work values, not children lent through a
 // continuing descriptor slot. Their data origins can therefore survive rebinding.
 const SELECTED_REFERENCES: &str = r#"
-fn clear_ref['slot,'data](value:mut[slot] Work['data])->void{deref value=Work.Empty}
-fn rebind_ref['slot,'data](value:mut mut[slot] Work['data],replacement:mut[slot] Work['data])->Work['data]{
+fn clear_ref[origin slot,origin data](value:mut[slot] Work[origin data])->void{deref value=Work.Empty}
+fn rebind_ref[origin slot,origin data](value:mut mut[slot] Work[origin data],replacement:mut[slot] Work[origin data])->Work[origin data]{
     deref deref value=Work.Empty
     deref value=move replacement
     replace(mut deref deref value,Work.Empty)
 }
-fn take_previous_ref['slot,'data](value:mut mut[slot] Work['data],replacement:mut[slot] Work['data])->Work['data]{
+fn take_previous_ref[origin slot,origin data](value:mut mut[slot] Work[origin data],replacement:mut[slot] Work[origin data])->Work[origin data]{
     let previous=replace(value,move replacement)
     replace(previous,Work.Empty)
 }
@@ -378,7 +378,7 @@ fn native_selected_reference_calls_clear_both_finite_choices() {
         &format!(
             r#"
 {CHOSEN_REPLACEMENT}
-fn clear_ref['slot,'data](value:mut[slot] Work['data])->void{{deref value=Work.Empty}}
+fn clear_ref[origin slot,origin data](value:mut[slot] Work[origin data])->void{{deref value=Work.Empty}}
 fn exercise(first:bool)->void{{
     var n=0;var m=10
     {{
@@ -486,12 +486,12 @@ fn selected_reference_calls_preserve_aliases_and_backing_retention() {
 }
 
 const CLEANUP: &str = r#"
-struct Watch['slot,'data]{target:mut[slot] Pick['data]}
-impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:mut Watch['slot,'data])->void{match mut deref self.target{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=deref deref p+1}}}}
-struct Clear['slot,'data]{target:mut[slot] Pick['data]}
-impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:mut Clear['slot,'data])->void{let old=replace(mut deref self.target,Pick.Empty);let _=move old}}
-struct Observe['slot,'data]{value:ref[slot] Pick['data]}
-impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:mut Observe['slot,'data])->void{}}
+struct Watch[origin slot,origin data]{target:mut[slot] Pick[origin data]}
+impl[origin slot,origin data] Drop for Watch[origin slot,origin data]{fn drop(self:mut Watch[origin slot,origin data])->void{match mut deref self.target{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=deref deref p+1}}}}
+struct Clear[origin slot,origin data]{target:mut[slot] Pick[origin data]}
+impl[origin slot,origin data] Drop for Clear[origin slot,origin data]{fn drop(self:mut Clear[origin slot,origin data])->void{let old=replace(mut deref self.target,Pick.Empty);let _=move old}}
+struct Observe[origin slot,origin data]{value:ref[slot] Pick[origin data]}
+impl[origin slot,origin data] Drop for Observe[origin slot,origin data]{fn drop(self:mut Observe[origin slot,origin data])->void{}}
 "#;
 
 #[test]
@@ -503,7 +503,7 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
             "var n=7;var value=Pick.Full(mut n);let selected=child(mut value);{let watch=Watch{target:mut value}};read(move selected)",
         ),
         (
-            "fn ghost_read()->ref[static] Pick['static]{ghost_read()}",
+            "fn ghost_read()->ref[static] Pick[origin static]{ghost_read()}",
             "let observer=Observe{value:ghost_read()};0",
         ),
     ] {
@@ -528,7 +528,7 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
 {TYPES}
 {CLEANUP}
 fn main()->i64{{
-    var empty:Pick['static]=Pick.Empty
+    var empty:Pick[origin static]=Pick.Empty
     {{let watch=Watch{{target:mut empty}}}}
     var n=7
     var value=Pick.Full(mut n)
@@ -563,9 +563,9 @@ fn native_referenced_payloads_install_and_rebind_without_retargeting_children() 
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {TYPES}
-fn increment['data](value:Pick['data])->void{{match value{{Pick.Empty=>{{}},Pick.Full(p)=>{{deref p=deref p+1}}}}}}
+fn increment[origin data](value:Pick[origin data])->void{{match value{{Pick.Empty=>{{}},Pick.Full(p)=>{{deref p=deref p+1}}}}}}
 fn main()->i64{{
-    var empty:Pick['static]=Pick.Empty
+    var empty:Pick[origin static]=Pick.Empty
     let _=print_i64(read(child(mut empty)))
     let _=print_i64(inspect(ref empty))
     var n=7

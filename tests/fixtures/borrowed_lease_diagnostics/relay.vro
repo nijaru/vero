@@ -1,9 +1,9 @@
 import "pool.vro"
 struct Diagnostic { code:i64 }
-fn seed['diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T)->Result[T,ref[diag] Diagnostic]{
+fn seed[origin diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T)->Result[T,ref[diag] Diagnostic]{
     if good{Ok(item)}else{let _=item;Err(diagnostic)}
 }
-fn relay['diag,T](input:Result[T,ref[diag] Diagnostic])->Result[T,ref[diag] Diagnostic]{input}
+fn relay[origin diag,T](input:Result[T,ref[diag] Diagnostic])->Result[T,ref[diag] Diagnostic]{input}
 fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var diagnostic=Diagnostic{code:41}
     {

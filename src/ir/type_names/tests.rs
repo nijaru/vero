@@ -39,16 +39,16 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "fnptr(for[origin call0] fnptr(ref[call0] i64) -> ref[call0] i64, for[origin call1] fnptr(ref[call1] i64) -> ref[call1] i64) -> bool",
         ),
         (
-            "for[origin a,origin b where 'a:'b] fnptr(ref[a] i64,ref[b] i64)->ref[b] i64",
-            "for[origin call0, origin call1 where 'call0: 'call1] fnptr(ref[call0] i64, ref[call1] i64) -> ref[call1] i64",
+            "for[origin a,origin b where origin a:b] fnptr(ref[a] i64,ref[b] i64)->ref[b] i64",
+            "for[origin call0, origin call1 where origin call0: call1] fnptr(ref[call0] i64, ref[call1] i64) -> ref[call1] i64",
         ),
         (
             "fnptr(ByteView,TextView)->bool",
-            "for[origin call0, origin call1] fnptr(ByteView['call0], TextView['call1]) -> bool",
+            "for[origin call0, origin call1] fnptr(ByteView[origin call0], TextView[origin call1]) -> bool",
         ),
         (
             "fnptr(ref Row)->bool",
-            "for[origin call0, origin call1 where 'call1: 'call0] fnptr(ref[call0] Row['call1]) -> bool",
+            "for[origin call0, origin call1 where origin call1: call0] fnptr(ref[call0] Row[origin call1]) -> bool",
         ),
         (
             "Result[List[fnptr(mut i64)->void],fnptr(ref i64)->i64]",
@@ -57,7 +57,7 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
     ] {
         let declaration = |contract| {
             format!(
-                "struct Row['data]{{key:ByteView['data]}}\nfn show[T](callback:{contract})->void{{}}"
+                "struct Row[origin data]{{key:ByteView[origin data]}}\nfn show[T](callback:{contract})->void{{}}"
             )
         };
         let program = crate::check_source(&declaration(source))
@@ -97,14 +97,17 @@ fn empty_nested_scopes_do_not_rebind_outer_origins_or_leak_sibling_labels() {
     }));
     assert_eq!(
         program.type_name(&ty),
-        "for[origin call0] fnptr(fnptr(ByteView['call0]) -> bool, for[origin call1] fnptr(TextView['call1]) -> bool) -> ByteView['call0]"
+        "for[origin call0] fnptr(fnptr(ByteView[origin call0]) -> bool, for[origin call1] fnptr(TextView[origin call1]) -> bool) -> ByteView[origin call0]"
     );
-    assert_eq!(program.type_name(&Ty::ByteView(outer)), "ByteView['@0.0]");
+    assert_eq!(
+        program.type_name(&Ty::ByteView(outer)),
+        "ByteView[origin @0.0]"
+    );
 }
 
 #[test]
 fn fixed_origins_in_nested_domain_terms_are_reserved_before_binding() {
-    let program = crate::check_source("fn scope['call0]()->void{}").unwrap();
+    let program = crate::check_source("fn scope[origin call0]()->void{}").unwrap();
     let fixed = Origin::Parameter {
         owner: Owner::Function(0),
         index: 0,
@@ -127,6 +130,6 @@ fn fixed_origins_in_nested_domain_terms_are_reserved_before_binding() {
     }));
     assert_eq!(
         program.type_name(&ty),
-        "for[origin call1 where 'call1: 'static, for[where List[TextView['call0]]: Copy] fnptr() -> bool: 'call1] fnptr() -> bool"
+        "for[origin call1 where origin call1: static, for[where List[TextView[origin call0]]: Copy] fnptr() -> bool: origin call1] fnptr() -> bool"
     );
 }

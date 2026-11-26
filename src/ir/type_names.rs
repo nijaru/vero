@@ -98,7 +98,7 @@ impl<'a> TypeNames<'a> {
         loop {
             let name = format!("call{}", self.next_origin);
             self.next_origin += 1;
-            if self.reserved.insert(format!("'{name}")) {
+            if self.reserved.insert(name.clone()) {
                 return name;
             }
         }
@@ -108,7 +108,7 @@ impl<'a> TypeNames<'a> {
         if let Origin::Bound { depth, index } = origin
             && let Some(scope) = self.scopes.len().checked_sub(depth + 1)
         {
-            return format!("'{}", self.scopes[scope].labels[index]);
+            return self.scopes[scope].labels[index].clone();
         }
         if let Origin::Parameter {
             owner: owner @ Owner::Invocation(_),
@@ -124,7 +124,7 @@ impl<'a> TypeNames<'a> {
             // Only input slots are invocation binders. Later slots are output
             // elision holes whose relationships are not resolved yet. A bare
             // template component can also lack its surrounding display scope.
-            return label.map_or_else(|| "'_".into(), |label| format!("'{label}"));
+            return label.cloned().unwrap_or_else(|| "_".into());
         }
         // Standalone components can contain free bound origins. Keep their
         // explicit depth/index notation rather than inventing a local binder.
@@ -152,8 +152,8 @@ impl<'a> TypeNames<'a> {
             }
             Ty::Bool => "bool".into(),
             Ty::Bytes => "Bytes".into(),
-            Ty::ByteView(origin) => format!("ByteView[{}]", self.origin(*origin)),
-            Ty::TextView(origin) => format!("TextView[{}]", self.origin(*origin)),
+            Ty::ByteView(origin) => format!("ByteView[origin {}]", self.origin(*origin)),
+            Ty::TextView(origin) => format!("TextView[origin {}]", self.origin(*origin)),
             Ty::Reference {
                 origin,
                 access,
@@ -165,7 +165,7 @@ impl<'a> TypeNames<'a> {
                 } else {
                     "ref"
                 },
-                self.origin(*origin).trim_start_matches('\''),
+                self.origin(*origin),
                 self.ty(referent)
             ),
             Ty::BuiltinEnum(kind) => kind.name().into(),
@@ -198,7 +198,9 @@ impl<'a> TypeNames<'a> {
             .bounds
             .iter()
             .filter(|relation| pending_identity_owner(*relation).is_none())
-            .map(|(longer, shorter)| format!("{}: {}", self.origin(longer), self.origin(shorter)))
+            .map(|(longer, shorter)| {
+                format!("origin {}: {}", self.origin(longer), self.origin(shorter))
+            })
             .collect();
         predicates.extend(
             contract
@@ -208,7 +210,7 @@ impl<'a> TypeNames<'a> {
                     TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
                     TypeRequirement::Sized(ty) => format!("{}: Sized", self.ty(ty)),
                     TypeRequirement::Outlives { ty, origin } => {
-                        format!("{}: {}", self.ty(ty), self.origin(*origin))
+                        format!("{}: origin {}", self.ty(ty), self.origin(*origin))
                     }
                 }),
         );
@@ -242,7 +244,7 @@ impl<'a> TypeNames<'a> {
             args.iter()
                 .map(|argument| match argument {
                     Argument::Type(ty) => self.ty(ty),
-                    Argument::Origin(origin) => self.origin(*origin),
+                    Argument::Origin(origin) => format!("origin {}", self.origin(*origin)),
                 })
                 .collect::<Vec<_>>()
                 .join(", ")

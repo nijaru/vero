@@ -20,14 +20,14 @@ fn native_scalar_payload_tests_select_before_transfer_and_cleanup() {
         r#"
 struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
-enum Event['a]{Byte(mut[a] u8),Other(Trace)}
+enum Event[origin a]{Byte(mut[a] u8),Other(Trace)}
 enum Choice[T]{Empty,Value(T)}
 fn root_remaining(flag:bool)->u8{
     let n=8
     let value=if flag{Choice.Empty()}else{Choice.Value(n)}
     match value{Choice.Value(0..=255)=>{1},Choice.Value(_)=>{2},_=>{n}}
 }
-fn head['a](count:mut i64,byte:mut[a] u8)->Event['a]{deref count=deref count+1;Event.Byte(byte)}
+fn head[origin a](count:mut i64,byte:mut[a] u8)->Event[origin a]{deref count=deref count+1;Event.Byte(byte)}
 fn choose[T](value:Result[u8,T],fallback:T)->T{
     match value{Ok(0..=9)=>{fallback},Ok(_)=>{fallback},Err(owned)=>{owned}}
 }
@@ -87,7 +87,7 @@ fn main()->Result[i64,IoError]{
         Event.Other(owner)=>{owner.n}
     }
     print_i64(selected)?;print_i64(count)?;print_i64(i64.from(byte))?
-    let other:Event['static]=Event.Other(Trace{n:51})
+    let other:Event[origin static]=Event.Other(Trace{n:51})
     let result=match other{Event.Byte(0..=9)=>{0},rest=>{let _=rest;52}}
     print_i64(result)?
     let first=choose(Ok(u8.from(7)),Trace{n:61});let _=first

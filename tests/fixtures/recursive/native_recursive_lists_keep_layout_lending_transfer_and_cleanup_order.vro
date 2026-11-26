@@ -14,7 +14,7 @@ fn total(root:ref Node)->i64{
     while i<root.children.len(){sum=sum+total(ref root.children[i]);i=i+1}
     sum
 }
-fn first['a](root:ref[a] Node)->ref[a] Node{ref root.children[0]}
+fn first[origin a](root:ref[a] Node)->ref[a] Node{ref root.children[0]}
 fn fail(node:Node)->Result[i64,IoError]{Err(IoError.Read)}
 struct Fork{branches:List[Choice],tag:u8,guard:Log}
 enum Choice{End,More(Fork)}

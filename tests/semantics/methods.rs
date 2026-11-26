@@ -13,14 +13,14 @@ impl Counter {
     fn get(self:Counter)->i64 { self.value }
     fn len(self:Counter)->i64 { self.value }
     fn read_ref(c:ref Counter)->i64 { c.value }
-    fn from['a](n:ref[a] i64)->Counter { Counter{value:deref n} }
+    fn from[origin a](n:ref[a] i64)->Counter { Counter{value:deref n} }
     fn take(self:Counter)->i64 { self.value }
     fn add(self:mut Counter,n:i64)->void { self.value=self.value+n }
-    fn peek['a](self:ref[a] Counter)->ref[a] i64 { ref self.value }
-    fn bump['a](self:mut[a] Counter,n:i64)->void { self.value=self.value+n }
-    fn inspect['a](self:ref[a] Counter)->i64 { self.value }
-    fn independent['a,'b](self:ref[b] Counter,n:ref[a] i64)->ref[a] i64 { n }
-    fn slot['a](slot:mut[a] mut Counter)->void { slot.value=slot.value+1 }
+    fn peek[origin a](self:ref[a] Counter)->ref[a] i64 { ref self.value }
+    fn bump[origin a](self:mut[a] Counter,n:i64)->void { self.value=self.value+n }
+    fn inspect[origin a](self:ref[a] Counter)->i64 { self.value }
+    fn independent[origin a,origin b](self:ref[b] Counter,n:ref[a] i64)->ref[a] i64 { n }
+    fn slot[origin a](slot:mut[a] mut Counter)->void { slot.value=slot.value+1 }
 }
 "#;
     for body in [
@@ -28,7 +28,7 @@ impl Counter {
         "var c=Counter.new(1);c.bump(2);var r=mut c;r.bump(3);Counter.slot(mut r);r.inspect()",
         "var c=Counter.new(1);let r=ref c;r.get()",
         "var c=Counter.new(1);let r=mut c;r.inspect();r.bump(2);0",
-        "let c=Counter.new(1);let p=c.peek['_]();deref p",
+        "let c=Counter.new(1);let p=c.peek[origin _]();deref p",
         "let c=Counter.new(1);let n=c.take();c.get()+n",
         "let c=Counter.new(1);c.take()",
         "let c=Counter.new(1);Counter.read_ref(ref c)",
@@ -42,8 +42,8 @@ impl Counter {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
-    vero::check_source(&format!("{declarations}\nfn forward(s:ref[static] i64)->ref[static] i64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->i64{{0}}" )).unwrap();
-    vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->i64{{let n=2;let a=Gate.from(ref n);let b=Gate['static].from(ref n);let c=Gate.from['_](ref n);a.get()+b.get()+c.get()}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\nfn forward(s:ref[static] i64)->ref[static] i64{{let c=Counter.new(1);c.independent[origin static,origin _](s)}}\nfn main()->i64{{0}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\ntype Gate[origin a]=Counter where origin a:static\nfn main()->i64{{let n=2;let a=Gate.from(ref n);let b=Gate[origin static].from(ref n);let c=Gate.from[origin _](ref n);a.get()+b.get()+c.get()}}" )).unwrap();
     crate::rejected_at(
         &format!(
             "{declarations}\nfn main()->i64{{let c=Counter.new(1);let n=(move c).take();c.get()+n}}"
@@ -59,7 +59,7 @@ impl Counter {
         ("var c=Counter.new(1);Counter.slot(mut (mut c));0", "B004"),
         ("let p=Counter.new(1).peek();deref p", "B003"),
         (
-            "let c=Counter.new(1);let p=c.peek['static]();deref p",
+            "let c=Counter.new(1);let p=c.peek[origin static]();deref p",
             "B003",
         ),
         (
@@ -104,13 +104,13 @@ impl Counter {
     }
     for parameter in ["self:Counter", "var self:Counter"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->ref[a] i64{{ref self.value}}}}\nfn main()->i64{{0}}"
+            "{declarations}\nimpl Counter{{fn bad[origin a]({parameter})->ref[a] i64{{ref self.value}}}}\nfn main()->i64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B003");
     }
     for body in ["self.value=1", "self.bump(1)"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn wrong['a](self:ref[a] Counter)->void{{{body}}}}}\nfn main()->i64{{0}}"
+            "{declarations}\nimpl Counter{{fn wrong[origin a](self:ref[a] Counter)->void{{{body}}}}}\nfn main()->i64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B004");
     }

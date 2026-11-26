@@ -4,7 +4,7 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const HEADER: &str = r#"
-struct Handle['slot,'data] {
+struct Handle[origin slot,origin data] {
     slot: mut[slot] ref[data] i64,
     backup: ref[data] i64,
 }
@@ -16,13 +16,13 @@ fn keep[T,U](value:T,_discarded:U)->T{value}
 "#;
 
 const RETURNED: &str = r#"
-struct Returned['s,'d,'c]{
+struct Returned[origin s,origin d,origin c]{
     slot:mut[s] ref[d] i64,
     backup:ref[d] i64,
     count:mut[c] i64,
 }
-impl['s,'d,'c] Drop for Returned['s,'d,'c]{
-    fn drop(self:mut Returned['s,'d,'c])->void{
+impl[origin s,origin d,origin c] Drop for Returned[origin s,origin d,origin c]{
+    fn drop(self:mut Returned[origin s,origin d,origin c])->void{
         deref self.slot=self.backup
         deref self.count=deref self.count+1
     }
@@ -54,7 +54,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "var handles:List[Handle]=List[_].new();handles.push(Handle{slot:mut pointer,backup:ref m});let handle=empty(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",
+            "{HEADER}\nimpl[origin s,origin d] Drop for Handle[origin s,origin d]{{fn drop(self:mut Handle[origin s,origin d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",
             body(operation, "pointer")
         );
         let Err(error) = vero::check_source(&source) else {

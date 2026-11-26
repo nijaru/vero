@@ -57,7 +57,7 @@ fn structural_types_grouping_unit_aliases_and_local_inference_compose() {
 
 #[test]
 fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_origins() {
-    check_source("fn id['a,T](x:T,tag:ref[a] int)->T{x};fn f['a](x:ref[a] int)->void{let _=id[(ref[a] int,int)]((x,1),x);let _=id[(void,)](((),),x)}").unwrap();
+    check_source("fn id[origin a,T](x:T,tag:ref[a] int)->T{x};fn f[origin a](x:ref[a] int)->void{let _=id[(ref[a] int,int)]((x,1),x);let _=id[(void,)](((),),x)}").unwrap();
     rejected(
         "fn id[T](x:T)->T{x};fn f()->void{let int=1;let _=id[(int,)]((1,))}",
         "T001",
@@ -110,7 +110,7 @@ fn tuple_formatting_preserves_singletons_selectors_and_invalid_integer_base_grou
 #[test]
 fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport() {
     check_source(
-        "fn id[T](value:T)->T{value};fn pair['a](a:mut[a] int,b:mut[a] int)->(mut[a] int,mut[a] int){(a,b)};fn again['a](a:mut[a] int)->(mut[a] int,void){(a,())};fn f(a:mut int,b:mut int)->void{let call:for[origin a] fnptr(mut[a] int,mut[a] int)->(mut[a] int,mut[a] int)=pair;let p=id(call(a,b));let left=p.0;let (value,())=again(left);deref value=9;()}",
+        "fn id[T](value:T)->T{value};fn pair[origin a](a:mut[a] int,b:mut[a] int)->(mut[a] int,mut[a] int){(a,b)};fn again[origin a](a:mut[a] int)->(mut[a] int,void){(a,())};fn f(a:mut int,b:mut int)->void{let call:for[origin a] fnptr(mut[a] int,mut[a] int)->(mut[a] int,mut[a] int)=pair;let p=id(call(a,b));let left=p.0;let (value,())=again(left);deref value=9;()}",
     )
     .unwrap();
 }
@@ -125,7 +125,7 @@ fn tuple_formation_requires_sized_children_before_body_reachability() {
     ] {
         rejected(source, "T001", "Sized");
     }
-    check_source("type Views['a,T]=(ref[a] Slice[T],ref[a] T);fn f['a,T](x:ref[a] Slice[T],y:ref[a] T)->Views['a,T]{(x,y)}").unwrap();
+    check_source("type Views[origin a,T]=(ref[a] Slice[T],ref[a] T);fn f[origin a,T](x:ref[a] Slice[T],y:ref[a] T)->Views[origin a,T]{(x,y)}").unwrap();
 }
 
 const PRODUCTS: &str = "struct Empty{};fn pair()->(Empty,Empty){(Empty{},Empty{})};";
@@ -268,7 +268,7 @@ fn tuple_extraction_cannot_make_borrowed_indexed_or_drop_ancestors_partial() {
 #[test]
 fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     check_source("fn f(p:(bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->void{match p{()=>{()}}};fn uninhabited(p:(never,int))->void{match p{}}").unwrap();
-    check_source("fn f['a,'b](p:ref[a] (mut[b] int,int))->ref[a] mut[b] int{let (first,_)=p;first};fn g['a,'b](p:mut[a] (mut[b] int,int))->mut[a] mut[b] int{let (first,_)=p;first}").unwrap();
+    check_source("fn f[origin a,origin b](p:ref[a] (mut[b] int,int))->ref[a] mut[b] int{let (first,_)=p;first};fn g[origin a,origin b](p:mut[a] (mut[b] int,int))->mut[a] mut[b] int{let (first,_)=p;first}").unwrap();
     for source in [
         "fn f(p:(int,int))->void{let (a,)=p}",
         "fn f(p:(int,))->void{match p{(a,b)=>{()}}}",
@@ -291,7 +291,7 @@ fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     check_source("fn f()->void{let (x,y)=loop{}}").unwrap();
     check_source("fn f()->void{var values=List[_].new();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
     rejected_at(
-        "fn f['a,'b](p:ref[a] (mut[b] int,))->mut[a] int{let (x,)=p; mut deref deref x}",
+        "fn f[origin a,origin b](p:ref[a] (mut[b] int,))->mut[a] int{let (x,)=p; mut deref deref x}",
         "B004",
         "exclusive mut",
         "mut deref deref x",

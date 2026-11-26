@@ -32,8 +32,11 @@ fn bind_local(
 
 #[test]
 fn exact_current_holders_waive_only_the_loaded_descriptor() {
-    let syntax =
-        crate::parser::parse("fn f['a,'b](r:mut[a] mut[b] i64)->i64 where 'b:'a {0}", 0).unwrap();
+    let syntax = crate::parser::parse(
+        "fn f[origin a,origin b](r:mut[a] mut[b] i64)->i64 where origin b:a {0}",
+        0,
+    )
+    .unwrap();
     let ast::Decl::Function(syntax) = &syntax.declarations[0] else {
         unreachable!()
     };
@@ -391,7 +394,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         referent: Box::new(Ty::List(Box::new(nested))),
     };
     let syntax = crate::parser::parse(
-        "fn f['a,'b](r:mut[a] List[mut[a] mut[b] i64])->i64 where 'b:'a {0}",
+        "fn f[origin a,origin b](r:mut[a] List[mut[a] mut[b] i64])->i64 where origin b:a {0}",
         0,
     )
     .unwrap();

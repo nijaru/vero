@@ -1,21 +1,21 @@
 import "generic_retry.vro" as retry
 
-struct Row['a] { target: mut[a] i64, id: i64 }
-impl['a] Drop for Row['a] {
-    fn drop(self: mut Row['a]) { let _ = print_i64(self.id) }
+struct Row[origin a] { target: mut[a] i64, id: i64 }
+impl[origin a] Drop for Row[origin a] {
+    fn drop(self: mut Row[origin a]) { let _ = print_i64(self.id) }
 }
 
-type Select['a] = fnptr(Row['a], Row['a]) -> Result[Row['a], retry.Refused[Row['a]]]
-type Advance['a] = fnptr(Row['a]) -> Result[Row['a], Row['a]]
+type Select[origin a] = fnptr(Row[origin a], Row[origin a]) -> Result[Row[origin a], retry.Refused[Row[origin a]]]
+type Advance[origin a] = fnptr(Row[origin a]) -> Result[Row[origin a], Row[origin a]]
 
 fn accept[T](row: T) -> Result[T, T] { Ok(row) }
 fn refuse[T](row: T) -> Result[T, T] { Err(row) }
 
-fn left['a](first: Row['a], _second: Row['a]) -> Result[Row['a], retry.Refused[Row['a]]] {
+fn left[origin a](first: Row[origin a], _second: Row[origin a]) -> Result[Row[origin a], retry.Refused[Row[origin a]]] {
     Ok(first)
 }
 
-fn right['a](_first: Row['a], second: Row['a]) -> Result[Row['a], retry.Refused[Row['a]]] {
+fn right[origin a](_first: Row[origin a], second: Row[origin a]) -> Result[Row[origin a], retry.Refused[Row[origin a]]] {
     Err(retry.Refused { item: second, reason: 7 })
 }
 

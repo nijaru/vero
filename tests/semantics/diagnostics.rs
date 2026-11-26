@@ -182,7 +182,7 @@ fn loan_note_selects_an_overlapping_candidate() {
 
 #[test]
 fn loan_note_points_to_the_demanded_view_not_a_later_sibling_use() {
-    let source = "struct Views['a,'b]{first:ByteView['a],other:ByteView['b]};fn f()->int{var data=Bytes.new();let other=Bytes.new();let v=Views{first:data.view(),other:other.view()};data.push(66);v.first.len()+v.other.len()}";
+    let source = "struct Views[origin a,origin b]{first:ByteView[origin a],other:ByteView[origin b]};fn f()->int{var data=Bytes.new();let other=Bytes.new();let v=Views{first:data.view(),other:other.view()};data.push(66);v.first.len()+v.other.len()}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     let use_note = error
@@ -251,7 +251,7 @@ fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results()
         "match (Guard{pair:mut pair}){Guard{pair:Pair{left,..}} if deref left>0=>{deref left},_=>{0}}",
     ] {
         let source = format!(
-            "struct Pair{{flag:bool,left:i64}};struct Guard['a]{{pair:mut[a] Pair}};impl['a] Drop for Guard['a]{{fn drop(self:mut Guard['a])->void{{}}}};fn main()->i64{{var pair=Pair{{flag:true,left:1}};{body}}}"
+            "struct Pair{{flag:bool,left:i64}};struct Guard[origin a]{{pair:mut[a] Pair}};impl[origin a] Drop for Guard[origin a]{{fn drop(self:mut Guard[origin a])->void{{}}}};fn main()->i64{{var pair=Pair{{flag:true,left:1}};{body}}}"
         );
         let error = check_source(&source)
             .err()

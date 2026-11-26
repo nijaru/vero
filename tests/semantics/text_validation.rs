@@ -7,22 +7,22 @@ fn validation_preserves_source_origins_and_readonly_retention() {
     for source in [
         // Unrelated functions and nominal associated functions own their own
         // specialization syntax; the text intrinsic must not intercept it.
-        r#"fn validate['a](raw:ByteView['a])->ByteView['a]{raw}
+        r#"fn validate[origin a](raw:ByteView[origin a])->ByteView[origin a]{raw}
 struct Decoder{}
-impl Decoder{fn validate['a](raw:ByteView['a])->ByteView['a]{raw}}
-fn main()->i64{i64.from(validate['static](b"x").len()+Decoder.validate['static](b"y").len())}"#,
+impl Decoder{fn validate[origin a](raw:ByteView[origin a])->ByteView[origin a]{raw}}
+fn main()->i64{i64.from(validate[origin static](b"x").len()+Decoder.validate[origin static](b"y").len())}"#,
         // The alias prefix's independent (including phantom) origins are not
         // the validation argument/result origin inference site.
-        r#"type Valid['prefix,'data]=TextView['data] where 'prefix:'static
-fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{Valid.validate(raw)}
+        r#"type Valid[origin prefix,origin data]=TextView[origin data] where origin prefix:static
+fn decode[origin a](raw:ByteView[origin a])->Result[TextView[origin a],Utf8Error]{Valid.validate(raw)}
 fn main()->i64{0}"#,
-        r#"type Valid['a]=TextView['a]
-fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{Valid.validate(raw)}
+        r#"type Valid[origin a]=TextView[origin a]
+fn decode[origin a](raw:ByteView[origin a])->Result[TextView[origin a],Utf8Error]{Valid.validate(raw)}
 fn main()->Result[i64,Utf8Error]{let text=decode(b"é")?;Ok(i64.from(text.count_scalars()))}"#,
-        r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
+        r#"fn decode[origin a](raw:ref[a] Bytes)->Result[TextView[origin a],Utf8Error]{TextView.validate(raw.view())}
 fn main()->i64{var raw=Bytes.new();raw.push(65);let result=decode(ref raw);let _=result;raw.push(66);0}"#,
-        r#"struct Row['a]{text:TextView['a]}
-fn decode['a](raw:ByteView['a])->Result[Row['a],Utf8Error]{Ok(Row{text:TextView.validate(raw)?})}
+        r#"struct Row[origin a]{text:TextView[origin a]}
+fn decode[origin a](raw:ByteView[origin a])->Result[Row[origin a],Utf8Error]{Ok(Row{text:TextView.validate(raw)?})}
 fn main()->Result[i64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=List[_].new();saved.push(row.text);Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"fn main()->i64{var raw=Bytes.new();raw.push(255);match TextView.validate(raw.view()){
 Ok(text)=>{i64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{i64.from(offset)}}}}}"#,
@@ -30,7 +30,7 @@ Ok(text)=>{i64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
-        r#"fn decode['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
+        r#"fn decode[origin a](raw:ref[a] Bytes)->Result[TextView[origin a],Utf8Error]{TextView.validate(raw.view())}
 fn main()->i64{var raw=Bytes.new();let text=match decode(ref raw){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};raw.push(255);i64.from(text.count_scalars())}"#,
         r#"fn main()->i64{let result=TextView.validate(Bytes.new().view());match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
         r#"fn main()->i64{var raw=Bytes.new();let result=TextView.validate(raw.view());raw.push(65);match result{Ok(text)=>{i64.from(text.len())},Err(error)=>{let _=error;0}}}"#,
@@ -39,9 +39,9 @@ fn main()->i64{var raw=Bytes.new();let text=match decode(ref raw){Ok(text)=>{tex
         r#"fn main()->i64{var raw=Bytes.new();let parent=mut raw;let text=match TextView.validate(parent.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};parent.push(255);i64.from(text.count_scalars())}"#,
         // Either input is a legitimate text supplier now. Private body choice
         // cannot exempt compatible raw storage from conservative retention.
-        r#"fn choose['a](text:TextView['a],raw:ref[a] Bytes)->TextView['a]{text}
+        r#"fn choose[origin a](text:TextView[origin a],raw:ref[a] Bytes)->TextView[origin a]{text}
 fn main()->i64{var raw=Bytes.new();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
-        r#"fn choose['a](text:TextView['a],raw:ByteView['a])->TextView['a]{text}
+        r#"fn choose[origin a](text:TextView[origin a],raw:ByteView[origin a])->TextView[origin a]{text}
 fn main()->i64{var raw=Bytes.new();let text=choose("é",raw.view());raw.push(255);i64.from(text.count_scalars())}"#,
     ] {
         assert!(
@@ -52,12 +52,12 @@ fn main()->i64{var raw=Bytes.new();let text=choose("é",raw.view());raw.push(255
     for source in [
         r#"fn bad(raw:Bytes)->Result[TextView,Utf8Error]{TextView.validate(raw.view())}
 fn main()->i64{0}"#,
-        r#"fn bad['a](raw:ByteView['a])->Result[TextView['static],Utf8Error]{TextView.validate(raw)}
+        r#"fn bad[origin a](raw:ByteView[origin a])->Result[TextView[origin static],Utf8Error]{TextView.validate(raw)}
 fn main()->i64{0}"#,
         r#"fn main()->i64{let _=TextView.validate("é");0}"#,
         r#"fn main()->i64{let _=TextView.validate(Bytes.new());0}"#,
-        r#"type StaticText=TextView['static]
-fn bad['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{StaticText.validate(raw)}
+        r#"type StaticText=TextView[origin static]
+fn bad[origin a](raw:ByteView[origin a])->Result[TextView[origin a],Utf8Error]{StaticText.validate(raw)}
 fn main()->i64{0}"#,
         r#"fn main()->i64{let _=TextView.validate();0}"#,
         r#"fn main()->i64{let _=Utf8Error.InvalidSequence();0}"#,
@@ -93,13 +93,13 @@ fn native_validation_reports_sequence_offsets_and_keeps_borrowed_text() {
         .collect::<String>();
     let source = format!(
         r#"
-type Valid['a]=TextView['a]
+type Valid[origin a]=TextView[origin a]
 type Failure=Utf8Error
-struct Row['a]{{text:TextView['a]}}
+struct Row[origin a]{{text:TextView[origin a]}}
 struct Mark{{number:i64}}
 impl Drop for Mark{{fn drop(self:mut Mark)->void{{let _=print_i64(self.number)}}}}
-fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{{Valid.validate(raw)}}
-fn from_owner['a](raw:ref[a] Bytes)->Result[TextView['a],Utf8Error]{{decode(raw.view())}}
+fn decode[origin a](raw:ByteView[origin a])->Result[TextView[origin a],Utf8Error]{{Valid.validate(raw)}}
+fn from_owner[origin a](raw:ref[a] Bytes)->Result[TextView[origin a],Utf8Error]{{decode(raw.view())}}
 fn report(raw:ByteView)->void{{match decode(raw){{
     Ok(text)=>{{let _=print_i64(i64.from(text.count_scalars()))}},
     Err(error)=>{{match error{{Failure.InvalidSequence(offset)=>{{let _=print_i64(i64.from(offset))}}}}}}

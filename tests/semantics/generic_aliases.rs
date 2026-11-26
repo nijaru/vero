@@ -16,10 +16,10 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
         "type Id[T]=T\nfn main()->i64{Id[i64].from(7)}",
         "type Id[T]=T\nstruct S{}\nimpl S{fn make()->S{S{}}}\nfn main()->i64{let s=Id[S].make();0}",
         "type Id[T]=T\nfn main()->i64{let n=Id[f64].INFINITY;0}",
-        "type Id[T]=T\nfn main()->i64{let v=Id[TextView['static]].validate(b\"ok\");let _=v;0}",
-        "type Erase[T]=i64\nfn f['a,'b](p:ref[a] i64,n:Erase[ByteView['b]])->ref i64{p}\nfn main()->i64{0}",
+        "type Id[T]=T\nfn main()->i64{let v=Id[TextView[origin static]].validate(b\"ok\");let _=v;0}",
+        "type Erase[T]=i64\nfn f[origin a,origin b](p:ref[a] i64,n:Erase[ByteView[origin b]])->ref i64{p}\nfn main()->i64{0}",
         "type Id[T]=T\ntype Outer[T]=Id[Result[T,void]]\nfn main()->i64{let x:Outer[i64]=Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
-        "type Ref[T,'a]=ref[a] T\ntype Reverse['a,T]=Ref[T,'a]\nfn read['a](x:Reverse['a,i64])->i64{deref x}\nfn main()->i64{let n=7;read(ref n)}",
+        "type Ref[T,origin a]=ref[a] T\ntype Reverse[origin a,T]=Ref[T,origin a]\nfn read[origin a](x:Reverse[origin a,i64])->i64{deref x}\nfn main()->i64{let n=7;read(ref n)}",
         "struct T{n:i64}\ntype Id[T]=T\nfn main()->i64{let n:Id[i64]=7;n}",
         "type Id[T]=T\nfn main()->i64{let n:Id[i64]=7;let m=n;n+m}",
         "type Maybe[T]=Result[T,void]\nfn absent(x:Maybe[never])->i64{match x{Err(u)=>{0}}}\nfn main()->i64{absent(Err(()))}",
@@ -34,18 +34,18 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
         ("type A[T]=T[i64]\nfn main()->i64{0}", "T001"),
         ("type A[T]=A[List[T]]\nfn main()->i64{0}", "T001"),
         (
-            "type A[T,'a]=ref[a] T\nfn main()->i64{let n:A['static,i64]=0;0}",
+            "type A[T,origin a]=ref[a] T\nfn main()->i64{let n:A[origin static,i64]=0;0}",
             "T001",
         ),
         ("type A[T]=i64\nfn main()->i64{let n:A=0;n}", "T001"),
         ("type A[T]=i64\nfn main()->i64{let n:A[_]=0;n}", "T001"),
         ("type A[T]=T\nfn main()->i64{let n:A[i64,bool]=0;n}", "T001"),
         (
-            "type Erase[T]=i64\nstruct Phantom['a]{}\nfn main()->i64{let n:Erase[Phantom]=0;n}",
+            "type Erase[T]=i64\nstruct Phantom[origin a]{}\nfn main()->i64{let n:Erase[Phantom]=0;n}",
             "T001",
         ),
         (
-            "type Erase[T]=i64\nstruct Phantom['a]{}\nfn main()->i64{Erase[Phantom].from(7)}",
+            "type Erase[T]=i64\nstruct Phantom[origin a]{}\nfn main()->i64{Erase[Phantom].from(7)}",
             "T001",
         ),
         (
@@ -67,8 +67,8 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         "type Id[T]=T\nfn main()->i64{let n:Id=7;n}",
         "type Id[T]=T\nfn main()->i64{let n:Id[_]=7;n}",
         "type Both[T]=Result[T,T]\nfn main()->i64{let n:Both=Ok(7);let _=n;0}",
-        "type Ref['a,T]=ref[a] T\nfn main()->i64{let n=7;let p:Ref=ref n;deref p}",
-        "type Ref[T,'a]=mut[a] T\nfn main()->i64{var n=7;let p:Ref[_,'_]=mut n;deref p=9;n}",
+        "type Ref[origin a,T]=ref[a] T\nfn main()->i64{let n=7;let p:Ref=ref n;deref p}",
+        "type Ref[T,origin a]=mut[a] T\nfn main()->i64{var n=7;let p:Ref[_,origin _]=mut n;deref p=9;n}",
         "type Id[T]=T\nfn main()->i64{var b:Id=List[_].new();b.push(7);let x=b[0];x}",
         "type Id[T]=T\nfn main()->i64{var n=7;let p=mut n;var xs:Id[_]=List[_].new();xs.push(move p);deref xs[0]}",
         "type Id[T]=T\nstruct S{n:i64}\nfn main()->i64{let s:S=Id{n:7};s.n}",
@@ -96,7 +96,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "B001",
         ),
         (
-            "type Bound['a,T]=Result[T,void] where T:'a\nfn main()->i64{let n=7;let x:Bound['static,_]=Ok(ref n);let _=x;0}",
+            "type Bound[origin a,T]=Result[T,void] where T:origin a\nfn main()->i64{let n=7;let x:Bound[origin static,_]=Ok(ref n);let _=x;0}",
             "B003",
         ),
         (
@@ -110,22 +110,23 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
 
 #[test]
 fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
-    let aliases = "type Bound[T,'a]=bool where T:'a\ntype Outer['a,T]=Bound[T,'a]\n";
-    vero::check_source(&format!("{aliases}fn f['a,'b](x:ByteView['b])->Outer['a,ByteView['b]] where 'b:'a {{true}}\nfn main()->i64{{0}}" )).unwrap();
+    let aliases =
+        "type Bound[T,origin a]=bool where T:origin a\ntype Outer[origin a,T]=Bound[T,origin a]\n";
+    vero::check_source(&format!("{aliases}fn f[origin a,origin b](x:ByteView[origin b])->Outer[origin a,ByteView[origin b]] where origin b:a {{true}}\nfn main()->i64{{0}}" )).unwrap();
     rejects(
         &format!(
-            "{aliases}fn f['a,'b](x:ByteView['b])->Outer['a,ByteView['b]]{{true}}\nfn main()->i64{{0}}"
+            "{aliases}fn f[origin a,origin b](x:ByteView[origin b])->Outer[origin a,ByteView[origin b]]{{true}}\nfn main()->i64{{0}}"
         ),
         "B003",
     );
-    vero::check_source("type Elements['a]=List[mut[a] ref[a] i64]\nfn f['a](xs:Elements['a])->Elements['a]{xs}\nfn main()->i64{0}").unwrap();
+    vero::check_source("type Elements[origin a]=List[mut[a] ref[a] i64]\nfn f[origin a](xs:Elements[origin a])->Elements[origin a]{xs}\nfn main()->i64{0}").unwrap();
     for source in [
         "type Hidden[T]=bool\ntype Bad=Hidden[List[ref[static] mut[static] i64]]\nfn main()->i64{0}",
-        "type Hidden[T]=bool\nstruct Ex['a]{p:ref[a] mut[a] i64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->i64{0}",
-        "type Hidden[T]=bool\nstruct Ex['a]{p:ref[a] mut[a] i64}\nfn f(x:Hidden[List[Ex['static]]])->void{}\nfn main()->i64{0}",
+        "type Hidden[T]=bool\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nstruct Bad{v:Hidden[List[Ex[origin static]]]}\nfn main()->i64{0}",
+        "type Hidden[T]=bool\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nfn f(x:Hidden[List[Ex[origin static]]])->void{}\nfn main()->i64{0}",
         "type Elements[T]=List[T]\nfn f(x:Elements[ref[static] mut[static] i64])->void{}\nfn main()->i64{0}",
-        "type Bad[T,'a]=List[mut[a] T]\nfn main()->i64{0}",
-        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:ref[a] mut[a] i64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->i64{0}",
+        "type Bad[T,origin a]=List[mut[a] T]\nfn main()->i64{0}",
+        "type Erase[T]=S\nstruct S{}\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nimpl Erase[List[Ex[origin static]]]{fn make()->S{S{}}}\nfn main()->i64{0}",
     ] {
         rejects(source, "T010");
     }
@@ -133,14 +134,14 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
         "struct Private{}\ntype Hidden[T]=bool\npub type Export=Hidden[Private]\nfn main()->i64{0}",
         "struct Private{}\ntype Hidden[T]=bool\npub struct Export{pub field:Hidden[Private]}\nfn main()->i64{0}",
         "struct Private{}\ntype Hidden[T]=bool\npub fn f(x:Hidden[Private])->void{}\nfn main()->i64{0}",
-        "struct Private{}\npub type Bound['a]=bool where Private:'a\nfn main()->i64{0}",
+        "struct Private{}\npub type Bound[origin a]=bool where Private:origin a\nfn main()->i64{0}",
     ] {
         rejects(source, "N003");
     }
     // A private field can name a private argument without exporting it.
     vero::check_source("struct Private{}\ntype Hidden[T]=bool\npub struct Export{private:Hidden[Private],pub field:Hidden[i64]}\nfn main()->i64{0}").unwrap();
     rejects(
-        "type Id[T]=T\nfn escape()->Id[ByteView['static]]{let b=Bytes.new();b.view()}\nfn main()->i64{0}",
+        "type Id[T]=T\nfn escape()->Id[ByteView[origin static]]{let b=Bytes.new();b.view()}\nfn main()->i64{0}",
         "B003",
     );
 }
@@ -151,9 +152,9 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
         "type CopyId[T:Copy]=T\nfn main()->i64{let n:CopyId=7;let m=n;n+m}",
         "type CopyId[T]=T where T:Copy\nfn main()->i64{let n:CopyId[_]=7;n}",
         "type Inner[T:Copy]=T\ntype Outer[T]=Inner[Result[T,void]]\nfn main()->i64{let r:Outer[i64]=Ok(7);let s=r;match s{Ok(n)=>{n},Err(u)=>{0}}}",
-        "type Gate['a,T:Copy]=ref[a] T where T:'a\nfn main()->i64{let n=7;let p:Gate=ref n;deref p}",
+        "type Gate[origin a,T:Copy]=ref[a] T where T:origin a\nfn main()->i64{let n=7;let p:Gate=ref n;deref p}",
         "type CopyId[T:Copy]=T\n@derive(Copy) struct S{n:i64}\nfn main()->i64{let s:S=CopyId{n:7};s.n}",
-        "type CopyId[T:Copy]=T\nstruct Ex['a]{p:mut[a] i64}\nfn read['a](p:CopyId[ref[a] Ex['a]])->void{}\nfn main()->i64{0}",
+        "type CopyId[T:Copy]=T\nstruct Ex[origin a]{p:mut[a] i64}\nfn read[origin a](p:CopyId[ref[a] Ex[origin a]])->void{}\nfn main()->i64{0}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -222,18 +223,19 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nfn bad['a](x:Gate[mut[a] i64])->void{}\nfn main()->i64{0}",
+            "type Gate[T:Copy]=T\nfn bad[origin a](x:Gate[mut[a] i64])->void{}\nfn main()->i64{0}",
             "T001",
         ),
         (
-            "type Erase[T:Copy]=i64\nfn bad['a]()->Erase[mut[a] i64]{0}\nfn main()->i64{0}",
+            "type Erase[T:Copy]=i64\nfn bad[origin a]()->Erase[mut[a] i64]{0}\nfn main()->i64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct Ex['a]{p:mut[a] i64}\nfn bad['a](x:Gate[Ex['a]])->void{}\nfn main()->i64{0}",
+            "type Gate[T:Copy]=T\nstruct Ex[origin a]{p:mut[a] i64}\nfn bad[origin a](x:Gate[Ex[origin a]])->void{}\nfn main()->i64{0}",
             "T001",
         ),
-        ("type Gate['a:Copy]=i64\nfn main()->i64{0}", "T001"),
+        // The right-hand side of an origin bound is in the origin namespace.
+        ("type Gate[origin a:Copy]=i64\nfn main()->i64{0}", "N002"),
         ("type Gate[T:Unknown]=T\nfn main()->i64{0}", "T010"),
     ] {
         rejects(source, code);
@@ -281,7 +283,7 @@ fn imported_aliases_preserve_native_exclusive_transport_and_ordered_cleanup() {
     let directory = Directory::new();
     directory.write(
         "aliases.vro",
-        "pub type Id[T]=T\npub type CopyId[T:Copy]=T\npub type Either[T,E]=Result[T,E]\npub type Ref['a,T]=mut[a] T",
+        "pub type Id[T]=T\npub type CopyId[T:Copy]=T\npub type Either[T,E]=Result[T,E]\npub type Ref[origin a,T]=mut[a] T",
     );
     let binary = directory.build(
         include_str!("../fixtures/generic_aliases/imported_aliases_preserve_native_exclusive_transport_and_ordered_cleanup.vro"),

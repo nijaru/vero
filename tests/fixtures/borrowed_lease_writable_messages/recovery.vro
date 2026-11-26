@@ -1,17 +1,17 @@
-pub struct Diagnostic['data] { pub code:i64, pub message:ByteView['data] }
-pub struct Rejected['diag,'data,T] {
-    pub item:T, pub state:T, pub diagnostic:mut[diag] Diagnostic['data]
+pub struct Diagnostic[origin data] { pub code:i64, pub message:ByteView[origin data] }
+pub struct Rejected[origin diag,origin data,T] {
+    pub item:T, pub state:T, pub diagnostic:mut[diag] Diagnostic[origin data]
 }
-pub fn attempt['diag,'data,T](
-    good:bool, diagnostic:mut[diag] Diagnostic['data], replacement:ByteView['data],
+pub fn attempt[origin diag,origin data,T](
+    good:bool, diagnostic:mut[diag] Diagnostic[origin data], replacement:ByteView[origin data],
     item:T, state:T
-)->Result[T,Rejected['diag,'data,T]] {
+)->Result[T,Rejected[origin diag,origin data,T]] {
     diagnostic.code=diagnostic.code+1
     diagnostic.message=replacement
     if good {let _=state;Ok(item)}
     else {Err(Rejected{item,state,diagnostic})}
 }
-pub fn recover['diag,'data,T](input:Result[T,Rejected['diag,'data,T]])->T {
+pub fn recover[origin diag,origin data,T](input:Result[T,Rejected[origin diag,origin data,T]])->T {
     input catch Rejected{item,state,diagnostic}=>{
         let _=state
         diagnostic.code=diagnostic.code+10

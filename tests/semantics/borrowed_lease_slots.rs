@@ -77,8 +77,8 @@ fn slot_calls_require_ready_payloads_and_preserve_external_shared_copies() {
         format!(
             r#"
 {RETAINER}
-struct Observe['a]{{p:mut[a] i64}}
-impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
+struct Observe[origin a]{{p:mut[a] i64}}
+impl[origin a] Drop for Observe[origin a]{{fn drop(self:mut Observe[origin a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->i64{{
     var n=7
     var slot:Result[Observe,i64]=Ok(Observe{{p:mut n}})

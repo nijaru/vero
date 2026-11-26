@@ -89,7 +89,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "custom Drop",
         ),
         (
-            "struct R{n:i64};struct Holder['d]{r:mut[d] R};fn f['h,'d](v:mut[h] Holder['d])->mut[d] i64{match v{Holder{r:R{n}}=>{n}}}",
+            "struct R{n:i64};struct Holder[origin d]{r:mut[d] R};fn f[origin h,origin d](v:mut[h] Holder[origin d])->mut[d] i64{match v{Holder{r:R{n}}=>{n}}}",
             "B003",
             "",
         ),
@@ -131,13 +131,13 @@ struct Wrap[T]{flag:bool,item:T}
 fn extract[T](v:Wrap[T])->T{match v{Wrap{flag:true,item}=>{item},Wrap{flag:false,item}=>{item}}}
 struct R{flag:bool,n:i64}
 impl Drop for R{fn drop(self:mut R)->void{let _=print_i64(self.n)}}
-struct Holder['d]{inner:mut[d] R}
-fn detached['d](v:Holder['d])->mut[d] i64{
+struct Holder[origin d]{inner:mut[d] R}
+fn detached[origin d](v:Holder[origin d])->mut[d] i64{
     match v{Holder{inner:R{flag:true,n}}=>{n},Holder{inner:R{flag:false,n}}=>{n}}
 }
-fn borrowed['h,'d](v:mut[h] Holder['d])->mut[h] i64{match v{Holder{inner:R{n,..}}=>{n}}}
+fn borrowed[origin h,origin d](v:mut[h] Holder[origin d])->mut[h] i64{match v{Holder{inner:R{n,..}}=>{n}}}
 fn inspect(v:ref Holder)->i64{match v{Holder{inner:R{flag:true,n}}=>{deref n},_=>{0}}}
-fn layers['s,'d](v:ref[s] ref[d] R)->ref[s] ref[d] R{match v{R{flag:false,..}=>{v},rest=>{rest}}}
+fn layers[origin s,origin d](v:ref[s] ref[d] R)->ref[s] ref[d] R{match v{R{flag:false,..}=>{v},rest=>{rest}}}
 struct Mixed[T]{n:T,b:bool}
 fn refined()->i8{
     let n=7

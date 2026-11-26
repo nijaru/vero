@@ -5,7 +5,7 @@ struct Guard { tag:i64 }
 impl Drop for Guard {
     fn drop(self:mut Guard)->void { let _=print_i64(self.tag) }
 }
-fn forward['a](x:Hold[mut[a] i64])->Hold[mut[a] i64] { x }
+fn forward[origin a](x:Hold[mut[a] i64])->Hold[mut[a] i64] { x }
 fn main()->i64 {
     let small=Hold[u8]{value:7}
     let wide=Hold[u64]{value:18446744073709551615}

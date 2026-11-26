@@ -5,19 +5,19 @@ use support::{Directory, expect};
 #[test]
 fn literals_keep_validated_text_distinct_from_arbitrary_bytes() {
     for source in [
-        r#"fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
-fn forward['a](text:TextView['a])->TextView['a]{text}
-fn main()->i64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
+        r#"fn bytes_of[origin a](text:TextView[origin a])->ByteView[origin a]{text.as_bytes()}
+fn forward[origin a](text:TextView[origin a])->TextView[origin a]{text}
+fn main()->i64{let text:TextView[origin static]="é";let raw:ByteView[origin static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
         r#"fn main()->i64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
-        r#"fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{text}
+        r#"fn choose[origin a,origin b](text:TextView[origin a],raw:ref[b] Bytes)->TextView[origin a]{text}
 fn main()->i64{var raw=Bytes.new();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
     ] {
         vero::check_source(source).unwrap();
     }
     for source in [
-        r#"fn main()->i64{let x:ByteView['static]="x";let _=x;0}"#,
-        r#"fn main()->i64{let x:TextView['static]=b"x";let _=x;0}"#,
-        r#"fn bad['a](raw:ByteView['a])->TextView['a]{raw}
+        r#"fn main()->i64{let x:ByteView[origin static]="x";let _=x;0}"#,
+        r#"fn main()->i64{let x:TextView[origin static]=b"x";let _=x;0}"#,
+        r#"fn bad[origin a](raw:ByteView[origin a])->TextView[origin a]{raw}
 fn main()->i64{0}"#,
         r#"fn main()->i64{let _=print_view("x");0}"#,
         r#"fn main()->i64{let _=b"é".count_scalars();0}"#,
@@ -61,7 +61,7 @@ fn main()->i64{0}"#,
         );
     }
     assert_eq!(
-        vero::check_source("fn old(x:View['static])->void{}\nfn main()->i64{0}")
+        vero::check_source("fn old(x:View[origin static])->void{}\nfn main()->i64{0}")
             .err()
             .expect("no obsolete View alias")
             .code,

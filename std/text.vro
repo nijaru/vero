@@ -41,20 +41,20 @@ impl Text {
         self.view().count_scalars()
     }
 
-    pub fn view['a](self: ref[a] Text) -> TextView['a] {
+    pub fn view[origin a](self: ref[a] Text) -> TextView[origin a] {
         _text_view(ref self.data)
     }
 
-    pub fn as_bytes['a](self: ref[a] Text) -> ByteView['a] {
+    pub fn as_bytes[origin a](self: ref[a] Text) -> ByteView[origin a] {
         self.data.view()
     }
 
-    pub fn slice['a](self: ref[a] Text, start: int, end: int) -> TextView['a] {
+    pub fn slice[origin a](self: ref[a] Text, start: int, end: int) -> TextView[origin a] {
         self.view().slice(start, end)
     }
 
-    pub fn try_slice['a](self: ref[a] Text, start: int, end: int)
-    -> Result[TextView['a], SliceError] {
+    pub fn try_slice[origin a](self: ref[a] Text, start: int, end: int)
+    -> Result[TextView[origin a], SliceError] {
         self.view().try_slice(start, end)
     }
 

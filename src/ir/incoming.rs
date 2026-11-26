@@ -420,30 +420,36 @@ mod tests {
     #[test]
     fn joint_minimum_uses_rigid_last_receiver_bounds() {
         for (source, expected) in [
-            ("fn touch['s,'a](xs:mut[s] List[mut[a] i64])->void{}", true),
             (
-                "fn touch['s,'a](xs:mut[s] List[mut[a] i64])->void where 's:'a{}",
-                false,
-            ),
-            ("fn touch['a](xs:mut[a] List[mut[a] i64])->void{}", false),
-            (
-                "fn touch['s,'b,'a](xs:mut[s] List[mut[a] i64])->void where 's:'b,'b:'a{}",
-                false,
-            ),
-            (
-                "fn touch['s](xs:mut[s] List[mut[static] i64])->void{}",
+                "fn touch[origin s,origin a](xs:mut[s] List[mut[a] i64])->void{}",
                 true,
             ),
             (
-                "fn touch['a](xs:mut[static] List[mut[a] i64])->void{}",
+                "fn touch[origin s,origin a](xs:mut[s] List[mut[a] i64])->void where origin s:a{}",
                 false,
             ),
             (
-                "struct Link['t,'a]{items:mut[t] List[mut[a] i64]}\nfn touch['s,'t,'a](xs:mut[s] Link['t,'a])->void{}",
+                "fn touch[origin a](xs:mut[a] List[mut[a] i64])->void{}",
+                false,
+            ),
+            (
+                "fn touch[origin s,origin b,origin a](xs:mut[s] List[mut[a] i64])->void where origin s:b,origin b:a{}",
+                false,
+            ),
+            (
+                "fn touch[origin s](xs:mut[s] List[mut[static] i64])->void{}",
                 true,
             ),
             (
-                "struct Link['t,'a]{items:mut[t] List[mut[a] i64]}\nfn touch['s,'t,'a](xs:mut[s] Link['t,'a])->void where 't:'a{}",
+                "fn touch[origin a](xs:mut[static] List[mut[a] i64])->void{}",
+                false,
+            ),
+            (
+                "struct Link[origin t,origin a]{items:mut[t] List[mut[a] i64]}\nfn touch[origin s,origin t,origin a](xs:mut[s] Link[origin t,origin a])->void{}",
+                true,
+            ),
+            (
+                "struct Link[origin t,origin a]{items:mut[t] List[mut[a] i64]}\nfn touch[origin s,origin t,origin a](xs:mut[s] Link[origin t,origin a])->void where origin t:a{}",
                 false,
             ),
         ] {
@@ -475,15 +481,15 @@ mod tests {
     fn repeated_lending_limits_do_not_qualify_finite_metadata() {
         for (source, joint) in [
             (
-                "fn touch['p,'data](xs:List[mut[p] mut[data] i64])->void{}",
+                "fn touch[origin p,origin data](xs:List[mut[p] mut[data] i64])->void{}",
                 true,
             ),
             (
-                "fn touch['p,'data](xs:List[mut[p] mut[data] i64])->void where 'p:'data{}",
+                "fn touch[origin p,origin data](xs:List[mut[p] mut[data] i64])->void where origin p:data{}",
                 false,
             ),
             (
-                "fn touch['p,'data](xs:List[mut[p] ref[data] i64])->void{}",
+                "fn touch[origin p,origin data](xs:List[mut[p] ref[data] i64])->void{}",
                 false,
             ),
         ] {
@@ -522,27 +528,27 @@ mod tests {
     fn fixed_data_receivers_keep_addresses_separate_from_origin_groups() {
         for (source, same_receiver, same_group) in [
             (
-                "struct Pair['a,'b]{left:mut[a] i64,right:List[mut[b] i64]}\nfn touch['a,'b](x:mut Pair['a,'b])->void where 'a:'b{}",
+                "struct Pair[origin a,origin b]{left:mut[a] i64,right:List[mut[b] i64]}\nfn touch[origin a,origin b](x:mut Pair[origin a,origin b])->void where origin a:b{}",
                 true,
                 true,
             ),
             (
-                "struct Link['s,'a]{left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64]}\nfn touch['s,'a](x:mut Link['s,'a])->void{}",
+                "struct Link[origin s,origin a]{left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64]}\nfn touch[origin s,origin a](x:mut Link[origin s,origin a])->void{}",
                 false,
                 true,
             ),
             (
-                "fn touch['s,'t,'a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void{}",
+                "fn touch[origin s,origin t,origin a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void{}",
                 false,
                 false,
             ),
             (
-                "fn touch['s,'a,'b](left:mut[s] mut[a] i64,right:mut[s] mut[b] u8)->void{}",
+                "fn touch[origin s,origin a,origin b](left:mut[s] mut[a] i64,right:mut[s] mut[b] u8)->void{}",
                 false,
                 true,
             ),
             (
-                "fn touch['s,'t,'a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void where 's:'t,'t:'s{}",
+                "fn touch[origin s,origin t,origin a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void where origin s:t,origin t:s{}",
                 false,
                 true,
             ),
@@ -582,43 +588,43 @@ mod tests {
     fn long_result_peers_follow_rigid_last_receiver_bounds() {
         for (source, qualified) in [
             (
-                "fn probe['s,'d](slot:mut[s] mut[d] i64)->mut[d] i64{loop{}}",
+                "fn probe[origin s,origin d](slot:mut[s] mut[d] i64)->mut[d] i64{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'d](slot:mut[s] mut[d] i64)->mut[s] i64{loop{}}",
+                "fn probe[origin s,origin d](slot:mut[s] mut[d] i64)->mut[s] i64{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'d,'r,'b](slot:mut[s] mut[d] i64)->mut[r] i64 where 's:'b,'b:'r{loop{}}",
+                "fn probe[origin s,origin d,origin r,origin b](slot:mut[s] mut[d] i64)->mut[r] i64 where origin s:b,origin b:r{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'d](slot:mut[s] mut[d] i64)->mut[static] i64{loop{}}",
+                "fn probe[origin s,origin d](slot:mut[s] mut[d] i64)->mut[static] i64{loop{}}",
                 true,
             ),
             (
-                "fn probe['d](slot:mut[static] mut[d] i64)->mut[d] i64{loop{}}",
+                "fn probe[origin d](slot:mut[static] mut[d] i64)->mut[d] i64{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'t,'d](a:mut[s] mut[d] i64,b:mut[t] mut[d] i64)->mut[d] i64{loop{}}",
+                "fn probe[origin s,origin t,origin d](a:mut[s] mut[d] i64,b:mut[t] mut[d] i64)->mut[d] i64{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'t,'d](a:mut[s] mut[d] i64,b:mut[t] mut[d] i64)->mut[d] i64 where 's:'t,'t:'s{loop{}}",
+                "fn probe[origin s,origin t,origin d](a:mut[s] mut[d] i64,b:mut[t] mut[d] i64)->mut[d] i64 where origin s:t,origin t:s{loop{}}",
                 true,
             ),
             (
-                "struct Link['last,'d]{slot:mut[last] mut[d] i64}\nfn probe['outer,'last,'d,'r](link:mut[outer] Link['last,'d])->mut[r] i64 where 'last:'r{loop{}}",
+                "struct Link[origin last,origin d]{slot:mut[last] mut[d] i64}\nfn probe[origin outer,origin last,origin d,origin r](link:mut[outer] Link[origin last,origin d])->mut[r] i64 where origin last:r{loop{}}",
                 true,
             ),
             (
-                "struct Slot['d]{item:mut[d] i64}\nfn probe['s,'d,'r](slot:mut[s] Slot['d])->mut[r] Slot['d] where 'd:'r{loop{}}",
+                "struct Slot[origin d]{item:mut[d] i64}\nfn probe[origin s,origin d,origin r](slot:mut[s] Slot[origin d])->mut[r] Slot[origin d] where origin d:r{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'d,T](slot:mut[s] Option[mut[d] Slice[T]])->mut[d] T{loop{}}",
+                "fn probe[origin s,origin d,T](slot:mut[s] Option[mut[d] Slice[T]])->mut[d] T{loop{}}",
                 true,
             ),
         ] {
@@ -643,7 +649,7 @@ mod tests {
     fn generic_joint_frontiers_do_not_establish_metadata_separation_or_ghost_data() {
         for body in ["loop{}", "None[never].unwrap()"] {
             let source = format!(
-                "fn ghost['s,'d,T](slot:mut[s] Option[mut[d] Slice[T]])->Option[mut[d] T]{{{body}}};fn main()->i64{{0}}"
+                "fn ghost[origin s,origin d,T](slot:mut[s] Option[mut[d] Slice[T]])->Option[mut[d] T]{{{body}}};fn main()->i64{{0}}"
             );
             let program = crate::check_source(&source).unwrap();
             let function = program

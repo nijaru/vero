@@ -1,7 +1,7 @@
 
-struct Tagged['a] { value: i64, count: mut[a] i64 }
-impl['a] Drop for Tagged['a] {
-    fn drop(self: mut Tagged['a]) -> void { deref self.count = deref self.count + 1 }
+struct Tagged[origin a] { value: i64, count: mut[a] i64 }
+impl[origin a] Drop for Tagged[origin a] {
+    fn drop(self: mut Tagged[origin a]) -> void { deref self.count = deref self.count + 1 }
 }
 struct Scalar { n: i64 }
 impl Drop for Scalar {

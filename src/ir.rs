@@ -464,23 +464,23 @@ impl CheckedProgram {
 
     pub(crate) fn origin_name(&self, origin: Origin) -> String {
         match origin {
-            Origin::Static => "'static".into(),
-            Origin::Bound { depth, index } => format!("'@{depth}.{index}"),
+            Origin::Static => "static".into(),
+            Origin::Bound { depth, index } => format!("@{depth}.{index}"),
             Origin::Parameter {
                 owner: Owner::Invocation(span),
                 index,
             } => {
-                format!("'@{span:?}.{index}")
+                format!("@{span:?}.{index}")
             }
             Origin::Parameter { owner, index } => {
                 let name = &self.origin_labels(owner)[index];
                 if name.is_empty() {
-                    "'_".into()
+                    "_".into()
                 } else {
-                    format!("'{name}")
+                    name.clone()
                 }
             }
-            Origin::Inferred { .. } => "'_".into(),
+            Origin::Inferred { .. } => "_".into(),
         }
     }
 }

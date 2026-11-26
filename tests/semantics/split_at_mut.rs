@@ -5,7 +5,7 @@ use crate::{
 use std::process::Command;
 use vero::check_source;
 
-const PREFIX: &str = "fn split['s,T](data:mut[s] Slice[T],mid:int)->(mut[s] Slice[T],mut[s] Slice[T]){data.split_at_mut(mid)};";
+const PREFIX: &str = "fn split[origin s,T](data:mut[s] Slice[T],mid:int)->(mut[s] Slice[T],mut[s] Slice[T]){data.split_at_mut(mid)};";
 const ITEMS: &str =
     "var items:List[int]=List[_].new();items.push(1);items.push(2);items.push(3);items.push(4);";
 
@@ -131,7 +131,7 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
     for body in ["slot.split_at_mut(1)", "split(mut deref deref slot,1)"] {
         rejected_at(
             &format!(
-                "{PREFIX}fn invalid['slot,'data](slot:mut[slot] mut[data] Slice[int])->(mut[data] Slice[int],mut[data] Slice[int]){{{body}}}"
+                "{PREFIX}fn invalid[origin slot,origin data](slot:mut[slot] mut[data] Slice[int])->(mut[data] Slice[int],mut[data] Slice[int]){{{body}}}"
             ),
             "B003",
             "origin",
@@ -165,9 +165,9 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
 
 #[test]
 fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
-    check_source("fn lend['slot,'data](packet:mut[slot] (mut[data] Slice[int],void))->(mut[slot] Slice[int],mut[slot] Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}").unwrap();
+    check_source("fn lend[origin slot,origin data](packet:mut[slot] (mut[data] Slice[int],void))->(mut[slot] Slice[int],mut[slot] Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}").unwrap();
     rejected_at(
-        "fn invalid['slot,'data](packet:mut[slot] (mut[data] Slice[int],void))->(mut[data] Slice[int],mut[data] Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}",
+        "fn invalid[origin slot,origin data](packet:mut[slot] (mut[data] Slice[int],void))->(mut[data] Slice[int],mut[data] Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}",
         "B003",
         "origin",
         "slot.split_at_mut(1)",
@@ -236,7 +236,7 @@ fn native_split_keeps_nested_descriptor_slot_guards_without_confusing_sibling_st
         "split(items.view_mut(),1)",
     ] {
         let before = format!(
-            "{PREFIX}struct Entry['a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=List[_].new();items.push(Entry{{v:mut x}});items.push(Entry{{v:mut y}});let (left,right)={route};let h=mut deref left[0].v;"
+            "{PREFIX}struct Entry[origin a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=List[_].new();items.push(Entry{{v:mut x}});items.push(Entry{{v:mut y}});let (left,right)={route};let h=mut deref left[0].v;"
         );
         let directory = Directory::new();
         let source = format!(

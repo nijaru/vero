@@ -1,6 +1,6 @@
 import "nested.vro" as nested
 
-struct Cell['key] {
+struct Cell[origin key] {
     key: ref[key] int,
     value: int,
 }
@@ -23,7 +23,7 @@ fn shared_keys() -> void {
     let _ = print_int(deref first.key + deref second.key + first.value + second.value)
 }
 
-struct ExclusiveCell['key] {
+struct ExclusiveCell[origin key] {
     key: mut[key] int,
     value: int,
 }

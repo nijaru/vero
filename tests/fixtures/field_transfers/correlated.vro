@@ -1,6 +1,6 @@
-struct Guard['a]{target:mut[a] int}
-impl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{deref self.target=deref self.target+100}}
-struct Parts['a]{guard:Guard['a],other:mut[a] int}
+struct Guard[origin a]{target:mut[a] int}
+impl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{deref self.target=deref self.target+100}}
+struct Parts[origin a]{guard:Guard[origin a],other:mut[a] int}
 fn exercise(flag:bool,take_guard:bool)->Result[void,IoError]{
     var a:int=0
     var b:int=0
@@ -30,7 +30,7 @@ fn selected(flag:bool)->Result[void,IoError]{
     print_int(b)?
     Ok(())
 }
-struct Pointers['a]{first:mut[a] int,second:mut[a] int}
+struct Pointers[origin a]{first:mut[a] int,second:mut[a] int}
 fn repair()->Result[void,IoError]{
     var x:int=1
     var y:int=2

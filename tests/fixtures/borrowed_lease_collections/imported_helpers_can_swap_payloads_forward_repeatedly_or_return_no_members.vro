@@ -1,10 +1,10 @@
 
 import "pool.vro"
 pub fn identity[T](value:T)->T{value}
-pub fn forward['p,'d](items:List[pool.Lease['p,mut[d] i64]])->List[pool.Lease['p,mut[d] i64]]{items}
-pub fn relay['p,'d](items:List[pool.Lease['p,mut[d] i64]])->List[pool.Lease['p,mut[d] i64]]{identity(forward(items))}
-pub fn clear['p,'d](items:List[pool.Lease['p,mut[d] i64]])->List[pool.Lease['p,mut[d] i64]]{List[_].new()}
-pub fn collect['p,'d](var first:pool.Lease['p,mut[d] i64],var second:pool.Lease['p,mut[d] i64],keep:bool)->List[pool.Lease['p,mut[d] i64]]{
+pub fn forward[origin p,origin d](items:List[pool.Lease[origin p,mut[d] i64]])->List[pool.Lease[origin p,mut[d] i64]]{items}
+pub fn relay[origin p,origin d](items:List[pool.Lease[origin p,mut[d] i64]])->List[pool.Lease[origin p,mut[d] i64]]{identity(forward(items))}
+pub fn clear[origin p,origin d](items:List[pool.Lease[origin p,mut[d] i64]])->List[pool.Lease[origin p,mut[d] i64]]{List[_].new()}
+pub fn collect[origin p,origin d](var first:pool.Lease[origin p,mut[d] i64],var second:pool.Lease[origin p,mut[d] i64],keep:bool)->List[pool.Lease[origin p,mut[d] i64]]{
     swap(first.get_mut(),second.get_mut())
     var items:List[pool.Lease[mut i64]]=List[_].new()
     if keep{items.push(second);items.push(first)}

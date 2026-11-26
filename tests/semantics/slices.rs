@@ -5,7 +5,7 @@ use vero::check_source;
 const FOUNDATION: &str = r#"
 fn identity[T](value:ref T)->ref T{value}
 fn length(value:ref Slice[int])->int{value.len()}
-struct Holder['a]{value:ref[a] Slice[int]}
+struct Holder[origin a]{value:ref[a] Slice[int]}
 fn main()->i64{
     var items:List[int]=List[_].new()
     items.push(17)
@@ -114,8 +114,8 @@ fn main()->i64{{
         assert!(error.message.contains(message), "{source}: {error:?}");
     }
     for declaration in [
-        "fn invalid['slot,'data](slot:mut[slot] mut[data] Slice[int])->ref[data] Slice[int]{ref deref deref slot}",
-        "struct Holder['data]{value:mut[data] Slice[int]}\nfn invalid['slot,'data](slot:mut[slot] Holder['data])->ref[data] Slice[int]{ref deref slot.value}",
+        "fn invalid[origin slot,origin data](slot:mut[slot] mut[data] Slice[int])->ref[data] Slice[int]{ref deref deref slot}",
+        "struct Holder[origin data]{value:mut[data] Slice[int]}\nfn invalid[origin slot,origin data](slot:mut[slot] Holder[origin data])->ref[data] Slice[int]{ref deref slot.value}",
     ] {
         let error = check_source(&format!("{declaration}\nfn main()->i64{{0}}"))
             .err()

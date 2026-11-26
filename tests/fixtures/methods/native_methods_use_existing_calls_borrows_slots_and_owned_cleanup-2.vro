@@ -5,7 +5,7 @@ fn main()->Result[i64,IoError] {
     var a=c.Count.new(1)
     a.add(effect())
     print_i64(a.get())?
-    print_i64(deref a.peek['_]())?
+    print_i64(deref a.peek[origin _]())?
     a.bump(4)
     var r=mut a
     r.bump(1)

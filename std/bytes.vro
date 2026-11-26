@@ -15,7 +15,7 @@ pub fn equal(left: ByteView, right: ByteView) -> bool {
 }
 
 # Split at the first separator byte, excluding it from both views.
-pub fn split_once['a](input: ByteView['a], separator: u8) -> Option[(ByteView['a], ByteView['a])] {
+pub fn split_once[origin a](input: ByteView[origin a], separator: u8) -> Option[(ByteView[origin a], ByteView[origin a])] {
     var offset: int = 0
     while offset < input.len() {
         if input.at(offset) == separator {
@@ -26,16 +26,16 @@ pub fn split_once['a](input: ByteView['a], separator: u8) -> Option[(ByteView['a
     None
 }
 
-pub struct Lines['a] {
-    remaining: ByteView['a]
+pub struct Lines[origin a] {
+    remaining: ByteView[origin a]
 }
 
-pub fn lines['a](input: ByteView['a]) -> Lines['a] {
+pub fn lines[origin a](input: ByteView[origin a]) -> Lines[origin a] {
     Lines {remaining: input}
 }
 
-impl ['a] Lines['a] {
-    pub fn next(self: mut Lines['a]) -> Option[ByteView['a]] {
+impl [origin a] Lines[origin a] {
+    pub fn next(self: mut Lines[origin a]) -> Option[ByteView[origin a]] {
         if self.remaining.len() == 0 {
             return None
         }

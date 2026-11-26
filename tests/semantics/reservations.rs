@@ -22,7 +22,7 @@ fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
         b"",
     );
 
-    const RECORD: &str = "struct Pair['r]{view:ref[r] i64,value:i64}";
+    const RECORD: &str = "struct Pair[origin r]{view:ref[r] i64,value:i64}";
     let legal = format!(
         "{RECORD}\nfn main()->i64{{var n=1;let pair=Pair{{view:ref n,value:n+1}};deref pair.view+pair.value}}"
     );
@@ -39,14 +39,14 @@ fn products_activate_direct_borrows_after_later_fields() {
     let directory = Directory::new();
     let binary = directory.build(
         r#"
-struct Pair['a, 'b] { a: mut[a] i64, b: mut[b] i64, value: i64 }
+struct Pair[origin a, origin b] { a: mut[a] i64, b: mut[b] i64, value: i64 }
 struct Trace { id: i64 }
 impl Drop for Trace {
     fn drop(self: mut Trace) { let _ = print_i64(self.id) }
 }
-struct Guard['a] { target: mut[a] i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) { let _ = print_i64(deref self.target) }
+struct Guard[origin a] { target: mut[a] i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) { let _ = print_i64(deref self.target) }
 }
 fn abandon() -> i64 {
     var n = 11
@@ -345,11 +345,11 @@ fn native_activation_captures_addresses_and_cancels_before_crossed_cleanup() {
     let binary=directory.build(&format!(r#"{HEADER}
 struct Cell{{value:i64}}
 impl Cell{{fn set(self:mut Cell,value:i64)->void{{self.value=value}}}}
-struct Guard['data]{{slot:mut[data] i64,tag:i64}}
-impl['data] Drop for Guard['data]{{fn drop(self:mut Guard['data])->void{{deref self.slot=self.tag;let _=print_i64(self.tag)}}}}
+struct Guard[origin data]{{slot:mut[data] i64,tag:i64}}
+impl[origin data] Drop for Guard[origin data]{{fn drop(self:mut Guard[origin data])->void{{deref self.slot=self.tag;let _=print_i64(self.tag)}}}}
 struct Token{{tag:i64}}
 impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.tag)}}}}
-fn consume['data](prefix:Token,guard:mut Guard['data],value:i64)->void{{deref guard.slot=value}}
+fn consume[origin data](prefix:Token,guard:mut Guard[origin data],value:i64)->void{{deref guard.slot=value}}
 fn abandoned()->i64{{var n=1;var guard=Guard{{slot:mut n,tag:20}};consume(Token{{tag:21}},mut guard,{{return 5}})}}
 fn branch(change:bool)->i64{{var n=7;var m=9;var p=mut n;set_to(mut deref p,{{if change{{p=mut m}};3}});let v=deref p;n+v}}
 fn main()->i64{{

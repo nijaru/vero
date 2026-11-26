@@ -1,13 +1,13 @@
 
 enum Packet{Data(Bytes)}
-struct Owned['a]{label:ByteView['a],data:Bytes}
-enum Envelope['a]{Data(Owned['a])}
-enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
+struct Owned[origin a]{label:ByteView[origin a],data:Bytes}
+enum Envelope[origin a]{Data(Owned[origin a])}
+enum Choice[origin a]{Left(ByteView[origin a]),Right(ByteView[origin a])}
 fn read(packet:ref Packet)->ref Bytes{match packet{Packet.Data(data)=>{data}}}
 fn edit(packet:mut Packet)->mut Bytes{match mut deref packet{Packet.Data(data)=>{data}}}
 fn inspect(data:ref Bytes)->i64{i64.from(data.len())}
 fn factory()->Packet{var data=Bytes.new();data.push(67);Packet.Data(move data)}
-fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:Bytes.new()})}
+fn envelope[origin a](label:ByteView[origin a])->Envelope[origin a]{Envelope.Data(Owned{label:label,data:Bytes.new()})}
 fn failed()->Result[i64,void]{
 match factory(){Packet.Data(data)=>{let result:Result[i64,void]=Err(());let value=result?;Ok(value)}}
 }

@@ -1,11 +1,11 @@
 import "generic_retry.vro" as retry
 
-struct Row['a] { target: mut[a] i64, id: i64 }
-impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
-struct Spare['a] { target: mut[a] i64 }
-type Step['a] = fnptr(Row['a], Spare['a]) -> Result[void, retry.Refused[Row['a]]]
-fn original['a](row: Row['a], _spare: Spare['a]) -> Result[void, retry.Refused[Row['a]]] { Err(retry.Refused { item: row, reason: 0 }) }
-fn replacement['a](row: Row['a], spare: Spare['a]) -> Result[void, retry.Refused[Row['a]]] {
+struct Row[origin a] { target: mut[a] i64, id: i64 }
+impl[origin a] Drop for Row[origin a] { fn drop(self: mut Row[origin a]) { let _ = print_i64(self.id) } }
+struct Spare[origin a] { target: mut[a] i64 }
+type Step[origin a] = fnptr(Row[origin a], Spare[origin a]) -> Result[void, retry.Refused[Row[origin a]]]
+fn original[origin a](row: Row[origin a], _spare: Spare[origin a]) -> Result[void, retry.Refused[Row[origin a]]] { Err(retry.Refused { item: row, reason: 0 }) }
+fn replacement[origin a](row: Row[origin a], spare: Spare[origin a]) -> Result[void, retry.Refused[Row[origin a]]] {
     let _ = row
     let Spare { target } = spare
     Err(retry.Refused { item: Row { target, id: 3 }, reason: 1 })
@@ -24,7 +24,7 @@ fn exercise(replace: bool) {
     assert(a == if replace { 11 } else { 99 })
     assert(b == if replace { 99 } else { 22 })
 }
-fn accept['a](row: Row['a], _spare: Spare['a]) -> Result[void, retry.Refused[Row['a]]] {
+fn accept[origin a](row: Row[origin a], _spare: Spare[origin a]) -> Result[void, retry.Refused[Row[origin a]]] {
     let _ = row
     Ok(())
 }

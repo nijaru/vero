@@ -5,21 +5,21 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const DECLARATIONS: &str = r#"
-struct Edit['a]{value:mut[a] i64}
-impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1}}
-fn empty['a]()->List[Edit['a]]{List[_].new()}
-fn relay['a]()->List[Edit['a]]{empty()}
-fn forward['a](values:List[Edit['a]])->List[Edit['a]]{values}
-struct Mixed['a]{items:List[ref[a] i64],counter:mut[a] i64}
-fn empty_shared['a]()->List[ref[a] i64]{List[_].new()}
-fn mixed['a](counter:mut[a] i64)->Mixed['a]{Mixed{items:empty_shared['a](),counter}}
-fn ref_error['a]()->Result[mut[a] i64,i64]{Err(0)}
-fn no_edit['a]()->Result[Edit['a],i64]{Err(7)}
-fn error_relay['a]()->Result[Edit['a],i64]{no_edit()}
-fn accept_or_refuse['a](value:mut[a] i64,accept:bool)->Result[Edit['a],i64]{
+struct Edit[origin a]{value:mut[a] i64}
+impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{deref self.value=deref self.value+1}}
+fn empty[origin a]()->List[Edit[origin a]]{List[_].new()}
+fn relay[origin a]()->List[Edit[origin a]]{empty()}
+fn forward[origin a](values:List[Edit[origin a]])->List[Edit[origin a]]{values}
+struct Mixed[origin a]{items:List[ref[a] i64],counter:mut[a] i64}
+fn empty_shared[origin a]()->List[ref[a] i64]{List[_].new()}
+fn mixed[origin a](counter:mut[a] i64)->Mixed[origin a]{Mixed{items:empty_shared[origin a](),counter}}
+fn ref_error[origin a]()->Result[mut[a] i64,i64]{Err(0)}
+fn no_edit[origin a]()->Result[Edit[origin a],i64]{Err(7)}
+fn error_relay[origin a]()->Result[Edit[origin a],i64]{no_edit()}
+fn accept_or_refuse[origin a](value:mut[a] i64,accept:bool)->Result[Edit[origin a],i64]{
     if accept{Ok(Edit{value})}else{error_relay()}
 }
-fn fill['a](value:mut[a] i64)->List[Edit['a]]{
+fn fill[origin a](value:mut[a] i64)->List[Edit[origin a]]{
     var values=relay()
     values.push(Edit{value})
     forward(values)
@@ -108,7 +108,7 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "the checked conditional contract does not expose a private Err tag",
         ),
         (
-            "fn bad['a]()->List[Edit['a]]{var n=1;var values=relay();values.push(Edit{value:mut n});values}\nfn main()->i64{0}",
+            "fn bad[origin a]()->List[Edit[origin a]]{var n=1;var values=relay();values.push(Edit{value:mut n});values}\nfn main()->i64{0}",
             "B003",
             "a real inserted local does not acquire the factory's external provenance",
         ),
@@ -118,7 +118,7 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "the mixed external/known footprint retains the actual backing loan",
         ),
         (
-            "fn choose['a](value:mut[a] i64,flag:bool)->List[Edit['a]]{if flag{relay()}else{fill(value)}}\nfn main()->i64{var n=1;let values=choose(mut n,true);n=9;i64.from(values.len())}",
+            "fn choose[origin a](value:mut[a] i64,flag:bool)->List[Edit[origin a]]{if flag{relay()}else{fill(value)}}\nfn main()->i64{var n=1;let values=choose(mut n,true);n=9;i64.from(values.len())}",
             "B002",
             "real eligible suppliers remain dependencies even on an empty runtime path",
         ),
@@ -128,7 +128,7 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "opaque parent access still observes a retained child's suspension",
         ),
         (
-            "fn consume['a](value:mut[a] i64)->void{}\nfn main()->i64{match ref_error(){Ok(parent)=>{let child=ref deref parent;consume(parent);deref child},Err(_)=>{0}}}",
+            "fn consume[origin a](value:mut[a] i64)->void{}\nfn main()->i64{match ref_error(){Ok(parent)=>{let child=ref deref parent;consume(parent);deref child},Err(_)=>{0}}}",
             "B002",
             "owning acquisition cannot bypass an opaque child's suspension",
         ),
@@ -143,7 +143,7 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "a displaced real payload keeps its loan after the continuing slot is replaced",
         ),
         (
-            "fn cycle['a]()->List[Edit['a]]{cycle()}\nfn main()->i64{0}",
+            "fn cycle[origin a]()->List[Edit[origin a]]{cycle()}\nfn main()->i64{0}",
             "B002",
             "conditional publication cannot bootstrap a source-less recursive proof",
         ),

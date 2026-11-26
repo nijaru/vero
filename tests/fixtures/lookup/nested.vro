@@ -1,17 +1,17 @@
-pub struct Link['last, 'data, T] {
+pub struct Link[origin last, origin data, T] {
     pub slot: mut[last] mut[data] T,
 }
 
-pub fn advance['outer, 'last, 'data, T](
-    link: mut[outer] Link['last, 'data, T],
+pub fn advance[origin outer, origin last, origin data, T](
+    link: mut[outer] Link[origin last, origin data, T],
     spare: mut[last] mut[data] T,
 ) -> mut[last] T {
     let old = replace(mut link.slot, spare)
     mut deref deref old
 }
 
-pub fn advance_swapped['outer, 'last, 'data, T](
-    link: mut[outer] Link['last, 'data, T],
+pub fn advance_swapped[origin outer, origin last, origin data, T](
+    link: mut[outer] Link[origin last, origin data, T],
     spare: mut[last] mut[data] T,
 ) -> mut[last] T {
     let old = replace(mut link.slot, spare)

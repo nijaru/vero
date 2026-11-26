@@ -231,18 +231,18 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     directory.write(
         "library.vro",
         r#"
-        pub struct Packet['a,'unused]{pub tag:ByteView['a],pub data:Bytes}
-        pub type Family['a,'unused]=Packet['a,'unused]
-        pub enum Choice['a]{Full(Packet['a,'static]),Empty}
-        pub type Selected['a]=Choice['a]
-        pub type Answer['a]=Result[Packet['a,'static],IoError]
-        pub type Count['a]=i64 where 'a:'static
-        pub struct Handle['a]{pub p:mut[a] i64}
-        pub struct Secret['a]{hidden:ByteView['a]}
-        pub fn make['a](tag:ByteView['a])->Answer['a]{
+        pub struct Packet[origin a,origin unused]{pub tag:ByteView[origin a],pub data:Bytes}
+        pub type Family[origin a,origin unused]=Packet[origin a,origin unused]
+        pub enum Choice[origin a]{Full(Packet[origin a,origin static]),Empty}
+        pub type Selected[origin a]=Choice[origin a]
+        pub type Answer[origin a]=Result[Packet[origin a,origin static],IoError]
+        pub type Count[origin a]=i64 where origin a:static
+        pub struct Handle[origin a]{pub p:mut[a] i64}
+        pub struct Secret[origin a]{hidden:ByteView[origin a]}
+        pub fn make[origin a](tag:ByteView[origin a])->Answer[origin a]{
             var data:Bytes=Bytes.new()
             data.push(88)
-            Answer['a].Ok(Family['a,'static]{tag:tag,data:move data})
+            Answer[origin a].Ok(Family[origin a,origin static]{tag:tag,data:move data})
         }
     "#,
     );
@@ -253,25 +253,25 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         fn main()->Result[i64,IoError]{
             var input:Bytes=Bytes.new()
             input.push(65)
-            let family=lib.Family['_,'static]{tag:input.view(),data:Bytes.new()}
-            let lib.Packet['_,'static]{tag:first,data:_}=move family
+            let family=lib.Family[origin _,origin static]{tag:input.view(),data:Bytes.new()}
+            let lib.Packet[origin _,origin static]{tag:first,data:_}=move family
             print_view(first)?
-            let choice=lib.Selected['_].Full(lib.make['_](input.view())?)
+            let choice=lib.Selected[origin _].Full(lib.make[origin _](input.view())?)
             match choice {
-                lib.Selected['_].Full(packet)=>{
-                    let lib.Family['_,'static]{tag,data}=move packet
+                lib.Selected[origin _].Full(packet)=>{
+                    let lib.Family[origin _,origin static]{tag,data}=move packet
                     print_view(tag)?
                     print_i64(i64.from(data.len()))?
                 },
-                lib.Choice['_].Empty=>{}
+                lib.Choice[origin _].Empty=>{}
             }
-            let literal=lib.Family['static,'static]{tag:b"B",data:Bytes.new()}
+            let literal=lib.Family[origin static,origin static]{tag:b"B",data:Bytes.new()}
             print_view(literal.tag)?
             print_view(b"\n")?
-            print_i64(lib.Count['static].from(7))?
+            print_i64(lib.Count[origin static].from(7))?
             var value=5
-            let handle=lib.Handle['_]{p:mut value}
-            let lib.Handle['_]{p}=move handle
+            let handle=lib.Handle[origin _]{p:mut value}
+            let lib.Handle[origin _]{p}=move handle
             deref p=9
             print_i64(deref p)?
             Ok(0)
@@ -289,15 +289,15 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     );
     for (program, code) in [
         (
-            "import \"library.vro\" as lib\nfn main()->i64{let secret=lib.Secret['static]{hidden:missing};0}",
+            "import \"library.vro\" as lib\nfn main()->i64{let secret=lib.Secret[origin static]{hidden:missing};0}",
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:Bytes.new()};i64.from(packet.tag.len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);let packet=lib.Family[origin static,origin static]{tag:data.view(),data:Bytes.new()};i64.from(packet.tag.len())}",
             "B003",
         ),
         (
-            "import \"library.vro\" as lib\nfn f['a](p:lib.Packet['a,'static])->i64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->i64{0}",
+            "import \"library.vro\" as lib\nfn f[origin a](p:lib.Packet[origin a,origin static])->i64{let lib.Family[origin static,origin static]{tag,data}=move p;0}\nfn main()->i64{0}",
             "B003",
         ),
     ] {
@@ -317,12 +317,12 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     directory.write(
         "library.vro",
         r#"
-        pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
-        pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
-        pub fn cleanup['a](owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
-        pub fn bump['a](p:mut[a] i64)->mut[a] i64{deref p=deref p+1;p}
-        pub fn rebind['a](slot:mut ref[a] i64,next:ref[a] i64)->ref[a] i64{deref slot=next;deref slot}
-        fn hidden['a](v:ByteView['a])->ByteView['a]{v}
+        pub fn echo[origin a](v:ByteView[origin a])->ByteView[origin a]{v}
+        pub fn forward[origin a](v:ByteView[origin a])->ByteView[origin a]{echo[origin a](v)}
+        pub fn cleanup[origin a](owner:Bytes,v:ByteView[origin a])->Result[ByteView[origin a],IoError]{Ok(echo[origin a](v))}
+        pub fn bump[origin a](p:mut[a] i64)->mut[a] i64{deref p=deref p+1;p}
+        pub fn rebind[origin a](slot:mut ref[a] i64,next:ref[a] i64)->ref[a] i64{deref slot=next;deref slot}
+        fn hidden[origin a](v:ByteView[origin a])->ByteView[origin a]{v}
     "#,
     );
     let source = directory.write(
@@ -330,20 +330,20 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         r#"
         import "library.vro" as lib
         fn main()->Result[i64,IoError]{
-            print_view(lib.echo['static](b"A"))?
+            print_view(lib.echo[origin static](b"A"))?
             var buffer:Bytes=Bytes.new()
             buffer.push(66)
-            print_view(lib.forward['_](buffer.view()))?
-            print_view(lib.cleanup['_](Bytes.new(),b"C")?)?
+            print_view(lib.forward[origin _](buffer.view()))?
+            print_view(lib.cleanup[origin _](Bytes.new(),b"C")?)?
             var number=6
-            let p=lib.bump['_](mut number)
+            let p=lib.bump[origin _](mut number)
             print_i64(deref p)?
             number=8
             print_i64(number)?
             let left=12
             let right=13
             var slot:ref i64=ref left
-            let result=lib.rebind['_](mut slot,ref right)
+            let result=lib.rebind[origin _](mut slot,ref right)
             print_i64(deref result)?
             print_i64(deref slot)?
             Ok(0)
@@ -361,11 +361,11 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     );
     for (program, code) in [
         (
-            "import \"library.vro\" as lib\nfn main()->i64{i64.from(lib.hidden['static](b\"A\").len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{i64.from(lib.hidden[origin static](b\"A\").len())}",
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);i64.from(lib.echo['static](data.view()).len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);i64.from(lib.echo[origin static](data.view()).len())}",
             "B003",
         ),
     ] {
@@ -451,25 +451,25 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         "library.vro",
         r#"
         import "main.vro" as app
-        pub struct Packet['a]{pub tag:ByteView['a],pub owned:Bytes,pub values:List[Bytes]}
-        pub enum Reply['a]{Full(ByteView['a]),None}
-        pub type Family['a]=Packet['a]
-        pub type Choice['a]=Reply['a]
-        pub type Outcome['a]=Result[Family['a],IoError]
-        pub type Gate['a]=i64 where 'a:'static
-        pub type Relay['b]=Gate['b]
-        pub type Ref['a]=ref[a] i64
-        pub type Exclusive['a]=mut[a] i64
-        pub fn make['a](tag:ByteView['a])->Outcome['a]{
+        pub struct Packet[origin a]{pub tag:ByteView[origin a],pub owned:Bytes,pub values:List[Bytes]}
+        pub enum Reply[origin a]{Full(ByteView[origin a]),None}
+        pub type Family[origin a]=Packet[origin a]
+        pub type Choice[origin a]=Reply[origin a]
+        pub type Outcome[origin a]=Result[Family[origin a],IoError]
+        pub type Gate[origin a]=i64 where origin a:static
+        pub type Relay[origin b]=Gate[origin b]
+        pub type Ref[origin a]=ref[a] i64
+        pub type Exclusive[origin a]=mut[a] i64
+        pub fn make[origin a](tag:ByteView[origin a])->Outcome[origin a]{
             var owned=Bytes.new()
             owned.push(88)
             var values:List[Bytes]=List[_].new()
             values.push(Bytes.new())
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
-        pub fn identity['a](p:Ref['a])->Ref['a]{p}
-        pub fn mutate['a](p:Exclusive['a])->void{deref p=7}
-        pub fn strict['a](tag:ByteView['a],token:Relay['a])->i64{i64.from(tag.len())+token+app.tick()}
+        pub fn identity[origin a](p:Ref[origin a])->Ref[origin a]{p}
+        pub fn mutate[origin a](p:Exclusive[origin a])->void{deref p=7}
+        pub fn strict[origin a](tag:ByteView[origin a],token:Relay[origin a])->i64{i64.from(tag.len())+token+app.tick()}
     "#,
     );
     let source = directory.write(
@@ -485,12 +485,12 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             print_view(tag)?
             print_view(owned.view())?
             print_i64(i64.from(values.len()))?
-            let choice:lib.Choice['_]=lib.Choice.Full(data.view())
+            let choice:lib.Choice[origin _]=lib.Choice.Full(data.view())
             match choice{lib.Choice.Full(piece)=>{print_view(piece)?;()},lib.Choice.None=>{()}}
             var number=1
             let exclusive=mut number
             lib.mutate(move exclusive)
-            let shared:lib.Ref['_]=lib.identity(ref number)
+            let shared:lib.Ref[origin _]=lib.identity(ref number)
             print_i64(deref shared)?
             print_i64(lib.strict(b"Q",4))?
             Ok(0)
@@ -538,7 +538,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         pub type Bag=Packet
         pub enum Choice {Data(Bag),Empty}
         pub type Outcome=Choice
-        pub type Label=ByteView['static]
+        pub type Label=ByteView[origin static]
         type Private=i64
         pub struct Opaque {secret:Count}
         pub type Token=Opaque
@@ -639,7 +639,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 break parts
             }
         }
-        fn forward['a](p:mut[a] i64)->mut[a] i64 { loop{break p} }
+        fn forward[origin a](p:mut[a] i64)->mut[a] i64 { loop{break p} }
         fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(i64.from(pieces.len()))?
@@ -888,10 +888,10 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
         (
             "constructor",
             r#"
-struct Handle['a] { p: mut[a] i64 }
-fn make['a](p: mut[a] i64)->Handle['a] { Handle {p:move p} }
-fn read['a](h:ref Handle['a])->i64 {deref h.p}
-fn increment['a](h:mut Handle['a])->void {deref h.p = deref h.p + 1}
+struct Handle[origin a] { p: mut[a] i64 }
+fn make[origin a](p: mut[a] i64)->Handle[origin a] { Handle {p:move p} }
+fn read[origin a](h:ref Handle[origin a])->i64 {deref h.p}
+fn increment[origin a](h:mut Handle[origin a])->void {deref h.p = deref h.p + 1}
 fn main()->Result[i64,IoError] {
  var x = 10
  var h = make(mut x)
@@ -909,9 +909,9 @@ fn main()->Result[i64,IoError] {
             "peers",
             r#"
 struct Point { x:i64,y:i64 }
-struct Pair['a] { left:mut[a] i64,right:mut[a] i64 }
-fn split['a](p:mut[a] Point)->Pair['a] {Pair{left:mut p.x,right:mut p.y}}
-fn edit['a](p:ref Pair['a])->i64 {deref p.left+deref p.right}
+struct Pair[origin a] { left:mut[a] i64,right:mut[a] i64 }
+fn split[origin a](p:mut[a] Point)->Pair[origin a] {Pair{left:mut p.x,right:mut p.y}}
+fn edit[origin a](p:ref Pair[origin a])->i64 {deref p.left+deref p.right}
 fn main()->Result[i64,IoError]{
  var point=Point{x:1,y:2}
  let pair=split(mut point)
@@ -929,13 +929,13 @@ fn main()->Result[i64,IoError]{
             // Both handles must be owned results: references to their caller slots
             // would not establish independence of the slots' mutable contents.
             r#"
-struct Handle['a] { p: mut[a] i64 }
-fn rebind_field['outer,'a](h:mut[outer] Handle['a], n:mut[a] i64)->mut[outer] i64 {
+struct Handle[origin a] { p: mut[a] i64 }
+fn rebind_field[origin outer,origin a](h:mut[outer] Handle[origin a], n:mut[a] i64)->mut[outer] i64 {
  h.p = move n
  mut deref h.p
 }
-struct Rebound['a] { original:Handle['a], current:Handle['a] }
-fn rebind['a](var h:Handle['a], n:Handle['a])->Rebound['a] {
+struct Rebound[origin a] { original:Handle[origin a], current:Handle[origin a] }
+fn rebind[origin a](var h:Handle[origin a], n:Handle[origin a])->Rebound[origin a] {
  let original=replace(mut h,n)
  Rebound{original:original,current:h}
 }
@@ -970,18 +970,18 @@ fn main()->Result[i64,IoError] {
         (
             "cleanup",
             r#"
-struct Bundle['a] { p:mut[a] i64, data:Bytes }
-fn bundle['a](p:mut[a] i64, mark:i64)->Bundle['a] {
+struct Bundle[origin a] { p:mut[a] i64, data:Bytes }
+fn bundle[origin a](p:mut[a] i64, mark:i64)->Bundle[origin a] {
  var data=Bytes.new()
  data.push(u8.from(mark))
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
-fn attempt['a](b:mut Bundle['a],replacement:mut[a] i64)->Result[i64,IoError]{
+fn attempt[origin a](b:mut Bundle[origin a],replacement:mut[a] i64)->Result[i64,IoError]{
  deref b=Bundle{p:move replacement,data:fail()?}
  Ok(deref b.p)
 }
-fn consume['a](b:Bundle['a])->Result[void,IoError]{
+fn consume[origin a](b:Bundle[origin a])->Result[void,IoError]{
  print_i64(deref b.p)?
  print_view(b.data.view())?
  Ok(())

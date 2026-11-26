@@ -41,12 +41,12 @@ fn match_support_expires_at_the_surrounding_expression() {
 #[test]
 fn borrowed_match_result_reaches_an_immediate_consumer_before_support_drops() {
     let source = r#"
-struct Guard['a] { count: mut[a] i64, value: i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) { deref self.count = deref self.count + 1 }
+struct Guard[origin a] { count: mut[a] i64, value: i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) { deref self.count = deref self.count + 1 }
 }
-impl['a] Guard['a] {
-    fn peek(self: ref Guard['a]) -> Option[ref i64] { Some(ref self.value) }
+impl[origin a] Guard[origin a] {
+    fn peek(self: ref Guard[origin a]) -> Option[ref i64] { Some(ref self.value) }
 }
 fn read(value: ref i64) -> i64 { deref value }
 fn main() -> Result[i64, IoError] {

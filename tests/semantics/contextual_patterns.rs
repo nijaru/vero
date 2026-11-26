@@ -135,7 +135,7 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             "B002",
         ),
         (
-            "struct R['a]{r:ref[a] i64};fn f['a,'b](v:Result[R['a],R['b]])->R['a]{match v{.Ok(x)|.Err(x)=>{x}}}",
+            "struct R[origin a]{r:ref[a] i64};fn f[origin a,origin b](v:Result[R[origin a],R[origin b]])->R[origin a]{match v{.Ok(x)|.Err(x)=>{x}}}",
             "B003",
         ),
         (

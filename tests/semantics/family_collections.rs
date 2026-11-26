@@ -13,8 +13,8 @@ fn empty_relay[T]()->List[T]{pass(empty[T]())}
 "#;
 
 const HELD: &str = r#"
-struct Held['a]{value:ref[a] i64}
-impl['a] Drop for Held['a]{fn drop(self:mut Held['a])->void{let _=print_i64(deref self.value)}}
+struct Held[origin a]{value:ref[a] i64}
+impl[origin a] Drop for Held[origin a]{fn drop(self:mut Held[origin a])->void{let _=print_i64(deref self.value)}}
 "#;
 
 #[test]
@@ -28,8 +28,8 @@ fn native_collection_transport_preserves_affine_values_borrows_and_cleanup() {
 fn relay[T](values:List[T])->Result[List[T],i64]{{Ok(pass(values))}}
 fn through[T](values:List[T])->Result[List[T],i64]{{let items=relay(values)?;Ok(pass(items))}}
 fn different[T,U](left:List[T],right:List[U])->List[T]{{left}}
-struct Edit['a]{{counter:mut[a] i64}}
-impl['a] Drop for Edit['a]{{fn drop(self:mut Edit['a])->void{{deref self.counter=deref self.counter+1}}}}
+struct Edit[origin a]{{counter:mut[a] i64}}
+impl[origin a] Drop for Edit[origin a]{{fn drop(self:mut Edit[origin a])->void{{deref self.counter=deref self.counter+1}}}}
 fn main()->i64{{
     let left=7
     let right=9
@@ -93,7 +93,7 @@ fn exchange[T](values:mut List[T],replacement:List[T])->List[T]{replace(values,r
 fn append_both[T](left:mut List[T],right:mut List[T],x:T,y:T)->void{
     left.push(x);right.push(y)
 }
-fn select['a,T](left:mut[a] List[T],right:mut[a] List[T],first:bool)->mut[a] List[T]{
+fn select[origin a,T](left:mut[a] List[T],right:mut[a] List[T],first:bool)->mut[a] List[T]{
     if first{left}else{right}
 }
 "#;
@@ -224,9 +224,9 @@ fn main()->i64{{
 }
 
 const PUBLISH: &str = r#"
-struct Publish['slot,'data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
-impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:mut Publish['slot,'data])->void{deref self.slot=self.item}
+struct Publish[origin slot,origin data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
+impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
+    fn drop(self:mut Publish[origin slot,origin data])->void{deref self.slot=self.item}
 }
 "#;
 
@@ -323,13 +323,13 @@ fn native_exclusive_populations_preserve_whole_values_and_readonly_members() {
 {MUTABLE}
 struct Item[T]{{target:T}}
 fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right);values}}
-fn concrete['a](left:mut[a] i64,right:mut[a] i64)->List[Item[mut[a] i64]]{{
+fn concrete[origin a](left:mut[a] i64,right:mut[a] i64)->List[Item[mut[a] i64]]{{
     collect(Item{{target:left}},Item{{target:right}})
 }}
-fn sum['a](values:ref List[Item[mut[a] i64]])->i64{{deref values[0].target+deref values[1].target}}
-fn concrete_touch['a](values:mut List[Item[mut[a] i64]])->void{{}}
-fn concrete_relay['a](values:mut List[Item[mut[a] i64]])->void{{concrete_touch(values)}}
-fn concrete_append['a](values:mut List[Item[mut[a] i64]],item:Item[mut[a] i64])->void{{values.push(item)}}
+fn sum[origin a](values:ref List[Item[mut[a] i64]])->i64{{deref values[0].target+deref values[1].target}}
+fn concrete_touch[origin a](values:mut List[Item[mut[a] i64]])->void{{}}
+fn concrete_relay[origin a](values:mut List[Item[mut[a] i64]])->void{{concrete_touch(values)}}
+fn concrete_append[origin a](values:mut List[Item[mut[a] i64]],item:Item[mut[a] i64])->void{{values.push(item)}}
 fn main()->i64{{
     var left=3
     var right=4
@@ -377,20 +377,20 @@ fn main()->i64{{
 #[test]
 fn concrete_member_fields_remain_jointly_usable_without_releasing_outside_loans() {
     let declarations = r#"
-struct Pair['a]{left:mut[a] i64,right:mut[a] i64}
-impl['a] Drop for Pair['a]{
-    fn drop(self:mut Pair['a])->void{deref self.left=deref self.left+10;deref self.right=deref self.right+100}
+struct Pair[origin a]{left:mut[a] i64,right:mut[a] i64}
+impl[origin a] Drop for Pair[origin a]{
+    fn drop(self:mut Pair[origin a])->void{deref self.left=deref self.left+10;deref self.right=deref self.right+100}
 }
-fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
-fn roundtrip['a](xs:mut List[Pair['a]])->void{
+fn forward[origin a](xs:List[Pair[origin a]])->List[Pair[origin a]]{xs}
+fn roundtrip[origin a](xs:mut List[Pair[origin a]])->void{
     let old=replace(mut deref xs,List[_].new())
     let _=replace(mut deref xs,old)
 }
-fn relay['a](xs:mut List[Pair['a]])->void{roundtrip(xs)}
-fn make['a](left:mut[a] i64,right:mut[a] i64)->List[Pair['a]]{
+fn relay[origin a](xs:mut List[Pair[origin a]])->void{roundtrip(xs)}
+fn make[origin a](left:mut[a] i64,right:mut[a] i64)->List[Pair[origin a]]{
     var xs:List[Pair]=List[_].new();xs.push(Pair{left,right});xs
 }
-fn replace_from_spare['a](xs:mut List[Pair['a]],left:mut[a] i64,right:mut[a] i64)->void{
+fn replace_from_spare[origin a](xs:mut List[Pair[origin a]],left:mut[a] i64,right:mut[a] i64)->void{
     let displaced=replace(xs,make(left,right))
 }
 "#;
@@ -428,7 +428,7 @@ fn main()->Result[i64,IoError]{{
     let source = format!(
         r#"
 {declarations}
-fn publish['s,'a](xs:mut[s] List[Pair['a]],out:mut List[ref[s] i64])->void{{
+fn publish[origin s,origin a](xs:mut[s] List[Pair[origin a]],out:mut List[ref[s] i64])->void{{
     out.push(ref deref xs[0].left)
 }}
 fn main()->i64{{
@@ -490,7 +490,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         ),
     ] {
         let source = format!(
-            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:mut[s] List[mut[a] i64],out:mut List[ref[s] i64])->void{{out.push(ref deref xs[0])}}\nfn main()->i64{{{body}}}"
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish[origin s,origin a](xs:mut[s] List[mut[a] i64],out:mut List[ref[s] i64])->void{{out.push(ref deref xs[0])}}\nfn main()->i64{{{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -498,7 +498,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
     let source = format!(
-        "{HELPERS}\nstruct Graph['a]{{parent:mut[a] i64,child:ref[a] i64}}\nfn main()->i64{{var n=7;let other=2;let graph=Graph{{parent:mut n,child:ref other}};let child=ref deref graph.parent;discard_packed(graph);deref child}}"
+        "{HELPERS}\nstruct Graph[origin a]{{parent:mut[a] i64,child:ref[a] i64}}\nfn main()->i64{{var n=7;let other=2;let graph=Graph{{parent:mut n,child:ref other}};let child=ref deref graph.parent;discard_packed(graph);deref child}}"
     );
     let error = check_source(&source)
         .err()

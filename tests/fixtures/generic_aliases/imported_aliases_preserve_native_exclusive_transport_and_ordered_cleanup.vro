@@ -4,7 +4,7 @@ struct Guard { value:i64 }
 impl Drop for Guard {
     fn drop(self:mut Guard)->void { let _=print_i64(self.value) }
 }
-fn forward['a](x:types.Ref['a,i64])->types.Id[mut[a] i64] { x }
+fn forward[origin a](x:types.Ref[origin a,i64])->types.Id[mut[a] i64] { x }
 fn main()->i64 {
     var n=7
     let p:types.Id[_]=forward(mut n)

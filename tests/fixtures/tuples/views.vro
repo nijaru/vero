@@ -1,5 +1,5 @@
 fn pack[A,B](first:A,second:B)->(A,B){(first,second)}
-fn pair_views['a,'b,T](first:mut[a] Slice[T],second:mut[b] Slice[T])->(mut[a] Slice[T],mut[b] Slice[T]){pack(first,second)}
+fn pair_views[origin a,origin b,T](first:mut[a] Slice[T],second:mut[b] Slice[T])->(mut[a] Slice[T],mut[b] Slice[T]){pack(first,second)}
 fn main()->Result[i64,IoError]{
     var a:List[int]=List[_].new();a.push(10)
     var b:List[int]=List[_].new();b.push(20)

@@ -1,18 +1,18 @@
-struct Shared['a]{value:ref[a] Slice[int]}
-struct GenericHolder['a,T]{data:ref[a] T}
-fn wrap['a,T](value:ref[a] T)->GenericHolder['a,T]{GenericHolder{data:value}}
-struct Nested['a]{inner:Shared['a]}
-struct Exclusive['a]{value:mut[a] Slice[int]}
-enum View['a]{Present(Nested['a]),Empty}
+struct Shared[origin a]{value:ref[a] Slice[int]}
+struct GenericHolder[origin a,T]{data:ref[a] T}
+fn wrap[origin a,T](value:ref[a] T)->GenericHolder[origin a,T]{GenericHolder{data:value}}
+struct Nested[origin a]{inner:Shared[origin a]}
+struct Exclusive[origin a]{value:mut[a] Slice[int]}
+enum View[origin a]{Present(Nested[origin a]),Empty}
 fn identity[T](value:ref T)->ref T{value}
 fn reborrow[T](value:mut T)->ref T{ref deref value}
-fn pass['a](value:mut[a] Slice[int])->mut[a] Slice[int]{value}
-fn inspect['slot,'data](slot:mut[slot] mut[data] Slice[int])->int{slot.len()}
-fn inspect_record['slot,'data](slot:mut[slot] Exclusive['data])->int{slot.value.len()}
+fn pass[origin a](value:mut[a] Slice[int])->mut[a] Slice[int]{value}
+fn inspect[origin slot,origin data](slot:mut[slot] mut[data] Slice[int])->int{slot.len()}
+fn inspect_record[origin slot,origin data](slot:mut[slot] Exclusive[origin data])->int{slot.value.len()}
 fn exchange[T](slot:mut T,next:T)->T{replace(slot,next)}
 fn join[T](which:bool,left:T,right:T)->T{if which{left}else{right}}
-fn first['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{left}
-fn second['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{right}
+fn first[origin a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{left}
+fn second[origin a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{right}
 fn unused[T]()->void{}
 fn main()->i64{
     unused[Slice[int]]()

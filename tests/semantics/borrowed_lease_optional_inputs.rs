@@ -88,8 +88,8 @@ fn optional_input_acquisition_and_outside_shared_copies_remain_checked() {
         format!(
             r#"
 {CHOOSER}
-struct Observe['a]{{p:mut[a] i64}}
-impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
+struct Observe[origin a]{{p:mut[a] i64}}
+impl[origin a] Drop for Observe[origin a]{{fn drop(self:mut Observe[origin a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->i64{{
     var x=7;var y=9
     let left:Result[Observe,i64]=Ok(Observe{{p:mut x}})

@@ -133,9 +133,9 @@ fn main() -> i64 {
 #[test]
 fn readonly_copy_suppliers_do_not_restore_embedded_exclusive_access() {
     let source = r#"
-struct Cell['a] { ptr: mut[a] i64 }
+struct Cell[origin a] { ptr: mut[a] i64 }
 @derive(Copy)
-struct View['a] { cell: ref[a] Cell['a] }
+struct View[origin a] { cell: ref[a] Cell[origin a] }
 fn copied[T: Copy](value: ref T) -> T { deref value }
 
 fn main() -> i64 {
@@ -162,7 +162,7 @@ fn main() -> i64 {
 #[test]
 fn reference_to_a_family_qualifies_nested_peers_but_keeps_fresh_slot_guards() {
     let source = r#"
-struct Refs['a] { left: mut[a] i64, right: mut[a] i64 }
+struct Refs[origin a] { left: mut[a] i64, right: mut[a] i64 }
 fn lend[T](value: mut T) -> mut T { value }
 
 fn main() -> i64 {

@@ -193,7 +193,7 @@ fn class(kind: &Kind<'_>) -> Class {
     match kind {
         Kind::DotDot
         | Kind::Ident(_)
-        | Kind::Origin(_)
+        | Kind::Label(_)
         | Kind::Int(_)
         | Kind::Byte(_)
         | Kind::Float(_)

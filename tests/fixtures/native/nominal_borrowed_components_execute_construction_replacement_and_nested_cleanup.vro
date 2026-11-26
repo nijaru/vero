@@ -1,30 +1,30 @@
-struct Link['a,'b] where 'a:'b {
-    first:ByteView['a]
-    second:ByteView['b]
+struct Link[origin a,origin b] where origin a:b {
+    first:ByteView[origin a]
+    second:ByteView[origin b]
 }
-struct Envelope['a] {
-    link:Link['a,'a]
+struct Envelope[origin a] {
+    link:Link[origin a,origin a]
     payload:Bytes
 }
-struct Point['a] {
+struct Point[origin a] {
     value:ref[a] i64
-    piece:ByteView['a]
+    piece:ByteView[origin a]
 }
-struct Token['a] {}
-enum Maybe['a] {
+struct Token[origin a] {}
+enum Maybe[origin a] {
     Empty
-    Found(Envelope['a])
+    Found(Envelope[origin a])
 }
-fn forward['a,'b](link:ref Link['a,'b])->ByteView['b]{link.first}
-fn rebind['a,'b](link:mut Link['a,'b],piece:ByteView['a])->void{link.first=piece}
-fn take['a](value:Maybe['a])->Result[i64,IoError] {
+fn forward[origin a,origin b](link:ref Link[origin a,origin b])->ByteView[origin b]{link.first}
+fn rebind[origin a,origin b](link:mut Link[origin a,origin b],piece:ByteView[origin a])->void{link.first=piece}
+fn take[origin a](value:Maybe[origin a])->Result[i64,IoError] {
     match value {
         Maybe.Empty=>{Ok(0)},
         Maybe.Found(payload)=>{print_view(payload.link.second)?
 Ok(i64.from(payload.payload.len()))}
     }
 }
-fn token_size['a,'r](token:ref[r] Token['a])->i64{9}
+fn token_size[origin a,origin r](token:ref[r] Token[origin a])->i64{9}
 fn main()->Result[i64,IoError] {
     var link=Link{first:b"alpha",second:b"beta"}
     print_view(forward(ref link))?
@@ -42,7 +42,7 @@ fn main()->Result[i64,IoError] {
     let n=17
     let point=Point{value:ref n,piece:b"point"}
     print_i64(deref point.value)?
-    let token:Token['static]=Token{}
+    let token:Token[origin static]=Token{}
     print_i64(token_size(ref token))?
     var entries:List[Link]=List[_].new()
     entries.push(Link{first:b"list",second:b"element"})
@@ -52,7 +52,7 @@ fn main()->Result[i64,IoError] {
     let envelope=Envelope{link:Link{first:b"affine",second:b"owned"},payload:move data}
     let found=Maybe.Found(move envelope)
     print_i64(take(move found)?)?
-    let empty:Maybe['static]=Maybe.Empty
+    let empty:Maybe[origin static]=Maybe.Empty
     print_i64(take(move empty)?)?
     Ok(0)
 }

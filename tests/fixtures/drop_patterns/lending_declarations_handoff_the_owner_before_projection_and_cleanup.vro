@@ -1,8 +1,8 @@
 
 struct Pair { flag: bool, left: i64, right: i64 }
-struct Guard['a] { pair: mut[a] Pair }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) -> void {
+struct Guard[origin a] { pair: mut[a] Pair }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) -> void {
         self.pair.left = self.pair.left + 10
         let _ = print_i64(self.pair.left)
     }

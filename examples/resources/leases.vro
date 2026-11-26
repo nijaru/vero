@@ -1,6 +1,6 @@
 import "pool.vro"
 
-fn forward['a](items: List[pool.Lease['a, Bytes]]) -> List[pool.Lease['a, Bytes]] {
+fn forward[origin a](items: List[pool.Lease[origin a, Bytes]]) -> List[pool.Lease[origin a, Bytes]] {
     items
 }
 

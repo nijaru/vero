@@ -1,14 +1,14 @@
 
-struct Counter['a] { count: mut[a] i64 }
-impl['a] Drop for Counter['a] {
-    fn drop(self: mut Counter['a]) -> void { deref self.count = deref self.count + 1 }
+struct Counter[origin a] { count: mut[a] i64 }
+impl[origin a] Drop for Counter[origin a] {
+    fn drop(self: mut Counter[origin a]) -> void { deref self.count = deref self.count + 1 }
 }
-impl['a] Counter['a] { fn choose(self: ref Counter['a], value: bool) -> bool { value } }
-struct Flip['a] { flag: mut[a] bool }
-impl['a] Drop for Flip['a] { fn drop(self: mut Flip['a]) -> void { deref self.flag = false } }
-struct Publish['s, 'd] { sink: mut[s] Result[ref[d] i64, void], value: ref[d] i64 }
-impl['s, 'd] Drop for Publish['s, 'd] {
-    fn drop(self: mut Publish['s, 'd]) -> void { deref self.sink = Ok(self.value) }
+impl[origin a] Counter[origin a] { fn choose(self: ref Counter[origin a], value: bool) -> bool { value } }
+struct Flip[origin a] { flag: mut[a] bool }
+impl[origin a] Drop for Flip[origin a] { fn drop(self: mut Flip[origin a]) -> void { deref self.flag = false } }
+struct Publish[origin s, origin d] { sink: mut[s] Result[ref[d] i64, void], value: ref[d] i64 }
+impl[origin s, origin d] Drop for Publish[origin s, origin d] {
+    fn drop(self: mut Publish[origin s, origin d]) -> void { deref self.sink = Ok(self.value) }
 }
 fn yes[T](value: ref T) -> bool { true }
 fn main() -> i64 {

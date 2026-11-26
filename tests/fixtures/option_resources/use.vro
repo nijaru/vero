@@ -1,11 +1,11 @@
 import "pool.vro" as resources
 
-struct Token['a] {
+struct Token[origin a] {
     key: ref[a] int,
     n: int
 }
-impl ['a] Drop for Token['a] {
-    fn drop(self: mut Token['a]) -> void {
+impl [origin a] Drop for Token[origin a] {
+    fn drop(self: mut Token[origin a]) -> void {
         let _ = print_int(deref self.key + self.n)
     }
 }

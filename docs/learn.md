@@ -65,7 +65,7 @@ fn view(input: ref Bytes) -> ByteView { input.view() }
 
 The result depends on the input borrow. Function inputs/results can also omit
 origin arguments on an ordinary record or alias while supplying required types:
-`Borrowed[T]` can replace `Borrowed['_, T]`. Calls such as `as_ref[i64]` likewise
+`Borrowed[T]` can replace `Borrowed[origin _, T]`. Calls such as `as_ref[i64]` likewise
 select a type without repeating inferred origins. The runnable
 [generic borrowed-record example](../examples/basics/generics.vro) shows both.
 If you write any origin argument, use the full declaration-ordered vector. Use named

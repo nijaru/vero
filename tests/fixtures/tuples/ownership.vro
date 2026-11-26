@@ -3,7 +3,7 @@ impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 struct Z{}
 impl Drop for Z{fn drop(self:mut Z)->void{let _=print_int(13)}}
 fn first[A,B](value:(A,B))->A{value.0}
-fn project['data,T](values:ref Slice[(ref[data] T,Token)])->ref[data] T{values[0].0}
+fn project[origin data,T](values:ref Slice[(ref[data] T,Token)])->ref[data] T{values[0].0}
 fn old(n:int)->int{n+1}
 fn new(n:int)->int{n+10}
 fn main()->Result[i64,IoError]{

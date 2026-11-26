@@ -15,14 +15,14 @@ enum ReportError {
     Allocation(AllocationError)
 }
 
-struct RowFields['a] {
-    input: ByteView['a],
+struct RowFields[origin a] {
+    input: ByteView[origin a],
     offset: int,
     pending: bool,
 }
 
-impl ['a] RowFields['a] {
-    fn next(self: mut RowFields['a]) -> Result[Option[Field['a]], ReportError] {
+impl [origin a] RowFields[origin a] {
+    fn next(self: mut RowFields[origin a]) -> Result[Option[Field[origin a]], ReportError] {
         if not self.pending {
             return Ok(None)
         }
@@ -62,13 +62,13 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
 }
 
 # A negative value index selects the row count instead of a sum.
-fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, value_index: int) -> Result[ByteMap['a, int], ReportError] {
+fn summarize[origin a](input: ByteView[origin a], start: int, width: int, selected: int, value_index: int) -> Result[ByteMap[origin a, int], ReportError] {
     var offset = start
     var row: int = 2
-    var groups: ByteMap['a, int] = ByteMap.empty()
+    var groups: ByteMap[origin a, int] = ByteMap.empty()
     while offset < input.len() {
         var index: int = 0
-        var key: ByteView['a] = b""
+        var key: ByteView[origin a] = b""
         var number: ByteView = b""
         var fields = RowFields {input, offset, pending: true}
         while let Some(value) = fields.next()? {
@@ -168,7 +168,7 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
     }
 }
 
-fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> Result[ByteMap['a, int], ReportError] {
+fn prepare[origin a](input: ByteView[origin a], column: ByteView, sum: Option[ByteView]) -> Result[ByteMap[origin a, int], ReportError] {
     let (start, width, selected) = header(input, column)?
     let value_index = match sum {
         Some(name) => {

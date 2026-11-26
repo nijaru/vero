@@ -1,12 +1,12 @@
 import "joint.vro"
 
-fn exercise['data](seed: ByteView['data], good: bool) -> Result[i64, IoError] {
+fn exercise[origin data](seed: ByteView[origin data], good: bool) -> Result[i64, IoError] {
     let _ = seed.len()
     var x = 7
     var y = 9
     let parent = mut x
     let other = mut y
-    let metadata: joint.Batch['data] = joint.Batch { first: Err(0), second: Err(0) }
+    let metadata: joint.Batch[origin data] = joint.Batch { first: Err(0), second: Err(0) }
     let outcome = joint.forward(good, metadata, mut deref parent, mut deref other)
     match outcome {
         Ok(item) => {

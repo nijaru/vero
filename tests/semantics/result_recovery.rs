@@ -25,8 +25,8 @@ fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
 #[test]
 fn three_owner_envelope_preserves_the_selected_row_and_drops_the_rest() {
     let source = r#"
-struct Row['a] { target: mut[a] i64, id: i64 }
-impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
+struct Row[origin a] { target: mut[a] i64, id: i64 }
+impl[origin a] Drop for Row[origin a] { fn drop(self: mut Row[origin a]) { let _ = print_i64(self.id) } }
 fn step[T](first: T, current: T, tail: T, accept: bool) -> Result[T, T] {
     if accept { Ok(first) } else { Err(current) }
 }
@@ -168,11 +168,11 @@ fn named_generic_refusal_can_form_a_concrete_callback() {
     let source = r#"
 struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
-struct Row['data] { target: mut[data] i64, token: Token }
+struct Row[origin data] { target: mut[data] i64, token: Token }
 struct Refused[T] { reason: i64, item: T }
 fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { reason: 17, item }) }
-fn retry['data](row: Row['data]) -> Row['data] {
-    let step = refuse[Row['data]]
+fn retry[origin data](row: Row[origin data]) -> Row[origin data] {
+    let step = refuse[Row[origin data]]
     match step(row) {
         Ok(_) => { loop {} },
         Err(refusal) => { assert(refusal.reason == 17); refusal.item },
@@ -362,26 +362,26 @@ fn main() {
 #[test]
 fn shared_comparator_relay_retains_the_error_backing() {
     let source = r#"
-struct Refusal['a] { value: ref[a] int }
-fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
+struct Refusal[origin a] { value: ref[a] int }
+fn relay[origin a,origin b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
     left: ref[a] int, right: ref[b] int) -> Result[bool,E] {
     Ok(callback(left,right)?)
 }
-fn ignore_order['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
+fn ignore_order[origin a,origin b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,E],
     left: ref[a] int, right: ref[b] int) -> Result[void,E] {
     let _ = callback(left,right)?
     Ok(())
 }
-fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal['a]] {
+fn before[origin a,origin b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal[origin a]] {
     if deref left < deref right { Ok(true) } else { Err(Refusal { value: left }) }
 }
-fn compare['a,'b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal['a]] {
-    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal['a]] = before
-    relay['a,'b,Refusal['a]](callback,left,right)
+fn compare[origin a,origin b](left: ref[a] int, right: ref[b] int) -> Result[bool,Refusal[origin a]] {
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal[origin a]] = before
+    relay[origin a,origin b,Refusal[origin a]](callback,left,right)
 }
-fn check_order['a,'b](left: ref[a] int, right: ref[b] int) -> Result[void,Refusal['a]] {
-    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal['a]] = before
-    ignore_order['a,'b,Refusal['a]](callback,left,right)
+fn check_order[origin a,origin b](left: ref[a] int, right: ref[b] int) -> Result[void,Refusal[origin a]] {
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[bool,Refusal[origin a]] = before
+    ignore_order[origin a,origin b,Refusal[origin a]](callback,left,right)
 }
 fn main() {
     var left=2; var right=1
@@ -419,17 +419,17 @@ fn main() {
 #[test]
 fn fixed_data_result_does_not_borrow_local_slice_storage() {
     let source = r#"
-struct Row['data] { key: ref[data] int }
-fn borrow_key['data](row: ref Row['data]) -> ref[data] int { row.key }
-fn select['data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data] int) -> ref[data] int {
+struct Row[origin data] { key: ref[data] int }
+fn borrow_key[origin data](row: ref Row[origin data]) -> ref[data] int { row.key }
+fn select[origin data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data] int) -> ref[data] int {
     callback(ref rows[0])
 }
-fn exchange['data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
-    var rows: List[Row['data]] = List[_].new()
+fn exchange[origin data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
+    var rows: List[Row[origin data]] = List[_].new()
     rows.push(Row { key: first })
     rows.push(Row { key: second })
-    let callback: fnptr(ref Row['data]) -> ref[data] int = borrow_key
-    let saved = select['data,Row['data]](rows.view_mut(), callback)
+    let callback: fnptr(ref Row[origin data]) -> ref[data] int = borrow_key
+    let saved = select[origin data,Row[origin data]](rows.view_mut(), callback)
     rows.view_mut().swap(0,1)
     assert(deref rows[0].key == 9)
     saved
@@ -495,7 +495,7 @@ fn fixed_policy_origin_preserves_exclusive_refusal_from_either_input() {
         crate::rejected_at(&invalid, "B002", "live loan", write);
     }
     let unrelated = format!(
-        "{source}\nfn unrelated['a, 'b](row: Row['a], spare: Spare['a], callback: Step['b]) {{ let _ = attempt(row, spare, (callback)) }}"
+        "{source}\nfn unrelated[origin a, origin b](row: Row[origin a], spare: Spare[origin a], callback: Step[origin b]) {{ let _ = attempt(row, spare, (callback)) }}"
     );
     crate::rejected_at(&unrelated, "T001", "expected fnptr", "(callback)");
 }
@@ -667,18 +667,18 @@ fn successful_catch_retains_support_but_cannot_extend_the_expression() {
 #[test]
 fn native_catch_cleans_failure_before_recovery_and_success_after_consumption() {
     let source = r#"
-struct Guard['a] { count: mut[a] i64, value: i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) {
+struct Guard[origin a] { count: mut[a] i64, value: i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) {
         deref self.count = deref self.count + 1
         let _ = print_i64(9)
     }
 }
-impl['a] Guard['a] {
-    fn attempt(self: ref Guard['a], good: bool) -> Result[ref i64, void] {
+impl[origin a] Guard[origin a] {
+    fn attempt(self: ref Guard[origin a], good: bool) -> Result[ref i64, void] {
         if good { Ok(ref self.value) } else { Err(()) }
     }
-    fn ready(self: ref Guard['a], good: bool) -> Result[i64, void] {
+    fn ready(self: ref Guard[origin a], good: bool) -> Result[i64, void] {
         if good { Ok(self.value) } else { Err(()) }
     }
 }

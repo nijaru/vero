@@ -27,8 +27,8 @@ fn sequential_shadowing_resolves_initializers_before_fresh_local_identities() {
     // Shadowing the holder cannot end its destructor's dependency on owner.
     rejects(
         r#"
-struct Hold['a]{owner:ref[a] Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
+struct Hold[origin a]{owner:ref[a] Bytes}
+impl[origin a] Drop for Hold[origin a]{fn drop(self:mut Hold[origin a])->void{let _=self.owner.len()}}
 fn main()->i64{var owner=Bytes.new();let h=Hold{owner:ref owner};let h=1;let taken=move owner;h}
 "#,
         "B002",
@@ -93,16 +93,16 @@ fn nested_leaves_preserve_origins_and_release_discarded_guard_dependencies() {
 struct Inner{bytes:Bytes,n:i64}
 struct Outer{inner:Inner}
 enum Event{Full(Outer)}
-fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Inner{bytes,..}})=>{bytes}}}
+fn lend[origin a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Inner{bytes,..}})=>{bytes}}}
 fn main()->i64{0}
 "#,
     )
     .unwrap();
     let guards = r#"
-struct Hold['a]{owner:ref[a] Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
-struct Inner['a]{hold:Hold['a],n:i64}
-struct Outer['a]{inner:Inner['a]}
+struct Hold[origin a]{owner:ref[a] Bytes}
+impl[origin a] Drop for Hold[origin a]{fn drop(self:mut Hold[origin a])->void{let _=self.owner.len()}}
+struct Inner[origin a]{hold:Hold[origin a],n:i64}
+struct Outer[origin a]{inner:Inner[origin a]}
 "#;
     check_source(&format!("{guards}\nfn main()->i64{{let owner=Bytes.new();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
     rejects(
@@ -115,14 +115,14 @@ struct Outer['a]{inner:Inner['a]}
         r#"
 struct Inner{n:i64,data:Bytes}
 enum Event{Full(Inner)}
-fn bad['a](e:ref[a] Event)->ref[a] ref[a] i64{match e{Event.Full(Inner{n,..})=>{ref n}}}
+fn bad[origin a](e:ref[a] Event)->ref[a] ref[a] i64{match e{Event.Full(Inner{n,..})=>{ref n}}}
 fn main()->i64{0}
 "#,
         "B003",
     );
     let relocated = r#"
-struct Inner['a]{parent:mut[a] i64,child:mut[a] i64}
-struct Outer['a]{inner:Inner['a]}
+struct Inner[origin a]{parent:mut[a] i64,child:mut[a] i64}
+struct Outer[origin a]{inner:Inner[origin a]}
 fn main()->i64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
 "#;
     check_source(&format!("{relocated}deref child=3;deref parent}}")).unwrap();
@@ -140,9 +140,9 @@ fn main()->i64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{p
 #[test]
 fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
     let types = r#"
-struct Read['a]{owner:ref[a] Bytes}
-impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{let _=self.owner.len()}}
-struct Parts['a]{read:Read['a],view:ByteView['a]}
+struct Read[origin a]{owner:ref[a] Bytes}
+impl[origin a] Drop for Read[origin a]{fn drop(self:mut Read[origin a])->void{let _=self.owner.len()}}
+struct Parts[origin a]{read:Read[origin a],view:ByteView[origin a]}
 "#;
     for (body, valid) in [
         ("let Parts{..}=parts;let owned=owner;owned.len()", true),
@@ -172,7 +172,7 @@ struct Parts['a]{read:Read['a],view:ByteView['a]}
 
 #[test]
 fn discarded_views_may_use_expression_local_owners_but_named_views_may_not() {
-    let record = "struct Parts['a]{view:ByteView['a],n:i64}";
+    let record = "struct Parts[origin a]{view:ByteView[origin a],n:i64}";
     for body in [
         "let _=Bytes.new().view();0",
         "let Parts{view:_,n}=Parts{view:Bytes.new().view(),n:7};n",
@@ -238,7 +238,7 @@ struct Inner{data:Bytes,n:i64}
 type Parts=Inner
 struct Outer{inner:Inner,unused:i64,spare:i64}
 enum Event{Full(Outer)}
-fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
+fn lend[origin a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
 fn main()->Result[i64,IoError]{
     var data=Bytes.new();data.push(65)
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})

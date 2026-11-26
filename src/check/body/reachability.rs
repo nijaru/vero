@@ -120,12 +120,12 @@ mod tests {
     fn hypothetical_nested_bindings_keep_canonical_types_after_storage_joins() {
         let program = crate::check_source(
             r#"
-struct Token['a]{}
+struct Token[origin a]{}
 fn f(r:Result[never,i64],flag:bool)->i64 {
     match r {
         Ok(n)=>{
             if flag {
-                let t:Token['_]=Token['static]{}
+                let t:Token[origin _]=Token[origin static]{}
                 let _=t
             }else{()}
             0

@@ -1,4 +1,4 @@
-struct Borrowed['data, T] {
+struct Borrowed[origin data, T] {
     value: ref[data] T,
 }
 
@@ -6,7 +6,7 @@ fn wrap[T](value: ref T) -> Borrowed[T] {
     Borrowed {value}
 }
 
-fn as_ref['data, T](borrowed: ref Borrowed['data, T]) -> ref[data] T {
+fn as_ref[origin data, T](borrowed: ref Borrowed[origin data, T]) -> ref[data] T {
     borrowed.value
 }
 

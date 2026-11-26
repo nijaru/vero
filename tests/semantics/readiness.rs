@@ -5,11 +5,11 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const HEADERS: &str = r#"
-struct Holder['a]{parent:mut[a] i64}
-enum Maybe['a]{Empty,Full(mut[a] i64)}
-struct Parts['s,'d]{view:ref[s] mut[d] i64,child:mut[d] i64}
+struct Holder[origin a]{parent:mut[a] i64}
+enum Maybe[origin a]{Empty,Full(mut[a] i64)}
+struct Parts[origin s,origin d]{view:ref[s] mut[d] i64,child:mut[d] i64}
 fn identity[T](value:T)->T{value}
-fn inspect['a](value:mut mut[a] i64,n:i64)->i64{deref deref value+n}
+fn inspect[origin a](value:mut mut[a] i64,n:i64)->i64{deref deref value+n}
 "#;
 
 #[test]
@@ -67,11 +67,11 @@ fn shared_acquisition_checks_only_its_promised_readable_exposure() {
 }
 
 const ALIASES: &str = r#"
-struct Aliases['s,'a]{left:ref[s] Holder['a],right:ref[s] Holder['a]}
-struct MixedAliases['s,'a,'b]{left:ref[s] Holder['a],right:ref[s] Holder['a],child:mut[b] i64}
-fn aliases['s,'a](holder:ref[s] Holder['a])->Aliases['s,'a]{Aliases{left:holder,right:holder}}
-fn read['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a])->i64{deref a.parent+deref b.parent}
-fn choose['s,'a](a:ref[s] Holder['a],b:ref[s] Holder['a],first:bool)->ref[s] Holder['a]{if first{a}else{b}}
+struct Aliases[origin s,origin a]{left:ref[s] Holder[origin a],right:ref[s] Holder[origin a]}
+struct MixedAliases[origin s,origin a,origin b]{left:ref[s] Holder[origin a],right:ref[s] Holder[origin a],child:mut[b] i64}
+fn aliases[origin s,origin a](holder:ref[s] Holder[origin a])->Aliases[origin s,origin a]{Aliases{left:holder,right:holder}}
+fn read[origin s,origin a](a:ref[s] Holder[origin a],b:ref[s] Holder[origin a])->i64{deref a.parent+deref b.parent}
+fn choose[origin s,origin a](a:ref[s] Holder[origin a],b:ref[s] Holder[origin a],first:bool)->ref[s] Holder[origin a]{if first{a}else{b}}
 "#;
 
 #[test]
@@ -80,7 +80,7 @@ fn native_shared_aliases_observe_current_exclusive_descriptors_without_duplicati
         r#"
 {HEADERS}
 {ALIASES}
-impl['a] Drop for Holder['a]{{fn drop(self:mut Holder['a])->void{{deref self.parent=deref self.parent+1}}}}
+impl[origin a] Drop for Holder[origin a]{{fn drop(self:mut Holder[origin a])->void{{deref self.parent=deref self.parent+1}}}}
 fn main()->Result[i64,IoError]{{
     var n=7;var m=11
     {{
@@ -141,7 +141,7 @@ fn returned_shared_observations_cannot_read_a_later_suspended_parent() {
         let source = format!(
             r#"
 {HEADERS}
-fn relay['s,'a](holder:ref[s] Holder['a])->ref[s] Holder['a]{{holder}}
+fn relay[origin s,origin a](holder:ref[s] Holder[origin a])->ref[s] Holder[origin a]{{holder}}
 fn main()->i64{{
     var n=7
     let holder=Holder{{parent:mut n}}
@@ -226,11 +226,11 @@ fn local_readiness_checks_do_not_leave_call_holders_or_erase_real_children() {
 }
 
 const NATIVE: &str = r#"
-fn child['d](parent:mut[d] i64)->mut[d] i64{
+fn child[origin d](parent:mut[d] i64)->mut[d] i64{
     let result=mut deref parent
     result
 }
-fn detach['d](slot:mut mut[d] i64,spare:mut[d] i64)->mut[d] i64{
+fn detach[origin d](slot:mut mut[d] i64,spare:mut[d] i64)->mut[d] i64{
     let parent=replace(mut deref slot,spare)
     mut deref parent
 }
@@ -243,7 +243,7 @@ fn abandoned()->i64{
     let trace=Trace{n:8}
     receive(mut parent,{deref result=3;return 7})
 }
-fn receive['d](slot:mut mut[d] i64,n:i64)->i64{deref deref slot+n}
+fn receive[origin d](slot:mut mut[d] i64,n:i64)->i64{deref deref slot+n}
 fn main()->Result[i64,IoError]{
     var n=1
     var spare=2

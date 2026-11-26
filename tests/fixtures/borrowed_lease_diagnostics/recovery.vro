@@ -1,31 +1,31 @@
 pub struct Diagnostic { pub code: i64 }
-pub struct Rejected['diag, T] {
+pub struct Rejected[origin diag, T] {
     pub item: T,
     pub state: T,
     pub diagnostic: ref[diag] Diagnostic,
 }
-pub fn attempt['diag, T](good: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[T, Rejected['diag, T]] {
+pub fn attempt[origin diag, T](good: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[T, Rejected[origin diag, T]] {
     if good { let _ = state; Ok(item) } else { Err(Rejected { item, state, diagnostic }) }
 }
-pub fn recover['diag, T](input: Result[T, Rejected['diag, T]]) -> T {
+pub fn recover[origin diag, T](input: Result[T, Rejected[origin diag, T]]) -> T {
     input catch Rejected { item, state, diagnostic } => {
         let _ = state
         let _ = diagnostic.code
         item
     }
 }
-pub struct Envelope['diag, T] {
-    pub value: Result[T, Rejected['diag, T]],
+pub struct Envelope[origin diag, T] {
+    pub value: Result[T, Rejected[origin diag, T]],
     pub diagnostic: ref[diag] Diagnostic,
 }
-pub fn stage['diag, T](good: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Envelope['diag, T] {
+pub fn stage[origin diag, T](good: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Envelope[origin diag, T] {
     Envelope { value: attempt(good, diagnostic, item, state), diagnostic }
 }
-pub fn finish['diag, T](envelope: Envelope['diag, T]) -> T {
+pub fn finish[origin diag, T](envelope: Envelope[origin diag, T]) -> T {
     let Envelope { value, diagnostic: _ } = envelope
     recover(value)
 }
-pub fn package['diag, T](keep: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[Rejected['diag, T], i64] {
+pub fn package[origin diag, T](keep: bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[Rejected[origin diag, T], i64] {
     if keep { Ok(Rejected { item, state, diagnostic }) } else { let _ = item; let _ = state; Err(0) }
 }
-pub fn abandon['diag, T](input: Result[Rejected['diag, T], i64]) -> void { let _ = input }
+pub fn abandon[origin diag, T](input: Result[Rejected[origin diag, T], i64]) -> void { let _ = input }

@@ -14,8 +14,8 @@ fn joint_coverage_uses_complete_products_and_final_ordinary_types() {
         "struct R{a:bool,b:bool};fn f(v:R)->void{let R{a:(true|false),b:(true|false)}=v;()}",
         "enum E{A(Result[bool,u8]),B,Dead(never)};fn f(v:E)->void{let E.A((Ok(true)|Ok(false)|Err(0..=255)))|E.B=v;()}",
         "enum Inner{Dead(never)};enum E{A(Inner),B(bool)};fn f(v:E)->void{let E.B((true|false))=v;()}",
-        "fn f['a,'b,'r](v:Result[ref[a] i64,ref[b] i64])->ref[r] i64 where 'a:'r,'b:'r{let Ok(x)|Err(x)=v;x}",
-        "fn f['a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(x)|Err(x)=v;x}",
+        "fn f[origin a,origin b,origin r](v:Result[ref[a] i64,ref[b] i64])->ref[r] i64 where origin a:r,origin b:r{let Ok(x)|Err(x)=v;x}",
+        "fn f[origin a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(x)|Err(x)=v;x}",
         "fn f(v:Result[i64,i64])->i64{var Ok(x)|Err(x)=v;x=x+1;x}",
         "fn f[T:Copy](v:Result[T,T])->T{let Ok(x)|Err(x)=v;let y=x;x}",
         "fn f[T](v:Result[T,T])->void{let Ok(_)|Err(_)=v;()}",
@@ -95,22 +95,22 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
             "",
         ),
         (
-            "struct R['a]{r:ref[a] i64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{let Ok(x)|Err(x)=v;x}",
+            "struct R[origin a]{r:ref[a] i64};fn bad[origin a,origin b](v:Result[R[origin a],R[origin b]])->R[origin a]{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "fn bad['a,'b](v:Result[ref[a] ref[a] i64,ref[b] ref[b] i64])->ref[a] ref[a] i64{let Ok(x)|Err(x)=v;x}",
+            "fn bad[origin a,origin b](v:Result[ref[a] ref[a] i64,ref[b] ref[b] i64])->ref[a] ref[a] i64{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "struct R['a]{r:ref[a] i64};fn bad['a,'b,'h](v:ref[h] Result[R['a],R['b]])->void{let Ok(x)|Err(x)=v;()}",
+            "struct R[origin a]{r:ref[a] i64};fn bad[origin a,origin b,origin h](v:ref[h] Result[R[origin a],R[origin b]])->void{let Ok(x)|Err(x)=v;()}",
             "B003",
             "",
         ),
         (
-            "enum E{A(i64),B(i64)};struct H['d]{r:mut[d] E};fn f['h,'d](v:mut[h] H['d])->mut[d] i64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
+            "enum E{A(i64),B(i64)};struct H[origin d]{r:mut[d] E};fn f[origin h,origin d](v:mut[h] H[origin d])->mut[d] i64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
             "B003",
             "",
         ),
@@ -160,7 +160,7 @@ fn called[T](x:T)->T{x}
 fn wrapped(v:Result[i64,i64])->i64{10+{let Ok(n)|Err(n)=v;called(n)}}
 fn conditional(flag:bool,v:Result[i64,i64])->i64{if flag{let Ok(n)|Err(n)=v;n}else{0}}
 fn through_match(v:Result[i64,i64])->i64{match true{true=>{let Ok(n)|Err(n)=v;n},false=>{0}}}
-fn view['a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(n)|Err(n)=v;n}
+fn view[origin a](v:mut[a] Result[i64,i64])->mut[a] i64{let Ok(n)|Err(n)=v;n}
 fn returned(v:P)->Trace{
     let prior=Trace{n:6}
     let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v
@@ -200,8 +200,8 @@ fn nested(v:Pair)->i64{
 }
 enum Watched{A(i64),B(i64)}
 impl Drop for Watched{fn drop(self:mut Watched)->void{let Watched.A(n)|Watched.B(n)=ref deref self;let _=print_i64(deref n)}}
-struct Holder['d]{r:mut[d] Watched}
-fn detached['d](v:Holder['d])->mut[d] i64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
+struct Holder[origin d]{r:mut[d] Watched}
+fn detached[origin d](v:Holder[origin d])->mut[d] i64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
 fn main()->Result[i64,IoError]{
     auxiliary()
     print_i64(head_exit())?

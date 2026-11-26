@@ -345,7 +345,9 @@ pub(super) fn prove_requirements(
                     match required {
                         TypeRequirement::Copy(_) => "Copy".into(),
                         TypeRequirement::Sized(_) => "Sized".into(),
-                        TypeRequirement::Outlives { origin, .. } => program.origin_name(*origin),
+                        TypeRequirement::Outlives { origin, .. } => {
+                            format!("origin {}", program.origin_name(*origin))
+                        }
                     },
                 ),
             ));
@@ -683,7 +685,7 @@ impl Scope {
             Diagnostic::new(
                 syntax.span,
                 "N002",
-                format!("unknown origin '{}", syntax.name),
+                format!("unknown origin `{}`", syntax.name),
             )
         })
     }

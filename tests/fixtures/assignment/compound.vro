@@ -1,8 +1,8 @@
-struct Guard['data] {
+struct Guard[origin data] {
     slot: mut[data] i64
 }
-impl['data] Drop for Guard['data] {
-    fn drop(mut self: Guard['data]) {
+impl[origin data] Drop for Guard[origin data] {
+    fn drop(mut self: Guard[origin data]) {
         deref self.slot += 1
         let _ = print_i64(deref self.slot)
     }

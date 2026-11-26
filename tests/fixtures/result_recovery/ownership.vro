@@ -35,12 +35,12 @@ fn combine(owner: Trace, value: i64) -> i64 {
     value
 }
 fn set_to(slot: mut i64, value: i64) -> void { deref slot = value }
-struct Guard['a] { slot: mut[a] i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) -> void { deref self.slot = 7 }
+struct Guard[origin a] { slot: mut[a] i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) -> void { deref self.slot = 7 }
 }
-impl['a] Guard['a] {
-    fn rejected(self: ref Guard['a]) -> Result[i64, i64] { Err(1) }
+impl[origin a] Guard[origin a] {
+    fn rejected(self: ref Guard[origin a]) -> Result[i64, i64] { Err(1) }
 }
 fn main() -> i64 {
     let _ = print_i64((Trace { n: 10 }).result(true) catch error => { error + 1 })

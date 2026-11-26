@@ -136,7 +136,7 @@ fn name(program: &CheckedProgram, inputs: &[Input], ty: &Ty) -> String {
             } else {
                 "ref"
             },
-            program.origin_name(*origin).trim_start_matches('\''),
+            program.origin_name(*origin),
             name(program, inputs, referent)
         ),
         other => program.type_name(other),

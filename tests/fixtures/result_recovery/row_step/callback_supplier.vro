@@ -1,18 +1,18 @@
-struct Row['data] { target: mut[data] i64, id: i64 }
-impl['data] Drop for Row['data] {
-    fn drop(self: mut Row['data]) { let _ = print_i64(self.id) }
+struct Row[origin data] { target: mut[data] i64, id: i64 }
+impl[origin data] Drop for Row[origin data] {
+    fn drop(self: mut Row[origin data]) { let _ = print_i64(self.id) }
 }
 
-type Select['data] = fnptr(Row['data], Row['data]) -> Row['data]
+type Select[origin data] = fnptr(Row[origin data], Row[origin data]) -> Row[origin data]
 
 fn first[T, U](left: T, _right: U) -> T { left }
 fn second[T, U](_left: T, right: U) -> U { right }
 
-fn choose_row['data](select_second: bool, left: Row['data], right: Row['data]) -> Row['data] {
-    let choose: Select['data] = if select_second {
-        second[Row['data], Row['data]]
+fn choose_row[origin data](select_second: bool, left: Row[origin data], right: Row[origin data]) -> Row[origin data] {
+    let choose: Select[origin data] = if select_second {
+        second[Row[origin data], Row[origin data]]
     } else {
-        first[Row['data], Row['data]]
+        first[Row[origin data], Row[origin data]]
     }
     choose(left, right)
 }

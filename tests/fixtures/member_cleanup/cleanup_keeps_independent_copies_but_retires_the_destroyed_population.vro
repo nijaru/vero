@@ -1,6 +1,6 @@
 
 import "line.vro"
-struct Item['a,'b]{writer:line.Line['a],view:ByteView['b]}
+struct Item[origin a,origin b]{writer:line.Line[origin a],view:ByteView[origin b]}
 fn identity[T](x:T)->T{x}
 fn main()->Result[i64,IoError]{
     var a=Bytes.new();a.push(65)

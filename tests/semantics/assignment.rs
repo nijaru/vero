@@ -12,10 +12,10 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
         "struct Row{n:i64}\nfn main()->i64{var a=Row{n:1};var p=mut a;let q=move p;(deref p).n={return 7}}",
         "fn pick(flag:bool)->i64{if flag{var n=0;deref {let unused=mut n;move unused}={return 1}}else{let live=2;live}}\nfn main()->i64{pick(false)}",
         "fn stop()->never{stop()}\nfn f()->never{var b=Bytes.new();let v=b.view();var n=0;deref {let _=v.len();mut n}={b.push(66);stop()}}\nfn main()->i64{0}",
-        "fn slot['a](p:mut[a] Result[i8,void])->mut[a] Result[i8,void]{move p}\nfn main()->i64{var r:Result[i8,void]=Ok(1);deref slot(mut r)=Err(());match (r){Ok(v)=>{i64.from(v)},Err(_)=>{9}}}",
-        "struct Flag['a]{n:i8}\nimpl['a] Flag['a]{fn slot['b](p:mut[b] Flag['a])->mut[b] Flag['a]{move p}}\nfn main()->i64{var f:Flag['static]=Flag{n:1};deref Flag['static].slot(mut f)=Flag{n:7};i64.from(f.n)}",
+        "fn slot[origin a](p:mut[a] Result[i8,void])->mut[a] Result[i8,void]{move p}\nfn main()->i64{var r:Result[i8,void]=Ok(1);deref slot(mut r)=Err(());match (r){Ok(v)=>{i64.from(v)},Err(_)=>{9}}}",
+        "struct Flag[origin a]{n:i8}\nimpl[origin a] Flag[origin a]{fn slot[origin b](p:mut[b] Flag[origin a])->mut[b] Flag[origin a]{move p}}\nfn main()->i64{var f:Flag[origin static]=Flag{n:1};deref Flag[origin static].slot(mut f)=Flag{n:7};i64.from(f.n)}",
         "fn main()->i64{var n=0;var b=Bytes.new();b.push(0);var p=mut n;deref p={b.push(deref p);1};n=255;i64.from(n)}",
-        "struct Ticket['a,'b]{n:i64}\nimpl['x,'y] Drop for Ticket['y,'x]{fn drop(self:mut Ticket['y,'x])->void{let _=print_i64(self.n)}}\nfn reset['a,'b](slot:mut Ticket['a,'b])->void{deref slot=Ticket{n:41}}\nfn main()->i64{var ticket:Ticket['static,'static]=Ticket{n:40};reset(mut ticket);0}",
+        "struct Ticket[origin a,origin b]{n:i64}\nimpl[origin x,origin y] Drop for Ticket[origin y,origin x]{fn drop(self:mut Ticket[origin y,origin x])->void{let _=print_i64(self.n)}}\nfn reset[origin a,origin b](slot:mut Ticket[origin a,origin b])->void{deref slot=Ticket{n:41}}\nfn main()->i64{var ticket:Ticket[origin static,origin static]=Ticket{n:40};reset(mut ticket);0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }

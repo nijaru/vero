@@ -2,11 +2,11 @@ import "fold.vro" as fold
 
 struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
-struct Row['data] { label: ByteView['data], token: Token }
-type Step = for[origin data] fnptr(Row['data], ByteView['data]) -> Result[Row['data], Row['data]]
+struct Row[origin data] { label: ByteView[origin data], token: Token }
+type Step = for[origin data] fnptr(Row[origin data], ByteView[origin data]) -> Result[Row[origin data], Row[origin data]]
 
-fn refuse['data](row: Row['data], _spare: ByteView['data]) -> Result[Row['data], Row['data]] { Err(row) }
-fn replace_row['data](row: Row['data], spare: ByteView['data]) -> Result[Row['data], Row['data]] {
+fn refuse[origin data](row: Row[origin data], _spare: ByteView[origin data]) -> Result[Row[origin data], Row[origin data]] { Err(row) }
+fn replace_row[origin data](row: Row[origin data], spare: ByteView[origin data]) -> Result[Row[origin data], Row[origin data]] {
     let id = row.token.id
     let _ = row
     Err(Row { label: spare, token: Token { id: id + 1 } })

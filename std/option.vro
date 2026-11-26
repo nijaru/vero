@@ -34,7 +34,7 @@ impl [T] Option[T] {
         }
     }
 
-    pub fn as_ref['s](self: ref[s] Option[T]) -> Option[ref[s] T] {
+    pub fn as_ref[origin s](self: ref[s] Option[T]) -> Option[ref[s] T] {
         match self {
             Some(value) => {
                 Some(value)
@@ -45,7 +45,7 @@ impl [T] Option[T] {
         }
     }
 
-    pub fn as_mut['s](self: mut[s] Option[T]) -> Option[mut[s] T] {
+    pub fn as_mut[origin s](self: mut[s] Option[T]) -> Option[mut[s] T] {
         match self {
             Some(value) => {
                 Some(value)

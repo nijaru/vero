@@ -1,5 +1,5 @@
-struct Entry['data] {
-    data: ByteView['data],
+struct Entry[origin data] {
+    data: ByteView[origin data],
 }
 
 fn view(entry: ref Entry) -> ByteView {

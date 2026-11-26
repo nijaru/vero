@@ -347,10 +347,10 @@ mod tests {
     fn empty_collections_survive_value_flow_but_not_population_or_opaque_effects() {
         let program = crate::check_source(
             r#"
-fn grow['a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value)}
-fn empty['a](value:ref[a] i64)->List[ref[a] i64]{List[_].new()}
-struct Saved['a]{items:List[ref[a] i64]}
-fn probe['a](value:ref[a] i64,flag:bool)->void{
+fn grow[origin a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value)}
+fn empty[origin a](value:ref[a] i64)->List[ref[a] i64]{List[_].new()}
+struct Saved[origin a]{items:List[ref[a] i64]}
+fn probe[origin a](value:ref[a] i64,flag:bool)->void{
     let fresh:List[ref[a] i64]=List[_].new()
     let moved=move fresh
     var changed:List[ref[a] i64]=List[_].new()
@@ -365,7 +365,7 @@ fn probe['a](value:ref[a] i64,flag:bool)->void{
     let returned=empty(value)
     let both:List[ref[a] i64]=if flag{List[_].new()}else{List[_].new()}
     let mixed:List[ref[a] i64]=if flag{List[_].new()}else{empty(value)}
-    let record:Saved['a]=Saved{items:List[_].new()}
+    let record:Saved[origin a]=Saved{items:List[_].new()}
     let Saved{items:field}=move record
     let field_moved=move field
     var looped:List[ref[a] i64]=List[_].new()
@@ -458,21 +458,21 @@ fn main()->i64{0}
         use Component::{Element, Variant};
         let program = crate::check_source(
             r#"
-enum Choice['a]{Empty,A(ref[a] i64),B(ref[a] i64)}
-fn change['a](values:mut List[Choice['a]],anchor:ref[a] i64)->void{values.push(Choice.A(anchor))}
-fn probe['a](anchor:ref[a] i64,flag:bool)->void{
-    var one:List[Choice['a]]=List[_].new()
+enum Choice[origin a]{Empty,A(ref[a] i64),B(ref[a] i64)}
+fn change[origin a](values:mut List[Choice[origin a]],anchor:ref[a] i64)->void{values.push(Choice.A(anchor))}
+fn probe[origin a](anchor:ref[a] i64,flag:bool)->void{
+    var one:List[Choice[origin a]]=List[_].new()
     one.push(Choice.Empty)
     while flag{one.push(Choice.B(anchor))}
     let repeated=move one
-    var two:List[Choice['a]]=List[_].new()
+    var two:List[Choice[origin a]]=List[_].new()
     two.push(Choice.A(anchor));two.push(Choice.B(anchor))
     let mixed=move two
     let joined=if flag{move repeated}else{move mixed}
-    var nested:List[List[Choice['a]]]=List[_].new()
+    var nested:List[List[Choice[origin a]]]=List[_].new()
     nested.push(List[_].new())
     let empty_members=move nested
-    var unknown:List[Choice['a]]=List[_].new()
+    var unknown:List[Choice[origin a]]=List[_].new()
     unknown.push(Choice.B(anchor))
     change(mut unknown,anchor)
     let opaque=move unknown
@@ -566,15 +566,15 @@ fn main()->i64{0}
     fn untouched_incoming_collections_and_weak_choices_remain_unknown() {
         let program = crate::check_source(
             r#"
-fn lazy['a,'slot](target:mut[slot] List[ref[a] i64],flag:bool)->int
-where 'a:'slot{
+fn lazy[origin a,origin slot](target:mut[slot] List[ref[a] i64],flag:bool)->int
+where origin a:slot{
     if flag{deref target=List[_].new()}
     target.len()
 }
-fn pick['a,'slot](flag:bool,left:mut[slot] List[ref[a] i64],
+fn pick[origin a,origin slot](flag:bool,left:mut[slot] List[ref[a] i64],
     right:mut[slot] List[ref[a] i64])->mut[slot] List[ref[a] i64]
-where 'a:'slot{if flag{left}else{right}}
-fn probe['a](value:ref[a] i64,flag:bool)->void{
+where origin a:slot{if flag{left}else{right}}
+fn probe[origin a](value:ref[a] i64,flag:bool)->void{
     var left:List[ref[a] i64]=List[_].new()
     var right:List[ref[a] i64]=List[_].new()
     right.push(value)

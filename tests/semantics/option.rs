@@ -60,7 +60,7 @@ fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
         "Sized",
         "fn invalid(value:Option[Slice[int]])->void",
     );
-    check_source("fn valid['a](value:Option[ref[a] Slice[int]])->void{};fn main()->i64{0}")
+    check_source("fn valid[origin a](value:Option[ref[a] Slice[int]])->void{};fn main()->i64{0}")
         .unwrap();
     rejected_at(
         "fn main()->i64{let value:Option[Bytes]=None;let first=value;let second=value;0}",

@@ -1,11 +1,11 @@
 
-pub fn exchange['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{
+pub fn exchange[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{
  swap(mut deref left,mut deref right)
 }
-pub fn keep['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{}
-pub fn equivalent['s,'t,'a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void where 's:'t,'t:'s{
+pub fn keep[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{}
+pub fn equivalent[origin s,origin t,origin a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void where origin s:t,origin t:s{
  swap(mut deref left,mut deref right)
 }
-pub fn exchange_populations['s,'a](left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64])->void{
+pub fn exchange_populations[origin s,origin a](left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64])->void{
  swap(mut deref left,mut deref right)
 }

@@ -61,7 +61,7 @@ fn metadata_refresh_protects_new_owners_without_retargeting_old_children() {
         "xs[{let _=xs;0}]",
     );
     reject(
-        "fn element['a,T](s:ref[a] Slice[T])->ref[a] T{ref s[0]};fn probe()->int{var n=7;var xs:List[ref int]=List[_].new();xs.push(ref n);let held=element(xs.view());n=9;deref deref held}",
+        "fn element[origin a,T](s:ref[a] Slice[T])->ref[a] T{ref s[0]};fn probe()->int{var n=7;var xs:List[ref int]=List[_].new();xs.push(ref n);let held=element(xs.view());n=9;deref deref held}",
         "B002",
         "n",
     );
@@ -95,7 +95,7 @@ fn index_metadata_reads_keep_current_slot_loans_live_during_effects() {
     .unwrap();
     for (source, operation) in [
         (
-            "struct Holder['a]{view:ref[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);let holder=Holder{view:first.view()};holder.view[{first.push(30);0}]}",
+            "struct Holder[origin a]{view:ref[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);let holder=Holder{view:first.view()};holder.view[{first.push(30);0}]}",
             "first.push(30)",
         ),
         (
@@ -107,7 +107,7 @@ fn index_metadata_reads_keep_current_slot_loans_live_during_effects() {
             "n",
         ),
         (
-            "struct Holder['a]{xs:List[ref[a] int]};fn make['a](n:ref[a] int)->Holder['a]{var xs:List[ref int]=List[_].new();xs.push(n);Holder{xs}};fn probe()->int{var n:int=7;let r=make(ref n).xs[{n=9;0}];deref r}",
+            "struct Holder[origin a]{xs:List[ref[a] int]};fn make[origin a](n:ref[a] int)->Holder[origin a]{var xs:List[ref int]=List[_].new();xs.push(n);Holder{xs}};fn probe()->int{var n:int=7;let r=make(ref n).xs[{n=9;0}];deref r}",
             "n",
         ),
     ] {
@@ -116,7 +116,7 @@ fn index_metadata_reads_keep_current_slot_loans_live_during_effects() {
     check_source("fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var p=ref first;let held=ref p[{p=ref second;second.push(30);0}];deref held}").unwrap();
 }
 
-const FIELD_VIEWS: &str = "struct Holder['a]{left:ref[a] Slice[int],right:ref[a] Slice[int]};fn read(h:Holder)->int{h.right[0]};fn make(n:int)->List[int]{var xs:List[int]=List[_].new();xs.push(n);xs};";
+const FIELD_VIEWS: &str = "struct Holder[origin a]{left:ref[a] Slice[int],right:ref[a] Slice[int]};fn read(h:Holder)->int{h.right[0]};fn make(n:int)->List[int]{var xs:List[int]=List[_].new();xs.push(n);xs};";
 const FIELD_OWNERS: &str = "var first=make(10);var second=make(20);var third=make(30);var holder=Holder{left:first.view(),right:second.view()};";
 
 #[test]
@@ -135,7 +135,7 @@ fn field_metadata_retarget_ends_only_overwritten_component_demand() {
         let source = format!("{FIELD_VIEWS}fn probe(choose:bool)->int{{{FIELD_OWNERS}{tail}}}");
         check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
-    let source = "struct Holder['a]{view:ref[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=List[_].new();holder.view=second.view();0}]}";
+    let source = "struct Holder[origin a]{view:ref[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=List[_].new();holder.view=second.view();0}]}";
     check_source(source).unwrap();
 }
 
@@ -196,7 +196,7 @@ fn field_demand_preserves_siblings_aliases_and_nonoverwriting_paths() {
 #[test]
 fn nested_field_demand_kills_static_prefixes_not_dynamic_elements() {
     let prefix = format!(
-        "{FIELD_VIEWS}struct Outer['a]{{inner:Holder['a]}};fn read_outer(h:Outer)->int{{h.inner.right[0]}};fn probe()->int{{{FIELD_OWNERS}var outer=Outer{{inner:holder}};"
+        "{FIELD_VIEWS}struct Outer[origin a]{{inner:Holder[origin a]}};fn read_outer(h:Outer)->int{{h.inner.right[0]}};fn probe()->int{{{FIELD_OWNERS}var outer=Outer{{inner:holder}};"
     );
     check_source(&format!("{prefix}let n=outer.inner.left[{{first=List[_].new();outer.inner.left=third.view();0}}];n+read_outer(outer)}}")).unwrap();
     reject(
@@ -206,18 +206,18 @@ fn nested_field_demand_kills_static_prefixes_not_dynamic_elements() {
         "B002",
         "second.push(40)",
     );
-    let source = "struct Holder['a]{view:ref[a] Slice[int]};fn probe(i:int,j:int)->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var outer:List[Holder]=List[_].new();outer.push(Holder{view:first.view()});outer.push(Holder{view:first.view()});outer[i].view[{first=List[_].new();outer[j].view=second.view();0}]}";
+    let source = "struct Holder[origin a]{view:ref[a] Slice[int]};fn probe(i:int,j:int)->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var outer:List[Holder]=List[_].new();outer.push(Holder{view:first.view()});outer.push(Holder{view:first.view()});outer[i].view[{first=List[_].new();outer[j].view=second.view();0}]}";
     reject(source, "B002", "first");
     check_source(&format!("{prefix}let n=outer.inner.left[{{first=List[_].new();second=List[_].new();outer.inner=Holder{{left:third.view(),right:third.view()}};0}}];n+read_outer(outer)}}")).unwrap();
     // A field can own a whole collection of borrowed values; its strong store
     // ends that subtree without treating Element itself as a strong address.
-    check_source("struct Holder['a]{items:List[ref[a] int]};fn probe()->int{var n:int=7;let m:int=9;var xs:List[ref int]=List[_].new();xs.push(ref n);var holder=Holder{items:xs};let p=holder.items[{n=8;holder.items=List[_].new();holder.items.push(ref m);0}];deref p}").unwrap();
-    check_source("struct Holder['a]{view:mut[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view_mut()};holder.view[{first=List[_].new();holder.view=second.view_mut();0}]}").unwrap();
+    check_source("struct Holder[origin a]{items:List[ref[a] int]};fn probe()->int{var n:int=7;let m:int=9;var xs:List[ref int]=List[_].new();xs.push(ref n);var holder=Holder{items:xs};let p=holder.items[{n=8;holder.items=List[_].new();holder.items.push(ref m);0}];deref p}").unwrap();
+    check_source("struct Holder[origin a]{view:mut[a] Slice[int]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view_mut()};holder.view[{first=List[_].new();holder.view=second.view_mut();0}]}").unwrap();
 }
 
 #[test]
 fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
-    let setup = "struct Guard['a]{view:ref[a] Slice[int]};impl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.view[0])}};struct Holder['a]{left:ref[a] Slice[int],guard:Guard['a]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{left:first.view(),guard:Guard{view:first.view()}};";
+    let setup = "struct Guard[origin a]{view:ref[a] Slice[int]};impl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{let _=print_int(self.view[0])}};struct Holder[origin a]{left:ref[a] Slice[int],guard:Guard[origin a]};fn probe()->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{left:first.view(),guard:Guard{view:first.view()}};";
     reject(
         &format!("{setup}holder.left[{{first=List[_].new();holder.left=second.view();0}}]}}"),
         "B002",
@@ -231,7 +231,7 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
     // An exit before installation still runs the ancestor's hook on the old
     // field. Static destination addressing does not erase that cleanup use.
     reject(
-        "struct Holder['a]{view:ref[a] Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:mut Holder['a])->void{let _=print_int(self.view[0])}};fn probe(leave:bool)->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=List[_].new();if leave{return 0};holder.view=second.view();0}]}",
+        "struct Holder[origin a]{view:ref[a] Slice[int]};impl[origin a] Drop for Holder[origin a]{fn drop(self:mut Holder[origin a])->void{let _=print_int(self.view[0])}};fn probe(leave:bool)->int{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=List[_].new();if leave{return 0};holder.view=second.view();0}]}",
         "B002",
         "first",
     );
@@ -239,7 +239,7 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
 
 #[test]
 fn native_field_metadata_retarget_reads_current_slot() {
-    let source = "struct Holder['a]{view:ref[a] Slice[int]};fn main()->i64{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};let _=print_int(holder.view[{first=List[_].new();holder.view=second.view();0}]);0}";
+    let source = "struct Holder[origin a]{view:ref[a] Slice[int]};fn main()->i64{var first:List[int]=List[_].new();first.push(10);var second:List[int]=List[_].new();second.push(20);var holder=Holder{view:first.view()};let _=print_int(holder.view[{first=List[_].new();holder.view=second.view();0}]);0}";
     let directory = Directory::new();
     let binary = directory.build(source, "field-metadata-retarget");
     expect(&Command::new(binary).output().unwrap(), 0, b"20\n", b"");
@@ -253,7 +253,7 @@ fn nested_index_addresses_retain_containing_storage_not_inner_contents() {
         "outer.push(Nest{inner:List[_].new()})",
     );
     reject(
-        "fn slot['s,'d](s:mut[s] mut[d] Slice[int])->ref[d] int{ref s[0]};fn probe()->int{0}",
+        "fn slot[origin s,origin d](s:mut[s] mut[d] Slice[int])->ref[d] int{ref s[0]};fn probe()->int{0}",
         "B003",
         "ref s[0]",
     );
@@ -278,7 +278,7 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
             "s[0]",
         ),
         (
-            "struct Handle['a]{p:mut[a] i64};fn ghost()->ref[static] Slice[Handle['static]]{loop{}};fn probe()->i64{deref ghost()[0].p}",
+            "struct Handle[origin a]{p:mut[a] i64};fn ghost()->ref[static] Slice[Handle[origin static]]{loop{}};fn probe()->i64{deref ghost()[0].p}",
             "B002",
             "ghost()",
         ),
@@ -298,7 +298,7 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
     }
     for source in [
         "fn temporary()->List[int]{var xs:List[int]=List[_].new();xs.push(1);xs};fn probe()->int{let r=ref temporary()[0];deref r}",
-        "fn get['a,T](s:ref[a] Slice[T],i:int)->ref[a] T{ref s[i]};fn temporary()->List[int]{var xs:List[int]=List[_].new();xs.push(1);xs};fn probe()->int{let r=get(temporary().view(),0);deref r}",
+        "fn get[origin a,T](s:ref[a] Slice[T],i:int)->ref[a] T{ref s[i]};fn temporary()->List[int]{var xs:List[int]=List[_].new();xs.push(1);xs};fn probe()->int{let r=get(temporary().view(),0);deref r}",
     ] {
         let error = check_source(source).err().expect("temporary owner escaped");
         assert_eq!(error.code, "B003", "{error:?}");
@@ -310,8 +310,8 @@ fn generic_brackets_and_runtime_indices_choose_one_head_category() {
     for source in [
         "fn id[T](x:T)->T{x};fn probe()->int{id[int](7)}",
         "fn id[T](x:T)->T{x};fn f(x:ref int)->int{deref x};fn probe()->int{let _=id[fnptr(ref int)->int](f);0}",
-        "fn id[T](x:T)->T{x};fn f['a](x:ref[a] int)->ref[a] int{x};fn probe()->int{let _=id[for[origin a]fnptr(ref[a] int)->ref[a] int](f);0}",
-        "fn id['a,T](x:T)->T{x};fn f['a](x:ref[a] int)->ref[a] int{id['a,ref[a] int](x)};fn probe()->int{0}",
+        "fn id[T](x:T)->T{x};fn f[origin a](x:ref[a] int)->ref[a] int{x};fn probe()->int{let _=id[for[origin a]fnptr(ref[a] int)->ref[a] int](f);0}",
+        "fn id[origin a,T](x:T)->T{x};fn f[origin a](x:ref[a] int)->ref[a] int{id[origin a,ref[a] int](x)};fn probe()->int{0}",
         "fn probe()->int{var inner:List[int]=List[_].new();inner.push(7);var xs:List[List[int]]=List[_].new();xs.push(inner);xs[0][0]}",
         "fn probe()->int{var xs:List[int]=List[_].new();xs.push(7);xs['again:loop{break 'again 0}]}",
         "fn probe()->int{let fnptr=number;var xs:List[int]=List[_].new();xs.push(7);xs[fnptr(0)]};fn number(n:int)->int{n}",

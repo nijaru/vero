@@ -1,12 +1,12 @@
 
-fn round['a, 'b](var r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['a], ByteView['b]] { let copy = r
+fn round[origin a, origin b](var r: Result[ByteView[origin a], ByteView[origin b]]) -> Result[ByteView[origin a], ByteView[origin b]] { let copy = r
 copy }
-fn unwrap['a, 'b](r: Result[ByteView['a], void]) -> Result[ByteView['b], void] where 'a: 'b { Ok(r?) }
-fn pass_error['a](r: Result[i64, ByteView['a]]) -> Result[i64, ByteView['a]] { let n: i64 = r?
+fn unwrap[origin a, origin b](r: Result[ByteView[origin a], void]) -> Result[ByteView[origin b], void] where origin a: b { Ok(r?) }
+fn pass_error[origin a](r: Result[i64, ByteView[origin a]]) -> Result[i64, ByteView[origin a]] { let n: i64 = r?
 Ok(n + 1) }
 fn reference(r: Result[ref i64, void]) -> Result[ref i64, void] { r }
-fn mixed['a](r: Result[ByteView['a], Bytes]) -> Result[ByteView['a], Bytes] { r }
-fn save['a](r: mut Result[ByteView['a], void], v: ByteView['a]) -> void { deref r = Ok(v) }
+fn mixed[origin a](r: Result[ByteView[origin a], Bytes]) -> Result[ByteView[origin a], Bytes] { r }
+fn save[origin a](r: mut Result[ByteView[origin a], void], v: ByteView[origin a]) -> void { deref r = Ok(v) }
 fn main() -> Result[i64, IoError] {
 var data = Bytes.new()
 data.push(65)

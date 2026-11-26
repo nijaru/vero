@@ -1,9 +1,9 @@
 
-struct Edit['a]{value:mut[a] i64}
-impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.value=deref self.value+1}}
-enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-struct WorkPair['a]{left:Work['a],right:Work['a]}
-fn noop['a](left:Work['a],right:Work['a])->WorkPair['a]{WorkPair{left:move left,right:move right}}
+struct Edit[origin a]{value:mut[a] i64}
+impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{deref self.value=deref self.value+1}}
+enum Work[origin a]{Empty,Left(Edit[origin a]),Right(Edit[origin a])}
+struct WorkPair[origin a]{left:Work[origin a],right:Work[origin a]}
+fn noop[origin a](left:Work[origin a],right:Work[origin a])->WorkPair[origin a]{WorkPair{left:move left,right:move right}}
 fn main()->i64{
     var n=0
     var m=10

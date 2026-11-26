@@ -6,29 +6,29 @@ use vero::check_source;
 
 const POOL: &str = r#"
 pub struct Pool[T] { free: Result[T, i64] }
-pub struct Lease['p, T] { pool: mut[p] Pool[T], item: Result[T, i64] }
+pub struct Lease[origin p, T] { pool: mut[p] Pool[T], item: Result[T, i64] }
 impl[T] Pool[T] {
     pub fn new(item: T) -> Pool[T] { Pool[T] { free: Ok(item) } }
-    pub fn checkout['p](self: mut[p] Pool[T]) -> Result[Lease['p, T], i64] {
+    pub fn checkout[origin p](self: mut[p] Pool[T]) -> Result[Lease[origin p, T], i64] {
         match replace(mut self.free, Err(0)) {
             Ok(item) => { Ok(Lease { pool: self, item: Ok(item) }) },
             Err(n) => { Err(n) }
         }
     }
 }
-impl['p, T] Lease['p, T] {
-    pub fn get['s](self: ref[s] Lease['p, T]) -> ref[s] T {
+impl[origin p, T] Lease[origin p, T] {
+    pub fn get[origin s](self: ref[s] Lease[origin p, T]) -> ref[s] T {
         match ref self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
-    pub fn get_mut['s](self: mut[s] Lease['p, T]) -> mut[s] T {
+    pub fn get_mut[origin s](self: mut[s] Lease[origin p, T]) -> mut[s] T {
         match mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
-    pub fn detach(var self: Lease['p, T]) -> Result[T, i64] {
+    pub fn detach(var self: Lease[origin p, T]) -> Result[T, i64] {
         replace(mut self.item, Err(0))
     }
 }
-impl['p, T] Drop for Lease['p, T] {
-    fn drop(self: mut Lease['p, T]) -> void {
+impl[origin p, T] Drop for Lease[origin p, T] {
+    fn drop(self: mut Lease[origin p, T]) -> void {
         self.pool.free = replace(mut self.item, Err(0))
     }
 }
@@ -52,8 +52,8 @@ fn conditional_family_outputs_and_error_propagation_run_natively() {
 #[test]
 fn loop_collection_keeps_canonical_absence_behind_a_retained_pointer() {
     let source = r#"
-enum E['a] { Empty, Data(ByteView['a]) }
-fn bad['a](input:E['a])->ByteView['static] {
+enum E[origin a] { Empty, Data(ByteView[origin a]) }
+fn bad[origin a](input:E[origin a])->ByteView[origin static] {
     match ref input {
         E.Empty => { match input { E.Empty => { loop {} }, E.Data(v) => { v } } },
         E.Data(_) => { b"" }
@@ -176,7 +176,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
         (
             "subtrees",
             "fn publish[T,U](var target:Result[mut T,mut U],left:T,right:U)->void",
-            "struct Cell['a]{value:mut[a] i64}",
+            "struct Cell[origin a]{value:mut[a] i64}",
             "Cell{value:mut original}",
             "Cell{value:mut left}",
             ".value",
@@ -184,7 +184,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
         ),
         (
             "descriptor",
-            "fn publish['a,T](var target:Result[mut T,mut mut[a] i64],left:T,right:mut[a] i64)->void",
+            "fn publish[origin a,T](var target:Result[mut T,mut mut[a] i64],left:T,right:mut[a] i64)->void",
             "",
             "mut original",
             "mut left",
@@ -246,7 +246,7 @@ fn transferred_generic_reference_patterns_keep_checked_validity_without_widening
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"3\n", b"");
     let bad = r#"
-fn leak['a,T](value:Result[mut[a] T,i64])->mut[static] T where T:'static {
+fn leak[origin a,T](value:Result[mut[a] T,i64])->mut[static] T where T:origin static {
     match value { Ok(item) => { item }, Err(error) => { loop {} } }
 }
 fn main()->i64{0}
@@ -345,8 +345,8 @@ fn pool_lease_drop_returns_borrowed_resources_and_detach_destroys_once() {
         r#"
 struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) -> void { let _=print_i64(self.id) } }
-struct Edit['a] { count: mut[a] i64 }
-impl['a] Drop for Edit['a] { fn drop(self: mut Edit['a]) -> void { deref self.count = deref self.count + 1 } }
+struct Edit[origin a] { count: mut[a] i64 }
+impl[origin a] Drop for Edit[origin a] { fn drop(self: mut Edit[origin a]) -> void { deref self.count = deref self.count + 1 } }
 fn main() -> i64 {
     var values = Pool.new(3)
     match values.checkout() {

@@ -134,7 +134,7 @@ fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
     }
     for source in [
         "fn f[T](callback:fnptr(T)->bool)->void{}",
-        "fn f[T,'a](callback:fnptr()->ref[a] List[T])->void where T:'a {}",
+        "fn f[T,origin a](callback:fnptr()->ref[a] List[T])->void where T:origin a {}",
         "type Empty[T:Sized]=bool\nfn f[T](callback:fnptr()->Empty[T])->void{}",
     ] {
         front_end(source, |program, _, _| {
@@ -165,7 +165,7 @@ fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
 
 #[test]
 fn nominal_sized_requirements_follow_inline_storage_not_phantom_arguments() {
-    let program = crate::check_source("struct Inline[T]{value:T}\nstruct RefOnly['a,T]{value:ref[a] T}\nstruct Phantom[T]{id:i64}\nstruct Container[T]{values:List[T]}\nenum Maybe[T]{Some(T),None}\nfn main()->i64{0}").unwrap();
+    let program = crate::check_source("struct Inline[T]{value:T}\nstruct RefOnly[origin a,T]{value:ref[a] T}\nstruct Phantom[T]{id:i64}\nstruct Container[T]{values:List[T]}\nenum Maybe[T]{Some(T),None}\nfn main()->i64{0}").unwrap();
     for (name, required) in [
         ("Inline", true),
         ("RefOnly", false),
@@ -213,7 +213,7 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
     for parameters in ["value:T, witness:Checked[T]", "witness:Checked[T], value:T"] {
         front_end(
             &format!(
-                "type Checked[T:Copy]=T\nfn f[T,'a]({parameters})->ref[a] T where T:'a{{loop{{}}}}"
+                "type Checked[T:Copy]=T\nfn f[T,origin a]({parameters})->ref[a] T where T:origin a{{loop{{}}}}"
             ),
             |program, _, _| {
                 let signature = &program.signatures[0];
@@ -257,7 +257,7 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
     .unwrap();
     for source in [
         "type Checked[T:Copy]=T\nfn bad[T](value:T)->Checked[T]{value}",
-        "fn bad[T,'a](value:T)->ref[a] T{loop{}}",
+        "fn bad[T,origin a](value:T)->ref[a] T{loop{}}",
     ] {
         assert_eq!(
             front_end(source, |_, _, _| Ok(())).unwrap_err().code,
@@ -266,7 +266,7 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
         );
     }
     front_end(
-        "fn valid[T,'a](value:ref[a] T)->ref[a] T{value}",
+        "fn valid[T,origin a](value:ref[a] T)->ref[a] T{value}",
         |_, _, _| Ok(()),
     )
     .unwrap();
@@ -277,15 +277,15 @@ fn output_elision_filters_only_publicly_static_input_origins() {
     // Inspect the frozen interface without consulting any function body.
     for (source, selected) in [
         (
-            "fn f(data:ByteView,label:ByteView['static])->ByteView{loop{}}",
+            "fn f(data:ByteView,label:ByteView[origin static])->ByteView{loop{}}",
             Some(0),
         ),
         (
-            "fn f(label:ByteView['static],data:ByteView)->ByteView{loop{}}",
+            "fn f(label:ByteView[origin static],data:ByteView)->ByteView{loop{}}",
             Some(1),
         ),
         (
-            "fn f(data:ref i64,label:ByteView['static])->ref i64{loop{}}",
+            "fn f(data:ref i64,label:ByteView[origin static])->ref i64{loop{}}",
             Some(0),
         ),
         (
@@ -293,40 +293,43 @@ fn output_elision_filters_only_publicly_static_input_origins() {
             Some(0),
         ),
         (
-            "fn f(slot:ref ByteView['static],label:ByteView['static])->ByteView{loop{}}",
+            "fn f(slot:ref ByteView[origin static],label:ByteView[origin static])->ByteView{loop{}}",
             Some(0),
         ),
         (
-            "type Slot['a,'b]=ref[a] ByteView['b]\nfn f(slot:Slot,label:ByteView['static])->ByteView{loop{}}",
+            "type Slot[origin a,origin b]=ref[a] ByteView[origin b]\nfn f(slot:Slot,label:ByteView[origin static])->ByteView{loop{}}",
             Some(0),
         ),
         (
-            "fn f[T](slot:ref T,label:ByteView['static])->ref T where T:'static{loop{}}",
+            "fn f[T](slot:ref T,label:ByteView[origin static])->ref T where T:origin static{loop{}}",
             Some(0),
         ),
         (
-            "fn f['label](data:ByteView,label:ByteView['label])->ByteView where 'label:'static{loop{}}",
+            "fn f[origin label](data:ByteView,label:ByteView[origin label])->ByteView where origin label:static{loop{}}",
             Some(0),
         ),
         (
-            "fn f['label,'middle](data:ByteView,label:ByteView['label])->ByteView where 'label:'middle,'middle:'static{loop{}}",
+            "fn f[origin label,origin middle](data:ByteView,label:ByteView[origin label])->ByteView where origin label:middle,origin middle:static{loop{}}",
             Some(0),
         ),
         (
-            "type Label['a]=ByteView['a] where 'a:'static\nfn f['a](data:ByteView,label:Label['a])->ByteView{loop{}}",
+            "type Label[origin a]=ByteView[origin a] where origin a:static\nfn f[origin a](data:ByteView,label:Label[origin a])->ByteView{loop{}}",
             Some(0),
         ),
         (
-            "fn f['a](data:ByteView,slot:ref[static] ref[a] i64)->ByteView{loop{}}",
+            "fn f[origin a](data:ByteView,slot:ref[static] ref[a] i64)->ByteView{loop{}}",
             Some(0),
         ),
-        ("fn f(label:ByteView['static])->ByteView{loop{}}", None),
         (
-            "fn f['a](label:ByteView['a])->ByteView where 'a:'static{loop{}}",
+            "fn f(label:ByteView[origin static])->ByteView{loop{}}",
             None,
         ),
         (
-            "type Erased['a]=i64 where 'a:'static\nfn f['a](data:ByteView,ignored:Erased['a])->ByteView{loop{}}",
+            "fn f[origin a](label:ByteView[origin a])->ByteView where origin a:static{loop{}}",
+            None,
+        ),
+        (
+            "type Erased[origin a]=i64 where origin a:static\nfn f[origin a](data:ByteView,ignored:Erased[origin a])->ByteView{loop{}}",
             Some(0),
         ),
         (
@@ -353,7 +356,7 @@ fn output_elision_filters_only_publicly_static_input_origins() {
 #[test]
 fn static_equivalence_survives_output_well_formedness_proof() {
     front_end(
-        "fn f['a](label:ByteView['a],data:ByteView)->ref ByteView['a] where 'a:'static{loop{}}",
+        "fn f[origin a](label:ByteView[origin a],data:ByteView)->ref ByteView[origin a] where origin a:static{loop{}}",
         |program, _, _| {
             let signature = &program.signatures[0];
             let label = types::embedded_origins(&signature.params[0].ty)[0];
@@ -406,8 +409,8 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
         "fn unused[T](n:i64)->i64{n}\nfn main()->i64{unused(7)}",
         "fn same[T](a:T,b:T)->T{a}\nfn main()->i64{same(1,true)}",
         "fn id[T](value:T)->T{value}\nfn main()->i64{id[bool](7)}",
-        "fn id[T,'a](value:T)->T{value}\nfn main()->i64{id['static,i64](7)}",
-        "fn id[T](value:T)->T{value}\nfn main()->i64{id[i64,'static](7)}",
+        "fn id[T,origin a](value:T)->T{value}\nfn main()->i64{id[origin static,i64](7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->i64{id[i64,origin static](7)}",
     ] {
         assert_eq!(infer(source, &[]).unwrap_err().code, "T001", "{source}");
     }
@@ -415,7 +418,7 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
 
 #[test]
 fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
-    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:ref Row['owner],p:ref[call] i64,q:ref i64)->i64{deref p+deref q}}\nfn main()->i64{0}").unwrap();
+    let program = crate::check_source("struct Row[origin data]{data:ByteView[origin data]}\nimpl[origin owner] Row[origin owner]{fn bind[T,origin call](self:ref Row[origin owner],p:ref[call] i64,q:ref i64)->i64{deref p+deref q}}\nfn main()->i64{0}").unwrap();
     let function = program
         .signatures
         .iter()
@@ -525,7 +528,8 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
             "{error:?}"
         );
     }
-    crate::check_source("fn f[T](n:i64)->i64{n}\nfn main()->i64{f[ByteView['static]](7)}").unwrap();
+    crate::check_source("fn f[T](n:i64)->i64{n}\nfn main()->i64{f[ByteView[origin static]](7)}")
+        .unwrap();
     // Typed, phantom function binders and ordinary methods need no family storage.
     crate::check_source(
         "struct S{}\nimpl S{fn value[T:Copy](self:ref S)->i64{7}}\nfn main()->i64{S{}.value[u8]()}",

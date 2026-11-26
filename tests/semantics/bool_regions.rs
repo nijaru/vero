@@ -38,13 +38,13 @@ fn cleanup_releases_backing_without_retargeting_frozen_bits_or_losing_publicatio
 
 #[test]
 fn ordinary_arguments_retain_their_owners_and_published_loans_stay_live() {
-    let ordinary = "struct Counter['a]{count:mut[a] i64};impl['a] Drop for Counter['a]{fn drop(self:mut Counter['a])->void{deref self.count=deref self.count+1}};impl['a] Counter['a]{fn yes(self:ref Counter['a])->bool{true}};fn combine(flag:bool,n:i64)->i64{n};fn main()->i64{var n=0;combine((Counter{count:mut n}).yes(),n)}";
+    let ordinary = "struct Counter[origin a]{count:mut[a] i64};impl[origin a] Drop for Counter[origin a]{fn drop(self:mut Counter[origin a])->void{deref self.count=deref self.count+1}};impl[origin a] Counter[origin a]{fn yes(self:ref Counter[origin a])->bool{true}};fn combine(flag:bool,n:i64)->i64{n};fn main()->i64{var n=0;combine((Counter{count:mut n}).yes(),n)}";
     let error = check_source(ordinary)
         .err()
         .expect("ordinary argument owner ended early");
     assert_eq!(error.code, "B002", "{error:?}");
 
-    let declarations = "struct Publish['s,'d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64};impl['s,'d] Drop for Publish['s,'d]{fn drop(self:mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}};fn yes[T](value:ref T)->bool{true}";
+    let declarations = "struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64};impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}};fn yes[T](value:ref T)->bool{true}";
     for body in [
         "if yes(ref Publish{sink:mut out,value:ref n}){n=8}else{}",
         "let _=yes(ref Publish{sink:mut out,value:ref n}) and {n=8;true}",

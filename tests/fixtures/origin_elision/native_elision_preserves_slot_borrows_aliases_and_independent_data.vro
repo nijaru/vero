@@ -1,26 +1,26 @@
 
-pub type Borrow['a]=ref[a] i64
-pub type View['a]=ByteView['a]
-pub type Ignored['a]=i64
-pub struct Row['data]{bytes:ByteView['data],stored_count:i64}
-pub enum Mark['data]{Data(View['data]),Empty}
-impl['data] Row['data]{
-    pub fn new(data:ByteView['data])->Row['data]{Row{bytes:data,stored_count:i64.from(data.len())}}
-    pub fn count(self:ref Row['data])->Borrow{ref self.stored_count}
-    pub fn data(self:ref Row['data])->View['data]{self.bytes}
+pub type Borrow[origin a]=ref[a] i64
+pub type View[origin a]=ByteView[origin a]
+pub type Ignored[origin a]=i64
+pub struct Row[origin data]{bytes:ByteView[origin data],stored_count:i64}
+pub enum Mark[origin data]{Data(View[origin data]),Empty}
+impl[origin data] Row[origin data]{
+    pub fn new(data:ByteView[origin data])->Row[origin data]{Row{bytes:data,stored_count:i64.from(data.len())}}
+    pub fn count(self:ref Row[origin data])->Borrow{ref self.stored_count}
+    pub fn data(self:ref Row[origin data])->View[origin data]{self.bytes}
 }
 pub fn make(input:View)->Row{Row{bytes:input,stored_count:i64.from(input.len())}}
 pub fn marked(input:View)->Mark{Mark.Data(input)}
 pub fn count(row:ref Row)->Borrow{ref row.stored_count}
 pub fn fallible(row:ref Row)->Result[Borrow,bool]{Ok(ref row.stored_count)}
-pub fn scoped(row:ref Row,label:View['static])->View{row.bytes.slice(0,label.len())}
+pub fn scoped(row:ref Row,label:View[origin static])->View{row.bytes.slice(0,label.len())}
 pub fn forward[T](input:ref T)->ref T{input}
-pub fn direct(input:Borrow['_])->ref[_] i64{input}
+pub fn direct(input:Borrow[origin _])->ref[_] i64{input}
 pub fn ignore(input:ref i64,n:Ignored)->ref i64{input}
 pub fn prefix(input:View,end:int)->View{input.slice(0,end)}
-pub fn bounded['data](input:View['data],end:ref int)->View['data]{input.slice(0,deref end)}
+pub fn bounded[origin data](input:View[origin data],end:ref int)->View[origin data]{input.slice(0,deref end)}
 pub fn wrap(input:View)->Result[View,bool]{Ok(input)}
 pub fn reborrow(input:mut i64)->mut i64{input}
-pub fn labeled(input:View,label:View['static])->View{input.slice(0,label.len())}
-pub fn bounded_label['label](input:View,label:View['label])->View where 'label:'static{input.slice(0,label.len())}
-pub fn static_input(input:View['static])->View{input}
+pub fn labeled(input:View,label:View[origin static])->View{input.slice(0,label.len())}
+pub fn bounded_label[origin label](input:View,label:View[origin label])->View where origin label:static{input.slice(0,label.len())}
+pub fn static_input(input:View[origin static])->View{input}

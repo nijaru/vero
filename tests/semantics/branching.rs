@@ -12,15 +12,15 @@ fn rejects(source: &str, code: &str) {
 #[test]
 fn while_let_cleans_support_on_every_iteration_exit() {
     let source = r#"
-struct Guard['a] { count: mut[a] i64, value: i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) {
+struct Guard[origin a] { count: mut[a] i64, value: i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) {
         deref self.count = deref self.count + 1
         let _ = print_i64(9)
     }
 }
-impl['a] Guard['a] {
-    fn peek(self: ref Guard['a], present: bool) -> Option[ref i64] {
+impl[origin a] Guard[origin a] {
+    fn peek(self: ref Guard[origin a], present: bool) -> Option[ref i64] {
         if present { Some(ref self.value) } else { None }
     }
 }
@@ -103,12 +103,12 @@ fn if_let_scopes_bindings_and_warns_from_public_coverage() {
 #[test]
 fn if_let_keeps_support_on_success_and_cleans_before_else() {
     let source = r#"
-struct Guard['a] { count: mut[a] i64, value: i64 }
-impl['a] Drop for Guard['a] {
-    fn drop(self: mut Guard['a]) { deref self.count = deref self.count + 1 }
+struct Guard[origin a] { count: mut[a] i64, value: i64 }
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Guard[origin a]) { deref self.count = deref self.count + 1 }
 }
-impl['a] Guard['a] {
-    fn peek(self: ref Guard['a], present: bool) -> Option[ref i64] {
+impl[origin a] Guard[origin a] {
+    fn peek(self: ref Guard[origin a], present: bool) -> Option[ref i64] {
         if present { Some(ref self.value) } else { None }
     }
 }
@@ -199,7 +199,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         rejects(source, code);
     }
     check_source(
-        "struct Hold['a]{owner:ref[a] Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->i64{let owner=Bytes.new();let e=E.A(Hold{owner:ref owner});match e{_=>{let taken=move owner;()}};0}",
+        "struct Hold[origin a]{owner:ref[a] Bytes}\nimpl[origin a] Drop for Hold[origin a]{fn drop(self:mut Hold[origin a])->void{let _=self.owner.len()}}\nenum E[origin a]{A(Hold[origin a]),B}\nfn main()->i64{let owner=Bytes.new();let e=E.A(Hold{owner:ref owner});match e{_=>{let taken=move owner;()}};0}",
     ).unwrap();
 }
 
@@ -212,14 +212,14 @@ i64
 type Text = words
 .
 Text
-struct Row['a]{view:ByteView['a]}
-type Borrow['a] = ref[a]
+struct Row[origin a]{view:ByteView[origin a]}
+type Borrow[origin a] = ref[a]
 
 Count
-impl['a] Row
-['a]
+impl[origin a] Row
+[origin a]
 {
-    fn read(self:Row['a])->ByteView['a]{self.view}
+    fn read(self:Row[origin a])->ByteView[origin a]{self.view}
 }
 fn main()->Count{let text=Text.new();let row=Row{view:text.as_bytes()};i64.from(row.read().len())}
 "#;

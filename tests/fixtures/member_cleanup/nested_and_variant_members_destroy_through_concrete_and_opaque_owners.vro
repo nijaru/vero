@@ -1,15 +1,15 @@
 
 import "line.vro"
-enum Either['a]{A(line.Line['a]),B(line.Line['a])}
+enum Either[origin a]{A(line.Line[origin a]),B(line.Line[origin a])}
 fn identity[T](x:T)->T{x}
-fn forward['a](xs:List[line.Line['a]])->List[line.Line['a]]{xs}
-fn nested['a](xs:List[List[line.Line['a]]])->void{let _=identity(xs)}
-fn variants['a](xs:List[Either['a]])->void{let _=identity(xs)}
-struct Bag['a]{nested:List[List[line.Line['a]]],variants:List[Either['a]]}
+fn forward[origin a](xs:List[line.Line[origin a]])->List[line.Line[origin a]]{xs}
+fn nested[origin a](xs:List[List[line.Line[origin a]]])->void{let _=identity(xs)}
+fn variants[origin a](xs:List[Either[origin a]])->void{let _=identity(xs)}
+struct Bag[origin a]{nested:List[List[line.Line[origin a]]],variants:List[Either[origin a]]}
 struct Wrap[T]{value:T}
 fn opaque[T](x:T)->void{}
 fn main()->Result[i64,IoError]{
-    {let empty:List[line.Line['static]]=List[_].new();let _=forward(empty)}
+    {let empty:List[line.Line[origin static]]=List[_].new();let _=forward(empty)}
     var a=Bytes.new();a.push(65)
     var b=Bytes.new();b.push(66)
     {

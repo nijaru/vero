@@ -1,41 +1,41 @@
 import std.bytes.equal
 import std.alloc.{AllocationError, PushError}
 
-struct Entry['a, V] {
-    key: ByteView['a],
+struct Entry[origin a, V] {
+    key: ByteView[origin a],
     hash: u64,
     value: V
 }
 
 # Entries are stored in insertion order; the hash table only stores their IDs.
-pub struct ByteMap['a, V] {
-    entries: List[Entry['a, V]],
+pub struct ByteMap[origin a, V] {
+    entries: List[Entry[origin a, V]],
     slots: List[int]
 }
 
-pub enum EntryState['s, 'a, V] where 'a: 's, V: 's {
+pub enum EntryState[origin s, origin a, V] where origin a: s, V: origin s {
     Occupied(mut[s] V),
-    Vacant(Vacant['s, 'a, V])
+    Vacant(Vacant[origin s, origin a, V])
 }
 
-pub struct Vacant['s, 'a, V] where 'a: 's, V: 's {
-    map: mut[s] ByteMap['a, V],
-    key: ByteView['a],
+pub struct Vacant[origin s, origin a, V] where origin a: s, V: origin s {
+    map: mut[s] ByteMap[origin a, V],
+    key: ByteView[origin a],
     hash: u64
 }
 
-impl ['s, 'a, V] Vacant['s, 'a, V] where 'a: 's, V: 's {
-    pub fn try_insert(self: Vacant['s, 'a, V], value: V) -> Result[mut[s] V, PushError[V]] {
+impl [origin s, origin a, V] Vacant[origin s, origin a, V] where origin a: s, V: origin s {
+    pub fn try_insert(self: Vacant[origin s, origin a, V], value: V) -> Result[mut[s] V, PushError[V]] {
         let Vacant {map, key, hash} = self
         let id = map.insert_new(key, hash, value)?
         Ok(mut map.entries[id].value)
     }
 }
 
-impl ['a, V] ByteMap['a, V] {
+impl [origin a, V] ByteMap[origin a, V] {
     # Probe once without allocating. Either case keeps an exclusive map loan.
-    pub fn entry['s](self: mut[s] ByteMap['a, V], key: ByteView['a]) -> EntryState['s, 'a, V]
-    where 'a: 's, V: 's {
+    pub fn entry[origin s](self: mut[s] ByteMap[origin a, V], key: ByteView[origin a]) -> EntryState[origin s, origin a, V]
+    where origin a: s, V: origin s {
         let hash = hash_bytes(key)
         let id = self.find(key, hash)
         if id < 0 {
@@ -45,23 +45,23 @@ impl ['a, V] ByteMap['a, V] {
         }
     }
 
-    pub fn empty() -> ByteMap['a, V] {
-        ByteMap {entries: List[Entry['a, V]].new(), slots: List[int].new()}
+    pub fn empty() -> ByteMap[origin a, V] {
+        ByteMap {entries: List[Entry[origin a, V]].new(), slots: List[int].new()}
     }
 
-    pub fn len(self: ref ByteMap['a, V]) -> int {
+    pub fn len(self: ref ByteMap[origin a, V]) -> int {
         self.entries.len()
     }
 
-    pub fn key_at(self: ref ByteMap['a, V], index: int) -> ByteView['a] {
+    pub fn key_at(self: ref ByteMap[origin a, V], index: int) -> ByteView[origin a] {
         self.entries[index].key
     }
 
-    pub fn value_at['s](self: ref[s] ByteMap['a, V], index: int) -> ref[s] V {
+    pub fn value_at[origin s](self: ref[s] ByteMap[origin a, V], index: int) -> ref[s] V {
         ref self.entries[index].value
     }
 
-    pub fn get['s](self: ref[s] ByteMap['a, V], key: ByteView) -> Option[ref[s] V] {
+    pub fn get[origin s](self: ref[s] ByteMap[origin a, V], key: ByteView) -> Option[ref[s] V] {
         let id = self.find(key, hash_bytes(key))
         if id < 0 {
             None
@@ -70,7 +70,7 @@ impl ['a, V] ByteMap['a, V] {
         }
     }
 
-    pub fn get_mut['s](self: mut[s] ByteMap['a, V], key: ByteView) -> Option[mut[s] V] {
+    pub fn get_mut[origin s](self: mut[s] ByteMap[origin a, V], key: ByteView) -> Option[mut[s] V] {
         let id = self.find(key, hash_bytes(key))
         if id < 0 {
             None
@@ -81,7 +81,7 @@ impl ['a, V] ByteMap['a, V] {
 
     # The default is eager. On a hit it is dropped before lending the existing
     # value; on allocation refusal it is returned unchanged.
-    pub fn try_get_or_insert['s](self: mut[s] ByteMap['a, V], key: ByteView['a], value: V)
+    pub fn try_get_or_insert[origin s](self: mut[s] ByteMap[origin a, V], key: ByteView[origin a], value: V)
     -> Result[mut[s] V, PushError[V]] {
         let hash = hash_bytes(key)
         let existing = self.find(key, hash)
@@ -95,7 +95,7 @@ impl ['a, V] ByteMap['a, V] {
 
     # Replace an existing value and return its actual owner, or insert a new
     # entry. Refusal returns the supplied value without changing the mapping.
-    pub fn try_insert(self: mut ByteMap['a, V], key: ByteView['a], var value: V)
+    pub fn try_insert(self: mut ByteMap[origin a, V], key: ByteView[origin a], var value: V)
     -> Result[Option[V], PushError[V]] {
         let hash = hash_bytes(key)
         let id = self.find(key, hash)
@@ -108,7 +108,7 @@ impl ['a, V] ByteMap['a, V] {
     }
 
     # The caller has already established that this key is absent.
-    fn insert_new(self: mut ByteMap['a, V], key: ByteView['a], hash: u64, value: V)
+    fn insert_new(self: mut ByteMap[origin a, V], key: ByteView[origin a], hash: u64, value: V)
     -> Result[int, PushError[V]] {
         match self.reserve_entry() {
             Ok(()) => {
@@ -123,7 +123,7 @@ impl ['a, V] ByteMap['a, V] {
         Ok(id)
     }
 
-    fn find(self: ref ByteMap['a, V], key: ByteView, hash: u64) -> int {
+    fn find(self: ref ByteMap[origin a, V], key: ByteView, hash: u64) -> int {
         let capacity = self.slots.len()
         if capacity == 0 {
             return -1
@@ -139,7 +139,7 @@ impl ['a, V] ByteMap['a, V] {
         -1
     }
 
-    fn reserve_entry(self: mut ByteMap['a, V]) -> Result[void, AllocationError] {
+    fn reserve_entry(self: mut ByteMap[origin a, V]) -> Result[void, AllocationError] {
         if self.entries.len() < self.slots.len() / 2 {
             return self.entries.try_reserve(1)
         }

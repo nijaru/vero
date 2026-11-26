@@ -1,7 +1,7 @@
-struct Slot['a] {item: mut[a] i64}
-struct Handle['a,'b] {slot: mut[a] Slot['b]}
-impl['a,'b] Drop for Handle['a,'b] {
-    fn drop(self: mut Handle['a,'b]) -> void {
+struct Slot[origin a] {item: mut[a] i64}
+struct Handle[origin a,origin b] {slot: mut[a] Slot[origin b]}
+impl[origin a,origin b] Drop for Handle[origin a,origin b] {
+    fn drop(self: mut Handle[origin a,origin b]) -> void {
         deref self.slot.item = deref self.slot.item + 1
     }
 }

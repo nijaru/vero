@@ -12,20 +12,20 @@ pub enum InvalidField {
 }
 
 @derive(Copy)
-pub struct Field['a] {
-    body: ByteView['a],
+pub struct Field[origin a] {
+    body: ByteView[origin a],
     pub next: int,
     pub separator: Separator
 }
 
-impl ['a] Field['a] {
+impl [origin a] Field[origin a] {
     # This body can be emitted between double quotes without any further escaping.
-    pub fn quoted_body(self: Field['a]) -> ByteView['a] {
+    pub fn quoted_body(self: Field[origin a]) -> ByteView[origin a] {
         self.body
     }
 
     # Compare decoded bytes without allocating, including doubled quotes.
-    pub fn equals(self: ref Field['a], needle: ByteView) -> bool {
+    pub fn equals(self: ref Field[origin a], needle: ByteView) -> bool {
         var cursor: int = 0
         var index: int = 0
         while cursor < self.body.len() {
@@ -47,7 +47,7 @@ impl ['a] Field['a] {
 # A quoted body excludes outer quotes and retains doubled quotes.
 # Start must be in 0..=input.len(). At EOF an empty field is valid after a comma.
 # Callers do not start a new row at EOF.
-pub fn field['a](input: ByteView['a], start: int) -> Result[Field['a], InvalidField] {
+pub fn field[origin a](input: ByteView[origin a], start: int) -> Result[Field[origin a], InvalidField] {
     if start == input.len() {
         return finish(input, start, start, start)
     }
@@ -84,7 +84,7 @@ pub fn field['a](input: ByteView['a], start: int) -> Result[Field['a], InvalidFi
     finish(input, start, cursor, cursor)
 }
 
-fn finish['a](input: ByteView['a], start: int, end: int, cursor: int) -> Result[Field['a], InvalidField] {
+fn finish[origin a](input: ByteView[origin a], start: int, end: int, cursor: int) -> Result[Field[origin a], InvalidField] {
     let body = input.slice(start, end)
     if cursor == input.len() {
         return Ok(Field {body: body, next: cursor, separator: Separator.End})

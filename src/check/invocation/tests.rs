@@ -187,7 +187,7 @@ fn private_input_domain_never_becomes_an_outer_or_sibling_assumption() {
 #[test]
 fn nominal_input_well_formedness_stays_inside_the_pointer_domain() {
     let (inputs, outer, assumptions) = interface(
-        "struct Row['data]{key:ByteView['data]}",
+        "struct Row[origin data]{key:ByteView[origin data]}",
         "fn f(compare:fnptr(ref Row,ref Row)->bool)->i64{0}",
     )
     .unwrap();
@@ -211,12 +211,16 @@ fn nominal_input_well_formedness_stays_inside_the_pointer_domain() {
 
 #[test]
 fn late_outer_static_facts_affect_elision_in_either_parameter_order() {
-    let base = "struct Static['a] where 'a:'static {}";
+    let base = "struct Static[origin a] where origin a:static {}";
     for params in [
-        "p:fnptr(ByteView['a],ByteView['b])->ByteView,w:Static['a]",
-        "w:Static['a],p:fnptr(ByteView['a],ByteView['b])->ByteView",
+        "p:fnptr(ByteView[origin a],ByteView[origin b])->ByteView,w:Static[origin a]",
+        "w:Static[origin a],p:fnptr(ByteView[origin a],ByteView[origin b])->ByteView",
     ] {
-        let (inputs, _, _) = interface(base, &format!("fn f['a,'b]({params})->i64{{0}}")).unwrap();
+        let (inputs, _, _) = interface(
+            base,
+            &format!("fn f[origin a,origin b]({params})->i64{{0}}"),
+        )
+        .unwrap();
         let contract = inputs
             .iter()
             .find_map(|ty| {
@@ -241,7 +245,7 @@ fn late_outer_static_facts_affect_elision_in_either_parameter_order() {
 #[test]
 fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
     let (inputs, _, _) = interface(
-        "struct Phantom['a]{}",
+        "struct Phantom[origin a]{}",
         "fn f(p:fnptr(Phantom,Phantom)->i64)->i64{0}",
     )
     .unwrap();
@@ -289,7 +293,7 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
 fn output_bounds_are_goals_and_erased_output_arguments_still_validate() {
     let error = interface(
         "",
-        "fn f(p:for[origin a,origin b] fnptr(ByteView['a])->ref[a] ByteView['b])->i64{0}",
+        "fn f(p:for[origin a,origin b] fnptr(ByteView[origin a])->ref[a] ByteView[origin b])->i64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "B003");
@@ -381,7 +385,7 @@ fn output_elision_uses_unary_correlated_static_and_fixed_sources_not_new_binders
         "fn f(p:fnptr(ref i64)->ref i64)->i64{0}",
         "fn f(p:for[origin a] fnptr(ref[a] i64,ref[a] i64)->ref i64)->i64{0}",
         "fn f(p:fnptr(ref[static] i64)->ref i64)->i64{0}",
-        "fn f['a](p:fnptr(ref[a] i64)->ref i64)->i64{0}",
+        "fn f[origin a](p:fnptr(ref[a] i64)->ref i64)->i64{0}",
     ] {
         let (inputs, _, _) = interface("", source).unwrap();
         let contract = pointer(&inputs[0]);
@@ -408,7 +412,7 @@ fn real_header_invalid_generic_pointer_reports_copy_not_a_signature_panic() {
 #[test]
 fn aliases_wait_for_final_nominal_fields_and_keep_identical_erased_shapes_distinct() {
     checked("type Checked[T:Copy]=i64\ntype P=fnptr()->Checked[Later]\n@derive(Copy) struct Later{value:i64}\nfn value()->i64{7}\nfn main()->i64{let f:P=value;f()}").unwrap();
-    let program = checked("struct Need['a,'b] where 'a:'b {}\ntype Erase[T]=i64\ntype P['a,'b]=fnptr(Erase[Need['a,'b]])->i64\nfn f['a,'b,'c,'d](p:P['a,'b],q:P['c,'d])->i64{0}").unwrap();
+    let program = checked("struct Need[origin a,origin b] where origin a:b {}\ntype Erase[T]=i64\ntype P[origin a,origin b]=fnptr(Erase[Need[origin a,origin b]])->i64\nfn f[origin a,origin b,origin c,origin d](p:P[origin a,origin b],q:P[origin c,origin d])->i64{0}").unwrap();
     let signature = &program.signatures[0];
     assert_eq!(signature.bounds.iter().count(), 0);
     let origin = |index| Origin::Parameter {

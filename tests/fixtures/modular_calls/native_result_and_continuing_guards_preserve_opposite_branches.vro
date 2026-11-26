@@ -1,5 +1,5 @@
-enum Child['s]{Empty,Full(mut[s] i64)}
-fn conditional['s,'d](parent:mut[s] mut[d] i64,out:mut Child['s],first:bool)->Result[mut[s] mut[d] i64,IoError]{
+enum Child[origin s]{Empty,Full(mut[s] i64)}
+fn conditional[origin s,origin d](parent:mut[s] mut[d] i64,out:mut Child[origin s],first:bool)->Result[mut[s] mut[d] i64,IoError]{
  if first{Ok(parent)}else{deref out=Child.Full(mut deref deref parent);Err(IoError.Read)}
 }
 fn show(n:i64)->void{let _=print_i64(n);}

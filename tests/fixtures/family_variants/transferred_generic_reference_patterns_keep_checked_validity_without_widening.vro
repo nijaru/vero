@@ -1,9 +1,9 @@
 
-struct Pointer['a,T] { value: mut[a] T }
+struct Pointer[origin a,T] { value: mut[a] T }
 fn from_result[T](target: Result[mut T,i64], value:T)->void {
     match target { Ok(slot) => { deref slot=value }, Err(error) => {} }
 }
-fn from_record['a,T](holder: Pointer['a,T], value:T)->void {
+fn from_record[origin a,T](holder: Pointer[origin a,T], value:T)->void {
     let Pointer { value:slot } = move holder
     deref slot=value
 }

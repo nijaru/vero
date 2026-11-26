@@ -1,24 +1,24 @@
 
-struct Item['a,'b] where 'a:'b {n:i64}
-impl['x,'y] Drop for Item['y,'x] {
-    fn drop(self:mut Item['y,'x])->void{let _=print_i64(self.n)}
+struct Item[origin a,origin b] where origin a:b {n:i64}
+impl[origin x,origin y] Drop for Item[origin y,origin x] {
+    fn drop(self:mut Item[origin y,origin x])->void{let _=print_i64(self.n)}
 }
-struct Wrapper['a,'b] where 'a:'b {items:List[Item['a,'b]]}
-impl['x,'y] Drop for Wrapper['y,'x] {
-    fn drop(self:mut Wrapper['y,'x])->void{let _=print_i64(100)}
+struct Wrapper[origin a,origin b] where origin a:b {items:List[Item[origin a,origin b]]}
+impl[origin x,origin y] Drop for Wrapper[origin y,origin x] {
+    fn drop(self:mut Wrapper[origin y,origin x])->void{let _=print_i64(100)}
 }
-fn clear['a,'b](slot:mut List[Item['a,'b]])->void where 'a:'b {deref slot=List[_].new()}
-fn reset['a,'b](slot:mut Wrapper['a,'b])->void where 'a:'b {
+fn clear[origin a,origin b](slot:mut List[Item[origin a,origin b]])->void where origin a:b {deref slot=List[_].new()}
+fn reset[origin a,origin b](slot:mut Wrapper[origin a,origin b])->void where origin a:b {
     deref slot=Wrapper{items:List[_].new()}
 }
 fn main()->i64 {
-    var wrapper:Wrapper['static,'static]=Wrapper{items:List[_].new()}
+    var wrapper:Wrapper[origin static,origin static]=Wrapper{items:List[_].new()}
     wrapper.items.push(Item{n:1})
     wrapper.items.push(Item{n:2})
     clear(mut wrapper.items)
     wrapper.items.push(Item{n:3})
     reset(mut wrapper)
-    var old:Item['static,'static]=Item{n:4}
+    var old:Item[origin static,origin static]=Item{n:4}
     let moved=move old
     old=Item{n:5}
     old=Item{n:6}

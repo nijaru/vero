@@ -5,9 +5,9 @@ use support::{Directory, expect};
 #[test]
 fn slice_swap_checks_bounds_and_keeps_affine_rows_intact() {
     let source = r#"
-struct Row['a] { id: i64, label: ByteView['a] }
-impl['a] Drop for Row['a] {
-    fn drop(self: mut Row['a]) { let _ = print_i64(self.id) }
+struct Row[origin a] { id: i64, label: ByteView[origin a] }
+impl[origin a] Drop for Row[origin a] {
+    fn drop(self: mut Row[origin a]) { let _ = print_i64(self.id) }
 }
 fn main() -> i64 {
     var a = Bytes.new()
@@ -112,7 +112,7 @@ fn main() -> Result[void, IoError] {
 fn whole_value_exchange_keeps_children_on_the_selected_descriptor_slot() {
     let source = r#"
 struct Slot[T]{item:T}
-struct Handle['a,T]{slot:mut[a] Slot[T]}
+struct Handle[origin a,T]{slot:mut[a] Slot[T]}
 fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}
 fn touch[T](slot:mut T)->void{}
 fn main()->i64{
@@ -148,7 +148,7 @@ fn main()->i64{
 fn whole_value_transport_replaces_each_selected_canonical_slot() {
     let source = r#"
 struct Slot[T]{item:T}
-struct Handle['slot,T]{slot:mut[slot] Slot[T],item:Slot[T]}
+struct Handle[origin slot,T]{slot:mut[slot] Slot[T],item:Slot[T]}
 struct Three[T]{first:T,second:T,third:T}
 fn three[T](first:T,second:T,third:T)->Three[T]{Three{first:first,second:second,third:third}}
 fn main()->Result[i64,IoError]{
@@ -205,13 +205,13 @@ fn main()->Result[i64,IoError]{
 #[test]
 fn returned_exclusive_targets_keep_correlated_address_choices() {
     let source = r#"
-struct Pair['s,'d]{left:mut[s] mut[d] i64,right:mut[s] mut[d] i64}
-fn pair['s,'d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64)->Pair['s,'d]{
+struct Pair[origin s,origin d]{left:mut[s] mut[d] i64,right:mut[s] mut[d] i64}
+fn pair[origin s,origin d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64)->Pair[origin s,origin d]{
     Pair{left:left,right:right}
 }
-struct Parts['l,'r,'d]{left:mut[l] mut[d] i64,right:mut[r] mut[d] i64}
-fn parts['a,'b,'r,'d](a:mut[a] mut[d] i64,b:mut[b] mut[d] i64)->Parts['r,'a,'d]
-where 'a:'r,'b:'r{Parts{left:b,right:a}}
+struct Parts[origin l,origin r,origin d]{left:mut[l] mut[d] i64,right:mut[r] mut[d] i64}
+fn parts[origin a,origin b,origin r,origin d](a:mut[a] mut[d] i64,b:mut[b] mut[d] i64)->Parts[origin r,origin a,origin d]
+where origin a:r,origin b:r{Parts{left:b,right:a}}
 fn main()->Result[i64,IoError]{
     var x=1;var y=2
     var a=mut x;var b=mut y
@@ -237,13 +237,13 @@ fn main()->Result[i64,IoError]{
 fn exchanges_require_initialized_storage_and_preserve_descriptor_lineage() {
     let declarations = r#"
 struct Pair { a:Bytes, b:Bytes }
-struct Holder['a] { p:mut[a] i64 }
-struct Row['a] { piece:ByteView['a] }
-fn choose['r,'a](x:mut[r] Row['a],y:mut[r] Row['a])->mut[r] Row['a] { move x }
+struct Holder[origin a] { p:mut[a] i64 }
+struct Row[origin a] { piece:ByteView[origin a] }
+fn choose[origin r,origin a](x:mut[r] Row[origin a],y:mut[r] Row[origin a])->mut[r] Row[origin a] { move x }
 fn stop()->never { loop{} }
-struct Refs['a]{a:mut[a] i64,b:mut[a] i64}
-fn refs['a](var a:mut[a] i64,var b:mut[a] i64)->Refs['a]{swap(mut a,mut b);Refs{a:a,b:b}}
-fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mut a,b);Refs{a:a,b:previous}}
+struct Refs[origin a]{a:mut[a] i64,b:mut[a] i64}
+fn refs[origin a](var a:mut[a] i64,var b:mut[a] i64)->Refs[origin a]{swap(mut a,mut b);Refs{a:a,b:b}}
+fn take_old[origin a](var a:mut[a] i64,b:mut[a] i64)->Refs[origin a]{let previous=replace(mut a,b);Refs{a:a,b:previous}}
 "#;
     for body in [
         "var x=1;var y=2;swap(mut x,mut y);let old=replace[u8](mut x,255);i64.from(old)+i64.from(x)",
@@ -314,7 +314,7 @@ fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mu
             "T003",
         ),
         ("var x:i8=1;var y:i64=2;swap(mut x,mut y);0", "T001"),
-        ("var x=1;let _=replace['static](x,2);x", "T001"),
+        ("var x=1;let _=replace[origin static](x,2);x", "T001"),
         ("var x=1;let _=replace[i64,i64](x,2);x", "T001"),
         ("var x=1;let _=replace[Missing](x,2);x", "N002"),
         ("var x=1;let _=replace(x);x", "T001"),
@@ -325,14 +325,14 @@ fn take_old['a](var a:mut[a] i64,b:mut[a] i64)->Refs['a]{let previous=replace(mu
         assert_eq!(e.code, code, "{body}: {e:?}");
     }
     for source in [
-        "fn bad['a,'b](a:mut ref[a] i64,b:mut ref[b] i64)->void{swap(a,b)}\nfn main()->i64{0}",
-        "fn bad['a](a:mut ref[a] i64,b:ref[static] i64)->ref[a] i64{replace(a,b)}\nfn main()->i64{0}",
+        "fn bad[origin a,origin b](a:mut ref[a] i64,b:mut ref[b] i64)->void{swap(a,b)}\nfn main()->i64{0}",
+        "fn bad[origin a](a:mut ref[a] i64,b:ref[static] i64)->ref[a] i64{replace(a,b)}\nfn main()->i64{0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "B003");
     }
     for source in [
-        "fn f['a](x:ref[a] i64)->i64{deref x}\nfn main()->i64{f[i64](ref 1)}",
-        "struct R['a]{x:ref[a] i64}\nfn main()->i64{let _=R[i64]{x:ref 1};0}",
+        "fn f[origin a](x:ref[a] i64)->i64{deref x}\nfn main()->i64{f[i64](ref 1)}",
+        "struct R[origin a]{x:ref[a] i64}\nfn main()->i64{let _=R[i64]{x:ref 1};0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "T001");
     }
@@ -359,7 +359,7 @@ fn joint_storage_origins_preserve_outside_loans_and_rigid_limits() {
     for (source, code, conflicting_use) in [
         (
             r#"
-fn launder['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{
+fn launder[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{
  deref left=mut deref deref right
 }
 fn main()->i64{0}
@@ -369,7 +369,7 @@ fn main()->i64{0}
         ),
         (
             r#"
-fn touch['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{}
+fn touch[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void{}
 fn main()->i64{
  var x=1;var y=2;var a=mut x;var b=mut y
  let held=ref deref a
@@ -382,7 +382,7 @@ fn main()->i64{
         ),
         (
             r#"
-fn lend['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->mut[s] i64{
+fn lend[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->mut[s] i64{
  swap(mut deref left,mut deref right)
  mut deref deref left
 }
@@ -397,7 +397,7 @@ fn main()->i64{
         ),
         (
             r#"
-fn touch['s,'a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void where 's:'a{}
+fn touch[origin s,origin a](left:mut[s] mut[a] i64,right:mut[s] mut[a] i64)->void where origin s:a{}
 fn main()->i64{
  var x=1;var y=2;var a=mut x;var b=mut y
  touch(mut a,mut b)
@@ -409,7 +409,7 @@ fn main()->i64{
         ),
         (
             r#"
-fn touch['s,'t,'a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void{}
+fn touch[origin s,origin t,origin a](left:mut[s] mut[a] i64,right:mut[t] mut[a] i64)->void{}
 fn main()->i64{
  var x=1;var y=2;var a=mut x;var b=mut y
  touch(mut a,mut b)
@@ -453,8 +453,7 @@ fn native_nested_pointee_populations_compose_without_promising_membership() {
 
 #[test]
 fn nested_collection_results_keep_shared_paths_readonly_and_carriers_borrowed() {
-    let definition =
-        "fn forward['p,'data](xs:List[mut[p] mut[data] i64])->List[mut[p] mut[data] i64]{xs}\n";
+    let definition = "fn forward[origin p,origin data](xs:List[mut[p] mut[data] i64])->List[mut[p] mut[data] i64]{xs}\n";
     for (tail, code, conflicting_use) in [
         (
             "let shared=ref out;deref deref shared[0]=9;0",

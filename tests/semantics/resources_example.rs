@@ -95,9 +95,9 @@ fn shared_member_referents_preserve_cleanup_and_transitive_loans() {
             "cleanup-retention",
             r#"
 import "pool.vro"
-struct Watch['a]{view:ByteView['a]}
-impl['a] Drop for Watch['a]{
- fn drop(self:mut Watch['a])->void{let _=print_view(self.view)}
+struct Watch[origin a]{view:ByteView[origin a]}
+impl[origin a] Drop for Watch[origin a]{
+ fn drop(self:mut Watch[origin a])->void{let _=print_view(self.view)}
 }
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->i64{
@@ -118,10 +118,10 @@ fn main()->i64{
         (
             "metadata-alias",
             r#"
-struct Cell['a]{value:i64,link:ref[a] i64}
-struct Touch['slot,'data]{cell:mut[slot] Cell['data]}
-impl['slot,'data] Drop for Touch['slot,'data]{
- fn drop(self:mut Touch['slot,'data])->void{
+struct Cell[origin a]{value:i64,link:ref[a] i64}
+struct Touch[origin slot,origin data]{cell:mut[slot] Cell[origin data]}
+impl[origin slot,origin data] Drop for Touch[origin slot,origin data]{
+ fn drop(self:mut Touch[origin slot,origin data])->void{
   self.cell.value=self.cell.value+1
   let _=print_i64(deref self.cell.link)
  }
@@ -141,9 +141,9 @@ fn main()->i64{
         (
             "publication-retention",
             r#"
-struct Publish['slot,'data]{source:Result[mut[data] i64,void],destination:mut[slot] ref[data] i64}
-impl['slot,'data] Drop for Publish['slot,'data]{
- fn drop(self:mut Publish['slot,'data])->void{
+struct Publish[origin slot,origin data]{source:Result[mut[data] i64,void],destination:mut[slot] ref[data] i64}
+impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
+ fn drop(self:mut Publish[origin slot,origin data])->void{
   let source=replace(mut self.source,Err(()))
   match source{
    Ok(source)=>{deref self.destination=ref deref source},

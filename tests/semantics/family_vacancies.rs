@@ -102,7 +102,7 @@ fn proof_only_vacancies_need_neither_reference_loans_nor_exact_borrow_free_addre
         "mut[static] i64",
     ] {
         let source = format!(
-            "{FACTORIES}\nfn produce['a]()->Result[{referent},i64]{{relay[{referent},i64](0)}}\nfn main()->i64{{0}}"
+            "{FACTORIES}\nfn produce[origin a]()->Result[{referent},i64]{{relay[{referent},i64](0)}}\nfn main()->i64{{0}}"
         );
         check_source(&source).unwrap_or_else(|error| panic!("{referent}: {error:?}"));
     }

@@ -7,8 +7,8 @@ use support::{Directory, expect};
 fn finite_hidden_mutation_paths_and_shared_clamps_run_natively() {
     let source = r#"
 enum E { Empty, Full(i64) }
-struct Handle['a] { slot: mut[a] E }
-struct Outer['a] { inner: mut[a] Handle['a] }
+struct Handle[origin a] { slot: mut[a] E }
+struct Outer[origin a] { inner: mut[a] Handle[origin a] }
 
 fn identity[T](value: T) -> T { value }
 fn inspect[T](value: mut T) -> void {}

@@ -31,9 +31,9 @@ fn shared_views_validate_exclusive_sources_before_weakening() {
 #[test]
 fn shared_views_preserve_component_demand_across_receiving_routes() {
     let declarations = r#"
-struct H['a,'b]{p:mut[a] i64,q:mut[b] i64}
-struct Hold['a]{value:ref[a] i64}
-enum Choice['a]{Item(ref[a] i64)}
+struct H[origin a,origin b]{p:mut[a] i64,q:mut[b] i64}
+struct Hold[origin a]{value:ref[a] i64}
+enum Choice[origin a]{Item(ref[a] i64)}
 fn read(p:ref i64)->i64{deref p}
 "#;
     for tail in [
@@ -62,14 +62,14 @@ impl Packet {
 fn relay(bytes: Bytes) -> Bytes { bytes }
 fn shared(value: ref i64) -> i64 { deref value }
 fn nested(value: ref ref i64) -> i64 { deref deref value }
-fn inside['a,'b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
+fn inside[origin a,origin b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
 fn edit(value: mut i64) -> void { deref value = deref value + 1 }
 fn lend(value: mut i64) -> mut i64 { value }
 fn scalar(value: mut i64) -> void { deref value = deref value + 1 }
-fn redirect['a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = other }
-struct Holder['a] { p: ref[a] i64 }
-fn hold['a,'b](slot: mut[b] Holder['a]) -> mut[b] Holder['a] { slot }
-fn inspect['a,'b](slot: ref[b] Holder['a]) -> i64 { deref slot.p }
+fn redirect[origin a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = other }
+struct Holder[origin a] { p: ref[a] i64 }
+fn hold[origin a,origin b](slot: mut[b] Holder[origin a]) -> mut[b] Holder[origin a] { slot }
+fn inspect[origin a,origin b](slot: ref[b] Holder[origin a]) -> i64 { deref slot.p }
 "#;
     for body in [
         "let a=Bytes.new();let b=a;let c=relay(b);let packet=Packet{bytes:c};i64.from(packet.take().len())",
@@ -202,7 +202,7 @@ fn observe_refs[T](left: ref ref T, right: ref ref T) -> void {}
 fn mixed[T](left: ref T, right: T) -> void {}
 fn pair[T](left: T, right: T) -> void {}
 fn identity[T](value: T) -> T { value }
-struct PairRef['a,T] { left: ref[a] T, right: ref[a] T }
+struct PairRef[origin a,T] { left: ref[a] T, right: ref[a] T }
 struct Out[T] { value: T }
 fn inspect_out(value: ref Out[ref i64]) -> i64 { deref value.value }
 struct Payload[T] { values: List[T] }
@@ -254,8 +254,8 @@ fn wrap[T](value: T) -> Out[T] { Out { value } }
 #[test]
 fn shared_input_views_cover_value_boundaries_and_keep_source_authority() {
     let declarations = r#"
-struct Hold['a] { value: ref[a] i64 }
-enum Choice['a] { Item(ref[a] i64) }
+struct Hold[origin a] { value: ref[a] i64 }
+enum Choice[origin a] { Item(ref[a] i64) }
 enum Flag { Ready }
 fn accept(value: ref Flag) -> void {}
 fn view(value: ref i64) -> ref i64 { value }
@@ -309,11 +309,11 @@ fn edit(value: mut i64) -> void { deref value = 8 }
 fn shared_input_context_does_not_assert_pending_producers_return() {
     for expression in [
         "read(identity(.Make(loop{})))",
-        "Hold['static]{value:identity(.Make(loop{}))}",
-        "Choice['static].Item(identity(.Make(loop{})))",
+        "Hold[origin static]{value:identity(.Make(loop{}))}",
+        "Choice[origin static].Item(identity(.Make(loop{})))",
     ] {
         let source = format!(
-            "enum A{{Make(never),Other}};enum B{{Done}};struct Hold['a]{{value:ref[a] A}};enum Choice['a]{{Item(ref[a] A)}};fn identity[T](value:T)->T{{value}};fn read(value:ref A)->i64{{0}};fn test()->B{{{expression}}}"
+            "enum A{{Make(never),Other}};enum B{{Done}};struct Hold[origin a]{{value:ref[a] A}};enum Choice[origin a]{{Item(ref[a] A)}};fn identity[T](value:T)->T{{value}};fn read(value:ref A)->i64{{0}};fn test()->B{{{expression}}}"
         );
         vero::check_source(&source).unwrap_or_else(|error| panic!("{expression}: {error:?}"));
     }
@@ -438,10 +438,10 @@ struct Counter { n: i64 }
 impl Counter { fn take(self: Counter) -> i64 { self.n } }
 fn number(n: i64) -> i64 { n }
 fn take(bytes: Bytes) -> void {}
-fn inside['a,'b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
+fn inside[origin a,origin b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
 fn edit(value: mut i64) -> void { deref value = 2 }
 fn lend(value: mut i64) -> mut i64 { value }
-fn redirect['a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = other }
+fn redirect[origin a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref slot = other }
 "#;
     for (body, code) in [
         (
@@ -584,7 +584,7 @@ fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
             "move deref value",
         ),
         (
-            "fn bad['a,'b](value:ref[b] ref[a] i64)->ref[a] i64{move deref value}",
+            "fn bad[origin a,origin b](value:ref[b] ref[a] i64)->ref[a] i64{move deref value}",
             "borrowed storage",
             "move deref value",
         ),
@@ -709,7 +709,7 @@ fn edit(value: mut i64) -> void { deref value = deref value + 1 }
 fn lend(value: mut i64) -> mut i64 { value }
 fn scalar(var value: i64) -> i64 { value = value + 1; value }
 fn shared(value: ref i64) -> i64 { deref value }
-fn inside['a,'b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
+fn inside[origin a,origin b](value: ref[b] ref[a] i64) -> ref[a] i64 { deref value }
 fn main() -> Result[i64, IoError] {
     let first = Item { id: 11 }
     let second = relay(TRANSFER first)

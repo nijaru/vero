@@ -8,24 +8,24 @@ impl Drop for Child{
         }
     }
 }
-struct Parent['a]{p:mut[a] i64,child:Child}
-impl['a] Drop for Parent['a]{
-    fn drop(self:mut Parent['a])->void{deref self.p=7;self.child=Child.B(9)}
+struct Parent[origin a]{p:mut[a] i64,child:Child}
+impl[origin a] Drop for Parent[origin a]{
+    fn drop(self:mut Parent[origin a])->void{deref self.p=7;self.child=Child.B(9)}
 }
-struct Terminal['a,'b]{p:mut[a] i64,source:ref[b] Bytes,view:ByteView['b]}
-impl['a,'b] Drop for Terminal['a,'b]{
-    fn drop(self:mut Terminal['a,'b])->void{
+struct Terminal[origin a,origin b]{p:mut[a] i64,source:ref[b] Bytes,view:ByteView[origin b]}
+impl[origin a,origin b] Drop for Terminal[origin a,origin b]{
+    fn drop(self:mut Terminal[origin a,origin b])->void{
         self.view=self.source.view()
         deref self.p=deref self.p+i64.from(self.view.len())
     }
 }
-fn one['a,'b](x:Terminal['a,'b])->List[Terminal['a,'b]]{
+fn one[origin a,origin b](x:Terminal[origin a,origin b])->List[Terminal[origin a,origin b]]{
     var xs:List[Terminal]=List[_].new();xs.push(x);xs
 }
 fn source()->Bytes{var b=Bytes.new();b.push(65);b}
-struct Typed['a,T]{p:mut[a] i64,item:T}
-impl['a,T] Drop for Typed['a,T]{
-    fn drop(self:mut Typed['a,T])->void{deref self.p=deref self.p+1}
+struct Typed[origin a,T]{p:mut[a] i64,item:T}
+impl[origin a,T] Drop for Typed[origin a,T]{
+    fn drop(self:mut Typed[origin a,T])->void{deref self.p=deref self.p+1}
 }
 fn main()->Result[i64,IoError]{
     var n=0

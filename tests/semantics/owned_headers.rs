@@ -12,7 +12,7 @@ fn identity[T](value:T)->T{value}
 fn inspect[T](value:ref T)->void{}
 fn relay(value:mut i64)->mut i64{value}
 fn local(var value:i64)->i64{value=value+1;value}
-fn redirect['a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
+fn redirect[origin a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
     deref value=10;value=next;deref value=20;value
 }
 "#;
@@ -41,7 +41,7 @@ fn redirect['a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
             "B004",
         ),
         (
-            "fn bad['a](value:mut[a] i64,next:mut[a] i64)->void{value=next}\nfn main()->i64{0}",
+            "fn bad[origin a](value:mut[a] i64,next:mut[a] i64)->void{value=next}\nfn main()->i64{0}",
             "B004",
         ),
     ] {
@@ -55,13 +55,13 @@ fn redirect['a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
 #[test]
 fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
     for receiver in [
-        "mut[static] Token['a]",
-        "mut[a] Token['a]",
-        "ref Token['a]",
-        "Token['a]",
+        "mut[static] Token[origin a]",
+        "mut[a] Token[origin a]",
+        "ref Token[origin a]",
+        "Token[origin a]",
     ] {
         let source = format!(
-            "struct Token['a]{{n:i64}}\nimpl['a] Drop for Token['a]{{fn drop(self:{receiver})->void{{}}}}\nfn main()->i64{{0}}"
+            "struct Token[origin a]{{n:i64}}\nimpl[origin a] Drop for Token[origin a]{{fn drop(self:{receiver})->void{{}}}}\nfn main()->i64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -69,7 +69,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         assert_eq!(error.code, "T001", "{receiver}: {error:?}");
         assert!(error.message.contains("Drop requires"), "{error:?}");
     }
-    vero::check_source("struct Token['a,'b]{n:i64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:mut Token['y,'x])->void{}}\nfn main()->i64{let token=Token['static,'static]{n:7};0}").unwrap();
+    vero::check_source("struct Token[origin a,origin b]{n:i64}\nimpl[origin x,origin y] Drop for Token[origin y,origin x]{fn drop(self:mut Token[origin y,origin x])->void{}}\nfn main()->i64{let token=Token[origin static,origin static]{n:7};0}").unwrap();
 }
 
 #[test]

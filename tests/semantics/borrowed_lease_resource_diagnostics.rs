@@ -84,7 +84,7 @@ fn imported_borrowed_observers_preserve_recovery_replacement_and_actual_drop() {
 fn observing_cleanup_alone_retains_both_eligible_message_backings() {
     for text in [false, true] {
         let (helper, main) = sources(text, false);
-        let hook_start = helper.find("impl ['data] Drop").unwrap();
+        let hook_start = helper.find("impl [origin data] Drop").unwrap();
         let hook_end = helper.find("pub struct Rejected").unwrap();
         let plain = format!("{}{}", &helper[..hook_start], &helper[hook_end..]);
         let site = "        print_i64(diagnostic.code)?";

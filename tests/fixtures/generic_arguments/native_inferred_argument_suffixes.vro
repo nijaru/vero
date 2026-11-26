@@ -2,8 +2,8 @@ import "holders.vro" as h
 
 fn identity[T](value:T)->T{value}
 fn keep_left[L,R](left:L,right:R)->L{left}
-struct Tail['left,T,'right]{left:ref[left] T,right:ref[right] T}
-fn read_right['left](value:Tail['left,i64])->i64{deref value.right}
+struct Tail[origin left,T,origin right]{left:ref[left] T,right:ref[right] T}
+fn read_right[origin left](value:Tail[origin left,i64])->i64{deref value.right}
 
 fn main()->Result[i64,IoError]{
     let value:i64=42
@@ -20,8 +20,8 @@ fn main()->Result[i64,IoError]{
     let pair:h.Pair[i64]=h.Pair[i64]{left:ref value,right:ref byte}
     print_u64(u64.from(deref pair.right))?
     print_u64(u64.from(deref h.second[i64](ref value,ref byte)))?
-    print_u64(u64.from(deref h.second[i64,'_](ref value,ref byte)))?
-    print_i64(deref h.forward['_](ref value))?
+    print_u64(u64.from(deref h.second[i64,origin _](ref value,ref byte)))?
+    print_i64(deref h.forward[origin _](ref value))?
     print_u64(u64.from(h.Holder[i64].echo[](ref borrowed,byte)))?
     var values:List[]=List[_].new()
     values.push(byte)

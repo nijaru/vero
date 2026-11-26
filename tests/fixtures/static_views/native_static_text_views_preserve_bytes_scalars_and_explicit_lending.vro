@@ -1,8 +1,8 @@
 
-struct Row['a]{text:TextView['a]}
-fn mark()->TextView['static]{let _=print_i64(1);"Aé🌍\0é"}
-fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{let _=raw; text}
-fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
+struct Row[origin a]{text:TextView[origin a]}
+fn mark()->TextView[origin static]{let _=print_i64(1);"Aé🌍\0é"}
+fn choose[origin a,origin b](text:TextView[origin a],raw:ref[b] Bytes)->TextView[origin a]{let _=raw; text}
+fn bytes_of[origin a](text:TextView[origin a])->ByteView[origin a]{text.as_bytes()}
 fn main()->Result[i64,IoError]{
     let row=Row{text:mark()}
     var raw=Bytes.new()

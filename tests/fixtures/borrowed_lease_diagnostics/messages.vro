@@ -1,22 +1,22 @@
-pub struct Diagnostic['message] { pub code:i64, pub message:ByteView['message] }
-pub struct Rejected['message,T] { pub item:T, pub state:T, pub diagnostic:Diagnostic['message] }
-pub fn attempt['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[T,Rejected['message,T]]{
+pub struct Diagnostic[origin message] { pub code:i64, pub message:ByteView[origin message] }
+pub struct Rejected[origin message,T] { pub item:T, pub state:T, pub diagnostic:Diagnostic[origin message] }
+pub fn attempt[origin message,T](good:bool,diagnostic:Diagnostic[origin message],item:T,state:T)->Result[T,Rejected[origin message,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
-pub fn recover['message,T](input:Result[T,Rejected['message,T]])->T{
+pub fn recover[origin message,T](input:Result[T,Rejected[origin message,T]])->T{
     input catch Rejected{item,state,diagnostic}=>{let _=state;let _=diagnostic.message.at(0);item}
 }
 
-pub struct Envelope['message,T] { pub outcome:Result[T,Rejected['message,T]], pub message:ByteView['message] }
-pub fn stage['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Envelope['message,T]{
+pub struct Envelope[origin message,T] { pub outcome:Result[T,Rejected[origin message,T]], pub message:ByteView[origin message] }
+pub fn stage[origin message,T](good:bool,diagnostic:Diagnostic[origin message],item:T,state:T)->Envelope[origin message,T]{
     let message=diagnostic.message
     Envelope{outcome:attempt(good,diagnostic,item,state),message}
 }
-pub fn finish['message,T](input:Envelope['message,T])->T{
+pub fn finish[origin message,T](input:Envelope[origin message,T])->T{
     let Envelope{outcome,message:_}=input
     recover(outcome)
 }
-pub fn package['message,T](good:bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[Rejected['message,T],i64]{
+pub fn package[origin message,T](good:bool,diagnostic:Diagnostic[origin message],item:T,state:T)->Result[Rejected[origin message,T],i64]{
     if good{Ok(Rejected{item,state,diagnostic})}else{let _=item;let _=state;Err(0)}
 }
-pub fn abandon['message,T](input:Result[Rejected['message,T],i64])->void{let _=input}
+pub fn abandon[origin message,T](input:Result[Rejected[origin message,T],i64])->void{let _=input}

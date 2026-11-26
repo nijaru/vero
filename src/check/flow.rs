@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn resolves_nearest_targets_and_shadowed_labels_in_a_distinct_namespace() {
-        let text = "fn f['outer](outer:i64)->void{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
+        let text = "fn f[origin outer](outer:i64)->void{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
         let function = function(text);
         let flow = resolve(&function).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: loop {while");

@@ -23,12 +23,12 @@ fn native_lookup_bounds_source_methods_and_closed_function_values() {
 }
 
 const GENERIC_WINDOW: &str = r#"
-fn window['a, T](data: ref[a] Slice[T], start: int, end: int)
+fn window[origin a, T](data: ref[a] Slice[T], start: int, end: int)
     -> Result[ref[a] Slice[T], SliceError] {
     let cut: fnptr(ref[a] Slice[T], int, int) -> Result[ref[a] Slice[T], SliceError] = Slice[T].try_slice
     cut(data, start, end)
 }
-fn checked_window['a, T](data: ref[a] Slice[T], start: int, end: int) -> ref[a] Slice[T] {
+fn checked_window[origin a, T](data: ref[a] Slice[T], start: int, end: int) -> ref[a] Slice[T] {
     let cut: fnptr(ref[a] Slice[T], int, int) -> ref[a] Slice[T] = Slice[T].slice
     cut(data, start, end)
 }
@@ -43,7 +43,7 @@ struct Row { id: i64, contents: Bytes }
 impl Drop for Row {
     fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
-fn element['a, T](data: ref[a] Slice[T], index: int) -> Option[ref[a] T] {
+fn element[origin a, T](data: ref[a] Slice[T], index: int) -> Option[ref[a] T] {
     let get: fnptr(ref[a] Slice[T], int) -> Option[ref[a] T] = Slice[T].get
     get(data, index)
 }
@@ -134,7 +134,7 @@ fn generic_window_cannot_outlive_backing_storage() {
         bind,
     );
     rejected_at(
-        "fn invalid['slot,'data,T](data:mut[slot] mut[data] Slice[T])->Result[ref[data] Slice[T],SliceError] {data.try_slice(0,0)}",
+        "fn invalid[origin slot,origin data,T](data:mut[slot] mut[data] Slice[T])->Result[ref[data] Slice[T],SliceError] {data.try_slice(0,0)}",
         "B003",
         "origin",
         "data.try_slice(0,0)",
@@ -261,7 +261,7 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
 #[test]
 fn lookup_preserves_real_descriptor_storage_leases() {
     rejected_at(
-        "fn invalid['slot,'data](slot:mut[slot] mut[data] Slice[int])->Option[mut[data] int]{slot.get_mut(0)}",
+        "fn invalid[origin slot,origin data](slot:mut[slot] mut[data] Slice[int])->Option[mut[data] int]{slot.get_mut(0)}",
         "B003",
         "origin",
         "slot.get_mut(0)",
@@ -300,7 +300,7 @@ fn native_borrowing_referent_exchange_keeps_long_results_separate_from_current_s
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"366\n", b"");
     rejected_at(
-        "struct Cell['key]{key:ref[key] int,value:int};fn invalid['slot,'data,'key](slot:mut[slot] mut[data] Cell['key])->mut[data] Cell['key]{mut deref deref slot}",
+        "struct Cell[origin key]{key:ref[key] int,value:int};fn invalid[origin slot,origin data,origin key](slot:mut[slot] mut[data] Cell[origin key])->mut[data] Cell[origin key]{mut deref deref slot}",
         "B003",
         "origin",
         "mut deref deref slot",

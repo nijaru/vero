@@ -276,8 +276,8 @@ any checked borrow as a forwarded parameter does not establish that mapping.
 For the generic sort route, separate the fresh outer comparison loan from the
 ports reached through the input referent. A fixed E cannot name the chosen
 invocation origin, but can contain data borrowed under an independent origin
-carried by T. For example, a concrete comparator can copy a `Row['data]` key
-through `ref[slot] Row['data]` and return it in `Refusal['data]`. The row slot
+carried by T. For example, a concrete comparator can copy a `Row[origin data]` key
+through `ref[slot] Row[origin data]` and return it in `Refusal[origin data]`. The row slot
 can end first; writing the key's backing before the error's last use still
 rejects. A generic `E` must not be modeled as borrow-free merely because it
 is independent of `slot`.
@@ -290,7 +290,7 @@ edges separate. Protect any loans carried by E through propagation cleanup;
 on success, no E survives and the temporary comparison views can end before
 exchange. Derive the enclosing callable's result projection from the checked
 edges, not from a scan of callback source or from the runtime permutation.
-A disposable probe of the existing sort loop with a concrete `Refusal['data]`
+A disposable probe of the existing sort loop with a concrete `Refusal[origin data]`
 confirmed the instantiated route: explicitly fix the comparator's data origin
 while leaving both row-slot origins fresh. Refusal after one exchange leaves
 the partial permutation and carries a key loan past disposal of the row list;
@@ -321,7 +321,7 @@ the full mixed vector. Omitted origins use the existing input/output/local rules
 not field definitions or body-derived relationships. `src/ir/parameters.rs` receives
 complete declaration-ordered vectors, keeps the two rigid namespaces separate, and
 substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)`,
-`Sized(T)` and direct `TypeOutlives(T, 'a)` terms separate. Each retains the actual
+`Sized(T)` and direct `TypeOutlives(T, origin a)` terms separate. Each retains the actual
 argument under substitution;
 Copy is checked after final nominal/Drop classification, including field,
 implementation-target, and unused alias obligations. Copy bounds do not change
@@ -1416,7 +1416,7 @@ readiness predicate for incoming values and the current typed target contents.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
-own origin. `ref[slot] Row['data]` does not make a stored `ByteView['data]` depend on the
+own origin. `ref[slot] Row[origin data]` does not make a stored `ByteView[origin data]` depend on the
 slot's lifetime, nor permit a reference to that slot to escape for `'data`.
 
 Concrete descriptor returns and stores retain all signature-compatible candidates,

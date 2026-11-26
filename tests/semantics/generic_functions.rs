@@ -14,12 +14,12 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         "fn id[T](value:T)->T{value}\nfn main()->i64{let n=id[_](7);i64.from(n)}",
         "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->i64{let p=dup(7);p.first+p.second}",
         "fn copied[T:Copy](value:T,n:i64)->i64{n}\nfn main()->i64{var n=1;copied(n,{n=2;0})}",
-        "fn reference[T,'a](value:ref[a] T)->ref[a] T{value}\nfn main()->i64{let n=7;deref reference[i64,'_](ref n)}",
+        "fn reference[T,origin a](value:ref[a] T)->ref[a] T{value}\nfn main()->i64{let n=7;deref reference[i64,origin _](ref n)}",
         "fn reference[T](value:ref T)->ref T{value}\nfn main()->i64{var n=7;let parent=mut n;let nested=reference(ref parent);deref deref nested}",
         "fn reference[T](value:ref T)->ref T{value}\nfn copied[T:Copy](value:ref T)->T{deref value}\nfn main()->i64{let n:i64=7;copied(reference(ref n))}",
         "fn reference[T](value:ref T)->ref T{value}\nfn forward[T](value:ref T)->ref T{reference(value)}\nfn main()->i64{let n=7;deref forward(ref n)}",
         "fn reference[T](value:ref T)->ref T{value}\nfn inspected_id[T](value:T)->T{let _=reference(ref value);value}\nfn main()->i64{inspected_id(7)}",
-        "struct Hold[T,'a]{p:ref[a] T}\nfn reference[T](value:ref T)->ref T{value}\nfn wrap[T](v:ref T)->ref T{let h:Hold[T,'_]=Hold{p:v};reference(h.p)}\nfn main()->i64{let n=7;deref wrap(ref n)}",
+        "struct Hold[T,origin a]{p:ref[a] T}\nfn reference[T](value:ref T)->ref T{value}\nfn wrap[T](v:ref T)->ref T{let h:Hold[T,origin _]=Hold{p:v};reference(h.p)}\nfn main()->i64{let n=7;deref wrap(ref n)}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -47,7 +47,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         ("T001", "fn erased[T]()->i64{0}\nfn main()->i64{erased()}"),
         (
             "T001",
-            "fn id[T](value:T)->T{value}\nfn main()->i64{id['static](7)}",
+            "fn id[T](value:T)->T{value}\nfn main()->i64{id[origin static](7)}",
         ),
         (
             "T010",
@@ -74,7 +74,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=Bytes.new();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard[origin a]{view:ByteView[origin a]}\nimpl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=Bytes.new();let guard=id(Guard{view:b.view()});b.push(65);0}",
         ),
         (
             "B004",
@@ -86,15 +86,15 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B003",
-            "fn reference[T](value:ref T)->ref T{value}\nfn escaped[T](value:T)->ref[static] T where T:'static{reference(ref value)}\nfn main()->i64{0}",
+            "fn reference[T](value:ref T)->ref T{value}\nfn escaped[T](value:T)->ref[static] T where T:origin static{reference(ref value)}\nfn main()->i64{0}",
         ),
         (
             "T001",
-            "type Erase['a,T]=i64 where T:'a\nfn bad[T](value:T)->T{let x:Erase['static,T]=0;let _=x;value}\nfn main()->i64{0}",
+            "type Erase[origin a,T]=i64 where T:origin a\nfn bad[T](value:T)->T{let x:Erase[origin static,T]=0;let _=x;value}\nfn main()->i64{0}",
         ),
         (
             "T001",
-            "fn requires_static[T](value:ref T)->ref[static] T where T:'static{loop{}}\nfn bad[T](value:ref T)->i64{let r=requires_static(value);let _=ref deref r;0}\nfn main()->i64{0}",
+            "fn requires_static[T](value:ref T)->ref[static] T where T:origin static{loop{}}\nfn bad[T](value:ref T)->i64{let r=requires_static(value);let _=ref deref r;0}\nfn main()->i64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -106,8 +106,8 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
 
 #[test]
 fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
-    let declarations = "struct Graph['a]{parent:mut[a] i64,child:ref[a] i64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
-    for call in ["id(graph)", "id[Graph['_]](graph)", "relay(graph)"] {
+    let declarations = "struct Graph[origin a]{parent:mut[a] i64,child:ref[a] i64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
+    for call in ["id(graph)", "id[Graph[origin _]](graph)", "relay(graph)"] {
         let source = format!(
             "{declarations}fn main()->i64{{var n=7;let other=2;let graph=Graph{{parent:mut n,child:ref other}};let child=ref deref graph.parent;let _={call};deref child}}"
         );
@@ -128,7 +128,7 @@ fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
 
 #[test]
 fn current_operand_checks_pruned_shared_descendants_before_transfer() {
-    let graph = "struct Graph['s,'a]{parent:mut[a] i64,child:mut[s] ref[a] i64}\nfn id[T](value:T)->T{value}\nfn consume['s,'a](g:Graph['s,'a])->i64{deref g.parent=9;deref deref g.child}\n";
+    let graph = "struct Graph[origin s,origin a]{parent:mut[a] i64,child:mut[s] ref[a] i64}\nfn id[T](value:T)->T{value}\nfn consume[origin s,origin a](g:Graph[origin s,origin a])->i64{deref g.parent=9;deref deref g.child}\n";
     for call in ["id(graph)", "consume(graph)"] {
         let source = format!(
             "{graph}fn main()->i64{{var n=1;let other=2;var saved=ref other;let graph=Graph{{parent:mut n,child:mut saved}};deref graph.child=ref deref graph.parent;let _={call};0}}"
@@ -140,7 +140,7 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
         assert_eq!(&source[error.span.start..error.span.end], "graph");
         assert!(error.message.contains("jointly usable"), "{error:?}");
     }
-    let guarded = "struct Graph['s,'d]{slot:mut[s] mut[d] i64,child:ref[s] ref[s] i64}\nfn id[T](value:T)->T{value}\nfn main()->i64{var n=1;let other=2;let empty=ref other;var slot=mut n;var graph=Graph{slot:mut slot,child:ref empty};let child=ref deref deref graph.slot;graph.child=ref child;let _=id(graph);0}";
+    let guarded = "struct Graph[origin s,origin d]{slot:mut[s] mut[d] i64,child:ref[s] ref[s] i64}\nfn id[T](value:T)->T{value}\nfn main()->i64{var n=1;let other=2;let empty=ref other;var slot=mut n;var graph=Graph{slot:mut slot,child:ref empty};let child=ref deref deref graph.slot;graph.child=ref child;let _=id(graph);0}";
     let error = check_source(guarded)
         .err()
         .expect("nested child retains borrowed descriptor storage");
@@ -151,25 +151,25 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
             .message
             .contains("protects borrowed descriptor storage")
     );
-    check_source("enum Either['a]{Parent(mut[a] i64),Read(ref[a] ref[a] i64)}\nfn id[T](value:T)->T{value}\nfn test(first:bool)->void{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{Either.Parent(parent)}else{Either.Read(ref child)};let _=id(value)}\nfn main()->i64{test(true);test(false);0}").unwrap();
+    check_source("enum Either[origin a]{Parent(mut[a] i64),Read(ref[a] ref[a] i64)}\nfn id[T](value:T)->T{value}\nfn test(first:bool)->void{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{Either.Parent(parent)}else{Either.Read(ref child)};let _=id(value)}\nfn main()->i64{test(true);test(false);0}").unwrap();
     for header in [
         "fn id[T](value:T)->T{value}",
-        "fn id['a](value:Graph['a])->void{}",
+        "fn id[origin a](value:Graph[origin a])->void{}",
     ] {
         let source = format!(
-            "enum Parent['a]{{Empty,Full(mut[a] i64)}}\nenum Child['a]{{Empty,Full(ref[a] ref[a] i64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:bool)->void{{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(ref child)}}}};let _=id(value)}}\nfn main()->i64{{test(true);test(false);0}}"
+            "enum Parent[origin a]{{Empty,Full(mut[a] i64)}}\nenum Child[origin a]{{Empty,Full(ref[a] ref[a] i64)}}\nstruct Graph[origin a]{{parent:Parent[origin a],child:Child[origin a]}}\n{header}\nfn test(first:bool)->void{{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(ref child)}}}};let _=id(value)}}\nfn main()->i64{{test(true);test(false);0}}"
         );
         check_source(&source).expect("cross-field branches preserve frontier correlation");
     }
-    check_source("enum Child['s]{Empty,Full(ref[s] ref[s] i64)}\nenum Parent['s,'d]{Empty,Full(mut[s] mut[d] i64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->void{}\nfn test(first:bool)->void{var n=1;var slot=mut n;let parent=mut slot;let child=ref deref deref parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(ref child)}};let _=id(value)}\nfn main()->i64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
+    check_source("enum Child[origin s]{Empty,Full(ref[s] ref[s] i64)}\nenum Parent[origin s,origin d]{Empty,Full(mut[s] mut[d] i64)}\nstruct Graph[origin s,origin d]{parent:Parent[origin s,origin d],child:Child[origin s]}\nfn id[origin s,origin d](value:Graph[origin s,origin d])->void{}\nfn test(first:bool)->void{var n=1;var slot=mut n;let parent=mut slot;let child=ref deref deref parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(ref child)}};let _=id(value)}\nfn main()->i64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
 }
 
 #[test]
 fn shared_descendants_remain_held_through_prepared_roots() {
-    let prefix = "struct View['a]{bytes:ByteView['a]}\nstruct Node['a]{next:ref[a] View['a]}\n";
+    let prefix = "struct View[origin a]{bytes:ByteView[origin a]}\nstruct Node[origin a]{next:ref[a] View[origin a]}\n";
     for header in [
         "fn keep[T](value:T,n:i64)->T{value}",
-        "fn keep['a](value:ref[a] Node['a],n:i64)->ref[a] Node['a]{value}",
+        "fn keep[origin a](value:ref[a] Node[origin a],n:i64)->ref[a] Node[origin a]{value}",
     ] {
         let source = format!(
             "{prefix}{header}\nfn main()->i64{{var bytes=Bytes.new();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"

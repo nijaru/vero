@@ -1,12 +1,12 @@
-struct Row['data]{key:ByteView['data]}
-struct Edit['a]{counter:mut[a] i64,id:i64}
-impl['a] Drop for Edit['a]{
-    fn drop(self:mut Edit['a])->void{deref self.counter=deref self.counter+1;let _=print_i64(self.id)}
+struct Row[origin data]{key:ByteView[origin data]}
+struct Edit[origin a]{counter:mut[a] i64,id:i64}
+impl[origin a] Drop for Edit[origin a]{
+    fn drop(self:mut Edit[origin a])->void{deref self.counter=deref self.counter+1;let _=print_i64(self.id)}
 }
 fn borrow[T](value:ref T)->ref T{value}
 fn relay[T](f:fnptr(ref T)->ref T,value:ref T)->ref T{f(value)}
 fn exclusive(value:mut i64)->mut i64{value}
-fn key['data](row:ref Row['data])->ByteView['data]{row.key}
+fn key[origin data](row:ref Row[origin data])->ByteView[origin data]{row.key}
 fn read(value:ref i64)->i64{deref value}
 fn reader()->fnptr(ref i64)->i64{read}
 fn identity[T](value:T)->T{value}
@@ -26,7 +26,7 @@ fn main()->Result[void,IoError]{
     print_i64(value)?
     var data=Bytes.new()
     data.push(65)
-    let get:for[origin slot,origin data] fnptr(ref[slot] Row['data])->ByteView['data]=key
+    let get:for[origin slot,origin data] fnptr(ref[slot] Row[origin data])->ByteView[origin data]=key
     let view={let row=Row{key:data.view()};get(ref row)}
     print_view(view)?
     data.push(66)

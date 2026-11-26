@@ -1,8 +1,8 @@
 import "pool.vro"
 import "optional_recovery.vro"
-fn exercise['data](seed:ByteView['data])->Result[i64,IoError] {
+fn exercise[origin data](seed:ByteView[origin data])->Result[i64,IoError] {
     let _=seed.len()
-    var diagnostic=optional_recovery.Diagnostic['data]{code:0,message:Err(0)}
+    var diagnostic=optional_recovery.Diagnostic[origin data]{code:0,message:Err(0)}
     var x=7;var y=9
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)

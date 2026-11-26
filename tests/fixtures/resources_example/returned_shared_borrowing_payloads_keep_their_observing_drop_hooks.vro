@@ -1,8 +1,8 @@
 
 import "pool.vro"
-struct Watch['a]{view:ByteView['a]}
-impl['a] Drop for Watch['a]{
-    fn drop(self:mut Watch['a])->void{
+struct Watch[origin a]{view:ByteView[origin a]}
+impl[origin a] Drop for Watch[origin a]{
+    fn drop(self:mut Watch[origin a])->void{
         let _=print_view(self.view);let _=print_view(b"\n")
     }
 }

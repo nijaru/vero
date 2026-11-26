@@ -9,7 +9,7 @@ impl Drop for Token {
         let _ = print_i64(self.id)
     }
 }
-struct Row['data] {
+struct Row[origin data] {
     key: ref[data] int,
     token: Token
 }

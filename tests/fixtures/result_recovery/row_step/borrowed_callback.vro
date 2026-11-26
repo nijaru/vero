@@ -2,8 +2,8 @@ import "fold.vro" as fold
 
 struct Token { id: i64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
-struct Row['a] { target: mut[a] i64, token: Token }
-type Insert['a] = fnptr(Row['a]) -> Result[Row['a], Row['a]]
+struct Row[origin a] { target: mut[a] i64, token: Token }
+type Insert[origin a] = fnptr(Row[origin a]) -> Result[Row[origin a], Row[origin a]]
 fn accept[T](row: T) -> Result[T, T] { Ok(row) }
 fn refuse[T](row: T) -> Result[T, T] { Err(row) }
 fn exercise(choice: bool) {

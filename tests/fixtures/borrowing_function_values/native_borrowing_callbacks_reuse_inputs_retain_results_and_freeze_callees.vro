@@ -1,5 +1,5 @@
 
-struct Row['data]{key:ByteView['data],rank:i64}
+struct Row[origin data]{key:ByteView[origin data],rank:i64}
 fn less(left:ref Row,right:ref Row)->bool{left.rank<right.rank}
 fn read(value:ref i64)->i64{deref value}
 fn add(value:mut i64,amount:i64)->void{deref value=deref value+amount}

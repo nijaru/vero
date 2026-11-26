@@ -1,6 +1,6 @@
 
 import "slots.vro"
-fn apply['s,'a](left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64])->void{
+fn apply[origin s,origin a](left:mut[s] List[mut[a] i64],right:mut[s] List[mut[a] i64])->void{
  slots.exchange_populations(left,right)
 }
 fn main()->Result[i64,IoError]{

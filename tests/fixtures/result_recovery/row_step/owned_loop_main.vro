@@ -50,7 +50,7 @@ fn exercise(retry: bool, limit: bool) {
     }
 }
 
-struct LoanRow['a] { target: mut[a] i64 }
+struct LoanRow[origin a] { target: mut[a] i64 }
 
 fn exercise_loans() {
     var prefix = 1

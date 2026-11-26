@@ -1,9 +1,9 @@
-pub struct Cursor['data, T] {
+pub struct Cursor[origin data, T] {
     pub remaining: Option[mut[data] Slice[T]]
 }
 
-impl['data, T] Cursor['data, T] {
-    pub fn next(self: mut Cursor['data, T]) -> Option[mut[data] T] {
+impl[origin data, T] Cursor[origin data, T] {
+    pub fn next(self: mut Cursor[origin data, T]) -> Option[mut[data] T] {
         match replace(mut self.remaining, None) {
             .None => { None },
             Some(rest) => {

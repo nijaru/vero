@@ -12,9 +12,9 @@ struct Marker[T] { value: i64, marker: T }
 impl[T] Drop for Marker[T] {
     fn drop(self: mut Marker[T]) -> void { let _=print_i64(self.value) }
 }
-struct ViewGuard['a, T] { view: ref[a] T, n: i64 }
-impl['a, T] Drop for ViewGuard['a, T] {
-    fn drop(self: mut ViewGuard['a, T]) -> void { let _=print_i64(self.n) }
+struct ViewGuard[origin a, T] { view: ref[a] T, n: i64 }
+impl[origin a, T] Drop for ViewGuard[origin a, T] {
+    fn drop(self: mut ViewGuard[origin a, T]) -> void { let _=print_i64(self.n) }
 }
 struct Inner[T] { value: T }
 impl[T] Drop for Inner[T] {

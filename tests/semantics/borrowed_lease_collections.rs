@@ -166,7 +166,7 @@ fn imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members() 
 #[test]
 fn detached_long_child_is_independent_of_the_replaced_current_slot() {
     let source = r#"
-fn detach['s,'d](slot:mut[s] mut[d] i64,spare:mut[d] i64)->mut[d] i64{
+fn detach[origin s,origin d](slot:mut[s] mut[d] i64,spare:mut[d] i64)->mut[d] i64{
     let old=replace(slot,spare)
     mut deref old
 }
@@ -212,7 +212,7 @@ fn collection_publication_and_long_results_preserve_real_retention() {
     let declarations = format!(
         "{}\n{}",
         include_str!("../../examples/resources/pool.vro"),
-        "fn forward['p,'d](items:List[Lease['p,mut[d] Bytes]])->List[Lease['p,mut[d] Bytes]]{items}"
+        "fn forward[origin p,origin d](items:List[Lease[origin p,mut[d] Bytes]])->List[Lease[origin p,mut[d] Bytes]]{items}"
     );
     let checkout = r#"
 var items:List[Lease[mut Bytes]]=List[_].new()
@@ -247,8 +247,8 @@ fn main()->Result[i64,IoError]{{
 "#
     );
     let outside = r#"
-struct Arguments['slot,'data]{slot:mut[slot] mut[data] i64,child:mut[data] i64}
-fn relay['slot,'data](slot:mut[slot] mut[data] i64,child:mut[data] i64)->mut[data] i64{child}
+struct Arguments[origin slot,origin data]{slot:mut[slot] mut[data] i64,child:mut[data] i64}
+fn relay[origin slot,origin data](slot:mut[slot] mut[data] i64,child:mut[data] i64)->mut[data] i64{child}
 fn exercise(first:bool)->i64{
     var x=1;var y=2;var a=mut x;var b=mut y
     let args=if first{

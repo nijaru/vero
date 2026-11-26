@@ -4,7 +4,7 @@ struct Token { pub n: i64 }
 impl Drop for Token {
     fn drop(self: mut Token) -> void { let _ = print_i64(self.n) }
 }
-struct Row['a] { pub key: ref[a] int, pub value: int }
+struct Row[origin a] { pub key: ref[a] int, pub value: int }
 
 fn tokens(data: mut Slice[Token], mid: int) -> (mut Slice[Token], mut Slice[Token]) {
     parts.split(data, mid)

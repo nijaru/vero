@@ -206,13 +206,13 @@ fn concrete_unknown_sum_entries_preserve_returned_reference_provenance() {
     let source = format!(
         r#"
 {RECOVERY}
-fn relay['a](input:Result[mut[a] i64,Rejected[mut[a] i64]])->mut[a] i64{{recover(input)}}
-fn produce['a](good:bool,left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected[mut[a] i64]]{{
+fn relay[origin a](input:Result[mut[a] i64,Rejected[mut[a] i64]])->mut[a] i64{{recover(input)}}
+fn produce[origin a](good:bool,left:mut[a] i64,right:mut[a] i64)->Result[mut[a] i64,Rejected[mut[a] i64]]{{
     if good{{let _=right;Ok(left)}}else{{Err(Rejected{{item:left,state:right}})}}
 }}
 @derive(Copy) struct CopyRejected[T]{{item:T,state:T}}
 fn copy_recover[T](input:Result[T,CopyRejected[T]])->T{{input catch CopyRejected{{item,state}}=>{{let _=state;item}}}}
-fn read['a](input:ref Result[ref[a] i64,CopyRejected[ref[a] i64]])->ref[a] i64{{copy_recover(deref input)}}
+fn read[origin a](input:ref Result[ref[a] i64,CopyRejected[ref[a] i64]])->ref[a] i64{{copy_recover(deref input)}}
 fn main()->Result[i64,IoError]{{
     var x=7;var y=9
     let actual=relay(Err(Rejected{{item:mut x,state:mut y}}))

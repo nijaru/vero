@@ -1,6 +1,6 @@
 import "line.vro"
 
-fn forward['data](lines: List[line.Line['data]]) -> List[line.Line['data]] {
+fn forward[origin data](lines: List[line.Line[origin data]]) -> List[line.Line[origin data]] {
     lines
 }
 

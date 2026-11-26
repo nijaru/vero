@@ -16,7 +16,7 @@ fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
         "fn f(v:Result[i64,i64])->i64{let x=9;let Ok(x)=v else{return x};x}",
         "fn f(v:mut Result[i64,i64])->i64{let Ok(x)=v else{return 0};deref x=deref x+1;deref x}",
         "fn f(v:mut Result[i64,i64])->i64{let Ok(x)=mut deref v else{deref v=Ok(1);return 0};deref x}",
-        "fn f['a](v:ref[a] Result[i64,i64])->ref[a] i64{let Ok(x)=v else{loop{}};x}",
+        "fn f[origin a](v:ref[a] Result[i64,i64])->ref[a] i64{let Ok(x)=v else{loop{}};x}",
         "fn f(v:Result[i64,i64])->i64{let Ok(x)=v\nelse\n{return 0};x}",
         "fn f(v:i64)->bool{loop{let x=v else{break 1};let _=x;break true}}",
         "fn f()->bool{loop{let 0..=255:u8=1 else{break 1};break true}}",
@@ -103,7 +103,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "fn f['a]()->ref[a] i64{let Ok(x):Result[i64,i64]=Ok(1) else{loop{}};ref x}",
+            "fn f[origin a]()->ref[a] i64{let Ok(x):Result[i64,i64]=Ok(1) else{loop{}};ref x}",
             "B003",
             "",
         ),
@@ -118,7 +118,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "custom Drop",
         ),
         (
-            "struct Clear['a]{p:mut[a] Bytes};impl['a] Drop for Clear['a]{fn drop(self:mut Clear['a])->void{deref self.p=Bytes.new()}};fn f['a](p:mut[a] Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
+            "struct Clear[origin a]{p:mut[a] Bytes};impl[origin a] Drop for Clear[origin a]{fn drop(self:mut Clear[origin a])->void{deref self.p=Bytes.new()}};fn f[origin a](p:mut[a] Bytes)->ByteView[origin a]{let Ok(c):Result[Clear[origin a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
             "B002",
             "live loan",
         ),
@@ -197,9 +197,9 @@ fn auxiliary()->i64{
     let _=print_i64(901)
     n
 }
-struct Publish['s,'d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}}
-fn published['a](n:ref[a] i64)->i64{
+struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
+impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}}
+fn published[origin a](n:ref[a] i64)->i64{
     var out:Result[ref[a] i64,void]=Err(())
     let Ok(_):Result[void,Publish]=Err(Publish{sink:mut out,value:n}) else{
         return match out{Ok(value)=>{deref value},Err(_)=>{-3}}

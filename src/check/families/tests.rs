@@ -9,7 +9,7 @@ struct Packet[T]{item:T,extra:List[T]}
 enum Either[T]{Left(T),Right(T)}
 enum Maybe[T]{Kept(T),Empty}
 enum Three[T]{Kept(T),Empty,Other}
-struct Borrowed['a,T]{value:T,slot:mut[a] i64}
+struct Borrowed[origin a,T]{value:T,slot:mut[a] i64}
 struct Shell[T]{value:Result[T,i64]}
 struct NominalShell[T]{value:Maybe[T]}
 struct Metadata[T]{code:i64,value:Result[i64,T]}
@@ -25,7 +25,7 @@ fn shell_controls[T](_flag:bool,value:T)->Metadata[T]{Metadata{code:7,value:Err(
 fn shell_copy[T](value:T)->Shell[T] where T:Copy{Shell{value:Ok(value)}}
 fn shell_nested[T](value:T)->Nested[T]{Nested{value:Shell{value:Ok(value)}}}
 fn shell_hook[T](value:T)->Hooked[T]{Hooked{value:Ok(value)}}
-fn shell_reference['a,T](value:T,other:ref[a] i64)->Sibling[T,ref[a] i64]{Sibling{value:Ok(value),other}}
+fn shell_reference[origin a,T](value:T,other:ref[a] i64)->Sibling[T,ref[a] i64]{Sibling{value:Ok(value),other}}
 fn shell_owner[T](value:T,other:Bytes)->Sibling[T,Bytes]{Sibling{value:Ok(value),other}}
 fn shell_two_inputs[T](left:T,right:T)->Shell[T]{let _=right;Shell{value:Ok(left)}}
 fn shell_optional_input[T](value:Result[T,i64])->Shell[T]{Shell{value}}
@@ -54,7 +54,7 @@ fn copy_deficit[T,U](value:T,_discarded:U)->T where U:Copy{value}
 fn copy_population[T](values:List[T])->void where T:Copy{let _=values}
 fn other_family[T,U](value:T,_discarded:U)->T{value}
 fn known_reference[T](value:T,_slot:mut i64)->T{value}
-fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
+fn nested_reference[origin a,T](value:Borrowed[origin a,T])->Borrowed[origin a,T]{value}
 fn error_result[T](first:T,second:T)->Result[Pair[T],i64]{let _=first;let _=second;Err(9)}
 fn borrowed[T](value:mut T)->void{}
 fn exchange[T](slot:mut T,value:T)->T{replace(slot,value)}
@@ -72,7 +72,7 @@ fn slot_result[T](slot:mut Result[T,i64])->bool{true}
 fn slot_three[T](slot:mut Three[T])->void{}
 fn slot_nested[T](slot:mut Result[Pair[T],i64])->void{}
 fn slot_alternate_owner[T](slot:mut Result[T,Bytes])->void{}
-fn slot_alternate_reference['a,T](slot:mut Result[T,ref[a] i64])->void{}
+fn slot_alternate_reference[origin a,T](slot:mut Result[T,ref[a] i64])->void{}
 fn take_slot[T](slot:mut Result[T,i64])->T{
     match replace(slot,Err(0)){Ok(item)=>{item},Err(_)=>{loop{}}}
 }
@@ -330,53 +330,53 @@ fn metadata_ports_separate_borrowed_hooks_from_owning_and_extractive_routes() {
     let program = crate::check_source(
         r#"
 struct Decision{allow:bool}
-struct Control['a]{value:mut[a] Decision}
-struct View['a]{allow:ref[a] bool}
-struct Message['a]{data:ByteView['a]}
-struct Indirect['a,'b]{data:Result[ref[a] Message['b],i64]}
-struct Writer['a]{data:mut[a] bool}
-struct Resource['a]{data:ref[a] Bytes}
-struct Owner['a,T]{data:ref[a] T}
+struct Control[origin a]{value:mut[a] Decision}
+struct View[origin a]{allow:ref[a] bool}
+struct Message[origin a]{data:ByteView[origin a]}
+struct Indirect[origin a,origin b]{data:Result[ref[a] Message[origin b],i64]}
+struct Writer[origin a]{data:mut[a] bool}
+struct Resource[origin a]{data:ref[a] Bytes}
+struct Owner[origin a,T]{data:ref[a] T}
 struct Hooked{code:i64}
 impl Drop for Hooked{fn drop(self:mut Hooked)->void{}}
-struct HookView['a]{data:ref[a] Hooked}
-struct HookWriter['a]{data:mut[a] bool}
-impl['a] Drop for HookWriter['a]{fn drop(self:mut HookWriter['a])->void{}}
+struct HookView[origin a]{data:ref[a] Hooked}
+struct HookWriter[origin a]{data:mut[a] bool}
+impl[origin a] Drop for HookWriter[origin a]{fn drop(self:mut HookWriter[origin a])->void{}}
 struct HookOwner[T]{data:T}
 impl[T] Drop for HookOwner[T]{fn drop(self:mut HookOwner[T])->void{}}
 fn owned_hook[T](_control:Hooked,first:T,second:T)->T{let _=second;first}
 fn owned_hook_shell[T](_control:Result[Hooked,i64],first:T,second:T)->T{let _=second;first}
 fn shared_hook[T](_control:ref Hooked,first:T,second:T)->T{let _=second;first}
-fn shared_hook_shell['a,T](_control:HookView['a],first:T,second:T)->T{let _=second;first}
-fn hooked_writer['a,T](_control:mut HookWriter['a],first:T,second:T)->T{let _=second;first}
+fn shared_hook_shell[origin a,T](_control:HookView[origin a],first:T,second:T)->T{let _=second;first}
+fn hooked_writer[origin a,T](_control:mut HookWriter[origin a],first:T,second:T)->T{let _=second;first}
 fn hooked_owner[T](_control:mut HookOwner[T],first:T,second:T)->T{let _=second;first}
 fn hooked_resource[T](_control:mut HookOwner[Bytes],first:T,second:T)->T{let _=second;first}
 fn known_only[T](view:ByteView)->ByteView{view}
-fn byte_view['a,T](view:ByteView['a],first:T,second:T)->Result[T,ByteView['a]]{let _=first;let _=second;Err(view)}
-fn text_view['a,T](view:TextView['a],first:T,second:T)->Result[T,TextView['a]]{let _=first;let _=second;Err(view)}
-fn message_record['a,T](view:Message['a],first:T,second:T)->Result[T,Message['a]]{let _=first;let _=second;Err(view)}
+fn byte_view[origin a,T](view:ByteView[origin a],first:T,second:T)->Result[T,ByteView[origin a]]{let _=first;let _=second;Err(view)}
+fn text_view[origin a,T](view:TextView[origin a],first:T,second:T)->Result[T,TextView[origin a]]{let _=first;let _=second;Err(view)}
+fn message_record[origin a,T](view:Message[origin a],first:T,second:T)->Result[T,Message[origin a]]{let _=first;let _=second;Err(view)}
 fn scalar[T](first:T,_control:ref bool,second:T)->T{let _=second;first}
 fn affine_record[T](_control:ref Decision,first:T,second:T)->Result[T,i64]{let _=second;Ok(first)}
 fn discard[T](_control:ref Decision,first:T,second:T)->void{}
 fn mutable[T](_control:mut bool,first:T,second:T)->T{let _=second;first}
 fn mutable_affine[T](_control:mut Decision,first:T,second:T)->T{let _=second;first}
-fn mutable_shell['a,T](_control:Control['a],first:T,second:T)->T{let _=second;first}
+fn mutable_shell[origin a,T](_control:Control[origin a],first:T,second:T)->T{let _=second;first}
 fn known_mutable(_control:mut Decision)->void{}
-fn writable_view['a,T](_control:mut View['a],first:T,second:T)->T{let _=second;first}
-fn writable_message['a,T](_control:mut Message['a],first:T,second:T)->T{let _=second;first}
-fn writable_writer['a,T](_control:mut Writer['a],first:T,second:T)->T{let _=second;first}
+fn writable_view[origin a,T](_control:mut View[origin a],first:T,second:T)->T{let _=second;first}
+fn writable_message[origin a,T](_control:mut Message[origin a],first:T,second:T)->T{let _=second;first}
+fn writable_writer[origin a,T](_control:mut Writer[origin a],first:T,second:T)->T{let _=second;first}
 fn writable_owner[T](_control:mut T,first:T,second:T)->T{let _=second;first}
 fn writable_resource[T](_control:mut Bytes,first:T,second:T)->T{let _=second;first}
 fn writable_hook[T](_control:mut Hooked,first:T,second:T)->T{let _=second;first}
 fn observed_owner[T](_control:ref T,first:T,second:T)->T{let _=second;first}
-fn referenced_data['a,T](_control:ref View['a],first:T,second:T)->T{let _=second;first}
-fn referenced_message['a,T](_control:ref Message['a],first:T,second:T)->T{let _=second;first}
-fn indirect_message['a,'b,T](_control:ref Indirect['a,'b],first:T,second:T)->T{let _=second;first}
-fn nested_mutable['a,T](_control:ref Writer['a],first:T,second:T)->T{let _=second;first}
-fn nested_resource['a,T](_control:ref Resource['a],first:T,second:T)->T{let _=second;first}
-fn nested_owner['a,T](_control:ref Owner['a,T],first:T,second:T)->T{let _=second;first}
-fn nested_hook['a,T](_control:ref HookView['a],first:T,second:T)->T{let _=second;first}
-fn returned_control['a,T](control:ref[a] bool,first:T,second:T)->Result[T,ref[a] bool]{let _=first;let _=second;Err(control)}
+fn referenced_data[origin a,T](_control:ref View[origin a],first:T,second:T)->T{let _=second;first}
+fn referenced_message[origin a,T](_control:ref Message[origin a],first:T,second:T)->T{let _=second;first}
+fn indirect_message[origin a,origin b,T](_control:ref Indirect[origin a,origin b],first:T,second:T)->T{let _=second;first}
+fn nested_mutable[origin a,T](_control:ref Writer[origin a],first:T,second:T)->T{let _=second;first}
+fn nested_resource[origin a,T](_control:ref Resource[origin a],first:T,second:T)->T{let _=second;first}
+fn nested_owner[origin a,T](_control:ref Owner[origin a,T],first:T,second:T)->T{let _=second;first}
+fn nested_hook[origin a,T](_control:ref HookView[origin a],first:T,second:T)->T{let _=second;first}
+fn returned_control[origin a,T](control:ref[a] bool,first:T,second:T)->Result[T,ref[a] bool]{let _=first;let _=second;Err(control)}
 fn main()->i64{0}
 "#,
     )
@@ -484,11 +484,11 @@ fn callback_producer_disqualifies_inventory_based_owner_transport() {
 fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
     let program = crate::check_source(
         r#"
-fn inventory['a,T,U](
+fn inventory[origin a,T,U](
     _owned:T, _shared:ref[a] T, _exclusive:mut[a] T,
     _nested:ref[a] mut[a] T, _sum:Result[T,U], _many:List[T], _other:U
 )->void {}
-fn copy_inventory['a,T](_shared:ref[a] T, _nested:ref[a] mut[a] T)->void where T:Copy {}
+fn copy_inventory[origin a,T](_shared:ref[a] T, _nested:ref[a] mut[a] T)->void where T:Copy {}
 fn vacant[T]()->void {}
 fn main()->i64 {0}
 "#,

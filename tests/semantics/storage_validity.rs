@@ -4,11 +4,11 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const HEADERS: &str = r#"
-fn exclusive['slot,'data](slot:mut[slot] mut[data] i64)->mut[slot] i64 where 'data:'slot {mut deref deref slot}
-fn shared['slot,'data](slot:ref[slot] mut[data] i64)->ref[slot] i64 where 'data:'slot {ref deref deref slot}
-fn copied['slot,'data](slot:ref[slot] ref[data] i64)->ref[data] i64 where 'data:'slot {deref slot}
-struct Descriptors['data]{previous:mut[data] i64,current:mut[data] i64}
-fn displaced['data](var slot:mut[data] i64,next:mut[data] i64)->Descriptors['data]{let previous=replace(mut slot,next);Descriptors{previous:previous,current:slot}}
+fn exclusive[origin slot,origin data](slot:mut[slot] mut[data] i64)->mut[slot] i64 where origin data:slot {mut deref deref slot}
+fn shared[origin slot,origin data](slot:ref[slot] mut[data] i64)->ref[slot] i64 where origin data:slot {ref deref deref slot}
+fn copied[origin slot,origin data](slot:ref[slot] ref[data] i64)->ref[data] i64 where origin data:slot {deref slot}
+struct Descriptors[origin data]{previous:mut[data] i64,current:mut[data] i64}
+fn displaced[origin data](var slot:mut[data] i64,next:mut[data] i64)->Descriptors[origin data]{let previous=replace(mut slot,next);Descriptors{previous:previous,current:slot}}
 "#;
 
 #[test]
@@ -19,7 +19,7 @@ fn continuing_exclusive_slots_limit_child_lifetimes_without_limiting_displacemen
         ("mut[data] i64", "mut deref deref slot"),
     ] {
         let source = format!(
-            "fn bad['slot,'data](slot:mut[slot] mut[data] i64)->{ty} where 'data:'slot {{{expression}}}\nfn main()->i64{{0}}"
+            "fn bad[origin slot,origin data](slot:mut[slot] mut[data] i64)->{ty} where origin data:slot {{{expression}}}\nfn main()->i64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()

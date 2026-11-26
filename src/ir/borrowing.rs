@@ -868,7 +868,7 @@ mod tests {
                 vec![crate::ir::parameters::Argument::Origin(Origin::Static)]
             )
         );
-        assert_eq!(program.type_name(&ty), "Entry['input]");
+        assert_eq!(program.type_name(&ty), "Entry[origin input]");
     }
 
     #[test]

@@ -64,9 +64,9 @@ fn native_cleanup_of_borrowed_owners_releases_only_ended_occurrences() {
         &format!(
             r#"
 {HELPERS}
-struct Edit['a]{{counter:mut[a] i64}}
-impl['a] Drop for Edit['a]{{
-    fn drop(self:mut Edit['a])->void{{deref self.counter=deref self.counter+1}}
+struct Edit[origin a]{{counter:mut[a] i64}}
+impl[origin a] Drop for Edit[origin a]{{
+    fn drop(self:mut Edit[origin a])->void{{deref self.counter=deref self.counter+1}}
 }}
 fn discard_result[T](value:Result[T,i64])->void{{}}
 fn main()->i64{{
@@ -79,7 +79,7 @@ fn main()->i64{{
     discard(Edit{{counter:mut first}})
     if first!=3{{return 3}}
     discard_result(Ok(Edit{{counter:mut first}}))
-    discard_result[Edit['static]](Err(0))
+    discard_result[Edit[origin static]](Err(0))
     if first==4{{0}}else{{4}}
 }}
 "#
@@ -188,7 +188,7 @@ fn borrowed_whole_slot_conservation_defers_owned_hooks_until_cleanup() {
 fn whole_family_pointee_transport_retains_children_and_current_storage() {
     let setup = r#"
 struct Slot[T]{item:T}
-struct Handle['a,T]{slot:mut[a] Slot[T]}
+struct Handle[origin a,T]{slot:mut[a] Slot[T]}
 fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}
 fn discard[T](value:T)->void{}
 fn main()->i64{
@@ -260,9 +260,9 @@ fn main()->i64 {
 }
 
 const PUBLISH: &str = r#"
-struct Publish['slot,'data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
-impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:mut Publish['slot,'data])->void{deref self.slot=self.item}
+struct Publish[origin slot,origin data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
+impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
+    fn drop(self:mut Publish[origin slot,origin data])->void{deref self.slot=self.item}
 }
 "#;
 
@@ -365,11 +365,11 @@ fn main()->i64{{
 #[test]
 fn opaque_cleanup_does_not_skip_known_siblings_or_held_results() {
     let declarations = r#"
-struct Mixed[T,'a]{value:T,view:ref[a] i64}
-struct Edit['a]{p:mut[a] i64}
-impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.p=7}}
-struct Both[U,'a]{unknown:U,guard:Edit['a]}
-fn bad['a,T,U](out:T,discarded:U,p:mut[a] i64)->Mixed[T,'a]{
+struct Mixed[T,origin a]{value:T,view:ref[a] i64}
+struct Edit[origin a]{p:mut[a] i64}
+impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{deref self.p=7}}
+struct Both[U,origin a]{unknown:U,guard:Edit[origin a]}
+fn bad[origin a,T,U](out:T,discarded:U,p:mut[a] i64)->Mixed[T,origin a]{
     let both=Both{unknown:discarded,guard:Edit{p:p}}
     Mixed{value:out,view:ref deref both.guard.p}
 }
@@ -394,7 +394,7 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
         ),
         (
             "B003",
-            "fn bad[T](value:T)->ref[static] T where T:'static{ref value}\nfn main()->i64{0}",
+            "fn bad[T](value:T)->ref[static] T where T:origin static{ref value}\nfn main()->i64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -405,7 +405,7 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     let source = format!(
         r#"
 {HELPERS}
-struct Graph['a]{{parent:mut[a] i64,child:ref[a] i64}}
+struct Graph[origin a]{{parent:mut[a] i64,child:ref[a] i64}}
 fn main()->i64{{
     var n=7
     let other=2

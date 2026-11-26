@@ -1,10 +1,10 @@
 
-struct Pair['d]{left:mut[d] i64,right:mut[d] i64}
-fn prepare['s,'d](slot:mut[s] Pair['d],out:mut[s] Pair['d],a:mut[d] i64,b:mut[d] i64)->mut[s] Pair['d]{
+struct Pair[origin d]{left:mut[d] i64,right:mut[d] i64}
+fn prepare[origin s,origin d](slot:mut[s] Pair[origin d],out:mut[s] Pair[origin d],a:mut[d] i64,b:mut[d] i64)->mut[s] Pair[origin d]{
     slot.left=a;slot.right=b;slot
 }
-fn identity['o,'s,'d](slot:mut[o] mut[s] Pair['d])->mut[o] mut[s] Pair['d]{slot}
-fn set['s,'d](target:mut[s] mut[d] i64,value:mut[d] i64)->void{deref target=value}
+fn identity[origin o,origin s,origin d](slot:mut[o] mut[s] Pair[origin d])->mut[o] mut[s] Pair[origin d]{slot}
+fn set[origin s,origin d](target:mut[s] mut[d] i64,value:mut[d] i64)->void{deref target=value}
 fn exercise(first:bool,call:bool)->void{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6;var g=7;
     var slot=Pair{left:mut a,right:mut b};var out=Pair{left:mut c,right:mut d};

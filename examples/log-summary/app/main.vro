@@ -24,8 +24,8 @@ fn valid_level(level: ByteView) -> bool {
     true
 }
 
-fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] {
-    var counts: ByteMap['a, int] = ByteMap.empty()
+fn summarize[origin a](input: ByteView[origin a]) -> Result[ByteMap[origin a, int], SummaryError] {
+    var counts: ByteMap[origin a, int] = ByteMap.empty()
     var rows = lines(input)
     var line_number: int = 1
     while let Some(line) = rows.next() {

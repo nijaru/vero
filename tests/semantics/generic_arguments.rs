@@ -44,9 +44,8 @@ fn native_empty_and_partial_arguments_infer_suffixes_without_changing_mapping() 
 
 #[test]
 fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
-    let declarations =
-        "fn pick['left,L,'right,R](left:ref[left] L,right:ref[right] R)->ref[right] R{right}\n";
-    for arguments in ["[i64]", "['_]", "['_ ,i64,'_]"] {
+    let declarations = "fn pick[origin left,L,origin right,R](left:ref[left] L,right:ref[right] R)->ref[right] R{right}\n";
+    for arguments in ["[i64]", "[origin _]", "[origin _ ,i64,origin _]"] {
         check_source(&format!(
             "{declarations}\nfn main()->i64{{let n=1;deref pick{arguments}(ref n,ref n)}}"
         ))
@@ -54,11 +53,11 @@ fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
     }
     for (body, message) in [
         (
-            "let n=1;pick['_ ,i64,i64](ref n,ref n);0",
+            "let n=1;pick[origin _ ,i64,i64](ref n,ref n);0",
             "expected an origin",
         ),
         (
-            "let n=1;pick[i64,'_,i64,'_](ref n,ref n);0",
+            "let n=1;pick[i64,origin _,i64,origin _](ref n,ref n);0",
             "expected an origin",
         ),
         ("let n=1;pick[i64,i64,i64](ref n,ref n);0", "wrong number"),
@@ -73,13 +72,13 @@ fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
 
 #[test]
 fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
-    let declarations = "struct Affine{}\nstruct Pair[T,U]{first:T,second:U}\nstruct Tail['left,T,'right]{left:ref[left] T,right:ref[right] T}\ntype Erased[T,U]=void\ntype RequiresCopy[T:Copy]=T\ntype ErasedCopy[T:Copy,U]=U\ntype ErasedSized[T:Sized,U]=U\nfn identity[T](value:T)->T{value}\nfn duplicate[T:Copy](value:T)->T{value}\nfn phantom[T]()->void{}\n";
+    let declarations = "struct Affine{}\nstruct Pair[T,U]{first:T,second:U}\nstruct Tail[origin left,T,origin right]{left:ref[left] T,right:ref[right] T}\ntype Erased[T,U]=void\ntype RequiresCopy[T:Copy]=T\ntype ErasedCopy[T:Copy,U]=U\ntype ErasedSized[T:Sized,U]=U\nfn identity[T](value:T)->T{value}\nfn duplicate[T:Copy](value:T)->T{value}\nfn phantom[T]()->void{}\n";
     for (source, message) in [
         ("fn bad(value:Pair[i64])->void{}", "wrong number"),
         ("type Bad=Erased[i64]", "wrong number"),
-        ("fn bad(value:Tail['static])->void{}", "wrong number"),
-        ("struct Bad{value:Tail['static,i64]}", "explicitly"),
-        ("type Bad=Tail['static,i64]", "explicitly"),
+        ("fn bad(value:Tail[origin static])->void{}", "wrong number"),
+        ("struct Bad{value:Tail[origin static,i64]}", "explicitly"),
+        ("type Bad=Tail[origin static,i64]", "explicitly"),
         ("struct Bad{values:List[]}", "wrong number"),
         ("fn bad()->Result[i64]{loop{}}", "wrong number"),
         ("fn bad(value:ref Slice[])->void{}", "wrong number"),
@@ -102,7 +101,7 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
             "Sized",
         ),
         (
-            "fn bad()->void{let _:List['static]=List[_].new()}",
+            "fn bad()->void{let _:List[origin static]=List[_].new()}",
             "expected a type",
         ),
         (
@@ -120,14 +119,18 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
 
 #[test]
 fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
-    let declarations = "struct Holder['data,T]{value:ref[data] T}\ntype Static['data,T]=T where 'data:'static\nfn forward['data,T](value:ref[data] T)->ref[data] T{value}\n";
+    let declarations = "struct Holder[origin data,T]{value:ref[data] T}\ntype Static[origin data,T]=T where origin data:static\nfn forward[origin data,T](value:ref[data] T)->ref[data] T{value}\n";
     for (source, code, message) in [
-        ("struct Bad['data,T]{value:Holder[T]}", "T001", "explicitly"),
-        ("type Bad['data,T]=Holder[T]", "T001", "explicitly"),
-        ("impl['data,T] Holder[T]{}", "T001", "explicitly"),
+        (
+            "struct Bad[origin data,T]{value:Holder[T]}",
+            "T001",
+            "explicitly",
+        ),
+        ("type Bad[origin data,T]=Holder[T]", "T001", "explicitly"),
+        ("impl[origin data,T] Holder[T]{}", "T001", "explicitly"),
         ("fn bad(input:ref i64)->Static[i64]{0}", "B003", "outlives"),
         (
-            "fn bad['data](value:Holder[i64])->Holder['data,i64]{value}",
+            "fn bad[origin data](value:Holder[i64])->Holder[origin data,i64]{value}",
             "B003",
             "",
         ),
@@ -137,17 +140,17 @@ fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
             "cannot infer",
         ),
         (
-            "fn bad['data](value:ref[data] i64)->Holder['data,i64]{let local=0;Holder[i64]{value:ref local}}",
+            "fn bad[origin data](value:ref[data] i64)->Holder[origin data,i64]{let local=0;Holder[i64]{value:ref local}}",
             "B003",
             "",
         ),
         (
-            "fn bad(value:ref i64)->ref i64{forward['static,i64](value)}",
+            "fn bad(value:ref i64)->ref i64{forward[origin static,i64](value)}",
             "B003",
             "",
         ),
         (
-            "fn bad(value:ref i64)->ref i64{forward['static](value)}",
+            "fn bad(value:ref i64)->ref i64{forward[origin static](value)}",
             "B003",
             "",
         ),
@@ -164,7 +167,7 @@ fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
         assert!(error.message.contains(message), "{source}: {error:?}");
     }
     check_source(&format!(
-        "{declarations}\nfn choose['data,T](a:Holder['data,T],b:Holder[T])->Holder['data,T]{{a}}\nfn main()->i64{{0}}"
+        "{declarations}\nfn choose[origin data,T](a:Holder[origin data,T],b:Holder[T])->Holder[origin data,T]{{a}}\nfn main()->i64{{0}}"
     ))
     .unwrap();
 }

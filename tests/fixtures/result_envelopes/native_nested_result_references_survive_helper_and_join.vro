@@ -1,9 +1,9 @@
 
-fn choose['s,'d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
+fn choose[origin s,origin d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
     if first{deref left=parent;left}
     else{deref right=parent;right}
 }
-fn forward['s,'d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
+fn forward[origin s,origin d](left:mut[s] mut[d] i64,right:mut[s] mut[d] i64,parent:mut[d] i64,first:bool)->mut[s] mut[d] i64{
     choose(left,right,parent,first)
 }
 fn exercise(first:bool)->void{

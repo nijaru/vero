@@ -135,7 +135,7 @@ fn parameterized_declaration_classification_preserves_shared_dags() {
 
 #[test]
 fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
-    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[mut[a] i64])->Hold[mut[a] i64]{x}\nfn main()->i64{var n=1;let h=forward(Hold[mut i64]{value:mut n});deref h.value=7;n}").unwrap();
+    check_source("struct Hold[T]{value:T}\nfn forward[origin a](x:Hold[mut[a] i64])->Hold[mut[a] i64]{x}\nfn main()->i64{var n=1;let h=forward(Hold[mut i64]{value:mut n});deref h.value=7;n}").unwrap();
     for (code, source) in [
         (
             "B002",
@@ -147,11 +147,11 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B004",
-            "struct Hold[T]{value:T}\nfn bad['a](h:ref Hold[mut[a] i64])->void{deref h.value=2}\nfn main()->i64{0}",
+            "struct Hold[T]{value:T}\nfn bad[origin a](h:ref Hold[mut[a] i64])->void{deref h.value=2}\nfn main()->i64{0}",
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->i64{var b=Bytes.new();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard[origin a]{v:ByteView[origin a]}\nimpl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{let _=print_int(self.v.len())}}\nfn main()->i64{var b=Bytes.new();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
     ] {
         let error = check_source(source)
@@ -167,25 +167,25 @@ fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
     // unknown owned referents still lack a supported member interpretation.
     for referent in ["ref[a] i64", "mut[a] i64"] {
         check_source(&format!(
-            "struct R['a]{{items:List[mut[a] {referent}]}}\nfn main()->i64{{0}}"
+            "struct R[origin a]{{items:List[mut[a] {referent}]}}\nfn main()->i64{{0}}"
         ))
         .unwrap();
     }
     for (declarations, message) in [
         (
-            "struct R['a]{items:List[ref[a] mut[a] i64]}",
+            "struct R[origin a]{items:List[ref[a] mut[a] i64]}",
             "through collection elements",
         ),
         (
-            "struct R['a,T]{items:List[mut[a] T]}",
+            "struct R[origin a,T]{items:List[mut[a] T]}",
             "through collection elements",
         ),
         (
-            "struct Hidden['a]{p:mut[a] i64}\nstruct R['a,'b]{items:List[ref[a] Hidden['b]]}",
+            "struct Hidden[origin a]{p:mut[a] i64}\nstruct R[origin a,origin b]{items:List[ref[a] Hidden[origin b]]}",
             "through collection elements",
         ),
         (
-            "struct Mixed['a,T]{value:mut[a] i64,item:T}\nstruct R['a,T]{items:List[Mixed['a,T]]}",
+            "struct Mixed[origin a,T]{value:mut[a] i64,item:T}\nstruct R[origin a,T]{items:List[Mixed[origin a,T]]}",
             "unknown owned payloads needs general recovery",
         ),
     ] {

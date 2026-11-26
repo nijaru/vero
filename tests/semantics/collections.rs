@@ -9,7 +9,7 @@ fn collection_counts_offsets_and_byte_elements_use_native_types() {
     for source in [
         "fn length(b:ref Bytes)->int{b.len()}\nfn main()->i64{i64.from(length(ref Bytes.new()))}",
         "fn main()->i64{var xs:List[u8]=List[_].new();xs.push(7);var i=0;let value=xs[i];i=i+1;let length:int=xs.len();i64.from(length+i)+i64.from(value)}",
-        "fn slice['a](v:ByteView['a],start:int,end:int)->ByteView['a]{v.slice(start,end)}\nfn main()->i64{let length:int=slice(b\"AB\",0,2).len();i64.from(length)}",
+        "fn slice[origin a](v:ByteView[origin a],start:int,end:int)->ByteView[origin a]{v.slice(start,end)}\nfn main()->i64{let length:int=slice(b\"AB\",0,2).len();i64.from(length)}",
         "fn first(v:ByteView)->u8{v.at(0)}\nfn append(b:mut Bytes,byte:u8)->void{b.push(byte);b.set(0,byte)}\nfn main()->i64{var b=Bytes.new();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);i64.from(first(b.view()))}",
         "fn main()->i64{var b=Bytes.new();b.push(u8.wrapping_from(256));b.set(0,u8.saturating_from(-1));i64.from(b.at(0))}",
     ] {

@@ -77,9 +77,9 @@ fn formatting_keeps_derive_lists_and_attribute_comments() {
 fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     let source = concat!(
         "# UTF-8 é; #[must_use] in a comment\r\n",
-        "@must_use pub struct Row['a]{pub value:ref[a] i64, count:i64}\n",
-        "type Read['a]=ref ref[a] i64\n",
-        "fn f['a](var x:ref[a] i64)->ref[a] i64 where 'a:'static {x}\n",
+        "@must_use pub struct Row[origin a]{pub value:ref[a] i64, count:i64}\n",
+        "type Read[origin a]=ref ref[a] i64\n",
+        "fn f[origin a](var x:ref[a] i64)->ref[a] i64 where origin a:static {x}\n",
         "fn main()->i64{let raw=\"#not a comment é\\0\";",
         "let a=0xFF;let b=0b1_0;let c=1.00e+0;",
         "if a&b==b {1}else{0}}\n",
@@ -90,7 +90,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     );
     assert!(formatted.contains("value: ref[a] i64"));
     assert!(formatted.contains("var x: ref[a] i64"));
-    assert!(formatted.contains("type Read['a] = ref ref[a] i64"));
+    assert!(formatted.contains("type Read[origin a] = ref ref[a] i64"));
     assert!(formatted.contains("\"#not a comment é\\0\""));
     assert!(
         formatted.contains("0xFF") && formatted.contains("0b1_0") && formatted.contains("1.00e+0")
@@ -166,17 +166,17 @@ fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() 
 #[test]
 fn nested_references_format_idempotently_without_changing_logical_and() {
     let source = concat!(
-        "type Nested['a]=ref mut[a] Item\n",
+        "type Nested[origin a]=ref mut[a] Item\n",
         "fn f(x:ref ref Item)->void{let Wrap[ref ref Item]{value: binding}=x;",
         "ref ref value;ref mut deref slot;ref ref ref value;",
         "a and ref ref value or b;match x{Wrap[ref ref Item].Some(value)=>{value}}}\n",
     );
     let formatted = vero::format_source(source).unwrap();
-    assert!(formatted.contains("type Nested['a] = ref mut[a] Item"));
+    assert!(formatted.contains("type Nested[origin a] = ref mut[a] Item"));
     assert!(formatted.contains("x: ref ref Item"));
     assert_eq!(
-        vero::format_source("type Pair['a] = ref [a](i64,i64)\n").unwrap(),
-        "type Pair['a] = ref[a] (i64, i64)\n"
+        vero::format_source("type Pair[origin a] = ref [a](i64,i64)\n").unwrap(),
+        "type Pair[origin a] = ref[a] (i64, i64)\n"
     );
     assert!(formatted.contains("ref ref value;"));
     assert!(formatted.contains("ref mut deref slot;"));
@@ -269,7 +269,7 @@ fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects
 @must_use struct Resource{n:i64}
 impl Resource{fn new(n:i64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n);}}
-fn forward['a](x:ref[a] i64)->ref[a] i64{x}
+fn forward[origin a](x:ref[a] i64)->ref[a] i64{x}
 fn marked(n:i64)->i64{let _=print_i64(n);n}
 fn unit()->void{99;}
 fn main()->Result[i64,IoError]{

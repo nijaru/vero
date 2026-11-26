@@ -31,8 +31,8 @@ fn cases_receive_public_applied_types_across_the_lexical_region() {
         "type Alias[T]=Result[T,never];fn f[T](v:T)->Alias[T]{.Ok(v)}",
         "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f()->void{let v:Gate[_]=.Item(1);()}",
         "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let owner=id(.A);let v=ref owner;let _:ref E=v;()}",
-        "enum E['a,T]{Item(ref[a] T)};fn f['a,T](v:ref[a] T)->E['a,T]{.Item(v)}",
-        "enum E['a]{Item(mut[a] i64)};fn f['a](v:mut[a] i64)->E['a]{let x=.Item(v);x}",
+        "enum E[origin a,T]{Item(ref[a] T)};fn f[origin a,T](v:ref[a] T)->E[origin a,T]{.Item(v)}",
+        "enum E[origin a]{Item(mut[a] i64)};fn f[origin a](v:mut[a] i64)->E[origin a]{let x=.Item(v);x}",
         "fn f()->Utf8Error{.InvalidSequence(2)}",
         "enum E{A};fn f()->E{let A=1;.A}",
     ] {
@@ -141,11 +141,11 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
             "B001",
         ),
         (
-            "enum E['a]{A(mut[a] i64)};fn f['a](v:ref[a] i64)->E['a]{.A(v)}",
+            "enum E[origin a]{A(mut[a] i64)};fn f[origin a](v:ref[a] i64)->E[origin a]{.A(v)}",
             "T001",
         ),
         (
-            "enum E['a]{A(mut[a] i64)};fn f['a,'b](v:mut[a] i64)->E['b]{.A(v)}",
+            "enum E[origin a]{A(mut[a] i64)};fn f[origin a,origin b](v:mut[a] i64)->E[origin b]{.A(v)}",
             "B003",
         ),
         (
@@ -165,7 +165,7 @@ struct Trace{n:i64}
 impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 enum Slot[T]{Some(T),None}
 enum Error{Bad(Trace)}
-enum View['a,T]{Item(ref[a] T)}
+enum View[origin a,T]{Item(ref[a] T)}
 fn id[T](v:T)->T{v}
 fn later()->Slot[Trace]{
  let v=.Some(Trace{n:1})
@@ -174,7 +174,7 @@ fn later()->Slot[Trace]{
 fn generic()->Slot[Trace]{id(.Some(Trace{n:2}))}
 fn early()->Slot[Trace]{id[Error](.Bad({return .Some(Trace{n:6})}))}
 fn fail()->Result[i64,Error]{let n=.Err(.Bad(Trace{n:3}))?;.Ok(n)}
-fn view['a,T](v:ref[a] T)->View['a,T]{.Item(v)}
+fn view[origin a,T](v:ref[a] T)->View[origin a,T]{.Item(v)}
 fn main()->i64{
  let .Some(a)=later() else{return 9}
  let .Some(b)=generic() else{return 9}

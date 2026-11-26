@@ -10,8 +10,8 @@ fn pointer_admission_waits_for_nominal_component_inference() {
 #[test]
 fn generic_forwarding_preserves_fixed_pointer_contract_origins() {
     for source in [
-        "struct Marker['a]{}\nfn make()->Marker['static]{Marker['static]{}}\nfn id[T](x:T)->T{x}\nfn main()->i64{let f=make;let g=id(f);let result=g();0}",
-        "struct Marker['a]{}\nstruct Pair['a]{view:ByteView['a],make:fnptr()->Marker['static]}\nfn make()->Marker['static]{Marker['static]{}}\nfn id[T](x:T)->T{x}\nfn main()->i64{let pair=id(Pair{view:b\"A\",make:make});let result=pair.make();0}",
+        "struct Marker[origin a]{}\nfn make()->Marker[origin static]{Marker[origin static]{}}\nfn id[T](x:T)->T{x}\nfn main()->i64{let f=make;let g=id(f);let result=g();0}",
+        "struct Marker[origin a]{}\nstruct Pair[origin a]{view:ByteView[origin a],make:fnptr()->Marker[origin static]}\nfn make()->Marker[origin static]{Marker[origin static]{}}\nfn id[T](x:T)->T{x}\nfn main()->i64{let pair=id(Pair{view:b\"A\",make:make});let result=pair.make();0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -19,14 +19,14 @@ fn generic_forwarding_preserves_fixed_pointer_contract_origins() {
 
 #[test]
 fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
-    let declarations = "struct Row['a]{field:mut[a] i64}\nfn id[T](x:T)->T{x}\n";
+    let declarations = "struct Row[origin a]{field:mut[a] i64}\nfn id[T](x:T)->T{x}\n";
     check_source(&format!(
-        "{declarations}fn ok['a](row:Row['a])->Row['a]{{let f:fnptr(Row['a])->Row['a]=id;f(row)}}"
+        "{declarations}fn ok[origin a](row:Row[origin a])->Row[origin a]{{let f:fnptr(Row[origin a])->Row[origin a]=id;f(row)}}"
     ))
     .unwrap();
     for body in [
-        "fn conflict['a,'b](row:Row['a])->Row['b]{let f:fnptr(Row['a])->Row['b]=id;f(row)}",
-        "fn promoted['a](row:Row['a])->Row['a]{let fixed:fnptr(Row['a])->Row['a]=id;let f:for[origin b]fnptr(Row['b])->Row['b]=fixed;f(row)}",
+        "fn conflict[origin a,origin b](row:Row[origin a])->Row[origin b]{let f:fnptr(Row[origin a])->Row[origin b]=id;f(row)}",
+        "fn promoted[origin a](row:Row[origin a])->Row[origin a]{let fixed:fnptr(Row[origin a])->Row[origin a]=id;let f:for[origin b]fnptr(Row[origin b])->Row[origin b]=fixed;f(row)}",
     ] {
         let error = check_source(&format!("{declarations}{body}"))
             .err()
@@ -38,14 +38,14 @@ fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
 #[test]
 fn generic_dispatch_infers_a_borrowing_owned_input_from_the_callback() {
     let source = r#"
-struct Row['a] { target: mut[a] i64 }
-impl['a] Drop for Row['a] {
-    fn drop(self: mut Row['a]) { deref self.target = deref self.target + 1 }
+struct Row[origin a] { target: mut[a] i64 }
+impl[origin a] Drop for Row[origin a] {
+    fn drop(self: mut Row[origin a]) { deref self.target = deref self.target + 1 }
 }
 fn consume[T](item: T) {}
 fn dispatch[T](callback: fnptr(T) -> void, item: T) { callback(item) }
-fn exercise['a](row: Row['a]) {
-    let callback = consume[Row['a]]
+fn exercise[origin a](row: Row[origin a]) {
+    let callback = consume[Row[origin a]]
     dispatch(callback, row)
 }
 fn main() -> i64 {
@@ -67,7 +67,7 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         "fn id[T](x:T)->T{x}\nfn main()->i64{let f:fnptr(i64)->i64=id;f(7)}",
         "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id[i64];f(7)}",
         "fn id[T](x:T)->T{x}\nfn main()->i64{let f=id;f(7)}",
-        "fn make['a]()->i64{42}\nfn main()->i64{let f=make['static];f()}",
+        "fn make[origin a]()->i64{42}\nfn main()->i64{let f=make[origin static];f()}",
         "struct Factory{next:fnptr()->Factory}\nfn accept(f:fnptr()->Factory)->void{}\nfn main()->i64{0}",
         "fn plus(x:i64)->i64{x+1}\nfn apply(f:fnptr(i64)->i64)->i64{let plus=f;plus(7)}\nfn main()->i64{let f=plus;apply(f)}",
         "struct Maker{}\nimpl Maker{fn answer()->i64{42}}\nfn main()->i64{let f=Maker.answer;f()}",
@@ -417,7 +417,7 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "require generic value inputs",
         ),
         (
-            "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->void{}",
+            "enum Hidden{Empty,Full(ByteView[origin static])}\nfn bad(f:fnptr()->List[Hidden])->void{}",
             "repeated descriptor",
         ),
         (
@@ -439,10 +439,11 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
 
 #[test]
 fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
-    let contract = "for[origin s] fnptr(mut[s] Slice[Row['d]],int)->(mut[s] Slice[Row['d]],mut[s] Slice[Row['d]])";
+    let contract = "for[origin s] fnptr(mut[s] Slice[Row[origin d]],int)->(mut[s] Slice[Row[origin d]],mut[s] Slice[Row[origin d]])";
     // This is a type-admission boundary, before any function-value adaptation.
-    let source =
-        format!("struct Row['d]{{key:ref[d] int}};fn bad['d]()->void{{let f:{contract}=loop{{}}}}");
+    let source = format!(
+        "struct Row[origin d]{{key:ref[d] int}};fn bad[origin d]()->void{{let f:{contract}=loop{{}}}}"
+    );
     crate::rejected_at(
         &source,
         "T010",
@@ -455,11 +456,11 @@ fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
 fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
     for source in [
         "fn accept(f:fnptr(ref i64)->i64)->void{}",
-        "type Factory=fnptr()->ByteView['static]",
-        "struct Hidden{view:ByteView['static]}\nfn accept(f:fnptr()->Hidden)->void{}",
-        "struct Factory{make:fnptr()->ByteView['static]}\nfn accept(f:fnptr()->Factory)->void{}",
-        "type Erase[T]=i64\nfn main()->i64{let n:Erase[fnptr()->ByteView['static]]=0;n}",
-        "fn view()->ByteView['static]{b\"A\"}\nfn main()->i64{let f=view;i64.from(f().len())}",
+        "type Factory=fnptr()->ByteView[origin static]",
+        "struct Hidden{view:ByteView[origin static]}\nfn accept(f:fnptr()->Hidden)->void{}",
+        "struct Factory{make:fnptr()->ByteView[origin static]}\nfn accept(f:fnptr()->Factory)->void{}",
+        "type Erase[T]=i64\nfn main()->i64{let n:Erase[fnptr()->ByteView[origin static]]=0;n}",
+        "fn view()->ByteView[origin static]{b\"A\"}\nfn main()->i64{let f=view;i64.from(f().len())}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }

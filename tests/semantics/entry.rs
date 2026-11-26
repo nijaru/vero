@@ -114,15 +114,15 @@ fn library_cli_checks_imports_but_native_output_requires_root_main() {
 fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     for source in [
         "fn main()->void{}",
-        "fn main['a]()->i64{0}",
+        "fn main[origin a]()->i64{0}",
         "fn main()->Result[void,IoError]{Ok(())}",
         "fn main()->Result[i64,NumericError]{(1).try_add(2)}",
         "fn main()->Result[void,bool]{Err(true)}",
         "fn main()->Result[void,f32]{Err(f32.NAN)}",
         "fn main()->Result[void,Bytes]{Err(Bytes.new())}",
         "fn main()->Result[void,List[ref[static] i64]]{Err(List[_].new())}",
-        "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[void,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
-        "struct Phantom['a]{}\nfn main()->Result[i64,Phantom['static]]{Err(Phantom{})}",
+        "struct Fault[origin a]{v:ByteView[origin a]}\ntype Exit=Result[void,Fault[origin static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
+        "struct Phantom[origin a]{}\nfn main()->Result[i64,Phantom[origin static]]{Err(Phantom{})}",
         "enum Empty{}\nfn main()->Result[void,Empty]{Ok(())}",
         "fn main()->Result[void,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
     ] {
@@ -131,25 +131,25 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     for (source, code) in [
         ("fn main(n:i64)->i64{n}", "T001"),
         ("fn main[T]()->i64{0}", "T001"),
-        ("fn main['a,T]()->i64{0}", "T001"),
+        ("fn main[origin a,T]()->i64{0}", "T001"),
         (
-            "struct Phantom['a]{}\nfn main['a]()->Result[i64,Phantom['a]]{Err(Phantom{})}",
+            "struct Phantom[origin a]{}\nfn main[origin a]()->Result[i64,Phantom[origin a]]{Err(Phantom{})}",
             "T001",
         ),
         ("fn main()->bool{true}", "T001"),
         ("fn main()->u8{0}", "T001"),
         ("fn main()->Result[u8,IoError]{Ok(0)}", "T001"),
         (
-            "fn main()->Result[void,ByteView['static]]{Err(b\"x\")}",
+            "fn main()->Result[void,ByteView[origin static]]{Err(b\"x\")}",
             "T001",
         ),
         ("fn main()->Result[void,ref[static] i64]{loop{}}", "T001"),
         (
-            "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[void,Fault['static]]{let b=Bytes.new();Err(Fault{v:b.view()})}",
+            "struct Fault[origin a]{v:ByteView[origin a]}\nfn main()->Result[void,Fault[origin static]]{let b=Bytes.new();Err(Fault{v:b.view()})}",
             "B003",
         ),
         (
-            "struct Fault['a]{v:ByteView['a]}\nfn main['a]()->Result[void,Fault['a]]{loop{}}",
+            "struct Fault[origin a]{v:ByteView[origin a]}\nfn main[origin a]()->Result[void,Fault[origin a]]{loop{}}",
             "T001",
         ),
         (
@@ -211,7 +211,7 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "static_error",
-            "struct Fault['a]{v:ByteView['a],b:Bytes}\nfn main()->Result[void,Fault['static]]{Err(Fault{v:b\"payload is not reported\",b:Bytes.new()})}",
+            "struct Fault[origin a]{v:ByteView[origin a],b:Bytes}\nfn main()->Result[void,Fault[origin static]]{Err(Fault{v:b\"payload is not reported\",b:Bytes.new()})}",
             1,
             "static_error.Fault\n",
         ),

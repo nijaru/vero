@@ -107,7 +107,7 @@ fn provisional_slots_expire_but_real_referent_loans_survive() {
     for borrow in ["ref deref item", "ref deref deref (ref item)"] {
         let source = format!(
             r#"
-fn f['a](v:ref[a] Result[i64,i64])->ref[a] i64{{
+fn f[origin a](v:ref[a] Result[i64,i64])->ref[a] i64{{
     var out:Result[ref[a] i64,void]=Err(())
     match v{{
         Ok(item) if {{out=Ok({borrow});false}}=>{{item}}
@@ -131,9 +131,9 @@ fn main()->i64{0}
 "#;
     let error = check_source(source).err().expect("guard slot escapes");
     assert_eq!(error.code, "B003", "{error:?}");
-    let shared = "struct H['d]{r:ref[d] i64};fn f['h,'d](v:ref[h] H['d])->ref[d] i64{var out:Result[ref[d] i64,void]=Err(());match v{H{r:item} if {out=Ok(deref item);false}=>{deref item},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->i64{0}";
+    let shared = "struct H[origin d]{r:ref[d] i64};fn f[origin h,origin d](v:ref[h] H[origin d])->ref[d] i64{var out:Result[ref[d] i64,void]=Err(());match v{H{r:item} if {out=Ok(deref item);false}=>{deref item},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->i64{0}";
     check_source(shared).unwrap();
-    let exclusive = "struct H['d]{r:mut[d] i64};fn f['h,'d](v:ref[h] H['d])->ref[d] i64{var out:Result[ref[d] i64,void]=Err(());match v{H{r:item} if {out=Ok(ref deref deref item);false}=>{loop{}},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->i64{0}";
+    let exclusive = "struct H[origin d]{r:mut[d] i64};fn f[origin h,origin d](v:ref[h] H[origin d])->ref[d] i64{var out:Result[ref[d] i64,void]=Err(());match v{H{r:item} if {out=Ok(ref deref deref item);false}=>{loop{}},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->i64{0}";
     let error = check_source(exclusive)
         .err()
         .expect("actual stored exclusive slot must remain leased");
@@ -142,7 +142,7 @@ fn main()->i64{0}
 
 #[test]
 fn tested_routes_stay_live_and_retry_work_is_bounded() {
-    let source = "enum E{A(i64),B(i64)};struct H['a]{r:mut[a] E,tag:bool};fn f()->i64{var e=E.A(1);let h=H{r:mut e,tag:true};match h{H{r:E.A(_),tag:true} if {e=E.B(2);false}=>{0},_=>{1}}};fn main()->i64{0}";
+    let source = "enum E{A(i64),B(i64)};struct H[origin a]{r:mut[a] E,tag:bool};fn f()->i64{var e=E.A(1);let h=H{r:mut e,tag:true};match h{H{r:E.A(_),tag:true} if {e=E.B(2);false}=>{0},_=>{1}}};fn main()->i64{0}";
     let error = check_source(source)
         .err()
         .expect("guard retargets inspected storage");
@@ -174,7 +174,7 @@ fn selected_cleanup_cannot_invalidate_an_implicit_arm_result() {
         "guard=>{guard.p.view()}",
     ] {
         let source = format!(
-            "struct Clear['a]{{p:mut[a] Bytes}};impl['a] Drop for Clear['a]{{fn drop(self:mut Clear['a])->void{{deref self.p=Bytes.new()}}}};fn bad['a](p:mut[a] Bytes)->ByteView['a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->i64{{0}}"
+            "struct Clear[origin a]{{p:mut[a] Bytes}};impl[origin a] Drop for Clear[origin a]{{fn drop(self:mut Clear[origin a])->void{{deref self.p=Bytes.new()}}}};fn bad[origin a](p:mut[a] Bytes)->ByteView[origin a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->i64{{0}}"
         );
         let error = check_source(&source)
             .err()
@@ -206,11 +206,11 @@ fn increment(v:mut Result[i64,i64])->void{
 fn early(v:Result[Trace,Trace])->i64{
     match v{Ok(x)|Err(x) if {return 42}=>{0},_=>{1}}
 }
-struct Publish['s,'d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}}
-struct Flip['a]{flag:mut[a] bool}
-impl['a] Drop for Flip['a]{fn drop(self:mut Flip['a])->void{deref self.flag=false}}
-fn saved['a](v:ref[a] Result[i64,i64])->i64{
+struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
+impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}}
+struct Flip[origin a]{flag:mut[a] bool}
+impl[origin a] Drop for Flip[origin a]{fn drop(self:mut Flip[origin a])->void{deref self.flag=false}}
+fn saved[origin a](v:ref[a] Result[i64,i64])->i64{
     var out:Result[ref[a] i64,void]=Err(())
     match v{
         Ok(item) if {let publish=Publish{sink:mut out,value:ref deref item};false}=>{deref item}

@@ -20,10 +20,10 @@ impl Token {
 fn read[T: Copy](ref value: T) -> T {
     value
 }
-fn lend['a, T](mut[a] value: T) -> mut[a] T {
+fn lend[origin a, T](mut[a] value: T) -> mut[a] T {
     mut value
 }
-fn transport['a, T](reference: mut[a] T) -> mut[a] T {
+fn transport[origin a, T](reference: mut[a] T) -> mut[a] T {
     reference
 }
 fn overwrite(mut value: int) {
@@ -39,7 +39,7 @@ fn set_items(mut values: Slice[int]) {
         0
     }] = 5
 }
-fn swap_slot['a, T](mut slot: mut[a] T, next: mut[a] T) -> mut[a] T {
+fn swap_slot[origin a, T](mut slot: mut[a] T, next: mut[a] T) -> mut[a] T {
     replace(mut slot, next)
 }
 fn main() -> i64 {

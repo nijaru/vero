@@ -1,13 +1,13 @@
 import "recovery.vro"
-struct Ports['a,T] {
+struct Ports[origin a,T] {
     item: T,
     left: mut[a] recovery.Diagnostic,
     right: mut[a] recovery.Diagnostic
 }
-fn package['a,T](
+fn package[origin a,T](
     swapped: bool, item: T,
     left: mut[a] recovery.Diagnostic, right: mut[a] recovery.Diagnostic
-) -> Result[Ports['a,T],Ports['a,T]] {
+) -> Result[Ports[origin a,T],Ports[origin a,T]] {
     if swapped { Err(Ports { item, left: right, right: left }) }
     else { Ok(Ports { item, left, right }) }
 }

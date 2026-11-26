@@ -11,9 +11,9 @@ struct Box[T] { value: T }
 impl[T] Box[T] {
     fn get(self: ref Box[T]) -> ref T { ref self.value }
 }
-struct Holder['a, T] { value: ref[a] T }
-impl['a, T] Holder['a, T] {
-    fn get(self: ref Holder['a, T]) -> ref[a] T { self.value }
+struct Holder[origin a, T] { value: ref[a] T }
+impl[origin a, T] Holder[origin a, T] {
+    fn get(self: ref Holder[origin a, T]) -> ref[a] T { self.value }
 }
 fn main() -> i64 {
     let number = Box { value: 7 }
@@ -147,11 +147,11 @@ fn implementation_facts_do_not_leak_to_other_members_or_nominal_copy() {
 #[test]
 fn implementation_outlives_bounds_reparent_independent_member_binders() {
     check_source(
-        "struct Marker[T,'a]{}\nimpl['a,T:'a] Marker[T,'a]{fn carry['b,U:'b](value:T,other:U,tag:ref[b] i64)->(T,U){(value,other)};fn answer()->i64{7}}\nfn caller['a,T:'a,'b,U:'b](value:T,other:U,tag:ref[b] i64)->(T,U){Marker[T,'a].carry['b,U](value,other,tag)}\nfn main()->i64{let p=caller['static,i64,'_,bool](1,true,ref 2);p.0}",
+        "struct Marker[T,origin a]{}\nimpl[origin a,T:origin a] Marker[T,origin a]{fn carry[origin b,U:origin b](value:T,other:U,tag:ref[b] i64)->(T,U){(value,other)};fn answer()->i64{7}}\nfn caller[origin a,T:origin a,origin b,U:origin b](value:T,other:U,tag:ref[b] i64)->(T,U){Marker[T,origin a].carry[origin b,U](value,other,tag)}\nfn main()->i64{let p=caller[origin static,i64,origin _,bool](1,true,ref 2);p.0}",
     )
     .unwrap();
     rejects(
-        "struct Marker[T,'a]{}\nimpl['a,T] Marker[T,'a] where T:'a {fn answer()->i64{7}}\nfn caller['a,T](tag:ref[a] i64)->i64{Marker[T,'a].answer()}\nfn main()->i64{0}",
+        "struct Marker[T,origin a]{}\nimpl[origin a,T] Marker[T,origin a] where T:origin a {fn answer()->i64{7}}\nfn caller[origin a,T](tag:ref[a] i64)->i64{Marker[T,origin a].answer()}\nfn main()->i64{0}",
         "T001",
         "requirement",
     );
@@ -165,15 +165,15 @@ fn implementation_domains_revisit_erased_targets_and_expand_pointer_wf_facts() {
         "Sized requirement",
     );
     check_source(
-        "struct Holder[T]{value:T}\nstruct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where Holder[T]:'a,fnptr()->ref[a] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
+        "struct Holder[T]{value:T}\nstruct Marker[T,origin a]{}\nimpl[T,origin a] Marker[T,origin a] where Holder[T]:origin a,fnptr()->ref[a] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
     )
     .unwrap();
     check_source(
-        "struct Holder[T]{value:T}\nstruct Marker[T,'a,'b]{}\nimpl[T,'a,'b] Marker[T,'a,'b] where Holder[ref[b] T]:'a,fnptr()->ref[a] ref[b] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
+        "struct Holder[T]{value:T}\nstruct Marker[T,origin a,origin b]{}\nimpl[T,origin a,origin b] Marker[T,origin a,origin b] where Holder[ref[b] T]:origin a,fnptr()->ref[a] ref[b] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
     )
     .unwrap();
     rejects(
-        "struct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where fnptr()->ref[a] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
+        "struct Marker[T,origin a]{}\nimpl[T,origin a] Marker[T,origin a] where fnptr()->ref[a] T:Copy {fn answer()->i64{7}}\nfn main()->i64{0}",
         "T001",
         "T does not satisfy",
     );

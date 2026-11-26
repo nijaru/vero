@@ -233,16 +233,16 @@ binders in written order, with Copy and type/origin-outlives bounds. Nominal fie
 well-formedness contributes instantiation requirements independent of active variants.
 A phantom argument adds no storage or cleanup but still obeys bounds and must resolve.
 Function headers require explicit type arguments; local annotations/constructors/
-patterns may infer them. `_` requests type inference; `'_` origin inference.
+patterns may infer them. `_` requests type inference; `origin _` requests origin inference.
 Public/unused applications still validate bounds and privacy. Declared generic
 defaults and const parameters belong to the
 [accepted design](core-design.md#declaration-scoped-applications), not current support.
 
-Each explicit vector belongs to its written declaration: `Type['owner].method[T]`
+Each explicit vector belongs to its written declaration: `Type[origin owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input
 origins are inferred, not hidden explicit slots. With no top-level origin arguments,
 written arguments supply only the type parameters: `Holder[T]` can infer its origin.
-Any top-level origin, including `'_`, maps the written prefix to the full
+Any top-level origin, including `origin _`, maps the written prefix to the full
 declaration-ordered vector; intervening positions cannot be skipped. Nested origins
 inside a type argument do not select that mode. Mapping never retries after rejection.
 
@@ -427,11 +427,11 @@ up to three coexistent results in hook-free shells. For example:
 
 ```vero
 struct Diagnostic{code:i64}
-struct Rejected['diag,T]{item:T,state:T,diagnostic:ref[diag] Diagnostic}
-fn attempt['diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
+struct Rejected[origin diag,T]{item:T,state:T,diagnostic:ref[diag] Diagnostic}
+fn attempt[origin diag,T](good:bool,diagnostic:ref[diag] Diagnostic,item:T,state:T)->Result[T,Rejected[origin diag,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
-fn recover['diag,T](input:Result[T,Rejected['diag,T]])->T{
+fn recover[origin diag,T](input:Result[T,Rejected[origin diag,T]])->T{
     input catch Rejected{item,state,diagnostic}=>{let _=state;let _=diagnostic.code;item}
 }
 ```
@@ -457,7 +457,7 @@ Builtin `ByteView` and `TextView` values also contribute no opaque owner, while
 retaining their actual backing loans. Metadata records/sums can contain these views
 and further Shared references to the same closed metadata. An affine diagnostic
 record with a borrowed message can accompany the rejected Ts by value or through
-`ref[slot] Diagnostic['data]`; no nominal Copy promise is needed. Copying its stored
+`ref[slot] Diagnostic[origin data]`; no nominal Copy promise is needed. Copying its stored
 message preserves the message's data origin, not a loan of the diagnostic's slot.
 The copy can outlive the diagnostic and any intermediate Shared descriptor slots,
 including when read through an optional metadata field.
@@ -1004,7 +1004,7 @@ cannot equate distinct named origins or create an invocation binder. Output elis
 pointer's own inputs and never introduces an output binder. For example:
 
 ```vero
-struct Row['data] { key: ByteView['data], rank: i64 }
+struct Row[origin data] { key: ByteView[origin data], rank: i64 }
 type Compare = fnptr(ref Row, ref Row) -> bool
 type First = for[origin a, origin b] fnptr(ref[a] i64, ref[b] i64) -> ref[a] i64
 ```
@@ -1264,24 +1264,27 @@ indexes do not by themselves prove disjointness. Coarse call-result footprints c
 also prevent proving that two retained exclusive field loans are disjoint, even
 when both are projected through one returned descriptor.
 
-Origins express validity, not addresses or disjointness. `'a:'b` means outlives;
-`T:'a` preserves embedded validity. Input well-formedness supplies implied bounds;
+Origins express validity, not addresses or disjointness. Bind and apply them
+with `origin a`, as in `fn keep[origin a, T]` and `ByteView[origin a]`.
+The marker distinguishes origins from same-spelled type names. Apostrophes
+are reserved for loop labels, not origin names. `origin a: b` means a outlives b;
+`T: origin a` preserves embedded validity. Input well-formedness supplies implied bounds;
 output requirements must follow from them, not strengthen callers by body inference.
 Nominal definitions and alias definitions declare their origins explicitly. In
 function inputs/results, records, enums and aliases can omit their origin arguments
 while supplying required types, or omit the entire list when they have only origins.
-`'_` also requests inference in those positions. Each omitted input origin is distinct
+`origin _` also requests inference in those positions. Each omitted input origin is distinct
 and adds no explicit call slot; it does not select a nearby named origin. Fields and
 alias definitions cannot introduce unnamed origins.
 
 Before selecting an omitted result origin, declared bounds and input-implied
-well-formedness facts identify origins equivalent to `'static`. These do not compete
+well-formedness facts identify origins equivalent to `static`. These do not compete
 with nonstatic candidates or count as origin-bearing inputs. A result reference's
 own origin uses a sole remaining outer parameter-reference origin, or otherwise
 one distinct nonstatic origin across expanded input types. A result view's or
 nominal argument's carried origin can use the outer borrow of its sole
 nonstatic-origin-bearing input; otherwise it requires one distinct nonstatic input
-origin. If none remain, a genuine expanded static input candidate supplies `'static`;
+origin. If none remain, a genuine expanded static input candidate supplies `static`;
 an unused static bound or an erased alias argument supplies no candidate.
 Thus receiver-only getters stay concise, but unrelated references do not take
 priority over another data-bearing input. Multiple candidates require a named
@@ -1292,9 +1295,9 @@ never retries a different default. This does not infer inner invariant relations
 for example, `mut mut[data] T` generally needs the named inner data origin.
 Static labels therefore do not make a borrowed result ambiguous. Filtering also
 changes the formerly selected default when a static reference competes with a
-nonstatic view: the result now follows the view. Name an explicit `'static` result
+nonstatic view: the result now follows the view. Name an explicit static result
 to preserve independence. A local reference to a descriptor containing static data
-still contributes its nonstatic storage origin; `T:'static` does not make its slot
+still contributes its nonstatic storage origin; `T: origin static` does not make its slot
 static. These are the [accepted named-interface defaults](core-design.md#origin-syntax-and-inference);
 closure/environment fallback remains unimplemented with closures themselves.
 Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
@@ -1407,7 +1410,7 @@ whole collection receivers. For example, an ordinary helper can repeatedly excha
 two borrowed descriptor slots without making their referents appear to alias:
 
 ```vero
-fn exchange['s, 'data](left: mut[s] mut[data] i64, right: mut[s] mut[data] i64) -> void {
+fn exchange[origin s, origin data](left: mut[s] mut[data] i64, right: mut[s] mut[data] i64) -> void {
     swap(mut deref left, mut deref right)
 }
 ```
@@ -1420,7 +1423,7 @@ Receiver identities and addresses remain separate. This also covers concrete nes
 descriptor lists through repeated and imported helpers:
 
 ```vero
-fn forward['p, 'data](xs: List[mut[p] mut[data] i64]) -> List[mut[p] mut[data] i64] {
+fn forward[origin p, origin data](xs: List[mut[p] mut[data] i64]) -> List[mut[p] mut[data] i64] {
     xs
 }
 ```
@@ -1999,7 +2002,7 @@ For example, this generic helper can return both children after its local descri
 slot ends:
 
 ```vero
-fn halves['s, T](data: mut[s] Slice[T], mid: int)
+fn halves[origin s, T](data: mut[s] Slice[T], mid: int)
     -> (mut[s] Slice[T], mut[s] Slice[T]) {
     data.split_at_mut(mid)
 }

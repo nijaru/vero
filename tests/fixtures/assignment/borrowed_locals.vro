@@ -1,4 +1,4 @@
-fn relay['a](p: mut[a] int) -> mut[a] int {
+fn relay[origin a](p: mut[a] int) -> mut[a] int {
     p
 }
 

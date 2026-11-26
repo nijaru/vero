@@ -7,9 +7,9 @@ use vero::check_source;
 #[test]
 fn suspended_ancestors_reject_before_nested_result_publication() {
     for definition in [
-        "fn bad['s,'d](slot:mut[s] mut[d] i64,out:mut[s] mut[d] i64,parent:mut[d] i64)->mut[s] mut[d] i64{deref out=mut deref parent;deref slot=parent;slot}",
-        "fn identity['s,'d](slot:mut[s] mut[d] i64)->mut[s] mut[d] i64{slot}\nfn bad['s,'d](slot:mut[s] mut[d] i64,out:mut[s] mut[d] i64,parent:mut[d] i64)->mut[s] mut[d] i64{let result=identity(slot);deref out=mut deref parent;deref result=parent;result}",
-        "struct Wrapper['d]{parent:mut[d] i64}\nfn bad['s,'d](slot:mut[s] Wrapper['d],out:mut[s] mut[d] i64,parent:mut[d] i64)->ref[s] Wrapper['d]{deref out=mut deref parent;slot.parent=parent;ref deref slot}",
+        "fn bad[origin s,origin d](slot:mut[s] mut[d] i64,out:mut[s] mut[d] i64,parent:mut[d] i64)->mut[s] mut[d] i64{deref out=mut deref parent;deref slot=parent;slot}",
+        "fn identity[origin s,origin d](slot:mut[s] mut[d] i64)->mut[s] mut[d] i64{slot}\nfn bad[origin s,origin d](slot:mut[s] mut[d] i64,out:mut[s] mut[d] i64,parent:mut[d] i64)->mut[s] mut[d] i64{let result=identity(slot);deref out=mut deref parent;deref result=parent;result}",
+        "struct Wrapper[origin d]{parent:mut[d] i64}\nfn bad[origin s,origin d](slot:mut[s] Wrapper[origin d],out:mut[s] mut[d] i64,parent:mut[d] i64)->ref[s] Wrapper[origin d]{deref out=mut deref parent;slot.parent=parent;ref deref slot}",
     ] {
         let source = format!("{definition}\nfn main()->i64{{0}}");
         let error = check_source(&source)
@@ -25,7 +25,7 @@ fn suspended_ancestors_reject_before_nested_result_publication() {
 #[test]
 fn a_fresh_child_still_protects_its_borrowed_slot_after_result_qualification() {
     let source = r#"
-fn identity['s,'d](slot:mut[s] mut[d] i64)->mut[s] mut[d] i64{slot}
+fn identity[origin s,origin d](slot:mut[s] mut[d] i64)->mut[s] mut[d] i64{slot}
 fn main()->i64{
     var n=1;var slot=mut n;
     let result=identity(mut slot);
@@ -51,23 +51,23 @@ fn shared_graphs_do_not_expand_preparation_or_result_authority_paths() {
         let previous = if depth == 1 {
             "Base".into()
         } else {
-            format!("Node{}['a]", depth - 1)
+            format!("Node{}[origin a]", depth - 1)
         };
         source.push_str(&format!(
-            "struct Node{depth}['a]{{left:ref[a] {previous},right:ref[a] {previous}}}\n"
+            "struct Node{depth}[origin a]{{left:ref[a] {previous},right:ref[a] {previous}}}\n"
         ));
     }
     source.push_str(
-        "fn id[T](value:T)->T{value}\nfn graph['a,'s](p:ref[s] Node24['a])->ref[s] Node24['a] where 'a:'s{id(p)}\nfn main()->i64{0}",
+        "fn id[T](value:T)->T{value}\nfn graph[origin a,origin s](p:ref[s] Node24[origin a])->ref[s] Node24[origin a] where origin a:s{id(p)}\nfn main()->i64{0}",
     );
     check_source(&source).unwrap();
     for (source, message) in [
         (
-            "struct Cycle['a]{next:ref[a] Cycle['a]}\nfn main()->i64{0}",
+            "struct Cycle[origin a]{next:ref[a] Cycle[origin a]}\nfn main()->i64{0}",
             "recursive referenced data needs finite alias summaries; not supported yet",
         ),
         (
-            "struct Mixed['a]{direct:mut[a] i64,values:List[ref[a] mut[a] i64]}\nfn main()->i64{0}",
+            "struct Mixed[origin a]{direct:mut[a] i64,values:List[ref[a] mut[a] i64]}\nfn main()->i64{0}",
             "exclusive borrowed components through collection elements with unknown referent contents or shared shells are not supported yet",
         ),
     ] {

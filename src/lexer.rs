@@ -7,7 +7,7 @@ use crate::{
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind<'a> {
     Ident(&'a str),
-    Origin(&'a str),
+    Label(&'a str),
     Int(&'a str),
     Float(&'a str),
     Suffixed(&'a str, NumericType),
@@ -195,7 +195,7 @@ fn scan<'a>(
                 return Err(lexer.error(
                     start,
                     lexer.offset,
-                    "expected an ASCII origin name after apostrophe",
+                    "expected an ASCII loop label after apostrophe",
                 ));
             }
             lexer.offset += 1;
@@ -205,7 +205,7 @@ fn scan<'a>(
             {
                 lexer.offset += 1;
             }
-            Kind::Origin(&text[name_start..lexer.offset])
+            Kind::Label(&text[name_start..lexer.offset])
         } else if byte.is_ascii_digit() {
             lexer.number(!after_dot)?
         } else if byte == b'"' {
@@ -687,7 +687,7 @@ mod tests {
                 Kind::Loop,
                 Kind::Break,
                 Kind::Continue,
-                Kind::Origin("outer"),
+                Kind::Label("outer"),
                 Kind::Colon,
                 Kind::While,
                 Kind::Ident("looped"),
@@ -699,11 +699,11 @@ mod tests {
     }
 
     #[test]
-    fn origins_exclude_apostrophes_from_values_but_include_them_in_spans() {
+    fn loop_label_spans_include_the_apostrophe() {
         let text = "'a '_ 'static 'out2 where";
         let tokens = lex(text, 3).unwrap();
         for (token, name) in tokens.iter().zip(["a", "_", "static", "out2"]) {
-            assert_eq!(token.kind, Kind::Origin(name));
+            assert_eq!(token.kind, Kind::Label(name));
             assert_eq!(token.span.source, 3);
             assert_eq!(&text[token.span.start..token.span.end], format!("'{name}"));
         }
@@ -881,7 +881,7 @@ mod tests {
         let tokens = lex("b'\\xe9' b\"é\" 'data byte", 0).unwrap();
         assert_eq!(tokens[0].kind, Kind::Byte(233));
         assert_eq!(tokens[1].kind, Kind::Bytes(vec![0xc3, 0xa9]));
-        assert_eq!(tokens[2].kind, Kind::Origin("data"));
+        assert_eq!(tokens[2].kind, Kind::Label("data"));
         assert_eq!(tokens[3].kind, Kind::Ident("byte"));
     }
 

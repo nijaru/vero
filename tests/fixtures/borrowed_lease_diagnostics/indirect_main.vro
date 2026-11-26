@@ -1,7 +1,7 @@
 import "pool.vro"
 import "messages.vro"
 
-struct Held['data,T] { actual:T, message:ByteView['data] }
+struct Held[origin data,T] { actual:T, message:ByteView[origin data] }
 fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var y=9
     var message=Bytes.new();message.push(109)

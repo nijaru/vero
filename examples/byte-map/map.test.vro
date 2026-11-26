@@ -1,6 +1,6 @@
 # A cache builds owned data only on a miss, without a generic callback.
 fn check_cache() -> i64 {
-    var cache: ByteMap['static, Bytes] = ByteMap.empty()
+    var cache: ByteMap[origin static, Bytes] = ByteMap.empty()
     var builds: i64 = 0
     let keys = (b"red", b"blue")
     var index: int = 0
@@ -36,7 +36,7 @@ fn check_cache() -> i64 {
 }
 
 fn main() -> i64 {
-    var table: ByteMap['static, Bytes] = ByteMap.empty()
+    var table: ByteMap[origin static, Bytes] = ByteMap.empty()
     var initial = Bytes.new()
     initial.push(42)
     match move table.try_insert(b"first", initial) {

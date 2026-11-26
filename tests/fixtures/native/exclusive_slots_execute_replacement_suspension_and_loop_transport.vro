@@ -1,28 +1,28 @@
 
-struct Row['data]{piece:ByteView['data],payload:Bytes}
-struct Rows['slot,'data]{current:mut[slot] Row['data],previous:ref[slot] ByteView['data]}
-fn old_row['slot,'data](var parent:mut[slot] Row['data],next:mut[slot] Row['data])->Rows['slot,'data]{
+struct Row[origin data]{piece:ByteView[origin data],payload:Bytes}
+struct Rows[origin slot,origin data]{current:mut[slot] Row[origin data],previous:ref[slot] ByteView[origin data]}
+fn old_row[origin slot,origin data](var parent:mut[slot] Row[origin data],next:mut[slot] Row[origin data])->Rows[origin slot,origin data]{
 let previous=replace(mut parent,move next)
 Rows{current:parent,previous:ref previous.piece}
 }
-struct Pointers['slot,'data]{current:mut[slot] ref[data] i64,previous:ref[slot] ref[data] i64}
-fn old_pointer['slot,'data](var parent:mut[slot] ref[data] i64,next:mut[slot] ref[data] i64)->Pointers['slot,'data]{
+struct Pointers[origin slot,origin data]{current:mut[slot] ref[data] i64,previous:ref[slot] ref[data] i64}
+fn old_pointer[origin slot,origin data](var parent:mut[slot] ref[data] i64,next:mut[slot] ref[data] i64)->Pointers[origin slot,origin data]{
 let previous=replace(mut parent,move next)
 Pointers{current:parent,previous:ref deref previous}
 }
-fn rebind['slot,'a](parent:mut[slot] mut[a] i64,replacement:mut[a] i64)->mut[slot] i64{
+fn rebind[origin slot,origin a](parent:mut[slot] mut[a] i64,replacement:mut[a] i64)->mut[slot] i64{
 deref parent=move replacement
 mut deref deref parent
 }
-struct Peers['a]{current:mut[a] i64,previous:mut[a] i64}
-fn old['a](var parent:mut[a] i64,replacement:mut[a] i64)->Peers['a]{
+struct Peers[origin a]{current:mut[a] i64,previous:mut[a] i64}
+fn old[origin a](var parent:mut[a] i64,replacement:mut[a] i64)->Peers[origin a]{
 let previous=replace(mut parent,move replacement)
 Peers{current:parent,previous:mut deref previous}
 }
-fn ancestor['a](parent:mut[a] i64)->mut[a] i64{
+fn ancestor[origin a](parent:mut[a] i64)->mut[a] i64{
 mut deref parent
 }
-fn reset['a](slot:mut mut[a] i64,parent:mut[a] i64)->void{
+fn reset[origin a](slot:mut mut[a] i64,parent:mut[a] i64)->void{
 deref slot=move parent
 }
 fn write_pair(left:mut i64,right:mut i64)->void{

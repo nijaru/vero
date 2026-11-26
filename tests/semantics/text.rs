@@ -7,12 +7,12 @@ fn owning_text_is_a_private_library_record_with_ordinary_moves_and_loans() {
     for source in [
         r#"import std.text
 type Text=text.Text
-fn lend['a](value:ref[a] Text)->TextView['a]{value.view()}
+fn lend[origin a](value:ref[a] Text)->TextView[origin a]{value.view()}
 fn main()->i64{var value=Text.from_view("é");let part=lend(ref value);let n=part.count_scalars();value.append("🌍");let raw=(move value).into_bytes();i64.from(n+raw.len())}"#,
         r#"import std.text as words
 fn main()->Result[i64,words.InvalidText]{var raw=Bytes.new();raw.push(195);raw.push(169);let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
-struct Row['a]{part:TextView['a]}
+struct Row[origin a]{part:TextView[origin a]}
 fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.push(row.part);Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
 fn main()->i64{var value=text.Text.from_view("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=(move value).into_bytes();i64.from(raw.len())}"#,
@@ -90,7 +90,7 @@ fn main()->i64{let value:text.Text=maker.make();i64.from(value.count_scalars())}
     directory.write(
         "std/text.vro",
         r#"pub struct Text{pub data:Bytes}
-pub fn forge['a](raw:ref[a] Bytes)->TextView['a]{_text_view(raw)}"#,
+pub fn forge[origin a](raw:ref[a] Bytes)->TextView[origin a]{_text_view(raw)}"#,
     );
     let main = directory.write(
         "forged.vro",

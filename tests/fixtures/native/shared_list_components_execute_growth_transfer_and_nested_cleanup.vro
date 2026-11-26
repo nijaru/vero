@@ -1,7 +1,7 @@
 
-fn append['a](saved:mut List[ByteView['a]], value:ByteView['a])->void{saved.push(value)}
-fn first['a](saved:ref List[ByteView['a]])->ByteView['a]{saved[0]}
-fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
+fn append[origin a](saved:mut List[ByteView[origin a]], value:ByteView[origin a])->void{saved.push(value)}
+fn first[origin a](saved:ref List[ByteView[origin a]])->ByteView[origin a]{saved[0]}
+fn forward[origin a](saved:List[ByteView[origin a]])->List[ByteView[origin a]]{move saved}
 fn append_number(saved:mut List[i64])->void{saved.push(9)}
 fn main()->Result[i64,IoError]{
 var data=Bytes.new()

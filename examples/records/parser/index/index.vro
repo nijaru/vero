@@ -50,7 +50,7 @@ impl Index {
         )
     }
 
-    pub fn find['a](self: ref[a] Index, key: ByteView) -> Lookup[Entry[ByteView['a]]] {
+    pub fn find[origin a](self: ref[a] Index, key: ByteView) -> Lookup[Entry[ByteView[origin a]]] {
         var row = 0
         while row < self.count() {
             let entry = self.entry(row)

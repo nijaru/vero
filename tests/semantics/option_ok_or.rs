@@ -79,7 +79,7 @@ fn closed_ok_or_function_values_and_impossible_payloads_use_ordinary_types() {
         "Option.None[int]",
     );
     rejected_at(
-        "fn bad()->Result[int,ByteView['static]]{var data=Bytes.new();None[int].ok_or(data.view())}",
+        "fn bad()->Result[int,ByteView[origin static]]{var data=Bytes.new();None[int].ok_or(data.view())}",
         "B003",
         "origin",
         "None[int].ok_or(data.view())",

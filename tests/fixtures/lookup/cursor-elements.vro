@@ -1,11 +1,11 @@
 import "cursor.vro" as lending
 
-struct Row['key] {
+struct Row[origin key] {
     key: ref[key] int,
     value: int
 }
 
-struct ExclusiveRow['key] {
+struct ExclusiveRow[origin key] {
     key: mut[key] int
 }
 
