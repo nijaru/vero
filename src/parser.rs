@@ -630,22 +630,41 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new();
         while !self.at(&Kind::RParen) {
             let param_start = self.peek().span;
-            if self.at(&Kind::Mut) || self.at(&Kind::Move) {
-                return Err(self.error(
-                    "parameters own values; use var for writable bindings or ref and mut in the type",
-                ));
+            if self.at(&Kind::Move) {
+                return Err(self.error("parameters acquire their inputs; omit the move prefix"));
             }
             let mutable = self.eat(&Kind::Var).is_some();
             self.newlines();
+            let target = if matches!(self.peek().kind, Kind::Ref | Kind::Mut) {
+                if mutable {
+                    return Err(self.error("a borrowed target parameter cannot be declared var"));
+                }
+                Some(self.access_prefix(true)?)
+            } else {
+                None
+            };
             let (name, _) = self.name()?;
             self.newlines();
             self.expect(&Kind::Colon, "':' after parameter name")?;
             self.newlines();
-            let ty = self.ty(true)?;
+            let mut ty = self.ty(true)?;
             let span = param_start.join(ty.span);
+            let target_binding = target.is_some();
+            if let Some((start, exclusive, origin)) = target {
+                ty = TypeExpr {
+                    span: start.join(ty.span),
+                    kind: TypeExprKind::Reference {
+                        origin,
+                        exclusive,
+                        referent: Box::new(ty),
+                    },
+                };
+                nesting::check(nesting::Node::Type(&ty))?;
+            }
             params.push(Param {
                 name,
                 mutable,
+                target_binding,
                 ty,
                 span,
             });
@@ -3757,7 +3776,9 @@ pub fn handle(var
 
     #[test]
     fn retired_parameter_modes_reject_at_the_source_boundary() {
-        for prefix in ["move", "mut", "move mut", "mut move", "read", "take"] {
+        for prefix in [
+            "move", "move mut", "mut move", "read", "take", "var mut", "var ref",
+        ] {
             let text = format!("fn f({prefix} x:I64)->void{{}}");
             assert_eq!(parse(&text, 0).unwrap_err().code, "parse", "{text}");
         }

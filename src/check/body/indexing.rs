@@ -22,17 +22,20 @@ impl FunctionChecker<'_> {
         let [ast::BracketArg::Term(syntax_index)] = arguments.terms.as_slice() else {
             unreachable!("typed index argument")
         };
-        // An explicit dereference of a fat reference is also a metadata-slot
-        // recipe, not an early load of that descriptor's current data loan.
-        let preparation = match &syntax_base.kind {
-            ast::ExprKind::Deref(inner)
-                if matches!(self.typing.ty(syntax_base.span), Ty::Slice(_)) =>
+        // Dereferencing a fat reference, explicitly or through a target name,
+        // selects a metadata slot without loading its current data loan yet.
+        let mut base = match (&syntax_base.kind, self.typing.ty(syntax_base.span)) {
+            (ast::ExprKind::Deref(inner), Ty::Slice(_)) => self.expr_access(inner, None, false)?,
+            (ast::ExprKind::Name(_), Ty::Slice(_))
+                if let Some(id) = self.flow.local(syntax_base)
+                    && self.flow.is_target_binding(id) =>
             {
-                inner.as_ref()
+                self.capabilities.forget_expression(syntax_base.span);
+                self.live = self.flow.after[&syntax_base.span].clone();
+                self.local_expression(id, syntax_base.span, false)?
             }
-            _ => syntax_base,
+            _ => self.expr_access(syntax_base, None, false)?,
         };
-        let mut base = self.expr_access(preparation, None, false)?;
         if !self.program.inhabited(&base.ty) {
             let scope = self.hypothetical();
             let mut index = self.expr(syntax_index, None)?;

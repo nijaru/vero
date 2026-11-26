@@ -916,7 +916,7 @@ fn taking_writable_storage_preserves_ownership_and_view_rules() {
 
 #[test]
 fn retired_parameter_modes_reject_at_the_header() {
-    for mode in ["move", "mut", "move mut", "mut move"] {
+    for mode in ["move", "move mut", "mut move", "var mut", "var ref"] {
         rejects(
             &format!("fn edit({mode} input: Bytes) -> void {{}}\nfn main() -> I64 {{ 0 }}"),
             "parse",

@@ -28,8 +28,8 @@ fn before(left: ref Row, right: ref Row) -> Result[Bool, sort.Refusal] {
 fn refuse_any(left: ref Row, _right: ref Row) -> Result[Bool, sort.Refusal] {
     Err(sort.Refusal {key: left.key})
 }
-fn before_key(row: ref Row, key: ref int) -> Bool {
-    row.key < deref key
+fn before_key(ref row: Row, ref key: int) -> Bool {
+    row.key < key
 }
 
 fn main() -> Result[void, IoError] {

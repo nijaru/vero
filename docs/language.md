@@ -781,15 +781,25 @@ reference access:
 | `var x: T` | Own T in writable local storage |
 | `x: ref T` | Own a shared descriptor; access T through that descriptor |
 | `x: mut T` | Own an exclusive descriptor; mutate T without replacing x |
+| `ref x: T` | Take a shared descriptor and bind `x` to its target |
+| `mut x: T` | Take an exclusive descriptor and bind `x` to its writable target |
 
 Owning inputs copy when Copy is proved, otherwise transfer the whole affine owner.
 Replacing a parameter's local descriptor slot requires `var`; this never replaces
 the caller's descriptor slot. A descriptor does not own or destroy its referent.
-The retired `mut`, `move`, and `move mut` parameter prefixes reject.
+`move` parameter prefixes reject.
+
+A target binding changes what the body names, not how callers pass an input.
+`ref[a] x: T` has the same input type as `x: ref[a] T`, including for methods
+and function pointers. The target name exposes exactly one reference layer. `ref x`
+and `mut x` borrow the target; bare `x` can copy a Copy target but cannot move out
+of borrowed storage. Assignment to a writable target replaces its contents, not the
+hidden descriptor. Use a descriptor binding when forwarding or replacing the
+reference itself. Target parameters cannot be declared `var`.
 
 ```vero
-fn size(input: ref Bytes) -> int { input.len() }
-fn append(input: mut Bytes, byte: U8) -> void { input.push(byte) }
+fn size(ref input: Bytes) -> int { input.len() }
+fn append(mut input: Bytes, byte: U8) -> void { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
 fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
@@ -822,7 +832,7 @@ lifetime extension. Explicit `move` acquires the original operand before viewing
 Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
 for that acquisition. An `mut T` input transfers an existing descriptor unless the
 caller explicitly creates a child with `mut deref parent`; it never requests an automatic
-exclusive reborrow. Borrowed target-binding leaves from the accepted
+exclusive reborrow. Local and pattern target-binding leaves from the accepted
 [reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses) feeding an exclusive input, and for an exclusive
@@ -2253,7 +2263,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Borrowed target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Local and pattern target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |

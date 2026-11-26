@@ -1146,27 +1146,12 @@ impl<'a> FunctionChecker<'a> {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
-                let place = self.guard_views.get(&id).map_or_else(
-                    || Place {
-                        root: PlaceRoot::Local(id),
-                        fields: vec![],
-                    },
-                    |view| view.place.clone(),
-                );
-                if reading {
-                    self.available(&place, span)?;
+                if self.flow.is_target_binding(id) {
+                    let descriptor = self.local_expression(id, span, true)?;
+                    self.dereference(descriptor, span, reading)?
+                } else {
+                    self.local_expression(id, span, reading)?
                 }
-                if reading && self.program.copyable(&self.locals[id].ty) {
-                    self.conflict(&place, false, span)?;
-                }
-                let mut value =
-                    self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-                value.borrowing = self.guard_views.get(&id).map_or_else(
-                    || self.states[&id].borrowing.clone(),
-                    |view| view.borrowing.clone(),
-                );
-                value.place = Some(place);
-                value
             }
             ast::ExprKind::Borrow { exclusive, place } => {
                 let value = self.expr_access(place, None, false)?;
@@ -1436,6 +1421,29 @@ impl<'a> FunctionChecker<'a> {
             }
         };
         Ok(checked)
+    }
+
+    fn local_expression(&mut self, id: usize, span: Span, reading: bool) -> Result<Expr> {
+        let place = self.guard_views.get(&id).map_or_else(
+            || Place {
+                root: PlaceRoot::Local(id),
+                fields: vec![],
+            },
+            |view| view.place.clone(),
+        );
+        if reading {
+            self.available(&place, span)?;
+            if self.program.copyable(&self.locals[id].ty) {
+                self.conflict(&place, false, span)?;
+            }
+        }
+        let mut value = self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
+        value.borrowing = self.guard_views.get(&id).map_or_else(
+            || self.states[&id].borrowing.clone(),
+            |view| view.borrowing.clone(),
+        );
+        value.place = Some(place);
+        Ok(value)
     }
 
     fn finish_expression(

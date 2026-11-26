@@ -451,15 +451,15 @@ fn main()->I64{0}
 }
 
 #[test]
-fn retired_drop_parameter_modes_reject_at_the_source_boundary() {
-    for header in ["move self:R", "mut self:mut R"] {
+fn drop_rejects_moved_self_and_the_wrong_target_layer() {
+    for (header, code) in [("move self:R", "parse"), ("mut self:mut R", "T001")] {
         let source = format!(
             "struct R{{n:I64}}\nimpl Drop for R{{fn drop({header})->void{{}}}}\nfn main()->I64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()
-            .expect("retired parameter syntax accepted");
-        assert_eq!(error.code, "parse", "{source}: {}", error.message);
+            .expect("invalid Drop receiver accepted");
+        assert_eq!(error.code, code, "{source}: {}", error.message);
     }
 }
 

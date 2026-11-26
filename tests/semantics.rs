@@ -69,6 +69,8 @@ mod borrowed_lease_slots;
 mod borrowed_lease_wrapped_optional;
 #[path = "semantics/borrowed_lease_writable_messages.rs"]
 mod borrowed_lease_writable_messages;
+#[path = "semantics/borrowed_parameters.rs"]
+mod borrowed_parameters;
 #[path = "semantics/borrowing_function_values.rs"]
 mod borrowing_function_values;
 #[path = "semantics/branching.rs"]
