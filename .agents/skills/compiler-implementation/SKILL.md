@@ -15,6 +15,13 @@ relevant [architecture](../../../docs/compiler-semantics.md) or
 [backend](../../../docs/backend.md) sections. The latter describe existing machinery,
 not language requirements to preserve.
 
+Before implementing a user-visible slice, check that its contract helps a real
+caller. Compare the same task and a routine refactor against a simpler option or
+existing idiom. Check whether either changes ownership, evaluation order, cleanup,
+or the result. Scale the check to the decision; do not reopen a settled contract
+without concrete evidence. If the benefit does not justify the cost, choose a
+higher-value slice instead.
+
 Name the exact source route and observable success, rejection and cleanup behavior.
 Identify missing syntax, library and checker dependencies before selecting a slice.
 A smaller real caller may qualify its route without qualifying the larger specimen.

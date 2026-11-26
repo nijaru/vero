@@ -847,6 +847,17 @@ Abandoning a call cancels its reservations before crossed cleanup, but preserves
 acquired owners and actual loans. The address is captured once, even if an owned
 local descriptor supplying it is later rebound.
 
+If a local or helper computes the borrow before the remaining operands, the
+borrow is already active. For a simple read, take the snapshot first:
+
+```vero
+let next = n + 1
+let pair = (mut n, next)
+```
+
+Do not hoist an effectful operand as a mechanical rewrite. If it can change
+which storage the borrow selects, evaluating it first can change the result.
+
 Builtin mutable receivers use this same protocol: `items.push(items.len())` works
 when the element type matches, and a Copy entry can be read from a List before
 insertion into that same List. Builtin inspectors own shared descriptors or Copy
