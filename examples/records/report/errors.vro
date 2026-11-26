@@ -13,7 +13,8 @@ pub fn parse_error(error: ParseError) -> Result[I64, IoError] {
         ParseError.MissingNewline(offset) => {
             print_view(b"missing newline at ")?
             print_int(offset)?
-        }
+        },
+        ParseError.Allocation(_) => print_view(b"cannot allocate record index\n")?,
     }
     Ok(2)
 }

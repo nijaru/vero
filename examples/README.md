@@ -303,6 +303,9 @@ malformed input with reason and zero-based byte offset, then exit 2:
 - LF without an equals sign: missing equals at RECORD_START;
 - unfinished final record: missing newline at INPUT_LENGTH.
 
+If growing the row index is refused, the parser returns `ParseError.Allocation`
+and both commands print `cannot allocate record index` and exit 2.
+
 Argument, file, and output failures propagate IoError; entry reporting names its
 variant on stderr and exits 1. Output success includes flushing, not atomicity;
 retrying a failed print from the beginning may duplicate previously emitted bytes.
