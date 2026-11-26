@@ -28,7 +28,7 @@ fn native_ok_or_is_eager_affine_and_preserves_cleanup_publication() {
     let stderr = trap::source_message(
         "<std/core.vro>",
         include_str!("../../std/core.vro"),
-        "_trap()",
+        "_trap()\n    }",
         "precondition failed",
     );
     expect(

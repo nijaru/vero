@@ -2,6 +2,83 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
+#[test]
+fn result_unwrap_transfers_the_actual_payload_and_its_loans() {
+    let source = r#"
+struct Token { id: i64 }
+impl Drop for Token {
+    fn drop(self: mut Token) { let _ = print_i64(self.id) }
+}
+type Accepted = Result[Token, bool]
+fn take[T, E](value: Result[T, E]) -> T { value.unwrap() }
+fn main() {
+    let extract: fnptr(Accepted) -> Token = Accepted.unwrap
+    {
+        let wrapped: Accepted = Ok(Token { id: 41 })
+        let token = extract(wrapped)
+        let _ = print_i64(token.id + 1)
+    }
+    var x: i64 = 7
+    let wrapped: Result[mut i64, Token] = Ok(mut x)
+    let mut target = take(wrapped)
+    target += 1
+    let _ = print_i64(x)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "result-unwrap");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"42\n41\n8\n",
+        b"",
+    );
+
+    crate::rejected_at(
+        &source.replace("target += 1", "x = 9; target += 1"),
+        "B002",
+        "live loan",
+        "x = 9",
+    );
+    crate::rejected_at(
+        "fn f(value: ref Result[Bytes,void])->Bytes { value.unwrap() }\nfn main(){}",
+        "B001",
+        "borrowed",
+        "value.unwrap()",
+    );
+}
+
+#[test]
+fn result_unwrap_drops_the_selected_error_before_trapping_without_unwinding() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Token { id: i64 }
+impl Drop for Token {
+    fn drop(self: mut Token) { let _ = print_i64(self.id) }
+}
+fn main() {
+    let outer = Token { id: 99 }
+    let input: Result[never, Token] = Err(Token { id: 7 })
+    input.unwrap()
+}
+"#,
+        "result-unwrap-refusal",
+    );
+    let stderr = crate::support::trap::source_message(
+        "<std/core.vro>",
+        include_str!("../../std/core.vro"),
+        "_trap(),",
+        "precondition failed",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        70,
+        b"7\n",
+        stderr.as_bytes(),
+    );
+}
+
 const ROW_FOLD: &str = include_str!("../fixtures/result_recovery/row_step/fold.vro");
 fn install_row_fold(directory: &Directory) {
     directory.write("fold.vro", ROW_FOLD);

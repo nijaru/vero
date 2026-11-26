@@ -3,3 +3,12 @@ pub fn assert(condition: bool) {
         _trap()
     }
 }
+
+impl [T, E] Result[T, E] {
+    pub fn unwrap(self: Result[T, E]) -> T {
+        match self {
+            Ok(value) => value,
+            Err(_) => _trap(),
+        }
+    }
+}

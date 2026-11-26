@@ -51,20 +51,8 @@ fn main() -> Result[void, IoError] {
     # A one-element range never calls the refusing comparator.
     let (prefix, singleton) = rows.view_mut().split_at_mut(3)
     let _ = prefix
-    match sort.try_insertion_sort(singleton, refuse_any) {
-        Ok(_) => {
-        },
-        Err(_) => {
-            assert(false)
-        },
-    }
-    match sort.try_insertion_sort(mut rows, before) {
-        Ok(_) => {
-        },
-        Err(_) => {
-            assert(false)
-        },
-    }
+    sort.try_insertion_sort(singleton, refuse_any).unwrap()
+    sort.try_insertion_sort(mut rows, before).unwrap()
     assert(rows[0].token.id == 11 and rows[1].token.id == 12)
     assert(rows[2].token.id == 30 and rows[3].token.id == 40)
     print_int(search.lower_bound(rows.view(), ref 1, before_key))?

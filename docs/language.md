@@ -1709,8 +1709,11 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Beyond Option.as_ref/as_mut/unwrap/unwrap_or/ok_or, ordinary Option/Result adapters and
-conveniences, including Result.map_err and Result.unwrap, are future work.
+`Result.unwrap()` consumes the Result and returns the actual Ok payload. On
+Err it disposes of the selected error and traps, without unwinding the caller.
+Use `?`, `catch`, or `match` when failure is recoverable. Like `Option.unwrap()`,
+this is an ordinary method and cannot extract affine contents from borrowed storage.
+`Result.map_err` and other callback-based adapters remain future work.
 
 ## Numbers and conversions
 

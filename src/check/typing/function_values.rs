@@ -114,6 +114,15 @@ impl Elaborator<'_> {
                     self.constrain_shape(&types[parameter.index], actual, span)?;
                     types[parameter.index] = self.resolved(actual);
                 }
+                (Ty::Result(ok, error), Ty::Result(actual_ok, actual_error)) => {
+                    for (formal, actual) in [(ok, actual_ok), (error, actual_error)] {
+                        let Ty::Parameter(parameter) = formal.as_ref() else {
+                            unreachable!("standard Result implementation type parameter")
+                        };
+                        self.constrain_shape(&types[parameter.index], actual, span)?;
+                        types[parameter.index] = self.resolved(actual);
+                    }
+                }
                 (Ty::Bytes, Ty::Bytes) => {}
                 _ => unreachable!("checked associated prefix"),
             }

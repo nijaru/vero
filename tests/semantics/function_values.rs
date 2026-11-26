@@ -253,7 +253,7 @@ fn main()->i64{
         let message = trap::source_message(
             "<std/core.vro>",
             include_str!("../../std/core.vro"),
-            "_trap()",
+            "_trap()\n    }",
             "precondition failed",
         );
         expect(

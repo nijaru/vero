@@ -2,6 +2,7 @@ use super::{FunctionDefinition, Input, Names, parameters::Scope, types::Position
 use crate::ast;
 use crate::ir::{CheckedProgram, Ty, origins::Owner as OriginOwner};
 use crate::source::{Diagnostic, Result, Span};
+use crate::stdlib::Module;
 
 pub(super) struct ImplementationScope {
     pub span: Span,
@@ -27,6 +28,31 @@ pub(super) enum Owner {
     Bytes,
     Slice,
     List,
+    Result,
+}
+
+impl Owner {
+    pub(super) fn primitive(path: &[String]) -> Option<Self> {
+        match path {
+            [name] => Some(match name.as_str() {
+                "Bytes" => Self::Bytes,
+                "Slice" => Self::Slice,
+                "List" => Self::List,
+                "Result" => Self::Result,
+                _ => return None,
+            }),
+            _ => None,
+        }
+    }
+
+    fn standard(self) -> Option<Module> {
+        match self {
+            Self::Bytes => Some(Module::Alloc),
+            Self::Slice | Self::List => Some(Module::Slice),
+            Self::Result => Some(Module::Core),
+            Self::Record(_) | Self::Enum(_) => None,
+        }
+    }
 }
 
 pub(super) fn owner(ty: &Ty) -> Option<Owner> {
@@ -36,6 +62,7 @@ pub(super) fn owner(ty: &Ty) -> Option<Owner> {
         Ty::Bytes => Some(Owner::Bytes),
         Ty::Slice(_) => Some(Owner::Slice),
         Ty::List(_) => Some(Owner::List),
+        Ty::Result(..) => Some(Owner::Result),
         _ => None,
     }
 }
@@ -67,10 +94,8 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     ));
                 };
-                let primitive = matches!((path.as_slice(), self.inputs[module].standard),
-                    ([name], Some(crate::stdlib::Module::Alloc)) if name == "Bytes")
-                    || matches!((path.as_slice(), self.inputs[module].standard),
-                    ([name], Some(crate::stdlib::Module::Slice)) if matches!(name.as_str(), "Slice" | "List"));
+                let primitive = Owner::primitive(path)
+                    .is_some_and(|owner| owner.standard() == self.inputs[module].standard);
                 if !primitive && path.len() == 1 && super::reserved_name(&path[0]) {
                     return Err(Diagnostic::new(
                         *span,
@@ -117,16 +142,11 @@ impl<'a> Names<'a> {
                 let defining_module = match owner {
                     Owner::Record(id) => program.records[id].module,
                     Owner::Enum(id) => program.enums[id].module,
-                    Owner::Bytes => self
+                    primitive => self
                         .inputs
                         .iter()
-                        .position(|input| input.standard == Some(crate::stdlib::Module::Alloc))
-                        .expect("prelude Bytes defining module"),
-                    Owner::Slice | Owner::List => self
-                        .inputs
-                        .iter()
-                        .position(|input| input.standard == Some(crate::stdlib::Module::Slice))
-                        .expect("prelude sequence defining module"),
+                        .position(|input| input.standard == primitive.standard())
+                        .expect("prelude primitive defining module"),
                 };
                 if !self.same_module(defining_module, module) {
                     return Err(Diagnostic::new(
@@ -153,6 +173,15 @@ impl<'a> Names<'a> {
                         *span,
                         "T001",
                         "primitive sequence implementation has no origin binders or custom Drop",
+                    ));
+                }
+                if owner == Owner::Result
+                    && (*destructor || !implementation_parameters.origins.is_empty())
+                {
+                    return Err(Diagnostic::new(
+                        *span,
+                        "T001",
+                        "primitive Result implementation has no origin binders or custom Drop",
                     ));
                 }
                 if *destructor {
@@ -210,6 +239,7 @@ impl<'a> Names<'a> {
                             .iter()
                             .any(|(name, _)| name == &function.name),
                         Owner::Bytes | Owner::Slice | Owner::List => false,
+                        Owner::Result => matches!(function.name.as_str(), "Ok" | "Err"),
                     };
                     let receiver = function
                         .params
