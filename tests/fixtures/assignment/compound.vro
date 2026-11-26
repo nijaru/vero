@@ -1,0 +1,76 @@
+struct Guard['data] {
+    slot: mut[data] I64
+}
+impl['data] Drop for Guard['data] {
+    fn drop(mut self: Guard['data]) {
+        deref self.slot += 1
+        let _ = print_i64(deref self.slot)
+    }
+}
+struct Token {
+    tag: I64
+}
+impl Drop for Token {
+    fn drop(mut self: Token) {
+        let _ = print_i64(self.tag)
+    }
+}
+fn fail() -> Result[int, I64] {
+    Err(6)
+}
+fn canceled() -> Result[int, I64] {
+    var n: I64 = 42
+    let guard = Guard {slot: mut n}
+    deref guard.slot += {
+        let token = Token {tag: 21}
+        let value = fail()?
+        I64.from(value)
+    }
+    Ok(0)
+}
+fn double(mut x: int) {
+    x += x
+}
+fn main() -> Result[I64, IoError] {
+    var values: List[int] = list()
+    values.push(3)
+    values.push(5)
+    values[{
+        print_i64(1)?
+        1
+    }] += {
+        print_i64(2)?
+        values[0]
+    }
+    assert(values[1] == 8)
+    var a: int = 7
+    var b: int = 9
+    var p = mut a
+    deref p += {
+        p = mut b
+        deref p
+    }
+    assert(a == 16 and b == 9)
+    double(mut a)
+    assert(a == 32)
+    var bits: U8 = 6
+    bits <<= I64.from(2)
+    bits >>= U8.from(1)
+    bits |= 3
+    bits &= 11
+    bits ^= 6
+    assert(bits == 13)
+    var value: F32 = 3.0
+    value *= 4.0
+    value /= 2.0
+    value -= 1.0
+    assert(value == 5.0)
+    var n: int = 23
+    n %= 10
+    assert(n == 3)
+    match canceled() {
+        Err(6) => (),
+        _ => assert(false),
+    }
+    Ok(0)
+}

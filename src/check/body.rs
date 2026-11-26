@@ -831,9 +831,21 @@ impl<'a> FunctionChecker<'a> {
                     }
                     self.destructure(value, statement.span)?
                 }
-                ast::StmtKind::Assign { target, value } => {
-                    self.assignment(target, value, statement.span)?
-                }
+                ast::StmtKind::Assign {
+                    operator: Some(operator),
+                    target,
+                    value,
+                } => ir::Stmt::Expr(self.compound_assignment(
+                    *operator,
+                    target,
+                    value,
+                    statement.span,
+                )?),
+                ast::StmtKind::Assign {
+                    operator: None,
+                    target,
+                    value,
+                } => self.assignment(target, value, statement.span)?,
                 ast::StmtKind::Return(value) => {
                     let value =
                         self.expr(value, Some(&self.program.signatures[self.function].result))?;

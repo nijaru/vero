@@ -642,7 +642,18 @@ impl Elaborator<'_> {
                     statement.span,
                     admitted,
                 )?,
-                ast::StmtKind::Assign { target, value } => {
+                ast::StmtKind::Assign {
+                    operator: Some(operator),
+                    target,
+                    value,
+                } => {
+                    self.compound_assignment(*operator, target, value, statement.span, admitted)?
+                }
+                ast::StmtKind::Assign {
+                    operator: None,
+                    target,
+                    value,
+                } => {
                     // Both operands have lexical types regardless of access
                     // order. Target loop-result equations are conditional on a
                     // returning RHS; numeric equations inside it remain lexical.

@@ -251,6 +251,7 @@ pub enum StmtKind {
         otherwise: Option<Block>,
     },
     Assign {
+        operator: Option<Binary>,
         target: Expr,
         value: Expr,
     },

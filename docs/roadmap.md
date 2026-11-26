@@ -266,7 +266,7 @@ without making their implementation a milestone dependency by default.
 | Core qualification routes | Beyond those routes |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Broader recursive shapes beyond admitted matching |
-| Positive `@derive(Copy)`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed Equal/Debug entries in `@derive` |
+| Positive `@derive(Copy)`, `@must_use`, unused-value warning | Operator traits (including nonprimitive compound assignment) and closed Equal/Debug entries in `@derive` |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Named first-order origin/type/const families with public formation domains, including the generic filtering lender and Maker.Selection[T] | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |

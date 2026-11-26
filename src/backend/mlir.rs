@@ -1207,14 +1207,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return Some(output);
         }
         let left = self.expr(left)?;
-        let operand_type = self.module.llvm(&left.ty);
-        let kind = left.ty.integer();
-        let floating = matches!(left.ty, Ty::Float(_));
-        let left = self.load(&left);
+        let left_bits = self.load(&left);
         let right = self.expr(right)?;
-        let count_kind = right.ty.integer();
-        let right = self.load(&right);
-        if floating {
+        let right_bits = self.load(&right);
+        let value = self.eager_binary(op, (&left.ty, &right.ty), &left_bits, &right_bits);
+        Some(self.materialize(ty, &value))
+    }
+
+    fn eager_binary(&mut self, op: Binary, types: (&Ty, &Ty), left: &str, right: &str) -> String {
+        let operand_type = self.module.llvm(types.0);
+        let kind = types.0.integer();
+        if matches!(types.0, Ty::Float(_)) {
             let operation = match op {
                 Binary::Add => "addf",
                 Binary::Sub => "subf",
@@ -1236,10 +1239,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
             } else {
                 format!("{left}, {right}")
             };
-            let value = self.op(format!("arith.{operation} {operands} : {operand_type}"));
-            return Some(self.materialize(ty, &value));
+            return self.op(format!("arith.{operation} {operands} : {operand_type}"));
         }
-        let value = match op {
+        match op {
             Binary::Add
             | Binary::Sub
             | Binary::Mul
@@ -1251,10 +1253,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
             | Binary::Shl
             | Binary::Shr => self.numeric(
                 kind.expect("integer operator"),
-                count_kind.expect("integer operand"),
+                types.1.integer().expect("integer operand"),
                 op,
-                &left,
-                &right,
+                left,
+                right,
             ),
             Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
                 let signed = kind.is_none_or(|kind| kind.signed());
@@ -1295,8 +1297,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 ))
             }
             _ => unreachable!("short-circuit handled separately"),
-        };
-        Some(self.materialize(ty, &value))
+        }
     }
     fn try_expr(&mut self, inner: &Expr, ty: &Ty) -> Option<Value> {
         let value = self.expr(inner)?;
@@ -1632,6 +1633,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let llvm = self.module.llvm(&args[0].ty);
                 self.store_raw(&args[0].ptr, &right, &llvm);
                 self.transfer(&args[1], &old);
+                self.unit()
+            }
+            Builtin::PrimitiveAssign(operator) => {
+                let [target, right] = args else {
+                    unreachable!("primitive update operands")
+                };
+                let old = self.load(target);
+                let rhs = self.load(right);
+                let updated = self.eager_binary(operator, (&target.ty, &right.ty), &old, &rhs);
+                self.store_raw(&target.ptr, &updated, &self.module.llvm(&target.ty));
                 self.unit()
             }
             Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),

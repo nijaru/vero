@@ -1,11 +1,48 @@
-use super::{FunctionChecker, inputs::Operand};
+use super::{FunctionChecker, inputs::Operand, preparation::CallOperand};
 use crate::{
     ast,
-    ir::{self, ExprKind, OperandStorage, PreparedOperand, Ty},
+    ir::{self, Expr, ExprKind, OperandStorage, PreparedOperand, Ty},
     source::{Diagnostic, Result, Span},
 };
 
 impl FunctionChecker<'_> {
+    pub(super) fn compound_assignment(
+        &mut self,
+        operator: ast::Binary,
+        target: &ast::Expr,
+        value: &ast::Expr,
+        span: Span,
+    ) -> Result<Expr> {
+        let address = self.expr_access(target, None, false)?;
+        if !self.program.inhabited(&address.ty) {
+            let scope = self.hypothetical();
+            let mut value = self.expr(value, None)?;
+            self.finish_hypothetical_operands(scope, std::iter::once(&mut value), span)?;
+            return Ok(address);
+        }
+
+        // The primitive in-place operation uses the ordinary call lifecycle:
+        // reserve the selected address, acquire the RHS, then activate once.
+        let base = self.active_arguments.len();
+        let target = self.reserve_call_address(address, target.span, false)?;
+        let value = self.expr(value, None)?;
+        let value = self.own_argument(value)?;
+        let continuing = self.program.inhabited(&value.ty);
+        let mut args =
+            self.unpack_call_operands(base, vec![target, CallOperand::Value(Box::new(value))]);
+        if continuing {
+            self.activate_call_operands(&mut args)?;
+            self.validate_inference(span)?;
+        }
+        self.active_arguments.truncate(base);
+        Ok(self.invocation(
+            ir::Call::Builtin(ir::Builtin::PrimitiveAssign(operator)),
+            args,
+            Ty::Unit,
+            span,
+        ))
+    }
+
     pub(super) fn assignment(
         &mut self,
         target: &ast::Expr,

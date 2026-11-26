@@ -801,6 +801,7 @@ impl Expr {
                 Call::Builtin(builtin) => match builtin {
                     Builtin::Replace
                     | Builtin::Swap
+                    | Builtin::PrimitiveAssign(_)
                     | Builtin::Bytes
                     | Builtin::List
                     | Builtin::Argument
@@ -953,6 +954,7 @@ pub(crate) enum Call {
 pub(crate) enum Builtin {
     Replace,
     Swap,
+    PrimitiveAssign(crate::ast::Binary),
     Bytes,
     List,
     Argument,

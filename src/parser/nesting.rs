@@ -177,7 +177,7 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                                 push(Node::Block(block));
                             }
                         }
-                        StmtKind::Assign { target, value } => {
+                        StmtKind::Assign { target, value, .. } => {
                             push(Node::Expr(target));
                             push(Node::Expr(value));
                         }

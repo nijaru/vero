@@ -154,7 +154,7 @@ impl Plan {
                         self.block(otherwise, tokens);
                     }
                 }
-                StmtKind::Assign { target, value } => {
+                StmtKind::Assign { target, value, .. } => {
                     self.expr(target, tokens);
                     self.expr(value, tokens);
                 }

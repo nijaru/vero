@@ -207,6 +207,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::DotDotEq
         | Kind::FatArrow
         | Kind::Assign
+        | Kind::CompoundAssign(_)
         | Kind::Plus
         | Kind::Minus
         | Kind::Star

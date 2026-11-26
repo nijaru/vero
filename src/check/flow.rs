@@ -198,7 +198,19 @@ impl Flow {
                     }
                     self.expression(value, live)
                 }
-                StmtKind::Assign { target, value } => {
+                StmtKind::Assign {
+                    operator: Some(_),
+                    target,
+                    value,
+                } => {
+                    let before_rhs = self.expression(value, live);
+                    self.expression(target, before_rhs)
+                }
+                StmtKind::Assign {
+                    operator: None,
+                    target,
+                    value,
+                } => {
                     // Only exact owned local/static fields replace a known
                     // subtree. An Element path can name coexistent members.
                     if let Some(place) = self.local_places.get(&target.span)
@@ -640,9 +652,18 @@ impl Resolver {
                     self.pattern(pattern, *mutable, &mut BTreeSet::new())?;
                     self.pattern_bindings.clear();
                 }
-                StmtKind::Assign { target, value } => {
-                    self.expression(value)?;
-                    self.expression(target)?;
+                StmtKind::Assign {
+                    operator,
+                    target,
+                    value,
+                } => {
+                    if operator.is_some() {
+                        self.expression(target)?;
+                        self.expression(value)?;
+                    } else {
+                        self.expression(value)?;
+                        self.expression(target)?;
+                    }
                 }
                 StmtKind::Return(value) | StmtKind::Expr(value) => self.expression(value)?,
                 StmtKind::Break { label, value } => {
@@ -935,7 +956,12 @@ mod tests {
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
         let syntax = function("fn f(p:mut[static] I64,value:I64)->void{deref p=value}");
         let flow = resolve(&syntax).unwrap();
-        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+        let StmtKind::Assign {
+            operator: None,
+            target,
+            value,
+        } = &syntax.body.statements[0].kind
+        else {
             panic!("assignment");
         };
         assert_eq!(flow.after[&value.span], Live::from([0]));
@@ -944,7 +970,12 @@ mod tests {
         let syntax =
             function("fn f(slot:mut I64,value:I64)->void{deref slot=value; use(deref slot)}");
         let flow = resolve(&syntax).unwrap();
-        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+        let StmtKind::Assign {
+            operator: None,
+            target,
+            value,
+        } = &syntax.body.statements[0].kind
+        else {
             panic!("assignment");
         };
         assert_eq!(flow.after[&target.span], Live::from([0]));
@@ -952,7 +983,12 @@ mod tests {
 
         let syntax = function("fn f(var slot:I64,value:I64)->void{slot=value; use(slot)}");
         let flow = resolve(&syntax).unwrap();
-        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+        let StmtKind::Assign {
+            operator: None,
+            target,
+            value,
+        } = &syntax.body.statements[0].kind
+        else {
             panic!("assignment");
         };
         assert!(flow.after[&target.span].is_empty());
@@ -960,7 +996,12 @@ mod tests {
 
         let syntax = function("fn f()->void{deref {let lhs=pointer();lhs}={let rhs=1;rhs}}");
         let flow = resolve(&syntax).unwrap();
-        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+        let StmtKind::Assign {
+            operator: None,
+            target,
+            value,
+        } = &syntax.body.statements[0].kind
+        else {
             panic!("assignment");
         };
         let ExprKind::Deref(target) = &target.kind else {

@@ -86,6 +86,49 @@ impl Elaborator<'_> {
         })
     }
 
+    fn numeric_operand(&mut self, operator: Binary, span: Span) -> Ty {
+        if matches!(
+            operator,
+            Binary::Rem
+                | Binary::BitAnd
+                | Binary::BitXor
+                | Binary::BitOr
+                | Binary::Shl
+                | Binary::Shr
+        ) {
+            self.numbers.integer_variable(span)
+        } else {
+            self.numbers.variable(span)
+        }
+    }
+
+    pub(super) fn compound_assignment(
+        &mut self,
+        operator: Binary,
+        target: &ast::Expr,
+        right: &ast::Expr,
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        let domain = self.numeric_operand(operator, span);
+        let target_ty = self.expr(target, None, true, admitted)?;
+        self.constrain(&target_ty, &domain, target.span)?;
+        let continuing = self.inhabited(&target_ty) != Some(false);
+        let right_ty = if matches!(operator, Binary::Shl | Binary::Shr) {
+            self.numbers.integer_variable(right.span)
+        } else if continuing {
+            target_ty
+        } else {
+            domain
+        };
+        let right = self.expr(right, Some(&right_ty), true, admitted && continuing)?;
+        Ok(if continuing && self.inhabited(&right) != Some(false) {
+            Ty::Unit
+        } else {
+            Ty::Never
+        })
+    }
+
     pub(super) fn binary(
         &mut self,
         operator: Binary,
@@ -101,18 +144,8 @@ impl Elaborator<'_> {
         } else {
             Some(if short_circuit {
                 Ty::Bool
-            } else if matches!(
-                operator,
-                Binary::Rem
-                    | Binary::BitAnd
-                    | Binary::BitXor
-                    | Binary::BitOr
-                    | Binary::Shl
-                    | Binary::Shr
-            ) {
-                self.numbers.integer_variable(span)
             } else {
-                self.numbers.variable(span)
+                self.numeric_operand(operator, span)
             })
         };
         let left_ty = self.expr(left, wanted.as_ref(), true, admitted)?;

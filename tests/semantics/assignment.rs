@@ -1,4 +1,4 @@
-use crate::support;
+use crate::{rejected_at, support};
 use std::process::Command;
 use support::{Directory, expect};
 use vero::check_source;
@@ -128,4 +128,109 @@ fn main()->I64{
         "assignment-target-exit",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"2\n1\n", b"");
+}
+
+#[test]
+fn native_compound_assignment_reserves_the_place_then_updates_or_cancels() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/assignment/compound.vro"),
+        "compound-assignment",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n21\n43\n",
+        b"",
+    );
+}
+
+#[test]
+fn compound_assignment_rejects_conflicts_and_nonprimitive_targets() {
+    for (source, code, message, operation) in [
+        (
+            "fn bad() { var x: int = 1; x += { x = 7; 2 } }",
+            "B002",
+            "protects reserved storage",
+            "x = 7",
+        ),
+        (
+            "fn bad() { var xs: List[int] = list(); xs[0] += { xs.push(1); 2 } }",
+            "B002",
+            "protects reserved storage",
+            "xs.push(1)",
+        ),
+        (
+            "fn bad() { var x: I64 = 1; let p = ref x; x += 2; let _ = deref p }",
+            "B002",
+            "live loan",
+            "x += 2",
+        ),
+        (
+            "fn bad(ref x: int) { x += 1 }",
+            "B004",
+            "modification requires",
+            "x += 1",
+        ),
+        (
+            "fn bad(var x: mut int) { x += 1 }",
+            "T001",
+            "found mut",
+            "x += 1",
+        ),
+        (
+            "fn bad() { var x: F32 = 1.0; x %= 1.0 }",
+            "T001",
+            "found F32",
+            "x %= 1.0",
+        ),
+        (
+            "fn bad() { var x: I64 = 1; x += U8.from(1) }",
+            "T001",
+            "expected I64, found U8",
+            "U8.from(1)",
+        ),
+        (
+            "fn bad() { var x: I64 = 1; let result = (x += 1) }",
+            "parse",
+            "expected ')'",
+            "x += 1",
+        ),
+    ] {
+        rejected_at(source, code, message, operation);
+    }
+}
+
+#[test]
+fn native_compound_assignment_traps_at_the_place_before_rhs_and_checks_overflow() {
+    for (source, stdout, trap) in [
+        (
+            "fn main() -> Result[void, IoError] { var xs: List[int] = list(); xs[0] += { print_i64(99)?; 2 }; Ok(()) }",
+            b"".as_slice(),
+            "vero trap: index out of bounds",
+        ),
+        (
+            "fn main() -> Result[void, IoError] { var n: I8 = 127; n += { print_i64(1)?; 1 }; Ok(()) }",
+            b"1\n".as_slice(),
+            "vero trap: integer arithmetic overflow or zero divisor",
+        ),
+    ] {
+        let directory = Directory::new();
+        let binary = directory.build(source, "compound-trap");
+        let output = Command::new(binary).output().unwrap();
+        assert_eq!(output.status.code(), Some(70), "{output:?}");
+        assert_eq!(output.stdout, stdout, "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).starts_with(trap),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn formatter_keeps_compound_assignment_as_one_operator() {
+    let formatted = vero::format_source("fn half(mut x: I64){x>>=1}").unwrap();
+    assert!(formatted.contains("x >>= 1"), "{formatted}");
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    check_source(&formatted).unwrap();
 }

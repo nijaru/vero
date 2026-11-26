@@ -19,7 +19,7 @@ fn valid_level(level: ByteView) -> Bool {
         if byte < b'A' or byte > b'Z' {
             return false
         }
-        i = i + 1
+        i += 1
     }
     true
 }
@@ -36,8 +36,8 @@ fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] 
         let count = counts.try_get_or_insert(level, 0) catch refusal => {
             return Err(SummaryError.Allocation(refusal.error))
         }
-        deref count = deref count + 1
-        line_number = line_number + 1
+        deref count += 1
+        line_number += 1
     }
     Ok(counts)
 }
@@ -74,7 +74,7 @@ fn main() -> Result[I64, IoError] {
         output.write_all(b"\t")?
         output.write_int(deref counts.value_at(index))?
         output.write_all(b"\n")?
-        index = index + 1
+        index += 1
     }
     Ok(0)
 }

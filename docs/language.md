@@ -926,8 +926,19 @@ Joins and loop backedges preserve field initialization together with actual
 borrowing alternatives. Repeated field extraction without proved repair rejects.
 Replacement destroys an old field only on paths where it is present, then installs
 the new value on every continuing path.
-The [accepted compound assignments](core-design.md#compound-assignment) are not
-implemented: their place-first in-place call contract is distinct from plain =.
+Primitive compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`,
+`<<=`, `>>=`) are statements. Unlike `=`, they evaluate and reserve the written
+place first. Then they evaluate the RHS, activate the exclusive access, and update
+that same place. For example, `x += x` can read `x` on the RHS, but a conflicting
+write or a loan still live at activation rejects. Rebinding an independent
+reference slot during the RHS does not retarget the update. An early RHS exit
+cancels the reservation before cleanup and leaves the update unperformed.
+
+The place must have the exact primitive type: use `deref p += 1` for an ordinary
+reference descriptor or `x += 1` for a writable target binding. Numeric types,
+mixed-width shift counts and traps follow the corresponding binary operators.
+User-defined [compound assignment traits](core-design.md#compound-assignment) are
+not implemented.
 
 `replace[T](target: mut T,value: T) -> T` returns the initialized target's old
 owner while installing the new owner without destruction. `swap[T](left: mut T,

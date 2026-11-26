@@ -1324,7 +1324,13 @@ impl<'a> Parser<'a> {
                 Kind::Origin(_) if self.labeled_while() => self.while_stmt()?,
                 _ => {
                     let value = self.expr(0, true, false)?;
-                    if self.eat(&Kind::Assign).is_some() {
+                    let assignment = match self.peek().kind {
+                        Kind::Assign => Some(None),
+                        Kind::CompoundAssign(operator) => Some(Some(operator)),
+                        _ => None,
+                    };
+                    if let Some(operator) = assignment {
+                        self.bump();
                         if !matches!(
                             value.kind,
                             ExprKind::Name(_)
@@ -1342,6 +1348,7 @@ impl<'a> Parser<'a> {
                         Stmt {
                             span: value.span.join(rhs.span),
                             kind: StmtKind::Assign {
+                                operator,
                                 target: value,
                                 value: rhs,
                             },
@@ -3460,7 +3467,7 @@ pub fn handle(var
         let block = body(
             "deref slot = ref ref value\n(deref slot).field = deref other\n(deref slot).method()",
         );
-        let StmtKind::Assign { target, value } = &block.statements[0].kind else {
+        let StmtKind::Assign { target, value, .. } = &block.statements[0].kind else {
             panic!()
         };
         assert!(matches!(target.kind, ExprKind::Deref(_)));

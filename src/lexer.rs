@@ -1,4 +1,7 @@
-use crate::source::{Diagnostic, Result, Span};
+use crate::{
+    ast::Binary,
+    source::{Diagnostic, Result, Span},
+};
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind<'a> {
@@ -53,6 +56,7 @@ pub(crate) enum Kind<'a> {
     Arrow,
     FatArrow,
     Assign,
+    CompoundAssign(Binary),
     Question,
     Plus,
     Minus,
@@ -234,31 +238,31 @@ fn scan<'a>(
                 b'.' => Kind::Dot,
                 b';' => Kind::Semi,
                 b'?' => Kind::Question,
-                b'+' => Kind::Plus,
-                b'*' => Kind::Star,
-                b'/' => Kind::Slash,
-                b'%' => Kind::Percent,
+                b'+' => lexer.operator(Kind::Plus, Binary::Add),
+                b'*' => lexer.operator(Kind::Star, Binary::Mul),
+                b'/' => lexer.operator(Kind::Slash, Binary::Div),
+                b'%' => lexer.operator(Kind::Percent, Binary::Rem),
                 b'-' if lexer.take(b'>') => Kind::Arrow,
-                b'-' => Kind::Minus,
+                b'-' => lexer.operator(Kind::Minus, Binary::Sub),
                 b'=' if lexer.take(b'>') => Kind::FatArrow,
                 b'=' if lexer.take(b'=') => Kind::Eq,
                 b'=' => Kind::Assign,
                 b'!' if lexer.take(b'=') => Kind::Ne,
-                b'<' if lexer.take(b'<') => Kind::Shl,
+                b'<' if lexer.take(b'<') => lexer.operator(Kind::Shl, Binary::Shl),
                 b'<' if lexer.take(b'=') => Kind::Le,
                 b'<' => Kind::Lt,
-                b'>' if lexer.take(b'>') => Kind::Shr,
+                b'>' if lexer.take(b'>') => lexer.operator(Kind::Shr, Binary::Shr),
                 b'>' if lexer.take(b'=') => Kind::Ge,
                 b'>' => Kind::Gt,
                 b'&' if lexer.take(b'&') => {
                     return Err(lexer.error(start, lexer.offset, "unsupported token '&&'"));
                 }
-                b'&' => Kind::Amp,
+                b'&' => lexer.operator(Kind::Amp, Binary::BitAnd),
                 b'|' if lexer.take(b'|') => {
                     return Err(lexer.error(start, lexer.offset, "unsupported token '||'"));
                 }
-                b'|' => Kind::Pipe,
-                b'^' => Kind::Caret,
+                b'|' => lexer.operator(Kind::Pipe, Binary::BitOr),
+                b'^' => lexer.operator(Kind::Caret, Binary::BitXor),
                 b'~' => Kind::Tilde,
                 _ => {
                     // start is a UTF-8 boundary even when the byte is non-ASCII.
@@ -466,6 +470,14 @@ impl<'a> Lexer<'a> {
 
     fn error(&self, start: usize, end: usize, message: impl Into<String>) -> Diagnostic {
         Diagnostic::new(self.span(start, end), "lex", message)
+    }
+
+    fn operator(&mut self, plain: Kind<'a>, op: Binary) -> Kind<'a> {
+        if self.take(b'=') {
+            Kind::CompoundAssign(op)
+        } else {
+            plain
+        }
     }
 
     fn take(&mut self, byte: u8) -> bool {
