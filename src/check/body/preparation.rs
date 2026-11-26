@@ -111,6 +111,32 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
+    pub(super) fn prepare_product_field(
+        &mut self,
+        syntax: &crate::ast::Expr,
+        ty: &Ty,
+    ) -> Result<CallOperand> {
+        if matches!(
+            ty,
+            Ty::Reference {
+                access: Access::Exclusive,
+                ..
+            }
+        ) && let crate::ast::ExprKind::Borrow {
+            exclusive: true,
+            place,
+        } = &syntax.kind
+        {
+            let address = self.expr_access(place, None, false)?;
+            return self.reserve_call_address(address, syntax.span, false);
+        }
+        let value = self.expr(syntax, Some(ty))?;
+        let value = self.own(value)?;
+        self.active_values
+            .extend(value.borrowing.positions().cloned());
+        Ok(CallOperand::Value(Box::new(value)))
+    }
+
     pub(super) fn reserve_call_address(
         &mut self,
         mut address: Expr,

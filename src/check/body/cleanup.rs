@@ -61,7 +61,9 @@ impl FunctionChecker<'_> {
         match &mut value.kind {
             ExprKind::Record { fields } => {
                 for (_, field) in fields {
-                    self.consume_temporary(field);
+                    if field.storage == OperandStorage::Owned {
+                        self.consume_temporary(&field.value);
+                    }
                 }
             }
             ExprKind::Construct {

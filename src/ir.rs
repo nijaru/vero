@@ -904,7 +904,7 @@ pub(crate) enum ExprKind {
         args: Vec<PreparedOperand>,
     },
     Record {
-        fields: Vec<(usize, Expr)>,
+        fields: Vec<(usize, PreparedOperand)>,
     },
     Construct {
         tag: Tag,

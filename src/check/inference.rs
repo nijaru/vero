@@ -477,8 +477,8 @@ impl Inference {
                 }
             }
             ir::ExprKind::Record { fields } => {
-                for (_, value) in fields {
-                    self.expression(value);
+                for (_, operand) in fields {
+                    self.expression(&mut operand.value);
                 }
             }
             ir::ExprKind::Construct { payload, .. } => {

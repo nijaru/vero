@@ -34,6 +34,57 @@ fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
     assert_eq!(error.code, "B002", "{error:?}");
 }
 
+#[test]
+fn products_activate_direct_borrows_after_later_fields() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Pair['a, 'b] { a: mut[a] I64, b: mut[b] I64, value: I64 }
+struct Trace { id: I64 }
+impl Drop for Trace {
+    fn drop(self: mut Trace) { let _ = print_i64(self.id) }
+}
+struct Guard['a] { target: mut[a] I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Guard['a]) { let _ = print_i64(deref self.target) }
+}
+fn abandon() -> I64 {
+    var n = 11
+    var guard = Guard {target: mut n}
+    let _ = (Trace {id: 7}, mut guard, { return 23 })
+}
+fn main() -> I64 {
+    var n = 1
+    var m = 2
+    let pair = Pair {b: mut m, a: mut n, value: n + m}
+    deref pair.a = pair.value
+    deref pair.b = 8
+    assert(n == 3 and m == 8)
+    var parent = mut n
+    let pair = ((mut deref parent), { parent = mut m; deref parent + 1 })
+    deref pair.0 = pair.1
+    assert(n == 9 and deref parent == 8)
+    assert(abandon() == 23)
+    0
+}
+"#,
+        "product-preparation",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n11\n", b"");
+
+    for (expression, reason) in [
+        ("(mut n, { n=9; 0 })", "protects reserved storage"),
+        ("(mut n, mut n)", "protects reserved storage"),
+        ("(({mut n}), n+1)", "live loan"),
+        ("((mut n,), n+1)", "live loan"),
+    ] {
+        let source = format!("fn main()->I64{{var n=1;let _={expression};0}}");
+        let error = vero::check_source(&source).err().expect("invalid product");
+        assert_eq!(error.code, "B002", "{expression}: {error:?}");
+        assert!(error.message.contains(reason), "{expression}: {error:?}");
+    }
+}
+
 const HEADER: &str = "fn set_to(slot:mut I64,value:I64)->void{deref slot=value}\nfn pair(a:mut I64,b:mut I64)->void{deref a=1;deref b=2}";
 
 #[test]

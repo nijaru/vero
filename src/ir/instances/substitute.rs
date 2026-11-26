@@ -204,7 +204,15 @@ impl Substitute<'_> {
             ExprKind::Record { fields } => ExprKind::Record {
                 fields: fields
                     .iter()
-                    .map(|(field, expr)| (*field, self.expr(expr)))
+                    .map(|(field, operand)| {
+                        (
+                            *field,
+                            super::super::PreparedOperand {
+                                value: self.expr(&operand.value),
+                                storage: operand.storage,
+                            },
+                        )
+                    })
                     .collect(),
             },
             ExprKind::Construct { tag, payload } => ExprKind::Construct {

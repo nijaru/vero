@@ -1224,8 +1224,11 @@ impl<'a> FunctionChecker<'a> {
                     ),
                     _ => unreachable!("product construction"),
                 };
-                let base = self.active_values.len();
+                let base = self.active_arguments.len();
+                let live_values = self.active_values.len();
+                let mut indices = Vec::new();
                 let mut values = Vec::new();
+                let mut expected_fields = Vec::new();
                 let mut stopped = false;
                 let mut isolated = None;
                 for (field, syntax) in fields {
@@ -1237,47 +1240,50 @@ impl<'a> FunctionChecker<'a> {
                     } else {
                         self.program.field_type(&ty, field)
                     };
-                    let value = self.expr(syntax, Some(&field_ty))?;
-                    let value = self.own(value)?;
-                    stopped |= !self.program.inhabited(&value.ty);
-                    self.active_values
-                        .extend(value.borrowing.positions().cloned());
-                    values.push((field, value));
+                    let operand = self.prepare_product_field(syntax, &field_ty)?;
+                    stopped |= !self.program.inhabited(&self.call_operand_type(&operand).0);
+                    indices.push(field);
+                    expected_fields.push(field_ty);
+                    values.push(operand);
                 }
+                let mut values = self.unpack_call_operands(base, values);
                 if let Some((scope, start)) = isolated {
                     self.finish_hypothetical_operands(
                         scope,
-                        values[start..].iter_mut().map(|(_, value)| value),
+                        values[start..].iter_mut().map(|operand| &mut operand.value),
                         span,
                     )?;
                 }
-                self.active_values.truncate(base);
                 if let Some(index) = values
                     .iter()
-                    .position(|(_, value)| !self.program.inhabited(&value.ty))
+                    .position(|operand| !self.program.inhabited(&operand.value.ty))
                 {
+                    self.active_arguments.truncate(base);
+                    self.active_values.truncate(live_values);
                     values.truncate(index + 1);
-                    let terminal = values.pop().expect("diverging initializer").1;
+                    let terminal = values.pop().expect("diverging initializer").value;
                     self.expression(
                         Ty::Never,
                         ExprKind::Sequence {
-                            prefix: values
-                                .into_iter()
-                                .map(|(_, value)| ir::PreparedOperand {
-                                    value,
-                                    storage: ir::OperandStorage::Owned,
-                                })
-                                .collect(),
+                            prefix: values,
                             terminal: Box::new(terminal),
                         },
                         span,
                     )
                 } else {
+                    self.activate_call_operands(&mut values)?;
+                    self.active_arguments.truncate(base);
+                    self.active_values.truncate(live_values);
                     let mut borrowing = Borrowing::default();
-                    for (field, value) in &values {
-                        borrowing.embed(Component::Field(*field), &value.borrowing);
+                    let mut fields = Vec::new();
+                    for ((field, operand), expected) in
+                        indices.into_iter().zip(values).zip(expected_fields)
+                    {
+                        let operand = self.coerce_call_operand(operand, &expected)?;
+                        borrowing.embed(Component::Field(field), &operand.value.borrowing);
+                        fields.push((field, operand));
                     }
-                    let mut value = self.expression(ty, ExprKind::Record { fields: values }, span);
+                    let mut value = self.expression(ty, ExprKind::Record { fields }, span);
                     value.borrowing = borrowing;
                     value
                 }

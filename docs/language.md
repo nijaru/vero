@@ -826,7 +826,11 @@ exclusive reborrow. Borrowed target-binding leaves from the accepted
 [reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses) feeding an exclusive input, and for an exclusive
-dot-receiver adjustment. A shared view of an explicit `mut` expression instead checks
+dot-receiver adjustment. Record and tuple literals also reserve a direct
+`mut place` initializer for an exclusive field. They prepare fields in written
+order and activate the reservations together after the last field. A nested
+product activates at its own boundary; a block that returns a reference
+already formed that borrow. Early exits cancel pending addresses before cleanup. A shared view of an explicit `mut` expression instead checks
 that actual exclusive request before weakening it.
 An independently known `mut Slice[T]` input also accepts `mut list_place` or
 an existing `mut List[T]` descriptor. A direct `mut list_place` at a call

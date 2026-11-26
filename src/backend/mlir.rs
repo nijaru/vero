@@ -1068,10 +1068,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
             } => return self.invocation(target, args, &expr.ty),
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
-                // Constructor fields take values, with the same written-order
-                // preparation and early-exit cleanup as taking call arguments.
-                for (field, value) in fields {
-                    prepared.push((*field, self.prepare_owned(value)?));
+                // Capture addresses in written order; materialize descriptors
+                // only after every initializer completes.
+                for (field, operand) in fields {
+                    prepared.push((*field, self.prepare(operand)?));
                 }
                 let output = self.slot(&expr.ty, true);
                 let llvm = self.module.llvm(&output.ty);
@@ -1079,7 +1079,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.store_raw(&output.ptr, &zero, &llvm);
                 for (field, value) in prepared {
                     let destination = self.field(&output, field);
-                    self.transfer(&destination, &value);
+                    match value {
+                        NativeOperand::Value(value) => self.transfer(&destination, &value),
+                        NativeOperand::Address { bits, ty } => {
+                            let llvm = self.module.llvm(&ty);
+                            self.store_raw(&destination.ptr, &bits, &llvm);
+                        }
+                    }
                 }
                 self.initialized(&output, true);
                 output

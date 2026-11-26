@@ -242,8 +242,8 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
             }
         }
         ExprKind::Record { fields } => {
-            for (_, value) in fields {
-                collect_expr_types(program, value, types);
+            for (_, operand) in fields {
+                collect_expr_types(program, &operand.value, types);
             }
         }
         ExprKind::Construct { payload, .. } => {
@@ -444,7 +444,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                     pending.extend(args.iter().map(|operand| Node::Expr(&operand.value)));
                 }
                 ExprKind::Record { fields } => {
-                    pending.extend(fields.iter().map(|(_, expr)| Node::Expr(expr)))
+                    pending.extend(fields.iter().map(|(_, operand)| Node::Expr(&operand.value)))
                 }
                 ExprKind::Construct { payload, .. } => {
                     pending.extend(payload.iter().map(|expr| Node::Expr(expr)))

@@ -231,7 +231,7 @@ impl FunctionChecker<'_> {
             };
             let sources = fields
                 .iter()
-                .filter_map(|(_, value)| policy_source(value))
+                .filter_map(|(_, operand)| policy_source(&operand.value))
                 .filter(|local| *local != arm.bindings[0].local)
                 .collect::<std::collections::BTreeSet<_>>();
             if sources
@@ -259,7 +259,8 @@ impl FunctionChecker<'_> {
             return false;
         };
         let mut unique = std::collections::BTreeSet::new();
-        for (field, value) in fields {
+        for (field, operand) in fields {
+            let value = &operand.value;
             if owners.contains(field) {
                 let Some(source) = policy_source(value) else {
                     return false;
@@ -294,7 +295,8 @@ impl FunctionChecker<'_> {
                 return false;
             };
             let mut next = None;
-            for (field, value) in fields {
+            for (field, operand) in fields {
+                let value = &operand.value;
                 if field == index {
                     next = Some(value);
                 } else if !literal_metadata(value) {
