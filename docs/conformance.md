@@ -151,6 +151,33 @@ Two interleaved release runs per variant overlapped: 19.4–20.7 s before and
 19.8 s after. The change was discarded. The remaining cost does not justify
 another local shortcut without a profile identifying a larger source of work.
 
+At `6fe1c3c` on macOS arm64, a five-second, 5 ms interval sample of release
+checking still put `Position::cmp` at the top of the leaf stack counts, with
+allocation/free also prominent. Two follow-up changes were measured separately
+in three alternating pairs and discarded: short-circuiting private-column
+support checks (lender median 19.6 s baseline vs. 20.0 s changed), and grouping
+sorted layouts by exact binding keys to avoid comparing keys on every pair
+(21.1 s baseline vs. 21.3 s changed). Seven paired CSV checks per probe showed
+no material difference (116–128 ms medians). These do not support another local
+factoring shortcut; they do not rule out a different representation or analysis.
+
+To reproduce the imported workload from the repository root, assemble the same
+three-file fixture as the integration test. Checking `lending.vro` in place fails
+because `source.vro` imports the example pool as a local fixture file.
+
+```sh
+cargo build --locked --release --bin vero
+(
+  fixture=$(mktemp -d)
+  trap 'rm -rf "$fixture"' EXIT
+  cp examples/resources/pool.vro tests/fixtures/borrowed_lease_lending/source.vro \
+    tests/fixtures/borrowed_lease_lending/lending.vro "$fixture/"
+  time target/release/vero check "$fixture/lending.vro"
+)
+```
+
+Expect `checked 7 source file(s)` and empty compiler stderr.
+
 ### Small-program native build profile
 
 On 2026-11-18 at `fbb6f20`, macOS arm64 / Apple M3 Max, Rust 1.100.0,
