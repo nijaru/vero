@@ -2115,7 +2115,10 @@ the same acquired item, including its loans. Neither path runs an element's Drop
 inside the operation. A direct call checks the append and refusal paths together.
 Matching its result can retain this distinction through a local binding and move:
 after dropping the refused lease, its pool can be checked out while the earlier
-members remain in the list. Selecting the tag does not undo intervening writes.
+members remain in the list. This works for the lease examples with either owned
+or borrowed buffer payloads. A failed first push also permits normal cleanup
+of the still-empty list on early return. Selecting the tag does not undo
+intervening writes.
 Replacing the result does not make the new tag evidence about the original call.
 Ordinary wrappers and function pointers do not gain the direct-call effect, and
 coarse writes to the same population can still lose this precision. The result is

@@ -2,6 +2,7 @@
 //! still held. This is not a source-level selected element or a copied owner.
 use super::{Destruction, FunctionChecker};
 use crate::{
+    check::body::capabilities::Supply,
     ir::{
         Place, PlaceRoot, Ty,
         borrowing::{Borrowing, Component},
@@ -74,6 +75,26 @@ impl FunctionChecker<'_> {
         self.complete_storage_projection(population, &collection, span);
         let contents = self.contents(population, &collection, span);
         if !contents.may_contain(&[Component::Element]) {
+            return Ok(());
+        }
+        // A selected outcome can exclude all members in Current even when the
+        // joined shape still has an envelope. A descriptor reached only by
+        // product fields must occur in every member. Require typed absence of
+        // that entire role, not missing DATA or an absent optional payload.
+        if contents.components().any(|(path, _)| {
+            let [Component::Element, fields @ ..] = path else {
+                return false;
+            };
+            fields
+                .iter()
+                .all(|part| matches!(part, Component::Field(_)))
+                && Supply::alternatives(
+                    contents
+                        .positions_at(path)
+                        .map(|position| &self.capabilities.value(position).supply),
+                )
+                .is_absent()
+        }) {
             return Ok(());
         }
         let scope: Shared<_> = MemberScope::new(site, population.clone()).into();

@@ -55,6 +55,41 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
 }
 
 #[test]
+fn owned_buffer_refusal_follows_the_saved_outcome_and_keeps_other_loans() {
+    let directory = Directory::new();
+    libraries(&directory);
+    let source = include_str!("../../examples/resources/leases.vro");
+    let moved = source.replace(
+        "match inserted {",
+        "let saved = move inserted\n        match saved {",
+    );
+    assert_ne!(source, moved);
+    vero::compile(&directory.write("moved.vro", &moved)).unwrap_or_else(|error| panic!("{error}"));
+    let checkout = "let Ok(again) = second.checkout()";
+    for (name, invalid, conflict) in [
+        (
+            "prefix",
+            moved.replace(checkout, "let Ok(again) = first.checkout()"),
+            "let Ok(again) = first.checkout()",
+        ),
+        (
+            "refused-still-live",
+            moved.replace("let _ = refusal\n                ", "").replace(
+                "return Ok(5)\n            },",
+                "assert(refusal.item.get().at(0) == 66)\n                return Ok(5)\n            },",
+            ),
+            checkout,
+        ),
+    ] {
+        assert_ne!(invalid, moved);
+        let error = vero::compile(&directory.write(&format!("{name}.vro"), invalid))
+            .err()
+            .expect("the live loan must block checkout");
+        assert!(error.contains(": B002:") && error.contains(conflict), "{error}");
+    }
+}
+
+#[test]
 fn returned_borrow_free_payloads_keep_their_own_drop_hooks() {
     let directory = Directory::new();
     libraries(&directory);

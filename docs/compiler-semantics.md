@@ -122,7 +122,11 @@ Reservation preserves member graphs. Push joins insertion and refusal after
 argument activation; only insertion changes the collection, and refusal returns
 the acquired item. The checked standard declarations must delegate to these
 primitives. A saved outcome can select current correlated facts, not replay an
-earlier storage state. Function pointers retain ordinary interface checking.
+earlier storage state. When cleanup of an exact list finds a mandatory member
+descriptor provably absent in every remaining world, there is no member hook to
+check, even if the joined shape still describes possible members. Missing DATA or
+an absent field behind a variant or nested collection is not this proof.
+Function pointers retain ordinary interface checking.
 
 The prelude also loads keyed `std.core`, `std.option` and `std.slice` once for memory
 and file graphs. Option is an ordinary nominal enum, not a Ty variant or Result alias.

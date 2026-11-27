@@ -89,12 +89,13 @@ cargo run --locked -- run examples/resources/leases.vro
 ```
 
 It prints `A`, `A`, `B` on separate lines and exits zero. The first line reads
-through a short getter. Before checking out either buffer, the example reserves
-both list slots, exiting with status 5 on refusal. Neither subsequent push needs
-allocation. Collection cleanup returns each buffer to its original pool; the last two lines check those buffers out again. A live getter still
-prevents consuming the collection, and a pool remains borrowed while its lease
-is in the collection. Tests also use owned payloads with Drop hooks: returning
-them to their pools does not destroy them early or run their hooks twice.
+through a short getter. Collection cleanup returns each buffer to its original
+pool; the last two lines check those buffers out again. On allocation refusal the
+example exits with status 5. If the second push fails, it drops the refused lease,
+then checks out that buffer again while the first lease is still in the list.
+A live getter still prevents consuming the collection. Tests also use owned
+payloads with Drop hooks: returning them to their pools does not destroy them
+early or run their hooks twice.
 
 These pools own their buffers. For pools that borrow buffers stored elsewhere,
 use the next example.
