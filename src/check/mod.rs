@@ -517,6 +517,10 @@ impl Names<'_> {
             "assert" => crate::stdlib::Module::Core,
             _ => return None,
         };
+        self.standard_symbol(standard, name)
+    }
+
+    fn standard_symbol(&self, standard: crate::stdlib::Module, name: &str) -> Option<Symbol> {
         let module = self
             .inputs
             .iter()

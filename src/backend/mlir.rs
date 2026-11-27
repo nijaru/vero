@@ -1578,6 +1578,46 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(&value, true);
         value
     }
+    fn list_reserve_result(
+        &mut self,
+        status: &str,
+        operation: crate::ir::ListReserve,
+        ty: &Ty,
+    ) -> Value {
+        let Ty::Result(_, error_ty) = ty else {
+            unreachable!("checked reservation result")
+        };
+        let result = self.slot(ty, true);
+        let zero = self.constant(0);
+        let success = self.cmp("eq", status, &zero);
+        let ok = self.label();
+        let err = self.label();
+        let join = self.label();
+        self.cond(&success, &ok, &err);
+        self.mark(&ok);
+        let unit = self.unit();
+        let value = self.construct(ty, Tag::Ok, Some(&unit));
+        self.transfer(&result, &value);
+        self.br(&join);
+        self.mark(&err);
+        let one = self.constant(1);
+        let refused = self.cmp("eq", status, &one);
+        let oom = self.label();
+        let overflow = self.label();
+        self.cond(&refused, &oom, &overflow);
+        for (label, variant) in [
+            (oom, operation.out_of_memory),
+            (overflow, operation.capacity_overflow),
+        ] {
+            self.mark(&label);
+            let error = self.construct(error_ty, variant, None);
+            let value = self.construct(ty, Tag::Err, Some(&error));
+            self.transfer(&result, &value);
+            self.br(&join);
+        }
+        self.mark(&join);
+        result
+    }
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Option<Value> {
         // Collection, byte, and initialized exchange targets own descriptors.
         // Their trusted implementation accesses the declared referent, never
@@ -1849,7 +1889,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::Slice | Builtin::TrySlice | Builtin::TrySliceElements => {
                 self.slice_view(args, ty, !matches!(builtin, Builtin::Slice))
             }
-            Builtin::Push | Builtin::TryReserveList => {
+            Builtin::Push | Builtin::ReserveList(_) => {
                 let (site, length) = self.location();
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
@@ -1877,7 +1917,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     } else {
                         self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
                     };
-                    if matches!(builtin, Builtin::TryReserveList) {
+                    if let Builtin::ReserveList(operation) = builtin {
                         let additional = self.load(&args[1]);
                         let status = self
                             .rt(
@@ -1895,7 +1935,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                                 Some("i64"),
                             )
                             .unwrap();
-                        return Some(self.materialize(ty, &status));
+                        return Some(self.list_reserve_result(&status, operation, ty));
                     }
                     self.rt(
                         "k_rt_list_push",

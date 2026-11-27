@@ -229,6 +229,43 @@ fn list_bulk_copy_requires_copy_and_disjoint_arguments() {
 }
 
 #[test]
+fn list_reservation_preserves_borrowing_members_and_argument_preparation() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/allocation/borrowed_list_reservation.vro"),
+        "borrowed-list-reservation",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n31\n31\n1\n31\n31\n",
+        b"",
+    );
+}
+
+#[test]
+fn reserve_requires_exclusive_storage_and_keeps_member_loans() {
+    for setup in ["let element = ref rows[0]", "let element = mut rows[0]"] {
+        let source = format!(
+            "fn main() -> i64 {{ var rows = List[i64].new(); rows.push(7); {setup}; let _ = rows.reserve(0); deref element }}"
+        );
+        crate::rejected_at(&source, "B002", "live loan", "rows.reserve(0)");
+    }
+    let source = r#"
+struct Ticket[origin a] { backing: mut[a] i64 }
+fn main() {
+    var backing: i64 = 0
+    var items = List[_].new()
+    items.push(Ticket {backing: mut backing})
+    items.reserve(8) catch _ => { return () }
+    backing = 3
+    assert(deref items[0].backing == 3)
+}
+"#;
+    crate::rejected_at(source, "B002", "live loan", "backing = 3");
+}
+
+#[test]
 fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     let directory = Directory::new();
     let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std/alloc.vro");

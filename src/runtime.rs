@@ -1053,12 +1053,21 @@ mod tests {
 
     #[test]
     fn list_reservation_preserves_the_owner_on_each_allocation_failure() {
+        unsafe extern "C" fn dropped(context: *mut c_void, element: *mut c_void) {
+            // SAFETY: the test's callback context outlives the list. The live
+            // element has the i64 layout registered on insertion.
+            let trace = unsafe { &*context.cast::<Cell<(usize, i64)>>() };
+            let (count, sum) = trace.get();
+            trace.set((count + 1, sum + unsafe { *element.cast::<i64>() }));
+        }
+        let trace = Cell::new((0_usize, 0_i64));
+        let context = (&raw const trace).cast_mut().cast();
         let mut handle = ptr::null_mut();
         // SAFETY: handle is an exclusive, initially empty List[i64] owner with
-        // no loans or Drop callback. The pushed scalar is disjoint.
+        // no loans. The callback context lives through disposal; the scalar is disjoint.
         unsafe {
             let reserve = |handle: &mut *mut c_void, count| {
-                k_rt_list_try_reserve(handle, ptr::null_mut(), 8, 8, None, count, ptr::null(), 0)
+                k_rt_list_try_reserve(handle, context, 8, 8, Some(dropped), count, ptr::null(), 0)
             };
             for after in [0, 1] {
                 assert_eq!(refuse_allocation(after, || reserve(&mut handle, 8)), 1);
@@ -1071,10 +1080,10 @@ mod tests {
             let before = ALLOCATIONS.with(Cell::get);
             k_rt_list_push(
                 &mut handle,
-                ptr::null_mut(),
+                context,
                 8,
                 8,
-                None,
+                Some(dropped),
                 (&raw const value).cast(),
                 ptr::null(),
                 0,
@@ -1087,7 +1096,13 @@ mod tests {
             assert_eq!(k_rt_list_data(handle, 8), data);
             assert_eq!(k_rt_list_len(handle), 1);
             assert_eq!(*data.cast::<i64>(), value);
+            assert_eq!(trace.get(), (0, 0));
+            assert_eq!(reserve(&mut handle, 16), 0);
+            assert_eq!(k_rt_list_len(handle), 1);
+            assert_eq!(*k_rt_list_data(handle, 8).cast::<i64>(), value);
+            assert_eq!(trace.get(), (0, 0));
             k_rt_list_drop(handle);
+            assert_eq!(trace.get(), (1, value));
 
             let mut zst = ptr::null_mut();
             let reserve_zst = |slot: &mut *mut c_void| {

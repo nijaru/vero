@@ -2,16 +2,7 @@ import std.alloc.{AllocationError, PushError}
 
 impl [T] List[T] {
     pub fn reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
-        let status = self._list_try_reserve(additional)
-        if status == 0 {
-            Ok(())
-        } else {
-            if status == 1 {
-                Err(AllocationError.OutOfMemory)
-            } else {
-                Err(AllocationError.CapacityOverflow)
-            }
-        }
+        _reserve_list(self, additional)
     }
 
     pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {

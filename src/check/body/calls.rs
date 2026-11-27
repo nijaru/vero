@@ -121,6 +121,12 @@ impl FunctionChecker<'_> {
         Ok(value)
     }
 
+    pub(super) fn check_list_reserve(&mut self, receiver: &Expr) -> Result<()> {
+        // Relocation can invalidate element addresses even though the logical
+        // contents and their embedded dependencies do not change.
+        self.writable(&self.referent_place(receiver), receiver.span)
+    }
+
     fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
         let callee = match &callee.kind {
             ast::ExprKind::Bracket { base, .. } => base.as_ref(),
@@ -373,6 +379,9 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, header.output, span);
         if let ExprKind::Call { args, .. } = &mut expression.kind {
+            if matches!(builtin, Builtin::ReserveList(_)) {
+                self.check_list_reserve(&args[0].value)?;
+            }
             if matches!(builtin, Builtin::Push)
                 && let Ty::Reference { referent, .. } = &args[0].value.ty
                 && matches!(referent.as_ref(), Ty::List(_))

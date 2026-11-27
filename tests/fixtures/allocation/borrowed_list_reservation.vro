@@ -1,0 +1,64 @@
+import std.alloc.AllocationError
+
+struct Ticket[origin a] {
+    id: i64,
+    backing: mut[a] i64
+}
+
+impl [origin a] Drop for Ticket[origin a] {
+    fn drop(self: mut Ticket[origin a]) {
+        deref self.backing = self.id
+        let _ = print_i64(self.id)
+    }
+}
+
+fn request(length: int, grow: bool) -> int {
+    let _ = print_int(length)
+    if grow {
+        8
+    } else {
+        int.MAX
+    }
+}
+
+fn probe(grow: bool) -> Result[void, IoError] {
+    var backing: i64 = 0
+    {
+        var list = List[_].new()
+        list.push(Ticket {id: 31, backing: mut backing})
+        # Growth reallocates. An impossible request must leave that same member
+        # in place. The length read runs after the receiver is prepared.
+        match list.reserve(additional: request(list.len(), grow)) {
+            Ok(()) => {
+                assert(grow)
+            },
+            Err(error) => {
+                assert(not grow)
+                let .CapacityOverflow = error else {
+                    return Err(IoError.Argument)
+                }
+            }
+        }
+        assert(list.len() == 1 and list[0].id == 31)
+        assert(deref list[0].backing == 0)
+    }
+    print_i64(backing)
+}
+
+fn through_pointer() -> Result[void, AllocationError] {
+    var list = List[i64].new()
+    let reserve: fnptr(mut List[i64], int) -> Result[void, AllocationError] = List[i64].reserve
+    reserve(mut list, 8)?
+    list.push(42)
+    assert(list[0] == 42)
+    Ok(())
+}
+
+fn main() -> Result[void, IoError] {
+    probe(true)?
+    probe(false)?
+    through_pointer() catch _ => {
+        return Err(IoError.Argument)
+    }
+    Ok(())
+}

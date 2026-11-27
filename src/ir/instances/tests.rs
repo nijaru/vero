@@ -74,6 +74,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
             .collect();
         program.signatures.push(Signature {
             implementation: None,
+            list_reserve: None,
             name: format!("f{id}"),
             parameters: Parameters {
                 types: (0..arity).map(|i| format!("T{i}")).collect(),

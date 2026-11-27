@@ -174,6 +174,8 @@ pub(crate) struct Param {
 #[derive(Clone, Debug)]
 pub(crate) struct Signature {
     pub implementation: Option<usize>,
+    // Only a compiler-declared primitive may expose this operation's effect.
+    pub list_reserve: Option<ListReserve>,
     pub name: String,
     // Written slots retain declaration order; origins also include inherited
     // and elided binders, which are never additional explicit call slots.
@@ -188,6 +190,7 @@ impl Signature {
     pub fn pointer(contract: &PointerContract) -> Self {
         Self {
             implementation: None,
+            list_reserve: None,
             name: "function pointer".into(),
             parameters: parameters::Parameters {
                 origins: vec![String::new(); contract.origin_count],
@@ -822,7 +825,7 @@ impl Expr {
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
                     | Builtin::TryReserveBytes
-                    | Builtin::TryReserveList
+                    | Builtin::ReserveList(_)
                     | Builtin::Trap
                     | Builtin::Slice
                     | Builtin::TrySlice
@@ -978,7 +981,7 @@ pub(crate) enum Builtin {
     CopyTextBytes,
     AppendTextBytes,
     TryReserveBytes,
-    TryReserveList,
+    ReserveList(ListReserve),
     Trap,
     Slice,
     TrySlice,
@@ -997,6 +1000,12 @@ pub(crate) enum Builtin {
         destination: NumericType,
         policy: ConversionPolicy,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ListReserve {
+    pub out_of_memory: Tag,
+    pub capacity_overflow: Tag,
 }
 
 impl Builtin {

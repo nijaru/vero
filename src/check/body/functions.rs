@@ -5,7 +5,7 @@ use crate::check::call_header::CallHeader;
 use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
-fn policy_source(mut value: &Expr) -> Option<usize> {
+fn forwarded_local(mut value: &Expr) -> Option<usize> {
     while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &value.kind {
         value = inner;
     }
@@ -56,6 +56,41 @@ fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr
 }
 
 impl FunctionChecker<'_> {
+    pub(super) fn verify_declared_builtin(
+        &self,
+        body: &crate::ir::Block,
+        span: Span,
+    ) -> Result<()> {
+        let Some(reserve) = self.program.signatures[self.function].list_reserve else {
+            return Ok(());
+        };
+        // The declaration has the primitive contract before any body is checked.
+        // Its emitted implementation must be that primitive on the original
+        // inputs and cannot perform arbitrary code under the delegated effect.
+        if let ([], Some(tail)) = (body.statements.as_slice(), body.tail.as_deref())
+            && let ExprKind::Call {
+                target: Call::Builtin(crate::ir::Builtin::ReserveList(operation)),
+                args,
+                delivery,
+                ..
+            } = &tail.kind
+            && *operation == reserve
+            && delivery.is_empty()
+            && args.len() == 2
+            && args
+                .iter()
+                .enumerate()
+                .all(|(id, arg)| forwarded_local(&arg.value) == Some(id))
+        {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            span,
+            "T001",
+            "standard List.reserve must delegate directly to its compiler primitive",
+        ))
+    }
+
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
         use crate::check::function_pointers::RelayResult;
         let Some(relay) = self.suppliers.relay(self.function) else {
@@ -63,7 +98,7 @@ impl FunctionChecker<'_> {
         };
         let policy = relay.parameter;
         fn forwarded(value: &Expr, index: usize) -> bool {
-            policy_source(value) == Some(index)
+            forwarded_local(value) == Some(index)
         }
         use crate::ir::Stmt;
         fn ok_payload(value: &Expr) -> Option<&Expr> {
@@ -238,7 +273,7 @@ impl FunctionChecker<'_> {
             };
             let sources = fields
                 .iter()
-                .filter_map(|(_, operand)| policy_source(&operand.value))
+                .filter_map(|(_, operand)| forwarded_local(&operand.value))
                 .filter(|local| *local != arm.bindings[0].local)
                 .collect::<std::collections::BTreeSet<_>>();
             if sources
@@ -269,7 +304,7 @@ impl FunctionChecker<'_> {
         for (field, operand) in fields {
             let value = &operand.value;
             if owners.contains(field) {
-                let Some(source) = policy_source(value) else {
+                let Some(source) = forwarded_local(value) else {
                     return false;
                 };
                 if !(source == local
@@ -315,7 +350,7 @@ impl FunctionChecker<'_> {
             };
             owner = next;
         }
-        policy_source(owner) == Some(local)
+        forwarded_local(owner) == Some(local)
     }
 
     pub(super) fn function_value(&mut self, span: Span) -> Result<Expr> {
@@ -752,18 +787,23 @@ impl FunctionChecker<'_> {
             }
             return Ok(invocation);
         }
-        let operands = (0..values.len())
-            .map(|slot| super::inputs::Operand::from(&values[argument_at(slot)].value))
-            .collect::<Vec<_>>();
         // Activation transferred the operands. Only enclosing calls still
         // reserve them; this call's prepared copies are not extra owners while
         // its checked effects (including destruction) run.
         self.active_arguments.truncate(base);
-        let result = self.function_effects(
-            &header,
-            &operands,
-            &crate::ir::capabilities::CallSite::Source(span),
-        )?;
+        let result = if signature.list_reserve.is_some() {
+            self.check_list_reserve(&values[argument_at(0)].value)?;
+            Default::default()
+        } else {
+            let operands = (0..values.len())
+                .map(|slot| super::inputs::Operand::from(&values[argument_at(slot)].value))
+                .collect::<Vec<_>>();
+            self.function_effects(
+                &header,
+                &operands,
+                &crate::ir::capabilities::CallSite::Source(span),
+            )?
+        };
         let mut invocation = self.invocation(target, values, output_ty, span);
         if let ExprKind::Call {
             origins: actual,

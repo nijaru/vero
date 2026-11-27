@@ -536,3 +536,27 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     )
     .unwrap();
 }
+
+#[test]
+fn standard_list_reservation_cannot_claim_effects_for_a_different_body() {
+    let mut graph = crate::load::memory("fn main() {}").unwrap();
+    let module = crate::stdlib::Module::Slice;
+    let (id, input) = graph
+        .inputs
+        .iter_mut()
+        .enumerate()
+        .find(|(_, input)| input.standard == Some(module))
+        .unwrap();
+    let source = module.source();
+    let modified = source.text().replace(
+        "_reserve_list(self, additional)",
+        "deref self = List[T].new()\n        _reserve_list(self, additional)",
+    );
+    assert_ne!(source.text(), modified);
+    input.syntax = crate::parser::parse(&modified, id).unwrap();
+    let error = crate::check::check(&graph.inputs)
+        .err()
+        .expect("nonprimitive implementation");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(error.message.contains("delegate directly"), "{error:?}");
+}

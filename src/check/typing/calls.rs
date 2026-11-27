@@ -321,9 +321,16 @@ impl Elaborator<'_> {
             if path.names.len() == 1
                 && path.applications.is_empty()
                 && let Some(builtin) = Builtin::free_function(&path.names[0]).or_else(|| {
-                    self.values.names.inputs[self.values.module]
-                        .standard
-                        .and_then(|module| module.intrinsic(&path.names[0]))
+                    let name = &path.names[0];
+                    if name == "_reserve_list" {
+                        self.values.program.signatures[self.values.function]
+                            .list_reserve
+                            .map(Builtin::ReserveList)
+                    } else {
+                        self.values.names.inputs[self.values.module]
+                            .standard
+                            .and_then(|module| module.intrinsic(name))
+                    }
                 })
             {
                 positional_only()?;
@@ -411,9 +418,6 @@ impl Elaborator<'_> {
                 }
                 let standard = self.values.names.inputs[self.values.module].standard;
                 let builtin = match (standard, method.as_str()) {
-                    (Some(crate::stdlib::Module::Slice), "_list_try_reserve") => {
-                        Builtin::TryReserveList
-                    }
                     (Some(crate::stdlib::Module::Slice), "_slice_elements") => Builtin::Slice,
                     (Some(crate::stdlib::Module::Slice), "_slice_try_slice") => {
                         Builtin::TrySliceElements

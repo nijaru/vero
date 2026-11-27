@@ -109,8 +109,10 @@ cargo run --locked -- check examples/resources/borrowed_leases.vro
 cargo run --locked -- run examples/resources/borrowed_leases.vro
 ```
 
-It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Generic
-disposal runs the leases' cleanup, returning their borrowed descriptors; both pools
+It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. It reserves
+room before each insertion, exiting with status 5 if reservation is refused.
+The second reservation keeps the first lease in the list. Generic disposal runs
+the leases' cleanup, returning their borrowed descriptors; both pools
 can check out their buffers again. The pools still retain the backing loans, so
 only after the pools end can the original buffers grow. A live getter still
 prevents consuming the collection. This concrete route does not qualify general

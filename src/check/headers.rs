@@ -13,6 +13,55 @@ use std::collections::BTreeSet;
 
 pub(super) mod elision;
 
+fn list_reservation(
+    program: &CheckedProgram,
+    names: &Names<'_>,
+    params: &[ir::Param],
+    result: &ir::Ty,
+    span: crate::source::Span,
+) -> Result<ir::ListReserve> {
+    use ir::{Tag, Ty, loans::Access};
+    let invalid = || Diagnostic::new(span, "T001", "invalid standard List.reserve interface");
+    let [receiver, additional] = params else {
+        return Err(invalid());
+    };
+    let Ty::Reference {
+        access: Access::Exclusive,
+        referent,
+        ..
+    } = &receiver.ty
+    else {
+        return Err(invalid());
+    };
+    if !matches!(referent.as_ref(), Ty::List(_))
+        || additional.ty != Ty::Integer(ir::IntegerType::Int)
+    {
+        return Err(invalid());
+    }
+    let Some(super::Symbol::Enum(id)) =
+        names.standard_symbol(crate::stdlib::Module::Alloc, "AllocationError")
+    else {
+        return Err(invalid());
+    };
+    if *result != super::result(Ty::Unit, Ty::Enum(id, vec![]))
+        || program.enums[id].destructor.is_some()
+    {
+        return Err(invalid());
+    }
+    let tag = |name| {
+        program.enums[id]
+            .variants
+            .iter()
+            .position(|(variant, payload)| variant == name && payload.is_none())
+            .map(|variant| Tag::Variant { id, variant })
+            .ok_or_else(invalid)
+    };
+    Ok(ir::ListReserve {
+        out_of_memory: tag("OutOfMemory")?,
+        capacity_overflow: tag("CapacityOverflow")?,
+    })
+}
+
 pub(super) fn check(
     program: &mut CheckedProgram,
     names: &Names<'_>,
@@ -140,9 +189,24 @@ pub(super) fn check(
         for ty in &scope.type_arguments[retained_inputs..] {
             output_requirements.extend(program.type_requirements(ty));
         }
+        let list_reserve = if names.inputs[*module].standard == Some(crate::stdlib::Module::Slice)
+            && inherited.is_some_and(|header| matches!(header.ty, ir::Ty::List(_)))
+            && function.name == "reserve"
+        {
+            Some(list_reservation(
+                program,
+                names,
+                &params,
+                &result,
+                function.span,
+            )?)
+        } else {
+            None
+        };
         parameters.origins = scope.labels.clone();
         program.signatures.push(ir::Signature {
             implementation: *implementation,
+            list_reserve,
             name: function.name.clone(),
             parameters,
             type_requirements: assumptions,

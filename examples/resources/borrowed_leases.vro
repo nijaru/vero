@@ -33,7 +33,13 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(2)
                 }
             }
+            leases.reserve(1) catch _ => {
+                return Ok(5)
+            }
             leases.push(left)
+            leases.reserve(1) catch _ => {
+                return Ok(5)
+            }
             leases.push(right)
             let forwarded = forward(leases)
             print_view(forwarded[0].get().view())?

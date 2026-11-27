@@ -2101,10 +2101,16 @@ requires exclusive receiver access. OS process termination is not recoverable re
 
 List.reserve(additional) uses the same typed errors, bounds the logical count
 and element layout, and reserves any owner metadata as well as element storage.
-It leaves length unchanged and preserves contents and capacity on failure.
+It leaves length unchanged and preserves contents and their embedded loans on
+success and failure. Capacity is unchanged on failure. Even a zero request requires
+exclusive access: no element reference may remain live across the call. Direct
+calls to the standard method preserve this member information in the checker. An
+ordinary wrapper or function pointer does not carry the same effect in its type.
 Successful reservation admits that many additional pushes without another allocation,
 including zero-sized elements. List.try_push reserves before transferring the item;
-on refusal it returns the original item, including affine values.
+on refusal it returns the original item, including affine values. Its ordinary
+exclusive receiver interface does not yet preserve that branch-specific member
+information for lists of borrowed leases.
 
 `List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
 source before inserting any element, then appends copies in order. An empty
