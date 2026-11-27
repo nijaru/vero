@@ -103,7 +103,7 @@ impl Arena {
         }
         impl Import<'_> {
             fn case(&mut self, arena: &mut Arena, old: FactId) -> FactId {
-                if matches!(old, FactId::Initialized(_)) {
+                if !matches!(old, FactId::Descriptor(_)) {
                     return old;
                 }
                 if let Some(&id) = self.cases.get(&old) {

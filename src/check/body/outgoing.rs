@@ -335,6 +335,9 @@ impl FunctionChecker<'_> {
         span: crate::source::Span,
     ) -> crate::source::Result<()> {
         let previous = self.snapshot();
+        if let Some(witness) = value.borrowing.discriminant(&[]) {
+            self.capabilities.select_discriminant(witness, tag.number());
+        }
         // Transfer the residual (if any); the operand no longer owns a
         // payload on this exit. Its surrounding auxiliaries still clean up.
         self.consume_temporary(value);

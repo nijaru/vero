@@ -1354,6 +1354,10 @@ impl<'a> FunctionChecker<'a> {
                 if residual.is_none_or(|ty| self.program.inhabited(&ty)) {
                     self.observe_propagation(&inner, plan.residual, span)?;
                 }
+                if let Some(witness) = inner.borrowing.discriminant(&[]) {
+                    self.capabilities
+                        .select_discriminant(witness, plan.success.number());
+                }
                 let borrowing = inner.borrowing.project(plan.success.component());
                 let mut value = self.expression(
                     success,

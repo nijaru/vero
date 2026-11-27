@@ -274,6 +274,58 @@ fn main() {
 }
 
 #[test]
+fn insertion_discriminants_follow_moves_and_do_not_replay_storage() {
+    let source = r#"
+import std.alloc.{PushError, AllocationError}
+struct Ticket[origin a] { backing: mut[a] i64 }
+fn main() {
+    var prior: i64 = 1
+    var incoming: i64 = 2
+    var unrelated: i64 = 3
+    var replacement: i64 = 4
+    var entries = List[_].new()
+    entries.push(Ticket {backing: mut prior})
+    var result = entries.try_push(Ticket {backing: mut incoming})
+    var later = List[_].new()
+    later.push(Ticket {backing: mut unrelated})
+    let saved = move result
+    match saved {
+        Ok(()) => {},
+        Err(refusal) => {
+            let _ = refusal
+            incoming = 22
+            assert(deref entries[0].backing == 1)
+            assert(deref later[0].backing == 3)
+        },
+    }
+}
+"#;
+    vero::check_source(source).unwrap();
+    crate::rejected_at(
+        &source.replace("incoming = 22", "unrelated = 33"),
+        "B002",
+        "live loan",
+        "unrelated = 33",
+    );
+    crate::rejected_at(
+        &source.replace(
+            "Ok(()) => {},",
+            "Ok(()) => { incoming = 23; assert(deref entries[0].backing == 1) },",
+        ),
+        "B002",
+        "live loan",
+        "incoming = 23",
+    );
+    crate::rejected_at(
+        &source.replace(
+            "let saved = move result",
+            "result = Err(PushError {item: Ticket {backing: mut replacement}, error: AllocationError.OutOfMemory})\n    let saved = move result",
+        ),
+        "B002", "live loan", "incoming = 22",
+    );
+}
+
+#[test]
 fn reserve_requires_exclusive_storage_and_keeps_member_loans() {
     for setup in ["let element = ref rows[0]", "let element = mut rows[0]"] {
         let source = format!(

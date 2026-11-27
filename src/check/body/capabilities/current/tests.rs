@@ -56,6 +56,36 @@ fn possible(current: &Current, assignments: &[(Position, usize)]) -> bool {
 }
 
 #[test]
+fn discriminants_select_current_observations_without_replaying_writes() {
+    let tag = Position::Discriminant(position(1).into());
+    let saved = Position::Discriminant(position(2).into());
+    let member = position(0);
+    let mut success = Current::default();
+    success.insert(member.clone(), value(10));
+    success.set_discriminant(tag.clone(), 0);
+    let mut refusal = Current::default();
+    refusal.insert(member.clone(), value(20));
+    refusal.set_discriminant(tag.clone(), 1);
+    let mut current = Current::join(&[&success, &refusal], |_, _| false);
+    assert!(current.copy_discriminant(saved.clone(), &tag));
+    current.forget(&[tag.clone()].into());
+    current.set_discriminant(tag, 0); // separate value now occupies the old slot
+    current.insert(position(3), value(30)); // write after saving the result
+    assert!(current.restrict_discriminant(&saved, |tag| tag == 1));
+    assert_eq!(current.get(&member), Some(&value(20)));
+    assert_eq!(current.get(&position(3)), Some(&value(30)));
+    assert!(!current.restrict_discriminant(&saved, |tag| tag == 0));
+    assert_eq!(current.get(&member), Some(&value(20)));
+
+    let mut unknown = Current::default();
+    unknown.insert(member.clone(), value(40));
+    let mut partial = Current::join(&[&success, &unknown], |_, _| false);
+    let tag = Position::Discriminant(position(1).into());
+    assert!(partial.restrict_discriminant(&tag, |tag| tag == 1));
+    assert_eq!(partial.get(&member), Some(&value(40)));
+}
+
+#[test]
 fn typed_absence_removes_data_footprints_but_keeps_frozen_dependencies() {
     for supply in [Supply::absent(), Supply::lifetime()] {
         let absent = supply.is_absent();

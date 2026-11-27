@@ -131,6 +131,8 @@ impl Descriptor {
 pub(crate) struct Borrowing {
     components: BTreeMap<Vec<Component>, Descriptor>,
     families: BTreeMap<Vec<Component>, Family>,
+    // Only tags with an associated relational effect have coordinates.
+    discriminants: BTreeMap<Vec<Component>, Position>,
     // A whole occurrence that cannot exist, conditional on checked public
     // contracts. This is neither an empty supplied graph nor a constructor tag.
     vacancies: BTreeMap<Vec<Component>, BTreeSet<FamilyContract>>,
@@ -171,6 +173,29 @@ impl Borrowing {
         self.components
             .values()
             .flat_map(|descriptor| &descriptor.positions)
+    }
+
+    pub fn discriminants(&self) -> impl Iterator<Item = (&[Component], &Position)> {
+        self.discriminants
+            .iter()
+            .map(|(path, position)| (path.as_slice(), position))
+    }
+
+    pub fn observations(&self) -> impl Iterator<Item = &Position> {
+        self.positions().chain(self.discriminants.values())
+    }
+
+    pub fn discriminant(&self, path: &[Component]) -> Option<&Position> {
+        self.discriminants.get(path)
+    }
+
+    pub fn locate_discriminant(&mut self, path: Vec<Component>, position: Position) {
+        self.discriminants.insert(path, position);
+    }
+
+    pub fn forget_discriminants(&mut self, prefix: &[Component]) {
+        self.discriminants
+            .retain(|path, _| !path.starts_with(prefix));
     }
 
     pub fn locate(&mut self, path: &[Component], positions: impl IntoIterator<Item = Position>) {
@@ -245,6 +270,7 @@ impl Borrowing {
         self.families.retain(|stored, _| !stored.starts_with(path));
         self.vacancies.retain(|stored, _| !stored.starts_with(path));
         self.vacancies.insert(path.to_vec(), calls);
+        self.forget_discriminants(path);
         self.widen_vacancies();
     }
 
@@ -318,6 +344,10 @@ impl Borrowing {
             })
             .collect();
         self.vacancies = vacancies;
+        // This is evidence about a current occurrence, not alternative tag
+        // guesses. Keep it only if every alternative has that coordinate.
+        self.discriminants
+            .retain(|path, position| other.discriminants.get(path) == Some(position));
         self.presence.merge(&other.presence);
         for (path, family) in &other.families {
             self.insert_family(path.clone(), family.clone());
@@ -338,6 +368,11 @@ impl Borrowing {
         }
         self.widen_vacancies();
         self.presence.embed(component.clone(), &value.presence);
+        for (path, position) in value.discriminants() {
+            let mut nested = vec![component.clone()];
+            nested.extend_from_slice(path);
+            self.locate_discriminant(nested, position.clone());
+        }
         for (path, family) in &value.families {
             let mut nested = vec![component.clone()];
             nested.extend_from_slice(path);
@@ -360,6 +395,11 @@ impl Borrowing {
             presence: self.presence.subtree(prefix),
             ..Self::default()
         };
+        for (path, position) in self.discriminants() {
+            if let Some(suffix) = path.strip_prefix(prefix) {
+                selected.locate_discriminant(suffix.to_vec(), position.clone());
+            }
+        }
         for (path, calls) in &self.vacancies {
             if prefix.starts_with(path) {
                 selected.vacancies.insert(vec![], calls.clone());
@@ -402,6 +442,12 @@ impl Borrowing {
             "cannot replace inside an opaque family"
         );
         self.presence.replace(path, &value.presence);
+        self.forget_discriminants(path);
+        for (suffix, position) in value.discriminants() {
+            let mut stored = path.to_vec();
+            stored.extend_from_slice(suffix);
+            self.locate_discriminant(stored, position.clone());
+        }
         self.forget_vacancies(path);
         for (suffix, calls) in &value.vacancies {
             let mut stored = path.to_vec();

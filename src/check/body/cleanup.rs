@@ -98,7 +98,11 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn retain_temporary(&mut self, value: &mut Expr) {
-        if value.temporary.is_some() || (value.is_value() && self.program.needs_drop(&value.ty)) {
+        if value.temporary.is_some()
+            || (value.is_value()
+                && (self.program.needs_drop(&value.ty)
+                    || value.borrowing.discriminants().next().is_some()))
+        {
             self.materialize_temporary(value);
         }
     }

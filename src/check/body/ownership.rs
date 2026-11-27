@@ -34,7 +34,7 @@ impl FunctionChecker<'_> {
             .storage(&place.root)
             .expect("owned storage")
             .subtree(&place.fields)
-            .positions()
+            .observations()
             .cloned()
             .collect();
         self.storage_mut(&place.root)

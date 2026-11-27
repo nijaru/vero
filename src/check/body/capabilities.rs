@@ -154,7 +154,14 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Exchange(owner, _, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span))
+            .chain(self.values.discriminant_positions())
+            .filter(|position| {
+                let position = match *position {
+                    Position::Discriminant(owner) => owner.as_ref(),
+                    position => position,
+                };
+                matches!(position, Position::Expression(owner, _) | Position::Exchange(owner, _, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span)
+            })
             .cloned()
             .collect::<BTreeSet<_>>();
         self.forget(&removed);
@@ -187,6 +194,9 @@ impl Frame {
             .cloned()
             .collect();
         while let Some(position) = pending.pop() {
+            if matches!(position, Position::Discriminant(_)) {
+                continue;
+            }
             let mut dependencies = self
                 .referents
                 .get(&position)
@@ -236,6 +246,21 @@ impl Frame {
 
     pub fn finish_selection(&mut self, view: &Position) {
         self.values.clear_roles(view);
+    }
+
+    pub fn set_discriminant(&mut self, position: Position, tag: usize) {
+        self.values.set_discriminant(position, tag);
+    }
+
+    pub fn copy_discriminant(&mut self, position: Position, source: &Position) -> bool {
+        self.values.copy_discriminant(position, source)
+    }
+
+    pub fn select_discriminant(&mut self, position: &Position, tag: usize) {
+        // Written impossible arms still check. Do not manufacture a proof
+        // from an empty frame in such an arm.
+        self.values
+            .restrict_discriminant(position, |actual| actual == tag);
     }
 
     pub fn initialization(&self, local: usize) -> super::Initialization {
@@ -315,6 +340,7 @@ impl Frame {
         let private = self
             .values
             .keys()
+            .chain(self.values.discriminant_positions())
             .filter(|position| position.within(scope))
             .cloned()
             .collect();
@@ -1516,6 +1542,23 @@ impl super::FunctionChecker<'_> {
         selection: Option<(&Position, &[crate::ir::borrowing::Component], &Place, bool)>,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        located.forget_discriminants(&[]);
+        if !weak && selection.is_none() {
+            for (path, source) in borrowing.discriminants() {
+                let mut fields = prefix.to_vec();
+                fields.extend_from_slice(path);
+                let target = Self::storage_position(root, fields);
+                if !target.is_repeated() {
+                    let position = Position::Discriminant(target.into());
+                    if self
+                        .capabilities
+                        .copy_discriminant(position.clone(), source)
+                    {
+                        located.locate_discriminant(path.to_vec(), position);
+                    }
+                }
+            }
+        }
         for (path, _) in borrowing.families() {
             let mut destination = prefix.to_vec();
             destination.extend_from_slice(path);
@@ -1597,7 +1640,20 @@ impl super::FunctionChecker<'_> {
         borrowing: &crate::ir::borrowing::Borrowing,
         span: crate::source::Span,
     ) -> crate::ir::borrowing::Borrowing {
-        self.freeze_positions(borrowing, |path| Position::Expression(span, path))
+        let mut frozen = self.freeze_positions(borrowing, |path| Position::Expression(span, path));
+        for (path, source) in borrowing.discriminants() {
+            let position = Position::Discriminant(
+                self.member_position(Position::Expression(span, path.to_vec()))
+                    .into(),
+            );
+            if self
+                .capabilities
+                .copy_discriminant(position.clone(), source)
+            {
+                frozen.locate_discriminant(path.to_vec(), position);
+            }
+        }
+        frozen
     }
 
     pub(super) fn freeze_exchange(
@@ -1674,6 +1730,8 @@ impl super::FunctionChecker<'_> {
         position: impl Fn(Vec<crate::ir::borrowing::Component>) -> Position,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        // Interface/effect images do not promise a current discriminant.
+        located.forget_discriminants(&[]);
         for (path, _) in borrowing.families() {
             located.locate_family(path, [self.member_position(position(path.to_vec()))]);
         }

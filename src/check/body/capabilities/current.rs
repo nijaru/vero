@@ -32,6 +32,7 @@ use view::View;
 enum FactId {
     Descriptor(usize),
     Initialized(bool),
+    Discriminant(Option<usize>),
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Case {
@@ -52,6 +53,7 @@ pub(super) struct Current {
     projection: BTreeMap<Position, Value>,
     role_projection: BTreeMap<Position, roles::Projection>,
     initialization: BTreeMap<crate::ir::Place, Initialization>,
+    discriminants: BTreeMap<Position, BTreeSet<Option<usize>>>,
 }
 
 impl Default for Current {
@@ -62,6 +64,7 @@ impl Default for Current {
             projection: BTreeMap::new(),
             role_projection: BTreeMap::new(),
             initialization: BTreeMap::new(),
+            discriminants: BTreeMap::new(),
         }
     }
 }
@@ -69,12 +72,16 @@ impl std::fmt::Debug for Current {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Current")
             .field("projection", &self.projection)
+            .field("discriminants", &self.discriminants)
             .finish_non_exhaustive()
     }
 }
 impl PartialEq for Current {
     fn eq(&self, other: &Self) -> bool {
-        if self.projection != other.projection || self.initialization != other.initialization {
+        if self.projection != other.projection
+            || self.initialization != other.initialization
+            || self.discriminants != other.discriminants
+        {
             return false;
         }
         let layouts = self.import(other);
@@ -100,12 +107,61 @@ impl Current {
     }
 
     pub fn coordinates(&self) -> impl Iterator<Item = Position> {
-        self.projection.keys().cloned().chain(
-            self.initialization
-                .keys()
-                .cloned()
-                .map(Position::Initialization),
-        )
+        self.projection
+            .keys()
+            .cloned()
+            .chain(
+                self.initialization
+                    .keys()
+                    .cloned()
+                    .map(Position::Initialization),
+            )
+            .chain(self.discriminants.keys().cloned())
+    }
+
+    pub fn discriminant_positions(&self) -> impl Iterator<Item = &Position> {
+        self.discriminants.keys()
+    }
+
+    pub fn set_discriminant(&mut self, position: Position, tag: usize) {
+        self.install_fact(position, FactId::Discriminant(Some(tag)));
+    }
+
+    pub fn copy_discriminant(&mut self, position: Position, source: &Position) -> bool {
+        if !self.discriminants.contains_key(source) {
+            return false;
+        }
+        if position == *source {
+            return true;
+        }
+        for layout in &mut self.layouts {
+            let layout = Rc::make_mut(layout);
+            let view = layout.bindings[source].clone();
+            layout.bindings.insert(position.clone(), view);
+        }
+        self.normalize(Some(&[position].into()));
+        true
+    }
+
+    pub fn restrict_discriminant(
+        &mut self,
+        position: &Position,
+        keep: impl Fn(usize) -> bool,
+    ) -> bool {
+        let Some(tags) = self.discriminants.get(position) else {
+            return true;
+        };
+        let possible = |tag: &Option<usize>| tag.is_none_or(&keep);
+        if tags.iter().all(possible) {
+            return true;
+        }
+        if !tags.iter().any(possible) {
+            return false;
+        }
+        self.restrict_fact(position, |_, fact| match fact {
+            FactId::Discriminant(tag) => possible(&tag),
+            _ => unreachable!("a discriminant is not a descriptor"),
+        })
     }
 
     pub fn initialization(&self, local: usize) -> Initialization {
@@ -231,12 +287,15 @@ impl Current {
                 .retain(|position, _| !changed.contains(position));
             self.role_projection
                 .retain(|position, _| !changed.contains(position));
+            self.discriminants
+                .retain(|position, _| !changed.contains(position));
             self.initialization
                 .retain(|local, _| !changed.contains(&Position::Initialization(local.clone())));
         } else {
             self.projection.clear();
             self.role_projection.clear();
             self.initialization.clear();
+            self.discriminants.clear();
         }
         let arena = self.arena.borrow();
         let mut domains = BTreeMap::<Position, BTreeSet<FactId>>::new();
@@ -265,6 +324,17 @@ impl Current {
             }
         }
         domains.retain(|position, ids| {
+            if matches!(position, Position::Discriminant(_)) {
+                let tags = ids
+                    .iter()
+                    .map(|fact| match *fact {
+                        FactId::Discriminant(tag) => tag,
+                        _ => unreachable!("a discriminant is not a descriptor"),
+                    })
+                    .collect();
+                self.discriminants.insert(position.clone(), tags);
+                return false;
+            }
             let Position::Initialization(local) = position else {
                 return true;
             };
@@ -500,6 +570,12 @@ impl Current {
                             // The owner itself does not exist on this path.
                             branch.set_node_initialized(local, false);
                         }
+                    }
+                    continue;
+                }
+                if matches!(position, Position::Discriminant(_)) {
+                    if !path.discriminants.contains_key(position) {
+                        branch.install_fact(position.clone(), FactId::Discriminant(None));
                     }
                     continue;
                 }

@@ -53,7 +53,7 @@ impl Snapshot {
             .chain(self.temporaries.values().map(|state| &state.borrowing))
             .chain(self.members.iter().map(|member| &member.borrowing))
             .chain([result])
-            .flat_map(Borrowing::positions)
+            .flat_map(Borrowing::observations)
             .cloned()
             .chain(prepared)
             // Presence, including borrow-free fields, shares the DATA relation.
@@ -84,9 +84,10 @@ impl Snapshot {
             canonical_storage(&place.root, locals, incoming, temporaries, members)
                 .into_iter()
                 .flat_map(|contents| {
-                    contents
-                        .subtree(&place.fields)
+                    let graph = contents.subtree(&place.fields);
+                    graph
                         .positions()
+                        .chain(graph.discriminants().map(|(_, tag)| tag))
                         .cloned()
                         .collect::<Vec<_>>()
                 })
@@ -437,6 +438,7 @@ impl FunctionChecker<'_> {
                 // their vacuity retains the ancestor's conditional obligation.
                 contents = self.complete_projection(ty, contents, span);
                 let mut loaded = contents.clone();
+                loaded.forget_discriminants(&[]);
                 loaded.presence = Default::default();
                 loaded.presence.complete(self.program, ty);
                 for (path, _) in contents.components() {
@@ -641,8 +643,14 @@ impl FunctionChecker<'_> {
         if target.fields.contains(&Component::Element) {
             return;
         }
-        let stored = self.storage_mut(&target.root);
-        let contents = stored.subtree(&target.fields);
+        let contents = self.storage_mut(&target.root).subtree(&target.fields);
+        let Component::Variant(tag) = variant else {
+            unreachable!("variant selection")
+        };
+        let witness = contents.discriminant(&[]);
+        if let Some(witness) = witness {
+            self.capabilities.select_discriminant(witness, tag);
+        }
         let removed = contents
             .components()
             .filter(|(path, _)| path.first() != Some(&variant))
@@ -650,11 +658,12 @@ impl FunctionChecker<'_> {
             .collect();
         let mut selected = Borrowing::default();
         selected.embed(variant.clone(), &contents.project(variant.clone()));
-        let Component::Variant(tag) = variant else {
-            unreachable!("variant selection")
-        };
+        if let Some(witness) = witness {
+            selected.locate_discriminant(vec![], witness.clone());
+        }
         selected.presence.select(&[], tag);
-        stored.replace(&target.fields, &selected);
+        self.storage_mut(&target.root)
+            .replace(&target.fields, &selected);
         // Inactive descriptors are absent, not alternative current values at a join.
         // Earlier relocated descriptors and their children have separate positions.
         self.capabilities.forget(&removed);
@@ -805,6 +814,7 @@ impl FunctionChecker<'_> {
                 .cloned()
                 .collect();
             stored.presence.replace(&target.fields, &unknown.presence);
+            stored.forget_discriminants(&target.fields);
             self.capabilities.invalidate_storage_refinements(&roles);
         }
     }

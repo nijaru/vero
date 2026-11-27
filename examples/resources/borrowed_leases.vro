@@ -36,8 +36,19 @@ pub fn run() -> Result[i64, IoError] {
             leases.try_push(left) catch _ => {
                 return Ok(5)
             }
-            leases.try_push(right) catch _ => {
-                return Ok(5)
+            let inserted = leases.try_push(right)
+            match inserted {
+                Ok(()) => {
+                },
+                Err(refusal) => {
+                    let _ = refusal
+                    let Ok(again) = second.checkout() else {
+                        return Ok(6)
+                    }
+                    assert(again.get().at(0) == 66)
+                    assert(leases[0].get().at(0) == 65)
+                    return Ok(5)
+                },
             }
             let forwarded = forward(leases)
             print_view(forwarded[0].get().view())?

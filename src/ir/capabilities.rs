@@ -200,6 +200,8 @@ pub enum ExchangeSide {
 pub enum Position {
     // Ownership observation only: no DATA, lineage, address, or permission.
     Initialization(super::Place),
+    // Current sum tag; a relation coordinate, never a descriptor or permission.
+    Discriminant(Shared<Position>),
     Local(usize, Vec<Component>),
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
@@ -239,7 +241,9 @@ impl Position {
         match self {
             Self::Member(member, _) => member.within(scope),
             Self::Scoped(member, position) => member.within(scope) || position.within(scope),
-            Self::Referent(owner, _) | Self::Loaded(_, owner) => owner.within(scope),
+            Self::Referent(owner, _) | Self::Loaded(_, owner) | Self::Discriminant(owner) => {
+                owner.within(scope)
+            }
             Self::Selected(_, owner, target) => owner.within(scope) || target.root.within(scope),
             Self::Prepared(site, _) | Self::Effect(site, _, _) => site.within(scope),
             Self::Destruction(site, target) => site.within(scope) || target.root.within(scope),
@@ -278,7 +282,9 @@ impl Position {
                 }
                 path
             }
-            Self::Loaded(_, source) | Self::Scoped(_, source) => return source.is_repeated(),
+            Self::Loaded(_, source) | Self::Scoped(_, source) | Self::Discriminant(source) => {
+                return source.is_repeated();
+            }
             Self::Selected(_, _, target) => return Self::repeated_storage(target),
             Self::Effect(site, port, _) => {
                 return site.is_repeated()

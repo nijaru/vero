@@ -142,22 +142,39 @@ impl FunctionChecker<'_> {
 
         // Both exits transfer the acquired input. Neither destroys it.
         self.consume_temporary(value);
+        let base = self.snapshot();
+        let witness = value.borrowing.has_capabilities().then(|| {
+            crate::ir::capabilities::Position::Discriminant(
+                self.member_position(crate::ir::capabilities::Position::Expression(span, vec![]))
+                    .into(),
+            )
+        });
+        let mut success = Borrowing::default();
+        let mut error = Borrowing::default();
+        if let Some(witness) = &witness {
+            self.capabilities
+                .set_discriminant(witness.clone(), Tag::Err.number());
+            error.locate_discriminant(vec![], witness.clone());
+        }
         let refusal = self.snapshot();
         self.append_list_member(receiver, value)?;
+        if let Some(witness) = witness {
+            self.capabilities
+                .set_discriminant(witness.clone(), Tag::Ok.number());
+            success.locate_discriminant(vec![], witness);
+        }
         let appended = self.snapshot();
 
-        let mut success = Borrowing::default();
         success.presence.select(&[], Tag::Ok.number());
         let mut payload = Borrowing::default();
         payload.embed(Component::Field(item), &value.borrowing);
-        let mut error = Borrowing::default();
         error.embed(Tag::Err.component(), &payload);
         error.presence.select(&[], Tag::Err.number());
         // Use the ordinary synchronized value/storage join. An unresolved
         // receiver remains conservative, as in source reserve + push branches.
         Ok(self.join(
-            &refusal,
-            &[appended, refusal.clone()],
+            &base,
+            &[appended, refusal],
             span,
             &[Some(&success), Some(&error)],
             Some(output),

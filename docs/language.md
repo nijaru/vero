@@ -2112,12 +2112,14 @@ including zero-sized elements.
 `List.try_push` acquires the item once. Success appends that item. On refusal the
 list, its existing elements, and its capacity are unchanged; `PushError[T]` returns
 the same acquired item, including its loans. Neither path runs an element's Drop
-inside the operation. A direct call checks the append and refusal paths together;
-matching `Err` does not yet always prove that a refused lease is absent from the
-list. For example, dropping that lease inside the handler can still leave the
-checker unable to admit another checkout while the list is live. Ordinary wrappers
-and function pointers do not gain the direct-call effect. `push` still traps on
-failed growth.
+inside the operation. A direct call checks the append and refusal paths together.
+Matching its result can retain this distinction through a local binding and move:
+after dropping the refused lease, its pool can be checked out while the earlier
+members remain in the list. Selecting the tag does not undo intervening writes.
+Replacing the result does not make the new tag evidence about the original call.
+Ordinary wrappers and function pointers do not gain the direct-call effect, and
+coarse writes to the same population can still lose this precision. `push` still
+traps on failed growth.
 
 `List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
 source before inserting any element, then appends copies in order. An empty
