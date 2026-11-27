@@ -786,7 +786,18 @@ impl Frame {
 
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         let aggregate = (sources.len() != 1).then(|| self.supplied_value(sources));
+        let overlay = if position.is_repeated() && sources.len() == 2 && sources.contains(&position)
+        {
+            sources.iter().find(|source| **source != position)
+        } else {
+            None
+        };
         self.copy_with(position, sources, None, |current, position| {
+            if let Some(incoming) = overlay
+                && current.overlay_pending_member(&position, incoming)
+            {
+                return;
+            }
             if let Some(value) = aggregate {
                 current.insert(position, value);
             } else {

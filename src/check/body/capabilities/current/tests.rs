@@ -86,6 +86,40 @@ fn discriminants_select_current_observations_without_replaying_writes() {
 }
 
 #[test]
+fn member_overlay_reuses_a_binary_outcome_without_multiplying_choices() {
+    let tag = Position::Discriminant(position(0).into());
+    let member = position(1);
+    let incoming = position(2);
+    let mut inserted = Current::default();
+    inserted.insert(member.clone(), value(10));
+    inserted.set_discriminant(tag.clone(), 0);
+    let mut refused = inserted.clone();
+    refused.insert(member.clone(), value(20));
+    refused.set_discriminant(tag.clone(), 1);
+    let mut pending = Current::join(&[&inserted, &refused], |_, _| false);
+    pending.insert(incoming.clone(), value(30));
+    pending.insert(position(3), value(40));
+    let mut uncertain = pending.clone();
+    uncertain.transport(
+        &[vec![incoming.clone()], vec![position(3)]],
+        &[vec![position(4)], vec![position(5)]],
+    );
+    let before = uncertain.clone();
+    assert!(!uncertain.overlay_pending_member(&member, &position(4)));
+    assert_eq!(uncertain, before);
+
+    assert!(pending.overlay_pending_member(&member, &incoming));
+    for (selected, old) in [(0, 10), (1, 20)] {
+        let mut branch = pending.clone();
+        assert!(branch.restrict_discriminant(&tag, |tag| tag == selected));
+        assert_eq!(
+            branch.get(&member),
+            Some(&Value::supplied(&[&value(old), &value(30)]))
+        );
+    }
+}
+
+#[test]
 fn typed_absence_removes_data_footprints_but_keeps_frozen_dependencies() {
     for supply in [Supply::absent(), Supply::lifetime()] {
         let absent = supply.is_absent();

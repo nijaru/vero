@@ -2120,9 +2120,13 @@ or borrowed buffer payloads. A failed first push also permits normal cleanup
 of the still-empty list on early return. Selecting the tag does not undo
 intervening writes.
 Replacing the result does not make the new tag evidence about the original call.
-Ordinary wrappers and function pointers do not gain the direct-call effect, and
-coarse writes to the same population can still lose this precision. The result is
-must-use; there is no `List.try_push` alias or trapping List append.
+In the checked three-lease case, another direct append of an independent lease
+can run before selecting the saved result; selecting the earlier refusal keeps
+that later member live. The checker preserves a single binary population choice
+across a fixed member addition, not arbitrary delayed effects. More complex
+writes can still lose this precision. Ordinary wrappers and function pointers do
+not gain the direct-call effect. The result is must-use; there is no
+`List.try_push` alias or trapping List append.
 
 `List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
 source before inserting any element, then appends copies in order. An empty

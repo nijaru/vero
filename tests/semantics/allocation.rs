@@ -342,6 +342,44 @@ fn main() {
 }
 
 #[test]
+fn later_append_keeps_its_member_when_a_saved_refusal_is_selected() {
+    let source = r#"
+struct Ticket[origin a] { backing: mut[a] i64 }
+fn main() {
+    var first: i64 = 1
+    var second: i64 = 2
+    var third: i64 = 3
+    var entries = List[_].new()
+    entries.push(Ticket {backing: mut first}) catch _ => { return () }
+    let pending = entries.push(Ticket {backing: mut second})
+    entries.push(Ticket {backing: mut third}) catch _ => { return () }
+    let saved = move pending
+    match saved {
+        Ok(()) => { assert(deref entries[1].backing == 2) },
+        Err(refusal) => {
+            let _ = refusal
+            second = 22
+            assert(deref entries[0].backing == 1 and deref entries[1].backing == 3)
+        },
+    }
+}
+"#;
+    vero::check_source(source).unwrap();
+    crate::rejected_at(
+        &source.replace("second = 22", "third = 33"),
+        "B002",
+        "live loan",
+        "third = 33",
+    );
+    crate::rejected_at(
+        &source.replace("Ok(()) => { assert", "Ok(()) => { second = 23; assert"),
+        "B002",
+        "live loan",
+        "second = 23",
+    );
+}
+
+#[test]
 fn reserve_requires_exclusive_storage_and_keeps_member_loans() {
     for setup in ["let element = ref rows[0]", "let element = mut rows[0]"] {
         let source = format!(

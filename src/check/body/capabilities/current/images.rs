@@ -189,6 +189,43 @@ impl Current {
         });
     }
 
+    // Keep one pending outcome across an overlay of a fixed new member. The
+    // two rows already exist and stay attached to that same selector; this
+    // does not enumerate combinations of independent choices in a population.
+    pub fn overlay_pending_member(&mut self, destination: &Position, incoming: &Position) -> bool {
+        let [layout] = self.layouts.as_mut_slice() else {
+            return false;
+        };
+        let Some(incoming) = layout.bindings[incoming].constant() else {
+            return false;
+        };
+        let old = &layout.bindings[destination];
+        let View::Choice { column, cases } = old else {
+            return false;
+        };
+        if cases.len() != 2
+            || cases.values().any(|case| case.constant().is_none())
+            || !self
+                .discriminants
+                .keys()
+                .any(|position| layout.bindings[position].column() == Some(*column))
+        {
+            return false;
+        }
+        let mut arena = self.arena.borrow_mut();
+        let updated = old.map(&mut |id| {
+            let mut result = supplied(&[arena.descriptor(id), arena.descriptor(incoming)], None);
+            result.value.derived = result.value.derived.and(result.value.supply.when_present());
+            arena.case(result)
+        });
+        Rc::make_mut(layout)
+            .bindings
+            .insert(destination.clone(), updated);
+        drop(arena);
+        self.normalize(Some(&[destination.clone()].into()));
+        true
+    }
+
     // Inventory aggregation is commutative. Fold reduced images rather than
     // retaining an entire supplier tuple as recursive memo state; visit related
     // supports together so independent permutations can collapse independently.

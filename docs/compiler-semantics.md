@@ -126,6 +126,11 @@ earlier storage state. When cleanup of an exact list finds a mandatory member
 descriptor provably absent in every remaining world, there is no member hook to
 check, even if the joined shape still describes possible members. Missing DATA or
 an absent field behind a variant or nested collection is not this proof.
+A repeated storage update that retains its old inventory and adds one fixed
+supplier can overlay an existing two-row discriminant choice in place. It
+unions each row with that supplier, keeps the same selector, and leaves the
+existing permission checks intact. It does not form a cross product of
+independent choices. Other weak writes still merge marginal inventories.
 Function pointers retain ordinary interface checking.
 
 The prelude also loads keyed `std.core`, `std.option` and `std.slice` once for memory
