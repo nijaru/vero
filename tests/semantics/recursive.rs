@@ -36,11 +36,11 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
             "B001",
         ),
         (
-            "struct R{next:List[R]}\nfn main()->i64{var r=R{next:List[_].new()};r.next.push(move r);0}",
+            "struct R{next:List[R]}\nfn main()->i64{var r=R{next:List[_].new()};r.next.push(move r).unwrap();0}",
             "B002",
         ),
         (
-            "struct R{next:List[R],n:i64}\nfn child[origin a](r:ref[a] R)->ref[a] R{ref r.next[0]}\nfn main()->i64{var r=R{next:List[_].new(),n:0};r.next.push(R{next:List[_].new(),n:1});let p=child(ref r);r.next.push(R{next:List[_].new(),n:2});p.n}",
+            "struct R{next:List[R],n:i64}\nfn child[origin a](r:ref[a] R)->ref[a] R{ref r.next[0]}\nfn main()->i64{var r=R{next:List[_].new(),n:0};r.next.push(R{next:List[_].new(),n:1}).unwrap();let p=child(ref r);r.next.push(R{next:List[_].new(),n:2}).unwrap();p.n}",
             "B002",
         ),
         (

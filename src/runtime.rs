@@ -22,7 +22,7 @@
 #[cfg(not(all(unix, target_pointer_width = "64")))]
 compile_error!("Vero's internal native runtime requires a 64-bit Unix host");
 
-use std::alloc::{Layout, alloc, dealloc, handle_alloc_error, realloc};
+use std::alloc::{Layout, alloc, dealloc, realloc};
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
@@ -785,26 +785,10 @@ impl RawList {
     }
 
     /// # Safety
-    /// value contains one valid initialized element representation, including
-    /// ownership. Its readable size bytes do not overlap this list's allocation;
-    /// padding may be uninitialized. For ZSTs value may be null. No element loans
-    /// remain. Only after this returns does the caller disarm the source owner.
-    unsafe fn push(&mut self, value: *const c_void, location: &[u8]) {
-        if self.element.size() != 0 && value.is_null() {
-            trap(6);
-        }
-        match self.try_reserve(1) {
-            Ok(()) => {}
-            Err(None) => report_trap(1, location),
-            Err(Some(layout)) => handle_alloc_error(layout),
-        }
-        // SAFETY: the source is initialized and the reservation has succeeded.
-        unsafe { self.append_reserved(value) };
-    }
-
-    /// # Safety
-    /// `value` satisfies push's element contract and space for one element has
-    /// already been reserved, with no intervening use of the list.
+    /// The value is initialized, readable (except padding), and disjoint from
+    /// the list's allocation; it may be null for a ZST. No element loans remain.
+    /// Space for one element has already been reserved with no intervening list
+    /// changes. This transfers ownership; the caller must disarm its source.
     unsafe fn append_reserved(&mut self, value: *const c_void) {
         if self.element.size() != 0 {
             // SAFETY: reservation provides aligned destination storage, and the
@@ -848,40 +832,11 @@ pub extern "C" fn k_rt_list_new() -> *mut c_void {
 }
 
 /// # Safety
-/// handle points to the exclusively borrowed writable slot of a live list owner.
-/// No element loans remain. size/align and drop_element describe its checked
-/// element type and must agree on every insertion. The callback obeys DropElement,
-/// and context remains valid through destruction. None requires trivial cleanup.
-/// value points to one initialized disjoint element (null allowed for ZSTs).
-/// After push returns, the caller disarms its source: ownership transfers, not clones.
-/// location/len lend static diagnostic bytes through this call or a trap.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_push(
-    handle: *mut *mut c_void,
-    context: *mut c_void,
-    size: i64,
-    align: i64,
-    drop_element: Option<DropElement>,
-    value: *const c_void,
-    location: *const c_void,
-    len: i64,
-) {
-    // SAFETY: the checked caller supplies a static diagnostic literal.
-    let location = unsafe { view(location, len) };
-    // SAFETY: the caller lends exclusive initialized handle storage.
-    let slot = unsafe { &mut *handle };
-    if slot.is_null() {
-        *slot = Box::into_raw(Box::new(RawList::new(context, size, align, drop_element))).cast();
-    }
-    // SAFETY: this unique owner was initialized above or by an earlier insertion.
-    let list = unsafe { &mut *slot.cast::<RawList>() };
-    // SAFETY: the initialized source and absence of loans satisfy push's contract.
-    unsafe { list.push(value, location) };
-}
-
-/// # Safety
-/// The handle, element layout, Drop callback, context and location obey the
-/// list-push contract. No element loans remain during reservation.
+/// The handle points to the exclusive writable slot of a live list or empty
+/// sentinel. No element loans remain. The layout and callback describe the
+/// checked element type and must agree with any existing list. The callback
+/// obeys DropElement and its context lives through destruction. None requires
+/// trivial cleanup. Location/len lend static diagnostic bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_try_reserve(
     handle: *mut *mut c_void,
@@ -927,8 +882,10 @@ pub unsafe extern "C" fn k_rt_list_try_reserve(
 }
 
 /// # Safety
-/// All arguments obey the list-push contract. A zero return transfers the
-/// element; on nonzero return the source still owns it and the list is unchanged.
+/// The slot, layout, callback, context, and location obey the reservation
+/// contract. Value points to one disjoint initialized element (null for a ZST
+/// is allowed). A zero return transfers it; on nonzero return the source still
+/// owns it and the list is unchanged.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_try_push(
     handle: *mut *mut c_void,
@@ -1115,15 +1072,18 @@ mod tests {
             assert_eq!(reserve(&mut handle, 8), 0);
             let value = 77_i64;
             let before = ALLOCATIONS.with(Cell::get);
-            k_rt_list_push(
-                &mut handle,
-                context,
-                8,
-                8,
-                Some(dropped),
-                (&raw const value).cast(),
-                ptr::null(),
-                0,
+            assert_eq!(
+                k_rt_list_try_push(
+                    &mut handle,
+                    context,
+                    8,
+                    8,
+                    Some(dropped),
+                    (&raw const value).cast(),
+                    ptr::null(),
+                    0,
+                ),
+                0
             );
             assert_eq!(ALLOCATIONS.with(Cell::get), before);
             let owner = handle;
@@ -1149,19 +1109,50 @@ mod tests {
             assert!(zst.is_null());
             assert_eq!(reserve_zst(&mut zst), 0);
             let before = ALLOCATIONS.with(Cell::get);
-            k_rt_list_push(
-                &mut zst,
-                ptr::null_mut(),
-                0,
-                1,
-                None,
-                ptr::null(),
-                ptr::null(),
-                0,
+            assert_eq!(
+                k_rt_list_try_push(
+                    &mut zst,
+                    ptr::null_mut(),
+                    0,
+                    1,
+                    None,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                ),
+                0
             );
             assert_eq!(ALLOCATIONS.with(Cell::get), before);
             assert_eq!(k_rt_list_len(zst), 1);
             k_rt_list_drop(zst);
+        }
+    }
+
+    #[test]
+    fn append_reports_logical_count_overflow_without_changing_a_full_zst_list() {
+        let mut list = Box::new(RawList::new(ptr::null_mut(), 0, 1, None));
+        list.len = isize::MAX as usize;
+        let owner = Box::into_raw(list).cast();
+        let mut handle = owner;
+        // SAFETY: the slot owns a live ZST list with no element destructor or
+        // loans. Every logical element is initialized; the source has no bits.
+        unsafe {
+            assert_eq!(
+                k_rt_list_try_push(
+                    &mut handle,
+                    ptr::null_mut(),
+                    0,
+                    1,
+                    None,
+                    ptr::null(),
+                    ptr::null(),
+                    0
+                ),
+                2
+            );
+            assert_eq!(handle, owner);
+            assert_eq!(k_rt_list_len(handle), isize::MAX as i64);
+            k_rt_list_drop(handle);
         }
     }
 
@@ -1412,15 +1403,18 @@ mod tests {
                     ordinal,
                     drops: &drops,
                 };
-                k_rt_list_push(
-                    &mut list,
-                    ptr::from_ref(&drops).cast_mut().cast(),
-                    size_of::<Item>() as i64,
-                    align_of::<Item>() as i64,
-                    Some(drop_item),
-                    ptr::from_ref(&item).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut list,
+                        ptr::from_ref(&drops).cast_mut().cast(),
+                        size_of::<Item>() as i64,
+                        align_of::<Item>() as i64,
+                        Some(drop_item),
+                        ptr::from_ref(&item).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
                 // Disarm only after push; no hidden clone or second destruction.
                 std::mem::forget(item);
@@ -1468,26 +1462,32 @@ mod tests {
                     ordinal,
                     drops: &drops,
                 };
-                k_rt_list_push(
-                    &mut inner,
-                    ptr::from_ref(&drops).cast_mut().cast(),
-                    size_of::<Item>() as i64,
-                    align_of::<Item>() as i64,
-                    Some(drop_item),
-                    ptr::from_ref(&item).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut inner,
+                        ptr::from_ref(&drops).cast_mut().cast(),
+                        size_of::<Item>() as i64,
+                        align_of::<Item>() as i64,
+                        Some(drop_item),
+                        ptr::from_ref(&item).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
                 std::mem::forget(item);
-                k_rt_list_push(
-                    &mut outer,
-                    ptr::null_mut(),
-                    8,
-                    8,
-                    Some(drop_list_owner),
-                    ptr::from_ref(&inner).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut outer,
+                        ptr::null_mut(),
+                        8,
+                        8,
+                        Some(drop_list_owner),
+                        ptr::from_ref(&inner).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
                 let stored_inner = k_rt_list_at(outer, ordinal, ptr::null(), 0)
                     .cast::<*mut c_void>()
@@ -1518,15 +1518,18 @@ mod tests {
         unsafe {
             let mut list = k_rt_list_new();
             for value in -9_i64..9 {
-                k_rt_list_push(
-                    &mut list,
-                    ptr::null_mut(),
-                    8,
-                    8,
-                    None,
-                    ptr::from_ref(&value).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut list,
+                        ptr::null_mut(),
+                        8,
+                        8,
+                        None,
+                        ptr::from_ref(&value).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
             }
             assert_eq!(k_rt_list_len(list), 18);
@@ -1556,15 +1559,18 @@ mod tests {
             }
             let mut list = k_rt_list_new();
             for value in [17_i64, 23] {
-                k_rt_list_push(
-                    &mut list,
-                    ptr::null_mut(),
-                    8,
-                    8,
-                    None,
-                    ptr::from_ref(&value).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut list,
+                        ptr::null_mut(),
+                        8,
+                        8,
+                        None,
+                        ptr::from_ref(&value).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
             }
             let data = k_rt_list_data(list, 8).cast::<i64>();
@@ -1597,15 +1603,18 @@ mod tests {
             let mut list = k_rt_list_new();
             for at in 0..65 {
                 let token = Token;
-                k_rt_list_push(
-                    &mut list,
-                    ptr::null_mut(),
-                    0,
-                    128,
-                    Some(drop_token),
-                    ptr::from_ref(&token).cast(),
-                    ptr::null(),
-                    0,
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut list,
+                        ptr::null_mut(),
+                        0,
+                        128,
+                        Some(drop_token),
+                        ptr::from_ref(&token).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
                 );
                 std::mem::forget(token);
                 assert_eq!(k_rt_list_len(list), at + 1);
@@ -1624,29 +1633,35 @@ mod tests {
         // and no loans or callback effects exist across this final push/drop.
         unsafe {
             let mut list = k_rt_list_new();
-            k_rt_list_push(
-                &mut list,
-                ptr::null_mut(),
-                0,
-                128,
-                None,
-                ptr::null(),
-                ptr::null(),
-                0,
+            assert_eq!(
+                k_rt_list_try_push(
+                    &mut list,
+                    ptr::null_mut(),
+                    0,
+                    128,
+                    None,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                ),
+                0
             );
             let high = i64::MAX - 1;
             (*list.cast::<RawList>()).len = high as usize;
             assert_eq!(k_rt_list_len(list), high);
             assert_eq!(k_rt_list_at(list, high - 1, ptr::null(), 0).addr() % 128, 0);
-            k_rt_list_push(
-                &mut list,
-                ptr::null_mut(),
-                0,
-                128,
-                None,
-                ptr::null(),
-                ptr::null(),
-                0,
+            assert_eq!(
+                k_rt_list_try_push(
+                    &mut list,
+                    ptr::null_mut(),
+                    0,
+                    128,
+                    None,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                ),
+                0
             );
             assert_eq!(k_rt_list_len(list), high + 1);
             assert_eq!(k_rt_list_data(list, 128).addr(), 128);
@@ -1912,22 +1927,6 @@ mod tests {
                 "alignment" => {
                     RawList::new(ptr::null_mut(), 8, 3, None);
                 }
-                "overflow" => {
-                    let mut list = Box::new(RawList::new(ptr::null_mut(), 0, 1, None));
-                    list.len = i64::MAX as usize;
-                    let mut handle = Box::into_raw(list).cast();
-                    let location = b"huge.vro:4:9";
-                    k_rt_list_push(
-                        &mut handle,
-                        ptr::null_mut(),
-                        0,
-                        1,
-                        None,
-                        ptr::null(),
-                        location.as_ptr().cast(),
-                        location.len() as i64,
-                    );
-                }
                 "negative_capacity" => {
                     let mut bytes = k_rt_bytes_new();
                     let location = b"negative.vro:2:5";
@@ -1998,14 +1997,12 @@ mod tests {
             ("list_index", "index out of bounds"),
             ("layout", "invalid internal ABI"),
             ("alignment", "invalid internal ABI"),
-            ("overflow", "integer arithmetic overflow or zero divisor"),
             ("entry_trap", "exit status outside 0..255"),
             ("negative_capacity", "negative capacity request"),
         ] {
             let result = probe(mode);
             assert_eq!(result.status.code(), Some(70), "{mode}: {result:?}");
             let site = match mode {
-                "overflow" => "  at huge.vro:4:9\n",
                 "negative_capacity" => "  at negative.vro:2:5\n",
                 _ => "",
             };

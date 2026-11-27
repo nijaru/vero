@@ -16,8 +16,8 @@ fn main() -> i64 {
     b.push(b'B')
     {
         var rows: List[Row] = List[_].new()
-        rows.push(Row { id: 10, label: a.view() })
-        rows.push(Row { id: 20, label: b.view() })
+        rows.push(Row { id: 10, label: a.view() }).unwrap()
+        rows.push(Row { id: 20, label: b.view() }).unwrap()
         let view = rows.view_mut()
         view.swap(0, 0)
         assert(view[0].id == 10)
@@ -81,8 +81,8 @@ fn exchange(data: mut Slice[Row], index: int) {
 }
 fn main() -> Result[void, IoError] {
     var rows: List[Row] = List[_].new()
-    rows.push(row(1, b'A'))
-    rows.push(row(2, b'B'))
+    rows.push(row(1, b'A')).unwrap()
+    rows.push(row(2, b'B')).unwrap()
     exchange(rows.view_mut(), 0)
     print_view(rows[0].payload.view())?
     print_view(rows[1].payload.view())?
@@ -467,7 +467,7 @@ fn nested_collection_results_keep_shared_paths_readonly_and_carriers_borrowed() 
         ),
     ] {
         let source = format!(
-            "{definition}fn main()->i64{{var a=1;var b=2;var ra=mut a;var rb=mut b;var xs:List[mut mut i64]=List[_].new();xs.push(mut ra);xs.push(mut rb);let out=forward(xs);{tail}}}"
+            "{definition}fn main()->i64{{var a=1;var b=2;var ra=mut a;var rb=mut b;var xs:List[mut mut i64]=List[_].new();xs.push(mut ra).unwrap();xs.push(mut rb).unwrap();let out=forward(xs);{tail}}}"
         );
         let error = vero::check_source(&source)
             .err()

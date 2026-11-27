@@ -36,8 +36,8 @@ fn update() {
 
 fn sequence() {
     var xs: List[int] = List[_].new()
-    xs.push(4)
-    xs.push(5)
+    xs.push(4).unwrap()
+    xs.push(5).unwrap()
     {
         let mut alias: Slice[int] = xs
         alias[1] += alias[0]

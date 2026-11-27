@@ -30,8 +30,8 @@ fn main() -> i64 {
         let a = 100
         let b = 200
         var rows: List[Row] = List[_].new()
-        rows.push(Row { key: ref a, value: 1 })
-        rows.push(Row { key: ref b, value: 2 })
+        rows.push(Row { key: ref a, value: 1 }).unwrap()
+        rows.push(Row { key: ref b, value: 2 }).unwrap()
         var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },
@@ -49,8 +49,8 @@ fn main() -> i64 {
         var a = 5
         var b = 6
         var rows: List[ExclusiveRow] = List[_].new()
-        rows.push(ExclusiveRow { key: mut a })
-        rows.push(ExclusiveRow { key: mut b })
+        rows.push(ExclusiveRow { key: mut a }).unwrap()
+        rows.push(ExclusiveRow { key: mut b }).unwrap()
         var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },
@@ -66,9 +66,9 @@ fn main() -> i64 {
     }
     {
         var tokens: List[Token] = List[_].new()
-        tokens.push(Token { value: 81 })
-        tokens.push(Token { value: 82 })
-        tokens.push(Token { value: 83 })
+        tokens.push(Token { value: 81 }).unwrap()
+        tokens.push(Token { value: 82 }).unwrap()
+        tokens.push(Token { value: 83 }).unwrap()
         var cursor = lending.Cursor { remaining: Some(tokens.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },
@@ -82,9 +82,9 @@ fn main() -> i64 {
     }
     {
         var tokens: List[Empty] = List[_].new()
-        tokens.push(Empty {})
-        tokens.push(Empty {})
-        tokens.push(Empty {})
+        tokens.push(Empty {}).unwrap()
+        tokens.push(Empty {}).unwrap()
+        tokens.push(Empty {}).unwrap()
         var cursor = lending.Cursor { remaining: Some(tokens.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },
@@ -109,8 +109,8 @@ fn main() -> i64 {
     }
     {
         var pairs: List[(u8, i64)] = List[_].new()
-        pairs.push((1, 10))
-        pairs.push((2, 20))
+        pairs.push((1, 10)).unwrap()
+        pairs.push((2, 20)).unwrap()
         var cursor = lending.Cursor { remaining: Some(pairs.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },

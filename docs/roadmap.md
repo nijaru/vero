@@ -596,9 +596,9 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
 ## 4. Qualify useful resources, costs, and authoring
 
 - **Containers:** move Bytes/ByteView onto generic containers without changing
-  native int counts or byte/text distinctions. Migrate callers off redundant
-  allocation `try_` aliases; keep distinct numeric, bounds, uniqueness and callback
-  failure APIs. Qualify reservation coverage and refusal through the
+  native int counts or byte/text distinctions. Migrate the remaining Bytes
+  allocation spellings to the generic collection interface. Keep distinct numeric,
+  bounds, uniqueness and callback failure APIs. Qualify reservation coverage and refusal through the
   [bulk-copy controls](design-witnesses.md#bulk-copying-and-reservation) and
   [owner recovery controls](design-witnesses.md#fallible-collection-ownership).
   Prefer inline metadata and measure allocation and Result ABI costs.

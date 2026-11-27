@@ -69,27 +69,27 @@ fn cleanup_keeps_independent_copies_but_retires_the_destroyed_population() {
     for (name, source, code) in [
         (
             "readonly",
-            "fn main()->i64{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b));let shared=ref xs;shared[0].finish();0}",
+            "fn main()->i64{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b)).unwrap();let shared=ref xs;shared[0].finish();0}",
             "B004",
         ),
         (
             "held",
-            "fn consume[origin a](xs:List[line.Line[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b));let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "fn consume[origin a](xs:List[line.Line[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b)).unwrap();let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
             "composed-held",
-            "struct Outer[origin a]{writer:line.Line[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{self.writer.finish()}}\nfn consume[origin a](xs:List[Outer[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[Outer]=List[_].new();xs.push(Outer{writer:line.Line.new(mut b)});let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "struct Outer[origin a]{writer:line.Line[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{self.writer.finish()}}\nfn consume[origin a](xs:List[Outer[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[Outer]=List[_].new();xs.push(Outer{writer:line.Line.new(mut b)}).unwrap();let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
             "composed-backing",
-            "struct Child[origin a]{n:mut[a] i64}\nimpl[origin a] Drop for Child[origin a]{fn drop(self:mut Child[origin a])->void{deref self.n=deref self.n+1}}\nstruct Outer[origin a]{child:Child[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{}}\nfn main()->i64{var n=0;var xs:List[Outer]=List[_].new();xs.push(Outer{child:Child{n:mut n}});n=9;0}",
+            "struct Child[origin a]{n:mut[a] i64}\nimpl[origin a] Drop for Child[origin a]{fn drop(self:mut Child[origin a])->void{deref self.n=deref self.n+1}}\nstruct Outer[origin a]{child:Child[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{}}\nfn main()->i64{var n=0;var xs:List[Outer]=List[_].new();xs.push(Outer{child:Child{n:mut n}}).unwrap();n=9;0}",
             "B002",
         ),
         (
             "retained",
-            "struct Item[origin a,origin b]{writer:line.Line[origin a],view:ByteView[origin b]}\nfn identity[T](x:T)->T{x}\nfn main()->Result[i64,IoError]{var a=Bytes.new();var b=Bytes.new();let saved={var xs:List[Item]=List[_].new();xs.push(Item{writer:line.Line.new(mut a),view:b.view()});identity(xs[0].view)};b.push(67);print_view(saved)?;Ok(0)}",
+            "struct Item[origin a,origin b]{writer:line.Line[origin a],view:ByteView[origin b]}\nfn identity[T](x:T)->T{x}\nfn main()->Result[i64,IoError]{var a=Bytes.new();var b=Bytes.new();let saved={var xs:List[Item]=List[_].new();xs.push(Item{writer:line.Line.new(mut a),view:b.view()}).unwrap();identity(xs[0].view)};b.push(67);print_view(saved)?;Ok(0)}",
             "B002",
         ),
     ] {

@@ -49,7 +49,7 @@ fn exercise(name: &str, construction: &str, inside: &str, after: &str) -> String
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var items:List[Lease[mut i64]]=List[_].new();items.push(left);items.push(right)
+            var items:List[Lease[mut i64]]=List[_].new();items.push(left).unwrap();items.push(right).unwrap()
             let result={construction}
             {inside}
         }}
@@ -134,7 +134,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[mut i64]]=List[_].new();items.push(left);items.push(right)
+            var items:List[pool.Lease[mut i64]]=List[_].new();items.push(left).unwrap();items.push(right).unwrap()
             let result=FACTORY(keep,Observe{item:items})
             print_i64(RESULT.marker)?
             match ref RESULT.value{

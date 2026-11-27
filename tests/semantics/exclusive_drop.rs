@@ -226,7 +226,7 @@ impl[origin a] Drop for Mixed[origin a]{
 struct Rows[origin slot,origin data]{views:mut[slot] List[ref[data] i64]}
 impl[origin slot,origin data] Drop for Rows[origin slot,origin data]{
     fn drop(self:mut Rows[origin slot,origin data])->void{
-        self.views.push(self.views[0])
+        self.views.push(self.views[0]).unwrap()
     }
 }
 "#;
@@ -239,19 +239,19 @@ fn main()->i64{
     var counter=0
     {
         var views:List[ref i64]=List[_].new()
-        views.push(ref first)
-        views.push(ref second)
+        views.push(ref first).unwrap()
+        views.push(ref second).unwrap()
         let mixed=Mixed{counter:mut counter,views:views}
     }
     let _=print_i64(counter)
     {
         var views:List[ref i64]=List[_].new()
-        views.push(ref second)
+        views.push(ref second).unwrap()
         discard(Mixed{counter:mut counter,views:views})
     }
     let _=print_i64(counter)
     var views:List[ref i64]=List[_].new()
-    views.push(ref first)
+    views.push(ref first).unwrap()
     {let rows=Rows{views:mut views}}
     let _=print_i64(i64.from(views.len()))
     let _=print_i64(deref views[1])
@@ -284,7 +284,7 @@ fn main()->i64{{
     var counter=0
     var item=7
     var views:List[ref i64]=List[_].new()
-    views.push(ref item)
+    views.push(ref item).unwrap()
     let mixed=Mixed{{counter:mut counter,views:views}}
     {changed}=9
     0

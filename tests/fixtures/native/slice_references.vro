@@ -20,15 +20,15 @@ fn main()->i64{
     let number=wrap[i64](ref scalar)
     let _=print_i64(deref number.data)
     var longs:List[i64]=List[_].new()
-    longs.push(101)
-    longs.push(102)
+    longs.push(101).unwrap()
+    longs.push(102).unwrap()
     let sequence=wrap[Slice[i64]](longs.view())
     let _=print_int(sequence.data.len())
     var one:List[int]=List[_].new()
-    one.push(11)
+    one.push(11).unwrap()
     var two:List[int]=List[_].new()
-    two.push(22)
-    two.push(33)
+    two.push(22).unwrap()
+    two.push(33).unwrap()
     {
         let f:fnptr(ref Slice[int])->ref Slice[int]=identity[Slice[int]]
         let stored=View.Present(Nested{inner:Shared{value:f(one.view())}})
@@ -67,8 +67,8 @@ fn main()->i64{
         let _=print_int(slot.len())
         let _=print_int(record.value.len())
     }
-    one.push(44)
-    two.push(55)
+    one.push(44).unwrap()
+    two.push(55).unwrap()
     let _=print_int(one.view().len())
     let _=print_int(two.view().len())
     0

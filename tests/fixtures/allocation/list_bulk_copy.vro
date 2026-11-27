@@ -7,11 +7,11 @@ fn append[T: Copy](destination: mut List[T], input: ref Slice[T])
 
 fn main() -> Result[i64, AllocationError] {
     var destination: List[i64] = List[_].new()
-    destination.push(1)
-    destination.push(2)
+    destination.push(1).unwrap()
+    destination.push(2).unwrap()
     var input: List[i64] = List[_].new()
-    input.push(3)
-    input.push(4)
+    input.push(3).unwrap()
+    input.push(4).unwrap()
     append(mut destination, input.view())?
     let empty: List[i64] = List[_].new()
     destination.extend_from_slice(empty.view())?
@@ -21,7 +21,7 @@ fn main() -> Result[i64, AllocationError] {
     assert(input.len() == 2 and input[0] == 3 and input[1] == 4)
 
     var units: List[void] = List[_].new()
-    units.push(())
+    units.push(()).unwrap()
     var copied_units: List[void] = List[_].new()
     append(mut copied_units, units.view())?
     assert(copied_units.len() == 1)
@@ -30,7 +30,7 @@ fn main() -> Result[i64, AllocationError] {
     var retained: List[ref int] = List[_].new()
     {
         var source: List[ref int] = List[_].new()
-        source.push(ref backing)
+        source.push(ref backing).unwrap()
         append(mut retained, source.view())?
     }
     assert(deref retained[0] == 7)

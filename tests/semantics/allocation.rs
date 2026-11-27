@@ -21,7 +21,7 @@ fn main() {
     assert(vacant.len() == 0)
     var active = make()
     assert(active.len() == 0)
-    active.push(Token { id: 42 })
+    active.push(Token { id: 42 }).unwrap()
 }
 "#;
     let directory = Directory::new();
@@ -244,6 +244,22 @@ fn list_reservation_preserves_borrowing_members_and_argument_preparation() {
 }
 
 #[test]
+fn list_push_requires_handling_refusal_and_has_no_try_push_alias() {
+    crate::rejected_at(
+        "fn main() { var rows = List[int].new(); rows.push(1); () }",
+        "T003",
+        "unused must-use value",
+        "rows.push(1)",
+    );
+    crate::rejected_at(
+        "fn main() { var rows = List[int].new(); let _ = rows.try_push(1) }",
+        "N002",
+        "unknown method try_push",
+        "rows.try_push(1)",
+    );
+}
+
+#[test]
 fn fallible_list_append_transfers_the_affine_input_once() {
     let directory = Directory::new();
     let binary = directory.build(
@@ -265,7 +281,7 @@ struct Ticket[origin a] { backing: mut[a] i64 }
 fn main() {
     var backing: i64 = 0
     var items = List[_].new()
-    items.try_push(Ticket {backing: mut backing}) catch _ => { return () }
+    items.push(Ticket {backing: mut backing}) catch _ => { return () }
     backing = 3
     assert(deref items[0].backing == 3)
 }
@@ -284,10 +300,10 @@ fn main() {
     var unrelated: i64 = 3
     var replacement: i64 = 4
     var entries = List[_].new()
-    entries.push(Ticket {backing: mut prior})
-    var result = entries.try_push(Ticket {backing: mut incoming})
+    entries.push(Ticket {backing: mut prior}).unwrap()
+    var result = entries.push(Ticket {backing: mut incoming})
     var later = List[_].new()
-    later.push(Ticket {backing: mut unrelated})
+    later.push(Ticket {backing: mut unrelated}).unwrap()
     let saved = move result
     match saved {
         Ok(()) => {},
@@ -329,7 +345,7 @@ fn main() {
 fn reserve_requires_exclusive_storage_and_keeps_member_loans() {
     for setup in ["let element = ref rows[0]", "let element = mut rows[0]"] {
         let source = format!(
-            "fn main() -> i64 {{ var rows = List[i64].new(); rows.push(7); {setup}; let _ = rows.reserve(0); deref element }}"
+            "fn main() -> i64 {{ var rows = List[i64].new(); rows.push(7).unwrap(); {setup}; let _ = rows.reserve(0); deref element }}"
         );
         crate::rejected_at(&source, "B002", "live loan", "rows.reserve(0)");
     }
@@ -338,7 +354,7 @@ struct Ticket[origin a] { backing: mut[a] i64 }
 fn main() {
     var backing: i64 = 0
     var items = List[_].new()
-    items.push(Ticket {backing: mut backing})
+    items.push(Ticket {backing: mut backing}).unwrap()
     items.reserve(8) catch _ => { return () }
     backing = 3
     assert(deref items[0].backing == 3)

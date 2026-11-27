@@ -17,7 +17,7 @@ fn reset(var data: Bytes) -> Bytes {
     data
 }
 fn extend(var items: List[Bytes]) -> List[Bytes] {
-    items.push(Bytes.new())
+    items.push(Bytes.new()).unwrap()
     items
 }
 fn replace_field(var packet: Packet) -> Packet {

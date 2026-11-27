@@ -5,8 +5,8 @@ impl [T] List[T] {
         _reserve_list(self, additional)
     }
 
-    pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
-        _try_push_list(self, value)
+    pub fn push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
+        _push_list(self, value)
     }
 
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
@@ -15,7 +15,7 @@ impl [T] List[T] {
         self.reserve(length)?
         var index: int = 0
         while index < length {
-            self.push(source[index])
+            self.push(source[index]) catch refusal => { return Err(refusal.error) }
             index = index + 1
         }
         Ok(())

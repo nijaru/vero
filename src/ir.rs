@@ -833,7 +833,7 @@ impl Expr {
                     | Builtin::View
                     | Builtin::ViewMut
                     | Builtin::SplitAtMut
-                    | Builtin::Push
+                    | Builtin::BytesPush
                     | Builtin::Set
                     | Builtin::Integer { .. }
                     | Builtin::MulAdd
@@ -989,7 +989,7 @@ pub(crate) enum Builtin {
     View,
     ViewMut,
     SplitAtMut,
-    Push,
+    BytesPush,
     Set,
     Integer {
         operation: IntegerOperation,
@@ -1011,7 +1011,7 @@ pub(crate) struct AllocationVariants {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ListOperation {
     Reserve(AllocationVariants),
-    TryPush {
+    Push {
         allocation: AllocationVariants,
         item: usize,
         error: usize,
@@ -1022,7 +1022,7 @@ impl ListOperation {
     pub fn intrinsic_name(self) -> &'static str {
         match self {
             Self::Reserve(_) => "_reserve_list",
-            Self::TryPush { .. } => "_try_push_list",
+            Self::Push { .. } => "_push_list",
         }
     }
 }

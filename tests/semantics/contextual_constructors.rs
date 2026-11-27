@@ -182,7 +182,7 @@ fn main()->i64{
  let r=fail()
  match r{.Err(.Bad(t))=>{let _=print_i64(t.n)},.Ok(_)=>{()}}
  var values=List[_].new()
- values.push(.Some(Trace{n:4}))
+ values.push(.Some(Trace{n:4})).unwrap()
  let .Some(t)=ref values[0] else{return 9}
  let _: ref List[Slot[Trace]]=ref values
  let _=print_i64(t.n)

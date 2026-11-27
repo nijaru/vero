@@ -69,8 +69,8 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         "type Both[T]=Result[T,T]\nfn main()->i64{let n:Both=Ok(7);let _=n;0}",
         "type Ref[origin a,T]=ref[a] T\nfn main()->i64{let n=7;let p:Ref=ref n;deref p}",
         "type Ref[T,origin a]=mut[a] T\nfn main()->i64{var n=7;let p:Ref[_,origin _]=mut n;deref p=9;n}",
-        "type Id[T]=T\nfn main()->i64{var b:Id=List[_].new();b.push(7);let x=b[0];x}",
-        "type Id[T]=T\nfn main()->i64{var n=7;let p=mut n;var xs:Id[_]=List[_].new();xs.push(move p);deref xs[0]}",
+        "type Id[T]=T\nfn main()->i64{var b:Id=List[_].new();b.push(7).unwrap();let x=b[0];x}",
+        "type Id[T]=T\nfn main()->i64{var n=7;let p=mut n;var xs:Id[_]=List[_].new();xs.push(move p).unwrap();deref xs[0]}",
         "type Id[T]=T\nstruct S{n:i64}\nfn main()->i64{let s:S=Id{n:7};s.n}",
         "type Id[T]=T\nenum E{A(i64),B}\nfn main()->i64{let x:E=Id.A(7);match x{Id.A(n)=>{n},Id.B=>{0}}}",
         "type Id[T]=T\nfn main()->i64{let x:Result[i64,void]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
@@ -100,7 +100,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "B003",
         ),
         (
-            "type Id[T]=T\nfn main()->i64{var n=7;let p= mut n;let xs:Id[_]=List[_].new();xs.push(move p);0}",
+            "type Id[T]=T\nfn main()->i64{var n=7;let p= mut n;let xs:Id[_]=List[_].new();xs.push(move p).unwrap();0}",
             "B004",
         ),
     ] {

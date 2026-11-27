@@ -13,10 +13,10 @@ fn reset[origin a,origin b](slot:mut Wrapper[origin a,origin b])->void where ori
 }
 fn main()->i64 {
     var wrapper:Wrapper[origin static,origin static]=Wrapper{items:List[_].new()}
-    wrapper.items.push(Item{n:1})
-    wrapper.items.push(Item{n:2})
+    wrapper.items.push(Item{n:1}).unwrap()
+    wrapper.items.push(Item{n:2}).unwrap()
     clear(mut wrapper.items)
-    wrapper.items.push(Item{n:3})
+    wrapper.items.push(Item{n:3}).unwrap()
     reset(mut wrapper)
     var old:Item[origin static,origin static]=Item{n:4}
     let moved=move old

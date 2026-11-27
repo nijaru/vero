@@ -14,8 +14,8 @@ fn main()->Result[i64,IoError]{
  print_i64(x+y)?
  var z=3;var w=4
  {
-  var left:List[mut i64]=List[_].new();left.push(mut x);left.push(mut y)
-  var right:List[mut i64]=List[_].new();right.push(mut z);right.push(mut w)
+  var left:List[mut i64]=List[_].new();left.push(mut x).unwrap();left.push(mut y).unwrap()
+  var right:List[mut i64]=List[_].new();right.push(mut z).unwrap();right.push(mut w).unwrap()
   apply(mut left,mut right)
   print_i64(deref left[0])?;print_i64(deref left[1])?
   print_i64(deref right[0])?;print_i64(deref right[1])?

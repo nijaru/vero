@@ -7,13 +7,13 @@ fn consume(value: Token, halves: (mut Slice[int], mut Slice[int])) -> void {
 }
 fn main() -> i64 {
     var first: List[int] = List[_].new()
-    first.push(10)
-    first.push(20)
-    first.push(30)
-    first.push(40)
+    first.push(10).unwrap()
+    first.push(20).unwrap()
+    first.push(30).unwrap()
+    first.push(40).unwrap()
     var second: List[int] = List[_].new()
-    second.push(50)
-    second.push(60)
+    second.push(50).unwrap()
+    second.push(60).unwrap()
     var parent = first.view_mut()
     let (left, right) = parent.split_at_mut({
         parent = second.view_mut()
@@ -40,7 +40,7 @@ fn main() -> i64 {
             break 9
         }))
     }
-    first.push(count)
+    first.push(count).unwrap()
     let _ = print_int(first.len())
     0
 }

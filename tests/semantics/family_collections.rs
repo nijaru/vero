@@ -6,7 +6,7 @@ use vero::check_source;
 
 const HELPERS: &str = r#"
 fn pass[T](values:List[T])->List[T]{values}
-fn pack[T](value:T)->List[T]{var values:List[T]=List[_].new();values.push(value);pass(values)}
+fn pack[T](value:T)->List[T]{var values:List[T]=List[_].new();values.push(value).unwrap();pass(values)}
 fn discard_packed[T](value:T)->void{let values=pack(value)}
 fn empty[T]()->List[T]{List[_].new()}
 fn empty_relay[T]()->List[T]{pass(empty[T]())}
@@ -35,8 +35,8 @@ fn main()->i64{{
     let right=9
     {{
         var values:List[Held]=List[_].new()
-        values.push(Held{{value:ref left}})
-        values.push(Held{{value:ref right}})
+        values.push(Held{{value:ref left}}).unwrap()
+        values.push(Held{{value:ref right}}).unwrap()
         match through(values){{
             Ok(returned)=>{{let _=print_i64(i64.from(returned.len()))}},
             Err(error)=>{{}}
@@ -44,13 +44,13 @@ fn main()->i64{{
     }}
     {{
         var values:List[Bytes]=List[_].new()
-        values.push(Bytes.new())
+        values.push(Bytes.new()).unwrap()
         let returned=pass(values)
         let _=print_i64(i64.from(returned.len()))
     }}
     {{
         var values:List[Held]=empty_relay[Held]()
-        values.push(Held{{value:ref left}})
+        values.push(Held{{value:ref left}}).unwrap()
         let returned=pass(values)
     }}
     var count=0
@@ -59,9 +59,9 @@ fn main()->i64{{
     {{
         var other=9
         var first:List[Held]=List[_].new()
-        first.push(Held{{value:ref left}})
+        first.push(Held{{value:ref left}}).unwrap()
         var second:List[Held]=List[_].new()
-        second.push(Held{{value:ref other}})
+        second.push(Held{{value:ref other}}).unwrap()
         let kept=different(first,second)
         other=13
         let _=print_i64(other)
@@ -88,10 +88,10 @@ fn inspect_repeatedly[T](values:mut List[T])->void{
     while round<3{inspect_again(mut deref values);round=round+1}
 }
 fn inspect_other[T,U](values:mut List[T],other:List[U])->void{inspect(values)}
-fn append[T](values:mut List[T],item:T)->void{values.push(item)}
+fn append[T](values:mut List[T],item:T)->void{values.push(item).unwrap()}
 fn exchange[T](values:mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
 fn append_both[T](left:mut List[T],right:mut List[T],x:T,y:T)->void{
-    left.push(x);right.push(y)
+    left.push(x).unwrap();right.push(y).unwrap()
 }
 fn select[origin a,T](left:mut[a] List[T],right:mut[a] List[T],first:bool)->mut[a] List[T]{
     if first{left}else{right}
@@ -294,9 +294,9 @@ fn main()->i64{{
     var left=7
     var right=9
     var first:List[Held]=List[_].new()
-    first.push(Held{{value:ref left}})
+    first.push(Held{{value:ref left}}).unwrap()
     var second:List[Held]=List[_].new()
-    second.push(Held{{value:ref right}})
+    second.push(Held{{value:ref right}}).unwrap()
     let kept=choose(first,second)
     {changed}=13
     0
@@ -322,14 +322,14 @@ fn native_exclusive_populations_preserve_whole_values_and_readonly_members() {
 {HELPERS}
 {MUTABLE}
 struct Item[T]{{target:T}}
-fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right);values}}
+fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right).unwrap();values}}
 fn concrete[origin a](left:mut[a] i64,right:mut[a] i64)->List[Item[mut[a] i64]]{{
     collect(Item{{target:left}},Item{{target:right}})
 }}
 fn sum[origin a](values:ref List[Item[mut[a] i64]])->i64{{deref values[0].target+deref values[1].target}}
 fn concrete_touch[origin a](values:mut List[Item[mut[a] i64]])->void{{}}
 fn concrete_relay[origin a](values:mut List[Item[mut[a] i64]])->void{{concrete_touch(values)}}
-fn concrete_append[origin a](values:mut List[Item[mut[a] i64]],item:Item[mut[a] i64])->void{{values.push(item)}}
+fn concrete_append[origin a](values:mut List[Item[mut[a] i64]],item:Item[mut[a] i64])->void{{values.push(item).unwrap()}}
 fn main()->i64{{
     var left=3
     var right=4
@@ -388,7 +388,7 @@ fn roundtrip[origin a](xs:mut List[Pair[origin a]])->void{
 }
 fn relay[origin a](xs:mut List[Pair[origin a]])->void{roundtrip(xs)}
 fn make[origin a](left:mut[a] i64,right:mut[a] i64)->List[Pair[origin a]]{
-    var xs:List[Pair]=List[_].new();xs.push(Pair{left,right});xs
+    var xs:List[Pair]=List[_].new();xs.push(Pair{left,right}).unwrap();xs
 }
 fn replace_from_spare[origin a](xs:mut List[Pair[origin a]],left:mut[a] i64,right:mut[a] i64)->void{
     let displaced=replace(xs,make(left,right))
@@ -403,7 +403,7 @@ fn main()->Result[i64,IoError]{{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6
     {{
         var xs=make(mut a,mut b)
-        xs.push(Pair{{left:mut c,right:mut d}})
+        xs.push(Pair{{left:mut c,right:mut d}}).unwrap()
         var i=0
         while i<2{{relay(mut xs);i=i+1}}
         var xs=forward(xs)
@@ -429,7 +429,7 @@ fn main()->Result[i64,IoError]{{
         r#"
 {declarations}
 fn publish[origin s,origin a](xs:mut[s] List[Pair[origin a]],out:mut List[ref[s] i64])->void{{
-    out.push(ref deref xs[0].left)
+    out.push(ref deref xs[0].left).unwrap()
 }}
 fn main()->i64{{
     var a=1;var b=2;var xs=make(mut a,mut b);var out:List[ref i64]=List[_].new()
@@ -490,7 +490,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         ),
     ] {
         let source = format!(
-            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish[origin s,origin a](xs:mut[s] List[mut[a] i64],out:mut List[ref[s] i64])->void{{out.push(ref deref xs[0])}}\nfn main()->i64{{{body}}}"
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b).unwrap();xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish[origin s,origin a](xs:mut[s] List[mut[a] i64],out:mut List[ref[s] i64])->void{{out.push(ref deref xs[0]).unwrap()}}\nfn main()->i64{{{body}}}"
         );
         let error = check_source(&source)
             .err()

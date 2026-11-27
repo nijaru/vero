@@ -928,8 +928,8 @@ fn affine_transfer_and_exclusive_access() {
         "fn use(x: Bytes) -> i64 { i64.from(x.len()) }\nfn main() -> i64 { let x = Bytes.new()\nlet n=use(x)\nn+i64.from(x.len()) }",
         "fn use(x: Bytes) -> i64 { i64.from(x.len()) }\nfn main() -> i64 { let x = Bytes.new()\nlet n = use(move x)\ni64.from(x.len()) }",
         "fn steal(x: ref Bytes) -> Bytes { move deref x }\nfn main() -> i64 { 0 }",
-        "fn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new())\nlet stolen = xs[0]\ni64.from(stolen.len()) }",
-        "fn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new())\nlet stolen = move xs[0]\ni64.from(stolen.len()) }",
+        "fn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new()).unwrap()\nlet stolen = xs[0]\ni64.from(stolen.len()) }",
+        "fn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new()).unwrap()\nlet stolen = move xs[0]\ni64.from(stolen.len()) }",
         "fn use(x: Bytes) -> bool { true }\nfn main() -> i64 { let x = Bytes.new()\nwhile use(move x) {}\n0 }",
     ] {
         rejects(source, "B001");
@@ -939,7 +939,7 @@ fn affine_transfer_and_exclusive_access() {
         "B004",
     );
     rejects(
-        "fn use(x: mut Bytes) -> i64 { i64.from(x.len()) }\nfn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new())\nlet shared=ref xs;use(mut shared[0]) }",
+        "fn use(x: mut Bytes) -> i64 { i64.from(x.len()) }\nfn main() -> i64 { var xs: List[Bytes] = List[_].new()\nxs.push(Bytes.new()).unwrap()\nlet shared=ref xs;use(mut shared[0]) }",
         "B004",
     );
     rejects(
@@ -1730,19 +1730,19 @@ fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
 fn shared_list_components_check_storage_and_invariant_applications() {
     for (source, code) in [
         (
-            "fn main()->i64{var saved:List[ByteView]=List[_].new()\n{let data=Bytes.new()\nsaved.push(data.view())}\ni64.from(saved[0].len())}",
+            "fn main()->i64{var saved:List[ByteView]=List[_].new()\n{let data=Bytes.new()\nsaved.push(data.view()).unwrap()}\ni64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn append[origin a](saved:mut List[ByteView[origin a]],v:ByteView[origin a])->void{saved.push(v)}\nfn main()->i64{var saved:List[ByteView]=List[_].new()\n{let data=Bytes.new()\nappend(mut saved,data.view())}\ni64.from(saved[0].len())}",
+            "fn append[origin a](saved:mut List[ByteView[origin a]],v:ByteView[origin a])->void{saved.push(v).unwrap()}\nfn main()->i64{var saved:List[ByteView]=List[_].new()\n{let data=Bytes.new()\nappend(mut saved,data.view())}\ni64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn main()->i64{var saved:List[ByteView]=List[_].new()\nsaved.push(Bytes.new().view())\ni64.from(saved[0].len())}",
+            "fn main()->i64{var saved:List[ByteView]=List[_].new()\nsaved.push(Bytes.new().view()).unwrap()\ni64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn append[origin a](saved:mut List[ByteView[origin a]],v:ByteView[origin a])->void{saved.push(v)}\nfn main()->i64{var saved:List[ByteView]=List[_].new()\nappend(mut saved,Bytes.new().view())\ni64.from(saved[0].len())}",
+            "fn append[origin a](saved:mut List[ByteView[origin a]],v:ByteView[origin a])->void{saved.push(v).unwrap()}\nfn main()->i64{var saved:List[ByteView]=List[_].new()\nappend(mut saved,Bytes.new().view())\ni64.from(saved[0].len())}",
             "B003",
         ),
         (
@@ -1750,11 +1750,11 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B003",
         ),
         (
-            "fn take(saved:List[ByteView],n:i64)->i64{n}\nfn main()->i64{var data=Bytes.new()\nvar saved:List[ByteView]=List[_].new()\nsaved.push(data.view())\ntake(move saved,{data.push(65)\n0})}",
+            "fn take(saved:List[ByteView],n:i64)->i64{n}\nfn main()->i64{var data=Bytes.new()\nvar saved:List[ByteView]=List[_].new()\nsaved.push(data.view()).unwrap()\ntake(move saved,{data.push(65)\n0})}",
             "B002",
         ),
         (
-            "fn main()->i64{var owners:List[Bytes]=List[_].new()\nowners.push(Bytes.new())\nlet view=owners[0].view()\nowners.push(Bytes.new())\ni64.from(view.len())}",
+            "fn main()->i64{var owners:List[Bytes]=List[_].new()\nowners.push(Bytes.new()).unwrap()\nlet view=owners[0].view()\nowners.push(Bytes.new()).unwrap()\ni64.from(view.len())}",
             "B002",
         ),
         (
@@ -1762,7 +1762,7 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B003",
         ),
         (
-            "fn main()->i64{var saved:List[ByteView[origin static]]=List[_].new()\nlet data=Bytes.new()\nsaved.push(data.view())\n0}",
+            "fn main()->i64{var saved:List[ByteView[origin static]]=List[_].new()\nlet data=Bytes.new()\nsaved.push(data.view()).unwrap()\n0}",
             "B003",
         ),
     ] {
@@ -1788,8 +1788,8 @@ fn anchor[origin a](x:ref List[ByteView[origin a]],witness:ref List[ByteView[ori
 fn probe[origin a,origin b](left:ByteView[origin a],right:ByteView[origin b],witness:ref List[ByteView[origin a]])->void{
 var x:List[ByteView]=List[_].new()
 var y:List[ByteView]=List[_].new()
-x.push(left)
-y.push(right)
+x.push(left).unwrap()
+y.push(right).unwrap()
 same(ref x,ref y)
 anchor(ref x,witness)
 }
@@ -1797,10 +1797,10 @@ fn main()->i64{0}"#,
         r#"fn anchor[origin a](x:ref List[ByteView[origin a]],witness:ref List[ByteView[origin a]])->void{}
 fn probe[origin a](left:ByteView[origin a],witness:ref List[ByteView[origin a]])->void{
 var x:List[ByteView]=List[_].new()
-x.push(left)
+x.push(left).unwrap()
 anchor(ref x,witness)
 let short=Bytes.new()
-x.push(short.view())
+x.push(short.view()).unwrap()
 }
 fn main()->i64{0}"#,
     ] {
@@ -1837,7 +1837,7 @@ fn loop_stable_list_outputs_and_stores_retain_appended_components() {
         "save(mut result,ref saved)",
     ] {
         let source = format!(
-            "fn identity[origin a](saved:List[ByteView[origin a]])->List[ByteView[origin a]]{{move saved}}\nfn save[origin a](target:mut List[ByteView[origin a]],source:ref List[ByteView[origin a]])->void{{if source.len()>0 {{target.push(source[0])}}}}\nfn main()->i64{{var result:List[ByteView]=List[_].new()\n{{var data=Bytes.new()\ndata.push(65)\nvar saved:List[ByteView]=List[_].new()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\ni64.from(result[0].len())}}"
+            "fn identity[origin a](saved:List[ByteView[origin a]])->List[ByteView[origin a]]{{move saved}}\nfn save[origin a](target:mut List[ByteView[origin a]],source:ref List[ByteView[origin a]])->void{{if source.len()>0 {{target.push(source[0]).unwrap()}}}}\nfn main()->i64{{var result:List[ByteView]=List[_].new()\n{{var data=Bytes.new()\ndata.push(65)\nvar saved:List[ByteView]=List[_].new()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view()).unwrap()\ni=i+1}}}}\ni64.from(result[0].len())}}"
         );
         rejects(&source, "B003");
     }
@@ -1888,7 +1888,7 @@ fn main()->Result[i64,IoError]{var first=Bytes.new();first.push(65);var second=B
 fn save[origin rho,origin a](target:mut[rho] Row[origin a], value:ByteView[origin a])->void{target.piece=value}
 fn main()->Result[i64,IoError]{var row:Row[origin static]=Row{piece:b"A"};save(mut row,b"B"); print_view(row.piece)?;Ok(0)}
 "#,
-        r#"fn add[origin rho,origin a](values:mut[rho] List[ByteView[origin a]],value:ByteView[origin a])->void{values.push(value)}
+        r#"fn add[origin rho,origin a](values:mut[rho] List[ByteView[origin a]],value:ByteView[origin a])->void{values.push(value).unwrap()}
 fn main()->Result[i64,IoError]{var values:List[ByteView[origin static]]=List[_].new();add(mut values,b"A");print_view(values[0])?;Ok(0)}
 "#,
         r#"fn copy[origin rho,origin a](value:ref[rho] ByteView[origin a])->ByteView[origin a]{deref value}
@@ -1979,7 +1979,7 @@ data.push(65)
 var saved:List[ByteView]=List[_].new()
 let alias=mut saved
 var done=false
-while not done {alias.push(data.view());done=true}
+while not done {alias.push(data.view()).unwrap();done=true}
 data.push(66)
 print_view(alias[0])?
 Ok(0)

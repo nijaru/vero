@@ -11,7 +11,7 @@ fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
         "fn use32(n:ref f32)->void{()}\nfn main()->i64{let n=1.25;use32(ref n);0}",
         "fn use32(n:f32)->void{()}\nfn main()->i64{let n=1e-1000;loop{use32(n);break};0}",
         "fn main()->i64{let n:f32=-(-0.0);let m:f64=1_0.2_5e+0_2;let _=n<0.0;let _=m==1025;0}",
-        "type Small=f32\nstruct Pair{a:Small,b:f64}\nfn main()->i64{let p=Pair{a:1.5,b:2};let Pair{a,b}=p;var xs:List[Small]=List[_].new();xs.push(a);let _=xs[0]==a;0}",
+        "type Small=f32\nstruct Pair{a:Small,b:f64}\nfn main()->i64{let p=Pair{a:1.5,b:2};let Pair{a,b}=p;var xs:List[Small]=List[_].new();xs.push(a).unwrap();let _=xs[0]==a;0}",
         "fn main()->i64{let a:f32=0xffff_ffff_ffff_ffff_ffff_ffff;let b:f64=0b10000000000000000000000000000000000000000000000000000000000000000000000;let _=a>0.0;let _=b>0.0;0}",
         "type Small=f32\nfn main()->i64{let _=Small.NAN;let _=-f64.INFINITY;0}",
         // One below the mathematical F32 overflow midpoint. A binary64
@@ -139,7 +139,7 @@ fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
 fn floats_keep_native_layout_calls_alias_privacy_and_receiver_snapshots() {
     let directory = Directory::new();
     directory.write("library.vro", "pub type Small=f32\ntype Hidden=f64\n@derive(Copy)\npub struct Row{pub a:f32,pub b:f64}\npub fn row(a:f32,b:f64)->Row{Row{a:a,b:b}}\npub fn echo(x:f32)->f32{x}\npub fn change(x:mut f32)->f32{deref x=4.0;1.0}\npub fn success(x:f32)->Result[f32,IoError]{Ok(x)}\n");
-    let source = "import \"library.vro\" as lib\nfn main()->Result[i64,IoError]{\nvar n:lib.Small=2.0\nlet snapshot=n.mul_add(lib.change(mut n),0.0)\nlet row=lib.row(lib.echo(snapshot),3.0)\nvar rows:List[lib.Row]=List[_].new()\nrows.push(row)\nlet copy=rows[0]\nlet lib.Row{a,b}=copy\nlet r:Result[f32,IoError]=lib.success(a)\nlet r_copy=r\nlet value=r_copy?\nif snapshot==2.0 and n==4.0 and value==2.0 and b==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=r\nif lib.Small.INFINITY>0.0 and lib.Small.NAN!=lib.Small.NAN{print_i64(1)?;}else{print_i64(0)?;}\nOk(0)\n}";
+    let source = "import \"library.vro\" as lib\nfn main()->Result[i64,IoError]{\nvar n:lib.Small=2.0\nlet snapshot=n.mul_add(lib.change(mut n),0.0)\nlet row=lib.row(lib.echo(snapshot),3.0)\nvar rows:List[lib.Row]=List[_].new()\nrows.push(row).unwrap()\nlet copy=rows[0]\nlet lib.Row{a,b}=copy\nlet r:Result[f32,IoError]=lib.success(a)\nlet r_copy=r\nlet value=r_copy?\nif snapshot==2.0 and n==4.0 and value==2.0 and b==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=r\nif lib.Small.INFINITY>0.0 and lib.Small.NAN!=lib.Small.NAN{print_i64(1)?;}else{print_i64(0)?;}\nOk(0)\n}";
     let binary = directory.build(source, "layouts");
     expect(&Command::new(binary).output().unwrap(), 0, b"1\n1\n", b"");
     let hidden = directory.write(

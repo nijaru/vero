@@ -354,8 +354,9 @@ there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
-cleanup guarantee. Infallible growth/copy/append still aborts on allocation
-failure; explicit Bytes reservation returns a typed allocation error.
+cleanup guarantee. List reservation and append report typed allocation refusal;
+append transfers the acquired item to the list on success or to the error on
+refusal. Infallible Bytes and Text growth still aborts on allocation failure.
 
 File reads reject negative limits and check `limit + 1` against int.MAX and
 addressable storage before opening, returning TooLarge on failure. They detect a

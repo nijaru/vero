@@ -136,7 +136,7 @@ impl FunctionChecker<'_> {
         let place = self.referent_place(receiver);
         // Even a metadata-only reservation can relocate the element addresses.
         self.writable(&place, receiver.span)?;
-        let ListOperation::TryPush { item, .. } = operation else {
+        let ListOperation::Push { item, .. } = operation else {
             return Ok(Borrowing::default());
         };
 
@@ -470,12 +470,6 @@ impl FunctionChecker<'_> {
                     &expression.ty,
                     span,
                 )?;
-            }
-            if matches!(builtin, Builtin::Push)
-                && let Ty::Reference { referent, .. } = &args[0].value.ty
-                && matches!(referent.as_ref(), Ty::List(_))
-            {
-                self.append_list_member(&args[0].value, &args[1].value)?;
             }
             if matches!(builtin, Builtin::SplitAtMut) {
                 let region = self.referent_place(&args[0].value);

@@ -5,7 +5,7 @@ impl Drop for Row { fn drop(self: mut Row) { let _ = print_i64(self.id) } }
 
 fn row(id: i64, byte: u8) -> Row {
     var payload: List[u8] = List[_].new()
-    payload.push(byte)
+    payload.push(byte).unwrap()
     Row { id, payload }
 }
 
@@ -35,7 +35,7 @@ fn exercise(retry: bool, limit: bool) {
                 let fold.Failure { state: var state, item: var item, remaining } = failure
                 item.id = 21
                 item.payload[0] = b'D'
-                state.push(item)
+                state.push(item).unwrap()
                 match fold.run(remaining, state, unbounded) {
                     Ok(rows) => {
                         assert(rows.len() == 3)

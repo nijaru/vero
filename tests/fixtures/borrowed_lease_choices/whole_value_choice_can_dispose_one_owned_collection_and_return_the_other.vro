@@ -11,8 +11,8 @@ fn exercise(first:bool)->Result[i64,IoError]{
             let two=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             let three=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             let four=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-            var left:List[pool.Lease[mut i64]]=List[_].new();left.push(one);left.push(two)
-            var right:List[pool.Lease[mut i64]]=List[_].new();right.push(three);right.push(four)
+            var left:List[pool.Lease[mut i64]]=List[_].new();left.push(one).unwrap();left.push(two).unwrap()
+            var right:List[pool.Lease[mut i64]]=List[_].new();right.push(three).unwrap();right.push(four).unwrap()
             let selected=chooser.relay(first,left,right)
             print_i64(deref deref selected[0].get())?;print_i64(deref deref selected[1].get())?
         }

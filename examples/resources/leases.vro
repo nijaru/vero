@@ -13,6 +13,10 @@ pub fn run() -> Result[i64, IoError] {
     var second = pool.Pool.new(b)
     {
         var leases: List[pool.Lease[Bytes]] = List[_].new()
+        # Reserve both slots before checking out either owned buffer.
+        leases.reserve(2) catch _ => {
+            return Ok(5)
+        }
         let left = match first.checkout() {
             Ok(lease) => {
                 lease
@@ -29,8 +33,9 @@ pub fn run() -> Result[i64, IoError] {
                 return Ok(2)
             }
         }
-        leases.push(left)
-        leases.push(right)
+        # Both appends are covered by the reservation.
+        leases.push(left).unwrap()
+        leases.push(right).unwrap()
         # The helper owns and returns the collection, not copies of its leases.
         let forwarded = forward(leases)
         print_view(forwarded[0].get().view())?

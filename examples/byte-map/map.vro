@@ -118,8 +118,11 @@ impl [origin a, V] ByteMap[origin a, V] {
             }
         }
         let id = self.entries.len()
+        self.entries.push(Entry {key: key, hash: hash, value: value}) catch refusal => {
+            let Entry {value, ..} = refusal.item
+            return Err(PushError {item: value, error: refusal.error})
+        }
         place(mut self.slots, hash, id)
-        self.entries.push(Entry {key: key, hash: hash, value: value})
         Ok(id)
     }
 
@@ -151,7 +154,7 @@ impl [origin a, V] ByteMap[origin a, V] {
         var replacement = List[int].new()
         replacement.reserve(capacity)?
         while replacement.len() < capacity {
-            replacement.push(0)
+            replacement.push(0) catch refusal => { return Err(refusal.error) }
         }
         var id: int = 0
         while id < self.entries.len() {

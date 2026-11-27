@@ -4,7 +4,7 @@ import std.process
 struct Packet{bytes:Bytes,rows:List[Bytes],count:i64}
 struct Both[origin a]{p:mut[a] i64,c:mut[a] i64}
 struct Handle[origin a]{p:mut[a] i64}
-fn packet()->Packet{var buffer=Bytes.new();buffer.push(65);var rows:List[Bytes]=List[_].new();var row=Bytes.new();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
+fn packet()->Packet{var buffer=Bytes.new();buffer.push(65);var rows:List[Bytes]=List[_].new();var row=Bytes.new();row.push(66);rows.push(move row).unwrap();Packet{bytes:move buffer,rows:move rows,count:5}}
 fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
 fn early(packet:Packet)->Result[i64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=process.args().get(998).ok_or(IoError.Argument)?;Ok(count+i64.from(arg.len()))}
 fn rebind[origin a](h:Handle[origin a])->i64{var Handle{p}=move h;var n=7;p=mut n;deref p}

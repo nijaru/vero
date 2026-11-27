@@ -17,7 +17,7 @@ fn main()->Result[i64,IoError]{
             var leases:List[pool.Lease[Watch]]=List[_].new()
             let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            leases.push(left);leases.push(right)
+            leases.push(left).unwrap();leases.push(right).unwrap()
             let forwarded=relay(leases)
         }
         print_i64(3)?

@@ -74,7 +74,7 @@ pub fn parse(input: Bytes) -> Result[Index, ParseError] {
             if not has_equals {
                 return Err(ParseError.MissingEquals(start))
             }
-            rows.try_push(Row {key_start: start, key_end: equals, value_end: cursor}) catch refusal => {
+            rows.push(Row {key_start: start, key_end: equals, value_end: cursor}) catch refusal => {
                 return Err(ParseError.Allocation(refusal.error))
             }
             start = cursor + 1

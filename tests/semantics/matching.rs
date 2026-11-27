@@ -159,7 +159,7 @@ fn native_bool_patterns_use_scalar_tests_and_preserve_reference_heads() {
         b"",
     );
     check_source(
-        "fn later()->i64{var values=List[_].new();let n=match values[0]{true=>{1},false=>{0}};values.push(true);n}\nfn main()->i64{0}",
+        "fn later()->i64{var values=List[_].new();let n=match values[0]{true=>{1},false=>{0}};values.push(true).unwrap();n}\nfn main()->i64{0}",
     )
     .unwrap();
 }

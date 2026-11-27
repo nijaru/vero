@@ -8,7 +8,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var values:List[pool.Lease[mut i64]]=List[_].new();values.push(left);values.push(right)
+            var values:List[pool.Lease[mut i64]]=List[_].new();values.push(left).unwrap();values.push(right).unwrap()
             var slot=retainer.Maybe.Kept(values)
             retainer.nominal(keep,mut slot)
             match ref slot{

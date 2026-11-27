@@ -32,12 +32,20 @@ fn before_key(ref row: Row, ref key: int) -> bool {
     row.key < key
 }
 
-fn main() -> Result[void, IoError] {
+fn main() -> Result[i64, IoError] {
     var rows = List[Row].new()
-    rows.push(Row {key: 3, token: Token {id: 30}})
-    rows.push(Row {key: 1, token: Token {id: 11}})
-    rows.push(Row {key: 4, token: Token {id: 40}})
-    rows.push(Row {key: 1, token: Token {id: 12}})
+    rows.push(Row {key: 3, token: Token {id: 30}}) catch _ => {
+        return Ok(1)
+    }
+    rows.push(Row {key: 1, token: Token {id: 11}}) catch _ => {
+        return Ok(1)
+    }
+    rows.push(Row {key: 4, token: Token {id: 40}}) catch _ => {
+        return Ok(1)
+    }
+    rows.push(Row {key: 1, token: Token {id: 12}}) catch _ => {
+        return Ok(1)
+    }
     match sort.try_insertion_sort(mut rows, checked_before) {
         Err(error) => {
             print_int(error.key)?
@@ -57,5 +65,5 @@ fn main() -> Result[void, IoError] {
     assert(rows[2].token.id == 30 and rows[3].token.id == 40)
     print_int(search.lower_bound(rows.view(), ref 1, before_key))?
     print_int(search.lower_bound(rows.view(), ref 2, before_key))?
-    Ok(())
+    Ok(0)
 }

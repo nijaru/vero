@@ -213,8 +213,8 @@ fn main()->i64{{
     let _=print_i64(94)
     match early(){{Ok(_)=>{{}},Err(n)=>{{let _=print_i64(n)}}}}
     var items:List[Log]=List[_].new()
-    items.push(Log{{n:10}})
-    items.push(Log{{n:11}})
+    items.push(Log{{n:10}}).unwrap()
+    items.push(Log{{n:11}}).unwrap()
     items;
     let _=print_i64(95)
     0
@@ -479,7 +479,7 @@ fn main()->i64{{
     {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(mut second,Log{{n:10}});swap(mut first,mut second)}}
     {{let parent=Parent{{b:Log{{n:12}},a:Log{{n:11}}}}}}
     {{let one=Choice.Item(Log{{n:15}});let empty=Choice.None}}
-    {{var zeros:List[Zero]=List[_].new();zeros.push(Zero{{}});zeros.push(Zero{{}})}}
+    {{var zeros:List[Zero]=List[_].new();zeros.push(Zero{{}}).unwrap();zeros.push(Zero{{}}).unwrap()}}
     0
 }}
 "#),"order");

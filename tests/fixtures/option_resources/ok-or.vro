@@ -136,7 +136,7 @@ fn main() -> i64 {
     }
     publication()
     var values: List[int] = List[_].new()
-    values.push(23)
+    values.push(23).unwrap()
     match lookup(values.view(), 0) {
         Ok(value) => {
             let _ = print_int(deref value)

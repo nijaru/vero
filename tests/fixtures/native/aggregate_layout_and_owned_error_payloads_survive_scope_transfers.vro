@@ -5,7 +5,7 @@ fn make() -> Bundle {
     var data = Bytes.new()
     data.push(65)
     var spare: List[Bytes] = List[_].new()
-    spare.push(Bytes.new())
+    spare.push(Bytes.new()).unwrap()
     Bundle { mark: true, data: move data, spare: move spare }
 }
 fn choose(flag: bool) -> Bundle { if flag { make() } else { make() } }
@@ -26,16 +26,16 @@ fn main() -> i64 {
     var bundles: List[Bundle] = List[_].new()
     var index = 0
     while index < 4 {
-        bundles.push(choose(index % 2 == 0))
+        bundles.push(choose(index % 2 == 0)).unwrap()
         if bundles[index].mark {
             sum = sum + i64.from(bundles[index].data.len())
         }
         index = index + 1
     }
     var units: List[void] = List[_].new()
-    units.push(())
-    units.push(())
-    units.push(())
+    units.push(()).unwrap()
+    units.push(()).unwrap()
+    units.push(()).unwrap()
     sum = sum + i64.from(units.len())
     var effects = 0
     let result = partial(mut effects)

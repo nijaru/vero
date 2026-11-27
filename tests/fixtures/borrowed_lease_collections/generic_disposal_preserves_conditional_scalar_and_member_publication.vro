@@ -16,7 +16,7 @@ fn main()->Result[i64,IoError]{
                 var right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
                 if round!=0{swap(left.get_mut(),right.get_mut())}
                 var items:List[Wrap[pool.Lease[mut i64]]]=List[_].new()
-                if round<2{items.push(Wrap{item:right});items.push(Wrap{item:left})}
+                if round<2{items.push(Wrap{item:right}).unwrap();items.push(Wrap{item:left}).unwrap()}
                 if round==0{dispose.clear(items)}else{dispose.finish(items)}
             }
             {

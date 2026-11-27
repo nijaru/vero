@@ -184,7 +184,7 @@ fn recovery_keeps_empty_and_inactive_opaque_values_as_whole_owners() {
 {RECOVERY}
 fn main()->Result[i64,IoError]{{
     let empty:List[i64]=List[_].new()
-    var full:List[i64]=List[_].new();full.push(7)
+    var full:List[i64]=List[_].new();full.push(7).unwrap()
     let outcome=attempt(false,empty,full)
     let kept=recover(outcome)
     print_i64(i64.from(kept.len()))?

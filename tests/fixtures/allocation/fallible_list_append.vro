@@ -1,3 +1,5 @@
+import std.alloc.PushError
+
 struct Ticket {
     label: Bytes,
     id: i64
@@ -17,11 +19,12 @@ fn ticket(id: i64) -> Ticket {
 
 fn main() -> Result[i64, IoError] {
     var rows = List[Ticket].new()
-    rows.push(ticket(10))
-    rows.push(ticket(11))
-    rows.push(ticket(12))
-    rows.push(ticket(13))
-    let outcome = List[Ticket].try_push(value: ticket(99), self: mut rows)
+    rows.reserve(4) catch _ => { return Ok(3) }
+    rows.push(ticket(10)).unwrap()
+    rows.push(ticket(11)).unwrap()
+    rows.push(ticket(12)).unwrap()
+    rows.push(ticket(13)).unwrap()
+    let outcome = List[Ticket].push(value: ticket(99), self: mut rows)
     match outcome {
         Ok(()) => {
             print_int(rows.len())?
@@ -33,11 +36,16 @@ fn main() -> Result[i64, IoError] {
                 return Ok(1)
             }
             print_int(rows.len())?
-            rows.try_push(refusal.item) catch _ => {
+            rows.push(refusal.item) catch _ => {
                 return Ok(2)
             }
         },
     }
     assert(rows.len() == 5 and rows[4].id == 99)
+
+    let push: fnptr(mut List[int], int) -> Result[void, PushError[int]] = List[int].push
+    var counts = List[int].new()
+    push(mut counts, 7) catch _ => { return Ok(4) }
+    assert(counts.len() == 1 and counts[0] == 7)
     Ok(0)
 }

@@ -1,3 +1,5 @@
+import std.alloc.PushError
+
 fn identity[T](value: T) -> T {
     value
 }
@@ -6,16 +8,18 @@ fn apply(callback: fnptr(i64) -> i64, value: i64) -> i64 {
     callback(value)
 }
 
-fn make_values() -> List[i64] {
+fn make_values() -> Result[List[i64], PushError[i64]] {
     var values = List[i64].new()
-    values.push(42)
-    values
+    values.push(42)?
+    Ok(values)
 }
 
-fn main() -> Result[void, IoError] {
+fn main() -> Result[i64, IoError] {
     let callback: fnptr(i64) -> i64 = identity
-    let factory: fnptr() -> List[i64] = make_values
-    let values = factory()
+    let factory: fnptr() -> Result[List[i64], PushError[i64]] = make_values
+    let values = factory() catch _ => {
+        return Ok(1)
+    }
     print_i64(apply(callback, values[0]))?
-    Ok(())
+    Ok(0)
 }

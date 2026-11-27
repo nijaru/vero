@@ -5,7 +5,7 @@ fn copy[origin r,origin a](row:ref[r] Row[origin a])->ByteView[origin a]{row.pie
 fn slot[origin r,origin a](row:ref[r] Row[origin a])->ref[r] ByteView[origin a]{ref row.piece}
 fn project[origin r,origin a](outer:ref[r] Outer[origin a])->ref[r] Row[origin a]{ref outer.row}
 fn save[origin r,origin a](row:mut[r] Row[origin a],piece:ByteView[origin a])->void{row.piece=piece}
-fn add[origin r,origin a](values:mut[r] List[ByteView[origin a]],piece:ByteView[origin a])->void{values.push(piece)}
+fn add[origin r,origin a](values:mut[r] List[ByteView[origin a]],piece:ByteView[origin a])->void{values.push(piece).unwrap()}
 fn nested[origin r,origin s,origin a](row:ref[r] ref[s] Row[origin a])->ByteView[origin a]{row.piece}
 fn equivalent[origin r,origin a,origin b](row:ref[r] Row[origin a])->ref[r] Row[origin b] where origin a:b,origin b:a {row}
 fn independent[origin a](piece:ByteView[origin a])->ByteView[origin a]{

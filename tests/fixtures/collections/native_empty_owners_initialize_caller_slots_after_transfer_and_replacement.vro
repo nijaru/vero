@@ -2,7 +2,7 @@ import std.process
 
 
 struct Buffers{data:Bytes,items:List[i64]}
-fn grow(value:mut Buffers)->void{value.data.push(65);value.items.push(7)}
+fn grow(value:mut Buffers)->void{value.data.push(65);value.items.push(7).unwrap()}
 fn through(target:mut Buffers)->void{grow(mut deref target)}
 fn main()->Result[i64,IoError]{
     let empty=process.args().get(0).ok_or(IoError.Argument)?
@@ -15,7 +15,7 @@ fn main()->Result[i64,IoError]{
     print_i64(i64.from(old.at(0)))?
     through(mut value)
     var outer:List[Buffers]=List[_].new()
-    outer.push(move value)
+    outer.push(move value).unwrap()
     print_i64(i64.from(outer[0].data.at(0)))?
     print_i64(i64.from(outer[0].items.len()))?
     Ok(0)

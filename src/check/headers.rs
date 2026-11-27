@@ -98,7 +98,7 @@ fn list_operation(
             })
             .ok_or_else(invalid)
     };
-    Ok(ListOperation::TryPush {
+    Ok(ListOperation::Push {
         allocation,
         item: field("item", *element.clone())?,
         error: field("error", error_ty)?,
@@ -234,7 +234,7 @@ pub(super) fn check(
         }
         let list_operation = if names.inputs[*module].standard == Some(crate::stdlib::Module::Slice)
             && inherited.is_some_and(|header| matches!(header.ty, ir::Ty::List(_)))
-            && matches!(function.name.as_str(), "reserve" | "try_push")
+            && matches!(function.name.as_str(), "reserve" | "push")
         {
             Some(list_operation(
                 program,

@@ -39,8 +39,8 @@ fn main()->Result[i64,IoError]{
     var first=0;var second=0
     {
         var xs:List[Counted]=List[_].new()
-        xs.push(Counted{writer:line.Line.new(mut a),count:mut first})
-        xs.push(Counted{writer:line.Line.new(mut b),count:mut second})
+        xs.push(Counted{writer:line.Line.new(mut a),count:mut first}).unwrap()
+        xs.push(Counted{writer:line.Line.new(mut b),count:mut second}).unwrap()
         let values=forward(xs)
         print_view(values[0].writer.get().view())?;print_view(b"\n")?
     }
@@ -50,7 +50,7 @@ fn main()->Result[i64,IoError]{
     var n=0;var m=2
     {
         var xs:List[Pair]=List[_].new()
-        xs.push(Pair{first:Choice.First(Child{value:mut n}),second:Choice.Last(Child{value:mut m})})
+        xs.push(Pair{first:Choice.First(Child{value:mut n}),second:Choice.Last(Child{value:mut m})}).unwrap()
     }
     print_i64(n)?;print_i64(m)?
     Ok(0)

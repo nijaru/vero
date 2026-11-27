@@ -179,7 +179,7 @@ fn main() -> Result[i64, IoError] {
     var entries: List[rows.Entry[ByteView]] = List[_].new()
     var row = 0
     while row < index.count() {
-        entries.push(index.entry(row))
+        entries.push(index.entry(row)).unwrap()
         row = row + 1
     }
     let found = {
@@ -194,7 +194,7 @@ fn main() -> Result[i64, IoError] {
     print_view(b"\n")?
     # Prepare the copy before borrowing entries for push.
     let first = entries[0]
-    entries.push(first)
+    entries.push(first).unwrap()
     row = 0
     while row < entries.len() {
         let entry = entries[row]
@@ -235,7 +235,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         ),
         (
             "retained-collection",
-            "var entries: List[rows.Entry[ByteView]] = List[_].new()\nentries.push(index.entry(0))\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
+            "var entries: List[rows.Entry[ByteView]] = List[_].new()\nentries.push(index.entry(0)).unwrap()\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
             "B002",
         ),
         (

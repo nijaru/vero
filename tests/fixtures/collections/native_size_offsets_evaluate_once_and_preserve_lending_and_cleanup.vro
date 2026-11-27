@@ -14,7 +14,7 @@ fn main()->Result[i64,IoError]{
     print_view(data.slice(0,end))?
     print_view(data.slice(end,end))?
     var tokens:List[Token]=List[_].new()
-    tokens.push(Token{n:80});tokens.push(Token{n:81})
+    tokens.push(Token{n:80}).unwrap();tokens.push(Token{n:81}).unwrap()
     let count:int=tokens.len()
     print_i64(i64.from(count))?
     print_i64(tokens[offset(2)].n)?

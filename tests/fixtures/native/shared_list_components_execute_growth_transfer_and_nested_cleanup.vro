@@ -1,36 +1,36 @@
 
-fn append[origin a](saved:mut List[ByteView[origin a]], value:ByteView[origin a])->void{saved.push(value)}
+fn append[origin a](saved:mut List[ByteView[origin a]], value:ByteView[origin a])->void{saved.push(value).unwrap()}
 fn first[origin a](saved:ref List[ByteView[origin a]])->ByteView[origin a]{saved[0]}
 fn forward[origin a](saved:List[ByteView[origin a]])->List[ByteView[origin a]]{move saved}
-fn append_number(saved:mut List[i64])->void{saved.push(9)}
+fn append_number(saved:mut List[i64])->void{saved.push(9).unwrap()}
 fn main()->Result[i64,IoError]{
 var data=Bytes.new()
 data.push(65)
 var saved:List[ByteView]=List[_].new()
 append(mut saved,data.view())
 let view=first(ref saved)
-saved.push(b"second\n")
+saved.push(b"second\n").unwrap()
 print_view(view)?
 print_view(b"\n")?
 let relocated=forward(move saved)
 print_view(relocated[1])?
 let after={var local:List[ByteView]=List[_].new()
-local.push(data.view())
+local.push(data.view()).unwrap()
 local[0]}
 print_view(after)?
 print_view(b"\n")?
 let n=7
 var refs:List[ref i64]=List[_].new()
-refs.push(ref n)
+refs.push(ref n).unwrap()
 print_i64(deref refs[0])?
 var wrapped:List[Result[ByteView,void]]=List[_].new()
-wrapped.push(Ok(b"wrapped\n"))
-wrapped.push(Err(()))
+wrapped.push(Ok(b"wrapped\n")).unwrap()
+wrapped.push(Err(())).unwrap()
 match wrapped[0]{Ok(v)=>{print_view(v)?},Err(e)=>{()}}
 var inner:List[ByteView]=List[_].new()
-inner.push(data.view())
+inner.push(data.view()).unwrap()
 var outer:List[List[ByteView]]=List[_].new()
-outer.push(move inner)
+outer.push(move inner).unwrap()
 print_view(outer[0][0])?
 print_view(b"\n")?
 var numbers:List[i64]=List[_].new()

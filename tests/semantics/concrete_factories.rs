@@ -21,7 +21,7 @@ fn accept_or_refuse[origin a](value:mut[a] i64,accept:bool)->Result[Edit[origin 
 }
 fn fill[origin a](value:mut[a] i64)->List[Edit[origin a]]{
     var values=relay()
-    values.push(Edit{value})
+    values.push(Edit{value}).unwrap()
     forward(values)
 }
 "#;
@@ -37,7 +37,7 @@ fn main()->Result[i64,IoError]{{
     var a=1;var b=2
     {{
         var values=relay()
-        values.push(Edit{{value:mut a}})
+        values.push(Edit{{value:mut a}}).unwrap()
         var round=0
         while round<2{{values=forward(values);round=round+1}}
         print_int(values.len())?
@@ -108,12 +108,12 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "the checked conditional contract does not expose a private Err tag",
         ),
         (
-            "fn bad[origin a]()->List[Edit[origin a]]{var n=1;var values=relay();values.push(Edit{value:mut n});values}\nfn main()->i64{0}",
+            "fn bad[origin a]()->List[Edit[origin a]]{var n=1;var values=relay();values.push(Edit{value:mut n}).unwrap();values}\nfn main()->i64{0}",
             "B003",
             "a real inserted local does not acquire the factory's external provenance",
         ),
         (
-            "fn main()->i64{var n=1;var values=relay();values.push(Edit{value:mut n});n=9;i64.from(values.len())}",
+            "fn main()->i64{var n=1;var values=relay();values.push(Edit{value:mut n}).unwrap();n=9;i64.from(values.len())}",
             "B002",
             "the mixed external/known footprint retains the actual backing loan",
         ),

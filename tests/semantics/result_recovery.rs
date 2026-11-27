@@ -156,8 +156,8 @@ fn imported_owned_loop_resumes_after_the_refused_item_without_replay() {
     );
 
     let invalid = source.replace(
-        "state.push(item)",
-        "state.push(item)\n                let _ = item",
+        "state.push(item).unwrap()",
+        "state.push(item).unwrap()\n                let _ = item",
     );
     assert_ne!(invalid, source);
     let entry = directory.write("main.vro", invalid);
@@ -503,8 +503,8 @@ fn select[origin data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data]
 }
 fn exchange[origin data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
     var rows: List[Row[origin data]] = List[_].new()
-    rows.push(Row { key: first })
-    rows.push(Row { key: second })
+    rows.push(Row { key: first }).unwrap()
+    rows.push(Row { key: second }).unwrap()
     let callback: fnptr(ref Row[origin data]) -> ref[data] int = borrow_key
     let saved = select[origin data,Row[origin data]](rows.view_mut(), callback)
     rows.view_mut().swap(0,1)

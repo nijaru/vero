@@ -20,7 +20,7 @@ impl[origin a,origin b] Drop for Terminal[origin a,origin b]{
     }
 }
 fn one[origin a,origin b](x:Terminal[origin a,origin b])->List[Terminal[origin a,origin b]]{
-    var xs:List[Terminal]=List[_].new();xs.push(x);xs
+    var xs:List[Terminal]=List[_].new();xs.push(x).unwrap();xs
 }
 fn source()->Bytes{var b=Bytes.new();b.push(65);b}
 struct Typed[origin a,T]{p:mut[a] i64,item:T}
@@ -29,7 +29,7 @@ impl[origin a,T] Drop for Typed[origin a,T]{
 }
 fn main()->Result[i64,IoError]{
     var n=0
-    {var xs:List[Parent]=List[_].new();xs.push(Parent{p:mut n,child:Child.A(1)})}
+    {var xs:List[Parent]=List[_].new();xs.push(Parent{p:mut n,child:Child.A(1)}).unwrap()}
     print_i64(n)?
     var total=0
     var passes=0
@@ -43,7 +43,7 @@ fn main()->Result[i64,IoError]{
     var i=0
     while i<2{
         var xs:List[Typed[mut i64]]=List[_].new()
-        xs.push(Typed{p:mut hits,item:mut spare})
+        xs.push(Typed{p:mut hits,item:mut spare}).unwrap()
         i=i+1
     }
     print_i64(hits)?;print_i64(spare)?

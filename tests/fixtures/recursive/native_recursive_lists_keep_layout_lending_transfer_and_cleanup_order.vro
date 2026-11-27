@@ -5,7 +5,7 @@ struct Node{n:i64,guard:Log,children:List[Node]}
 impl Drop for Node{fn drop(self:mut Node)->void{let _=print_i64(self.n)}}
 fn make(n:i64)->Node{
     var children:List[Node]=List[_].new()
-    if n>0{children.push(make(n-1));children.push(make(n-1))}
+    if n>0{children.push(make(n-1)).unwrap();children.push(make(n-1)).unwrap()}
     Node{n:n,guard:Log{n:n+10},children:move children}
 }
 fn total(root:ref Node)->i64{
@@ -29,7 +29,7 @@ fn main()->Result[i64,IoError]{
     let relocated={move tree}
     print_i64(relocated.n)?
     var choices:List[Choice]=List[_].new()
-    choices.push(Choice.More(Fork{branches:List[_].new(),tag:7,guard:Log{n:17}}))
+    choices.push(Choice.More(Fork{branches:List[_].new(),tag:7,guard:Log{n:17}})).unwrap()
     let fork=Fork{branches:move choices,tag:8,guard:Log{n:18}}
     match ref fork.branches[0]{
         Choice.End=>{},

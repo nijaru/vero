@@ -1953,12 +1953,12 @@ original input may duplicate it. Structured native causes/writers are not delive
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
-| push(value) | Mutable Bytes/List; acquire item, may grow |
+| push(value) | Mutable List[T] -> Result[void,alloc.PushError[T]]; mutable Bytes -> void, trapping on failed growth |
 | set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
 | reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
-| try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[u8 or T]], returning the uninserted item on refusal |
+| try_push(value) | Mutable Bytes -> Result[void,alloc.PushError[u8]], returning the uninserted byte on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
@@ -2109,7 +2109,7 @@ ordinary wrapper or function pointer does not carry the same effect in its type.
 Successful reservation admits that many additional pushes without another allocation,
 including zero-sized elements.
 
-`List.try_push` acquires the item once. Success appends that item. On refusal the
+`List.push` acquires the item once. Success appends that item. On refusal the
 list, its existing elements, and its capacity are unchanged; `PushError[T]` returns
 the same acquired item, including its loans. Neither path runs an element's Drop
 inside the operation. A direct call checks the append and refusal paths together.
@@ -2118,8 +2118,8 @@ after dropping the refused lease, its pool can be checked out while the earlier
 members remain in the list. Selecting the tag does not undo intervening writes.
 Replacing the result does not make the new tag evidence about the original call.
 Ordinary wrappers and function pointers do not gain the direct-call effect, and
-coarse writes to the same population can still lose this precision. `push` still
-traps on failed growth.
+coarse writes to the same population can still lose this precision. The result is
+must-use; there is no `List.try_push` alias or trapping List append.
 
 `List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
 source before inserting any element, then appends copies in order. An empty
@@ -2144,9 +2144,9 @@ available, so Vero-level refusal is not runtime-injected.
 
 Both methods are the current Bytes specialization of the design's `List[T]` contracts,
 written as ordinary std.alloc source over reserve and push; they grant no
-private-body or builtin effect privilege. Other infallible byte operations, List
-growth, and Text growth remain fatal on allocation failure. Generic List growth/
-bulk copying with default refusal and rejected-item recovery are not yet implemented; the intended API cannot require Copy to conceal missing family support.
+private-body or builtin effect privilege. Bytes remains a distinct type for now;
+its trapping `push` and other infallible byte and text growth operations have not
+migrated to the generic List interface.
 
 ### Owning text
 
@@ -2330,10 +2330,9 @@ implemented target storage/dispatch route.
 
 The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
-List growth, compact Text copies, freeze and interpolation. This is not the current
-fatal-default implementation above. Its Bytes.try_X methods and fatal growth/copy
-APIs remain current facts until migrated; they are not intended compatibility
-aliases. Empty allocation-free constructors remain plain. Source-only specimen
+List growth, compact Text copies, freeze and interpolation. List growth already
+reports typed refusal. The remaining Bytes.try_X methods and fatal byte/text
+growth and copy APIs are not intended compatibility aliases. Empty allocation-free constructors remain plain. Source-only specimen
 reconciliation adds no checking, native refusal injection or cost evidence.
 
 | Area | Accepted replacement / unfinished work |

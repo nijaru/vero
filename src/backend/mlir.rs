@@ -1588,7 +1588,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         use crate::ir::ListOperation;
         let (allocation, push_fields) = match operation {
             ListOperation::Reserve(allocation) => (allocation, None),
-            ListOperation::TryPush {
+            ListOperation::Push {
                 allocation,
                 item,
                 error,
@@ -1916,78 +1916,61 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::Slice | Builtin::TrySlice | Builtin::TrySliceElements => {
                 self.slice_view(args, ty, !matches!(builtin, Builtin::Slice))
             }
-            Builtin::Push | Builtin::ListOperation(_) => {
+            Builtin::BytesPush => {
                 let (site, length) = self.location();
-                if args[0].ty == Ty::Bytes {
-                    let byte = self.load(&args[1]);
-                    self.rt(
-                        "k_rt_bytes_push",
-                        &[
-                            (&args[0].ptr, PTR),
-                            (&byte, "i8"),
-                            (&site, PTR),
-                            (&length, "i64"),
-                        ],
-                        None,
-                    );
+                let byte = self.load(&args[1]);
+                self.rt(
+                    "k_rt_bytes_push",
+                    &[
+                        (&args[0].ptr, PTR),
+                        (&byte, "i8"),
+                        (&site, PTR),
+                        (&length, "i64"),
+                    ],
+                    None,
+                );
+                self.unit()
+            }
+            Builtin::ListOperation(operation) => {
+                let (site, length) = self.location();
+                let Ty::List(item) = &args[0].ty else {
+                    unreachable!("checked list insertion")
+                };
+                let id = self.module.ty(item);
+                let layout = &self.module.types.entries[id];
+                let (size, align) = (layout.size, layout.align);
+                let size = self.constant(size as i64);
+                let align = self.constant(align as i64);
+                let drop = if !self.module.program.needs_drop(item) {
+                    self.op(format!("llvm.mlir.zero : {PTR}"))
                 } else {
-                    let Ty::List(item) = &args[0].ty else {
-                        unreachable!("checked list insertion")
-                    };
-                    let id = self.module.ty(item);
-                    let layout = &self.module.types.entries[id];
-                    let (size, align) = (layout.size, layout.align);
-                    let size = self.constant(size as i64);
-                    let align = self.constant(align as i64);
-                    let drop = if !self.module.program.needs_drop(item) {
-                        self.op(format!("llvm.mlir.zero : {PTR}"))
-                    } else {
-                        self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
-                    };
-                    if let Builtin::ListOperation(operation) = builtin {
-                        let (native, operand, operand_type) = match operation {
-                            crate::ir::ListOperation::Reserve(_) => {
-                                ("k_rt_list_try_reserve", self.load(&args[1]), "i64")
-                            }
-                            crate::ir::ListOperation::TryPush { .. } => {
-                                ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
-                            }
-                        };
-                        let status = self
-                            .rt(
-                                native,
-                                &[
-                                    (&args[0].ptr, PTR),
-                                    ("%ctx", PTR),
-                                    (&size, "i64"),
-                                    (&align, "i64"),
-                                    (&drop, PTR),
-                                    (&operand, operand_type),
-                                    (&site, PTR),
-                                    (&length, "i64"),
-                                ],
-                                Some("i64"),
-                            )
-                            .unwrap();
-                        return Some(self.list_operation_result(&status, operation, &args[1], ty));
+                    self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
+                };
+                let (native, operand, operand_type) = match operation {
+                    crate::ir::ListOperation::Reserve(_) => {
+                        ("k_rt_list_try_reserve", self.load(&args[1]), "i64")
                     }
-                    self.rt(
-                        "k_rt_list_push",
+                    crate::ir::ListOperation::Push { .. } => {
+                        ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
+                    }
+                };
+                let status = self
+                    .rt(
+                        native,
                         &[
                             (&args[0].ptr, PTR),
                             ("%ctx", PTR),
                             (&size, "i64"),
                             (&align, "i64"),
                             (&drop, PTR),
-                            (&args[1].ptr, PTR),
+                            (&operand, operand_type),
                             (&site, PTR),
                             (&length, "i64"),
                         ],
-                        None,
-                    );
-                    self.initialized(&args[1], false);
-                }
-                self.unit()
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.list_operation_result(&status, operation, &args[1], ty)
             }
             Builtin::Set => {
                 let (site, length) = self.location();
@@ -2139,7 +2122,6 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_slice_status(i64, i64, i64) -> i64
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
   llvm.func @k_rt_list_new() -> !llvm.ptr
-  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64)
   llvm.func @k_rt_list_try_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr

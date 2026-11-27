@@ -35,7 +35,7 @@ fn main() {
     let target: mut () = mut slot
     deref target = ()
     var units: List[void] = List[_].new()
-    units.push(())
+    units.push(()).unwrap()
     let structural: List[()] = units
     let _ = print_int(structural.len())
     let ready: Result[void, i64] = Ok(())

@@ -30,7 +30,7 @@ impl BuiltinHeader {
             "view" => Builtin::View,
             "view_mut" => Builtin::ViewMut,
             "split_at_mut" => Builtin::SplitAtMut,
-            "push" => Builtin::Push,
+            "push" => Builtin::BytesPush,
             "set" => Builtin::Set,
             _ => Self::integer_method(name)
                 .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown method {name}")))?,
@@ -350,13 +350,9 @@ impl BuiltinHeader {
                             vec![Ty::Integer(ir::IntegerType::Int)],
                         )
                     }
-                    Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
-                        Ty::Unit,
-                        vec![match receiver {
-                            Ty::List(item) => *item.clone(),
-                            _ => Ty::Integer(crate::ir::IntegerType::U8),
-                        }],
-                    ),
+                    Builtin::BytesPush if *receiver == Ty::Bytes => {
+                        (Ty::Unit, vec![Ty::Integer(crate::ir::IntegerType::U8)])
+                    }
                     Builtin::Set if *receiver == Ty::Bytes => (
                         Ty::Unit,
                         vec![
@@ -377,7 +373,7 @@ impl BuiltinHeader {
         let receiver = receiver.map(|ty| {
             let access = if matches!(
                 builtin,
-                Builtin::Push | Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
+                Builtin::BytesPush | Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
             ) {
                 ir::loans::Access::Exclusive
             } else if program.copyable(ty) {

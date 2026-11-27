@@ -8,8 +8,8 @@ fn length(value:ref Slice[int])->int{value.len()}
 struct Holder[origin a]{value:ref[a] Slice[int]}
 fn main()->i64{
     var items:List[int]=List[_].new()
-    items.push(17)
-    items.push(23)
+    items.push(17).unwrap()
+    items.push(23).unwrap()
     let view=items.view()
     let copy=identity[Slice[int]](view)
     let holder=Holder{value:copy}
@@ -21,8 +21,8 @@ fn main()->i64{
     let _=print_int(never_mut.len())
     var units:List[void]=List[_].new()
     let _=print_int(units.view().len())
-    units.push(())
-    units.push(())
+    units.push(()).unwrap()
+    units.push(()).unwrap()
     let exclusive=units.view_mut()
     let _=print_int(exclusive.len())
     let moved=exclusive
@@ -71,7 +71,7 @@ fn slice_loans_follow_copies_helpers_and_actual_owner_storage() {
 fn relay(value:ref Slice[int])->ref Slice[int]{{value}}
 fn main()->i64{{
     var items:List[int]=List[_].new()
-    items.push(1)
+    items.push(1).unwrap()
     let original={view}
     let copied=original
     let _=original
@@ -102,7 +102,7 @@ fn main()->i64{{
             "temporary owner",
         ),
         (
-            "fn main()->i64{var n:i64=7;var values:List[ref i64]=List[_].new();values.push(ref n);let view=values.view();n=9;let _=view.len();0}",
+            "fn main()->i64{var n:i64=7;var values:List[ref i64]=List[_].new();values.push(ref n).unwrap();let view=values.view();n=9;let _=view.len();0}",
             "B002",
             "live loan",
         ),
@@ -145,11 +145,11 @@ struct Token{id:i64}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn relay[T](value:ref T)->ref T{value}
 fn length[T:Sized](value:ref Slice[T])->int{value.len()}
-fn temporary()->List[Token]{var values:List[Token]=List[_].new();values.push(Token{id:81});values}
+fn temporary()->List[Token]{var values:List[Token]=List[_].new();values.push(Token{id:81}).unwrap();values}
 fn main()->i64{
     var items:List[Token]=List[_].new()
-    items.push(Token{id:71})
-    items.push(Token{id:72})
+    items.push(Token{id:71}).unwrap()
+    items.push(Token{id:72}).unwrap()
     let count={
         let original=items.view()
         let independent=relay[Slice[Token]](original)
@@ -158,14 +158,14 @@ fn main()->i64{
         length(independent)
     }
     let _=print_i64(10)
-    items.push(Token{id:73})
+    items.push(Token{id:73}).unwrap()
     let _=print_int(count)
     let mutable=items.view_mut()
     let _=print_int(mutable.len())
     let shared=ref deref mutable
     let _=print_int(shared.len())
     let _=print_int(mutable.len())
-    items.push(Token{id:74})
+    items.push(Token{id:74}).unwrap()
     let _=print_i64(20)
     let _=items
     let _=print_i64(30)

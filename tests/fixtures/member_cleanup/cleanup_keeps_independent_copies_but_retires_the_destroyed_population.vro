@@ -7,7 +7,7 @@ fn main()->Result[i64,IoError]{
     var b=Bytes.new();b.push(66);b.push(10)
     let saved={
         var xs:List[Item]=List[_].new()
-        xs.push(Item{writer:line.Line.new(mut a),view:b.view()})
+        xs.push(Item{writer:line.Line.new(mut a),view:b.view()}).unwrap()
         identity(xs[0].view)
     }
     a.push(67);a.push(10)
