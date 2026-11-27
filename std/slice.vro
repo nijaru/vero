@@ -6,15 +6,7 @@ impl [T] List[T] {
     }
 
     pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
-        match self.reserve(1) {
-            Ok(_) => {
-            },
-            Err(error) => {
-                return Err(PushError {item: value, error: error})
-            }
-        }
-        self.push(value)
-        Ok(())
+        _try_push_list(self, value)
     }
 
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])

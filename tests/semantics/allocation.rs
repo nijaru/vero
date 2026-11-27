@@ -244,6 +244,36 @@ fn list_reservation_preserves_borrowing_members_and_argument_preparation() {
 }
 
 #[test]
+fn fallible_list_append_transfers_the_affine_input_once() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/allocation/fallible_list_append.vro"),
+        "fallible-list-append",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n10\n11\n12\n13\n99\n",
+        b"",
+    );
+}
+
+#[test]
+fn fallible_append_keeps_the_inserted_members_backing_live() {
+    let source = r#"
+struct Ticket[origin a] { backing: mut[a] i64 }
+fn main() {
+    var backing: i64 = 0
+    var items = List[_].new()
+    items.try_push(Ticket {backing: mut backing}) catch _ => { return () }
+    backing = 3
+    assert(deref items[0].backing == 3)
+}
+"#;
+    crate::rejected_at(source, "B002", "live loan", "backing = 3");
+}
+
+#[test]
 fn reserve_requires_exclusive_storage_and_keeps_member_loans() {
     for setup in ["let element = ref rows[0]", "let element = mut rows[0]"] {
         let source = format!(

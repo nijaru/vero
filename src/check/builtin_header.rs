@@ -170,7 +170,7 @@ impl BuiltinHeader {
                     Ty::Integer(ir::IntegerType::Int),
                 ],
             ),
-            Builtin::ReserveList(_) => {
+            Builtin::ListOperation(_) => {
                 let signature = &program.signatures[function];
                 (
                     signature.result.clone(),

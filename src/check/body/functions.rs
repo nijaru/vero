@@ -61,7 +61,8 @@ impl FunctionChecker<'_> {
         body: &crate::ir::Block,
         span: Span,
     ) -> Result<()> {
-        let Some(reserve) = self.program.signatures[self.function].list_reserve else {
+        let signature = &self.program.signatures[self.function];
+        let Some(declared) = signature.list_operation else {
             return Ok(());
         };
         // The declaration has the primitive contract before any body is checked.
@@ -69,12 +70,12 @@ impl FunctionChecker<'_> {
         // inputs and cannot perform arbitrary code under the delegated effect.
         if let ([], Some(tail)) = (body.statements.as_slice(), body.tail.as_deref())
             && let ExprKind::Call {
-                target: Call::Builtin(crate::ir::Builtin::ReserveList(operation)),
+                target: Call::Builtin(crate::ir::Builtin::ListOperation(operation)),
                 args,
                 delivery,
                 ..
             } = &tail.kind
-            && *operation == reserve
+            && *operation == declared
             && delivery.is_empty()
             && args.len() == 2
             && args
@@ -87,7 +88,10 @@ impl FunctionChecker<'_> {
         Err(Diagnostic::new(
             span,
             "T001",
-            "standard List.reserve must delegate directly to its compiler primitive",
+            format!(
+                "standard List.{} must delegate directly to its compiler primitive",
+                signature.name
+            ),
         ))
     }
 
@@ -791,9 +795,14 @@ impl FunctionChecker<'_> {
         // reserve them; this call's prepared copies are not extra owners while
         // its checked effects (including destruction) run.
         self.active_arguments.truncate(base);
-        let result = if signature.list_reserve.is_some() {
-            self.check_list_reserve(&values[argument_at(0)].value)?;
-            Default::default()
+        let result = if let Some(operation) = signature.list_operation {
+            self.list_operation(
+                operation,
+                &values[argument_at(0)].value,
+                &values[argument_at(1)].value,
+                &output_ty,
+                span,
+            )?
         } else {
             let operands = (0..values.len())
                 .map(|slot| super::inputs::Operand::from(&values[argument_at(slot)].value))

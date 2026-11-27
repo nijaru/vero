@@ -322,15 +322,15 @@ impl Elaborator<'_> {
                 && path.applications.is_empty()
                 && let Some(builtin) = Builtin::free_function(&path.names[0]).or_else(|| {
                     let name = &path.names[0];
-                    if name == "_reserve_list" {
-                        self.values.program.signatures[self.values.function]
-                            .list_reserve
-                            .map(Builtin::ReserveList)
-                    } else {
-                        self.values.names.inputs[self.values.module]
-                            .standard
-                            .and_then(|module| module.intrinsic(name))
-                    }
+                    self.values.program.signatures[self.values.function]
+                        .list_operation
+                        .filter(|operation| operation.intrinsic_name() == name)
+                        .map(Builtin::ListOperation)
+                        .or_else(|| {
+                            self.values.names.inputs[self.values.module]
+                                .standard
+                                .and_then(|module| module.intrinsic(name))
+                        })
                 })
             {
                 positional_only()?;

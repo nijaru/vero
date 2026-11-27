@@ -13,16 +13,23 @@ use std::collections::BTreeSet;
 
 pub(super) mod elision;
 
-fn list_reservation(
+fn list_operation(
     program: &CheckedProgram,
     names: &Names<'_>,
+    method: &str,
     params: &[ir::Param],
     result: &ir::Ty,
     span: crate::source::Span,
-) -> Result<ir::ListReserve> {
-    use ir::{Tag, Ty, loans::Access};
-    let invalid = || Diagnostic::new(span, "T001", "invalid standard List.reserve interface");
-    let [receiver, additional] = params else {
+) -> Result<ir::ListOperation> {
+    use ir::{ListOperation, Tag, Ty, loans::Access, parameters::Argument};
+    let invalid = || {
+        Diagnostic::new(
+            span,
+            "T001",
+            format!("invalid standard List.{method} interface"),
+        )
+    };
+    let [receiver, input] = params else {
         return Err(invalid());
     };
     let Ty::Reference {
@@ -33,19 +40,16 @@ fn list_reservation(
     else {
         return Err(invalid());
     };
-    if !matches!(referent.as_ref(), Ty::List(_))
-        || additional.ty != Ty::Integer(ir::IntegerType::Int)
-    {
+    let Ty::List(element) = referent.as_ref() else {
         return Err(invalid());
-    }
+    };
     let Some(super::Symbol::Enum(id)) =
         names.standard_symbol(crate::stdlib::Module::Alloc, "AllocationError")
     else {
         return Err(invalid());
     };
-    if *result != super::result(Ty::Unit, Ty::Enum(id, vec![]))
-        || program.enums[id].destructor.is_some()
-    {
+    let error_ty = Ty::Enum(id, vec![]);
+    if program.enums[id].destructor.is_some() || program.enums[id].variants.len() != 2 {
         return Err(invalid());
     }
     let tag = |name| {
@@ -56,9 +60,48 @@ fn list_reservation(
             .map(|variant| Tag::Variant { id, variant })
             .ok_or_else(invalid)
     };
-    Ok(ir::ListReserve {
+    let allocation = ir::AllocationVariants {
         out_of_memory: tag("OutOfMemory")?,
         capacity_overflow: tag("CapacityOverflow")?,
+    };
+    if method == "reserve" {
+        if *result != super::result(Ty::Unit, error_ty)
+            || input.ty != Ty::Integer(ir::IntegerType::Int)
+        {
+            return Err(invalid());
+        }
+        return Ok(ListOperation::Reserve(allocation));
+    }
+    let Some(super::Symbol::Record(id)) =
+        names.standard_symbol(crate::stdlib::Module::Alloc, "PushError")
+    else {
+        return Err(invalid());
+    };
+    let record = &program.records[id];
+    let push_error = Ty::Record(id, vec![Argument::Type(*element.clone())]);
+    if record.fields.len() != 2
+        || record.destructor.is_some()
+        || record.parameters.types.len() != 1
+        || !record.parameters.origins.is_empty()
+        || *result != super::result(Ty::Unit, push_error.clone())
+        || input.ty != **element
+    {
+        return Err(invalid());
+    }
+    let field = |name, ty| {
+        record
+            .fields
+            .iter()
+            .enumerate()
+            .position(|(index, field)| {
+                field.name == name && program.field_type(&push_error, index) == ty
+            })
+            .ok_or_else(invalid)
+    };
+    Ok(ListOperation::TryPush {
+        allocation,
+        item: field("item", *element.clone())?,
+        error: field("error", error_ty)?,
     })
 }
 
@@ -189,13 +232,14 @@ pub(super) fn check(
         for ty in &scope.type_arguments[retained_inputs..] {
             output_requirements.extend(program.type_requirements(ty));
         }
-        let list_reserve = if names.inputs[*module].standard == Some(crate::stdlib::Module::Slice)
+        let list_operation = if names.inputs[*module].standard == Some(crate::stdlib::Module::Slice)
             && inherited.is_some_and(|header| matches!(header.ty, ir::Ty::List(_)))
-            && function.name == "reserve"
+            && matches!(function.name.as_str(), "reserve" | "try_push")
         {
-            Some(list_reservation(
+            Some(list_operation(
                 program,
                 names,
+                &function.name,
                 &params,
                 &result,
                 function.span,
@@ -206,7 +250,7 @@ pub(super) fn check(
         parameters.origins = scope.labels.clone();
         program.signatures.push(ir::Signature {
             implementation: *implementation,
-            list_reserve,
+            list_operation,
             name: function.name.clone(),
             parameters,
             type_requirements: assumptions,

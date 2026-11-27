@@ -175,7 +175,7 @@ pub(crate) struct Param {
 pub(crate) struct Signature {
     pub implementation: Option<usize>,
     // Only a compiler-declared primitive may expose this operation's effect.
-    pub list_reserve: Option<ListReserve>,
+    pub list_operation: Option<ListOperation>,
     pub name: String,
     // Written slots retain declaration order; origins also include inherited
     // and elided binders, which are never additional explicit call slots.
@@ -190,7 +190,7 @@ impl Signature {
     pub fn pointer(contract: &PointerContract) -> Self {
         Self {
             implementation: None,
-            list_reserve: None,
+            list_operation: None,
             name: "function pointer".into(),
             parameters: parameters::Parameters {
                 origins: vec![String::new(); contract.origin_count],
@@ -825,7 +825,7 @@ impl Expr {
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
                     | Builtin::TryReserveBytes
-                    | Builtin::ReserveList(_)
+                    | Builtin::ListOperation(_)
                     | Builtin::Trap
                     | Builtin::Slice
                     | Builtin::TrySlice
@@ -981,7 +981,7 @@ pub(crate) enum Builtin {
     CopyTextBytes,
     AppendTextBytes,
     TryReserveBytes,
-    ReserveList(ListReserve),
+    ListOperation(ListOperation),
     Trap,
     Slice,
     TrySlice,
@@ -1003,9 +1003,28 @@ pub(crate) enum Builtin {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ListReserve {
+pub(crate) struct AllocationVariants {
     pub out_of_memory: Tag,
     pub capacity_overflow: Tag,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListOperation {
+    Reserve(AllocationVariants),
+    TryPush {
+        allocation: AllocationVariants,
+        item: usize,
+        error: usize,
+    },
+}
+
+impl ListOperation {
+    pub fn intrinsic_name(self) -> &'static str {
+        match self {
+            Self::Reserve(_) => "_reserve_list",
+            Self::TryPush { .. } => "_try_push_list",
+        }
+    }
 }
 
 impl Builtin {

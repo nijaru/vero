@@ -2107,10 +2107,17 @@ exclusive access: no element reference may remain live across the call. Direct
 calls to the standard method preserve this member information in the checker. An
 ordinary wrapper or function pointer does not carry the same effect in its type.
 Successful reservation admits that many additional pushes without another allocation,
-including zero-sized elements. List.try_push reserves before transferring the item;
-on refusal it returns the original item, including affine values. Its ordinary
-exclusive receiver interface does not yet preserve that branch-specific member
-information for lists of borrowed leases.
+including zero-sized elements.
+
+`List.try_push` acquires the item once. Success appends that item. On refusal the
+list, its existing elements, and its capacity are unchanged; `PushError[T]` returns
+the same acquired item, including its loans. Neither path runs an element's Drop
+inside the operation. A direct call checks the append and refusal paths together;
+matching `Err` does not yet always prove that a refused lease is absent from the
+list. For example, dropping that lease inside the handler can still leave the
+checker unable to admit another checkout while the list is live. Ordinary wrappers
+and function pointers do not gain the direct-call effect. `push` still traps on
+failed growth.
 
 `List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
 source before inserting any element, then appends copies in order. An empty

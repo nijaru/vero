@@ -65,7 +65,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         enums: vec![],
         signatures: vec![Signature {
             implementation: None,
-            list_reserve: None,
+            list_operation: None,
             name: "f".into(),
             parameters: crate::ir::parameters::Parameters {
                 types: vec![],

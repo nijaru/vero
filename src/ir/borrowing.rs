@@ -810,7 +810,7 @@ mod tests {
             }],
             signatures: vec![Signature {
                 implementation: None,
-                list_reserve: None,
+                list_operation: None,
                 name: "f".into(),
                 parameters: crate::ir::parameters::Parameters {
                     types: vec![],

@@ -121,10 +121,76 @@ impl FunctionChecker<'_> {
         Ok(value)
     }
 
-    pub(super) fn check_list_reserve(&mut self, receiver: &Expr) -> Result<()> {
-        // Relocation can invalidate element addresses even though the logical
-        // contents and their embedded dependencies do not change.
-        self.writable(&self.referent_place(receiver), receiver.span)
+    pub(super) fn list_operation(
+        &mut self,
+        operation: crate::ir::ListOperation,
+        receiver: &Expr,
+        value: &Expr,
+        output: &Ty,
+        span: Span,
+    ) -> Result<crate::ir::borrowing::Borrowing> {
+        use crate::ir::{
+            ListOperation,
+            borrowing::{Borrowing, Component},
+        };
+        let place = self.referent_place(receiver);
+        // Even a metadata-only reservation can relocate the element addresses.
+        self.writable(&place, receiver.span)?;
+        let ListOperation::TryPush { item, .. } = operation else {
+            return Ok(Borrowing::default());
+        };
+
+        // Both exits transfer the acquired input. Neither destroys it.
+        self.consume_temporary(value);
+        let refusal = self.snapshot();
+        self.append_list_member(receiver, value)?;
+        let appended = self.snapshot();
+
+        let mut success = Borrowing::default();
+        success.presence.select(&[], Tag::Ok.number());
+        let mut payload = Borrowing::default();
+        payload.embed(Component::Field(item), &value.borrowing);
+        let mut error = Borrowing::default();
+        error.embed(Tag::Err.component(), &payload);
+        error.presence.select(&[], Tag::Err.number());
+        // Use the ordinary synchronized value/storage join. An unresolved
+        // receiver remains conservative, as in source reserve + push branches.
+        Ok(self.join(
+            &refusal,
+            &[appended, refusal.clone()],
+            span,
+            &[Some(&success), Some(&error)],
+            Some(output),
+        ))
+    }
+
+    fn append_list_member(&mut self, receiver: &Expr, value: &Expr) -> Result<()> {
+        let Ty::Reference { referent, .. } = &receiver.ty else {
+            unreachable!("checked List receiver")
+        };
+        let place = self.referent_place(receiver);
+        if !value.borrowing.is_empty() {
+            if self.ephemeral_borrow(self.retained_places(value.borrowing.positions().cloned())) {
+                return Err(Diagnostic::new(
+                    value.span,
+                    "B003",
+                    "a collection cannot retain a temporary owner; bind the owner first",
+                ));
+            }
+            self.retain_origin_evidence(&value.ty, &value.borrowing, true);
+            self.validate_inference(value.span)?;
+            self.store_contents(
+                &place,
+                &[crate::ir::borrowing::Component::Element],
+                &value.borrowing,
+                true,
+                value.span,
+            )?;
+        }
+        // Join against the old population before widening it. An empty
+        // collection contributes no invented member graph.
+        self.insert_member_presence(&place, referent, &value.borrowing);
+        Ok(())
     }
 
     fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
@@ -379,39 +445,20 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, header.output, span);
         if let ExprKind::Call { args, .. } = &mut expression.kind {
-            if matches!(builtin, Builtin::ReserveList(_)) {
-                self.check_list_reserve(&args[0].value)?;
+            if let Builtin::ListOperation(operation) = builtin {
+                expression.borrowing = self.list_operation(
+                    operation,
+                    &args[0].value,
+                    &args[1].value,
+                    &expression.ty,
+                    span,
+                )?;
             }
             if matches!(builtin, Builtin::Push)
                 && let Ty::Reference { referent, .. } = &args[0].value.ty
                 && matches!(referent.as_ref(), Ty::List(_))
             {
-                let value = &args[1].value;
-                let place = self.referent_place(&args[0].value);
-                let place = &place;
-                if !value.borrowing.is_empty() {
-                    if self.ephemeral_borrow(
-                        self.retained_places(value.borrowing.positions().cloned()),
-                    ) {
-                        return Err(Diagnostic::new(
-                            value.span,
-                            "B003",
-                            "a collection cannot retain a temporary owner; bind the owner first",
-                        ));
-                    }
-                    self.retain_origin_evidence(&value.ty, &value.borrowing, true);
-                    self.validate_inference(value.span)?;
-                    self.store_contents(
-                        place,
-                        &[crate::ir::borrowing::Component::Element],
-                        &value.borrowing,
-                        true,
-                        value.span,
-                    )?;
-                }
-                // Join capabilities against the old population before widening
-                // it: an empty collection contributes no invented member graph.
-                self.insert_member_presence(place, referent, &value.borrowing);
+                self.append_list_member(&args[0].value, &args[1].value)?;
             }
             if matches!(builtin, Builtin::SplitAtMut) {
                 let region = self.referent_place(&args[0].value);

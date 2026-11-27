@@ -1578,12 +1578,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(&value, true);
         value
     }
-    fn list_reserve_result(
+    fn list_operation_result(
         &mut self,
         status: &str,
-        operation: crate::ir::ListReserve,
+        operation: crate::ir::ListOperation,
+        input: &Value,
         ty: &Ty,
     ) -> Value {
+        use crate::ir::ListOperation;
+        let (allocation, push_fields) = match operation {
+            ListOperation::Reserve(allocation) => (allocation, None),
+            ListOperation::TryPush {
+                allocation,
+                item,
+                error,
+            } => (allocation, Some((item, error))),
+        };
         let Ty::Result(_, error_ty) = ty else {
             unreachable!("checked reservation result")
         };
@@ -1595,6 +1605,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let join = self.label();
         self.cond(&success, &ok, &err);
         self.mark(&ok);
+        if push_fields.is_some() {
+            self.initialized(input, false);
+        }
         let unit = self.unit();
         let value = self.construct(ty, Tag::Ok, Some(&unit));
         self.transfer(&result, &value);
@@ -1606,11 +1619,25 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let overflow = self.label();
         self.cond(&refused, &oom, &overflow);
         for (label, variant) in [
-            (oom, operation.out_of_memory),
-            (overflow, operation.capacity_overflow),
+            (oom, allocation.out_of_memory),
+            (overflow, allocation.capacity_overflow),
         ] {
             self.mark(&label);
-            let error = self.construct(error_ty, variant, None);
+            let error = if let Some((item, cause)) = push_fields {
+                let record = self.slot(error_ty, true);
+                let llvm = self.module.llvm(error_ty);
+                let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+                self.store_raw(&record.ptr, &zero, &llvm);
+                let destination = self.field(&record, item);
+                self.transfer(&destination, input);
+                let destination = self.field(&record, cause);
+                let error = self.construct(&destination.ty, variant, None);
+                self.transfer(&destination, &error);
+                self.initialized(&record, true);
+                record
+            } else {
+                self.construct(error_ty, variant, None)
+            };
             let value = self.construct(ty, Tag::Err, Some(&error));
             self.transfer(&result, &value);
             self.br(&join);
@@ -1889,7 +1916,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::Slice | Builtin::TrySlice | Builtin::TrySliceElements => {
                 self.slice_view(args, ty, !matches!(builtin, Builtin::Slice))
             }
-            Builtin::Push | Builtin::ReserveList(_) => {
+            Builtin::Push | Builtin::ListOperation(_) => {
                 let (site, length) = self.location();
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
@@ -1917,25 +1944,32 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     } else {
                         self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
                     };
-                    if let Builtin::ReserveList(operation) = builtin {
-                        let additional = self.load(&args[1]);
+                    if let Builtin::ListOperation(operation) = builtin {
+                        let (native, operand, operand_type) = match operation {
+                            crate::ir::ListOperation::Reserve(_) => {
+                                ("k_rt_list_try_reserve", self.load(&args[1]), "i64")
+                            }
+                            crate::ir::ListOperation::TryPush { .. } => {
+                                ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
+                            }
+                        };
                         let status = self
                             .rt(
-                                "k_rt_list_try_reserve",
+                                native,
                                 &[
                                     (&args[0].ptr, PTR),
                                     ("%ctx", PTR),
                                     (&size, "i64"),
                                     (&align, "i64"),
                                     (&drop, PTR),
-                                    (&additional, "i64"),
+                                    (&operand, operand_type),
                                     (&site, PTR),
                                     (&length, "i64"),
                                 ],
                                 Some("i64"),
                             )
                             .unwrap();
-                        return Some(self.list_reserve_result(&status, operation, ty));
+                        return Some(self.list_operation_result(&status, operation, &args[1], ty));
                     }
                     self.rt(
                         "k_rt_list_push",
@@ -2106,6 +2140,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
   llvm.func @k_rt_list_new() -> !llvm.ptr
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64)
+  llvm.func @k_rt_list_try_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64

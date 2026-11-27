@@ -798,6 +798,14 @@ impl RawList {
             Err(None) => report_trap(1, location),
             Err(Some(layout)) => handle_alloc_error(layout),
         }
+        // SAFETY: the source is initialized and the reservation has succeeded.
+        unsafe { self.append_reserved(value) };
+    }
+
+    /// # Safety
+    /// `value` satisfies push's element contract and space for one element has
+    /// already been reserved, with no intervening use of the list.
+    unsafe fn append_reserved(&mut self, value: *const c_void) {
         if self.element.size() != 0 {
             // SAFETY: reservation provides aligned destination storage, and the
             // caller provides a disjoint valid source representation. Raw copying
@@ -916,6 +924,35 @@ pub unsafe extern "C" fn k_rt_list_try_reserve(
     unsafe { owner.write(list) };
     *slot = owner.cast();
     0
+}
+
+/// # Safety
+/// All arguments obey the list-push contract. A zero return transfers the
+/// element; on nonzero return the source still owns it and the list is unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_try_push(
+    handle: *mut *mut c_void,
+    context: *mut c_void,
+    size: i64,
+    align: i64,
+    drop_element: Option<DropElement>,
+    value: *const c_void,
+    location: *const c_void,
+    len: i64,
+) -> i64 {
+    if size != 0 && value.is_null() {
+        trap(6);
+    }
+    // SAFETY: reserve uses the same exclusive slot, checked layout and context.
+    let status = unsafe {
+        k_rt_list_try_reserve(handle, context, size, align, drop_element, 1, location, len)
+    };
+    if status == 0 {
+        // SAFETY: successful reservation for one publishes a live list with
+        // room for that element. The source remains initialized and disjoint.
+        unsafe { (&mut *(*handle).cast::<RawList>()).append_reserved(value) };
+    }
+    status
 }
 
 /// # Safety
@@ -1126,6 +1163,73 @@ mod tests {
             assert_eq!(k_rt_list_len(zst), 1);
             k_rt_list_drop(zst);
         }
+    }
+
+    #[test]
+    fn fallible_append_preserves_source_and_prefix_on_every_allocation_failure() {
+        unsafe extern "C" fn dropped(context: *mut c_void, element: *mut c_void) {
+            // SAFETY: the callback sees the registered live context and element layout.
+            let trace = unsafe { &*context.cast::<Cell<(usize, i64)>>() };
+            let (count, sum) = trace.get();
+            trace.set((count + 1, sum + unsafe { *element.cast::<i64>() }));
+        }
+        let trace = Cell::new((0_usize, 0_i64));
+        let context = (&raw const trace).cast_mut().cast();
+        let mut handle = k_rt_list_new();
+        let push = |owner: &mut *mut c_void, value: &i64| {
+            // SAFETY: this test owns the exclusive slot and lends initialized,
+            // disjoint input bits. Its drop observation outlives the list.
+            unsafe {
+                k_rt_list_try_push(
+                    owner,
+                    context,
+                    8,
+                    8,
+                    Some(dropped),
+                    (value as *const i64).cast(),
+                    ptr::null(),
+                    0,
+                )
+            }
+        };
+        let first = 10_i64;
+        for after in [0, 1] {
+            assert_eq!(refuse_allocation(after, || push(&mut handle, &first)), 1);
+            assert!(handle.is_null());
+            assert_eq!(first, 10);
+            assert_eq!(trace.get(), (0, 0));
+        }
+        assert_eq!(push(&mut handle, &first), 0);
+        for value in [11, 12, 13] {
+            assert_eq!(push(&mut handle, &value), 0);
+        }
+        let owner = handle;
+        let input = 99_i64;
+        // SAFETY: handle is a live uniquely owned list with the i64 layout.
+        unsafe {
+            let data = k_rt_list_data(handle, 8);
+            let capacity = (*handle.cast::<RawList>()).capacity;
+            assert_eq!(refuse_allocation(0, || push(&mut handle, &input)), 1);
+            assert_eq!(handle, owner);
+            assert_eq!(k_rt_list_data(handle, 8), data);
+            assert_eq!((*handle.cast::<RawList>()).capacity, capacity);
+            assert_eq!(k_rt_list_len(handle), 4);
+            assert_eq!(
+                std::slice::from_raw_parts(data.cast::<i64>(), 4),
+                &[10, 11, 12, 13]
+            );
+            assert_eq!(input, 99);
+            assert_eq!(trace.get(), (0, 0));
+            assert_eq!(push(&mut handle, &input), 0);
+            assert_eq!(k_rt_list_len(handle), 5);
+            assert_eq!(
+                std::slice::from_raw_parts(k_rt_list_data(handle, 8).cast::<i64>(), 5),
+                &[10, 11, 12, 13, 99]
+            );
+            assert_eq!(trace.get(), (0, 0));
+            k_rt_list_drop(handle);
+        }
+        assert_eq!(trace.get(), (5, 145));
     }
 
     #[test]
