@@ -30,7 +30,9 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{Builtin, CheckedProgram, MatchTest, Ty, TypeVariable, loans::Access, origins::Origin},
+    ir::{
+        self, Builtin, CheckedProgram, MatchTest, Ty, TypeVariable, loans::Access, origins::Origin,
+    },
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeMap;
@@ -135,6 +137,7 @@ pub(super) struct Typing {
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
+    propagations: BTreeMap<Span, ir::Propagation>,
     match_arms: BTreeMap<Span, Vec<MatchCandidate>>,
     match_work: BTreeMap<Span, usize>,
     destructures: BTreeMap<Span, Destructure>,
@@ -144,6 +147,10 @@ pub(super) struct Typing {
 impl Typing {
     pub fn function_value(&self, span: Span) -> Option<&FunctionValue> {
         self.function_values.get(&span)
+    }
+
+    pub fn propagation(&self, span: Span) -> ir::Propagation {
+        self.propagations[&span]
     }
 
     pub fn resolve(
@@ -1089,11 +1096,27 @@ impl Elaborator<'_> {
                 let enclosing = self.values.program.signatures[self.values.function]
                     .result
                     .clone();
-                // Infer the operand before relating its components: a whole
-                // Result context would require equality even for an empty error.
-                // The outer expression supplies success constraints normally.
                 let inner = self.expr(inner, None, false, admitted)?;
-                let inner = if matches!(inner, Ty::TypeVariable(_)) {
+                let standard_option = |ty: &Ty| match ty {
+                    Ty::Enum(id, _) => {
+                        self.values.names.prelude_symbol("Option") == Some(Symbol::Enum(*id))
+                    }
+                    _ => false,
+                };
+                let option_destination = standard_option(&enclosing);
+                // Outside Option only Result can supply a continuing operand.
+                // Keep its shape context for pending producers (e.g. .Err(1)?),
+                // without equating errors or inventing an empty error. Inside
+                // Option the producer could also be an infallible Result.
+                let inner = if let Ty::TypeVariable(variable) = inner
+                    && !option_destination
+                    && !(self.components.provisional_result(variable)
+                        && self
+                            .components
+                            .producer_shapes(variable)
+                            .iter()
+                            .any(|ty| standard_option(&self.resolved(ty))))
+                {
                     let shape = Ty::Result(
                         Box::new(self.components.variable(TypeVariable::Result(span, false))),
                         Box::new(self.components.variable(TypeVariable::Result(span, true))),
@@ -1103,37 +1126,76 @@ impl Elaborator<'_> {
                 } else {
                     inner
                 };
-                // Success hints also resolve source holes when the whole
-                // Result is impossible; non-Result divergence has no payload.
-                if let (Ty::Result(ok, _), Some(expected)) = (&inner, expected) {
-                    self.defer_hint(*ok.clone(), expected.clone(), span);
-                }
-                if self.inhabited(&inner) == Some(false) {
-                    inner
-                } else {
-                    let Ty::Result(ok, error) = inner else {
-                        return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
-                    };
-                    let error_inhabited = self.inhabited(&error);
-                    if let Ty::Result(_, target) = enclosing {
-                        match error_inhabited {
-                            Some(true) => self.constrain(&error, &target, span)?,
-                            Some(false) => {}
-                            // Ordinary equations may still prove this error
-                            // empty. Only use the destination as a later hint.
-                            None => self.defer_hint(*error.clone(), *target, span),
-                        }
-                    } else if error_inhabited == Some(true) {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "? requires an enclosing Result with the same error type",
-                        ));
+                let plan = match &inner {
+                    Ty::Result(..) => Some(ir::Propagation {
+                        success: ir::Tag::Ok,
+                        residual: ir::Tag::Err,
+                    }),
+                    Ty::Enum(id, _) if standard_option(&inner) => {
+                        let named = |name| ir::Tag::Variant {
+                            id: *id,
+                            variant: self.values.program.enums[*id]
+                                .variants
+                                .iter()
+                                .position(|(variant, _)| variant == name)
+                                .expect("standard Option variant"),
+                        };
+                        Some(ir::Propagation {
+                            success: named("Some"),
+                            residual: named("None"),
+                        })
                     }
-                    // Unresolved error components may acquire ordinary later
-                    // constraints. Operational checking requires a public empty
-                    // proof after lexical inference, never a guessed Never.
-                    *ok
+                    _ => None,
+                };
+                if let Some(plan) = plan {
+                    self.facts.propagations.insert(span, plan);
+                    let success = self
+                        .values
+                        .program
+                        .payload_type(&inner, plan.success)
+                        .expect("success payload");
+                    if let Some(expected) = expected {
+                        self.defer_hint(success.clone(), expected.clone(), span);
+                    }
+                    if self.inhabited(&inner) == Some(false) {
+                        inner
+                    } else {
+                        if let Ty::Result(_, error) = &inner {
+                            let error_inhabited = self.inhabited(error);
+                            if let Ty::Result(_, target) = enclosing {
+                                match error_inhabited {
+                                    Some(true) => self.constrain(error, &target, span)?,
+                                    Some(false) => {}
+                                    // Ordinary equations may still prove this error
+                                    // empty. Only use the destination as a later hint.
+                                    None => self.defer_hint(*error.clone(), *target, span),
+                                }
+                            } else if error_inhabited == Some(true) {
+                                return Err(Diagnostic::new(
+                                    span,
+                                    "T001",
+                                    "? requires an enclosing Result with the same error type",
+                                ));
+                            }
+                        } else if !option_destination {
+                            return Err(Diagnostic::new(
+                                span,
+                                "T001",
+                                "? on Option requires an enclosing Option",
+                            ));
+                        }
+                        success
+                    }
+                } else if self.inhabited(&inner) == Some(false) {
+                    inner
+                } else if matches!(inner, Ty::TypeVariable(_)) {
+                    self.deferred(span)
+                } else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "? requires a Result or standard Option value",
+                    ));
                 }
             }
             ast::ExprKind::If {

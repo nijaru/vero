@@ -20,12 +20,6 @@ pub struct Entry[T] {
 }
 
 @derive(Copy)
-pub enum Lookup[T] {
-    Found(T)
-    Missing
-}
-
-@derive(Copy)
 pub enum ParseError {
     InvalidByte(int)
     MissingEquals(int)
@@ -50,16 +44,16 @@ impl Index {
         )
     }
 
-    pub fn find[origin a](self: ref[a] Index, key: ByteView) -> Lookup[Entry[ByteView[origin a]]] {
+    pub fn find[origin a](self: ref[a] Index, key: ByteView) -> Option[Entry[ByteView[origin a]]] {
         var row = 0
         while row < self.count() {
             let entry = self.entry(row)
             if equal(entry.key, key) {
-                return Lookup.Found(entry)
+                return Some(entry)
             }
             row = row + 1
         }
-        Lookup.Missing
+        None
     }
 
     pub fn into_bytes(self: Index) -> Bytes {

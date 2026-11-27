@@ -1301,12 +1301,10 @@ impl<'a> FunctionChecker<'a> {
                 // Sparse loaded sums need the same enclosing guard context as
                 // constructors and match payloads before either edge projects.
                 inner.borrowing = self.complete_projection(&inner.ty, inner.borrowing, span);
-                let Ty::Result(ok, error) = &inner.ty else {
-                    return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
-                };
-                let error_borrowing = inner.borrowing.project(Component::Variant(1));
-                let error_returns = self.program.inhabited(error);
-                if error_returns {
+                let plan = self.typing.propagation(span);
+                let residual = self.program.payload_type(&inner.ty, plan.residual);
+                if let Some(error) = residual.as_ref().filter(|ty| self.program.inhabited(ty)) {
+                    let error_borrowing = inner.borrowing.project(plan.residual.component());
                     let Ty::Result(_, target) = &self.program.signatures[self.function].result
                     else {
                         return Err(Diagnostic::new(
@@ -1347,13 +1345,23 @@ impl<'a> FunctionChecker<'a> {
                     }
                     self.validate_inference(span)?;
                 }
-                let ok = *ok.clone();
+                let success = self
+                    .program
+                    .payload_type(&inner.ty, plan.success)
+                    .expect("checked success payload");
                 let inner = self.own(inner)?;
-                if error_returns {
-                    self.observe_error(&inner, span)?;
+                if residual.is_none_or(|ty| self.program.inhabited(&ty)) {
+                    self.observe_propagation(&inner, plan.residual, span)?;
                 }
-                let borrowing = inner.borrowing.project(Component::Variant(0));
-                let mut value = self.expression(ok, ExprKind::Try(Box::new(inner)), span);
+                let borrowing = inner.borrowing.project(plan.success.component());
+                let mut value = self.expression(
+                    success,
+                    ExprKind::Try {
+                        operand: Box::new(inner),
+                        plan,
+                    },
+                    span,
+                );
                 value.borrowing = borrowing;
                 value
             }

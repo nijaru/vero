@@ -78,7 +78,9 @@ impl FunctionChecker<'_> {
         fn unwrap_bool_propagation(value: &Expr) -> &Expr {
             match ok_payload(value) {
                 Some(payload) if payload.ty == Ty::Bool => match &payload.kind {
-                    ExprKind::Try(call) => call,
+                    ExprKind::Try { operand, plan } if plan.residual == crate::ir::Tag::Err => {
+                        operand
+                    }
                     _ => value,
                 },
                 _ => value,
@@ -91,7 +93,9 @@ impl FunctionChecker<'_> {
                         .is_some_and(|payload| matches!(payload.kind, ExprKind::Unit)) =>
                 {
                     match &value.kind {
-                        ExprKind::Try(call) => Some(call.as_ref()),
+                        ExprKind::Try { operand, plan } if plan.residual == crate::ir::Tag::Err => {
+                            Some(operand.as_ref())
+                        }
                         _ => None,
                     }
                 }
@@ -108,8 +112,11 @@ impl FunctionChecker<'_> {
                     // rewrapped. Both paths publish exactly the callback result.
                     ([Stmt::Let { local, value }], Some(tail)) if value.ty == Ty::Bool => {
                         match (&value.kind, ok_payload(tail)) {
-                            (ExprKind::Try(call), Some(payload)) if forwarded(payload, *local) => {
-                                Some(call.as_ref())
+                            (ExprKind::Try { operand, plan }, Some(payload))
+                                if plan.residual == crate::ir::Tag::Err
+                                    && forwarded(payload, *local) =>
+                            {
+                                Some(operand.as_ref())
                             }
                             _ => None,
                         }

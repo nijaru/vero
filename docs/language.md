@@ -733,8 +733,8 @@ borrow the existing payload for the receiver origin; they neither acquire T nor
 manufacture a payload for None. Some references and their descendants retain the
 carrier's real loans. Ordinary consuming `unwrap(self: Option[T]) -> T` returns the
 actual Some payload or invokes a defined trap on None, without unwinding. It grants
-no descriptor-extraction privilege and adds no Copy or static bound. Option has no
-special propagation or catch protocol; choose an absence policy explicitly.
+no descriptor-extraction privilege and adds no Copy or static bound. `?` propagates
+absence to an enclosing Option. `catch` handles only Result.
 
 `unwrap_or(self: Option[T], fallback: T) -> T` acquires both inputs. It returns
 the Some payload and drops the unused fallback, or returns the fallback for None.
@@ -1663,6 +1663,14 @@ error type; `?` never invents never to make extraction apply. A proved-empty err
 needs no conversion or error-return destination, but acquisition, borrowing and
 cleanup still apply under the [extraction rule](core-design.md#11-errors-hosted-entry-and-io).
 
+`option?` acquires a standard `Option[T]` once. Some yields its actual T in the
+surrounding expression region; None returns None from the enclosing function
+with ordinary return cleanup, including cancellation of any such interrupted call.
+The enclosing return type must be a standard Option, but need not have the same
+payload type. Aliases of the standard Option work; an unrelated enum with the same
+name or variants does not. A known Some does not waive the destination requirement.
+Use `ok_or` or a match to choose how absence becomes an error in Result code.
+
 `result catch pattern => { body }` recovers lexically from an owned Result. It
 forwards the actual Ok payload; on Err it binds the actual error with an
 irrefutable pattern under public type facts. Names, `_`, `var` leaves, records,
@@ -2317,7 +2325,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
-| Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
+| Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |

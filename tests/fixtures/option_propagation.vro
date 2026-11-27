@@ -1,0 +1,63 @@
+struct Ticket { id: i64 }
+struct Owner { bytes: Bytes }
+
+impl Drop for Ticket {
+    fn drop(self: mut Ticket) -> void {
+        let _ = print_i64(self.id + 100)
+    }
+}
+
+impl Drop for Owner {
+    fn drop(self: mut Owner) -> void {
+        let _ = print_i64(130)
+    }
+}
+
+fn make() -> Owner {
+    let _ = print_i64(30)
+    var bytes = Bytes.new()
+    bytes.push(65)
+    Owner {bytes}
+}
+
+fn view(owner: ref Owner, present: bool) -> Option[ByteView] {
+    let _ = print_i64(31)
+    if present { Some(owner.bytes.view()) } else { None }
+}
+
+fn prepared() -> Ticket {
+    let _ = print_i64(20)
+    Ticket {id: 20}
+}
+
+fn later() -> i64 {
+    let _ = print_i64(40)
+    40
+}
+
+fn inspect(ticket: Ticket, bytes: ByteView, last: i64) -> Option[int] {
+    assert(ticket.id == 20 and last == 40 and bytes.at(0) == 65)
+    let _ = print_i64(50)
+    Some(bytes.len())
+}
+
+fn length(present: bool) -> Option[int] {
+    let outer = Ticket {id: 10}
+    inspect(prepared(), view(ref make(), present)?, later())
+}
+
+fn tag[T](value: Option[T]) -> Option[(T, bool)] {
+    Some((value?, true))
+}
+
+fn main() -> Result[i64, IoError] {
+    print_int(length(true).unwrap_or(-1))?
+    print_int(length(false).unwrap_or(0))?
+    let Some((ticket, tagged)) = tag(Some(Ticket {id: 60})) else {
+        return Ok(1)
+    }
+    print_i64(ticket.id)?
+    assert(tagged)
+    let _ = ticket
+    Ok(0)
+}

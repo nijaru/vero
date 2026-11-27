@@ -330,13 +330,15 @@ new API or capability claim.
 ## Index access and ownership
 
 Index keeps private input/offset storage. count returns the record count; entry(row)
-returns borrowed key/value views and traps on an invalid row. find(key) returns
-Lookup.Found(entry) or Lookup.Missing and borrows from the index, not the search key.
-into_bytes consumes the index and recovers its input; callers may edit/re-parse only
-after dependent views cease to be used.
+returns borrowed key/value views and traps on an invalid row. `find(key)` returns
+`Some(entry)` or `None` and borrows from the index, not the search key. The lookup
+command's `find_value` helper uses `?` to forward absence while projecting the
+value. The command itself decides how to report a missing key.
+`into_bytes` consumes the index and recovers its input; callers may edit and reparse
+only after dependent views cease to be used.
 
-Entry[T] and its generic construction preserve both values' borrowed dependencies.
-Lookup[T] is a local enum, not a builtin. tests/semantics/records.rs composes stored entries,
+`Entry[T]` and its generic construction preserve both values' borrowed dependencies.
+`tests/semantics/records.rs` composes stored entries,
 lookup with a temporary key, input recovery, and re-parsing. It compares independent
 grammar/lookup expectations and distinguishes current staging friction from genuine
 lifetime/ownership failures. New [design witnesses](../docs/design-witnesses.md) extend

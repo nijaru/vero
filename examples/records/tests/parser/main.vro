@@ -5,7 +5,7 @@ fn main() -> Result[i64, IoError] {
     let Ok(records) = parser.parse(input) else {
         return Ok(1)
     }
-    let parser.Lookup.Found(entry) = records.find(b"mode") else {
+    let Some(entry) = records.find(b"mode") else {
         return Ok(1)
     }
     if records.count() != 3 or entry.value.len() != 3 {

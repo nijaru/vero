@@ -77,7 +77,7 @@ impl FunctionChecker<'_> {
                     }
                 }
             }
-            ExprKind::Try(inner) => self.consume_temporary(inner),
+            ExprKind::Try { operand, .. } => self.consume_temporary(operand),
             ExprKind::Coerce(inner) => {
                 self.complete_value(inner);
                 value.temporary = inner.temporary;

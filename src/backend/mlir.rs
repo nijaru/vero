@@ -1098,7 +1098,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.construct(&expr.ty, *tag, payload.as_ref())
             }
-            ExprKind::Try(inner) => return self.try_expr(inner, &expr.ty),
+            ExprKind::Try { operand, plan } => return self.try_expr(operand, *plan, &expr.ty),
             ExprKind::If {
                 condition,
                 then_block,
@@ -1299,36 +1299,37 @@ impl<'m, 'p> Emitter<'m, 'p> {
             _ => unreachable!("short-circuit handled separately"),
         }
     }
-    fn try_expr(&mut self, inner: &Expr, ty: &Ty) -> Option<Value> {
-        let value = self.expr(inner)?;
-        let Ty::Result(_, error_ty) = &value.ty else {
-            unreachable!("checked propagation")
-        };
-        let error_ty = *error_ty.clone();
+    fn try_expr(&mut self, operand: &Expr, plan: crate::ir::Propagation, ty: &Ty) -> Option<Value> {
+        let value = self.expr(operand)?;
+        let residual_ty = self.module.program.payload_type(&value.ty, plan.residual);
         let tag = self.load_raw(&value.ptr, "i64");
-        let zero = self.constant(0);
-        let one = self.constant(1);
-        let ok = self.label();
-        let check_error = self.label();
-        let error = self.label();
+        let success_tag = self.constant(plan.success.number() as i64);
+        let residual_tag = self.constant(plan.residual.number() as i64);
+        let success = self.label();
+        let check_residual = self.label();
+        let residual = self.label();
         let invalid = self.label();
-        let test = self.cmp("eq", &tag, &zero);
-        self.cond(&test, &ok, &check_error);
-        self.mark(&check_error);
-        let test = self.cmp("eq", &tag, &one);
-        self.cond(&test, &error, &invalid);
+        let test = self.cmp("eq", &tag, &success_tag);
+        self.cond(&test, &success, &check_residual);
+        self.mark(&check_residual);
+        let test = self.cmp("eq", &tag, &residual_tag);
+        self.cond(&test, &residual, &invalid);
         self.mark(&invalid);
         self.line("llvm.unreachable");
-        self.mark(&error);
-        if self.module.program.inhabited(&error_ty) {
-            let payload = self.consume_payload(&value, &error_ty);
-            let result_ty = self.result.clone();
-            let result = self.construct(&result_ty, Tag::Err, Some(&payload));
-            self.return_value(&result);
-        } else {
-            self.line("llvm.unreachable");
+        self.mark(&residual);
+        match residual_ty {
+            Some(ty) if !self.module.program.inhabited(&ty) => self.line("llvm.unreachable"),
+            ty => {
+                let payload = ty.as_ref().map(|ty| self.consume_payload(&value, ty));
+                if payload.is_none() {
+                    self.initialized(&value, false);
+                }
+                let result_ty = self.result.clone();
+                let result = self.construct(&result_ty, plan.residual, payload.as_ref());
+                self.return_value(&result);
+            }
         }
-        self.mark(&ok);
+        self.mark(&success);
         if self.module.program.inhabited(ty) {
             Some(self.consume_payload(&value, ty))
         } else {

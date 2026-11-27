@@ -1,8 +1,5 @@
 use super::FunctionChecker;
-use crate::ir::{
-    self, Expr,
-    borrowing::{Borrowing, Component},
-};
+use crate::ir::{self, Expr, borrowing::Borrowing};
 use std::collections::BTreeMap;
 
 impl FunctionChecker<'_> {
@@ -331,20 +328,20 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    pub(super) fn observe_error(
+    pub(super) fn observe_propagation(
         &mut self,
         value: &Expr,
+        tag: ir::Tag,
         span: crate::source::Span,
     ) -> crate::source::Result<()> {
         let previous = self.snapshot();
-        // The selected error payload relocates; neither it nor the inactive
-        // success payload remains owned by the operand Result on this edge.
+        // Transfer the residual (if any); the operand no longer owns a
+        // payload on this exit. Its surrounding auxiliaries still clean up.
         self.consume_temporary(value);
-        let mut error = Borrowing::default();
-        let projected = value.borrowing.project(Component::Variant(1));
-        error.embed(Component::Variant(1), &projected);
-        error.presence.select(&[], 1);
-        let result = self.cleanup_edge(0, span, &error, &Default::default(), (0, 0));
+        let mut residual = Borrowing::default();
+        residual.embed(tag.component(), &value.borrowing.project(tag.component()));
+        residual.presence.select(&[], tag.number());
+        let result = self.cleanup_edge(0, span, &residual, &Default::default(), (0, 0));
         self.restore(previous);
         result.map(|_| ())
     }
@@ -616,8 +613,8 @@ mod tests {
             &crate::check::body::capabilities::test_referent(parent.clone()),
         );
         let p = Port::Slot(Incoming::new(0, vec![]));
-        let ok = Port::Result(vec![Component::Variant(0)]);
-        let err = Port::Result(vec![Component::Variant(1)]);
+        let ok = Port::Result(vec![ir::Tag::Ok.component()]);
+        let err = Port::Result(vec![ir::Tag::Err.component()]);
         let ports = BTreeMap::from([
             (p.clone(), BTreeSet::from([parent])),
             (ok.clone(), BTreeSet::from([child])),

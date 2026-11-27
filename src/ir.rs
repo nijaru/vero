@@ -852,7 +852,7 @@ impl Expr {
             | ExprKind::Binary(..)
             | ExprKind::Record { .. }
             | ExprKind::Construct { .. }
-            | ExprKind::Try(_)
+            | ExprKind::Try { .. }
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
             | ExprKind::Declaration { .. }
@@ -910,7 +910,10 @@ pub(crate) enum ExprKind {
         tag: Tag,
         payload: Option<Box<Expr>>,
     },
-    Try(Box<Expr>),
+    Try {
+        operand: Box<Expr>,
+        plan: Propagation,
+    },
     If {
         condition: Box<Expr>,
         then_block: Block,
@@ -1072,6 +1075,12 @@ impl NumericType {
             Self::Float(kind) => Ty::Float(kind),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Propagation {
+    pub success: Tag,
+    pub residual: Tag,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -188,8 +188,8 @@ fn main() -> Result[i64, IoError] {
         index.find(key.view())
     }
     match found {
-        rows.Lookup.Found(entry) => { print_view(entry.value)? },
-        rows.Lookup.Missing => { return Ok(3) }
+        Some(entry) => { print_view(entry.value)? },
+        .None => { return Ok(3) }
     }
     print_view(b"\n")?
     # Prepare the copy before borrowing entries for push.

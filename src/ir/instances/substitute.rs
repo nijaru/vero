@@ -221,7 +221,10 @@ impl Substitute<'_> {
                 tag: *tag,
                 payload: payload.as_ref().map(|value| Box::new(self.expr(value))),
             },
-            ExprKind::Try(value) => ExprKind::Try(Box::new(self.expr(value))),
+            ExprKind::Try { operand, plan } => ExprKind::Try {
+                operand: Box::new(self.expr(operand)),
+                plan: *plan,
+            },
             ExprKind::If {
                 condition,
                 then_block,
