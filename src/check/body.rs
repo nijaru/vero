@@ -1078,6 +1078,15 @@ impl<'a> FunctionChecker<'a> {
         required: bool,
     ) -> Result<Expr> {
         self.live = self.flow.after[&syntax.span].clone();
+        if self.typing.variant_value(syntax.span).is_some() {
+            let checked = self.variant_value(syntax.span)?;
+            return self.finish_expression(
+                checked,
+                expected.filter(|_| required),
+                reading,
+                syntax.span,
+            );
+        }
         if self.typing.function_value(syntax.span).is_some() {
             let checked = self.function_value(syntax.span)?;
             return self.finish_expression(

@@ -1862,7 +1862,13 @@ also withholds its enclosing call, aggregate, operator or reference result until
 returnability settles. Hints traverse computed producers inside descriptors and type
 arguments without treating a fixed result mismatch as evidence on an impossible edge.
 Nullary contextual values use the same checked construction path, with no receiver
-adjustment or implicit conversion. Constructor function values remain unsupported.
+adjustment or implicit conversion. For a bare case in pointer context, the expected
+pointer's result supplies the applied enum. It may arrive from a later use or a
+propagation constraint. The resolved unary constructor records its canonical tag and
+its payload-to-result pointer type in checked IR. Formation checks canonical access
+and application requirements; a fresh invocation origin cannot become a captured
+nominal argument. Later calls use the structural pointer contract, not a known-tag
+or owner-preservation promise from the selected target.
 
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,

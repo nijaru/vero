@@ -525,7 +525,8 @@ impl Inference {
             ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block, .. } => {
                 self.block(block)
             }
-            ir::ExprKind::NumericLiteral
+            ir::ExprKind::VariantFunction(_)
+            | ir::ExprKind::NumericLiteral
             | ir::ExprKind::Float(_)
             | ir::ExprKind::Int(_)
             | ir::ExprKind::Bool(_)

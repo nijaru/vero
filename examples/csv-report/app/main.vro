@@ -26,9 +26,7 @@ impl [origin a] RowFields[origin a] {
         if not self.pending {
             return Ok(None)
         }
-        let value = field(self.input, self.offset) catch error => {
-            return Err(ReportError.Syntax(error))
-        }
+        let value = field(self.input, self.offset).map_err(.Syntax)?
         self.offset = value.next
         # A comma promises another field, even at end of input.
         self.pending = match value.separator {

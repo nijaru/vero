@@ -90,6 +90,34 @@ impl FunctionChecker<'_> {
         }
     }
 
+    pub(super) fn variant_value(&mut self, span: Span) -> Result<Expr> {
+        let constructor = self
+            .typing
+            .variant_value(span)
+            .expect("checked constructor value")
+            .clone();
+        self.admit_type_use(&constructor.owner)?;
+        let result = self.inference.ty(&constructor.owner.application.ty);
+        crate::check::value_types::require_fixed_constructor_origins(&result, span)?;
+        let payload = self
+            .program
+            .payload_type(&result, constructor.tag)
+            .expect("unary constructor payload");
+        let contract = crate::ir::PointerContract::closed(vec![payload], result);
+        if crate::check::function_pointers::has_family_result(self.program, &contract) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "constructor function values with still-opaque result families are not supported",
+            ));
+        }
+        Ok(self.expression(
+            Ty::FunctionPointer(Box::new(contract)),
+            ExprKind::VariantFunction(constructor.tag),
+            span,
+        ))
+    }
+
     pub(super) fn construct(&mut self, args: &[ast::Expr], span: Span) -> Result<Expr> {
         let (tag, ty, payload) = self.constructor(span)?;
         let payload = match payload {

@@ -1180,7 +1180,13 @@ Expressions do not implicitly borrow, dereference, lift a success or convert err
 to fit the context. An unconstrained `.Ok(value)` does not fall back to `Ok(value)`;
 even `.Ok(value)?` cannot invent a missing error type. Payload evaluation,
 acquisition and cleanup are the same as for qualified constructors.
-Constructor function values and named/multiple case payloads are not implemented.
+A single-payload case also names a function pointer: `ParseError.Syntax`, or
+`.Syntax` when the expected pointer's result determines `ParseError`. Later uses
+can supply that type. Calling the pointer transfers its argument into the case;
+empty cases are still values. The same rule covers `Some`, `Ok` and `Err` when
+their applied types are known. This route requires an applied constructor with
+fixed origins and no opaque result family. It does not yet cover first-class
+generic constructor items, record constructors, or named/multiple case payloads.
 
 Match guards use shared provisional binding places, as described below.
 Copy leaves leave their matched fields initialized; affine leaves transfer them.
@@ -1727,11 +1733,12 @@ An explicit `match` or `catch` can handle that input without the generic call.
 `Result.map_err(convert)` consumes the Result and prepares `convert` after the
 receiver, on either tag. It returns the original Ok payload unchanged or calls
 `convert` once with the actual Err payload and returns `Err` of its result.
-The current route uses named functions or `fnptr(E) -> F` values with no fresh
-invocation origins and concrete payload types. An origin-bearing result may need
-an explicit method type argument and a fixed-origin pointer. Closures, variant
-constructor values, and forwarding through still-opaque payload types are not yet
-supported on this route. Use a consuming `match` when the handler needs other owners.
+The current route uses named functions and `fnptr(E) -> F` values with no fresh
+invocation origins and concrete payload types. For a single-payload error case,
+`value.map_err(.Syntax)?` works when `?` supplies the enclosing error type. An
+origin-bearing result may need an explicit method type argument and a fixed-origin
+pointer. Closures and still-opaque payloads are not supported on this route. Use a
+consuming `match` when the handler needs other owners.
 
 ## Numbers and conversions
 
@@ -2358,7 +2365,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
+| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; managed immutable Text and persistent data, affine TextBuilder/Bytes/List storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols, checked unique-backing recovery and recoverable freeze metadata allocation; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

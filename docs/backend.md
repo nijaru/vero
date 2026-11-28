@@ -118,6 +118,11 @@ is introduced. Direct calls, hosted entry and runtime destructor callbacks retai
 their existing ABIs. [Conformance](conformance.md#indirect-call-result-abi-cost)
 records the bounded cost comparison, not a universal zero-overhead claim.
 
+An applied unary variant constructor has an indirect entry of its own. The
+checked tag and physical pointer type select the entry; it writes the tag and
+transferred payload into the caller's aggregate result slot. It needs no
+environment, source-function bridge, or intermediate owned payload.
+
 Checked origins erase from native layouts and signatures, not from source
 checks. Records and structural tuples use naturally aligned fields in declaration/
 position order; enums and results use an integer tag and aligned payload storage sized for their

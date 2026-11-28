@@ -62,6 +62,17 @@ pub(super) struct NumericPrefix {
     pub application: Option<TypeUse>,
 }
 
+pub(super) fn require_fixed_constructor_origins(ty: &Ty, span: Span) -> Result<()> {
+    if super::callable::free_invocation_origins(ty) {
+        return Err(Diagnostic::new(
+            span,
+            "T010",
+            "constructor values cannot capture a fresh invocation origin; use a fixed-origin pointer",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) struct ValueTypes<'a> {
     pub program: &'a CheckedProgram,
     pub names: &'a Names<'a>,
@@ -265,6 +276,22 @@ impl ValueTypes<'_> {
         }
         value_path.check_applications(&[prefix.len()], span)?;
         self.applied_constructor(application, name, span)
+    }
+
+    pub fn variant_value_access(&self, tag: Tag, span: Span) -> Result<()> {
+        if let Tag::Variant { id, .. } = tag {
+            let owner = &self.program.enums[id];
+            if !self.names.same_module(owner.module, self.module)
+                && !self.names.is_public(owner.module, &owner.name)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "N003",
+                    "variant constructor is private",
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn contextual_constructor(&self, name: &str, ty: &Ty, span: Span) -> Result<Constructor> {

@@ -137,6 +137,7 @@ pub(super) struct Typing {
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
+    variant_values: BTreeMap<Span, Constructor>,
     propagations: BTreeMap<Span, ir::Propagation>,
     match_arms: BTreeMap<Span, Vec<MatchCandidate>>,
     match_work: BTreeMap<Span, usize>,
@@ -287,6 +288,10 @@ impl Typing {
         self.constructors.contains_key(&span)
     }
 
+    pub fn variant_value(&self, span: Span) -> Option<&Constructor> {
+        self.variant_values.get(&span)
+    }
+
     pub fn constructor(&self, span: Span) -> &Constructor {
         &self.constructors[&span]
     }
@@ -336,7 +341,11 @@ impl Typing {
                     .close(program, function, &resolve, facts.span)?,
             );
         }
-        for constructor in self.constructors.values_mut() {
+        for constructor in self
+            .constructors
+            .values_mut()
+            .chain(self.variant_values.values_mut())
+        {
             pointers.extend(constructor.owner.application.close(
                 program,
                 function,
@@ -360,7 +369,11 @@ impl Typing {
                 context.expected = resolve(&context.expected);
             }
         }
-        for constructor in self.constructors.values_mut() {
+        for constructor in self
+            .constructors
+            .values_mut()
+            .chain(self.variant_values.values_mut())
+        {
             constructor.owner.application.replace_pointers(&pointers);
             if let Some(context) = &mut constructor.owner.context {
                 context.expected = resolve(&context.expected);
@@ -970,11 +983,12 @@ impl Elaborator<'_> {
                     } else {
                         ty.clone()
                     }
-                } else if let Some(constructor) =
-                    self.values
-                        .constructor(&syntax.path().expect("name path"), span, expected)?
-                {
-                    self.construct(constructor, &[], span, admitted)?
+                } else if let Some(constructor) = self.values.constructor(
+                    &syntax.path().expect("name path"),
+                    span,
+                    values::variant_context(expected),
+                )? {
+                    self.bare_variant(constructor, span, admitted)?
                 } else {
                     self.function_value(syntax, expected)?.ok_or_else(|| {
                         Diagnostic::new(span, "N002", format!("unknown value {name}"))
@@ -1039,9 +1053,11 @@ impl Elaborator<'_> {
                     self.index_type(base, arguments, span)?
                 } else if self.flow.local(syntax).is_none()
                     && let Some(path) = syntax.path()
-                    && let Some(constructor) = self.values.constructor(&path, span, expected)?
+                    && let Some(constructor) =
+                        self.values
+                            .constructor(&path, span, values::variant_context(expected))?
                 {
-                    self.construct(constructor, &[], span, admitted)?
+                    self.bare_variant(constructor, span, admitted)?
                 } else {
                     self.function_value(syntax, expected)?.ok_or_else(|| {
                         Diagnostic::new(

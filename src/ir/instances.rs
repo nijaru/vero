@@ -293,6 +293,14 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         ExprKind::Loop { body, .. } | ExprKind::Block(body) => {
             collect_block_types(program, body, types);
         }
+        ExprKind::VariantFunction(_) => {
+            let Ty::FunctionPointer(contract) = &expr.ty else {
+                unreachable!("checked constructor pointer");
+            };
+            for ty in contract.params.iter().chain([&contract.result]) {
+                collect_ty(program, ty, types);
+            }
+        }
         ExprKind::Function { .. }
         | ExprKind::NumericLiteral
         | ExprKind::Float(_)
@@ -482,7 +490,8 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 ExprKind::Block(block) | ExprKind::Loop { body: block, .. } => {
                     pending.push(Node::Block(block))
                 }
-                ExprKind::NumericLiteral
+                ExprKind::VariantFunction(_)
+                | ExprKind::NumericLiteral
                 | ExprKind::Float(_)
                 | ExprKind::Int(_)
                 | ExprKind::Bool(_)

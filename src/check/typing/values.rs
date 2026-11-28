@@ -6,6 +6,19 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+pub(super) fn variant_context(expected: Option<&Ty>) -> Option<&Ty> {
+    expected.map(|ty| {
+        let mut value = ty;
+        while let Ty::Reference { referent, .. } = value {
+            value = referent;
+        }
+        match value {
+            Ty::FunctionPointer(callback) => &callback.result,
+            _ => ty,
+        }
+    })
+}
+
 impl Elaborator<'_> {
     pub(super) fn contextual_case(
         &mut self,
@@ -32,25 +45,59 @@ impl Elaborator<'_> {
                 self.defer_hint(identity.clone(), expected.clone(), span);
             }
         }
-        let ty = self.resolved(&identity);
-        if matches!(ty, Ty::TypeVariable(_)) {
+        let context = self.resolved(&identity);
+        let owner = if args.is_none() {
+            variant_context(Some(&context)).expect("context term")
+        } else {
+            &context
+        };
+        if matches!(owner, Ty::TypeVariable(_)) {
             self.contextual_cases.insert(span);
             let mut continuing = true;
             for argument in args.unwrap_or_default() {
                 let ty = self.expr(argument, None, true, admitted && continuing)?;
                 continuing &= self.inhabited(&ty) != Some(false);
             }
-            return Ok(self.deferred_result(identity, span));
+            return Ok(self.deferred_result(context, span));
         }
-        let constructor = self.values.contextual_constructor(name, &ty, span)?;
-        if args.is_none() && constructor.payload.is_some() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "variant needs a payload; constructor function values are not supported",
-            ));
+        let constructor = self.values.contextual_constructor(name, owner, span)?;
+        match args {
+            Some(args) => self.construct(constructor, args, span, admitted),
+            None if constructor.payload.is_some() && !matches!(context, Ty::FunctionPointer(_)) => {
+                Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "variant needs a payload in this value context",
+                ))
+            }
+            None => self.bare_variant(constructor, span, admitted),
         }
-        self.construct(constructor, args.unwrap_or_default(), span, admitted)
+    }
+
+    pub(super) fn bare_variant(
+        &mut self,
+        constructor: super::Constructor,
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        let Some(payload) = &constructor.payload else {
+            return self.construct(constructor, &[], span, admitted);
+        };
+        self.values.variant_value_access(constructor.tag, span)?;
+        // The applied constructor fixes its nominal arguments at formation.
+        // A fresh origin bound by the expected pointer belongs to invocation,
+        // not to the type of the value this constructor can capture.
+        crate::check::value_types::require_fixed_constructor_origins(
+            &constructor.owner.application.ty,
+            span,
+        )?;
+        self.prepare_use(&constructor.owner)?;
+        let ty = Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
+            vec![payload.clone()],
+            constructor.owner.application.ty.clone(),
+        )));
+        self.facts.variant_values.insert(span, constructor);
+        Ok(ty)
     }
 
     pub(super) fn construct(
@@ -250,15 +297,12 @@ impl Elaborator<'_> {
                 self.facts.fields.insert(span, Field::Numeric(bits));
                 return Ok(ty);
             }
-            if let Some(constructor) = self.values.constructor(&path, span, expected)? {
-                self.prepare_use(&constructor.owner)?;
-                if constructor.payload.is_some() {
-                    return Err(Diagnostic::new(span, "T001", "variant needs a payload"));
-                }
-                let ty = self.resolved(&constructor.owner.application.ty);
-                self.facts.constructors.insert(span, constructor);
+            if let Some(constructor) =
+                self.values
+                    .constructor(&path, span, variant_context(expected))?
+            {
                 self.facts.fields.insert(span, Field::Constructor);
-                return Ok(ty);
+                return self.bare_variant(constructor, span, admitted);
             }
         }
         if let Some(ty) = self.function_value(syntax, expected)? {

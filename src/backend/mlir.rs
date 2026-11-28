@@ -24,7 +24,10 @@ use crate::ir::{
     instances::{Instance, Instances},
 };
 use layout::Types;
-use std::{collections::BTreeSet, fmt::Write};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 
 const PTR: &str = "!llvm.ptr";
 
@@ -44,6 +47,7 @@ pub(crate) fn emit(
         globals: String::new(),
         literals: 0,
         pointer_entries: BTreeSet::new(),
+        variant_entries: BTreeMap::new(),
     };
     let mut functions = String::new();
     for (id, function) in instances.functions.iter().enumerate() {
@@ -55,6 +59,9 @@ pub(crate) fn emit(
         if program.needs_drop(&module.types.entries[id].ty) {
             functions.push_str(&Emitter::drop_function(&mut module, id));
         }
+    }
+    for ((tag, ty), id) in std::mem::take(&mut module.variant_entries) {
+        functions.push_str(&Emitter::variant_entry(&mut module, id, tag, &ty));
     }
     for id in std::mem::take(&mut module.pointer_entries) {
         functions.push_str(&Emitter::pointer_entry(
@@ -83,6 +90,7 @@ struct Module<'a> {
     globals: String,
     literals: usize,
     pointer_entries: BTreeSet<usize>,
+    variant_entries: BTreeMap<(Tag, Ty), usize>,
 }
 
 impl Module<'_> {
@@ -709,17 +717,20 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return self.materialize(ty, &tag);
         }
         let value = self.slot(ty, true);
-        let llvm = self.module.llvm(ty);
-        let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
-        self.store_raw(&value.ptr, &zero, &llvm);
-        let number = self.constant(tag.number() as i64);
-        self.store_raw(&value.ptr, &number, "i64");
+        self.write_variant_header(&value, tag);
         if let Some(payload) = payload {
             let destination = self.payload(&value, &payload.ty);
             self.transfer(&destination, payload);
         }
         self.initialized(&value, true);
         value
+    }
+    fn write_variant_header(&mut self, value: &Value, tag: Tag) {
+        let llvm = self.module.llvm(&value.ty);
+        let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+        self.store_raw(&value.ptr, &zero, &llvm);
+        let number = self.constant(tag.number() as i64);
+        self.store_raw(&value.ptr, &number, "i64");
     }
     fn block(&mut self, block: &Block) -> Option<Value> {
         let output = if block.ty != Ty::Never {
@@ -959,6 +970,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ExprKind::Function { function, .. } => {
                 self.module.pointer_entries.insert(*function);
                 let address = self.op(format!("llvm.mlir.addressof @k_fp_{function} : {PTR}"));
+                self.materialize(&expr.ty, &address)
+            }
+            ExprKind::VariantFunction(tag) => {
+                let next = self.module.variant_entries.len();
+                let id = *self
+                    .module
+                    .variant_entries
+                    .entry((*tag, expr.ty.clone()))
+                    .or_insert(next);
+                let address = self.op(format!("llvm.mlir.addressof @k_variant_{id} : {PTR}"));
                 self.materialize(&expr.ty, &address)
             }
             ExprKind::Copy(inner) => {

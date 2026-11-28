@@ -158,6 +158,7 @@ impl Substitute<'_> {
                     origins: origins.clone(),
                 }
             }
+            ExprKind::VariantFunction(tag) => ExprKind::VariantFunction(*tag),
             ExprKind::Copy(value) => ExprKind::Copy(Box::new(self.expr(value))),
             ExprKind::Move(value) => ExprKind::Move(Box::new(self.expr(value))),
             ExprKind::Coerce(value) => ExprKind::Coerce(Box::new(self.expr(value))),

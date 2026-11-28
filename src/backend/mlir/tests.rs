@@ -23,6 +23,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
         globals: String::new(),
         literals: 0,
         pointer_entries: Default::default(),
+        variant_entries: Default::default(),
     };
     let mut emitter = Emitter::new(&mut module, Ty::Unit);
     let ty = &program.signatures[0].params[0].ty;

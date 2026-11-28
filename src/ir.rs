@@ -842,6 +842,7 @@ impl Expr {
             },
             ExprKind::Sequence { .. }
             | ExprKind::Function { .. }
+            | ExprKind::VariantFunction(_)
             | ExprKind::NumericLiteral
             | ExprKind::Float(_)
             | ExprKind::Int(_)
@@ -884,6 +885,9 @@ pub(crate) enum ExprKind {
         types: Vec<Ty>,
         origins: Vec<Origin>,
     },
+    // A checked unary constructor; the expression's pointer type specifies the
+    // acquired payload and resulting nominal application.
+    VariantFunction(Tag),
     Copy(Box<Expr>),
     Move(Box<Expr>),
     // Checked origin/callable adaptation; storage and acquisition are unchanged.

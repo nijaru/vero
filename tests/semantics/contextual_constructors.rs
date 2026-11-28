@@ -5,6 +5,125 @@ use support::{Directory, expect};
 use vero::check_source;
 
 #[test]
+fn constructor_pointers_use_applied_types_and_move_the_actual_payload_once() {
+    let source = r#"
+struct Ticket { id: i64 }
+impl Drop for Ticket { fn drop(self: mut Ticket) { let _ = print_i64(self.id) } }
+enum Event[V] { Read(V), Write(V), Closed }
+enum Impossible { Missing(never), Here }
+fn wrap(value: Ticket, write: bool) -> Event[Ticket] {
+    var convert: fnptr(Ticket) -> Event[Ticket] = .Read
+    if write { convert = Event.Write }
+    convert(value)
+}
+fn take(convert: fnptr(Ticket) -> Event[Ticket], ticket: Ticket) -> Event[Ticket] { convert(ticket) }
+fn late(ticket: Ticket) -> Event[Ticket] {
+    let ctor = .Read
+    take(ctor, ticket)
+}
+fn main() {
+    match wrap(Ticket {id: 31}, false) { .Read(ticket) => { let _ = print_i64(ticket.id + 1) }, _ => assert(false), }
+    match wrap(Ticket {id: 41}, true) { .Write(ticket) => { let _ = print_i64(ticket.id + 1) }, _ => assert(false), }
+    match late(Ticket {id: 51}) { .Read(ticket) => { let _ = print_i64(ticket.id + 1) }, _ => assert(false), }
+    let ctor: fnptr(i64) -> Option[i64] = Some
+    assert(ctor(19).unwrap() == 19)
+    let convert: fnptr(i64) -> Result[void, i64] = Err
+    let Err(value) = convert(22) else { assert(false); return }
+    assert(value == 22)
+    let fixed: fnptr(u8) -> Event[u8] = Event.Read
+    let .Read(narrow) = fixed(33u8) else { assert(false); return }
+    assert(narrow == 33u8)
+    let inferred = Event.Read
+    let .Read(narrow) = inferred(34u8) else { assert(false); return }
+    assert(narrow == 34u8)
+    let empty: Event[i64] = .Closed
+    let .Closed = empty else { assert(false); return }
+    let _ = Impossible.Missing
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "constructor-pointers");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"32\n31\n42\n41\n52\n51\n",
+        b"",
+    );
+}
+
+#[test]
+fn constructor_pointer_output_retains_the_payload_loan() {
+    let source = r#"
+struct Ticket[origin a] { slot: mut[a] i64 }
+enum Failure[origin a] { Read(Ticket[origin a]), Other }
+fn wrap[origin a](ticket: Ticket[origin a]) -> Failure[origin a] {
+    let constructor: fnptr(Ticket[origin a]) -> Failure[origin a] = .Read
+    constructor(ticket)
+}
+fn main() {
+    var count: i64 = 20
+    let failed = wrap(Ticket {slot: mut count})
+    match failed {
+        .Read(item) => { var item = item; deref item.slot += 2 },
+        .Other => assert(false),
+    }
+    let _ = print_i64(count)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "constructor-pointer-loan");
+    expect(&Command::new(binary).output().unwrap(), 0, b"22\n", b"");
+    crate::rejected_at(
+        &source.replace("match failed", "count = 99; match failed"),
+        "B002",
+        "live loan",
+        "count = 99",
+    );
+}
+
+#[test]
+fn case_pointer_context_does_not_search_names_or_bypass_application_checks() {
+    for (source, code, message) in [
+        (
+            "enum E{Item(i64)};fn main(){let unused=.Item}",
+            "T001",
+            "cannot infer enum",
+        ),
+        (
+            "enum E{Item(i64)};fn main(){let _:fnptr(u8)->E=.Item}",
+            "T001",
+            "expected",
+        ),
+        (
+            "enum E{Item(never),Empty};fn main(){let _:fnptr(i64)->E=.Item}",
+            "T001",
+            "expected",
+        ),
+        (
+            "enum E{Item(i64),Empty};fn main(){let _:fnptr(i64)->E=.Empty}",
+            "T001",
+            "expected",
+        ),
+        (
+            "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn main(){let _:fnptr(Bytes)->E[Bytes]=Gate[_].Item}",
+            "T001",
+            "Copy requirement",
+        ),
+        (
+            "enum E[origin a]{Item(ref[a] i64)};fn f()->for[origin a] fnptr(ref[a] i64)->E[origin a]{.Item}",
+            "T010",
+            "fresh invocation origin",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("invalid constructor pointer");
+        assert_eq!(error.code, code, "{source}: {error:?}");
+        assert!(error.message.contains(message), "{source}: {error:?}");
+    }
+}
+
+#[test]
 fn cases_receive_public_applied_types_across_the_lexical_region() {
     for source in [
         "enum E{A,B};fn f()->E{.A}",

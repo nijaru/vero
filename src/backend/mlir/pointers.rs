@@ -2,7 +2,7 @@
 //! Scalars retain separate integer/pointer and floating register lanes; aggregates
 //! use an ordinary output pointer. Logical result size and uninhabitation cannot
 //! change the native result convention or shift the invocation's arguments.
-use super::{Emitter, Instance, Module, PTR, Ty, Value};
+use super::{Emitter, Instance, Module, PTR, Tag, Ty, Value};
 use std::fmt::Write;
 
 const RESULT: &str = "!llvm.struct<(i64, f64)>";
@@ -72,6 +72,43 @@ impl<'m, 'p> Emitter<'m, 'p> {
             this.line("llvm.unreachable");
         }
         format!("{header}{}  }}\n", this.code)
+    }
+
+    pub(super) fn variant_entry(
+        module: &'m mut Module<'p>,
+        id: usize,
+        tag: Tag,
+        ty: &Ty,
+    ) -> String {
+        let Ty::FunctionPointer(contract) = ty else {
+            unreachable!("checked constructor pointer")
+        };
+        let [payload] = contract.params.as_slice() else {
+            unreachable!("unary constructor")
+        };
+        let result = &contract.result;
+        let mut this = Self::new(module, Ty::Unit);
+        let llvm = this.module.llvm(payload);
+        if this.module.program.inhabited(payload) {
+            // The caller has transferred %arg0 and reserved its aggregate
+            // result. Store the owner directly; no second cleanup is needed.
+            let output = Value {
+                ptr: "%out".into(),
+                ty: result.clone(),
+                storage: super::Storage::Borrowed,
+            };
+            this.write_variant_header(&output, tag);
+            let destination = this.payload(&output, payload);
+            this.store_raw(&destination.ptr, "%arg0", &llvm);
+            let bits = this.op(format!("llvm.mlir.undef : {RESULT}"));
+            this.line(format!("llvm.return {bits} : {RESULT}"));
+        } else {
+            this.line("llvm.unreachable");
+        }
+        format!(
+            "  llvm.func internal @k_variant_{id}(%ctx: {PTR}, %out: {PTR}, %arg0: {llvm}) -> {RESULT} {{\n{}  }}\n",
+            this.code
+        )
     }
 
     pub(super) fn pointer_output(&mut self, ty: &Ty) -> (Output, String) {

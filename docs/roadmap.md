@@ -118,9 +118,10 @@ owner retry and abandonment as acceptance controls. The
 [conformance catalog](conformance.md#coverage-and-evidence-navigation) records which
 imported callback, replacement, supplier and owned-cursor routes already run.
 
-`Result.map_err` now covers the consuming relay with concrete payloads and a
-fixed-origin function pointer. Constructor function values, closures and calls
-with still-opaque payloads remain dependencies of wider error composition.
+`Result.map_err` covers the consuming relay with concrete payloads and a fixed-origin
+function pointer, including a single-payload enum constructor selected from the
+caller’s error type. Closure arguments, declaration-owned constructor binders, and
+calls with still-opaque payloads remain dependencies of wider error composition.
 
 Preserve everything the public callable interface lets a result carry. An
 indirect target can return an input, borrow from a separate argument, or
