@@ -9,6 +9,19 @@ pub struct PushError[T] {
     pub error: AllocationError
 }
 
+# Both allocating primitives return an inline status, even on allocator refusal.
+fn allocation_result(status: i64) -> Result[void, AllocationError] {
+    if status == 0 {
+        Ok(())
+    } else {
+        if status == 1 {
+            Err(AllocationError.OutOfMemory)
+        } else {
+            Err(AllocationError.CapacityOverflow)
+        }
+    }
+}
+
 impl Bytes {
     pub fn new() -> Bytes {
         _bytes_new()
@@ -17,32 +30,11 @@ impl Bytes {
     pub fn reserve(self: mut Bytes, additional: int) -> Result[void, AllocationError] {
         # Negative counts trap. Nonnegative requests return 0 (success), 1
         # (allocator refusal), or 2 (count/layout overflow).
-        let status = _bytes_try_reserve(self, additional)
-        if status == 0 {
-            Ok(())
-        } else {
-            if status == 1 {
-                Err(AllocationError.OutOfMemory)
-            } else {
-                Err(AllocationError.CapacityOverflow)
-            }
-        }
+        allocation_result(_bytes_try_reserve(self, additional))
     }
 
-    pub fn try_extend_from_slice(self: mut Bytes, source: ByteView) -> Result[void, AllocationError] {
-        match self.reserve(source.len()) {
-            Ok(unit) => {
-            },
-            Err(error) => {
-                return Err(error)
-            }
-        }
-        var index: int = 0
-        while index < source.len() {
-            self.push(source.at(index))
-            index = index + 1
-        }
-        Ok(())
+    pub fn extend_from_slice(self: mut Bytes, source: ByteView) -> Result[void, AllocationError] {
+        allocation_result(_bytes_try_extend(self, source))
     }
 
     pub fn try_push(self: mut Bytes, value: u8) -> Result[void, PushError[u8]] {

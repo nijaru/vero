@@ -222,8 +222,15 @@ allocator refusal, and 2 is positive count/layout overflow. The library
 constructs `Result[void, alloc.AllocationError]`; generated code does not inspect
 Rust allocator objects. Reservation covers both payload and owner metadata,
 publishes only after both succeed, and preserves the prior owner/capacity/contents
-on failure. Zero reservation allocates nothing. The [language reference](language.md#bytes-and-builtins)
-owns the public insertion promise and remaining fatal-allocation APIs.
+on failure. Zero reservation allocates nothing.
+
+`Bytes.extend_from_slice` checks the same exclusive destination and a disjoint,
+live `ByteView` source. It lowers through `std.alloc` to one
+`k_rt_bytes_try_extend(owner_slot, data, len) -> i64` call. The runtime uses the
+same reservation as `Bytes.reserve` and copies bytes only on success, without
+further allocation. An empty source does not allocate or publish an owner. The
+[language reference](language.md#bytes-and-builtins) owns the public insertion
+promise and remaining fatal-allocation APIs.
 
 Unallocated empty Bytes/List owners use null handles: construction allocates neither
 payload nor owner metadata. Length, empty views, and destruction accept this sentinel;

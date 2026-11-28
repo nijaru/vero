@@ -35,6 +35,17 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
 }
 
 #[test]
+fn byte_bulk_append_uses_one_runtime_copy_boundary() {
+    let graph = crate::load::memory(
+        "fn main() -> i64 { var b = Bytes.new(); b.extend_from_slice(b\"abc\") catch _ => { return 1 }; 0 }",
+    ).unwrap();
+    let program = crate::check::check(&graph.inputs).unwrap();
+    let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
+    assert_eq!(text.matches("llvm.call @k_rt_bytes_try_extend(").count(), 1);
+    assert!(!text.contains("llvm.call @k_rt_bytes_push("));
+}
+
+#[test]
 fn split_bounds_dominate_offset_and_child_pointer_without_element_effects() {
     let graph = crate::load::memory(
         "fn split(data:mut Slice[(u8,i64)],mid:int)->(mut Slice[(u8,i64)],mut Slice[(u8,i64)]){data.split_at_mut(mid)}\nfn main()->i64{let f=split;0}",

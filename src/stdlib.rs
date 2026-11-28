@@ -72,6 +72,7 @@ impl Module {
             (Self::Io, "_stderr_write_int") => Some(Builtin::StderrWriteInt),
             (Self::Alloc, "_bytes_new") => Some(Builtin::Bytes),
             (Self::Alloc, "_bytes_try_reserve") => Some(Builtin::TryReserveBytes),
+            (Self::Alloc, "_bytes_try_extend") => Some(Builtin::TryExtendBytes),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
             (Self::Text, "_text_copy") => Some(Builtin::CopyTextBytes),
             (Self::Text, "_text_append") => Some(Builtin::AppendTextBytes),

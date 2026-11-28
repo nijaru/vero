@@ -1904,6 +1904,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 );
                 self.unit()
             }
+            Builtin::TryExtendBytes => {
+                let (data, len) = self.descriptor(&args[1]);
+                let status = self
+                    .rt(
+                        "k_rt_bytes_try_extend",
+                        &[(&args[0].ptr, PTR), (&data, PTR), (&len, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.materialize(ty, &status)
+            }
             Builtin::TryReserveBytes => {
                 let (site, length) = self.location();
                 let additional = self.load(&args[1]);
@@ -2133,6 +2144,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_copy(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64, !llvm.ptr, i64) -> i64
+  llvm.func @k_rt_bytes_try_extend(!llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64

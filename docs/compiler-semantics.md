@@ -108,14 +108,15 @@ There is no package discovery, source initialization, or alternate evaluator.
 
 The loader also includes `std.alloc` in the prelude. Its ordinary checked
 `Bytes.reserve` method and nominal `AllocationError` use the same receiver,
-Result, and cleanup rules as user declarations. `Bytes.try_extend_from_slice` and
-`Bytes.try_push` are ordinary source over that reservation and the checked push, so
-bulk append and fallible insertion need no new intrinsic or effect privilege. Bytes' member namespace belongs
-to that fixed library module, not an origin-binder namespace. Only its private
-reservation primitive crosses the opaque runtime boundary; it borrows the
-writable owner slot and returns a scalar status. A failed payload or metadata
-allocation never publishes a new owner. Backend lowering neither recognizes
-public error names nor reconstructs library policy.
+Result, and cleanup rules as user declarations. `Bytes.extend_from_slice` also
+has an ordinary source interface, with an exclusive destination and a shared byte
+view. Its private primitive reserves and copies the whole input at the runtime
+boundary. `Bytes.try_push` still uses reservation followed by a covered push.
+Bytes' member namespace belongs to the fixed library module, not an origin-binder
+namespace. Each private allocating primitive receives the writable owner slot and
+returns a scalar status; a failed payload or metadata allocation never publishes
+a new owner. Backend lowering neither recognizes public error names nor reconstructs
+library policy.
 
 Direct calls to the standard `List.reserve` and `List.push` use checked primitives.
 Reservation preserves member graphs. Push joins insertion and refusal after

@@ -1971,7 +1971,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
 | reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
-| try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
+| extend_from_slice(source) | Mutable Bytes, ByteView source -> Result[void,alloc.AllocationError] |
 | try_push(value) | Mutable Bytes -> Result[void,alloc.PushError[u8]], returning the uninserted byte on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
@@ -2148,26 +2148,23 @@ source allocates nothing; reservation refusal leaves the destination unchanged.
 Copied values retain their embedded loans, not a loan of the source element slots.
 An overlapping source view of the destination is rejected.
 
-Bytes.try_extend_from_slice reserves the complete addition, then copies source bytes in
-order; refusal inserts no prefix and preserves the old owner, length, contents, and
-capacity. An empty source allocates nothing, and covered pushes allocate no further.
-The source descriptor by value may be reused afterward; a destination-backed source
-view conflicts with the mutable receiver at activation, so self-copy rejects rather
-than snapshotting.
+`Bytes.extend_from_slice` reserves the complete addition, then copies the source
+bytes in order without further allocation. Refusal inserts no prefix and preserves
+the old owner, length, contents, and capacity. An empty source allocates nothing.
+The source descriptor may be reused afterward. A destination-backed source view
+conflicts with the mutable receiver, so self-copy rejects rather than snapshotting.
+There is no `Bytes.try_extend_from_slice` alias.
 
 Bytes.try_push reserves one insertion before mutating. Success appends the byte;
 refusal preserves owner, length, contents, and capacity and returns the actual
 uninserted byte in an ordinary public-field PushError record
 `{ item: u8, error: AllocationError }`. Packaging the error allocates and destroys
-nothing, and PushError has no Drop. Refusal inherits reserve's tested
-allocator/OOM contract, but native fault injection into a Vero program is not
-available, so Vero-level refusal is not runtime-injected.
+nothing, and PushError has no Drop. The insertion uses the successful reservation
+before calling the still-trapping `Bytes.push` with covered capacity.
 
-Both methods are the current Bytes specialization of the design's `List[T]` contracts,
-written as ordinary std.alloc source over reserve and push; they grant no
-private-body or builtin effect privilege. Bytes remains a distinct type for now;
-its trapping `push` and other infallible byte and text growth operations have not
-migrated to the generic List interface.
+Both methods expose ordinary source interfaces without granting stronger caller-side
+ownership effects. Bytes remains distinct from `List[u8]`; single-byte insertion and
+other fatal byte/text copy and growth APIs have not finished migrating.
 
 ### Owning text
 
@@ -2351,9 +2348,9 @@ implemented target storage/dispatch route.
 
 The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
-List growth, compact Text copies, freeze and interpolation. List growth already
-reports typed refusal. The remaining Bytes.try_X methods and fatal byte/text
-growth and copy APIs are not intended compatibility aliases. Empty allocation-free constructors remain plain. Source-only specimen
+List growth, compact Text copies, freeze and interpolation. List growth and bulk Bytes append already report typed refusal. The remaining
+`Bytes.try_push` and fatal byte/text growth and copy APIs are not intended
+compatibility aliases. Empty allocation-free constructors remain plain. Source-only specimen
 reconciliation adds no checking, native refusal injection or cost evidence.
 
 | Area | Accepted replacement / unfinished work |

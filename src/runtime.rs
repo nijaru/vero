@@ -462,14 +462,18 @@ pub unsafe extern "C" fn k_rt_bytes_try_reserve(
         // SAFETY: the checked caller supplies a static diagnostic literal.
         report_trap(11, unsafe { view(location, len) });
     }
-    // SAFETY: the caller lends its initialized owner slot exclusively.
-    let slot = unsafe { &mut *handle };
-    if additional == 0 {
-        return 0;
-    }
     let Ok(additional) = usize::try_from(additional) else {
         return 2;
     };
+    // SAFETY: the caller lends its initialized owner slot exclusively.
+    unsafe { bytes_try_reserve(&mut *handle, additional) }
+}
+
+// SAFETY: slot is the exclusively borrowed initialized Bytes owner slot.
+unsafe fn bytes_try_reserve(slot: &mut *mut c_void, additional: usize) -> i64 {
+    if additional == 0 {
+        return 0;
+    }
     let len = if slot.is_null() {
         0
     } else {
@@ -508,6 +512,35 @@ pub unsafe extern "C" fn k_rt_bytes_try_reserve(
     unsafe { owner.write(bytes) };
     *slot = owner.cast();
     0
+}
+
+/// # Safety
+/// handle lends an initialized Bytes owner slot exclusively. data/len lend a
+/// readable ByteView disjoint from the destination slot and its byte allocation,
+/// even if growth is unnecessary. Empty views may have null data.
+/// Returns 0 on success, 1 on allocator refusal, or 2 on combined length overflow.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_try_extend(
+    handle: *mut *mut c_void,
+    data: *const c_void,
+    len: i64,
+) -> i64 {
+    // SAFETY: the checked source remains live and disjoint across reservation.
+    let source = unsafe { view(data, len) };
+    if source.is_empty() {
+        return 0;
+    }
+    // SAFETY: the initialized slot is exclusively borrowed.
+    let slot = unsafe { &mut *handle };
+    // SAFETY: reserve uses that same exclusive loan.
+    let status = unsafe { bytes_try_reserve(slot, source.len()) };
+    if status == 0 {
+        // SAFETY: the nonempty reservation established a live owner with room
+        // for the entire disjoint source. This copy does not grow the buffer.
+        let bytes = unsafe { &mut *slot.cast::<Vec<u8>>() };
+        bytes.extend_from_slice(source);
+    }
+    status
 }
 
 /// # Safety
@@ -1301,6 +1334,62 @@ mod tests {
             assert_eq!((&*bytes.cast::<Vec<u8>>()).capacity(), capacity);
             assert_eq!(view(data, k_rt_bytes_len(bytes)), b"abc");
             k_rt_bytes_drop(bytes);
+            k_rt_bytes_drop(empty);
+        }
+    }
+
+    #[test]
+    fn byte_bulk_append_preflights_before_copying() {
+        let mut empty = k_rt_bytes_new();
+        let before = ALLOCATIONS.with(Cell::get);
+        // SAFETY: an exclusive empty slot and a valid (empty) source.
+        unsafe {
+            assert_eq!(k_rt_bytes_try_extend(&mut empty, ptr::null(), 0), 0);
+        }
+        assert!(empty.is_null());
+        assert_eq!(ALLOCATIONS.with(Cell::get), before);
+        for after in [0, 1] {
+            let releases = DEALLOCATIONS.with(Cell::get);
+            let status = refuse_allocation(after, || {
+                // SAFETY: the slot is exclusive and the literal is disjoint.
+                unsafe { k_rt_bytes_try_extend(&mut empty, b"abc".as_ptr().cast(), 3) }
+            });
+            assert_eq!(status, 1);
+            assert!(empty.is_null());
+            assert_eq!(DEALLOCATIONS.with(Cell::get) - releases, after);
+        }
+        let copy = [0xff_u8; 4096];
+        // SAFETY: each input is disjoint, and no destination view spans an
+        // operation that may grow the unique initialized owner.
+        unsafe {
+            assert_eq!(
+                k_rt_bytes_try_extend(&mut empty, b"abc".as_ptr().cast(), 3),
+                0
+            );
+            let owner = empty;
+            let data = k_rt_bytes_data(empty);
+            let capacity = (&*empty.cast::<Vec<u8>>()).capacity();
+            let status = refuse_allocation(0, || {
+                k_rt_bytes_try_extend(&mut empty, copy.as_ptr().cast(), copy.len() as i64)
+            });
+            assert_eq!(status, 1);
+            assert_eq!(empty, owner);
+            assert_eq!(k_rt_bytes_data(empty), data);
+            assert_eq!((&*empty.cast::<Vec<u8>>()).capacity(), capacity);
+            assert_eq!(view(data, k_rt_bytes_len(empty)), b"abc");
+
+            let len = copy.len() as i64;
+            assert_eq!(k_rt_bytes_try_reserve(&mut empty, len, ptr::null(), 0), 0);
+            let before = ALLOCATIONS.with(Cell::get);
+            assert_eq!(
+                k_rt_bytes_try_extend(&mut empty, copy.as_ptr().cast(), len),
+                0
+            );
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(empty, owner);
+            let bytes = view(k_rt_bytes_data(empty), k_rt_bytes_len(empty));
+            assert_eq!(&bytes[..3], b"abc");
+            assert_eq!(&bytes[3..], &copy);
             k_rt_bytes_drop(empty);
         }
     }

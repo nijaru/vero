@@ -86,6 +86,10 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N",
         ),
         (
+            "import std.alloc\nfn main()->i64{var b=Bytes.new();let _=alloc._bytes_try_extend(b,b\"x\");0}",
+            "N002",
+        ),
+        (
             "impl Bytes{fn reserve(self:mut Bytes,n:int)->void{let _=n}}\nfn main()->i64{0}",
             "T",
         ),
@@ -156,16 +160,24 @@ fn bytes_bulk_append_reserves_first_copies_in_order_and_rejects_overlap() {
     );
     for (source, code) in [
         (
-            "fn main()->i64{let b=Bytes.new();let _=match b.try_extend_from_slice(b\"x\"){Ok(unit)=>{0},Err(error)=>{0}};0}",
+            "fn main()->i64{let b=Bytes.new();let _=match b.extend_from_slice(b\"x\"){Ok(unit)=>{0},Err(error)=>{0}};0}",
             "B",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
             "B002",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
             "B002",
+        ),
+        (
+            "import std.alloc\nfn main(){var b=Bytes.new();let append:fnptr(mut Bytes,ByteView)->Result[void,alloc.AllocationError]=Bytes.extend_from_slice;let source=b.view();let _=append(mut b,source)}",
+            "B002",
+        ),
+        (
+            "fn main(){var b=Bytes.new();let _=b.try_extend_from_slice(b\"B\")}",
+            "N002",
         ),
     ] {
         let error = vero::check_source(source)

@@ -6,21 +6,22 @@ fn main()->i64{
     let _guard=Guard{number:7}
     var target=Bytes.new()
     target.push(65)
-    match target.try_extend_from_slice(b"BC"){
+    match target.extend_from_slice(b"BC"){
         Ok(unit)=>{},
         Err(error)=>{return 1}
     }
     match print_view(target.view()){Ok(unit)=>{},Err(error)=>{return 2}}
     match print_int(target.len()){Ok(unit)=>{},Err(error)=>{return 3}}
     var empty=Bytes.new()
-    match empty.try_extend_from_slice(b""){
+    match empty.extend_from_slice(b""){
         Ok(unit)=>{},
         Err(error)=>{return 4}
     }
     match print_int(empty.len()){Ok(unit)=>{},Err(error)=>{return 5}}
     let source=b"XY"
     var other=Bytes.new()
-    match other.try_extend_from_slice(source){Ok(unit)=>{},Err(error)=>{return 6}}
+    let append: fnptr(mut Bytes, ByteView) -> Result[void, alloc.AllocationError] = Bytes.extend_from_slice
+    match append(mut other, source){Ok(unit)=>{},Err(error)=>{return 6}}
     match print_view(source){Ok(unit)=>{},Err(error)=>{return 7}}
     match print_int(other.len()){Ok(unit)=>{},Err(error)=>{return 8}}
     0

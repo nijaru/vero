@@ -21,7 +21,7 @@ pub fn try_append[origin pool, origin data](
     if requested > limit {
         return Err(Refused {item: lease, error: AppendError.Limit((requested, limit))})
     }
-    lease.get_mut().try_extend_from_slice(part) catch error => {
+    lease.get_mut().extend_from_slice(part) catch error => {
         return Err(Refused {item: lease, error: AppendError.Allocation(error)})
     }
     Ok(lease)

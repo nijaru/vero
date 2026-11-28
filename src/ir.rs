@@ -824,6 +824,7 @@ impl Expr {
                     | Builtin::TrustedTextView
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
+                    | Builtin::TryExtendBytes
                     | Builtin::TryReserveBytes
                     | Builtin::ListOperation(_)
                     | Builtin::Trap
@@ -984,6 +985,7 @@ pub(crate) enum Builtin {
     TrustedTextView,
     CopyTextBytes,
     AppendTextBytes,
+    TryExtendBytes,
     TryReserveBytes,
     ListOperation(ListOperation),
     Trap,
