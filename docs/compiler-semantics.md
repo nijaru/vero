@@ -274,6 +274,13 @@ this rule. An unused function value cannot gate an unrelated outgoing guarantee.
 Every producer body is checked, including unused targets; no runtime certificate
 or analysis of possible code-pointer targets is needed.
 
+Fixed-origin opaque pointer operands can carry a single rigid owner through
+hook-free record shells with cleanup-free, borrow-free metadata. Each live
+case of a Result or nominal enum can carry such an owner. Admission of these
+types does not establish owner identity. A direct relay must still forward
+each whole operand and return the policy result; the concrete caller applies
+the instantiated structural contract.
+
 Opaque-family results outside the checked whole-value relay, writable opaque
 families, repeated descriptor outputs/writable slots and dependent nested
 invocation binders remain rejected. A nullary pointer can already produce a
@@ -1871,8 +1878,10 @@ pointer's result supplies the applied enum. It may arrive from a later use or a
 propagation constraint. The resolved unary constructor records its canonical tag and
 its payload-to-result pointer type in checked IR. Formation checks canonical access
 and application requirements; a fresh invocation origin cannot become a captured
-nominal argument. Later calls use the structural pointer contract, not a known-tag
-or owner-preservation promise from the selected target.
+nominal argument. The constructor can put a still-opaque whole owner into a
+selected case; this needs no named-item descriptor publication proof. Later calls
+use the structural pointer contract, not a known-tag or owner-preservation promise
+from the selected target.
 
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,

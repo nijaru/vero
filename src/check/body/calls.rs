@@ -103,19 +103,15 @@ impl FunctionChecker<'_> {
             .program
             .payload_type(&result, constructor.tag)
             .expect("unary constructor payload");
-        let contract = crate::ir::PointerContract::closed(vec![payload], result);
-        if crate::check::function_pointers::has_family_result(self.program, &contract) {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "constructor function values with still-opaque result families are not supported",
-            ));
-        }
-        Ok(self.expression(
-            Ty::FunctionPointer(Box::new(contract)),
-            ExprKind::VariantFunction(constructor.tag),
-            span,
-        ))
+        let pointer = Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
+            vec![payload],
+            result,
+        )));
+        // The constructor transfers its whole payload into the selected case,
+        // including any rigid family it carries. Validate the constructed
+        // pointer's own contract; its consumers see only that contract.
+        crate::check::function_pointers::validate(self.program, &pointer, span, true)?;
+        Ok(self.expression(pointer, ExprKind::VariantFunction(constructor.tag), span))
     }
 
     pub(super) fn construct(&mut self, args: &[ast::Expr], span: Span) -> Result<Expr> {

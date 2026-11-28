@@ -1,0 +1,121 @@
+struct Document[T] {
+    state: T,
+    value: i64
+}
+
+struct Exceeded[T] {
+    document: Document[T],
+    limit: i64
+}
+
+enum Problem[T] {
+    Limit(Exceeded[T]),
+    Deferred(Exceeded[T]),
+    Unreadable
+}
+
+fn cap[T](document: Document[T], limit: i64) -> Result[Document[T], Exceeded[T]] {
+    if document.value <= limit {
+        Ok(document)
+    } else {
+        Err(Exceeded {document, limit})
+    }
+}
+
+fn select_case[T: Sized](defer: bool) -> fnptr(Exceeded[T]) -> Problem[T] {
+    if defer {
+        .Deferred
+    } else {
+        .Limit
+    }
+}
+
+fn relay[T](error: Exceeded[T], convert: fnptr(Exceeded[T]) -> Problem[T]) -> Problem[T] {
+    convert(error)
+}
+
+struct Ticket[origin a] {
+    id: i64,
+    drops: mut[a] i64
+}
+
+impl [origin a] Drop for Ticket[origin a] {
+    fn drop(self: mut Ticket[origin a]) {
+        deref self.drops += 1
+        let _ = print_i64(self.id)
+    }
+}
+
+fn run[origin a](drops: mut[a] i64, value: i64, defer: bool) {
+    let input = Document {state: Ticket {id: value, drops: mut deref drops}, value}
+    let convert = select_case[Ticket[origin a]](defer)
+    let capped: Result[Document[Ticket[origin a]], Problem[Ticket[origin a]]] = match cap(input, 17) {
+        Ok(document) => Ok(document),
+        Err(error) => Err(relay(error, convert)),
+    }
+    match capped {
+        Ok(document) => {
+            let _ = print_i64(document.value)
+        },
+        Err(.Limit(exceeded)) => {
+            let _ = print_i64(exceeded.limit)
+        },
+        Err(.Deferred(exceeded)) => {
+            let _ = print_i64(exceeded.document.value)
+        },
+        Err(.Unreadable) => {
+            let _ = print_i64(0)
+        },
+    }
+    let _ = print_i64(deref drops)
+}
+
+struct Badge {
+    id: i64
+}
+
+impl Drop for Badge {
+    fn drop(self: mut Badge) {
+        let _ = print_i64(self.id)
+    }
+}
+
+fn substitute(error: Exceeded[Badge]) -> Problem[Badge] {
+    let _ = move error
+    .Deferred(Exceeded {document: Document {state: Badge {id: 92}, value: 31}, limit: 30})
+}
+
+fn replacement(use_replacement: bool) {
+    let input = Document {state: Badge {id: 91}, value: 17}
+    let convert: fnptr(Exceeded[Badge]) -> Problem[Badge] = if use_replacement {
+        substitute
+    } else {
+        select_case[Badge](false)
+    }
+    match cap(input, 16) {
+        Ok(_) => {
+        },
+        Err(error) => {
+            match relay(error, convert) {
+                .Limit(exceeded) => {
+                    let _ = print_i64(exceeded.limit)
+                },
+                .Deferred(exceeded) => {
+                    let _ = print_i64(exceeded.document.value)
+                },
+                .Unreadable => {
+                    let _ = print_i64(0)
+                },
+            }
+        },
+    }
+}
+
+fn main() {
+    var drops: i64 = 0
+    run(mut drops, 16, false)
+    run(mut drops, 19, false)
+    run(mut drops, 20, true)
+    replacement(true)
+    replacement(false)
+}

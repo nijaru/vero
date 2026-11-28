@@ -84,7 +84,9 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
     } else if let Some(fields) = policy_carry(program, sig, index) {
         RelayResult::Carry(fields)
     } else {
-        if inputs.iter().any(|&i| !relay_operand(&sig.params[i].ty))
+        if inputs
+            .iter()
+            .any(|&i| !relay_operand(program, &sig.params[i].ty))
             || !inputs
                 .iter()
                 .map(|&i| &sig.params[i].ty)
@@ -200,15 +202,14 @@ fn policy_result_wrapping(
     Some([path(ok, out_ok)?, path(error, out_error)?])
 }
 
-fn relay_operand(ty: &Ty) -> bool {
+fn relay_operand(program: &CheckedProgram, ty: &Ty) -> bool {
     matches!(
         ty,
-        Ty::Parameter(_)
-            | Ty::Reference {
-                access: crate::ir::loans::Access::Shared,
-                ..
-            }
-    )
+        Ty::Reference {
+            access: crate::ir::loans::Access::Shared,
+            ..
+        }
+    ) || whole_result_arm(program, ty)
 }
 
 fn abstract_result_limit(
@@ -220,20 +221,29 @@ fn abstract_result_limit(
             "function-pointer results containing a generic owner do not yet support fresh invocation origins",
         );
     }
-    if contract.params.iter().any(|ty| !relay_operand(ty)) {
+    if contract.params.iter().any(|ty| !relay_operand(program, ty)) {
         return Some(
-            "function-pointer results containing a generic owner currently require generic value inputs or fixed-origin shared references",
+            "function-pointer results containing a generic owner currently require generic value inputs (possibly in a single-owner record) or fixed-origin shared references",
         );
     }
-    // Result arms are exclusive, so each can carry one whole opaque owner.
-    // This does not qualify products with coexisting opaque owners.
-    let supported = match &contract.result {
-        Ty::Result(ok, error) => [ok.as_ref(), error.as_ref()].into_iter().all(|arm| {
-            matches!(arm, Ty::Unit | Ty::Never | Ty::Bool) || whole_result_arm(program, arm)
-        }),
-        result => whole_result_arm(program, result),
+    // A sum's cases are exclusive. Only its selected case can carry an
+    // opaque owner. Coexisting opaque owners, hooks and repeated storage
+    // still require a stronger publication model.
+    let result = &contract.result;
+    let supported = match result {
+        Ty::Result(..) | Ty::Enum(..) => {
+            program.destructor(result).is_none()
+                && program.variant_tags(result).into_iter().all(|tag| {
+                    program.payload_type(result, tag).is_none_or(|arm| {
+                        !program.inhabited(&arm)
+                            || matches!(arm, Ty::Unit | Ty::Bool)
+                            || whole_result_arm(program, &arm)
+                    })
+                })
+        }
+        _ => whole_result_arm(program, result),
     };
-    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole owner directly or per Result arm")
+    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole owner directly or per result case")
 }
 
 fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
@@ -374,12 +384,15 @@ fn contract_supported(
         }
         return Ok(());
     }
-    for (path, leaf) in program.returnable_borrow_leaves(&contract.result) {
-        if matches!(leaf, Leaf::Family(_))
-            && let Some(limit) = abstract_result_limit(program, contract)
-        {
-            return Err(unsupported(span, limit));
-        }
+    let leaves = program.returnable_borrow_leaves(&contract.result);
+    if leaves
+        .iter()
+        .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
+        && let Some(limit) = abstract_result_limit(program, contract)
+    {
+        return Err(unsupported(span, limit));
+    }
+    for (path, _) in leaves {
         if !Port::Result(path).finite() {
             return Err(unsupported(
                 span,

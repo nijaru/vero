@@ -124,8 +124,12 @@ TextBuilder, and fallible freeze still need their own storage and recovery migra
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
-from the caller’s error type. Closure arguments, declaration-owned constructor binders,
-and opaque callback inputs and outputs remain dependencies of wider error composition.
+from the caller’s error type. Applied constructor pointers can now form with a
+single opaque owner in qualifying input records and result cases, and a direct
+relay can invoke them at a concrete boundary. A generic `.map_err(.Limit)` call
+still needs to carry the projected callback's unresolved effects to a checked
+boundary without treating its result as an incoming owner. Closure arguments
+and declaration-owned constructor binders remain separate dependencies.
 
 Preserve everything the public callable interface lets a result carry. An
 indirect target can return an input, borrow from a separate argument, or

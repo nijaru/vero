@@ -61,6 +61,45 @@ fn main() {
 }
 
 #[test]
+fn generic_case_pointers_relay_wrapped_owners_through_a_concrete_boundary() {
+    let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "wrapped-owner-policy");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n91\n31\n92\n16\n91\n",
+        b"",
+    );
+
+    crate::rejected_at(
+        &source.replace(
+            "    match capped {",
+            "    deref drops = 77\n    match capped {",
+        ),
+        "B002",
+        "live loan",
+        "deref drops = 77",
+    );
+    crate::rejected_at(
+        &format!(
+            "{source}\nfn wrap[T](document: Document[T], limit: i64) -> Result[Document[T], Problem[T]] {{\n    cap(document, limit).map_err(.Limit)\n}}"
+        ),
+        "T010",
+        "policy relay calls require concrete result capabilities",
+        "cap(document, limit).map_err(.Limit)",
+    );
+    crate::rejected_at(
+        &format!(
+            "{source}\nfn repeated[origin a]() {{\n    let f = select_case[List[Ticket[origin a]]](false)\n    let _ = f\n}}"
+        ),
+        "T010",
+        "indirect repeated descriptor outputs",
+        "select_case[List[Ticket[origin a]]](false)",
+    );
+}
+
+#[test]
 fn map_err_does_not_expose_an_opaque_error_to_the_projected_callback() {
     crate::rejected_at(
         "fn f[E](value: Result[i64, E], convert: fnptr(E) -> i64) -> Result[i64, i64] { value.map_err(convert) }",

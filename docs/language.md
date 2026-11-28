@@ -1048,9 +1048,12 @@ result publishes no value at all. These rules use the result type, not what the
 callback happens to construct, and do not remove argument checks.
 
 An imported generic helper can pass its whole owned parameters to a callback and
-return the callback's result unchanged or match it by value and wrap each arm’s
-whole generic owner in a record without custom Drop. Such a wrapper preserves
-the tag and can add scalar literal metadata, as in `Refused[T]`. A fixed
+return the callback's result unchanged. An operand can be a type parameter or a
+record that encloses one such owner alongside fields with no loans or cleanup,
+without custom Drop. A returned Result or nominal enum may carry one such owner
+per case. A helper can also match a returned Result by value and wrap each arm’s
+whole owner in a record without custom Drop. Such a wrapper preserves the tag
+and can add scalar literal metadata, as in `Refused[T]`. A fixed
 [generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) can also
 pass one of three owned `T` inputs to a unary policy and return the selected
 payload alongside the other two owners in either arm. The checker does not
@@ -1184,9 +1187,14 @@ A single-payload case also names a function pointer: `ParseError.Syntax`, or
 `.Syntax` when the expected pointer's result determines `ParseError`. Later uses
 can supply that type. Calling the pointer transfers its argument into the case;
 empty cases are still values. The same rule covers `Some`, `Ok` and `Err` when
-their applied types are known. This route requires an applied constructor with
-fixed origins and no opaque result family. It does not yet cover first-class
-generic constructor items, record constructors, or named/multiple case payloads.
+their applied types are known. This route requires an applied constructor with fixed origins. Its applied type
+can contain a rigid type parameter in the finite whole-owner shapes described in
+[function values](#function-values). A constructor pointer does not promise that
+a particular tag or input owner survives an ordinary indirect call. Invocation
+with still-opaque results needs the checked relay and a concrete caller boundary;
+`Result.map_err` still requires concrete callback capabilities. This route does
+not cover first-class generic constructor items, record constructors, or
+named/multiple case payloads.
 
 Match guards use shared provisional binding places, as described below.
 Copy leaves leave their matched fields initialized; affine leaves transfer them.
@@ -1737,8 +1745,10 @@ The success payload may be generic. The converter must have a concrete error
 input, no opaque result family and no fresh invocation origins. For a single-payload
 error case, `value.map_err(.Syntax)?` works when `?` supplies the enclosing error
 type. An origin-bearing result may need an explicit method type argument and a
-fixed-origin pointer. Closures are not supported on this route. Use a consuming
-`match` when the handler needs other owners.
+fixed-origin pointer. Some nested, loan-bearing Drop payloads still diagnose B002
+at this boundary. Use a consuming `match` to invoke the pointer on the acquired
+payload in that case, or when the handler needs other owners. Closures are not
+supported on this route.
 
 ## Numbers and conversions
 
