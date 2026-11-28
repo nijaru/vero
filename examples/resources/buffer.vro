@@ -1,30 +1,28 @@
 import "pool.vro"
+import std.alloc.AllocationError
+
+pub enum AppendError {
+    Limit((int, int)),
+    Allocation(AllocationError),
+}
 
 pub struct Refused[T] {
     pub item: T,
-    pub requested: int,
-    pub limit: int,
+    pub error: AppendError,
 }
 
-fn append(target: mut Bytes, part: ByteView) {
-    var index: int = 0
-    while index < part.len() {
-        target.push(part.at(index))
-        index = index + 1
-    }
-}
-
-# Refusal returns the actual lease without changing its buffer. This is a
-# request-size policy, not recoverable allocator failure or output rollback.
+# Either refusal returns the actual lease without changing its buffer.
 pub fn try_append[origin pool, origin data](
     var lease: pool.Lease[origin pool, mut[data] Bytes],
     part: ByteView,
     limit: int,
 ) -> Result[pool.Lease[origin pool, mut[data] Bytes], Refused[pool.Lease[origin pool, mut[data] Bytes]]] {
-    if part.len() > limit {
-        Err(Refused {item: lease, requested: part.len(), limit})
-    } else {
-        append(mut deref deref lease.get_mut(), part)
-        Ok(lease)
+    let requested = part.len()
+    if requested > limit {
+        return Err(Refused {item: lease, error: AppendError.Limit((requested, limit))})
     }
+    lease.get_mut().try_extend_from_slice(part) catch error => {
+        return Err(Refused {item: lease, error: AppendError.Allocation(error)})
+    }
+    Ok(lease)
 }

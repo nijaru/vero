@@ -23,8 +23,8 @@ pub fn run() -> Result[i64, IoError] {
                         refused
                     }
                 }
-                let buffer.Refused {item: lease, requested, limit} = refused
-                if requested != 7 or limit != 4 {
+                let buffer.Refused {item: lease, error} = refused
+                let .Limit((7, 4)) = error else {
                     return Ok(8)
                 }
                 print_view(b"refused\n")?
@@ -78,12 +78,16 @@ pub fn run() -> Result[i64, IoError] {
             }
         }
         # Detachment outlives pool metadata, but still borrows backing.
-        detached.push(68)
+        detached.try_push(68) catch _ => {
+            return Ok(9)
+        }
         print_view(detached.view())?
         print_view(b"\n")?
     }
     # Only after every actual retainer ends may the original owner mutate.
-    backing.push(10)
+    backing.try_push(10) catch _ => {
+        return Ok(9)
+    }
     print_view(backing.view())?
     Ok(0)
 }

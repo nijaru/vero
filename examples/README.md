@@ -67,8 +67,10 @@ to the same buffer. Consuming detach returns its borrowed descriptor beyond the
 pool's metadata scope. Appending D uses that descriptor; the final line comes from
 the original backing owner after all retainers end.
 
-The request limit is application policy, not allocator-failure injection. Bytes
-allocation remains fatal on refusal; printing failures propagate IoError and may
+The deliberate first refusal is a request-size limit, not an allocator failure.
+Both kinds return the same lease and leave its buffer unchanged: the helper checks
+the limit first, then reserves the whole addition before copying. Unexpected
+refusals exit with a nonzero status. Printing failures propagate `IoError` and may
 follow partial output. Pool reuse does not release its borrow of the backing buffer.
 The resource tests build these actual sources, exercise imported helper forwarding
 and repeated invocation, and reject moved leases, readonly mutation, detachment
