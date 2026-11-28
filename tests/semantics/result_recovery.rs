@@ -61,14 +61,14 @@ fn main() {
 }
 
 #[test]
-fn generic_case_pointers_relay_wrapped_owners_through_a_concrete_boundary() {
+fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
     let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
     let directory = Directory::new();
     let binary = directory.build(source, "wrapped-owner-policy");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n91\n31\n92\n16\n91\n",
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n16\n16\n6\n17\n19\n7\n20\n20\n8\n91\n31\n92\n16\n91\n",
         b"",
     );
 
@@ -83,11 +83,11 @@ fn generic_case_pointers_relay_wrapped_owners_through_a_concrete_boundary() {
     );
     crate::rejected_at(
         &format!(
-            "{source}\nfn wrap[T](document: Document[T], limit: i64) -> Result[Document[T], Problem[T]] {{\n    cap(document, limit).map_err(.Limit)\n}}"
+            "{source}\nfn wrap[T](document: Document[T], limit: i64, convert: fnptr(Exceeded[T]) -> Problem[T]) -> Result[Document[T], Problem[T]] {{\n    cap(document, limit).map_err(convert)\n}}"
         ),
         "T010",
         "policy relay calls require concrete result capabilities",
-        "cap(document, limit).map_err(.Limit)",
+        "cap(document, limit).map_err(convert)",
     );
     crate::rejected_at(
         &format!(

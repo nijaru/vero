@@ -66,7 +66,7 @@ impl FunctionChecker<'_> {
         // its prepared copy is not another live argument during effects;
         // enclosing preparations remain held below this boundary.
         self.active_arguments.truncate(base);
-        let result = self.function_effects(&header, &[operand], site)?;
+        let result = self.function_effects(&header, &[operand], site, None)?;
         assert!(
             result.is_empty(),
             "Drop returns void without borrowed output"

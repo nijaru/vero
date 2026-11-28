@@ -244,7 +244,7 @@ fn hook_free_opaque_operations_preserve_hidden_tags_but_exposed_shapes_invalidat
             };
             let site = crate::ir::capabilities::CallSite::Source(span);
             checker
-                .function_effects(&header, &[operand], &site)
+                .function_effects(&header, &[operand], &site, None)
                 .unwrap();
             assert_eq!(
                 checker.states[&0].borrowing.presence.may_contain(&full),
@@ -319,6 +319,7 @@ fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies()
                     span,
                 }],
                 &crate::ir::capabilities::CallSite::Source(span),
+                None,
             )
             .unwrap();
         let current = &checker.states[&2].borrowing;

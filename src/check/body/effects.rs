@@ -32,6 +32,11 @@ struct FamilyImage {
     )>,
 }
 
+enum MapErrorPolicy<'a> {
+    Indirect(&'a CallHeader<'a>),
+    Construct(crate::ir::Tag),
+}
+
 struct FamilyTransport {
     graph: Borrowing,
     outgoing: Vec<super::capabilities::Outgoing>,
@@ -47,6 +52,7 @@ impl FunctionChecker<'_> {
         header: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
+        policy_operand: Option<&crate::ir::Expr>,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         // Preparation covers every alternative before choosing one invocation
         // address. Independent arguments need their own value correlation.
@@ -76,13 +82,13 @@ impl FunctionChecker<'_> {
             };
             if let Some(choices) = choice {
                 if selected.is_some() {
-                    return self.function_effects_once(header, values, site);
+                    return self.function_effects_once(header, values, site, policy_operand);
                 }
                 selected = Some((index, choices));
             }
         }
         let Some((index, choices)) = selected else {
-            return self.function_effects_once(header, values, site);
+            return self.function_effects_once(header, values, site, policy_operand);
         };
         self.selected_address_effects(choices, site.span(), |checker, place| {
             let mut operands = values.to_vec();
@@ -99,7 +105,7 @@ impl FunctionChecker<'_> {
             // Descendants follow the captured referent, never the callee's
             // owned descriptor slot or a later replacement of that slot.
             operands[index].borrowing = &borrowing;
-            checker.function_effects_once(header, &operands, site)
+            checker.function_effects_once(header, &operands, site, policy_operand)
         })
     }
 
@@ -108,6 +114,7 @@ impl FunctionChecker<'_> {
         header: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
+        policy_operand: Option<&crate::ir::Expr>,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
         let signature = header.signature;
@@ -129,7 +136,15 @@ impl FunctionChecker<'_> {
                 let Ty::FunctionPointer(contract) = &policy_type else {
                     unreachable!("checked policy parameter shape");
                 };
-                if function_pointers::has_family_result(self.program, contract) {
+                let opaque = function_pointers::has_family_result(self.program, contract);
+                let maps_error = matches!(relay.result, function_pointers::RelayResult::MapError);
+                let constructor = if opaque && maps_error {
+                    policy_operand
+                        .and_then(|operand| self.exact_case_constructor(operand, contract))
+                } else {
+                    None
+                };
+                if opaque && constructor.is_none() {
                     return Err(Diagnostic::new(
                         span,
                         "T010",
@@ -139,10 +154,14 @@ impl FunctionChecker<'_> {
                 function_pointers::validate(self.program, &policy_type, span, true)?;
                 let projected = crate::ir::Signature::pointer(contract);
                 let projected = CallHeader::pointer(&projected, vec![]);
-                if matches!(relay.result, function_pointers::RelayResult::MapError) {
+                if maps_error {
                     let result_ty = self.inference.ty(&header.ty(&signature.result));
+                    let policy = constructor.map_or(
+                        MapErrorPolicy::Indirect(&projected),
+                        MapErrorPolicy::Construct,
+                    );
                     return self.mapped_error_effects(
-                        &projected,
+                        policy,
                         values[relay.inputs[0]],
                         &result_ty,
                         span,
@@ -159,7 +178,7 @@ impl FunctionChecker<'_> {
                     );
                 }
                 let operands = relay.inputs.iter().map(|&i| values[i]).collect::<Vec<_>>();
-                let mut result = self.function_effects(&projected, &operands, site)?;
+                let mut result = self.function_effects(&projected, &operands, site, None)?;
                 if let function_pointers::RelayResult::Wrap(paths) = &relay.result {
                     for (tag, fields) in paths.iter().enumerate() {
                         if fields.is_empty() {
@@ -287,9 +306,34 @@ impl FunctionChecker<'_> {
         self.function_effects_inputs(header, &inputs, site, None, transports)
     }
 
+    fn exact_case_constructor(
+        &self,
+        mut operand: &crate::ir::Expr,
+        expected: &crate::ir::PointerContract,
+    ) -> Option<crate::ir::Tag> {
+        use crate::ir::ExprKind;
+        while let ExprKind::Coerce(inner) = &operand.kind {
+            operand = inner;
+        }
+        let ExprKind::VariantFunction(tag) = operand.kind else {
+            return None;
+        };
+        let Ty::FunctionPointer(actual) = self.inference.ty(&operand.ty) else {
+            unreachable!("checked case constructor has a pointer type");
+        };
+        // The prepared conversion already checked the invocation domain.
+        // Only exact components carry the constructor's transfer into this
+        // call; a pointer of the same type alone supplies no such evidence.
+        (actual.origin_count == 0
+            && expected.origin_count == 0
+            && actual.params == expected.params
+            && actual.result == expected.result)
+            .then_some(tag)
+    }
+
     fn mapped_error_effects(
         &mut self,
-        callback: &CallHeader<'_>,
+        policy: MapErrorPolicy<'_>,
         input: super::inputs::Operand<'_>,
         output: &Ty,
         span: crate::source::Span,
@@ -300,12 +344,12 @@ impl FunctionChecker<'_> {
             capabilities::{CallSite, Position},
         };
         // Ok transfers its whole payload without exposing its capabilities to
-        // the callback. Keep the concrete-input restriction on Err alone; the
-        // existing output check already rejects opaque callback producers.
+        // the callback. An unrestricted pointer needs concrete Err input
+        // capabilities; a known case injection transfers the whole operand.
         let Ty::Result(_, error) = input.ty else {
             unreachable!("checked conditional policy input");
         };
-        if error.has_parameters() {
+        if matches!(policy, MapErrorPolicy::Indirect(_)) && error.has_parameters() {
             return Err(Diagnostic::new(
                 span,
                 "T010",
@@ -367,17 +411,28 @@ impl FunctionChecker<'_> {
                     span,
                 };
                 self.require_ready(operand, Passing::Take)?;
-                if !self.program.inhabited(&callback.signature.result) {
-                    continue;
+                match policy {
+                    MapErrorPolicy::Construct(case) => {
+                        let mut constructed = Borrowing::default();
+                        constructed.embed(case.component(), &payload);
+                        constructed.presence.select(&[], case.number());
+                        constructed
+                    }
+                    MapErrorPolicy::Indirect(callback) => {
+                        if !self.program.inhabited(&callback.signature.result) {
+                            continue;
+                        }
+                        self.function_effects(
+                            callback,
+                            &[operand],
+                            &CallSite::Policy {
+                                call: span,
+                                operand: 0,
+                            },
+                            None,
+                        )?
+                    }
                 }
-                self.function_effects(
-                    callback,
-                    &[operand],
-                    &CallSite::Policy {
-                        call: span,
-                        operand: 0,
-                    },
-                )?
             } else {
                 payload
             };
@@ -440,6 +495,7 @@ impl FunctionChecker<'_> {
                     call: span,
                     operand: selected,
                 },
+                None,
             );
             self.active_values.truncate(held);
             let output = output?;

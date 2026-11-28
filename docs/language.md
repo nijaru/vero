@@ -1190,9 +1190,9 @@ empty cases are still values. The same rule covers `Some`, `Ok` and `Err` when
 their applied types are known. This route requires an applied constructor with fixed origins. Its applied type
 can contain a rigid type parameter in the finite whole-owner shapes described in
 [function values](#function-values). A constructor pointer does not promise that
-a particular tag or input owner survives an ordinary indirect call. Invocation
-with still-opaque results needs the checked relay and a concrete caller boundary;
-`Result.map_err` still requires concrete callback capabilities. This route does
+a particular tag or input owner survives an ordinary indirect call. Invocation with still-opaque results normally needs a checked relay and a
+concrete caller boundary. A directly formed case can also serve as the converter
+in the checked `map_err` projection described below. This route does
 not cover first-class generic constructor items, record constructors, or
 named/multiple case payloads.
 
@@ -1741,10 +1741,14 @@ An explicit `match` or `catch` can handle that input without the generic call.
 `Result.map_err(convert)` consumes the Result and prepares `convert` after the
 receiver, on either tag. It returns the original Ok payload unchanged or calls
 `convert` once with the actual Err payload and returns `Err` of its result.
-The success payload may be generic. The converter must have a concrete error
-input, no opaque result family and no fresh invocation origins. For a single-payload
-error case, `value.map_err(.Syntax)?` works when `?` supplies the enclosing error
-type. An origin-bearing result may need an explicit method type argument and a
+The success payload may be generic. An unrestricted converter still needs a
+concrete error input, no opaque result family, and no fresh invocation origins. A directly formed
+unary case, such as `cap(document, limit).map_err(.Limit)`, can wrap an opaque
+owner through the admitted fixed-origin pointer shapes. Its exact applied input
+and result types must match the converter. A pointer read from a binding or
+received from elsewhere does not currently carry that constructor evidence.
+`value.map_err(.Syntax)?` works when `?` supplies the enclosing error type.
+An origin-bearing result may need an explicit method type argument and a
 fixed-origin pointer. The concrete error can contain an owner with borrowed
 state and custom Drop; its loans and cleanup still follow the actual value.
 Use a consuming `match` when the handler needs other owners. Closures are
