@@ -1724,7 +1724,14 @@ this is an ordinary method and cannot extract affine contents from borrowed stor
 If the checker already knows the input is Err and the declared Ok type is inhabited,
 its finite whole-owner analysis can report T010 instead of admitting the call.
 An explicit `match` or `catch` can handle that input without the generic call.
-`Result.map_err` and other callback-based adapters remain future work.
+`Result.map_err(convert)` consumes the Result and prepares `convert` after the
+receiver, on either tag. It returns the original Ok payload unchanged or calls
+`convert` once with the actual Err payload and returns `Err` of its result.
+The current route uses named functions or `fnptr(E) -> F` values with no fresh
+invocation origins and concrete payload types. An origin-bearing result may need
+an explicit method type argument and a fixed-origin pointer. Closures, variant
+constructor values, and forwarding through still-opaque payload types are not yet
+supported on this route. Use a consuming `match` when the handler needs other owners.
 
 ## Numbers and conversions
 

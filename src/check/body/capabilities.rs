@@ -259,8 +259,12 @@ impl Frame {
     pub fn select_discriminant(&mut self, position: &Position, tag: usize) {
         // Written impossible arms still check. Do not manufacture a proof
         // from an empty frame in such an arm.
+        self.restrict_discriminant(position, tag);
+    }
+
+    pub fn restrict_discriminant(&mut self, position: &Position, tag: usize) -> bool {
         self.values
-            .restrict_discriminant(position, |actual| actual == tag);
+            .restrict_discriminant(position, |actual| actual == tag)
     }
 
     pub fn initialization(&self, local: usize) -> super::Initialization {

@@ -123,7 +123,9 @@ impl FunctionChecker<'_> {
                 // Evaluate the relay's public envelope, not its selected target's
                 // body or the type-equal subset of its arguments. In particular
                 // concrete ports in the result can borrow from any input.
-                let policy_type = header.ty(&signature.params[policy].ty);
+                // Component origins nested inside inferred type arguments
+                // must be resolved before matching callback suppliers.
+                let policy_type = self.inference.ty(&header.ty(&signature.params[policy].ty));
                 let Ty::FunctionPointer(contract) = &policy_type else {
                     unreachable!("checked policy parameter shape");
                 };
@@ -137,6 +139,15 @@ impl FunctionChecker<'_> {
                 function_pointers::validate(self.program, &policy_type, span, true)?;
                 let projected = crate::ir::Signature::pointer(contract);
                 let projected = CallHeader::pointer(&projected, vec![]);
+                if matches!(relay.result, function_pointers::RelayResult::MapError) {
+                    let result_ty = self.inference.ty(&header.ty(&signature.result));
+                    return self.mapped_error_effects(
+                        &projected,
+                        values[relay.inputs[0]],
+                        &result_ty,
+                        span,
+                    );
+                }
                 if let function_pointers::RelayResult::Carry(fields) = relay.result {
                     return self.carried_policy_effects(
                         &projected,
@@ -274,6 +285,116 @@ impl FunctionChecker<'_> {
             .map(|id| self.capture_transports(id, &mut inputs, site))
             .unwrap_or_default();
         self.function_effects_inputs(header, &inputs, site, None, transports)
+    }
+
+    fn mapped_error_effects(
+        &mut self,
+        callback: &CallHeader<'_>,
+        input: super::inputs::Operand<'_>,
+        output: &Ty,
+        span: crate::source::Span,
+    ) -> Result<Borrowing> {
+        use super::inputs::Operand;
+        use crate::ir::{
+            Tag,
+            capabilities::{CallSite, Position},
+        };
+        if input.ty.has_parameters() {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "conditional policy relays require concrete input capabilities",
+            ));
+        }
+        let before = self.snapshot();
+        let witness = Position::Discriminant(
+            self.member_position(Position::Expression(span, vec![]))
+                .into(),
+        );
+        let mut branches = Vec::new();
+        let mut results = Vec::new();
+        for tag in [Tag::Ok, Tag::Err] {
+            let variant = tag.component();
+            let ty = self
+                .program
+                .payload_type(input.ty, tag)
+                .expect("checked Result input");
+            if !self.program.inhabited(&ty)
+                || !input.borrowing.may_contain(std::slice::from_ref(&variant))
+            {
+                continue;
+            }
+            self.restore(before.clone());
+            if let Some(source) = input.borrowing.discriminant(&[])
+                && !self
+                    .capabilities
+                    .restrict_discriminant(source, tag.number())
+            {
+                continue;
+            }
+            // This is the tag of the already acquired value. Narrow its
+            // owned temporary just as a consuming source match would.
+            let payload = if let Some(owner) = input.temporary {
+                let place = Place {
+                    root: PlaceRoot::Temporary(owner),
+                    fields: vec![],
+                };
+                self.select_variant(&place, variant.clone());
+                self.storage(&place.root)
+                    .expect("acquired Result temporary")
+                    .project(variant.clone())
+            } else {
+                input.borrowing.project(variant.clone())
+            };
+            let payload = if tag == Tag::Err {
+                // The owning argument has already been acquired. Its Err
+                // payload is the only operand exposed to this indirect call.
+                let operand = Operand {
+                    ty: &ty,
+                    borrowing: &payload,
+                    place: None,
+                    temporary: None,
+                    span,
+                };
+                self.require_ready(operand, Passing::Take)?;
+                if !self.program.inhabited(&callback.signature.result) {
+                    continue;
+                }
+                self.function_effects(
+                    callback,
+                    &[operand],
+                    &CallSite::Policy {
+                        call: span,
+                        operand: 0,
+                    },
+                )?
+            } else {
+                payload
+            };
+            let mut result = Borrowing::default();
+            result.embed(variant, &payload);
+            result.presence.select(&[], tag.number());
+            self.capabilities
+                .set_discriminant(witness.clone(), tag.number());
+            result.locate_discriminant(vec![], witness.clone());
+            branches.push(self.snapshot());
+            results.push(result);
+        }
+        if branches.is_empty() {
+            self.restore(before);
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "conditional policy call has no returning owner image",
+            ));
+        }
+        Ok(self.join(
+            &before,
+            &branches,
+            span,
+            &results.iter().map(Some).collect::<Vec<_>>(),
+            Some(output),
+        ))
     }
 
     fn carried_policy_effects(

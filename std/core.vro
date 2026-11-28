@@ -5,6 +5,13 @@ pub fn assert(condition: bool) {
 }
 
 impl [T, E] Result[T, E] {
+    pub fn map_err[F](self: Result[T, E], convert: fnptr(E) -> F) -> Result[T, F] {
+        match self {
+            Ok(value) => Ok(value),
+            Err(error) => Err(convert(error)),
+        }
+    }
+
     pub fn unwrap(self: Result[T, E]) -> T {
         match self {
             Ok(value) => value,

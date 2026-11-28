@@ -493,6 +493,17 @@ carried owners during policy effects. Seed the outer tag alternatives before
 selecting an arm; join only jointly usable results, preserving their correlated
 capabilities. Internal policy positions are distinct from the final output roles.
 
+A conditional error relay has a different envelope: `Result[T, E]` and a
+zero-invocation-origin `fnptr(E) -> F` produce `Result[T, F]` with three distinct
+rigid families. Checked IR must match the acquired Result, forward the original
+Ok payload, and invoke that same pointer once on the original Err payload, with
+no other effects. A saved input or callback result and explicit return do not
+change this check. At a concrete call, known presence and any current tag
+observation limit feasible paths. Only the Err path applies structural pointer
+effects. The join gives the returned tag its own observation, so selecting it can
+recover the corresponding current storage state without undoing later writes.
+The standard `map_err` method uses this same rule as a user-defined relay.
+
 Such a call skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes
 and retain their declared effects. Actual acquisition, whole-family publication,

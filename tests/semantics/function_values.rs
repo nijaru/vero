@@ -3,6 +3,55 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn conditional_policy_relay_checks_saved_values_and_rejects_extra_effects() {
+    let adapter = r#"
+fn adapt[T,E,F](convert: fnptr(E) -> F, result: Result[T,E]) -> Result[T,F] {
+    let saved = move result
+    return match saved {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            let converted = convert(error)
+            Err(converted)
+        },
+    }
+}
+"#;
+    let source = format!(
+        "{adapter}{}",
+        r#"
+fn convert(error: i64) -> bool { error == 7 }
+fn main() {
+    let good: Result[i64,i64] = Ok(42)
+    let bad: Result[i64,i64] = Err(7)
+    assert(adapt(convert, good).unwrap() == 42)
+    let Err(converted) = adapt(convert, bad) else { assert(false); return }
+    assert(converted)
+}
+"#,
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&source, "conditional-policy-relay");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    for impure in [
+        adapter.replace(
+            "Ok(value) => Ok(value)",
+            "Ok(value) => { let _ = print_i64(1); Ok(value) }",
+        ),
+        adapter.replace("Err(converted)", "let _ = print_i64(2); Err(converted)"),
+    ] {
+        let error = check_source(&format!("{impure}\nfn main() {{}}"))
+            .err()
+            .expect("unverified relay");
+        assert_eq!(error.code, "T010");
+        assert!(
+            error.message.contains("conditional policy relay"),
+            "{}",
+            error.message
+        );
+    }
+}
+
+#[test]
 fn pointer_admission_waits_for_nominal_component_inference() {
     check_source("struct Box[T]{value:T}\nfn same(x:Box[i64])->Box[i64]{x}\nfn main()->i64{let f:fnptr(Box[_])->Box[i64]=same;0}").unwrap();
 }

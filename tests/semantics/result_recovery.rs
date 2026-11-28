@@ -3,6 +3,155 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn map_err_prepares_the_callback_before_selection_and_drops_the_actual_owners() {
+    let source = r#"
+struct Token { id: i64 }
+struct Failure { id: i64 }
+struct Fresh { id: i64 }
+impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
+impl Drop for Failure { fn drop(self: mut Failure) { let _ = print_i64(self.id) } }
+impl Drop for Fresh { fn drop(self: mut Fresh) { let _ = print_i64(self.id) } }
+fn choose(ok: bool) -> Result[Token, Failure] {
+    let _ = print_i64(5)
+    if ok { Ok(Token {id: 20}) } else { Err(Failure {id: 30}) }
+}
+fn convert(error: Failure) -> Fresh {
+    let _ = print_i64(error.id + 1)
+    Fresh { id: error.id + 2 }
+}
+fn callback() -> fnptr(Failure) -> Fresh {
+    let _ = print_i64(10)
+    convert
+}
+fn run(ok: bool) {
+    let mapped = choose(ok).map_err(callback())
+    let saved = move mapped
+    match saved {
+        Ok(value) => { let _ = print_i64(value.id + 1) },
+        Err(converted) => { let _ = print_i64(converted.id + 1) },
+    }
+}
+fn main() { run(true); run(false) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "map-err-owners");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n10\n21\n20\n5\n10\n31\n30\n33\n32\n",
+        b"",
+    );
+}
+
+#[test]
+fn map_err_keeps_success_and_callback_result_loans_on_their_own_arms() {
+    let source = r#"
+struct Failure[origin a] { target: mut[a] i64 }
+struct Mapped[origin a] { target: mut[a] i64 }
+fn bump[origin a](original: Failure[origin a]) -> Mapped[origin a] {
+    var error = original
+    deref error.target += 1
+    let Failure {target} = error
+    Mapped { target: target }
+}
+fn route[origin a,origin b](left: mut[a] i64, right: mut[b] i64, want_ok: bool) {
+    let input: Result[mut[a] i64, Failure[origin b]] = if want_ok {
+        Ok(mut deref left)
+    } else {
+        Err(Failure {target: mut deref right})
+    }
+    let callback: fnptr(Failure[origin b]) -> Mapped[origin b] = bump
+    let mapped = input.map_err[Mapped[origin b]](callback)
+    match mapped {
+        Ok(target) => {
+            var target = target
+            deref right = 7
+            deref target += 2
+        },
+        Err(converted) => {
+            var converted = converted
+            deref left = 8
+            deref converted.target += 3
+        },
+    }
+    let _ = print_i64(deref left)
+    let _ = print_i64(deref right)
+}
+fn main() {
+    var left: i64 = 30
+    var right: i64 = 40
+    route(mut left, mut right, true)
+    route(mut left, mut right, false)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "map-err-arm-loans");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"32\n7\n8\n11\n",
+        b"",
+    );
+    for (valid, invalid) in [
+        ("deref right = 7", "deref left = 7"),
+        ("deref left = 8", "deref right = 8"),
+    ] {
+        crate::rejected_at(
+            &source.replace(valid, invalid),
+            "B002",
+            "live loan",
+            invalid,
+        );
+    }
+}
+
+#[test]
+fn map_err_keeps_a_saved_append_outcome_correlated_with_its_collection() {
+    let source = r#"
+import std.alloc.PushError
+import std.alloc.AllocationError
+struct Held[origin a] { inner: mut[a] i64 }
+fn code[origin a](refusal: PushError[Held[origin a]]) -> AllocationError { refusal.error }
+fn run[origin a](target: mut[a] i64) -> i64 {
+    var items = List[Held[origin a]].new()
+    let pending = items.push(Held { inner: mut deref target })
+    let convert: fnptr(PushError[Held[origin a]]) -> AllocationError = code
+    let changed = pending.map_err[AllocationError](convert)
+    let saved = move changed
+    match saved {
+        Ok(()) => {
+            assert(deref items[0].inner == 17)
+            0
+        },
+        Err(_) => {
+            deref target = 29
+            assert(items.len() == 0)
+            5
+        },
+    }
+}
+fn main() -> i64 {
+    var target: i64 = 17
+    let result = run(mut target)
+    let _ = print_i64(target)
+    result
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "map-err-append");
+    expect(&Command::new(binary).output().unwrap(), 0, b"17\n", b"");
+    crate::rejected_at(
+        &source.replace(
+            "assert(deref items[0].inner == 17)",
+            "deref target = 31; assert(deref items[0].inner == 17)",
+        ),
+        "B002",
+        "live loan",
+        "deref target = 31",
+    );
+}
+
+#[test]
 fn result_unwrap_transfers_the_actual_payload_and_its_loans() {
     let source = r#"
 struct Token { id: i64 }

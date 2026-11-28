@@ -27,13 +27,36 @@ fn literal_metadata(value: &Expr) -> bool {
     )
 }
 
-fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr)> {
+fn policy_block_result(block: &crate::ir::Block) -> Option<(Option<(usize, &Expr)>, &Expr)> {
+    use crate::ir::Stmt;
+    let (statements, value) = match (block.statements.as_slice(), block.tail.as_deref()) {
+        (statements, Some(tail)) => (statements, tail),
+        (statements, None) => {
+            let (Stmt::Return(value), before) = statements.split_last()? else {
+                return None;
+            };
+            (before, value)
+        }
+    };
+    match statements {
+        [] => Some((None, value)),
+        [
+            Stmt::Let {
+                local,
+                value: saved,
+            },
+        ] => Some((Some((*local, saved)), value)),
+        _ => None,
+    }
+}
+
+fn policy_binding(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<usize> {
     use crate::ir::{MatchTest, PatternProjection};
     let [binding] = arm.bindings.as_slice() else {
         return None;
     };
-    if arm.guard.is_some()
-        || !arm.body.statements.is_empty()
+    if arm.test != MatchTest::Variant(tag)
+        || arm.guard.is_some()
         || binding.discard
         || binding.passing != Passing::Take
         || binding.projection != [PatternProjection::Variant(tag)]
@@ -45,14 +68,86 @@ fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr
     {
         return None;
     }
+    Some(binding.local)
+}
+
+fn policy_payload(value: &Expr, tag: crate::ir::Tag) -> Option<&Expr> {
     let ExprKind::Construct {
         tag: output,
         payload: Some(payload),
-    } = &arm.body.tail.as_deref()?.kind
+    } = &value.kind
     else {
         return None;
     };
-    (*output == tag).then_some((binding.local, payload.as_ref()))
+    (*output == tag).then_some(payload.as_ref())
+}
+
+fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr)> {
+    if !arm.body.statements.is_empty() {
+        return None;
+    }
+    Some((
+        policy_binding(arm, tag)?,
+        policy_payload(arm.body.tail.as_deref()?, tag)?,
+    ))
+}
+
+fn maps_error(body: &crate::ir::Block, input: usize, policy: usize) -> Option<()> {
+    use crate::ir::{OperandStorage, Tag};
+    let (saved, value) = policy_block_result(body)?;
+    let ExprKind::Match {
+        value,
+        dereferences: 0,
+        consuming: true,
+        arms,
+        ..
+    } = &value.kind
+    else {
+        return None;
+    };
+    let local = match saved {
+        Some((local, saved)) if forwarded_local(saved) == Some(input) => local,
+        Some(_) => return None,
+        None => input,
+    };
+    if arms.len() != 2 || forwarded_local(value) != Some(local) {
+        return None;
+    }
+    for tag in [Tag::Ok, Tag::Err] {
+        let arm = arms
+            .iter()
+            .find(|arm| arm.test == crate::ir::MatchTest::Variant(tag))?;
+        let binding = policy_binding(arm, tag)?;
+        let (saved, value) = policy_block_result(&arm.body)?;
+        let payload = policy_payload(value, tag)?;
+        let payload = match saved {
+            Some((local, value)) if forwarded_local(payload) == Some(local) => value,
+            Some(_) => return None,
+            None => payload,
+        };
+        if tag == Tag::Ok {
+            if forwarded_local(payload) != Some(binding) {
+                return None;
+            }
+        } else {
+            let ExprKind::Call {
+                target: Call::Pointer(callee),
+                args,
+                ..
+            } = &payload.kind
+            else {
+                return None;
+            };
+            let [arg] = args.as_slice() else { return None };
+            if forwarded_local(callee) != Some(policy)
+                || arg.storage != OperandStorage::Owned
+                || forwarded_local(&arg.value) != Some(binding)
+            {
+                return None;
+            }
+        }
+    }
+    Some(())
 }
 
 impl FunctionChecker<'_> {
@@ -126,6 +221,11 @@ impl FunctionChecker<'_> {
             }
         }
         let call = match &relay.result {
+            RelayResult::MapError => {
+                return maps_error(body, relay.inputs[0], policy).ok_or_else(|| {
+                    Diagnostic::new(span, "T010", "conditional policy relay must forward Ok unchanged and call its callback once on the original Err")
+                });
+            }
             RelayResult::DiscardBool => match (body.statements.as_slice(), body.tail.as_deref()) {
                 ([Stmt::Discard { value, .. }], Some(tail))
                     if ok_payload(tail)

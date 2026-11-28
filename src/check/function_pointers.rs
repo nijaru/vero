@@ -60,6 +60,7 @@ pub(super) enum RelayResult {
     DiscardBool,
     Wrap([Vec<crate::ir::borrowing::Component>; 2]),
     Carry([[usize; 3]; 2]),
+    MapError,
 }
 
 // The signature supplies a candidate public envelope, never whole-input
@@ -72,19 +73,22 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
                 return None;
             }
             policy = Some((index, contract));
-        } else if !relay_operand(&param.ty) {
-            return None;
         }
     }
     let (index, contract) = policy?;
     let inputs: Vec<_> = (0..sig.params.len()).filter(|&i| i != index).collect();
-    let result = if let Some(fields) = policy_carry(program, sig, index) {
+    let result = if let [input] = inputs.as_slice()
+        && policy_maps_error(&sig.params[*input].ty, contract, &sig.result)
+    {
+        RelayResult::MapError
+    } else if let Some(fields) = policy_carry(program, sig, index) {
         RelayResult::Carry(fields)
     } else {
-        if !inputs
-            .iter()
-            .map(|&i| &sig.params[i].ty)
-            .eq(contract.params.iter())
+        if inputs.iter().any(|&i| !relay_operand(&sig.params[i].ty))
+            || !inputs
+                .iter()
+                .map(|&i| &sig.params[i].ty)
+                .eq(contract.params.iter())
         {
             return None;
         }
@@ -105,6 +109,18 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         inputs,
         result,
     })
+}
+
+// Two exclusive paths: forward the success family, or consume the error
+// family in a structural call producing a different whole family.
+fn policy_maps_error(input: &Ty, contract: &PointerContract, output: &Ty) -> bool {
+    matches!((input, output, contract.params.as_slice(), &contract.result),
+        (Ty::Result(ok, error), Ty::Result(out_ok, out_error),
+         [Ty::Parameter(from)], Ty::Parameter(to))
+            if contract.origin_count == 0
+                && ok == out_ok && **error == Ty::Parameter(*from)
+                && **out_error == Ty::Parameter(*to) && from != to
+                && matches!(ok.as_ref(), Ty::Parameter(success) if success != from && success != to))
 }
 
 // One policy operand and two separately held owners of the same family.
