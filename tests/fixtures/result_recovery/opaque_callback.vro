@@ -46,12 +46,17 @@ impl [origin a] Drop for Ticket[origin a] {
     }
 }
 
-fn run[origin a](drops: mut[a] i64, value: i64, defer: bool) {
+fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, use_map: bool) {
     let input = Document {state: Ticket {id: value, drops: mut deref drops}, value}
     let convert = select_case[Ticket[origin a]](defer)
-    let capped: Result[Document[Ticket[origin a]], Problem[Ticket[origin a]]] = match cap(input, 17) {
-        Ok(document) => Ok(document),
-        Err(error) => Err(relay(error, convert)),
+    let result = cap(input, 17)
+    let capped = if use_map {
+        result.map_err(convert)
+    } else {
+        match result {
+            Ok(document) => Ok(document),
+            Err(error) => Err(relay(error, convert)),
+        }
     }
     match capped {
         Ok(document) => {
@@ -113,9 +118,11 @@ fn replacement(use_replacement: bool) {
 
 fn main() {
     var drops: i64 = 0
-    run(mut drops, 16, false)
-    run(mut drops, 19, false)
-    run(mut drops, 20, true)
+    run(mut drops, 16, false, true)
+    run(mut drops, 19, false, true)
+    run(mut drops, 20, true, true)
+    run(mut drops, 17, false, false)
+    run(mut drops, 21, false, false)
     replacement(true)
     replacement(false)
 }

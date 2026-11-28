@@ -340,25 +340,29 @@ impl FunctionChecker<'_> {
             }
             // This is the tag of the already acquired value. Narrow its
             // owned temporary just as a consuming source match would.
-            let payload = if let Some(owner) = input.temporary {
-                let place = Place {
+            let (payload, place) = if let Some(owner) = input.temporary {
+                let mut place = Place {
                     root: PlaceRoot::Temporary(owner),
                     fields: vec![],
                 };
                 self.select_variant(&place, variant.clone());
-                self.storage(&place.root)
+                let payload = self
+                    .storage(&place.root)
                     .expect("acquired Result temporary")
-                    .project(variant.clone())
+                    .project(variant.clone());
+                place.fields.push(variant.clone());
+                (payload, Some(place))
             } else {
-                input.borrowing.project(variant.clone())
+                (input.borrowing.project(variant.clone()), None)
             };
             let payload = if tag == Tag::Err {
-                // The owning argument has already been acquired. Its Err
-                // payload is the only operand exposed to this indirect call.
+                // The acquired Result still holds this exact payload. Preserve
+                // its descriptor slot identity through readiness and effects;
+                // a detached graph would conflict with its own cleanup holder.
                 let operand = Operand {
                     ty: &ty,
                     borrowing: &payload,
-                    place: None,
+                    place: place.as_ref(),
                     temporary: None,
                     span,
                 };

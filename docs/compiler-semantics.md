@@ -510,7 +510,10 @@ change this check. At a call, known presence and any current tag observation lim
 feasible paths. The success payload may be opaque: the checker forwards its whole
 graph without asking the callback to interpret it. Only the Err path applies
 structural pointer effects, which still require a concrete error input and no
-opaque result family. The join gives the returned tag its own observation, so
+opaque result family. When the acquired Result has temporary storage, the Err
+operand uses its exact payload place through readiness and effect analysis. The
+owner's cleanup descriptor is the same holder, not a second loan. The join
+gives the returned tag its own observation, so
 selecting it can recover the corresponding current storage state without undoing
 later writes. The standard `map_err` method uses this same rule as a user-defined
 relay.

@@ -68,7 +68,7 @@ fn generic_case_pointers_relay_wrapped_owners_through_a_concrete_boundary() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n91\n31\n92\n16\n91\n",
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n91\n31\n92\n16\n91\n",
         b"",
     );
 

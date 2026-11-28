@@ -1745,10 +1745,10 @@ The success payload may be generic. The converter must have a concrete error
 input, no opaque result family and no fresh invocation origins. For a single-payload
 error case, `value.map_err(.Syntax)?` works when `?` supplies the enclosing error
 type. An origin-bearing result may need an explicit method type argument and a
-fixed-origin pointer. Some nested, loan-bearing Drop payloads still diagnose B002
-at this boundary. Use a consuming `match` to invoke the pointer on the acquired
-payload in that case, or when the handler needs other owners. Closures are not
-supported on this route.
+fixed-origin pointer. The concrete error can contain an owner with borrowed
+state and custom Drop; its loans and cleanup still follow the actual value.
+Use a consuming `match` when the handler needs other owners. Closures are
+not supported on this route.
 
 ## Numbers and conversions
 
