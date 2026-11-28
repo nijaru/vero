@@ -22,6 +22,15 @@ fn cap[T](document: Document[T], limit: i64) -> Result[Document[T], Exceeded[T]]
     }
 }
 
+fn forward_error[S, E, F](result: Result[S, E], convert: fnptr(E) -> F) -> Result[S, F] {
+    result.map_err(convert)
+}
+
+fn normalize[S, E, F](convert: fnptr(E) -> F, result: Result[S, E]) -> Result[S, F] {
+    let mapped = forward_error(convert: convert, result: result)
+    return mapped
+}
+
 fn cap_problem[T](document: Document[T], limit: i64, defer: bool) -> Result[Document[T], Problem[T]] {
     if defer {
         let checked = cap(document, limit)
@@ -58,6 +67,7 @@ impl [origin a] Drop for Ticket[origin a] {
 enum Route {
     Generic,
     Concrete,
+    Delegated,
     Match
 }
 
@@ -68,6 +78,10 @@ fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, route: Route) {
         .Concrete => {
             let convert = select_case[Ticket[origin a]](defer)
             cap(input, 17).map_err(convert)
+        },
+        .Delegated => {
+            let convert = select_case[Ticket[origin a]](defer)
+            normalize(convert, cap(input, 17))
         },
         .Match => {
             let convert = select_case[Ticket[origin a]](defer)
@@ -116,21 +130,17 @@ fn replacement(use_replacement: bool) {
     } else {
         select_case[Badge](false)
     }
-    match cap(input, 16) {
+    match normalize(convert, cap(input, 16)) {
         Ok(_) => {
         },
-        Err(error) => {
-            match relay(error, convert) {
-                .Limit(exceeded) => {
-                    let _ = print_i64(exceeded.limit)
-                },
-                .Deferred(exceeded) => {
-                    let _ = print_i64(exceeded.document.value)
-                },
-                .Unreadable => {
-                    let _ = print_i64(0)
-                },
-            }
+        Err(.Limit(exceeded)) => {
+            let _ = print_i64(exceeded.limit)
+        },
+        Err(.Deferred(exceeded)) => {
+            let _ = print_i64(exceeded.document.value)
+        },
+        Err(.Unreadable) => {
+            let _ = print_i64(0)
         },
     }
 }
@@ -142,6 +152,8 @@ fn main() {
     run(mut drops, 20, true, Route.Generic)
     run(mut drops, 17, false, Route.Concrete)
     run(mut drops, 21, false, Route.Concrete)
+    run(mut drops, 17, false, Route.Delegated)
+    run(mut drops, 21, true, Route.Delegated)
     run(mut drops, 16, false, Route.Match)
     run(mut drops, 19, false, Route.Match)
     run(mut drops, 20, true, Route.Match)

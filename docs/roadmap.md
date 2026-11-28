@@ -129,9 +129,10 @@ identity for a nested borrowing owner with Drop. Applied constructor pointers
 can form with a single opaque owner in qualifying input records and result cases,
 and a direct relay can invoke them at a concrete boundary. A generic
 `.map_err(.Limit)` can transfer the actual error through a directly formed
-constructor. A generic call with an unrestricted pointer still needs to carry
-the projected callback's effects to a checked boundary without treating its result
-as an incoming owner. Closure arguments and declaration-owned constructor binders
+constructor. Exact generic forwarding helpers can pass an unrestricted pointer
+through another verified error relay to a concrete caller. General opaque
+callback effects outside that boundary still need a representation that does not
+treat the callback result as an incoming owner. Closure arguments and declaration-owned constructor binders
 remain separate dependencies.
 
 Preserve everything the public callable interface lets a result carry. An

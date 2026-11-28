@@ -34,6 +34,7 @@ struct FamilyImage {
 
 enum MapErrorPolicy<'a> {
     Indirect(&'a CallHeader<'a>),
+    Deferred(&'a CallHeader<'a>),
     Construct(crate::ir::Tag),
 }
 
@@ -144,7 +145,18 @@ impl FunctionChecker<'_> {
                 } else {
                     None
                 };
-                if opaque && constructor.is_none() {
+                let map_output =
+                    maps_error.then(|| self.inference.ty(&header.ty(&signature.result)));
+                let deferred = opaque
+                    && constructor.is_none()
+                    && map_output.as_ref().is_some_and(|output| {
+                        self.same_enclosing_error_relay(
+                            values[relay.inputs[0]].ty,
+                            &policy_type,
+                            output,
+                        )
+                    });
+                if opaque && constructor.is_none() && !deferred {
                     return Err(Diagnostic::new(
                         span,
                         "T010",
@@ -154,12 +166,12 @@ impl FunctionChecker<'_> {
                 function_pointers::validate(self.program, &policy_type, span, true)?;
                 let projected = crate::ir::Signature::pointer(contract);
                 let projected = CallHeader::pointer(&projected, vec![]);
-                if maps_error {
-                    let result_ty = self.inference.ty(&header.ty(&signature.result));
-                    let policy = constructor.map_or(
-                        MapErrorPolicy::Indirect(&projected),
-                        MapErrorPolicy::Construct,
-                    );
+                if let Some(result_ty) = map_output {
+                    let policy = match constructor {
+                        Some(case) => MapErrorPolicy::Construct(case),
+                        None if deferred => MapErrorPolicy::Deferred(&projected),
+                        None => MapErrorPolicy::Indirect(&projected),
+                    };
                     return self.mapped_error_effects(
                         policy,
                         values[relay.inputs[0]],
@@ -306,6 +318,21 @@ impl FunctionChecker<'_> {
         self.function_effects_inputs(header, &inputs, site, None, transports)
     }
 
+    fn same_enclosing_error_relay(&self, input: &Ty, policy: &Ty, output: &Ty) -> bool {
+        // Effects can remain symbolic only within an enclosing relay whose
+        // checked IR must forward these same operands and the complete result.
+        // At its caller the concrete contract accounts for the callback once.
+        let signature = &self.program.signatures[self.function];
+        self.suppliers.relay(self.function).is_some_and(|relay| {
+            matches!(
+                relay.result,
+                crate::check::function_pointers::RelayResult::MapError
+            ) && signature.params[relay.inputs[0]].ty == self.inference.ty(input)
+                && signature.params[relay.parameter].ty == *policy
+                && signature.result == *output
+        })
+    }
+
     fn exact_case_constructor(
         &self,
         mut operand: &crate::ir::Expr,
@@ -344,8 +371,9 @@ impl FunctionChecker<'_> {
             capabilities::{CallSite, Position},
         };
         // Ok transfers its whole payload without exposing its capabilities to
-        // the callback. An unrestricted pointer needs concrete Err input
-        // capabilities; a known case injection transfers the whole operand.
+        // the callback. Away from a checked forwarding boundary, an
+        // unrestricted pointer needs concrete Err input capabilities; a
+        // known case injection transfers the whole operand.
         let Ty::Result(_, error) = input.ty else {
             unreachable!("checked conditional policy input");
         };
@@ -418,7 +446,7 @@ impl FunctionChecker<'_> {
                         constructed.presence.select(&[], case.number());
                         constructed
                     }
-                    MapErrorPolicy::Indirect(callback) => {
+                    MapErrorPolicy::Indirect(callback) | MapErrorPolicy::Deferred(callback) => {
                         if !self.program.inhabited(&callback.signature.result) {
                             continue;
                         }

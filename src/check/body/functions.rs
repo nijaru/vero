@@ -190,6 +190,45 @@ impl FunctionChecker<'_> {
         ))
     }
 
+    fn delegates_error_relay(
+        &self,
+        body: &crate::ir::Block,
+        input: usize,
+        policy: usize,
+    ) -> Option<()> {
+        use crate::{check::function_pointers::RelayResult, ir::OperandStorage};
+        let (saved, value) = policy_block_result(body)?;
+        let (input, value) = match saved {
+            Some((id, saved)) if forwarded_local(saved) == Some(input) => (id, value),
+            Some((id, saved)) if forwarded_local(value) == Some(id) => (input, saved),
+            Some(_) => return None,
+            None => (input, value),
+        };
+        let ExprKind::Call {
+            target: Call::Function(function),
+            args,
+            delivery,
+            ..
+        } = &value.kind
+        else {
+            return None;
+        };
+        let callee = self.suppliers.relay(*function)?;
+        if !matches!(callee.result, RelayResult::MapError) || args.len() != 2 {
+            return None;
+        }
+        // Declaration coordinates, not written argument order. Each original
+        // whole operand must be delivered to its corresponding role.
+        [(callee.inputs[0], input), (callee.parameter, policy)]
+            .into_iter()
+            .all(|(slot, local)| {
+                let operand = &args[delivery.get(slot).copied().unwrap_or(slot)];
+                operand.storage == OperandStorage::Owned
+                    && forwarded_local(&operand.value) == Some(local)
+            })
+            .then_some(())
+    }
+
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
         use crate::check::function_pointers::RelayResult;
         let Some(relay) = self.suppliers.relay(self.function) else {
@@ -222,7 +261,9 @@ impl FunctionChecker<'_> {
         }
         let call = match &relay.result {
             RelayResult::MapError => {
-                return maps_error(body, relay.inputs[0], policy).ok_or_else(|| {
+                return maps_error(body, relay.inputs[0], policy)
+                    .or_else(|| self.delegates_error_relay(body, relay.inputs[0], policy))
+                    .ok_or_else(|| {
                     Diagnostic::new(span, "T010", "conditional policy relay must forward Ok unchanged and call its callback once on the original Err")
                 });
             }

@@ -1741,8 +1741,13 @@ An explicit `match` or `catch` can handle that input without the generic call.
 `Result.map_err(convert)` consumes the Result and prepares `convert` after the
 receiver, on either tag. It returns the original Ok payload unchanged or calls
 `convert` once with the actual Err payload and returns `Err` of its result.
-The success payload may be generic. An unrestricted converter still needs a
-concrete error input, no opaque result family, and no fresh invocation origins. A directly formed
+The success payload may be generic. A generic forwarding helper with
+`Result[S, E]`, `fnptr(E) -> F` and result `Result[S, F]` (three distinct type
+parameters) can return `input.map_err(convert)` or forward to another such
+helper. It must pass both original operands and return the entire result
+without other work. At a caller outside such a relay, an unrestricted converter
+still needs concrete error input capabilities, no opaque result family, and no
+fresh invocation origins. A directly formed
 unary case, such as `cap(document, limit).map_err(.Limit)`, can wrap an opaque
 owner through the admitted fixed-origin pointer shapes. Its exact applied input
 and result types must match the converter. A pointer read from a binding or

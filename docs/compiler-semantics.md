@@ -503,11 +503,18 @@ capabilities. Internal policy positions are distinct from the final output roles
 
 A conditional error relay has a different envelope: `Result[T, E]` and a
 zero-invocation-origin `fnptr(E) -> F` produce `Result[T, F]` with three distinct
-rigid families. Checked IR must match the acquired Result, forward the original
-Ok payload, and invoke that same pointer once on the original Err payload, with
-no other effects. A saved input or callback result and explicit return do not
-change this check. At a call, known presence and any current tag observation limit
-feasible paths. The success payload may be opaque: the checker forwards its whole
+rigid families. Checked IR can match the acquired Result, forward the original
+Ok payload, and invoke that same pointer once on the original Err payload. It
+can also delegate to another conditional error relay, delivering both original
+operands to their declared roles and returning the complete result. A saved
+input or result and explicit return do not change the check; intervening
+observation, cleanup, or other work is not part of the relay. Within that
+definition the callback's output is symbolic, not an incoming owner. Every
+delegate's body is checked, even if unused. The envelope describes normal
+returns: a forwarding-only cycle without a base never returns. At the concrete
+boundary, apply the instantiated pointer effects once instead of walking the
+chain's bodies. Known presence and any current tag observation limit feasible
+paths. The success payload may be opaque: the checker forwards its whole
 graph without asking the callback to interpret it. On Err, an unrestricted
 pointer still needs a concrete error input and no opaque result family. For a directly formed
 case with matching fixed components and an opaque result, the checked

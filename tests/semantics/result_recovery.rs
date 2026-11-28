@@ -68,7 +68,7 @@ fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n16\n16\n6\n17\n19\n7\n20\n20\n8\n91\n31\n92\n16\n91\n",
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n17\n17\n6\n21\n21\n7\n16\n16\n8\n17\n19\n9\n20\n20\n10\n91\n31\n92\n16\n91\n",
         b"",
     );
 
@@ -96,6 +96,21 @@ fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
         "T010",
         "indirect repeated descriptor outputs",
         "select_case[List[Ticket[origin a]]](false)",
+    );
+}
+
+#[test]
+fn a_delegated_error_relay_cannot_observe_or_change_the_result_before_return() {
+    let relay = r#"fn instrument[S, E, F](input: Result[S, E], convert: fnptr(E) -> F) -> Result[S, F] {
+    let mapped = input.map_err(convert)
+    let _ = print_i64(70)
+    mapped
+}"#;
+    crate::rejected_at(
+        relay,
+        "T010",
+        "conditional policy relay must forward Ok unchanged",
+        relay,
     );
 }
 
