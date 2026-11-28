@@ -128,7 +128,7 @@ fn extracted_leases_survive_sibling_publication_without_releasing_backing_loans(
         .replace("../../../examples/resources/pool.vro", "pool.vro")
         .replace(
             "        print_view(selected.get().view())?",
-            "        b.push(90)\n        print_view(selected.get().view())?",
+            "        b.push(90).unwrap()\n        print_view(selected.get().view())?",
         );
     let path = directory.write("retained-resource.vro", source);
     let output = Command::new(env!("CARGO_BIN_EXE_vero"))

@@ -4,7 +4,7 @@ import "messages.vro"
 struct Held[origin data,T] { actual:T, message:ByteView[origin data] }
 fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var y=9
-    var message=Bytes.new();message.push(109)
+    var message=Bytes.new();message.push(109).unwrap()
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
@@ -20,7 +20,7 @@ fn exercise(good:bool)->Result[i64,IoError]{
                 Held{actual,message:saved}
             }
             print_view(saved)?;print_view(b"\n")?
-            message.push(33)
+            message.push(33).unwrap()
             print_i64(deref deref actual.get())?
         }
         {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}

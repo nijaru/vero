@@ -825,6 +825,7 @@ impl Expr {
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
                     | Builtin::TryExtendBytes
+                    | Builtin::TryPushBytes
                     | Builtin::TryReserveBytes
                     | Builtin::ListOperation(_)
                     | Builtin::Trap
@@ -834,7 +835,6 @@ impl Expr {
                     | Builtin::View
                     | Builtin::ViewMut
                     | Builtin::SplitAtMut
-                    | Builtin::BytesPush
                     | Builtin::Set
                     | Builtin::Integer { .. }
                     | Builtin::MulAdd
@@ -986,6 +986,7 @@ pub(crate) enum Builtin {
     CopyTextBytes,
     AppendTextBytes,
     TryExtendBytes,
+    TryPushBytes,
     TryReserveBytes,
     ListOperation(ListOperation),
     Trap,
@@ -995,7 +996,6 @@ pub(crate) enum Builtin {
     View,
     ViewMut,
     SplitAtMut,
-    BytesPush,
     Set,
     Integer {
         operation: IntegerOperation,

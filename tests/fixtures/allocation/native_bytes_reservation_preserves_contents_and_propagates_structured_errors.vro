@@ -5,7 +5,7 @@ impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.number)}}
 fn fail()->Result[void,alloc.AllocationError]{
     let _guard=Guard{number:99}
     var b=Bytes.new()
-    b.push(90)
+    b.push(90).unwrap()
     b.reserve(int.MAX)?
     Ok(())
 }
@@ -14,7 +14,7 @@ fn main()->Result[void,alloc.AllocationError]{
     Bytes.reserve(mut b,0)?
     b.reserve(3)?
     let _=print_int(b.len())
-    b.push(65);b.push(66);b.push(67)
+    b.push(65).unwrap();b.push(66).unwrap();b.push(67).unwrap()
     match b.reserve(int.MAX-1){
         Ok(_)=>{return Err(alloc.AllocationError.OutOfMemory)},
         Err(error)=>{match error{
@@ -25,7 +25,7 @@ fn main()->Result[void,alloc.AllocationError]{
     let _=print_view(b.view())
     let _=print_int(b.len())
     b.reserve(32)?
-    b.push(68)
+    b.push(68).unwrap()
     let _=print_view(b.view())
     fail()
 }

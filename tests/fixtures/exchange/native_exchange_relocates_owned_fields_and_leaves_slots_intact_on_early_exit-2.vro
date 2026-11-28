@@ -30,11 +30,11 @@ fn main()->Result[i64,IoError]{
     let zero=replace(mut g,2.0)
     print_i64(if 1.0/zero== -f32.INFINITY and f==1.0{1}else{0})?
     match c.attempt(mut cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
-    var d=Bytes.new();d.push(68)
+    var d=Bytes.new();d.push(68).unwrap()
     var spare=c.Optional.Some(move d)
     swap(mut cell.value,mut spare)
     match spare{c.Optional.None=>{print_view(b"N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
-    var data_a=Bytes.new();data_a.push(81);var data_b=Bytes.new();data_b.push(82)
+    var data_a=Bytes.new();data_a.push(81).unwrap();var data_b=Bytes.new();data_b.push(82).unwrap()
     var row=c.Row{piece:data_a.view()};var other=c.Row{piece:data_b.view()}
     let destination=c.choose(mut row,mut other)
     let displaced=replace(destination,c.Row{piece:b"S"})

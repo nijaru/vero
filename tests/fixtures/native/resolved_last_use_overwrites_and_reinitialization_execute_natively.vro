@@ -1,5 +1,5 @@
 
-fn append(n: i64, b: mut Bytes) -> i64 { b.push(65)
+fn append(n: i64, b: mut Bytes) -> i64 { b.push(65).unwrap()
 n + i64.from(b.len()) }
 fn last_use() -> i64 {
     var b = Bytes.new()
@@ -11,7 +11,7 @@ fn branch(flag: bool) -> i64 {
     let b = Bytes.new()
     var v = a.view()
     if flag { v = b.view() } else { v = b.view() }
-    a.push(1)
+    a.push(1).unwrap()
     i64.from(v.len())
 }
 fn continuing(flag: bool) -> i64 {
@@ -19,7 +19,7 @@ fn continuing(flag: bool) -> i64 {
     let b = Bytes.new()
     var v = a.view()
     if flag { return 8 } else { v = b.view() }
-    a.push(1)
+    a.push(1).unwrap()
     i64.from(v.len())
 }
 enum Switch { Left, Right }
@@ -31,19 +31,19 @@ fn matched() -> i64 {
         Switch.Left => { v = b.view() },
         Switch.Right => { v = b.view() }
     }
-    a.push(1)
+    a.push(1).unwrap()
     i64.from(v.len())
 }
 fn overwrite() -> i64 {
     var b = Bytes.new()
     var v = b.view()
-    v = { b.push(65)
+    v = { b.push(65).unwrap()
 b.view() }
     i64.from(v.len())
 }
 fn replace_owner() -> i64 {
     var b = Bytes.new()
-    b.push(65)
+    b.push(65).unwrap()
     let v = b.view()
     b = { let _ = v.len()
 Bytes.new() }
@@ -53,14 +53,14 @@ fn initialized(flag: bool) -> i64 {
     var b = Bytes.new()
     let old = move b
     if flag { b = Bytes.new() } else { b = Bytes.new() }
-    b.push(1)
+    b.push(1).unwrap()
     i64.from(b.len())
 }
 fn loop_body() -> i64 {
     var b = Bytes.new()
     var i = 0
     while i < 2 { b = Bytes.new()
-b.push(1)
+b.push(1).unwrap()
 let _ = move b
 i = i + 1 }
     i
@@ -68,7 +68,7 @@ i = i + 1 }
 fn consume(b: Bytes) -> bool { b.len() > 0 }
 fn loop_condition() -> i64 {
     var b = Bytes.new()
-    b.push(1)
+    b.push(1).unwrap()
     while consume(move b) { b = Bytes.new() }
     0
 }
@@ -78,7 +78,7 @@ fn loop_overwrite() -> i64 {
     var v = a.view()
     var i = 0
     while i < 2 { v = b.view()
-a.push(1)
+a.push(1).unwrap()
 let _ = v.len()
 i = i + 1 }
     i64.from(a.len())
@@ -87,7 +87,7 @@ fn shadow() -> i64 {
     var b = Bytes.new()
     let v = b.view()
     { let v = b"abc"
-b.push(65)
+b.push(65).unwrap()
 let _ = v.len() }
     i64.from(b.len())
 }

@@ -241,7 +241,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         pub struct Secret[origin a]{hidden:ByteView[origin a]}
         pub fn make[origin a](tag:ByteView[origin a])->Answer[origin a]{
             var data:Bytes=Bytes.new()
-            data.push(88)
+            data.push(88).unwrap()
             Answer[origin a].Ok(Family[origin a,origin static]{tag:tag,data:move data})
         }
     "#,
@@ -252,7 +252,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         import "library.vro" as lib
         fn main()->Result[i64,IoError]{
             var input:Bytes=Bytes.new()
-            input.push(65)
+            input.push(65).unwrap()
             let family=lib.Family[origin _,origin static]{tag:input.view(),data:Bytes.new()}
             let lib.Packet[origin _,origin static]{tag:first,data:_}=move family
             print_view(first)?
@@ -293,7 +293,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);let packet=lib.Family[origin static,origin static]{tag:data.view(),data:Bytes.new()};i64.from(packet.tag.len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65).unwrap();let packet=lib.Family[origin static,origin static]{tag:data.view(),data:Bytes.new()};i64.from(packet.tag.len())}",
             "B003",
         ),
         (
@@ -332,7 +332,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         fn main()->Result[i64,IoError]{
             print_view(lib.echo[origin static](b"A"))?
             var buffer:Bytes=Bytes.new()
-            buffer.push(66)
+            buffer.push(66).unwrap()
             print_view(lib.forward[origin _](buffer.view()))?
             print_view(lib.cleanup[origin _](Bytes.new(),b"C")?)?
             var number=6
@@ -365,7 +365,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             "N003",
         ),
         (
-            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65);i64.from(lib.echo[origin static](data.view()).len())}",
+            "import \"library.vro\" as lib\nfn main()->i64{var data:Bytes=Bytes.new();data.push(65).unwrap();i64.from(lib.echo[origin static](data.view()).len())}",
             "B003",
         ),
     ] {
@@ -462,7 +462,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         pub type Exclusive[origin a]=mut[a] i64
         pub fn make[origin a](tag:ByteView[origin a])->Outcome[origin a]{
             var owned=Bytes.new()
-            owned.push(88)
+            owned.push(88).unwrap()
             var values:List[Bytes]=List[_].new()
             values.push(Bytes.new()).unwrap()
             Ok(Family{tag:tag,owned:move owned,values:move values})
@@ -479,7 +479,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         pub fn tick()->i64{3}
         fn main()->Result[i64,IoError]{
             var data=Bytes.new()
-            data.push(65)
+            data.push(65).unwrap()
             let packet=lib.make(data.view())?
             let lib.Family{tag,owned,values}=move packet
             print_view(tag)?
@@ -543,7 +543,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         pub struct Opaque {secret:Count}
         pub type Token=Opaque
         pub fn make()->Bag {
-            var b=Bytes.new();b.push(65)
+            var b=Bytes.new();b.push(65).unwrap()
             Bag{data:move b,n:7}
         }
         pub fn label(v:Label)->ByteView {v}
@@ -626,15 +626,15 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         fn keep(b:ref Bytes,n:i64)->i64 { i64.from(b.len())+n }
         fn early()->Bytes {
             'done:loop {
-                var discarded=Bytes.new();discarded.push(90)
-                var returned=Bytes.new();returned.push(65)
+                var discarded=Bytes.new();discarded.push(90).unwrap()
+                var returned=Bytes.new();returned.push(65).unwrap()
                 unfinished(move discarded,{break 'done returned})
             }
         }
         fn parts()->List[Bytes] {
             loop {
                 var parts:List[Bytes]=List[_].new()
-                var piece=Bytes.new();piece.push(66)
+                var piece=Bytes.new();piece.push(66).unwrap()
                 parts.push(move piece).unwrap()
                 break parts
             }
@@ -643,7 +643,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(i64.from(pieces.len()))?
-            var prefix=Bytes.new();prefix.push(67)
+            var prefix=Bytes.new();prefix.push(67).unwrap()
             print_i64(keep(ref prefix,loop{break 4}))?
             var n=0
             let found='outer:loop {
@@ -664,7 +664,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             print_i64(n)?
             n=0
             let last=loop {
-                var work=Bytes.new();work.push(68)
+                var work=Bytes.new();work.push(68).unwrap()
                 n=n+1
                 if n<3{continue}
                 break work.len()
@@ -702,7 +702,7 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
         ),
         (
             "short-origin",
-            "let a = Bytes.new()\nvar b = Bytes.new()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\ni64.from(v.len())",
+            "let a = Bytes.new()\nvar b = Bytes.new()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1).unwrap()\ni64.from(v.len())",
             "",
         ),
         (
@@ -973,7 +973,7 @@ fn main()->Result[i64,IoError] {
 struct Bundle[origin a] { p:mut[a] i64, data:Bytes }
 fn bundle[origin a](p:mut[a] i64, mark:i64)->Bundle[origin a] {
  var data=Bytes.new()
- data.push(u8.from(mark))
+ data.push(u8.from(mark)).unwrap()
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
@@ -1107,10 +1107,10 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             Owned{data:Bytes.new(),nested:move nested}
         }
         fn consume(var owner:Owned)->Result[Owned,Fault] {
-            owner.data.push(10)
+            owner.data.push(10).unwrap()
             let _scratch=Bytes.new()
             let amount=(9223372036854775807).try_add(1)?
-            owner.data.push(u8.from(amount))
+            owner.data.push(u8.from(amount)).unwrap()
             Ok(move owner)
         }
         fn caught()->i64 {
@@ -1514,7 +1514,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         ("slice", "let v = b\"x\".slice(1, 0)\ni64.from(v.len())"),
         (
             "byte-conversion",
-            "var b = Bytes.new()\nb.push(u8.from(256))\n0",
+            "var b = Bytes.new()\nb.push(u8.from(256)).unwrap()\n0",
         ),
         ("set", "var b = Bytes.new()\nb.set(0, 1)\n0"),
         ("status", "256"),
@@ -1917,11 +1917,11 @@ fn byte_lines_views_outlive_the_cursor_and_preserve_exact_delimiters() {
 import std.bytes.{equal, lines}
 fn main() -> i64 {
     var data = Bytes.new()
-    data.push(65)
-    data.push(13)
-    data.push(10)
-    data.push(10)
-    data.push(66)
+    data.push(65).unwrap()
+    data.push(13).unwrap()
+    data.push(10).unwrap()
+    data.push(10).unwrap()
+    data.push(66).unwrap()
     let (first, last) = {
         var cursor = lines(data.view())
         let first = cursor.next().unwrap()
@@ -1944,7 +1944,7 @@ fn main() -> i64 {
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     let conflict = source.replace(
         "    assert(equal(first,",
-        "    data.push(67)\n    assert(equal(first,",
+        "    data.push(67).unwrap()\n    assert(equal(first,",
     );
     let diagnostic = vero::check_source(&conflict)
         .err()
@@ -2142,7 +2142,7 @@ fn insert[T](target: mut List[T], item: T) -> Result[void, PushError[T]] {
 fn main() -> Result[i64, AllocationError] {
     var values: List[Bytes] = List[_].new()
     var item = Bytes.new()
-    item.push(77)
+    item.push(77).unwrap()
     match insert(mut values, item) {
         Ok(()) => {},
         Err(refusal) => { return Err(refusal.error) }
@@ -2174,9 +2174,9 @@ fn byte_equality_compares_contents_of_independent_views() {
         r#"import std.bytes as byte
 fn main() -> i64 {
     var data = Bytes.new()
-    data.push(0xff)
-    data.push(0)
-    data.push(0x41)
+    data.push(0xff).unwrap()
+    data.push(0).unwrap()
+    data.push(0x41).unwrap()
     let view = data.view()
     assert(byte.equal(view.slice(0, 2), b"\xff\0"))
     assert(not byte.equal(view.slice(0, 2), b"\xffA"))

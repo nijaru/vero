@@ -6,17 +6,26 @@ fn forward[origin data](lines: List[line.Line[origin data]]) -> List[line.Line[o
 
 pub fn run() -> Result[i64, IoError] {
     var first = Bytes.new()
-    first.push(65)
+    first.push(65) catch _ => {
+        return Ok(1)
+    }
     var second = Bytes.new()
-    second.push(66)
+    second.push(66) catch _ => {
+        return Ok(1)
+    }
     {
-        var first_line = line.Line.new(mut first)
+        var first_line = line.Line.new(mut first) catch _ => {
+            return Ok(1)
+        }
         first_line.finish()
         var lines: List[line.Line] = List[_].new()
         lines.push(first_line) catch _ => {
             return Ok(1)
         }
-        lines.push(line.Line.new(mut second)) catch _ => {
+        let second_line = line.Line.new(mut second) catch _ => {
+            return Ok(1)
+        }
+        lines.push(second_line) catch _ => {
             return Ok(1)
         }
         let lines = forward(forward(lines))
@@ -24,8 +33,12 @@ pub fn run() -> Result[i64, IoError] {
     }
     print_view(first.view())?
     print_view(second.view())?
-    first.push(67)
-    first.push(10)
+    first.push(67) catch _ => {
+        return Ok(1)
+    }
+    first.push(10) catch _ => {
+        return Ok(1)
+    }
     print_view(first.view())?
     Ok(0)
 }

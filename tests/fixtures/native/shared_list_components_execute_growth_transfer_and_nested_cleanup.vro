@@ -5,7 +5,7 @@ fn forward[origin a](saved:List[ByteView[origin a]])->List[ByteView[origin a]]{m
 fn append_number(saved:mut List[i64])->void{saved.push(9).unwrap()}
 fn main()->Result[i64,IoError]{
 var data=Bytes.new()
-data.push(65)
+data.push(65).unwrap()
 var saved:List[ByteView]=List[_].new()
 append(mut saved,data.view())
 let view=first(ref saved)

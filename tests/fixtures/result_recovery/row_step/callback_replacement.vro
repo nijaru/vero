@@ -14,9 +14,9 @@ fn replace_row[origin data](row: Row[origin data], spare: ByteView[origin data])
 
 fn exercise(replace: bool) -> Result[void, IoError] {
     var label = Bytes.new()
-    label.push(b'A')
+    label.push(b'A').unwrap()
     var spare = Bytes.new()
-    spare.push(b'Z')
+    spare.push(b'Z').unwrap()
     let step: Step = if replace { replace_row } else { refuse }
     let outcome = step(Row { label: label.view(), token: Token { id: 20 } }, spare.view())
     let packed = fold.resolve(
@@ -32,8 +32,8 @@ fn exercise(replace: bool) -> Result[void, IoError] {
             print_view(b"\n")?
         },
     }
-    label.push(b'B')
-    spare.push(b'Y')
+    label.push(b'B').unwrap()
+    spare.push(b'Y').unwrap()
     print_view(label.view())?
     print_view(b"/")?
     print_view(spare.view())?

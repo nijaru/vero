@@ -2,11 +2,12 @@
 import std.alloc
 fn main()->i64{
     var buffer=Bytes.new()
-    match buffer.try_push(65){
+    match buffer.push(65){
         Ok(unit)=>{},
         Err(error)=>{return 1}
     }
-    match buffer.try_push(66){
+    let append: fnptr(mut Bytes, u8) -> Result[void, alloc.PushError[u8]] = Bytes.push
+    match append(mut buffer, 66){
         Ok(unit)=>{},
         Err(error)=>{return 2}
     }

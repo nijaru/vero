@@ -74,7 +74,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard[origin a]{view:ByteView[origin a]}\nimpl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=Bytes.new();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard[origin a]{view:ByteView[origin a]}\nimpl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{let _=print_int(self.view.len())}}\nfn main()->i64{var b=Bytes.new();let guard=id(Guard{view:b.view()});b.push(65).unwrap();0}",
         ),
         (
             "B004",
@@ -172,7 +172,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
         "fn keep[origin a](value:ref[a] Node[origin a],n:i64)->ref[a] Node[origin a]{value}",
     ] {
         let source = format!(
-            "{prefix}{header}\nfn main()->i64{{var bytes=Bytes.new();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
+            "{prefix}{header}\nfn main()->i64{{var bytes=Bytes.new();bytes.push(64).unwrap();let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65).unwrap();0}});let _=output.next.bytes.at(0);0}}"
         );
         let error = check_source(&source)
             .err()
@@ -182,7 +182,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
     }
     let directory = Directory::new();
     let source = format!(
-        "{prefix}fn keep[T](value:T,n:i64)->T{{value}}\nfn main()->i64{{var unrelated=Bytes.new();var bytes=Bytes.new();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{unrelated.push(65);0}});let _=print_i64(i64.from(output.next.bytes.at(0)));0}}"
+        "{prefix}fn keep[T](value:T,n:i64)->T{{value}}\nfn main()->i64{{var unrelated=Bytes.new();var bytes=Bytes.new();bytes.push(64).unwrap();let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{unrelated.push(65).unwrap();0}});let _=print_i64(i64.from(output.next.bytes.at(0)));0}}"
     );
     let binary = directory.build(&source, "prepared-shared-descendants");
     expect(&Command::new(binary).output().unwrap(), 0, b"64\n", b"");

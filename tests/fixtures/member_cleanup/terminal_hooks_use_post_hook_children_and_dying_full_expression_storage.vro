@@ -22,7 +22,7 @@ impl[origin a,origin b] Drop for Terminal[origin a,origin b]{
 fn one[origin a,origin b](x:Terminal[origin a,origin b])->List[Terminal[origin a,origin b]]{
     var xs:List[Terminal]=List[_].new();xs.push(x).unwrap();xs
 }
-fn source()->Bytes{var b=Bytes.new();b.push(65);b}
+fn source()->Bytes{var b=Bytes.new();b.push(65).unwrap();b}
 struct Typed[origin a,T]{p:mut[a] i64,item:T}
 impl[origin a,T] Drop for Typed[origin a,T]{
     fn drop(self:mut Typed[origin a,T])->void{deref self.p=deref self.p+1}

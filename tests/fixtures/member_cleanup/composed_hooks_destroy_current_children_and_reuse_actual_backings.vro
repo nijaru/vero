@@ -34,19 +34,19 @@ impl[origin a] Drop for Pair[origin a]{
     }
 }
 fn main()->Result[i64,IoError]{
-    var a=Bytes.new();a.push(65)
-    var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap()
+    var b=Bytes.new();b.push(66).unwrap()
     var first=0;var second=0
     {
         var xs:List[Counted]=List[_].new()
-        xs.push(Counted{writer:line.Line.new(mut a),count:mut first}).unwrap()
-        xs.push(Counted{writer:line.Line.new(mut b),count:mut second}).unwrap()
+        xs.push(Counted{writer:line.Line.new(mut a).unwrap(),count:mut first}).unwrap()
+        xs.push(Counted{writer:line.Line.new(mut b).unwrap(),count:mut second}).unwrap()
         let values=forward(xs)
         print_view(values[0].writer.get().view())?;print_view(b"\n")?
     }
     print_view(a.view())?;print_view(b.view())?
     print_i64(first)?;print_i64(second)?
-    a.push(67);a.push(10);print_view(a.view())?
+    a.push(67).unwrap();a.push(10).unwrap();print_view(a.view())?
     var n=0;var m=2
     {
         var xs:List[Pair]=List[_].new()

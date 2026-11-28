@@ -18,17 +18,17 @@ fn main()->Result[void,IoError]{
     change(mut value,10)
     print_i64(value)?
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     let borrow:fnptr(ref Bytes)->ByteView=view
     print_view(borrow(ref data))?
-    data.push(66)
+    data.push(66).unwrap()
     let part=borrow(ref data)
     print_view(part.slice(1,part.len()))?
     print_int(part.len())?
-    data.push(67)
+    data.push(67).unwrap()
     print_int(data.len())?
     let compare:fnptr(ref Row,ref Row)->bool=less
     let first=Row{key:b"a",rank:3}
-    {var short=Bytes.new();short.push(66);let second=Row{key:short.view(),rank:7};print_i64(if compare(ref first,ref second){1}else{0})?}
+    {var short=Bytes.new();short.push(66).unwrap();let second=Row{key:short.view(),rank:7};print_i64(if compare(ref first,ref second){1}else{0})?}
     Ok(())
 }

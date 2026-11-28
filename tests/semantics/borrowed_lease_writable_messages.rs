@@ -25,8 +25,8 @@ fn sources(text: bool) -> (String, String) {
         )
         .replace("print_view(saved)", "print_view(saved.as_bytes())")
         .replace(
-            "before.push(33);after.push(63)",
-            "before.push(255);after.push(255)",
+            "before.push(33).unwrap();after.push(63).unwrap()",
+            "before.push(255).unwrap();after.push(255).unwrap()",
         ),
     )
 }
@@ -106,19 +106,20 @@ fn writable_messages_retain_both_sources_outcomes_and_republished_resources() {
             }
         }
         for owner in ["before", "after"] {
-            let operation = format!("{owner}.push(254)");
+            let operation = format!("{owner}.push(254).unwrap()");
+            let access = format!("{owner}.push");
             let source = original.replace(
                 "    let saved=diagnostic.message",
                 &format!("    {operation}\n    let saved=diagnostic.message"),
             );
-            reject_at(&source, &operation, &operation);
+            reject_at(&source, &operation, &access);
             let needle = if text {
                 "print_view(saved.as_bytes())"
             } else {
                 "print_view(saved)"
             };
             let source = original.replace(needle, &format!("{operation};{needle}"));
-            reject_at(&source, &operation, &operation);
+            reject_at(&source, &operation, &access);
         }
     }
 }
@@ -150,12 +151,12 @@ fn initially_absent_message_slots_do_not_invent_opaque_suppliers() {
 fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
     let helper = include_str!("../fixtures/borrowed_lease_writable_messages/optional_recovery.vro");
     let main = include_str!("../fixtures/borrowed_lease_writable_messages/optional_main.vro")
-        .replace("var x=7;var y=9", "var x=Bytes.new();x.push(65);var y=Bytes.new();y.push(66)")
+        .replace("var x=7;var y=9", "var x=Bytes.new();x.push(65).unwrap();var y=Bytes.new();y.push(66).unwrap()")
         .replace("mut x", "x.view()")
         .replace("mut y", "y.view()")
         .replace("print_i64(deref deref actual.get())?", "print_view(deref actual.get())?;print_view(b\"\\n\")?")
         .replace("print_i64(deref deref lease.get())?", "print_view(deref lease.get())?;print_view(b\"\\n\")?")
-        .replace("x=11;y=13;print_i64(x+y)?", "x.push(33);y.push(33);print_view(x.view())?;print_view(b\"\\n\")?;print_view(y.view())?;print_view(b\"\\n\")?");
+        .replace("x=11;y=13;print_i64(x+y)?", "x.push(33).unwrap();y.push(33).unwrap();print_view(x.view())?;print_view(b\"\\n\")?;print_view(y.view())?;print_view(b\"\\n\")?");
     let directory = Directory::new();
     directory.write("pool.vro", POOL);
     directory.write("optional_recovery.vro", helper);
@@ -169,12 +170,13 @@ fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
     );
     let source = program(helper, &main);
     for owner in ["x", "y"] {
-        let operation = format!("{owner}.push(254)");
+        let operation = format!("{owner}.push(254).unwrap()");
+        let access = format!("{owner}.push");
         let conflict = source.replace(
             "        {let lease=a.checkout()",
             &format!("        {operation}\n        {{let lease=a.checkout()"),
         );
-        reject_at(&conflict, &operation, &operation);
+        reject_at(&conflict, &operation, &access);
     }
 }
 
@@ -191,19 +193,21 @@ fn swapped_shared_slots_keep_data_not_intermediate_storage_or_matching_opaque_ow
         b"",
     );
     for owner in ["before", "after"] {
-        let operation = format!("{owner}.push(255)");
+        let operation = format!("{owner}.push(255).unwrap()");
+        let access = format!("{owner}.push");
         let conflict = source.replace(
             "    print_view(saved)?",
             &format!("    {operation}\n    print_view(saved)?"),
         );
-        reject_at(&conflict, &operation, &operation);
+        reject_at(&conflict, &operation, &access);
     }
     for owner in ["first", "second"] {
-        let operation = format!("{owner}.push(255)");
+        let operation = format!("{owner}.push(255).unwrap()");
+        let access = format!("{owner}.push");
         let conflict = source.replace(
             "        print_view(deref actual.view)?",
             &format!("        {operation}\n        print_view(deref actual.view)?"),
         );
-        reject_at(&conflict, &operation, &operation);
+        reject_at(&conflict, &operation, &access);
     }
 }

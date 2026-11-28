@@ -15,20 +15,28 @@ spell that choice explicitly.
 Save this as `ownership.vro`:
 
 ```vero
+import std.alloc.AllocationError
+
 fn measure(data: ref Bytes) -> int {
     data.len()
 }
 
-fn finish(var data: Bytes) -> Bytes {
-    data.push(66)
-    data
+fn finish(var data: Bytes) -> Result[Bytes, AllocationError] {
+    data.push(66) catch refusal => {
+        return Err(refusal.error)
+    }
+    Ok(data)
 }
 
 fn main() -> Result[i64, IoError] {
     var data = Bytes.new()
-    data.push(65)
+    data.push(65) catch _ => {
+        return Ok(1)
+    }
     let length = measure(ref data)
-    let result = finish(data)
+    let result = finish(data) catch _ => {
+        return Ok(1)
+    }
     print_int(length)?
     print_int(result.len())?
     Ok(0)
@@ -42,11 +50,13 @@ cargo run --locked -- run ownership.vro
 
 The program prints `1` and `2`, each followed by LF. `measure` borrows without
 copying the bytes. `finish` takes their owner, appends one byte, and returns that
-owner. Its `var` permits modification of its own parameter storage; it does not
-turn the input into a borrowed argument. The returned value becomes `result`.
+owner or an `AllocationError` if growing the buffer is refused. Its `var` permits
+modification of its own parameter storage; it does not turn the input into a
+borrowed argument. The returned value becomes `result`.
 Trying to use `data` after its transfer rejects.
 
-The `?` propagates a printing failure rather than ignoring it. `Ok(0)` means
+`catch` handles allocation refusal locally, while `?` propagates a printing
+failure rather than ignoring it. `Ok(0)` means
 successful process completion. See [errors and control flow](language.md#expressions-control-flow-and-errors).
 
 ## Read bracketed parameters

@@ -38,7 +38,7 @@ fn descriptor[origin a](input: ByteView[origin a], witness: Result[ByteView[orig
     let wrapped: Result[ByteView, i64] = Ok(value)
     anchor_result(wrapped, witness)
     var local = Bytes.new()
-    local.push(9)
+    local.push(9).unwrap()
     value = local.view()
     i64.from(value.at(0))
 }

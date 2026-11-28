@@ -28,7 +28,7 @@ fn restore(input: Result[Bytes, Rejected]) -> Bytes {
         input
     }
 }
-fn payload(byte: u8) -> Bytes { var result = Bytes.new(); result.push(byte); result }
+fn payload(byte: u8) -> Bytes { var result = Bytes.new(); result.push(byte).unwrap(); result }
 fn combine(owner: Trace, value: i64) -> i64 {
     let _ = print_i64(1000)
     let _ = owner

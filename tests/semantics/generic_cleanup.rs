@@ -122,8 +122,8 @@ struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
 fn consume_pair[T](var values:Pair[T])->void{swap(mut values.left,mut values.right)}
 fn main()->Result[i64,IoError]{
-    var a=Bytes.new();a.push(65)
-    var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap()
+    var b=Bytes.new();b.push(66).unwrap()
     var second=Pool.new(mut b)
     {
         var first=Pool.new(mut a)
@@ -131,7 +131,7 @@ fn main()->Result[i64,IoError]{
         let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
         consume_pair(pair(left,right))
     }
-    a.push(67)
+    a.push(67).unwrap()
     print_view(a.view())?
     print_view(b"\n")?
     {
@@ -151,7 +151,7 @@ fn main()->Result[i64,IoError]{
         .err()
         .expect("the continuing second pool still retains B");
     assert_eq!(error.code, "B002", "{error:?}");
-    assert_eq!(&retained[error.span.start..error.span.end], "b.push(67)");
+    assert_eq!(&retained[error.span.start..error.span.end], "b.push");
 }
 
 #[test]
@@ -206,8 +206,8 @@ fn main()->i64{
             "old",
         ),
         (
-            "deref old.slot=Slot{item:mut fresh};fresh.push(70);let _=old.slot.item.len();0",
-            "fresh.push(70)",
+            "deref old.slot=Slot{item:mut fresh};fresh.push(70).unwrap();let _=old.slot.item.len();0",
+            "fresh.push",
         ),
     ] {
         let source = format!("{setup}\n{operation}\n}}");
@@ -235,8 +235,8 @@ fn main()->i64 {
 "#;
     for (operation, rejected) in [
         (
-            "consume(left,right);a.push(67);let _=first.checkout();0",
-            "a.push(67)",
+            "consume(left,right);a.push(67).unwrap();let _=first.checkout();0",
+            "a.push",
         ),
         (
             "let held=left.get().view();consume(left,right);let _=print_view(held);0",

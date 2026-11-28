@@ -13,7 +13,7 @@ impl Drop for Ticket {
 
 fn ticket(id: i64) -> Ticket {
     var label = Bytes.new()
-    label.push(65)
+    label.push(65).unwrap()
     Ticket {label, id}
 }
 

@@ -42,7 +42,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     for body in [
         "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:Bytes.new(),b:2},n:3};i64.from(a.len())+b",
         "let e=Event.Full(Outer{inner:Inner{a:Bytes.new(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{i64.from(a.len())+b}}",
-        "var e=Event.Full(Outer{inner:Inner{a:Bytes.new(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{i64.from(a.len())+b}}",
+        "var e=Event.Full(Outer{inner:Inner{a:Bytes.new(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65).unwrap();deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{i64.from(a.len())+b}}",
         "let Outer{..}=Outer{inner:Inner{a:Bytes.new(),b:2},n:3};0",
         "let Outer{inner:Inner{a:_,b:_},n:_,..}=Outer{inner:Inner{a:Bytes.new(),b:2},n:3};0",
     ] {
@@ -240,11 +240,11 @@ struct Outer{inner:Inner,unused:i64,spare:i64}
 enum Event{Full(Outer)}
 fn lend[origin a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
 fn main()->Result[i64,IoError]{
-    var data=Bytes.new();data.push(65)
+    var data=Bytes.new();data.push(65).unwrap()
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})
     print_i64(i64.from(lend(ref e).len()))?
     let n=match ref e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+i64.from(data.len())}}
-    match mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);deref n=7;()}}
+    match mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66).unwrap();deref n=7;()}}
     print_i64(n)?
     match e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}
     Ok(0)

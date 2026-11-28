@@ -9,7 +9,7 @@ pub struct PushError[T] {
     pub error: AllocationError
 }
 
-# Both allocating primitives return an inline status, even on allocator refusal.
+# Allocating primitives return an inline status, even on allocator refusal.
 fn allocation_result(status: i64) -> Result[void, AllocationError] {
     if status == 0 {
         Ok(())
@@ -37,15 +37,10 @@ impl Bytes {
         allocation_result(_bytes_try_extend(self, source))
     }
 
-    pub fn try_push(self: mut Bytes, value: u8) -> Result[void, PushError[u8]] {
-        match self.reserve(1) {
-            Ok(unit) => {
-            },
-            Err(error) => {
-                return Err(PushError {item: value, error: error})
-            }
+    pub fn push(self: mut Bytes, value: u8) -> Result[void, PushError[u8]] {
+        allocation_result(_bytes_try_push(self, value)) catch error => {
+            return Err(PushError {item: value, error: error})
         }
-        self.push(value)
         Ok(())
     }
 }

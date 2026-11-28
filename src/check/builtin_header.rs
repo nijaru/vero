@@ -30,7 +30,6 @@ impl BuiltinHeader {
             "view" => Builtin::View,
             "view_mut" => Builtin::ViewMut,
             "split_at_mut" => Builtin::SplitAtMut,
-            "push" => Builtin::BytesPush,
             "set" => Builtin::Set,
             _ => Self::integer_method(name)
                 .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown method {name}")))?,
@@ -175,6 +174,17 @@ impl BuiltinHeader {
                         referent: Box::new(Ty::Bytes),
                     },
                     Ty::Integer(ir::IntegerType::Int),
+                ],
+            ),
+            Builtin::TryPushBytes => (
+                Ty::Integer(ir::IntegerType::I64),
+                vec![
+                    Ty::Reference {
+                        origin: Origin::inferred(function, span, 1),
+                        access: ir::loans::Access::Exclusive,
+                        referent: Box::new(Ty::Bytes),
+                    },
+                    Ty::Integer(ir::IntegerType::U8),
                 ],
             ),
             Builtin::ListOperation(_) => {
@@ -357,9 +367,6 @@ impl BuiltinHeader {
                             vec![Ty::Integer(ir::IntegerType::Int)],
                         )
                     }
-                    Builtin::BytesPush if *receiver == Ty::Bytes => {
-                        (Ty::Unit, vec![Ty::Integer(crate::ir::IntegerType::U8)])
-                    }
                     Builtin::Set if *receiver == Ty::Bytes => (
                         Ty::Unit,
                         vec![
@@ -380,7 +387,7 @@ impl BuiltinHeader {
         let receiver = receiver.map(|ty| {
             let access = if matches!(
                 builtin,
-                Builtin::BytesPush | Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
+                Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
             ) {
                 ir::loans::Access::Exclusive
             } else if program.copyable(ty) {

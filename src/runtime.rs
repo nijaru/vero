@@ -652,22 +652,20 @@ pub unsafe extern "C" fn k_rt_bytes_data(handle: *const c_void) -> *const c_void
 /// # Safety
 /// handle points to the exclusively borrowed writable slot of a live Bytes owner.
 /// No view or other loan into its storage may remain live across mutation.
-/// location/len lend static diagnostic bytes through this call or a trap.
+/// Returns 0 on success, 1 on allocator refusal, or 2 on count overflow.
+/// Refusal preserves the owner, data pointer, length, capacity, and prefix.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_push(
-    handle: *mut *mut c_void,
-    value: u8,
-    location: *const c_void,
-    len: i64,
-) {
-    // SAFETY: the checked caller supplies a static diagnostic literal.
-    let location = unsafe { view(location, len) };
-    // SAFETY: the caller lends its initialized owner slot exclusively.
-    let bytes = unsafe { bytes_mut(&mut *handle) };
-    if bytes.len() == i64::MAX as usize {
-        report_trap(1, location);
+pub unsafe extern "C" fn k_rt_bytes_try_push(handle: *mut *mut c_void, value: u8) -> i64 {
+    // SAFETY: the initialized slot is exclusively borrowed.
+    let slot = unsafe { &mut *handle };
+    // SAFETY: reserve uses that same exclusive loan.
+    let status = unsafe { bytes_try_reserve(slot, 1) };
+    if status == 0 {
+        // SAFETY: reserving one byte established a live owner with spare capacity.
+        let bytes = unsafe { &mut *slot.cast::<Vec<u8>>() };
+        bytes.push(value);
     }
-    bytes.push(value);
+    status
 }
 
 /// # Safety
@@ -1395,18 +1393,67 @@ mod tests {
     }
 
     #[test]
+    fn byte_single_push_refuses_cleanly_and_uses_reserved_capacity() {
+        let mut empty = k_rt_bytes_new();
+        for after in [0, 1] {
+            let releases = DEALLOCATIONS.with(Cell::get);
+            let status = refuse_allocation(after, || {
+                // SAFETY: the slot is exclusive and live.
+                unsafe { k_rt_bytes_try_push(&mut empty, 65) }
+            });
+            assert_eq!(status, 1);
+            assert!(empty.is_null());
+            assert_eq!(DEALLOCATIONS.with(Cell::get) - releases, after);
+        }
+        // SAFETY: no view spans mutation, and the owner is dropped once.
+        unsafe {
+            assert_eq!(k_rt_bytes_try_push(&mut empty, 65), 0);
+            let owner = empty;
+            let data = k_rt_bytes_data(empty);
+            let capacity = (&*empty.cast::<Vec<u8>>()).capacity();
+            let remaining = capacity - 1;
+            let before = ALLOCATIONS.with(Cell::get);
+            for offset in 0..remaining {
+                assert_eq!(k_rt_bytes_try_push(&mut empty, (66 + offset) as u8), 0);
+            }
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(empty, owner);
+            assert_eq!(k_rt_bytes_data(empty), data);
+            assert_eq!(k_rt_bytes_len(empty), capacity as i64);
+
+            // Buffer is now full; the next push must reallocate. Refusal leaves
+            // the owner, data pointer, capacity, length, and prefix intact.
+            let status = refuse_allocation(0, || k_rt_bytes_try_push(&mut empty, 90));
+            assert_eq!(status, 1);
+            assert_eq!(empty, owner);
+            assert_eq!(k_rt_bytes_data(empty), data);
+            assert_eq!((&*empty.cast::<Vec<u8>>()).capacity(), capacity);
+            assert_eq!(k_rt_bytes_len(empty), capacity as i64);
+            assert_eq!(view(data, 1), &[65]);
+
+            // Retry succeeds and preserves the prefix.
+            assert_eq!(k_rt_bytes_try_push(&mut empty, 90), 0);
+            assert_eq!(k_rt_bytes_len(empty), (capacity + 1) as i64);
+            assert_eq!(
+                view(k_rt_bytes_data(empty), k_rt_bytes_len(empty))[capacity],
+                90
+            );
+            k_rt_bytes_drop(empty);
+        }
+    }
+
+    #[test]
     fn incremental_fallible_byte_growth_is_amortized() {
         let mut bytes = k_rt_bytes_new();
         let before = ALLOCATIONS.with(Cell::get);
-        // Match std.alloc's try_push route. A loose logarithmic bound protects
+        // Match std.alloc's Bytes.push route. A loose logarithmic bound protects
         // amortization without specifying an exact capacity or growth factor.
         let count = 8192_usize;
         // SAFETY: bytes is the unique initialized owner slot. No views remain
-        // live across reservation/push, and destruction consumes the owner once.
+        // live across push, and destruction consumes the owner once.
         unsafe {
             for _ in 0..count {
-                assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 1, ptr::null(), 0), 0);
-                k_rt_bytes_push(&mut bytes, 65, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, 65), 0);
             }
             assert_eq!(k_rt_bytes_len(bytes), count as i64);
             assert!(
@@ -1431,7 +1478,7 @@ mod tests {
             let before = ALLOCATIONS.with(Cell::get);
             assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8, ptr::null(), 0), 0);
             for byte in 0..8 {
-                k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, byte), 0);
             }
             assert_eq!(ALLOCATIONS.with(Cell::get), before);
             assert_eq!(bytes, owner);
@@ -1440,7 +1487,7 @@ mod tests {
             assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 32, ptr::null(), 0), 0);
             let before = ALLOCATIONS.with(Cell::get);
             for byte in 8..40 {
-                k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, byte), 0);
             }
             assert_eq!(ALLOCATIONS.with(Cell::get), before);
             assert_eq!(bytes, owner);
@@ -1486,7 +1533,7 @@ mod tests {
             let mut list = k_rt_list_new();
             for ordinal in 0..37 {
                 let mut bytes = k_rt_bytes_new();
-                k_rt_bytes_push(&mut bytes, ordinal as u8, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, ordinal as u8), 0);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -1545,7 +1592,7 @@ mod tests {
             for ordinal in 0..19 {
                 let mut inner = k_rt_list_new();
                 let mut bytes = k_rt_bytes_new();
-                k_rt_bytes_push(&mut bytes, ordinal as u8, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, ordinal as u8), 0);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -1767,7 +1814,7 @@ mod tests {
             let mut bytes = k_rt_bytes_new();
             assert_eq!(k_rt_bytes_len(bytes), 0);
             for value in [0, 127, 255] {
-                k_rt_bytes_push(&mut bytes, value, ptr::null(), 0);
+                assert_eq!(k_rt_bytes_try_push(&mut bytes, value), 0);
             }
             k_rt_bytes_set(bytes, 1, 128, ptr::null(), 0);
             let data = k_rt_bytes_data(bytes);

@@ -15,11 +15,11 @@ impl Counter {
 }
 pub struct Bag { data:Bytes }
 impl Bag {
-    pub fn new()->Bag { var b=Bytes.new();b.push(65);Bag{data:move b} }
+    pub fn new()->Bag { var b=Bytes.new();b.push(65).unwrap();Bag{data:move b} }
     pub fn len(self:ref Bag)->i64 { i64.from(self.data.len()) }
     pub fn try_len(self:ref Bag)->Result[i64,IoError] { Ok(i64.from(self.data.len())) }
     pub fn consume(self:Bag)->i64 { i64.from(self.data.len()) }
-    pub fn append(var self:Bag)->Bag { self.data.push(66);move self }
+    pub fn append(var self:Bag)->Bag { self.data.push(66).unwrap();move self }
 }
 impl Count { pub fn doubled(self:Count)->i64 { self.get()+self.get() } }
 pub enum Code { Ready(i64), Empty }

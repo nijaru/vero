@@ -294,9 +294,9 @@ struct Pair[T] {{ left:T, right:T }}
 fn pair[T](a:T,b:T)->Pair[T] {{ Pair{{left:a,right:b}} }}
 fn main()->Result[i64,IoError] {{
     var a=Bytes.new()
-    a.push(65)
+    a.push(65).unwrap()
     var b=Bytes.new()
-    b.push(66)
+    b.push(66).unwrap()
     var first=Pool.new(mut a)
     var second=Pool.new(mut b)
     {{
@@ -329,13 +329,13 @@ fn main()->Result[i64,IoError] {{
     );
     let retained = source.replace(
         "    {\n        let right=match second.checkout()",
-        "    b.push(67)\n    {\n        let right=match second.checkout()",
+        "    b.push(67).unwrap()\n    {\n        let right=match second.checkout()",
     );
     let error = check_source(&retained)
         .err()
         .expect("the later pool use retains its published backing after both carriers end");
     assert_eq!(error.code, "B002", "{error:?}");
-    assert_eq!(&retained[error.span.start..error.span.end], "b.push(67)");
+    assert_eq!(&retained[error.span.start..error.span.end], "b.push");
 }
 
 #[test]

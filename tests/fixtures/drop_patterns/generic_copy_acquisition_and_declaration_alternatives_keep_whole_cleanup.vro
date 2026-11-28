@@ -14,10 +14,10 @@ impl Drop for Single {
 fn main() -> i64 {
     let _ = print_i64(extract(Tagged { value: 4 }))
     var data = Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     let view = extract(Tagged { value: data.view() })
     let _ = print_view(view)
-    data.push(66)
+    data.push(66).unwrap()
     let _ = print_int(data.len())
     let Single.Value(n) | Single.Value(n) = Single.Value(6)
     let _ = print_i64(n)

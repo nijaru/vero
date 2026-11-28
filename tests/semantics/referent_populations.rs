@@ -32,7 +32,7 @@ fn native_returned_populations_preserve_typed_pointees_through_helpers_and_loops
 #[test]
 fn returned_pointee_readiness_preserves_readonly_paths_and_outside_loans() {
     let setup = r#"
-var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
+var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
 var left=Cell{slot:Slot.Empty};var right=Cell{slot:Slot.Empty}
 var items:List[Packet]=List[_].new()
 items.push(Packet{cell:mut left,data:mut a}).unwrap()
@@ -41,9 +41,9 @@ var out=identity(relay(items))
 "#;
     for (tail, code, conflicting_use) in [
         (
-            "let shared=ref out;shared[0].data.push(9);Ok(0)",
+            "let shared=ref out;shared[0].data.push(9).unwrap();Ok(0)",
             "B004",
-            "shared[0].data.push(9)",
+            "shared[0].data.push",
         ),
         (
             "let held=out[0].data.view();let _=out;print_view(held)?;Ok(0)",
@@ -51,9 +51,9 @@ var out=identity(relay(items))
             "out",
         ),
         (
-            "a.push(67);print_view(out[0].data.view())?;Ok(0)",
+            "a.push(67).unwrap();print_view(out[0].data.view())?;Ok(0)",
             "B002",
-            "a.push(67)",
+            "a.push",
         ),
         (
             "let held=out[0].data.view();var n=0;while n<2{out=relay(out);n=n+1};print_view(held)?;Ok(0)",

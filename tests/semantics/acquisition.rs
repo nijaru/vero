@@ -110,7 +110,7 @@ fn record_shorthand_uses_ordinary_lookup_acquisition_and_loans() {
             "moved",
         ),
         (
-            "var data=Bytes.new();let value=data.view();let held=Hold{value};data.push(1);i64.from(held.value.len())",
+            "var data=Bytes.new();let value=data.view();let held=Hold{value};data.push(1).unwrap();i64.from(held.value.len())",
             "B002",
             "loan",
         ),
@@ -173,7 +173,7 @@ fn main() -> Result[i64, IoError] {
     print_i64(before.first)?
     print_i64(first)?
     var data = Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     let value = data.view()
     let held = Hold { value }
     print_view(value)?
@@ -294,7 +294,7 @@ fn edit(value: mut i64) -> void { deref value = 8 }
         ),
         ("let p:ref i64=identity(7);deref p", "B003"),
         (
-            "var data=Bytes.new();let view=bytes_view(data);data.push(7);i64.from(view.len())",
+            "var data=Bytes.new();let view=bytes_view(data);data.push(7).unwrap();i64.from(view.len())",
             "B002",
         ),
     ] {

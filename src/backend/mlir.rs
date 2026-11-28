@@ -1948,20 +1948,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::Slice | Builtin::TrySlice | Builtin::TrySliceElements => {
                 self.slice_view(args, ty, !matches!(builtin, Builtin::Slice))
             }
-            Builtin::BytesPush => {
-                let (site, length) = self.location();
+            Builtin::TryPushBytes => {
                 let byte = self.load(&args[1]);
-                self.rt(
-                    "k_rt_bytes_push",
-                    &[
-                        (&args[0].ptr, PTR),
-                        (&byte, "i8"),
-                        (&site, PTR),
-                        (&length, "i64"),
-                    ],
-                    None,
-                );
-                self.unit()
+                let status = self
+                    .rt(
+                        "k_rt_bytes_try_push",
+                        &[(&args[0].ptr, PTR), (&byte, "i8")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.materialize(ty, &status)
             }
             Builtin::ListOperation(operation) => {
                 let (site, length) = self.location();
@@ -2145,12 +2141,12 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_try_extend(!llvm.ptr, !llvm.ptr, i64) -> i64
+  llvm.func @k_rt_bytes_try_push(!llvm.ptr, i8) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_text_count_scalars(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
-  llvm.func @k_rt_bytes_push(!llvm.ptr, i8, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8, !llvm.ptr, i64)
   llvm.func @k_rt_slice_status(i64, i64, i64) -> i64
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64

@@ -816,9 +816,9 @@ leaves are not implemented.
 
 ```vero
 fn size(ref input: Bytes) -> int { input.len() }
-fn append(mut input: Bytes, byte: u8) -> void { input.push(byte) }
+fn append(mut input: Bytes, byte: u8) -> Result[void, alloc.PushError[u8]] { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
-fn extend(var input: Bytes) -> Bytes { input.push(65); input }
+fn mark(var input: Bytes) -> Bytes { input.set(0, 65); input }
 ```
 
 Write `append(mut buffer,65)` to lend and `consume(buffer)` to transfer.
@@ -1967,12 +1967,11 @@ original input may duplicate it. Structured native causes/writers are not delive
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
-| push(value) | Mutable List[T] -> Result[void,alloc.PushError[T]]; mutable Bytes -> void, trapping on failed growth |
+| push(value) | Mutable List[T] -> Result[void,alloc.PushError[T]]; mutable Bytes -> Result[void,alloc.PushError[u8]] |
 | set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
 | reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
 | extend_from_slice(source) | Mutable Bytes, ByteView source -> Result[void,alloc.AllocationError] |
-| try_push(value) | Mutable Bytes -> Result[void,alloc.PushError[u8]], returning the uninserted byte on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
@@ -2155,16 +2154,17 @@ The source descriptor may be reused afterward. A destination-backed source view
 conflicts with the mutable receiver, so self-copy rejects rather than snapshotting.
 There is no `Bytes.try_extend_from_slice` alias.
 
-Bytes.try_push reserves one insertion before mutating. Success appends the byte;
-refusal preserves owner, length, contents, and capacity and returns the actual
-uninserted byte in an ordinary public-field PushError record
-`{ item: u8, error: AllocationError }`. Packaging the error allocates and destroys
-nothing, and PushError has no Drop. The insertion uses the successful reservation
-before calling the still-trapping `Bytes.push` with covered capacity.
+`Bytes.push` reserves one byte before mutating, in one runtime call. Success
+appends the byte; refusal preserves owner, length, contents, and capacity and
+returns the uninserted byte in an ordinary public-field `PushError` record
+`{ item: u8, error: AllocationError }`. Packaging the error allocates and
+destroys nothing, and `PushError` has no `Drop`. Covered capacity performs no
+further allocation. The result is must-use; there is no `Bytes.try_push` alias
+or trapping byte push.
 
 Both methods expose ordinary source interfaces without granting stronger caller-side
-ownership effects. Bytes remains distinct from `List[u8]`; single-byte insertion and
-other fatal byte/text copy and growth APIs have not finished migrating.
+ownership effects. Bytes remains distinct from `List[u8]`; fatal Text copy and
+append APIs have not finished migrating.
 
 ### Owning text
 
@@ -2348,8 +2348,9 @@ implemented target storage/dispatch route.
 
 The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
-List growth, compact Text copies, freeze and interpolation. List growth and bulk Bytes append already report typed refusal. The remaining
-`Bytes.try_push` and fatal byte/text growth and copy APIs are not intended
+List growth, compact Text copies, freeze and interpolation. List growth and Bytes
+growth (`reserve`, `push`, and `extend_from_slice`) already report typed refusal.
+The remaining fatal Text copy and append APIs are not intended
 compatibility aliases. Empty allocation-free constructors remain plain. Source-only specimen
 reconciliation adds no checking, native refusal injection or cost evidence.
 

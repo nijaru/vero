@@ -84,7 +84,7 @@ fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
             "B003",
         ),
         (
-            "var data=Bytes.new();var saved=List[_].new();saved.push(data.view()).unwrap();data.push(65);i64.from(saved[0].len())",
+            "var data=Bytes.new();var saved=List[_].new();saved.push(data.view()).unwrap();data.push(65).unwrap();i64.from(saved[0].len())",
             "B002",
         ),
         (
@@ -118,7 +118,7 @@ fn main() -> Result[i64, IoError] {
     let next RESULT_TYPE = Ok(Item { id: 22 })
     print_i64(consume(next))?
     var data = Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     var views VIEW_TYPE = List[_].new()
     views.push(b"B").unwrap()
     views.push(data.view()).unwrap()

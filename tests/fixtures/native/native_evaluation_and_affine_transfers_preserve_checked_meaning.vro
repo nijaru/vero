@@ -25,7 +25,7 @@ fn main() -> Result[i64, IoError] {
     var pair = Pair { left: 1, right: 2 }
     print_i64(both(mut pair.left, mut pair.right))?
     var input = Bytes.new()
-    input.push(0)
+    input.push(0).unwrap()
     input.set(0, 65)
     let data = owned(move input)
     print_i64(taken(data.view()))?
@@ -41,7 +41,7 @@ print_view(b"\n")? },
     while i < 2 {
         let n = view.len()
         view = initial.view()
-        storage.push(1)
+        storage.push(1).unwrap()
         view = storage.view()
         i = i + 1
     }

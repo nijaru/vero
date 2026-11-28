@@ -2,7 +2,7 @@ import "pool.vro"
 import "messages.vro"
 fn exercise(good:bool)->Result[i64,IoError]{
     var x=7;var y=9
-    var message=Bytes.new();message.push(109)
+    var message=Bytes.new();message.push(109).unwrap()
     {
         var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
@@ -11,7 +11,7 @@ fn exercise(good:bool)->Result[i64,IoError]{
             let diagnostic=messages.Diagnostic{code:41,message:message.view()}
             let outcome=messages.attempt(good,diagnostic,left,right)
             let actual=messages.recover(outcome)
-            message.push(33)
+            message.push(33).unwrap()
             print_i64(deref deref actual.get())?
         }
         {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}

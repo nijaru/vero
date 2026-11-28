@@ -54,9 +54,9 @@ fn main()->i64{{
     let _=print_i64(observed)
     let _=print_i64(n)
     var a=Bytes.new()
-    a.push(65)
+    a.push(65).unwrap()
     var b=Bytes.new()
-    b.push(66)
+    b.push(66).unwrap()
     var view:ByteView=a.view()
     let before=snapshot(mut view,ref b)
     let _=print_view(before)
@@ -128,7 +128,7 @@ fn add(a:i64,b:i64)->i64{a+b}
 struct Read[origin a]{value:ByteView[origin a]}
 impl[origin a] Drop for Read[origin a]{fn drop(self:mut Read[origin a])->void{}}
 struct Grow[origin a]{value:mut[a] Bytes}
-impl[origin a] Drop for Grow[origin a]{fn drop(self:mut Grow[origin a])->void{self.value.push(66)}}
+impl[origin a] Drop for Grow[origin a]{fn drop(self:mut Grow[origin a])->void{self.value.push(66).unwrap()}}
 fn main()->i64{
     var data=Bytes.new()
     var read=Read{value:b"S"}
@@ -318,7 +318,7 @@ impl[origin slot,origin data] Drop for Carrier[origin slot,origin data]{
 {declarations}
 fn main()->Result[i64,IoError]{{
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     var target:ByteView=b"S"
     {{let carrier=Carrier{{target:mut target,item:data.view()}}}}
     print_view(target)?
@@ -330,8 +330,8 @@ fn main()->Result[i64,IoError]{{
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"A", b"");
     for body in [
-        "var data=Bytes.new();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};let moved=move data;i64.from(target.len())",
-        "var data=Bytes.new();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};data.push(66);i64.from(target.len())",
+        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};let moved=move data;i64.from(target.len())",
+        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};data.push(66).unwrap();i64.from(target.len())",
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()

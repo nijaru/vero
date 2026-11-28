@@ -1,8 +1,8 @@
 import "../../../examples/resources/pool.vro" as pool
 import "product.vro" as product
 fn main()->Result[i64,IoError]{
-    var a=Bytes.new();a.push(65)
-    var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap()
+    var b=Bytes.new();b.push(66).unwrap()
     {
         var first=pool.Pool.new(mut a)
         var second=pool.Pool.new(mut b)
@@ -28,8 +28,8 @@ fn main()->Result[i64,IoError]{
             print_view(b"\n")?
         }
     }
-    a.push(67)
-    b.push(68)
+    a.push(67).unwrap()
+    b.push(68).unwrap()
     print_view(a.view())?
     print_view(b"\n")?
     print_view(b.view())?

@@ -11,7 +11,7 @@ fn main()->Result[i64,IoError]{
     match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
     print_i64(no_error(Ok(8))?)?
     var b=Bytes.new()
-    b.push(65)
+    b.push(65).unwrap()
     print_i64(measure(Choice.Present(move b)))?
     Ok(0)
 }

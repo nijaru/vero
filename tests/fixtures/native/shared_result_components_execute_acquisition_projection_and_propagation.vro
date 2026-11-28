@@ -9,7 +9,7 @@ fn mixed[origin a](r: Result[ByteView[origin a], Bytes]) -> Result[ByteView[orig
 fn save[origin a](r: mut Result[ByteView[origin a], void], v: ByteView[origin a]) -> void { deref r = Ok(v) }
 fn main() -> Result[i64, IoError] {
 var data = Bytes.new()
-data.push(65)
+data.push(65).unwrap()
 let r1: Result[ByteView, ByteView] = Ok(data.view())
 match round(r1) { Ok(v) => { print_view(v)? }, Err(v) => { print_view(v)? } }
 print_view(b"\n")?
@@ -29,7 +29,7 @@ save(mut r7, b"stored\n")
 match r7 { Ok(v) => { print_view(v)? }, Err(e) => { () } }
 let nested: Result[Result[ByteView, void], void] = Ok(Ok(b"nested\n"))
 match nested { Ok(payload) => { match payload { Ok(v) => { print_view(v)? }, Err(e) => { () } } }, Err(e) => { () } }
-data.push(66)
+data.push(66).unwrap()
 print_i64(i64.from(data.len()))?
 Ok(0)
 }

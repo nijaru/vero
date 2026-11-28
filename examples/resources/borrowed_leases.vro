@@ -9,9 +9,13 @@ fn dispose[T](items: List[T]) {
 
 pub fn run() -> Result[i64, IoError] {
     var a = Bytes.new()
-    a.push(65)
+    a.push(65) catch _ => {
+        return Ok(5)
+    }
     var b = Bytes.new()
-    b.push(66)
+    b.push(66) catch _ => {
+        return Ok(5)
+    }
     {
         var first = pool.Pool.new(mut a)
         var second = pool.Pool.new(mut b)
@@ -82,8 +86,12 @@ pub fn run() -> Result[i64, IoError] {
         }
     }
     # The pools also have to end before their backing buffers can be reused.
-    a.push(67)
-    b.push(68)
+    a.push(67) catch _ => {
+        return Ok(5)
+    }
+    b.push(68) catch _ => {
+        return Ok(5)
+    }
     print_view(a.view())?
     print_view(b"\n")?
     print_view(b.view())?

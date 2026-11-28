@@ -12,8 +12,8 @@ impl[origin a] Drop for Read[origin a]{
 #[test]
 fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
     for body in [
-        "var data=Bytes.new();data.push(65);let read=Read{view:data.view()};0",
-        "var data=Bytes.new();data.push(65);{let read=Read{view:data.view()}};data.push(66);0",
+        "var data=Bytes.new();data.push(65).unwrap();let read=Read{view:data.view()};0",
+        "var data=Bytes.new();data.push(65).unwrap();{let read=Read{view:data.view()}};data.push(66).unwrap();0",
         "let read=Read{view:b\"static\"};let moved=move read;0",
         "let read=Read{view:b\"static\"};let Read{view}=move read;0",
         "var reads:List[Read[origin static]]=List[_].new();reads.push(Read{view:b\"static\"}).unwrap();0",
@@ -22,7 +22,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
     }
     for (body, code) in [
         (
-            "var data=Bytes.new();let read=Read{view:data.view()};data.push(65);0",
+            "var data=Bytes.new();let read=Read{view:data.view()};data.push(65).unwrap();0",
             "B002",
         ),
         (
@@ -42,7 +42,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
     }
     // Even an empty hook conservatively uses borrowed referents.
     let empty = "struct Read[origin a]{view:ByteView[origin a]}\nimpl[origin a] Drop for Read[origin a]{fn drop(self:mut Read[origin a])->void{}}";
-    let error=vero::check_source(&format!("{empty}\nfn main()->i64{{var data=Bytes.new();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
+    let error=vero::check_source(&format!("{empty}\nfn main()->i64{{var data=Bytes.new();let read=Read{{view:data.view()}};data.push(65).unwrap();0}}")).err().unwrap();
     assert_eq!(error.code, "B002");
     // A scalar result does not release a temporary receiver's cleanup loans.
     let method = "impl[origin a] Read[origin a]{fn size(self:ref Read[origin a])->int{self.view.len()}}\nfn add(a:int,b:int)->int{a+b}";
@@ -70,7 +70,7 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
         "let held=Outer{inner:Read{view:data.view()}}",
     ] {
         let error = vero::check_source(&format!(
-            "{declarations}\nfn main()->i64{{var data=Bytes.new();{wrapper};data.push(65);0}}"
+            "{declarations}\nfn main()->i64{{var data=Bytes.new();{wrapper};data.push(65).unwrap();0}}"
         ))
         .err()
         .unwrap();
@@ -89,7 +89,7 @@ fn borrowed_drop_keeps_readonly_dependencies_guarded() {
     let via = r#"
 struct Via[origin a,origin b]{view:ref[a] ByteView[origin b]}
 impl[origin a,origin b] Drop for Via[origin a,origin b]{fn drop(self:mut Via[origin a,origin b])->void{let _=print_view(deref self.view)}}
-fn main()->i64{var data=Bytes.new();let carrier=data.view();let via=Via{view:ref carrier};data.push(65);0}
+fn main()->i64{var data=Bytes.new();let carrier=data.view();let via=Via{view:ref carrier};data.push(65).unwrap();0}
 "#;
     assert_eq!(vero::check_source(via).err().unwrap().code, "B002");
     let hidden = r#"
@@ -122,21 +122,21 @@ impl[origin a] Drop for Maybe[origin a]{{fn drop(self:mut Maybe[origin a])->void
         "let batch:Batch[origin static]=Batch{items:List[_].new()};0",
         "let maybe:Maybe[origin static]=Maybe{item:Err(IoError.Read)};0",
         "let choice=Choice.Full(Read{view:b\"S\"});let moved=move choice;0",
-        "var data=Bytes.new();{let choice=Choice.Full(Read{view:data.view()})};data.push(65);0",
+        "var data=Bytes.new();{let choice=Choice.Full(Read{view:data.view()})};data.push(65).unwrap();0",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         (
-            "var data=Bytes.new();let choice=Choice.Full(Read{view:data.view()});data.push(65);0",
+            "var data=Bytes.new();let choice=Choice.Full(Read{view:data.view()});data.push(65).unwrap();0",
             "B002",
         ),
         (
-            "var data=Bytes.new();var choice:Choice=Choice.Empty;install(mut choice,data.view());data.push(65);0",
+            "var data=Bytes.new();var choice:Choice=Choice.Empty;install(mut choice,data.view());data.push(65).unwrap();0",
             "B002",
         ),
         (
-            "var data=Bytes.new();let batch={var items:List[Read]=List[_].new();items.push(Read{view:data.view()}).unwrap();Batch{items:move items}};data.push(65);0",
+            "var data=Bytes.new();let batch={var items:List[Read]=List[_].new();items.push(Read{view:data.view()}).unwrap();Batch{items:move items}};data.push(65).unwrap();0",
             "B002",
         ),
         (
@@ -229,7 +229,7 @@ fn error()->Result[void,IoError]{{Err(IoError.Read)}}
 fn fail[origin a](view:ByteView[origin a])->Result[i64,IoError]{{let read=Read{{view:view}};error()?;Ok(99)}}
 fn main()->i64{{
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     {{let pair=Pair{{view:data.view(),log:Log{{n:1}}}}}}
     take(Read{{view:b"B"}})
     match fail(data.view()){{Ok(_)=>{{}},Err(_)=>{{}}}}

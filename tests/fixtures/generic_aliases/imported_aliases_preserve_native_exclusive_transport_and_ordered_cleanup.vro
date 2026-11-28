@@ -21,7 +21,7 @@ fn main()->i64 {
         match value { Ok(g)=>{let _=print_i64(g.value)}, }
     }
     var buffer:types.Id=Bytes.new()
-    buffer.push(65)
+    buffer.push(65).unwrap()
     let _=print_view(buffer.view())
     0
 }

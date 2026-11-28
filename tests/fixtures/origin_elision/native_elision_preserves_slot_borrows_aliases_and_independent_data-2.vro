@@ -11,7 +11,7 @@ fn main()->Result[i64,IoError]{
     match v.fallible(ref row){Ok(value)=>{print_i64(deref value)?},Err(_)=>{return Ok(1)}}
     let escaped={let local=v.Row.new(b"XYZ");local.data()}
     print_int(escaped.len())?
-    var data=Bytes.new();data.push(65);data.push(66)
+    var data=Bytes.new();data.push(65).unwrap();data.push(66).unwrap()
     match v.marked(data.view()){
         v.Mark.Data(value)=>{print_int(value.len())?}
         v.Mark.Empty=>{return Ok(3)}

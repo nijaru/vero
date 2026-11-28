@@ -10,33 +10,33 @@ struct Wrap[T]{value:T}
 fn opaque[T](x:T)->void{}
 fn main()->Result[i64,IoError]{
     {let empty:List[line.Line[origin static]]=List[_].new();let _=forward(empty)}
-    var a=Bytes.new();a.push(65)
-    var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap()
+    var b=Bytes.new();b.push(66).unwrap()
     {
         var xs:List[line.Line]=List[_].new()
-        xs.push(line.Line.new(mut a)).unwrap();xs.push(line.Line.new(mut b)).unwrap()
+        xs.push(line.Line.new(mut a).unwrap()).unwrap();xs.push(line.Line.new(mut b).unwrap()).unwrap()
         var outer:List[List[line.Line]]=List[_].new();outer.push(xs).unwrap()
         nested(outer)
     }
-    var c=Bytes.new();c.push(67)
-    var d=Bytes.new();d.push(68)
+    var c=Bytes.new();c.push(67).unwrap()
+    var d=Bytes.new();d.push(68).unwrap()
     {
         var xs:List[Either]=List[_].new()
-        xs.push(Either.A(line.Line.new(mut c))).unwrap();xs.push(Either.B(line.Line.new(mut d))).unwrap()
+        xs.push(Either.A(line.Line.new(mut c).unwrap())).unwrap();xs.push(Either.B(line.Line.new(mut d).unwrap())).unwrap()
         variants(xs)
     }
-    var e=Bytes.new();e.push(69)
-    var f=Bytes.new();f.push(70)
+    var e=Bytes.new();e.push(69).unwrap()
+    var f=Bytes.new();f.push(70).unwrap()
     {
-        var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut e)).unwrap()
+        var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut e).unwrap()).unwrap()
         var outer:List[List[line.Line]]=List[_].new();outer.push(xs).unwrap()
-        var ys:List[Either]=List[_].new();ys.push(Either.B(line.Line.new(mut f))).unwrap()
+        var ys:List[Either]=List[_].new();ys.push(Either.B(line.Line.new(mut f).unwrap())).unwrap()
         opaque(Bag{nested:outer,variants:ys})
     }
-    var g=Bytes.new();g.push(71)
+    var g=Bytes.new();g.push(71).unwrap()
     {
         var xs:List[Wrap[Wrap[line.Line]]]=List[_].new()
-        xs.push(Wrap{value:Wrap{value:line.Line.new(mut g)}}).unwrap()
+        xs.push(Wrap{value:Wrap{value:line.Line.new(mut g).unwrap()}}).unwrap()
     }
     print_view(a.view())?;print_view(b.view())?;print_view(c.view())?
     print_view(d.view())?;print_view(e.view())?;print_view(f.view())?;print_view(g.view())?

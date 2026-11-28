@@ -90,15 +90,16 @@ fn observing_cleanup_alone_retains_both_eligible_message_backings() {
         let site = "        print_i64(diagnostic.code)?";
         assert_eq!(main.matches(site).count(), 1);
         for owner in ["before", "after"] {
-            let operation = format!("{owner}.push(254)");
+            let operation = format!("{owner}.push(254).unwrap()");
+            let access = format!("{owner}.push");
             let mutation = main.replace(site, &format!("{site}\n        {operation}"));
-            reject_at(&program(&helper, &mutation), &operation, &operation);
+            reject_at(&program(&helper, &mutation), &operation, &access);
         }
         // Without the observing hook both edits are legal in one program. Keep
         // them separate only for the negatives, where the first error masks the second.
         let mutation = main.replace(
             site,
-            &format!("{site}\n        before.push(254)\n        after.push(254)"),
+            &format!("{site}\n        before.push(254).unwrap()\n        after.push(254).unwrap()"),
         );
         vero::check_source(&program(&plain, &mutation)).unwrap();
     }
@@ -153,11 +154,11 @@ fn recovery_does_not_release_outcomes_pools_or_independent_message_copies() {
             &format!("    print_view({observed})?\n    Ok(0)"),
         );
         let operation = if text {
-            "before.push(255)"
+            "before.push(255).unwrap()"
         } else {
-            "before.push(67)"
+            "before.push(67).unwrap()"
         };
-        reject_at(&conflict, operation, operation);
+        reject_at(&conflict, operation, "before.push");
     }
 }
 
@@ -193,11 +194,11 @@ fn abandoned_calls_return_acquired_leases_without_destroying_the_borrowed_observ
     );
     main = main.replace(
         "        print_i64(diagnostic.code)?",
-        "        print_i64(diagnostic.code)?\n        before.push(90)",
+        "        print_i64(diagnostic.code)?\n        before.push(90).unwrap()",
     );
     reject_at(
         &program(RECOVERY, &main),
-        "before.push(90)",
-        "before.push(90)",
+        "before.push(90).unwrap()",
+        "before.push",
     );
 }

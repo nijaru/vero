@@ -10,7 +10,7 @@ fn forward[origin a](text:TextView[origin a])->TextView[origin a]{text}
 fn main()->i64{let text:TextView[origin static]="é";let raw:ByteView[origin static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
         r#"fn main()->i64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
         r#"fn choose[origin a,origin b](text:TextView[origin a],raw:ref[b] Bytes)->TextView[origin a]{text}
-fn main()->i64{var raw=Bytes.new();let text=choose("é",ref raw);raw.push(255);i64.from(text.count_scalars())}"#,
+fn main()->i64{var raw=Bytes.new();let text=choose("é",ref raw);raw.push(255).unwrap();i64.from(text.count_scalars())}"#,
     ] {
         vero::check_source(source).unwrap();
     }

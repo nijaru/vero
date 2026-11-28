@@ -3,10 +3,10 @@ import std.text
 type Text=text.Text
 struct Mark{number:i64}
 impl Drop for Mark{fn drop(self:mut Mark)->void{let _=print_i64(self.number)}}
-fn reject()->Result[i64,text.InvalidText]{let _guard=Mark{number:99};var raw=Bytes.new();raw.push(65);raw.push(255);let value=Text.from_bytes(move raw)?;Ok(i64.from(value.len()))}
+fn reject()->Result[i64,text.InvalidText]{let _guard=Mark{number:99};var raw=Bytes.new();raw.push(65).unwrap();raw.push(255).unwrap();let value=Text.from_bytes(move raw)?;Ok(i64.from(value.len()))}
 fn main()->Result[i64,text.InvalidText]{
     var raw=Bytes.new()
-    raw.push(195);raw.push(169)
+    raw.push(195).unwrap();raw.push(169).unwrap()
     var value=Text.from_bytes(move raw)?
     let _=print_i64(i64.from(value.len()))
     let _=print_i64(i64.from(value.count_scalars()))
@@ -24,7 +24,7 @@ fn main()->Result[i64,text.InvalidText]{
     empty.append("")
     let _=print_i64(i64.from(empty.view().count_scalars()))
     var invalid=Bytes.new()
-    invalid.push(65);invalid.push(255)
+    invalid.push(65).unwrap();invalid.push(255).unwrap()
     match Text.from_bytes(move invalid){
         Ok(value)=>{let _=move value;return Ok(6)},
         Err(error)=>{

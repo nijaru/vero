@@ -2,7 +2,7 @@ import std.process
 
 
 struct Buffers{data:Bytes,items:List[i64]}
-fn grow(value:mut Buffers)->void{value.data.push(65);value.items.push(7).unwrap()}
+fn grow(value:mut Buffers)->void{value.data.push(65).unwrap();value.items.push(7).unwrap()}
 fn through(target:mut Buffers)->void{grow(mut deref target)}
 fn main()->Result[i64,IoError]{
     let empty=process.args().get(0).ok_or(IoError.Argument)?

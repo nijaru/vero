@@ -109,7 +109,7 @@ fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
         include_str!("../../examples/resources/pool.vro")
     );
     let setup = r#"
-var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
+var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
 var first=Pool.new(mut a);var second=Pool.new(mut b)
 var items:List[Lease[mut Bytes]]=List[_].new()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
@@ -118,8 +118,8 @@ items.push(left).unwrap();items.push(right).unwrap()
 "#;
     for (operation, conflicting_use) in [
         (
-            "dispose(items);a.push(67);let _=first.checkout();Ok(0)",
-            "a.push(67)",
+            "dispose(items);a.push(67).unwrap();let _=first.checkout();Ok(0)",
+            "a.push",
         ),
         (
             "let held=items[0].get().view();dispose(items);print_view(held)?;Ok(0)",
@@ -224,10 +224,10 @@ let forwarded=forward(items)
     let backing = format!(
         r#"{declarations}
 fn main()->Result[i64,IoError]{{
-    var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {{{checkout}}}
-    a.push(67)
+    a.push(67).unwrap()
     let lease=first.checkout()
     Ok(0)
 }}
@@ -236,7 +236,7 @@ fn main()->Result[i64,IoError]{{
     let getter = format!(
         r#"{declarations}
 fn main()->Result[i64,IoError]{{
-    var a=Bytes.new();a.push(65);var b=Bytes.new();b.push(66)
+    var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
     var first=Pool.new(mut a);var second=Pool.new(mut b)
     {checkout}
     let held=forwarded[0].get().view()
@@ -265,7 +265,7 @@ fn exercise(first:bool)->i64{
 fn main()->i64{exercise(true)}
 "#;
     for (source, conflicting_use) in [
-        (backing.as_str(), "a.push(67)"),
+        (backing.as_str(), "a.push"),
         (getter.as_str(), "forwarded"),
         (outside, "deref a"),
     ] {

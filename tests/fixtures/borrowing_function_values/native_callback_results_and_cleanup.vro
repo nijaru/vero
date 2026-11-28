@@ -25,11 +25,11 @@ fn main()->Result[void,IoError]{
     {let f:fnptr(mut i64)->mut i64=exclusive;let p=f(mut value);deref p=deref p+1}
     print_i64(value)?
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     let get:for[origin slot,origin data] fnptr(ref[slot] Row[origin data])->ByteView[origin data]=key
     let view={let row=Row{key:data.view()};get(ref row)}
     print_view(view)?
-    data.push(66)
+    data.push(66).unwrap()
     let factory:fnptr()->fnptr(ref i64)->i64=reader
     let f=identity(factory())
     print_i64(f(ref n))?

@@ -16,7 +16,7 @@ impl Drop for Owner {
 fn make() -> Owner {
     let _ = print_i64(30)
     var bytes = Bytes.new()
-    bytes.push(65)
+    bytes.push(65).unwrap()
     Owner {bytes}
 }
 

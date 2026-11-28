@@ -32,12 +32,12 @@ fn main()->Result[i64,IoError] {
     rebind(mut link,b"gamma")
     print_view(link.first)?
     var left=Bytes.new()
-    left.push(65)
+    left.push(65).unwrap()
     var right=Bytes.new()
-    right.push(66)
+    right.push(66).unwrap()
     var pair=Link{first:left.view(),second:right.view()}
     pair.first=b"Z"
-    left.push(67)
+    left.push(67).unwrap()
     print_view(pair.second)?
     let n=17
     let point=Point{value:ref n,piece:b"point"}
@@ -48,7 +48,7 @@ fn main()->Result[i64,IoError] {
     entries.push(Link{first:b"list",second:b"element"}).unwrap()
     print_view(entries[0].first)?
     var data=Bytes.new()
-    data.push(1)
+    data.push(1).unwrap()
     let envelope=Envelope{link:Link{first:b"affine",second:b"owned"},payload:move data}
     let found=Maybe.Found(move envelope)
     print_i64(take(move found)?)?

@@ -31,9 +31,9 @@ fn main()->Result[i64,IoError]{
     print_i64(scalar)?
     print_i64(match 17{var n=>{n=n+2;n}})?
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     match Message.Data(data){Message.Data(var owned)=>{
-        owned.push(66)
+        owned.push(66).unwrap()
         print_view(owned.view())?
         print_view(b"\n")?
         owned=Bytes.new()

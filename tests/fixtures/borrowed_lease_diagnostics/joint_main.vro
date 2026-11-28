@@ -31,9 +31,9 @@ fn exercise[origin data](seed: ByteView[origin data], good: bool) -> Result[i64,
 
 fn main() -> Result[i64, IoError] {
     var seed = Bytes.new()
-    seed.push(65)
+    seed.push(65).unwrap()
     let _ = exercise(seed.view(), true)?
     let _ = exercise(seed.view(), false)?
-    seed.push(66)
+    seed.push(66).unwrap()
     Ok(0)
 }

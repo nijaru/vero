@@ -13,9 +13,9 @@ fn discard[T](value: T) -> void {}
 fn consume_list[T](values: List[T]) -> void {}
 fn run(mode: i64) -> Result[i64, IoError] {
     var a = Bytes.new()
-    a.push(65)
+    a.push(65).unwrap()
     var b = Bytes.new()
-    b.push(66)
+    b.push(66).unwrap()
     {
         var second = Slot {item: mut b}
         {
@@ -52,13 +52,13 @@ fn run(mode: i64) -> Result[i64, IoError] {
             print_view(b"\n")?
         }
         # Ending only first releases A; second still retains B.
-        a.push(67)
+        a.push(67).unwrap()
         print_view(a.view())?
         print_view(b"\n")?
         print_view(second.item.view())?
         print_view(b"\n")?
     }
-    b.push(68)
+    b.push(68).unwrap()
     print_view(b.view())?
     print_view(b"\n")?
     Ok(0)

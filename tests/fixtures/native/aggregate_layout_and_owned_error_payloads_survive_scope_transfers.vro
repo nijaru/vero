@@ -3,7 +3,7 @@ struct Bundle { mark: bool, data: Bytes, spare: List[Bytes] }
 enum Failure { Input(Bytes), Other }
 fn make() -> Bundle {
     var data = Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     var spare: List[Bytes] = List[_].new()
     spare.push(Bytes.new()).unwrap()
     Bundle { mark: true, data: move data, spare: move spare }

@@ -107,11 +107,11 @@ ordinary record; generated cleanup and affinity need no Text-specific route.
 There is no package discovery, source initialization, or alternate evaluator.
 
 The loader also includes `std.alloc` in the prelude. Its ordinary checked
-`Bytes.reserve` method and nominal `AllocationError` use the same receiver,
-Result, and cleanup rules as user declarations. `Bytes.extend_from_slice` also
-has an ordinary source interface, with an exclusive destination and a shared byte
-view. Its private primitive reserves and copies the whole input at the runtime
-boundary. `Bytes.try_push` still uses reservation followed by a covered push.
+`Bytes.reserve`, `Bytes.push`, and `Bytes.extend_from_slice` methods and nominal
+`AllocationError`/`PushError` records use the same receiver, Result, and cleanup
+rules as user declarations. Each method delegates to a private allocating primitive
+that reserves and mutates at one runtime boundary; there are no trapping `Bytes.push`
+or `Bytes.try_push` aliases.
 Bytes' member namespace belongs to the fixed library module, not an origin-binder
 namespace. Each private allocating primitive receives the writable owner slot and
 returns a scalar status; a failed payload or metadata allocation never publishes

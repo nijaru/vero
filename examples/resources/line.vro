@@ -1,11 +1,14 @@
+import std.alloc.AllocationError
+
 pub struct Line[origin data] {
     output: mut[data] Bytes,
     finished: bool,
 }
 
 impl [origin data] Line[origin data] {
-    pub fn new(output: mut[data] Bytes) -> Line[origin data] {
-        Line {output, finished: false}
+    pub fn new(output: mut[data] Bytes) -> Result[Line[origin data], AllocationError] {
+        output.reserve(1)?
+        Ok(Line {output, finished: false})
     }
 
     pub fn get[origin call](self: ref[call] Line[origin data]) -> ref[call] Bytes {
@@ -14,7 +17,8 @@ impl [origin data] Line[origin data] {
 
     pub fn finish(self: mut Line[origin data]) {
         if not self.finished {
-            self.output.push(10)
+            # `new` reserved this final LF; `output` is private and only read through `get`.
+            self.output.push(10).unwrap()
             self.finished = true
         }
     }

@@ -5,7 +5,7 @@ impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.number)}}
 fn main()->i64{
     let _guard=Guard{number:7}
     var target=Bytes.new()
-    target.push(65)
+    target.push(65).unwrap()
     match target.extend_from_slice(b"BC"){
         Ok(unit)=>{},
         Err(error)=>{return 1}

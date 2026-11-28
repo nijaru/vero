@@ -41,13 +41,13 @@ copy(ref row)}
     let equal:ref Row[origin static]=equivalent(pointer)
     print_view(equal.piece)?
     var left=Bytes.new()
-    left.push(67)
+    left.push(67).unwrap()
     var right=Bytes.new()
-    right.push(68)
+    right.push(68).unwrap()
     var pair=Row{piece:left.view(),other:right.view()}
     let alias=mut pair
     alias.piece=b"E"
-    left.push(70)
+    left.push(70).unwrap()
     print_view(alias.piece)?
     print_view(alias.other)?
     var target:Row[origin static]=Row{piece:b"old",other:b"unused"}
@@ -80,12 +80,12 @@ copy(ref row)}
     save_owned(mut owned,b"O")
     print_view(owned.piece)?
     let static_piece={var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     var piece=data.view()
     reset_slot(mut piece)}
     print_view(static_piece)?
     var data=Bytes.new()
-    data.push(66)
+    data.push(66).unwrap()
     var reset_target=Row{piece:data.view(),other:data.view()}
     print_view(reset_row(mut reset_target))?
     print_view(reset_target.other)?

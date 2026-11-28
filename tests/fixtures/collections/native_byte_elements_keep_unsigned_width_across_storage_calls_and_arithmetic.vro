@@ -6,7 +6,7 @@ fn index()->int{let _=print_i64(2);0}
 fn returned(view:ByteView)->Result[Octet,IoError]{Ok(view.at(0))}
 fn main()->Result[i64,IoError]{
     var b=Bytes.new()
-    b.push(marked(255,1))
+    b.push(marked(255,1)).unwrap()
     b.set(index(),marked(128,3))
     print_i64(i64.from(returned(b.view())?))?
     print_i64(i64.from(b.at(0).wrapping_add(127)))?
@@ -17,7 +17,7 @@ fn main()->Result[i64,IoError]{
     var i=0
     while i<256{
         let value=u8.from(i)
-        all.push(value);items.push(value).unwrap()
+        all.push(value).unwrap();items.push(value).unwrap()
         i=i+1
     }
     i=0

@@ -85,13 +85,13 @@ print_i64(deref original)?
 print_i64(repeated(true))?
 print_i64(repeated(false))?
 var data_a=Bytes.new()
-data_a.push(65)
+data_a.push(65).unwrap()
 var data_b=Bytes.new()
-data_b.push(66)
+data_b.push(66).unwrap()
 let escaped={
 var left=Row{piece:data_a.view(),payload:Bytes.new()}
 var right=Row{piece:data_b.view(),payload:Bytes.new()}
-right.payload.push(88)
+right.payload.push(88).unwrap()
 var current=mut left
 let Rows{current:current,previous:previous}=old_row(current,mut right)
 deref current=Row{piece:data_b.view(),payload:Bytes.new()}

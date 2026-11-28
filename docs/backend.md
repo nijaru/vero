@@ -228,7 +228,11 @@ on failure. Zero reservation allocates nothing.
 live `ByteView` source. It lowers through `std.alloc` to one
 `k_rt_bytes_try_extend(owner_slot, data, len) -> i64` call. The runtime uses the
 same reservation as `Bytes.reserve` and copies bytes only on success, without
-further allocation. An empty source does not allocate or publish an owner. The
+further allocation. An empty source does not allocate or publish an owner.
+`Bytes.push` likewise lowers through `std.alloc` to one
+`k_rt_bytes_try_push(owner_slot, value: i8) -> i64` call that reserves one byte
+through the same path before appending and leaves the owner, data pointer,
+capacity, and contents unchanged on refusal. The
 [language reference](language.md#bytes-and-builtins) owns the public insertion
 promise and remaining fatal-allocation APIs.
 
@@ -366,9 +370,10 @@ there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
-cleanup guarantee. List reservation and append report typed allocation refusal;
-append transfers the acquired item to the list on success or to the error on
-refusal. Infallible Bytes and Text growth still aborts on allocation failure.
+cleanup guarantee. List and Bytes reservation and growth report typed allocation refusal;
+`List.push` transfers the acquired item to the list on success or to the error on
+refusal, and `Bytes.push` returns the uninserted byte on refusal. Infallible Text
+copy and append still abort on allocation failure.
 
 File reads reject negative limits and check `limit + 1` against int.MAX and
 addressable storage before opening, returning TooLarge on failure. They detect a

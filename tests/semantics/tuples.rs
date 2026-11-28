@@ -498,7 +498,7 @@ fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_bac
         .replace("../../../examples/resources/pool.vro", "pool.vro")
         .replace(
             "        print_view(selected.get().view())?",
-            "        b.push(90)\n        print_view(selected.get().view())?",
+            "        b.push(90).unwrap()\n        print_view(selected.get().view())?",
         );
     let operation = "b.push(90)";
     let start = source.find(operation).unwrap();

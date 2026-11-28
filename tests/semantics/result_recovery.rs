@@ -1042,7 +1042,7 @@ fn recover[T](value:Result[T,T])->T{value catch error=>{error}}
 fn main()->Result[i64,IoError]{
     print_i64(choose(true) catch error=>{error+1})?;
     print_i64(choose(false) catch error=>{error+1})?;
-    var payload=Bytes.new();payload.push(65);
+    var payload=Bytes.new();payload.push(65).unwrap();
     let actual=recover[Bytes](Err(payload));
     print_i64(i64.from(actual.at(0)))?;
     Ok(0)

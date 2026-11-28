@@ -11,9 +11,13 @@ fn print_line(view: ByteView) -> Result[void, IoError] {
 
 pub fn run() -> Result[i64, IoError] {
     var a = Bytes.new()
-    a.push(65)
+    a.push(65) catch _ => {
+        return Ok(5)
+    }
     var b = Bytes.new()
-    b.push(66)
+    b.push(66) catch _ => {
+        return Ok(5)
+    }
     let saved = {
         var first = pool.Pool.new(a.view())
         var second = pool.Pool.new(b.view())
@@ -74,8 +78,12 @@ pub fn run() -> Result[i64, IoError] {
     }
     # This copy remains valid after the leases and pools end.
     print_line(saved)?
-    a.push(67)
-    b.push(68)
+    a.push(67) catch _ => {
+        return Ok(5)
+    }
+    b.push(68) catch _ => {
+        return Ok(5)
+    }
     print_line(a.view())?
     print_line(b.view())?
     Ok(0)

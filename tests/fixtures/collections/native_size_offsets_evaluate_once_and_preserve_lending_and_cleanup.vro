@@ -4,7 +4,7 @@ impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}}
 fn offset(mark:i64)->int{let _=print_i64(mark);1}
 fn main()->Result[i64,IoError]{
     var data=Bytes.new()
-    data.push(65);data.push(66);data.push(67)
+    data.push(65).unwrap();data.push(66).unwrap();data.push(67).unwrap()
     let length:int=data.len()
     print_i64(i64.from(length))?
     print_i64(i64.from(data.at(offset(1))))?

@@ -296,9 +296,9 @@ fn only_immediate_addresses_defer_exclusive_activation() {
 fn builtin_receivers_share_the_reservation_lifecycle() {
     for body in [
         "var values:List[int]=List[_].new();values.push(values.len()).unwrap();i64.from(values[0])",
-        "var bytes=Bytes.new();bytes.push(7);bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
-        "var bytes=Bytes.new();let view=bytes.view();bytes.push(u8.from(view.len()));i64.from(bytes.len())",
-        "var bytes=Bytes.new();let p=mut bytes;p.push(u8.from(p.len()));i64.from(p.len())",
+        "var bytes=Bytes.new();bytes.push(7).unwrap();bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
+        "var bytes=Bytes.new();let view=bytes.view();bytes.push(u8.from(view.len())).unwrap();i64.from(bytes.len())",
+        "var bytes=Bytes.new();let p=mut bytes;p.push(u8.from(p.len())).unwrap();i64.from(p.len())",
         "var bytes=Bytes.new();let p=mut bytes;p.push({return 8})",
     ] {
         vero::check_source(&format!("fn main()->i64{{{body}}}"))
@@ -306,18 +306,21 @@ fn builtin_receivers_share_the_reservation_lifecycle() {
     }
     for (body, code) in [
         (
-            "var bytes=Bytes.new();let view=bytes.view();bytes.push(1);i64.from(view.len())",
+            "var bytes=Bytes.new();let view=bytes.view();let _=bytes.push(1);i64.from(view.len())",
             "B002",
         ),
         (
-            "var bytes=Bytes.new();bytes.push({bytes.push(1);2});0",
+            "var bytes=Bytes.new();let _=bytes.push({let _=bytes.push(1);2});0",
             "B002",
         ),
         (
-            "var bytes=Bytes.new();(mut bytes).push(u8.from(bytes.len()));0",
+            "var bytes=Bytes.new();let _=(mut bytes).push(u8.from(bytes.len()));0",
             "B002",
         ),
-        ("var bytes=Bytes.new();let p=ref bytes;p.push(1);0", "B004"),
+        (
+            "var bytes=Bytes.new();let p=ref bytes;let _=p.push(1);0",
+            "B004",
+        ),
     ] {
         let error = vero::check_source(&format!("fn main()->i64{{{body}}}"))
             .err()

@@ -7,7 +7,7 @@ fn main()->Result[i64,IoError]{
     let row=Row{text:mark()}
     var raw=Bytes.new()
     let text=choose(row.text,ref raw)
-    raw.push(255)
+    raw.push(255).unwrap()
     print_i64(i64.from(text.len()))?
     print_i64(i64.from(text.count_scalars()))?
     print_view(bytes_of(text))?

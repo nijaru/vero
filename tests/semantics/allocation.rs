@@ -90,6 +90,10 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N002",
         ),
         (
+            "import std.alloc\nfn main()->i64{var b=Bytes.new();let _=alloc._bytes_try_push(b,65);0}",
+            "N002",
+        ),
+        (
             "impl Bytes{fn reserve(self:mut Bytes,n:int)->void{let _=n}}\nfn main()->i64{0}",
             "T",
         ),
@@ -164,11 +168,11 @@ fn bytes_bulk_append_reserves_first_copies_in_order_and_rejects_overlap() {
             "B",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65).unwrap();let view=b.view();let _=match b.extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
             "B002",
         ),
         (
-            "fn main()->i64{var b=Bytes.new();b.push(65);let view=b.view();let _=match b.extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
+            "fn main()->i64{var b=Bytes.new();b.push(65).unwrap();let view=b.view();let _=match b.extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
             "B002",
         ),
         (
@@ -188,14 +192,26 @@ fn bytes_bulk_append_reserves_first_copies_in_order_and_rejects_overlap() {
 }
 
 #[test]
-fn bytes_try_push_inserts_after_reservation_and_uses_a_record_error() {
+fn bytes_push_requires_handling_refusal_uses_a_record_error_and_has_no_try_push_alias() {
     let directory = Directory::new();
     let binary = directory.build(
         include_str!("../fixtures/allocation/bytes_try_push_inserts_after_reservation_and_uses_a_record_error.vro"),
-        "bytes-try-push",
+        "bytes-push",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"AB2\n7\n", b"");
-    let error = vero::check_source("fn main()->i64{let b=Bytes.new();let _=b.try_push(65);0}")
+    crate::rejected_at(
+        "fn main() { var b = Bytes.new(); b.push(65); () }",
+        "T003",
+        "unused must-use value",
+        "b.push(65)",
+    );
+    crate::rejected_at(
+        "fn main() { var b = Bytes.new(); let _ = b.try_push(65) }",
+        "N002",
+        "unknown method try_push",
+        "b.try_push(65)",
+    );
+    let error = vero::check_source("fn main()->i64{let b=Bytes.new();let _=b.push(65);0}")
         .err()
         .expect("fallible insertion still needs a writable receiver");
     assert!(error.code.starts_with('B'), "{error:?}");
@@ -428,7 +444,7 @@ fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     );
     for additional in ["-1", "int.MIN"] {
         let source = format!(
-            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=Bytes.new();b.push(65);let _=b.reserve(additional());0}}"
+            "struct Guard{{n:i64}}\nimpl Drop for Guard{{fn drop(self:mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->i64{{let _guard=Guard{{n:9}};var b=Bytes.new();b.push(65).unwrap();let _=b.reserve(additional());0}}"
         );
         let binary = directory.build(&source, "negative-capacity");
         expect(

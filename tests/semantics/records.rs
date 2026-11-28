@@ -165,7 +165,7 @@ import "rows.vro"
 fn append(buffer: mut Bytes, part: ByteView) -> void {
     var cursor = 0
     while cursor < part.len() {
-        buffer.push(part.at(cursor))
+        buffer.push(part.at(cursor)).unwrap()
         cursor = cursor + 1
     }
 }

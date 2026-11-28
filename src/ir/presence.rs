@@ -718,7 +718,7 @@ fn main()->i64{0}
     #[test]
     fn enclosing_retention_survives_derived_field_views() {
         let source = r#"
-fn make()->Bytes{var b=Bytes.new();b.push(65);b}
+fn make()->Bytes{var b=Bytes.new();b.push(65).unwrap();b}
 struct Inner{head:i64,payload:Bytes}
 struct Outer{inner:Inner,padding:i64}
 fn get(value:ref Outer)->ref Inner{ref value.inner}

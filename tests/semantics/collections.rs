@@ -10,8 +10,8 @@ fn collection_counts_offsets_and_byte_elements_use_native_types() {
         "fn length(b:ref Bytes)->int{b.len()}\nfn main()->i64{i64.from(length(ref Bytes.new()))}",
         "fn main()->i64{var xs:List[u8]=List[_].new();xs.push(7).unwrap();var i=0;let value=xs[i];i=i+1;let length:int=xs.len();i64.from(length+i)+i64.from(value)}",
         "fn slice[origin a](v:ByteView[origin a],start:int,end:int)->ByteView[origin a]{v.slice(start,end)}\nfn main()->i64{let length:int=slice(b\"AB\",0,2).len();i64.from(length)}",
-        "fn first(v:ByteView)->u8{v.at(0)}\nfn append(b:mut Bytes,byte:u8)->void{b.push(byte);b.set(0,byte)}\nfn main()->i64{var b=Bytes.new();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);i64.from(first(b.view()))}",
-        "fn main()->i64{var b=Bytes.new();b.push(u8.wrapping_from(256));b.set(0,u8.saturating_from(-1));i64.from(b.at(0))}",
+        "fn first(v:ByteView)->u8{v.at(0)}\nfn append(b:mut Bytes,byte:u8)->void{b.push(byte).unwrap();b.set(0,byte)}\nfn main()->i64{var b=Bytes.new();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);i64.from(first(b.view()))}",
+        "fn main()->i64{var b=Bytes.new();b.push(u8.wrapping_from(256)).unwrap();b.set(0,u8.saturating_from(-1));i64.from(b.at(0))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }
@@ -21,11 +21,11 @@ fn collection_counts_offsets_and_byte_elements_use_native_types() {
         "let length:i64=b\"A\".len();0",
         "let offset:i64=0;let _=b\"A\".at(offset);0",
         "let byte:i64=b\"A\".at(0);byte",
-        "var b=Bytes.new();let byte:i64=65;b.push(byte);0",
-        "var b=Bytes.new();b.push(65);let byte:i64=66;b.set(0,byte);0",
-        "var b=Bytes.new();b.push(256);0",
-        "var b=Bytes.new();b.push(-1);0",
-        "var b=Bytes.new();b.push(65);b.set(0,256);0",
+        "var b=Bytes.new();let byte:i64=65;b.push(byte).unwrap();0",
+        "var b=Bytes.new();b.push(65).unwrap();let byte:i64=66;b.set(0,byte);0",
+        "var b=Bytes.new();b.push(256).unwrap();0",
+        "var b=Bytes.new();b.push(-1).unwrap();0",
+        "var b=Bytes.new();b.push(65).unwrap();b.set(0,256);0",
     ] {
         let source = format!("fn main()->i64{{{body}}}");
         let error = match check_source(&source) {
@@ -114,7 +114,7 @@ fn native_size_offsets_trap_after_operands_without_unwinding() {
         ),
     ] {
         let source = format!(
-            "struct Log{{n:i64}}\nimpl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:i64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->u8{{let _=print_i64(2);66}}\nfn main()->i64{{let guard=Log{{n:9}};var data=Bytes.new();data.push(65);var items:List[i64]=List[_].new();items.push(7).unwrap();{body};0}}"
+            "struct Log{{n:i64}}\nimpl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:i64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->u8{{let _=print_i64(2);66}}\nfn main()->i64{{let guard=Log{{n:9}};var data=Bytes.new();data.push(65).unwrap();var items:List[i64]=List[_].new();items.push(7).unwrap();{body};0}}"
         );
         let binary = directory.build(&source, "native-bounds");
         expect(

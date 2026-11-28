@@ -156,7 +156,7 @@ fn main() -> i64 {
     match List[Row].get(ref rows, -1) { .None => {}, Some(_) => { return 2 } }
     let set = rows.get_mut(0)
     match set {
-        Some(row) => { row.contents.push(b'A') },
+        Some(row) => { row.contents.push(b'A').unwrap() },
         .None => { return 3 },
     }
     match rows.get(0) {
@@ -174,7 +174,7 @@ fn main() -> i64 {
     let binary = directory.build(source, "list-lookup");
     expect(&Command::new(binary).output().unwrap(), 0, b"7\n8\n", b"");
 
-    let conflict = "rows.push(Row { id: 9, contents: Bytes.new() })";
+    let conflict = "rows.push(Row { id: 9, contents: Bytes.new() }).unwrap()";
     let invalid = source.replace("match set {", &format!("{conflict}\n    match set {{"));
     rejected_at(&invalid, "B002", "live loan", conflict);
 }

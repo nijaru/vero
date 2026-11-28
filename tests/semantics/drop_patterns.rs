@@ -103,7 +103,7 @@ fn copy_patterns_do_not_allow_affine_extraction_source_reuse_or_loan_erasure() {
             "moved",
         ),
         (
-            "struct R[origin a]{view:ByteView[origin a]};impl[origin a] Drop for R[origin a]{fn drop(self:mut R[origin a])->void{let _=self.view.len()}};fn f()->int{var owner=Bytes.new();let R{view}=R{view:owner.view()};owner.push(65);view.len()}",
+            "struct R[origin a]{view:ByteView[origin a]};impl[origin a] Drop for R[origin a]{fn drop(self:mut R[origin a])->void{let _=self.view.len()}};fn f()->int{var owner=Bytes.new();let R{view}=R{view:owner.view()};owner.push(65).unwrap();view.len()}",
             "B002",
             "",
         ),

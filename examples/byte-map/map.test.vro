@@ -17,7 +17,9 @@ fn check_cache() -> i64 {
             .Vacant(slot) => {
                 builds = builds + 1
                 var data = Bytes.new()
-                data.push(key.at(0))
+                data.push(key.at(0)) catch _ => {
+                    return -1
+                }
                 match slot.try_insert(data) {
                     Ok(value) => {
                         value
@@ -38,7 +40,9 @@ fn check_cache() -> i64 {
 fn main() -> i64 {
     var table: ByteMap[origin static, Bytes] = ByteMap.empty()
     var initial = Bytes.new()
-    initial.push(42)
+    initial.push(42) catch _ => {
+        return 8
+    }
     match move table.try_insert(b"first", initial) {
         Ok(.None) => {
         },
@@ -47,7 +51,9 @@ fn main() -> i64 {
         }
     }
     var replacement = Bytes.new()
-    replacement.push(99)
+    replacement.push(99) catch _ => {
+        return 8
+    }
     match move table.try_insert(b"first", replacement) {
         Ok(Some(old)) => {
             assert(old.at(0) == 42)
@@ -58,7 +64,9 @@ fn main() -> i64 {
     }
     match move table.get_mut(b"first") {
         Some(value) => {
-            value.push(7)
+            value.push(7) catch _ => {
+                return 8
+            }
         },
         .None => {
             return 3
@@ -92,7 +100,9 @@ fn main() -> i64 {
         }
     }
     assert(existing.at(0) == 99)
-    existing.push(8)
+    existing.push(8) catch _ => {
+        return 8
+    }
     let inserted = match table.try_get_or_insert(b"second", Bytes.new()) {
         Ok(value) => {
             value
@@ -102,7 +112,9 @@ fn main() -> i64 {
         }
     }
     assert(inserted.len() == 0)
-    inserted.push(13)
+    inserted.push(13) catch _ => {
+        return 8
+    }
     assert(table.len() == 2)
     assert(table.value_at(0).at(2) == 8)
     assert(table.value_at(1).at(0) == 13)

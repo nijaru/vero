@@ -11,9 +11,9 @@ impl[origin a] Drop for Row[origin a] {
 }
 fn main() -> i64 {
     var a = Bytes.new()
-    a.push(b'A')
+    a.push(b'A').unwrap()
     var b = Bytes.new()
-    b.push(b'B')
+    b.push(b'B').unwrap()
     {
         var rows: List[Row] = List[_].new()
         rows.push(Row { id: 10, label: a.view() }).unwrap()
@@ -27,8 +27,8 @@ fn main() -> i64 {
         assert(view[0].id == 10 and view[0].label.at(0) == b'A')
         assert(view[1].id == 20 and view[1].label.at(0) == b'B')
     }
-    a.push(b'!')
-    b.push(b'!')
+    a.push(b'!').unwrap()
+    b.push(b'!').unwrap()
     0
 }
 "#;
@@ -72,7 +72,7 @@ impl Drop for Row {
 }
 fn row(id: i64, byte: u8) -> Row {
     var payload = Bytes.new()
-    payload.push(byte)
+    payload.push(byte).unwrap()
     Row { id, payload }
 }
 fn exchange(data: mut Slice[Row], index: int) {
@@ -153,11 +153,11 @@ struct Three[T]{first:T,second:T,third:T}
 fn three[T](first:T,second:T,third:T)->Three[T]{Three{first:first,second:second,third:third}}
 fn main()->Result[i64,IoError]{
     var a=Bytes.new()
-    a.push(65)
+    a.push(65).unwrap()
     var b=Bytes.new()
-    b.push(66)
+    b.push(66).unwrap()
     var c=Bytes.new()
-    c.push(67)
+    c.push(67).unwrap()
     var spare_a=Bytes.new()
     var spare_b=Bytes.new()
     var spare_c=Bytes.new()
@@ -173,9 +173,9 @@ fn main()->Result[i64,IoError]{
         swap(mut deref handles.second.slot,mut handles.second.item)
         swap(mut deref handles.third.slot,mut handles.third.item)
     }
-    spare_a.push(88)
-    spare_b.push(89)
-    spare_c.push(90)
+    spare_a.push(88).unwrap()
+    spare_b.push(89).unwrap()
+    spare_c.push(90).unwrap()
     print_view(spare_a.view())?
     print_view(spare_b.view())?
     print_view(spare_c.view())?
@@ -288,7 +288,7 @@ fn take_old[origin a](var a:mut[a] i64,b:mut[a] i64)->Refs[origin a]{let previou
             "B002",
         ),
         (
-            "var a=Bytes.new();var b=Bytes.new();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});b.push(65);i64.from(old.piece.len())",
+            "var a=Bytes.new();var b=Bytes.new();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(mut x,mut y);let old=replace(p,Row{piece:b\"N\"});b.push(65).unwrap();i64.from(old.piece.len())",
             "B002",
         ),
         (

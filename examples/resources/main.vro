@@ -78,14 +78,14 @@ pub fn run() -> Result[i64, IoError] {
             }
         }
         # Detachment outlives pool metadata, but still borrows backing.
-        detached.try_push(68) catch _ => {
+        detached.push(68) catch _ => {
             return Ok(9)
         }
         print_view(detached.view())?
         print_view(b"\n")?
     }
     # Only after every actual retainer ends may the original owner mutate.
-    backing.try_push(10) catch _ => {
+    backing.push(10) catch _ => {
         return Ok(9)
     }
     print_view(backing.view())?

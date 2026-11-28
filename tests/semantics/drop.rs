@@ -100,7 +100,7 @@ fn main()->Result[i64,IoError] {{
     deref pair.second=22
     print_i64(a+b)?
     var owner=Bytes.new()
-    owner.push(65)
+    owner.push(65).unwrap()
     print_i64(add(Pending{{guard:Log{{n:5}},reference:ref owner}}.value(),{{let taken=move owner;0}}))?
     Ok(0)
 }}
@@ -265,7 +265,11 @@ impl[origin a] Drop for ViewGuard[origin a]{
 fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
     for (wrapper, branch, access) in [
         (false, "if first{let _=guard}else{}", "let _=data"),
-        (false, "if first{let _=guard}else{}", "data.push(66)"),
+        (
+            false,
+            "if first{let _=guard}else{}",
+            "data.push(66).unwrap()",
+        ),
         (
             false,
             "match (if first{Branch.First}else{Branch.Second}){Branch.First=>{let _=guard},Branch.Second=>{}}",
@@ -285,7 +289,7 @@ fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
             "ViewGuard{view:data.view()}"
         };
         let source = format!(
-            "{VIEW_GUARD}\nstruct Outer[origin a]{{inner:ViewGuard[origin a]}}\nenum Branch{{First,Second}}\nfn exercise(first:bool)->void{{var data=Bytes.new();data.push(65);let guard={guard};{branch};{access}}}\nfn main()->i64{{exercise(false);0}}"
+            "{VIEW_GUARD}\nstruct Outer[origin a]{{inner:ViewGuard[origin a]}}\nenum Branch{{First,Second}}\nfn exercise(first:bool)->void{{var data=Bytes.new();data.push(65).unwrap();let guard={guard};{branch};{access}}}\nfn main()->i64{{exercise(false);0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -311,7 +315,7 @@ fn native_conditional_cleanup_and_replacement_destroy_only_initialized_owners() 
 {LOG}
 {VIEW_GUARD}
 fn observe(first:bool)->void{{
-    var data=Bytes.new();data.push(65)
+    var data=Bytes.new();data.push(65).unwrap()
     let guard=ViewGuard{{view:data.view()}}
     if first{{let _=guard}}else{{}}
     let _=print_i64(9)

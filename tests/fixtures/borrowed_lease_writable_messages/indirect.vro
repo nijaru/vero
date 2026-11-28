@@ -11,10 +11,10 @@ fn rotate[origin message,origin slot,origin data,T](diagnostic:mut Diagnostic[or
     item
 }
 fn exercise(which:bool)->Result[i64,IoError] {
-    var before=Bytes.new();before.push(65)
-    var after=Bytes.new();after.push(66)
-    var first=Bytes.new();first.push(67)
-    var second=Bytes.new();second.push(68)
+    var before=Bytes.new();before.push(65).unwrap()
+    var after=Bytes.new();after.push(66).unwrap()
+    var first=Bytes.new();first.push(67).unwrap()
+    var second=Bytes.new();second.push(68).unwrap()
     let saved={
         let before_view=before.view();let after_view=after.view()
         let first_view=first.view();let second_view=second.view()
@@ -26,12 +26,12 @@ fn exercise(which:bool)->Result[i64,IoError] {
         let actual=rotate(selected,ref left,ref right)
         a.code=a.code+100;b.code=b.code+100
         print_view(deref actual.view)?;print_view(b"\n")?
-        first.push(33);second.push(33)
+        first.push(33).unwrap();second.push(33).unwrap()
         print_i64(a.code+b.code)?
         if which{deref a.note.view}else{deref b.note.view}
     }
     print_view(saved)?;print_view(b"\n")?
-    before.push(33);after.push(33)
+    before.push(33).unwrap();after.push(33).unwrap()
     Ok(0)
 }
 fn main()->Result[i64,IoError]{let _=exercise(true)?;exercise(false)}

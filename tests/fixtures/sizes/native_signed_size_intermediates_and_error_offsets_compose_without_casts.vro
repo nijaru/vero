@@ -8,7 +8,7 @@ fn main()->Result[void,IoError]{
     match empty.try_slice(index,index){
         Ok(part)=>{let _=part;return Err(IoError.Read)},
         Err(error)=>{match error{
-            SliceError.Bounds=>{empty.push(65)},
+            SliceError.Bounds=>{empty.push(65).unwrap()},
             SliceError.Boundary(offset)=>{print_int(offset)?;return Err(IoError.Read)}
         }}
     }

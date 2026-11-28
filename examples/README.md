@@ -160,9 +160,10 @@ cargo run --locked -- run examples/resources/batch.vro
 ```
 
 It prints `A`, `A`, `B`, `A`, `C` on separate lines. Each writer borrows
-its actual backing Bytes. Explicit `finish` and Drop share an idempotent newline
-operation: the first writer is already finished, and collection cleanup finishes
-the second. Both original buffers are available after the collection ends.
+its actual backing Bytes and pre-reserves room for its final LF in `Line.new`,
+keeping explicit `finish` and Drop allocation-free while sharing an idempotent
+newline operation: the first writer is already finished, and collection cleanup
+finishes the second. Both original buffers are available after the collection ends.
 `lines[0].get()` reads through a short getter. Shared access to the List still
 cannot call `finish`; indexing no longer imposes a separate read-only-element rule.
 

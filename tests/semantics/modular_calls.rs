@@ -11,7 +11,9 @@ fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
             "fn reset[origin a](saved:mut ByteView[origin a],parent:mut[a] mut Bytes)->void{{{implementation}}}\n"
         );
         let setup = "var owner=Bytes.new();var parent=mut owner;var saved=b\"start\";reset(mut saved,mut parent);";
-        let bad = format!("{header}fn main()->i64{{{setup}parent.push(1);i64.from(saved.len())}}");
+        let bad = format!(
+            "{header}fn main()->i64{{{setup}parent.push(1).unwrap();i64.from(saved.len())}}"
+        );
         let error = check_source(&bad)
             .err()
             .expect("the declared interface may retain a parent view");
@@ -19,7 +21,7 @@ fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
         assert!(error.span.start >= bad.find("fn main").unwrap());
         // End the actual view first, not its type obligations or caller storage.
         check_source(&format!(
-            "{header}fn main()->i64{{{setup}let n=i64.from(saved.len());parent.push(1);n}}"
+            "{header}fn main()->i64{{{setup}let n=i64.from(saved.len());parent.push(1).unwrap();n}}"
         ))
         .unwrap();
     }

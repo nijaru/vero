@@ -251,7 +251,7 @@ fn looped()->i64{
 }
 fn inspect[T](v:ref T)->bool{true}
 fn generic[T](v:Result[T,T])->T{match v{Ok(x)|Err(x) if inspect(ref x)=>x,Ok(x)|Err(x)=>x}}
-fn byte_guard(v:Bytes)->i64{match v{var word if word.len()>0=>{word.push(67);i64.from(word.len())},_=>{0}}}
+fn byte_guard(v:Bytes)->i64{match v{var word if word.len()>0=>{word.push(67).unwrap();i64.from(word.len())},_=>{0}}}
 fn main()->Result[i64,IoError]{
     ordered(Pair{a:Trace{n:1},b:Trace{n:2},tag:true})
     var n=0
@@ -270,7 +270,7 @@ fn main()->Result[i64,IoError]{
     print_i64(match failure(Ok(Trace{n:91})){Ok(n)|Err(n)=>{n}})?
     print_i64(looped())?
     var bytes=Bytes.new()
-    bytes.push(65);bytes.push(66)
+    bytes.push(65).unwrap();bytes.push(66).unwrap()
     print_i64(byte_guard(bytes))?
     var number=8
     print_i64(match mut number{x if {let p=ref x;deref deref p>0}=>{deref x=deref x+1;deref x},_=>{0}})?

@@ -42,7 +42,19 @@ fn byte_bulk_append_uses_one_runtime_copy_boundary() {
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
     assert_eq!(text.matches("llvm.call @k_rt_bytes_try_extend(").count(), 1);
-    assert!(!text.contains("llvm.call @k_rt_bytes_push("));
+    assert!(!text.contains("llvm.call @k_rt_bytes_try_push("));
+}
+
+#[test]
+fn byte_single_push_uses_one_runtime_boundary() {
+    let graph = crate::load::memory(
+        "fn main() -> i64 { var b = Bytes.new(); b.push(65) catch _ => { return 1 }; 0 }",
+    )
+    .unwrap();
+    let program = crate::check::check(&graph.inputs).unwrap();
+    let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
+    assert_eq!(text.matches("llvm.call @k_rt_bytes_try_push(").count(), 1);
+    assert!(!text.contains("llvm.call @k_rt_bytes_try_reserve("));
 }
 
 #[test]

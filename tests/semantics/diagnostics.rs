@@ -182,7 +182,7 @@ fn loan_note_selects_an_overlapping_candidate() {
 
 #[test]
 fn loan_note_points_to_the_demanded_view_not_a_later_sibling_use() {
-    let source = "struct Views[origin a,origin b]{first:ByteView[origin a],other:ByteView[origin b]};fn f()->int{var data=Bytes.new();let other=Bytes.new();let v=Views{first:data.view(),other:other.view()};data.push(66);v.first.len()+v.other.len()}";
+    let source = "struct Views[origin a,origin b]{first:ByteView[origin a],other:ByteView[origin b]};fn f()->int{var data=Bytes.new();let other=Bytes.new();let v=Views{first:data.view(),other:other.view()};data.push(66).unwrap();v.first.len()+v.other.len()}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     let use_note = error
@@ -195,7 +195,7 @@ fn loan_note_points_to_the_demanded_view_not_a_later_sibling_use() {
 
 #[test]
 fn loan_note_can_point_back_to_a_use_on_the_next_iteration() {
-    let source = "fn f(flag:bool)->void{var data=Bytes.new();let v=data.view();while flag{let _=v.len();data.push(66)}}";
+    let source = "fn f(flag:bool)->void{var data=Bytes.new();let v=data.view();while flag{let _=v.len();data.push(66).unwrap()}}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     let note = error

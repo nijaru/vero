@@ -46,7 +46,7 @@ fn choose[T](byte: u8, left: T, right: T) -> T {
 
 fn owned(byte: u8) -> Owned {
     var data = Bytes.new()
-    data.push(byte)
+    data.push(byte).unwrap()
     Owned { bytes: data }
 }
 

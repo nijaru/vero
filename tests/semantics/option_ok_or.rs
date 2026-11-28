@@ -58,7 +58,7 @@ fn ok_or_acquires_the_error_even_when_the_receiver_is_some() {
 #[test]
 fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
     rejected_at(
-        "fn main()->i64{var data=Bytes.new();let selected=None[int].ok_or(data.view());data.push(1);let _=match selected{Ok(n)=>{n},Err(view)=>{view.len()}};0}",
+        "fn main()->i64{var data=Bytes.new();let selected=None[int].ok_or(data.view());data.push(1).unwrap();let _=match selected{Ok(n)=>{n},Err(view)=>{view.len()}};0}",
         "B002",
         "live loan",
         "data.push(1)",

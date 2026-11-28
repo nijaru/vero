@@ -6,9 +6,13 @@ fn forward[origin a](items: List[pool.Lease[origin a, Bytes]]) -> List[pool.Leas
 
 pub fn run() -> Result[i64, IoError] {
     var a = Bytes.new()
-    a.push(65)
+    a.push(65) catch _ => {
+        return Ok(5)
+    }
     var b = Bytes.new()
-    b.push(66)
+    b.push(66) catch _ => {
+        return Ok(5)
+    }
     var first = pool.Pool.new(a)
     var second = pool.Pool.new(b)
     {

@@ -69,17 +69,17 @@ fn cleanup_keeps_independent_copies_but_retires_the_destroyed_population() {
     for (name, source, code) in [
         (
             "readonly",
-            "fn main()->i64{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b)).unwrap();let shared=ref xs;shared[0].finish();0}",
+            "fn main()->i64{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b).unwrap()).unwrap();let shared=ref xs;shared[0].finish();0}",
             "B004",
         ),
         (
             "held",
-            "fn consume[origin a](xs:List[line.Line[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b)).unwrap();let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "fn consume[origin a](xs:List[line.Line[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[line.Line]=List[_].new();xs.push(line.Line.new(mut b).unwrap()).unwrap();let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
             "composed-held",
-            "struct Outer[origin a]{writer:line.Line[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{self.writer.finish()}}\nfn consume[origin a](xs:List[Outer[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[Outer]=List[_].new();xs.push(Outer{writer:line.Line.new(mut b)}).unwrap();let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "struct Outer[origin a]{writer:line.Line[origin a]}\nimpl[origin a] Drop for Outer[origin a]{fn drop(self:mut Outer[origin a])->void{self.writer.finish()}}\nfn consume[origin a](xs:List[Outer[origin a]])->void{}\nfn main()->Result[i64,IoError]{var b=Bytes.new();var xs:List[Outer]=List[_].new();xs.push(Outer{writer:line.Line.new(mut b).unwrap()}).unwrap();let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
@@ -89,7 +89,7 @@ fn cleanup_keeps_independent_copies_but_retires_the_destroyed_population() {
         ),
         (
             "retained",
-            "struct Item[origin a,origin b]{writer:line.Line[origin a],view:ByteView[origin b]}\nfn identity[T](x:T)->T{x}\nfn main()->Result[i64,IoError]{var a=Bytes.new();var b=Bytes.new();let saved={var xs:List[Item]=List[_].new();xs.push(Item{writer:line.Line.new(mut a),view:b.view()}).unwrap();identity(xs[0].view)};b.push(67);print_view(saved)?;Ok(0)}",
+            "struct Item[origin a,origin b]{writer:line.Line[origin a],view:ByteView[origin b]}\nfn identity[T](x:T)->T{x}\nfn main()->Result[i64,IoError]{var a=Bytes.new();var b=Bytes.new();let saved={var xs:List[Item]=List[_].new();xs.push(Item{writer:line.Line.new(mut a).unwrap(),view:b.view()}).unwrap();identity(xs[0].view)};let _=b.push(67);print_view(saved)?;Ok(0)}",
             "B002",
         ),
     ] {
@@ -149,4 +149,51 @@ fn unknown_owned_payloads_with_known_exclusive_frontiers_remain_staged() {
         error.contains(": T010: exclusive collection member cleanup with unknown owned payloads"),
         "{error}"
     );
+}
+
+#[test]
+fn line_constructor_refusal_keeps_the_borrowed_buffer_reusable_for_retry() {
+    let directory = Directory::new();
+    library(&directory);
+    let source = r#"
+import "line.vro"
+import std.alloc.AllocationError
+
+fn open_line[origin data](output: mut[data] Bytes) -> Result[line.Line[origin data], AllocationError] {
+    line.Line.new(output)
+}
+
+fn finish_with_retry(output: mut Bytes) -> Result[void, AllocationError] {
+    var writer = line.Line.new(mut deref output) catch _ => {
+        assert(output.len() == 1 and output.at(0) == 65)
+        let retry = line.Line.new(mut deref output)?
+        let _ = retry
+        return Ok(())
+    }
+    writer.finish()
+    Ok(())
+}
+
+fn main() -> Result[i64, IoError] {
+    var first = Bytes.new()
+    first.push(65) catch _ => { return Ok(1) }
+    finish_with_retry(mut first) catch _ => { return Ok(2) }
+    assert(first.len() == 2 and first.at(0) == 65 and first.at(1) == 10)
+    var second = Bytes.new()
+    second.push(66) catch _ => { return Ok(1) }
+    {
+        let writer = open_line(mut second) catch _ => {
+            assert(second.len() == 1 and second.at(0) == 66)
+            return Ok(3)
+        }
+        let _ = writer
+    }
+    assert(second.len() == 2 and second.at(0) == 66 and second.at(1) == 10)
+    print_view(first.view())?
+    print_view(second.view())?
+    Ok(0)
+}
+"#;
+    let binary = directory.build(source, "line-retry");
+    expect(&Command::new(binary).output().unwrap(), 0, b"A\nB\n", b"");
 }

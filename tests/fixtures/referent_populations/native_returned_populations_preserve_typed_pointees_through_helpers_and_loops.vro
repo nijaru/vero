@@ -1,8 +1,8 @@
 
 import "packets.vro"
 fn main()->Result[i64,IoError]{
- var a=Bytes.new();a.push(65)
- var b=Bytes.new();b.push(66)
+ var a=Bytes.new();a.push(65).unwrap()
+ var b=Bytes.new();b.push(66).unwrap()
  {
   var left=packets.Cell{slot:packets.Slot.Empty}
   var right=packets.Cell{slot:packets.Slot.Empty}
@@ -20,7 +20,7 @@ fn main()->Result[i64,IoError]{
    print_view(forwarded[1].data.view())?;print_view(b"\n")?
   }
  }
- a.push(67);b.push(68)
+ a.push(67).unwrap();b.push(68).unwrap()
  print_view(a.view())?;print_view(b"\n")?
  print_view(b.view())?;print_view(b"\n")?
  Ok(0)

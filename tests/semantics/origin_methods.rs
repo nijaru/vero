@@ -24,7 +24,7 @@ impl[origin bound] Token[origin bound] where origin bound:static {
 #[test]
 fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() {
     for body in [
-        "var b=Bytes.new();b.push(65);let row=Row.new(b.view());i64.from(row.read().len())",
+        "var b=Bytes.new();b.push(65).unwrap();let row=Row.new(b.view());i64.from(row.read().len())",
         "var b=Bytes.new();let row=Alias[origin _].new(b.view());i64.from(row.independent[origin static](b\"S\").len())",
         "let row=Row[origin static].new(b\"S\");row.size()",
         "var row=Row.new(b\"S\");row.bump();let p=row.borrow();deref p",
@@ -126,7 +126,7 @@ fn elided(value:ref i64)->ref i64{value}
     for body in [
         "let n=1;let p=Pair[origin static,origin static].new[origin static](b\"A\",b\"B\",b\"C\",ref n);i64.from(p.select[origin static](b\"S\",ref n).len())",
         "let n=1;let p=Alias[origin static,origin static].new[origin _](b\"A\",b\"B\",b\"C\",ref n);i64.from(Pair[origin static,origin static].select[origin static](ref p,b\"S\",ref n).len())",
-        "let n=1;var b=Bytes.new();b.push(65);let p=Alias[origin static,origin _].new[origin static](b.view(),b\"B\",b\"C\",ref n);i64.from(p.borrow[origin _]().len())",
+        "let n=1;var b=Bytes.new();b.push(65).unwrap();let p=Alias[origin static,origin _].new[origin static](b.view(),b\"B\",b\"C\",ref n);i64.from(p.borrow[origin _]().len())",
         "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",ref n);i64.from(Pair.borrow[origin _](ref p).len())",
         "let n=1;deref elided(ref n)",
     ] {
@@ -181,7 +181,7 @@ fn native_origin_methods_keep_lending_slot_cleanup_and_prefix_contracts() {
 import "row.vro" as r
 fn fail[origin a](row:r.Row[origin a])->Result[i64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[i64,IoError]{
-    var data=Bytes.new();data.push(65)
+    var data=Bytes.new();data.push(65).unwrap()
     var a=r.Alias[origin _].new_with[origin static](data.view(),b"S",ref 1)
     a.print()?
     print_view(a.independent[origin static](b"S"))?

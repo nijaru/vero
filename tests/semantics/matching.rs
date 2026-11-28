@@ -13,7 +13,7 @@ fn shared_packet(packet:ref Packet)->i64{
     match packet{Packet.Data(data)=>{i64.from(data.len())},Packet.Empty=>{0}}
 }
 fn exclusive_packet(packet:mut Packet)->i64{
-    match mut deref packet{Packet.Data(data)=>{data.push(66);i64.from(data.len())},Packet.Empty=>{0}}
+    match mut deref packet{Packet.Data(data)=>{data.push(66).unwrap();i64.from(data.len())},Packet.Empty=>{0}}
 }
 fn take_packet(packet:Packet)->Bytes{
     match packet{Packet.Data(data)=>{data},Packet.Empty=>{Bytes.new()}}
@@ -36,7 +36,7 @@ fn native_matching_defaults_to_consuming_and_borrows_explicitly() {
 {TYPES}
 fn main()->Result[i64,IoError]{{
     var packet=Packet.Data(Bytes.new())
-    match mut packet{{Packet.Data(data)=>{{data.push(65);()}},Packet.Empty=>{{()}}}}
+    match mut packet{{Packet.Data(data)=>{{data.push(65).unwrap();()}},Packet.Empty=>{{()}}}}
     let alias=same(ref packet)
     print_i64(shared_packet(alias))?;
     print_i64(exclusive_packet(mut packet))?;
@@ -102,7 +102,7 @@ fn keep_shared[origin a,T](value:ref[a] Result[T,i64])->ref[a] Result[T,i64]{{
 }}
 fn main()->Result[i64,IoError]{{
     var data=Bytes.new()
-    data.push(65)
+    data.push(65).unwrap()
     let data=fallback(Packet.Data(data))
     print_view(data.view())?
     print_view(b"\n")?
