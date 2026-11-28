@@ -75,6 +75,11 @@ impl Module {
             (Self::Alloc, "_bytes_try_extend") => Some(Builtin::TryExtendBytes),
             (Self::Alloc, "_bytes_try_push") => Some(Builtin::TryPushBytes),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
+            (Self::Text, "_frozen_text_view") => Some(Builtin::FrozenTextView),
+            (Self::Text, "_text_empty") => Some(Builtin::EmptyTextBacking),
+            (Self::Text, "_text_freeze") => Some(Builtin::FreezeTextBacking),
+            (Self::Text, "_text_share") => Some(Builtin::ShareTextBacking),
+            (Self::Text, "_text_recover_bytes") => Some(Builtin::RecoverTextBytes),
             _ => None,
         }
     }

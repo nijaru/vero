@@ -8,13 +8,13 @@ struct Input[T] {
 }
 
 struct Document[T] {
-    source: text.Text,
+    source: text.TextBuilder,
     state: T,
     value: int,
 }
 
 struct Unparsed[T] {
-    source: text.Text,
+    source: text.TextBuilder,
     state: T,
     cause: num.ParseIntError,
 }
@@ -52,7 +52,7 @@ fn validate[T](document: Document[T], limit: int) -> Result[Document[T], Exceede
     Ok(document)
 }
 
-fn parse_validated[T](source: text.Text, state: T, limit: int) -> Result[Document[T], DocumentError[T]] {
+fn parse_validated[T](source: text.TextBuilder, state: T, limit: int) -> Result[Document[T], DocumentError[T]] {
     let value = num.parse_int(source.as_bytes()) catch cause => {
         return Err(.Parse(Unparsed {source, state, cause}))
     }
@@ -61,7 +61,7 @@ fn parse_validated[T](source: text.Text, state: T, limit: int) -> Result[Documen
 
 fn finish[T, E](input: Input[T], limit: int) -> Result[Document[T], LoadError[T, E]] {
     let Input {bytes, state} = input
-    let source = text.Text.from_bytes(bytes) catch invalid => {
+    let source = text.TextBuilder.from_bytes(bytes) catch invalid => {
         return Err(.Utf8(InvalidInput {input: Input {bytes: invalid.bytes, state}, cause: invalid.error}))
     }
     parse_validated(source, state, limit).map_err(.Document)

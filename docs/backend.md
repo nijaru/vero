@@ -202,16 +202,23 @@ zero-sized positions need no runtime borrow certificate. LLVM's
 defines this address-only, unflagged arithmetic; source bounds and logical permission
 remain checker/lowering obligations.
 
-Owning Text and InvalidText are ordinary checked records from the embedded
-`std/text.vro`, using the existing opaque Bytes handle and generated field
-cleanup. `from_bytes` and `into_bytes` are checked source functions that relocate
-the handle without a new owner object or byte copy. The private text-view
-operation lends referenced Bytes storage under the library's UTF-8 invariant;
-it does not retain the reference descriptor's slot. Text.from_view and the
-current Text.append are checked source wrappers over Bytes.extend_from_slice.
-They use a validated TextView's byte descriptor without revalidating either
-the source or the existing destination. Text.from_view starts with an empty slot
-and publishes a Text only on success.
+TextBuilder and Text are checked records from `std/text.vro`. The builder
+validates and holds the existing Bytes handle. Append uses
+`Bytes.extend_from_slice` without revalidating either side. Text holds a
+different opaque handle, accessible only in the embedded text module. A
+nonnull backing has an execution-confined strong count and owns the original
+Bytes handle. Both Bytes and managed backing can lend the byte allocation to
+a checked view; the view does not retain either handle.
+
+Freeze allocates only backing metadata. Unique recovery releases that metadata
+and transfers the original Bytes handle without allocating. Both primitives
+take an owned input and an output slot. Status zero transfers the runtime
+owner to that slot; refusal leaves the input untouched. Lowering chooses the
+Result tag and initializes only the selected payload. The library then builds
+the public typed error, without allocating diagnostic state. Null denotes
+empty unallocated text and needs neither metadata nor counting. Sharing a
+nonnull backing increments its count; generated field cleanup releases it.
+Only the last release destroys the buffer.
 
 `Bytes.reserve` is checked source from `std.alloc`. Its private primitive
 lowers to `k_rt_bytes_try_reserve(owner_slot, additional: i64, site, site_len) -> i64`:

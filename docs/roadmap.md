@@ -118,9 +118,11 @@ owner retry and abandonment as acceptance controls. The
 [conformance catalog](conformance.md#coverage-and-evidence-navigation) records which
 imported callback, replacement, supplier and owned-cursor routes already run.
 
-Bytes growth and the current Text copy and append report typed allocation refusal
-before committing mutations. Bytes remains distinct from List[u8]. Managed Text,
-TextBuilder, and fallible freeze still need their own storage and recovery migration.
+Bytes and TextBuilder growth report typed allocation refusal before changing the
+buffer. The initial TextBuilder/immutable Text split supports recoverable freeze,
+explicit sharing and unique recovery. Static-backed Text, owning ranges and
+`TextBuilder.append_within` remain separate slices. Bytes remains distinct from
+List[u8].
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
@@ -622,10 +624,12 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
   [bulk-copy controls](design-witnesses.md#bulk-copying-and-reservation) and
   [owner recovery controls](design-witnesses.md#fallible-collection-ownership).
   Prefer inline metadata and measure allocation and Result ABI costs.
-- **Managed storage:** migrate Text with affine TextBuilder. Model root, claim and
-  lease transitions in checked IR before emission; structural Copy is not a
-  retain/release implementation. The [text specimen](specimens/text-records/README.md)
-  exercises compaction, actual-backing recovery and freeze refusal.
+- **Managed storage:** extend the text-specific backing to cover static-backed
+  Text and owning ranges. The [text specimen](specimens/text-records/README.md)
+  tests compaction versus retaining an owning range, in addition to the
+  implemented freeze and unique recovery paths. Keep general root, claim and
+  lease transitions distinct in checked IR; structural Copy is not a
+  retain/release implementation.
 - **Interior storage:** use the [guard and registry controls](design-witnesses.md#checked-interior-storage)
   to qualify Busy with an active writer child, actual owner extraction and
   reentrant cleanup. Keep guard leases and payload readiness distinct in checked

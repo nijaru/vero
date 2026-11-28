@@ -71,6 +71,7 @@ pub(crate) enum Ty {
     Parameter(parameters::TypeParameter),
     Bool,
     Bytes,
+    TextBacking,
     ByteView(Origin),
     TextView(Origin),
     Reference {
@@ -288,7 +289,7 @@ impl CheckedProgram {
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().all(|item| self.copyable(item)),
-            Ty::Bytes | Ty::List(_) | Ty::Slice(_) => false,
+            Ty::Bytes | Ty::TextBacking | Ty::List(_) | Ty::Slice(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
             Ty::Parameter(parameter) => self.parameter_copyable(*parameter),
             Ty::Reference { access, .. } => *access == Access::Shared,
@@ -324,7 +325,7 @@ impl CheckedProgram {
         match ty {
             Ty::Tuple(items) => items.iter().any(|item| self.needs_drop(item)),
             Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
-            Ty::Bytes | Ty::List(_) => true,
+            Ty::Bytes | Ty::TextBacking | Ty::List(_) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).needs_drop,
             Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
             _ => false,
@@ -825,6 +826,11 @@ impl Expr {
                     | Builtin::CountScalars
                     | Builtin::ValidateText
                     | Builtin::TrustedTextView
+                    | Builtin::FrozenTextView
+                    | Builtin::EmptyTextBacking
+                    | Builtin::FreezeTextBacking
+                    | Builtin::ShareTextBacking
+                    | Builtin::RecoverTextBytes
                     | Builtin::TryExtendBytes
                     | Builtin::TryPushBytes
                     | Builtin::TryReserveBytes
@@ -984,6 +990,11 @@ pub(crate) enum Builtin {
     CountScalars,
     ValidateText,
     TrustedTextView,
+    FrozenTextView,
+    EmptyTextBacking,
+    FreezeTextBacking,
+    ShareTextBacking,
+    RecoverTextBytes,
     TryExtendBytes,
     TryPushBytes,
     TryReserveBytes,

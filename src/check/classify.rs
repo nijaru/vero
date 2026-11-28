@@ -178,7 +178,7 @@ fn property_visit(
                 result.include(property_visit(program, item, facts, memo));
             }
         }
-        Ty::Bytes => {
+        Ty::Bytes | Ty::TextBacking => {
             result.copyable = false;
             result.needs_drop = true;
         }

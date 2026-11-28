@@ -113,6 +113,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             | Ty::TypeVariable(_)
             | Ty::Parameter(_)
             | Ty::Bytes
+            | Ty::TextBacking
             | Ty::Reference { .. }
             | Ty::List(_)
             | Ty::Slice(_) => return false,

@@ -1,6 +1,10 @@
 import std.alloc.AllocationError
 
 pub struct Text {
+    data: _TextBacking
+}
+
+pub struct TextBuilder {
     data: Bytes
 }
 
@@ -9,36 +13,59 @@ pub struct InvalidText {
     pub error: Utf8Error
 }
 
+pub enum TextCause {
+    Utf8(Utf8Error),
+    Allocation(AllocationError)
+}
+
+pub struct TextError {
+    pub bytes: Bytes,
+    pub cause: TextCause
+}
+
+pub struct FreezeError {
+    pub builder: TextBuilder,
+    pub error: AllocationError
+}
+
 impl Text {
     pub fn new() -> Text {
-        Text {data: Bytes.new()}
+        Text {data: _text_empty()}
     }
 
-    pub fn from_bytes(data: Bytes) -> Result[Text, InvalidText] {
-        match TextView.validate(data.view()) {
-            Ok(valid) => {
-                let _ = valid
-                Ok(Text {data: move data})
-            },
-            Err(error) => {
-                Err(InvalidText {bytes: move data, error: error})
-            }
+    pub fn from_bytes(bytes: Bytes) -> Result[Text, TextError] {
+        let builder = TextBuilder.from_bytes(bytes) catch invalid => {
+            return Err(TextError {bytes: invalid.bytes, cause: .Utf8(invalid.error)})
         }
+        let text = builder.freeze() catch refused => {
+            return Err(TextError {bytes: refused.builder.into_bytes(), cause: .Allocation(refused.error)})
+        }
+        Ok(text)
     }
 
     pub fn from_view(part: TextView) -> Result[Text, AllocationError] {
-        var data = Bytes.new()
-        data.extend_from_slice(part.as_bytes())?
-        Ok(Text {data: move data})
+        var builder = TextBuilder.new()
+        builder.append(part)?
+        let text = builder.freeze() catch refused => {
+            return Err(refused.error)
+        }
+        Ok(text)
     }
 
-    pub fn into_bytes(self: Text) -> Bytes {
-        let Text {data} = move self
-        data
+    pub fn share(self: ref Text) -> Text {
+        Text {data: _text_share(ref self.data)}
+    }
+
+    pub fn try_into_bytes(self: Text) -> Result[Bytes, Text] {
+        let Text {data} = self
+        let bytes = _text_recover_bytes(data) catch retained => {
+            return Err(Text {data: retained})
+        }
+        Ok(bytes)
     }
 
     pub fn len(self: ref Text) -> int {
-        self.data.len()
+        self.view().len()
     }
 
     pub fn count_scalars(self: ref Text) -> int {
@@ -46,11 +73,11 @@ impl Text {
     }
 
     pub fn view[origin a](self: ref[a] Text) -> TextView[origin a] {
-        _text_view(ref self.data)
+        _frozen_text_view(ref self.data)
     }
 
     pub fn as_bytes[origin a](self: ref[a] Text) -> ByteView[origin a] {
-        self.data.view()
+        self.view().as_bytes()
     }
 
     pub fn slice[origin a](self: ref[a] Text, start: int, end: int) -> TextView[origin a] {
@@ -61,8 +88,51 @@ impl Text {
     -> Result[TextView[origin a], SliceError] {
         self.view().try_slice(start, end)
     }
+}
 
-    pub fn append(self: mut Text, part: TextView) -> Result[void, AllocationError] {
+impl TextBuilder {
+    pub fn new() -> TextBuilder {
+        TextBuilder {data: Bytes.new()}
+    }
+
+    pub fn from_bytes(bytes: Bytes) -> Result[TextBuilder, InvalidText] {
+        match TextView.validate(bytes.view()) {
+            Ok(valid) => {
+                let _ = valid
+                Ok(TextBuilder {data: bytes})
+            },
+            Err(error) => {
+                Err(InvalidText {bytes, error})
+            }
+        }
+    }
+
+    pub fn view[origin a](self: ref[a] TextBuilder) -> TextView[origin a] {
+        _text_view(ref self.data)
+    }
+
+    pub fn as_bytes[origin a](self: ref[a] TextBuilder) -> ByteView[origin a] {
+        self.data.view()
+    }
+
+    pub fn reserve(self: mut TextBuilder, additional: int) -> Result[void, AllocationError] {
+        self.data.reserve(additional)
+    }
+
+    pub fn append(self: mut TextBuilder, part: TextView) -> Result[void, AllocationError] {
         self.data.extend_from_slice(part.as_bytes())
+    }
+
+    pub fn into_bytes(self: TextBuilder) -> Bytes {
+        let TextBuilder {data} = self
+        data
+    }
+
+    pub fn freeze(self: TextBuilder) -> Result[Text, FreezeError] {
+        let TextBuilder {data} = self
+        let backing = _text_freeze(data) catch bytes => {
+            return Err(FreezeError {builder: TextBuilder {data: bytes}, error: .OutOfMemory})
+        }
+        Ok(Text {data: backing})
     }
 }

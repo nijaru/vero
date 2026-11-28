@@ -544,6 +544,134 @@ pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
     }
 }
 
+// A backing owns the original Bytes metadata and allocation. Retaining it
+// changes only the count, and unique recovery needs no allocation or byte copy.
+// Managed owners are confined to the current execution context.
+struct TextBacking {
+    owners: std::cell::Cell<usize>,
+    #[expect(
+        clippy::box_collection,
+        reason = "keep the original Bytes handle for allocation-free recovery"
+    )]
+    bytes: Box<Vec<u8>>,
+}
+
+/// # Safety
+/// bytes is the sole live Bytes owner with validated UTF-8 and no live loans.
+/// out is separate writable pointer storage. Zero transfers ownership to out;
+/// one leaves bytes untouched and does not initialize out.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_freeze(bytes: *mut c_void, out: *mut *mut c_void) -> i64 {
+    if bytes.is_null() {
+        // SAFETY: the caller provided the exclusive output slot.
+        unsafe { out.write(ptr::null_mut()) };
+        return 0;
+    }
+    // SAFETY: TextBacking has nonzero size. The layout is also used by Box.
+    let backing = unsafe { alloc(Layout::new::<TextBacking>()) }.cast::<TextBacking>();
+    if backing.is_null() {
+        return 1;
+    }
+    // SAFETY: allocation succeeded. Transfer the original Vec owner and
+    // publish the initialized backing without any further fallible work.
+    unsafe {
+        backing.write(TextBacking {
+            owners: std::cell::Cell::new(1),
+            bytes: Box::from_raw(bytes.cast::<Vec<u8>>()),
+        });
+        out.write(backing.cast());
+    }
+    0
+}
+
+/// # Safety
+/// handle is a live Text backing borrowed within its execution context, or null.
+/// The caller acquires one new owner of the returned handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_share(handle: *mut c_void) -> *mut c_void {
+    if !handle.is_null() {
+        // SAFETY: a nonnull handle lends initialized backing in this context.
+        let backing = unsafe { &*handle.cast::<TextBacking>() };
+        backing.owners.set(
+            backing
+                .owners
+                .get()
+                .checked_add(1)
+                .unwrap_or_else(|| trap(6)),
+        );
+    }
+    handle
+}
+
+/// # Safety
+/// handle is a live Text backing borrowed in its execution context, or null.
+/// Neither this call nor the output pointer retains ownership.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_data(handle: *const c_void) -> *const c_void {
+    if handle.is_null() {
+        return ptr::null();
+    }
+    // SAFETY: a nonnull handle lends initialized backing.
+    unsafe { (*handle.cast::<TextBacking>()).bytes.as_ptr().cast() }
+}
+
+/// # Safety
+/// handle is a live Text backing borrowed in its execution context, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_len(handle: *const c_void) -> i64 {
+    if handle.is_null() {
+        return 0;
+    }
+    // SAFETY: a nonnull handle lends initialized backing.
+    length(unsafe { (*handle.cast::<TextBacking>()).bytes.len() })
+}
+
+/// # Safety
+/// Transfers one live Text owner with no remaining loans through it, or null.
+/// out is separate writable pointer storage. Zero transfers a Bytes owner to
+/// out; one preserves the Text owner and does not initialize out.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_recover_bytes(
+    handle: *mut c_void,
+    out: *mut *mut c_void,
+) -> i64 {
+    let bytes = if handle.is_null() {
+        ptr::null_mut()
+    } else {
+        let backing = handle.cast::<TextBacking>();
+        // SAFETY: nonnull is live; only the last owner can dismantle it.
+        if unsafe { (*backing).owners.get() } != 1 {
+            return 1;
+        }
+        // SAFETY: no other owners or loans remain. Moving out of the Box
+        // releases only the backing metadata; Bytes recovers its original Box.
+        let TextBacking { bytes, .. } = *unsafe { Box::from_raw(backing) };
+        Box::into_raw(bytes).cast()
+    };
+    // SAFETY: the caller provided the exclusive output slot.
+    unsafe { out.write(bytes) };
+    0
+}
+
+/// # Safety
+/// Consumes one live Text owner, or null, within the owning execution context.
+/// No loans through this owner remain.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_drop(handle: *mut c_void) {
+    if handle.is_null() {
+        return;
+    }
+    let backing = handle.cast::<TextBacking>();
+    // SAFETY: a nonnull handle lends initialized backing with positive count.
+    let owners = unsafe { &(*backing).owners };
+    if owners.get() == 1 {
+        // SAFETY: last owner; no loans remain. Drops both metadata and Bytes.
+        unsafe { drop(Box::from_raw(backing)) };
+    } else {
+        owners.set(owners.get() - 1);
+    }
+}
+
 /// # Safety
 /// data/len describe a live, readable ByteView throughout this call.
 /// A zero-length view may have a null data pointer.
@@ -996,6 +1124,72 @@ mod tests {
         let result = operation();
         drop(reset);
         result
+    }
+
+    #[test]
+    fn text_freeze_refusal_preserves_bytes_and_unique_recovery() {
+        // SAFETY: all operations use live runtime-owned handles and exclusive
+        // output slots. No descriptor crosses an ownership transfer.
+        unsafe {
+            let mut empty = ptr::without_provenance_mut(1);
+            let before = ALLOCATIONS.with(Cell::get);
+            assert_eq!(k_rt_text_freeze(ptr::null_mut(), &mut empty), 0);
+            assert!(empty.is_null());
+            assert!(k_rt_text_share(empty).is_null());
+            assert_eq!(k_rt_text_recover_bytes(empty, &mut empty), 0);
+            assert!(empty.is_null());
+            k_rt_text_drop(empty);
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+
+            let mut bytes = k_rt_bytes_new();
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 128, ptr::null(), 0), 0);
+            let input = "one=é".as_bytes();
+            assert_eq!(
+                k_rt_bytes_try_extend(&mut bytes, input.as_ptr().cast(), length(input.len())),
+                0
+            );
+            let data = k_rt_bytes_data(bytes);
+            let capacity = (&*bytes.cast::<Vec<u8>>()).capacity();
+            let sentinel = ptr::without_provenance_mut(1);
+            let mut frozen = sentinel;
+            let freed = DEALLOCATIONS.with(Cell::get);
+            assert_eq!(
+                refuse_allocation(0, || k_rt_text_freeze(bytes, &mut frozen)),
+                1
+            );
+            assert_eq!(frozen, sentinel);
+            assert_eq!(DEALLOCATIONS.with(Cell::get), freed);
+            assert_eq!(k_rt_bytes_data(bytes), data);
+            assert_eq!((&*bytes.cast::<Vec<u8>>()).capacity(), capacity);
+            assert_eq!(view(k_rt_bytes_data(bytes), k_rt_bytes_len(bytes)), input);
+
+            let before = ALLOCATIONS.with(Cell::get);
+            assert_eq!(k_rt_text_freeze(bytes, &mut frozen), 0);
+            assert_eq!(ALLOCATIONS.with(Cell::get), before + 1);
+            assert_eq!(k_rt_text_data(frozen), data);
+            assert_eq!(view(k_rt_text_data(frozen), k_rt_text_len(frozen)), input);
+
+            let before = ALLOCATIONS.with(Cell::get);
+            let alias = k_rt_text_share(frozen);
+            let mut recovered = sentinel;
+            assert_eq!(k_rt_text_recover_bytes(frozen, &mut recovered), 1);
+            assert_eq!(recovered, sentinel);
+            k_rt_text_drop(alias);
+            assert_eq!(DEALLOCATIONS.with(Cell::get), freed);
+            assert_eq!(k_rt_text_recover_bytes(frozen, &mut recovered), 0);
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(DEALLOCATIONS.with(Cell::get), freed + 1);
+            assert_eq!(recovered, bytes);
+            assert_eq!(k_rt_bytes_data(recovered), data);
+            assert_eq!((&*recovered.cast::<Vec<u8>>()).capacity(), capacity);
+
+            assert_eq!(k_rt_text_freeze(recovered, &mut frozen), 0);
+            let alias = k_rt_text_share(frozen);
+            k_rt_text_drop(frozen);
+            assert_eq!(view(k_rt_text_data(alias), k_rt_text_len(alias)), input);
+            k_rt_text_drop(alias);
+            assert_eq!(DEALLOCATIONS.with(Cell::get), freed + 4);
+        }
     }
 
     // SAFETY: successful operations delegate the same pointer/layout to System;

@@ -44,6 +44,7 @@ impl Ty {
             | Self::NumericVariable(_)
             | Self::Bool
             | Self::Bytes
+            | Self::TextBacking
             | Self::ByteView(_)
             | Self::TextView(_)
             | Self::Reference { .. }
@@ -156,7 +157,7 @@ impl CheckedProgram {
                     }
                 }
                 Ty::Never => result.inhabited = false,
-                Ty::Bytes => {
+                Ty::Bytes | Ty::TextBacking => {
                     result.copyable = false;
                     result.needs_drop = true;
                 }

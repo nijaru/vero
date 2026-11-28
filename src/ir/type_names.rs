@@ -152,6 +152,7 @@ impl<'a> TypeNames<'a> {
             }
             Ty::Bool => "bool".into(),
             Ty::Bytes => "Bytes".into(),
+            Ty::TextBacking => "_TextBacking".into(),
             Ty::ByteView(origin) => format!("ByteView[origin {}]", self.origin(*origin)),
             Ty::TextView(origin) => format!("TextView[origin {}]", self.origin(*origin)),
             Ty::Reference {

@@ -285,7 +285,7 @@ fn copy_under(
                     })
             }
             Ty::Reference { access, .. } => *access == crate::ir::loans::Access::Shared,
-            Ty::Bytes | Ty::List(_) | Ty::Slice(_) => false,
+            Ty::Bytes | Ty::TextBacking | Ty::List(_) | Ty::Slice(_) => false,
             _ => true,
         }
     }

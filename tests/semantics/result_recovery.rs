@@ -121,7 +121,7 @@ fn applied_load_errors_keep_the_buffer_and_generic_state_for_retry() {
     }
     crate::rejected_at(
         &format!(
-            "{source}\nfn finish_with[T, E](source: text.Text, state: T, limit: int, convert: fnptr(DocumentError[T]) -> LoadError[T, E]) -> Result[Document[T], LoadError[T, E]] {{\n    parse_validated(source, state, limit).map_err(convert)\n}}"
+            "{source}\nfn finish_with[T, E](source: text.TextBuilder, state: T, limit: int, convert: fnptr(DocumentError[T]) -> LoadError[T, E]) -> Result[Document[T], LoadError[T, E]] {{\n    parse_validated(source, state, limit).map_err(convert)\n}}"
         ),
         "T010",
         "policy relay calls require concrete result capabilities",

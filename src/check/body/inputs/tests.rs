@@ -44,7 +44,11 @@ fn lending_candidate_queries_do_not_anchor_flexible_origins() {
         };
         let wanted = Ty::Record(0, vec![Argument::Origin(rigid)]);
         assert_eq!(
-            checker.lending_paths(&ty, &wanted, &Bounds::default()),
+            checker.lending_paths(
+                &ty,
+                super::LendingTarget::Referent(&wanted),
+                &Bounds::default()
+            ),
             [(vec![], true)],
             "eligibility must not depend on which candidate was queried first"
         );

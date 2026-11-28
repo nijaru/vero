@@ -297,6 +297,14 @@ impl Names<'_> {
                     }
                     [name] if args.is_empty() && name == "bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
+                    [name]
+                        if args.is_empty()
+                            && name == "_TextBacking"
+                            && self.inputs[module].standard
+                                == Some(crate::stdlib::Module::Text) =>
+                    {
+                        Ty::TextBacking
+                    }
                     [name] if args.is_empty() && name == "never" => Ty::Never,
                     _ => {
                         if args.is_empty()

@@ -21,7 +21,9 @@ impl Scalar {
             Ty::Integer(kind) => Some(Self::Integer(kind.width())),
             Ty::Float(crate::ir::FloatType::F32) => Some(Self::Float32),
             Ty::Float(crate::ir::FloatType::F64) => Some(Self::Float64),
-            Ty::Bytes | Ty::List(_) | Ty::FunctionPointer(_) => Some(Self::Pointer),
+            Ty::Bytes | Ty::TextBacking | Ty::List(_) | Ty::FunctionPointer(_) => {
+                Some(Self::Pointer)
+            }
             Ty::Reference { .. } if !ty.is_slice_reference() => Some(Self::Pointer),
             _ => None,
         }

@@ -138,6 +138,7 @@ fn inventory(
         | Ty::Float(_)
         | Ty::Bool
         | Ty::Bytes
+        | Ty::TextBacking
         | Ty::FunctionPointer(..) => Some(Inventory::empty()),
         Ty::NumericVariable(_) | Ty::TypeVariable(_) => {
             unreachable!("resolved interface inventory")

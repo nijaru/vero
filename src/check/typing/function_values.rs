@@ -123,7 +123,7 @@ impl Elaborator<'_> {
                         types[parameter.index] = self.resolved(actual);
                     }
                 }
-                (Ty::Bytes, Ty::Bytes) => {}
+                (Ty::Bytes, Ty::Bytes) | (Ty::TextBacking, Ty::TextBacking) => {}
                 _ => unreachable!("checked associated prefix"),
             }
             application.arguments.push(ty.clone());

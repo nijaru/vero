@@ -132,16 +132,28 @@ impl BuiltinHeader {
                     vec![Ty::ByteView(origin)],
                 )
             }
-            Builtin::TrustedTextView => {
+            Builtin::TrustedTextView | Builtin::FrozenTextView | Builtin::ShareTextBacking => {
                 let origin = Origin::inferred(function, span, 0);
                 (
-                    Ty::TextView(origin),
+                    match builtin {
+                        Builtin::ShareTextBacking => Ty::TextBacking,
+                        _ => Ty::TextView(origin),
+                    },
                     vec![Ty::Reference {
                         origin,
                         access: ir::loans::Access::Shared,
-                        referent: Box::new(Ty::Bytes),
+                        referent: Box::new(if matches!(builtin, Builtin::TrustedTextView) {
+                            Ty::Bytes
+                        } else {
+                            Ty::TextBacking
+                        }),
                     }],
                 )
+            }
+            Builtin::EmptyTextBacking => (Ty::TextBacking, vec![]),
+            Builtin::FreezeTextBacking => (result(Ty::TextBacking, Ty::Bytes), vec![Ty::Bytes]),
+            Builtin::RecoverTextBytes => {
+                (result(Ty::Bytes, Ty::TextBacking), vec![Ty::TextBacking])
             }
             Builtin::TryExtendBytes => (
                 Ty::Integer(ir::IntegerType::I64),

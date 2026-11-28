@@ -526,6 +526,7 @@ impl FunctionChecker<'_> {
                     | Builtin::AsBytes
                     | Builtin::ValidateText
                     | Builtin::TrustedTextView
+                    | Builtin::FrozenTextView
             ) {
                 let path = if matches!(
                     builtin,

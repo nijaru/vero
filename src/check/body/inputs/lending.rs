@@ -7,9 +7,28 @@ use crate::ir::{
     origins::{Bounds, Origin, Owner},
 };
 
+#[derive(Clone, Copy)]
+pub(in crate::check::body) enum LendingTarget<'a> {
+    ByteStorage,
+    Referent(&'a Ty),
+}
+
+impl<'a> LendingTarget<'a> {
+    pub(in crate::check::body) fn of_descriptor(ty: &'a Ty) -> Self {
+        match ty {
+            Ty::ByteView(_) | Ty::TextView(_) => Self::ByteStorage,
+            Ty::Reference { referent, .. } => Self::Referent(referent),
+            _ => unreachable!("outgoing storage descriptor"),
+        }
+    }
+}
+
 enum ParentTarget<'a> {
     Descriptor,
-    Referent { ty: &'a Ty, wanted: &'a Ty },
+    Referent {
+        ty: &'a Ty,
+        wanted: LendingTarget<'a>,
+    },
 }
 
 enum ParentRoute {
@@ -193,9 +212,7 @@ impl FunctionChecker<'_> {
                 if input.borrow().map(|(_, access)| access)
                     == output.borrow().map(|(_, access)| access)
                     && matches!(output, Ty::Reference { .. })
-                    && self
-                        .inference
-                        .potential_applications(self.program, ty, wanted, true, bounds)
+                    && self.lending_type_matches(ty, wanted, bounds)
                 {
                     routes.push(ParentRoute::Descriptor);
                 }
@@ -232,17 +249,10 @@ impl FunctionChecker<'_> {
             }
             // Validation can lend text from arbitrary byte storage. Eligibility
             // follows headers, not a private validation/selection body.
-            Ty::Reference { referent, .. } => {
-                let wanted = match output {
-                    Ty::ByteView(_) | Ty::TextView(_) => &Ty::Bytes,
-                    Ty::Reference { referent, .. } => referent.as_ref(),
-                    _ => unreachable!("outgoing storage descriptor"),
-                };
-                Some(ParentTarget::Referent {
-                    ty: referent,
-                    wanted,
-                })
-            }
+            Ty::Reference { referent, .. } => Some(ParentTarget::Referent {
+                ty: referent,
+                wanted: LendingTarget::of_descriptor(output),
+            }),
             _ => None,
         }
     }
@@ -250,27 +260,26 @@ impl FunctionChecker<'_> {
     pub(in crate::check::body) fn lending_paths(
         &mut self,
         ty: &Ty,
-        wanted: &Ty,
+        wanted: LendingTarget<'_>,
         bounds: &Bounds,
     ) -> Vec<(Vec<Component>, bool)> {
         // With no stored descriptors on either side, retaining the enclosing
         // owner is sufficient and preserves sharing in nominal schema DAGs.
         // Borrow-containing addresses require exact paths for content queries.
+        let target_contains_borrow =
+            matches!(wanted, LendingTarget::Referent(ty) if self.program.contains_borrow(ty));
         let mut matching = vec![];
         let mut pending = vec![(vec![], ty.clone())];
         while let Some((path, ty)) = pending.pop() {
             if !self.program.contains_borrow(&ty) {
-                if !self.program.contains_borrow(wanted) && self.lends_type(&ty, wanted, bounds) {
+                if !target_contains_borrow && self.lends_type(&ty, wanted, bounds) {
                     // Equal types do not identify an address either: recursive
                     // owned storage may lend a descendant of this same type.
                     matching.push((path, false));
                 }
                 continue;
             }
-            if self
-                .inference
-                .potential_applications(self.program, &ty, wanted, true, bounds)
-            {
+            if self.lending_type_matches(&ty, wanted, bounds) {
                 matching.push((path.clone(), true));
             }
             match ty {
@@ -319,14 +328,27 @@ impl FunctionChecker<'_> {
         matching
     }
 
-    fn lends_type(&mut self, ty: &Ty, wanted: &Ty, bounds: &Bounds) -> bool {
+    fn lending_type_matches(
+        &mut self,
+        ty: &Ty,
+        wanted: LendingTarget<'_>,
+        bounds: &Bounds,
+    ) -> bool {
+        let matches = |wanted| {
+            self.inference
+                .potential_applications(self.program, ty, wanted, true, bounds)
+        };
+        match wanted {
+            LendingTarget::ByteStorage => matches(&Ty::Bytes) || matches(&Ty::TextBacking),
+            LendingTarget::Referent(wanted) => matches(wanted),
+        }
+    }
+
+    fn lends_type(&mut self, ty: &Ty, wanted: LendingTarget<'_>, bounds: &Bounds) -> bool {
         let mut pending = vec![ty.clone()];
         let mut seen = std::collections::BTreeSet::new();
         while let Some(ty) = pending.pop() {
-            if self
-                .inference
-                .potential_applications(self.program, &ty, wanted, true, bounds)
-            {
+            if self.lending_type_matches(&ty, wanted, bounds) {
                 return true;
             }
             match ty {

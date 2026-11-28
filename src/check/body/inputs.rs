@@ -1,4 +1,5 @@
 mod lending;
+pub(super) use lending::LendingTarget;
 
 #[cfg(test)]
 mod tests;

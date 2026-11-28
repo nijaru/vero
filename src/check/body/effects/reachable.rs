@@ -198,11 +198,8 @@ impl FunctionChecker<'_> {
                     if destination.parent.as_ref() == Some(&source.coordinate) {
                         continue;
                     }
-                    let wanted = match &destination.ty {
-                        Ty::ByteView(_) | Ty::TextView(_) => &Ty::Bytes,
-                        Ty::Reference { referent, .. } => referent,
-                        _ => unreachable!("descriptor lending target"),
-                    };
+                    let wanted =
+                        super::super::inputs::LendingTarget::of_descriptor(&destination.ty);
                     for (path, exact) in self.lending_paths(referent, wanted, &bounds) {
                         if source.roots.is_empty() {
                             continue;

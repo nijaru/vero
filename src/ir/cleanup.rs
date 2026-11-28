@@ -17,6 +17,7 @@ pub(crate) struct Destruction {
 pub(crate) enum Contents {
     None,
     Bytes,
+    TextBacking,
     Fields(Vec<Ty>),
     Variants(Vec<Option<Ty>>),
     Elements(Ty),
@@ -25,7 +26,7 @@ pub(crate) enum Contents {
 impl Contents {
     pub fn components(self) -> impl DoubleEndedIterator<Item = (Component, Ty)> {
         let (fields, variants, element) = match self {
-            Self::None | Self::Bytes => (vec![], vec![], None),
+            Self::None | Self::Bytes | Self::TextBacking => (vec![], vec![], None),
             Self::Fields(fields) => (fields, vec![], None),
             Self::Variants(variants) => (vec![], variants, None),
             Self::Elements(ty) => (vec![], vec![], Some(ty)),
@@ -57,6 +58,7 @@ impl CheckedProgram {
     pub(crate) fn destruction(&self, ty: &Ty) -> Destruction {
         let contents = match ty {
             Ty::Bytes => Contents::Bytes,
+            Ty::TextBacking => Contents::TextBacking,
             Ty::List(item) => Contents::Elements(*item.clone()),
             Ty::Result(ok, error) => {
                 Contents::Variants(vec![Some(*ok.clone()), Some(*error.clone())])

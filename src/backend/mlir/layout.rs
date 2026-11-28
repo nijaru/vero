@@ -142,7 +142,7 @@ impl Types {
             Ty::NumericVariable(_) | Ty::TypeVariable(_) | Ty::Parameter(_) => {
                 unreachable!("unresolved type in checked program")
             }
-            Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
+            Ty::Bytes | Ty::TextBacking => ("!llvm.ptr".into(), 8, 8, None),
             // Contract terms do not form stored fields. Invoked and addressed
             // functions contribute their actual ABI types as separate roots.
             Ty::FunctionPointer(..) => ("!llvm.ptr".into(), 8, 8, None),

@@ -1541,14 +1541,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 (data, length)
             }
-            Ty::Bytes => {
+            Ty::Bytes | Ty::TextBacking => {
+                let (data, len) = if value.ty == Ty::Bytes {
+                    ("k_rt_bytes_data", "k_rt_bytes_len")
+                } else {
+                    ("k_rt_text_data", "k_rt_text_len")
+                };
                 let handle = self.load(value);
-                let data = self
-                    .rt("k_rt_bytes_data", &[(&handle, PTR)], Some(PTR))
-                    .unwrap();
-                let length = self
-                    .rt("k_rt_bytes_len", &[(&handle, PTR)], Some("i64"))
-                    .unwrap();
+                let data = self.rt(data, &[(&handle, PTR)], Some(PTR)).unwrap();
+                let length = self.rt(len, &[(&handle, PTR)], Some("i64")).unwrap();
                 (data, length)
             }
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_) => {
@@ -1666,6 +1667,39 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&join);
         result
     }
+    // The runtime transfers the input handle only on success. Refusal returns
+    // the original input as the Err payload, not a reconstructed owner.
+    fn text_owner_conversion(&mut self, name: &str, input: &Value, ty: &Ty) -> Value {
+        let Ty::Result(ok_ty, _) = ty else {
+            unreachable!("checked text owner conversion")
+        };
+        let result = self.slot(ty, true);
+        let out = self.alloca(PTR, 8);
+        let handle = self.load(input);
+        let status = self
+            .rt(name, &[(&handle, PTR), (&out, PTR)], Some("i64"))
+            .unwrap();
+        let zero = self.constant(0);
+        let success = self.cmp("eq", &status, &zero);
+        let ok = self.label();
+        let err = self.label();
+        let join = self.label();
+        self.cond(&success, &ok, &err);
+        self.mark(&ok);
+        self.initialized(input, false);
+        let handle = self.load_raw(&out, PTR);
+        let payload = self.materialize(ok_ty, &handle);
+        let value = self.construct(ty, Tag::Ok, Some(&payload));
+        self.transfer(&result, &value);
+        self.br(&join);
+        self.mark(&err);
+        let value = self.construct(ty, Tag::Err, Some(input));
+        self.transfer(&result, &value);
+        self.br(&join);
+        self.mark(&join);
+        result
+    }
+
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Option<Value> {
         // Collection, byte, and initialized exchange targets own descriptors.
         // Their trusted implementation accesses the declared referent, never
@@ -1877,9 +1911,28 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
-            Builtin::TrustedTextView => {
+            Builtin::TrustedTextView | Builtin::FrozenTextView => {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
+            }
+            Builtin::EmptyTextBacking => {
+                let null = self.op(format!("llvm.mlir.zero : {PTR}"));
+                self.materialize(ty, &null)
+            }
+            Builtin::ShareTextBacking => {
+                let handle = self.load(&args[0]);
+                let shared = self
+                    .rt("k_rt_text_share", &[(&handle, PTR)], Some(PTR))
+                    .unwrap();
+                self.materialize(ty, &shared)
+            }
+            Builtin::FreezeTextBacking | Builtin::RecoverTextBytes => {
+                let name = if matches!(builtin, Builtin::FreezeTextBacking) {
+                    "k_rt_text_freeze"
+                } else {
+                    "k_rt_text_recover_bytes"
+                };
+                self.text_owner_conversion(name, &args[0], ty)
             }
             Builtin::TryExtendBytes => {
                 let (data, len) = self.descriptor(&args[1]);
@@ -2043,17 +2096,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
             );
         }
         match schema.contents {
-            contents @ (DestructionContents::Bytes | DestructionContents::Elements(_)) => {
+            contents @ (DestructionContents::Bytes
+            | DestructionContents::TextBacking
+            | DestructionContents::Elements(_)) => {
+                let name = match contents {
+                    DestructionContents::Bytes => "k_rt_bytes_drop",
+                    DestructionContents::TextBacking => "k_rt_text_drop",
+                    DestructionContents::Elements(_) => "k_rt_list_drop",
+                    _ => unreachable!(),
+                };
                 let handle = self.load_raw(ptr, PTR);
-                self.rt(
-                    if matches!(contents, DestructionContents::Bytes) {
-                        "k_rt_bytes_drop"
-                    } else {
-                        "k_rt_list_drop"
-                    },
-                    &[(&handle, PTR)],
-                    None,
-                );
+                self.rt(name, &[(&handle, PTR)], None);
             }
             DestructionContents::Fields(fields) => {
                 let layout = self.module.ty(ty);
@@ -2119,6 +2172,12 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_try_push(!llvm.ptr, i8) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_text_freeze(!llvm.ptr, !llvm.ptr) -> i64
+  llvm.func @k_rt_text_share(!llvm.ptr) -> !llvm.ptr
+  llvm.func @k_rt_text_recover_bytes(!llvm.ptr, !llvm.ptr) -> i64
+  llvm.func @k_rt_text_drop(!llvm.ptr)
+  llvm.func @k_rt_text_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_text_data(!llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_text_count_scalars(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr

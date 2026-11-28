@@ -2195,35 +2195,41 @@ ownership effects. Bytes remains distinct from `List[u8]`.
 
 ### Owning text
 
-`std.text.Text` is an ordinary affine record with private Bytes storage; import std.text
-and use text.Text or an alias. Its empty constructor allocates nothing. It exposes no
-raw writable bytes and keeps UTF-8 valid through checked operations.
+Import `std.text` for `Text`, an affine owner of immutable UTF-8, and
+`TextBuilder`, an affine buffer for building or editing UTF-8. Neither exposes
+writable raw bytes. Both `new()` constructors allocate nothing.
 
 | Operation | Current contract |
 |---|---|
-| Text.new() | Empty valid Text |
-| Text.from_bytes(bytes) | Acquire/validate once; Result[Text,InvalidText], no byte copy |
-| Text.from_view(view) | Independent copy; Result[Text,AllocationError] |
-| text.into_bytes() | Consume Text and transfer its storage |
-| len()/count_scalars() | int byte length / explicit int scalar scan |
-| view()/as_bytes() | Borrowed TextView/ByteView through explicit reference receiver |
-| slice()/try_slice() | Same text bounds/boundary rules |
-| append(part) | Append valid view bytes to writable Text; Result[void,AllocationError] |
+| TextBuilder.from_bytes(bytes) | Validate once without copying or allocating; `Result[TextBuilder, InvalidText]` |
+| builder.reserve(additional) / builder.append(part) | Reserve additional bytes or append a validated view; `Result[void, AllocationError]` |
+| builder.into_bytes() | Consume the builder and return its original buffer |
+| builder.freeze() | Consume and publish immutable Text without a byte copy; `Result[Text, FreezeError]` |
+| Text.from_bytes(bytes) | Validate and freeze without copying; `Result[Text, TextError]` |
+| Text.from_view(part) | Copy the selected bytes into independent backing; `Result[Text, AllocationError]` |
+| text.share() | Retain the same immutable backing without copying or allocating; this is not Copy |
+| text.try_into_bytes() | Return the original buffer if uniquely owned, or return the unchanged Text; no allocation or copy |
+| view() / as_bytes() | On either owner, borrow a TextView / ByteView; the view does not retain the owner |
+| text.len() / text.count_scalars() | int byte length / explicit int scalar scan |
+| text.slice() / text.try_slice() | Borrow with the same bounds and UTF-8 boundary rules as TextView |
 
-InvalidText owns rejected Bytes and Utf8Error in public fields with ordinary cleanup;
-consuming complete destructuring recovers them. It is not a view into self-owned error
-storage. Text.from_view copies only the selected bytes into a new owner and
-retains no source loan. Append preflights the entire addition; on refusal it leaves
-the destination's length, contents, and capacity unchanged. A live same-Text view
-conflicts with the exclusive receiver; use an independent copy when only a range
-of the destination is available. Neither operation allocates for empty input or
-revalidates UTF-8. Append into available capacity does not allocate.
+`InvalidText` returns the original `bytes` and the UTF-8 `error`. `FreezeError`
+returns the original `builder` and the allocation `error`; reserving builder
+capacity does not reserve this backing metadata. `TextError` returns the original
+`bytes` on either `.Utf8` or `.Allocation` in its `cause` field. Refusal leaves the
+buffer's contents and capacity intact. Builders without allocated storage freeze
+without allocating.
 
-The accepted [text storage contract](core-design.md#text-storage-and-views) instead
-separates immutable managed Text from affine TextBuilder. The current append
-qualifies fallible growth on the existing representation, not that split. Managed
-metadata refusal in Text.from_bytes and freeze, and fallible interpolation, are
-not implemented.
+Append preflights the whole addition. It does not allocate when existing capacity
+covers the new bytes, and does not revalidate either input. A live view into the
+same builder conflicts with the exclusive append receiver. Use an independent
+copy when appending a range from the destination. A live borrowed view also
+prevents consuming the builder to freeze it or consuming Text to recover bytes.
+Managed backing is confined to the current execution context.
+
+Static-backed owning construction, owning ranges, `TextBuilder.append_within`,
+and fallible interpolation remain outside the implemented subset of the
+[text contract](core-design.md#text-storage-and-views).
 
 ## Cleanup and execution limits
 
@@ -2370,16 +2376,16 @@ elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
 change it. List.pop, TextBuilder.append_within, the
 [named Copy drop warning](core-design.md#dropping-a-named-copy-value) and
-[affine managed handle APIs](core-design.md#managed-backing-and-recovery) are design
-requirements until separately delivered. Runtime callable erasure
+[general affine managed handle APIs](core-design.md#managed-backing-and-recovery) are
+separate from the implemented text-specific backing. Runtime callable erasure
 remains an unselected interface question, not an accepted standard owner or an
 implemented target storage/dispatch route.
 
 The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
 List growth, compact Text copies, freeze and interpolation. List growth and Bytes
-growth (`reserve`, `push`, and `extend_from_slice`), Text.from_view, and the
-current Text.append report typed refusal. Empty allocation-free constructors
+growth (`reserve`, `push`, and `extend_from_slice`), text constructors, builder
+growth, and freeze report typed refusal. Empty allocation-free constructors
 remain plain.
 
 | Area | Accepted replacement / unfinished work |
@@ -2392,7 +2398,7 @@ remain plain.
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
-| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; managed immutable Text and persistent data, affine TextBuilder/Bytes/List storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols, checked unique-backing recovery and recoverable freeze metadata allocation; buffered/scoped completion and static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; static owning Text and owning ranges, `TextBuilder.append_within`, general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result

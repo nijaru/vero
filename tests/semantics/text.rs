@@ -6,32 +6,31 @@ use support::{Directory, expect};
 fn owning_text_is_a_private_library_record_with_ordinary_moves_and_loans() {
     for source in [
         r#"import std.text
-type Text=text.Text
-fn lend[origin a](value:ref[a] Text)->TextView[origin a]{value.view()}
-fn main()->i64{var value=Text.from_view("é").unwrap();let part=lend(ref value);let n=part.count_scalars();value.append("🌍").unwrap();let raw=(move value).into_bytes();i64.from(n+raw.len())}"#,
+fn lend[origin a](value:ref[a] text.TextBuilder)->TextView[origin a]{value.view()}
+fn main()->i64{var value=text.TextBuilder.new();value.append("é").unwrap();let part=lend(ref value);let n=part.count_scalars();value.append("🌍").unwrap();let raw=value.into_bytes();i64.from(n+raw.len())}"#,
         r#"import std.text as words
-fn main()->Result[i64,words.InvalidText]{var raw=Bytes.new();raw.push(195).unwrap();raw.push(169).unwrap();let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
+fn main()->Result[i64,words.TextError]{var raw=Bytes.new();raw.push(195).unwrap();raw.push(169).unwrap();let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row[origin a]{part:TextView[origin a]}
 fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé").unwrap();let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
-fn main()->i64{var value=text.Text.from_view("A").unwrap();let copy=text.Text.from_view(value.view()).unwrap();value.append(copy.view()).unwrap();let raw=(move value).into_bytes();i64.from(raw.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let copy=text.Text.from_view(value.view()).unwrap();value.append(copy.view()).unwrap();let raw=value.into_bytes();i64.from(raw.len())}"#,
         r#"import std.text
-fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=(move value).into_bytes();i64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;i64.from(bytes.len())}}}"#,
+fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=value.try_into_bytes().unwrap();i64.from(raw.len())},Err(error)=>{let text.TextError{bytes,cause}=error;let _=cause;i64.from(bytes.len())}}}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"import std.text
-fn main()->i64{var value=text.Text.from_view("A").unwrap();let part=value.view();value.append("é").unwrap();i64.from(part.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let part=value.view();value.append("é").unwrap();i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{let value=text.Text.from_view("A").unwrap();let part=value.view();let raw=(move value).into_bytes();let _=raw;i64.from(part.len())}"#,
+fn main()->i64{let value=text.Text.from_view("A").unwrap();let part=value.view();let raw=value.try_into_bytes().unwrap();let _=raw;i64.from(part.len())}"#,
         r#"import std.text
 fn main()->i64{let part={let value=text.Text.from_view("A").unwrap();value.view()};i64.from(part.len())}"#,
         r#"import std.text
 fn main()->i64{let part=text.Text.from_view("A").unwrap().view();i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{var value=text.Text.from_view("A").unwrap();value.append(value.view()).unwrap();0}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();value.append(value.view()).unwrap();0}"#,
         r#"import std.text
 fn main()->i64{let value=text.Text.from_view("A").unwrap();let again=value;i64.from(value.len()+again.len())}"#,
     ] {
@@ -48,7 +47,14 @@ fn main()->i64{let value=text.Text.new();let _=value.data;0}"#,
         r#"import std.text
 fn main()->i64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
-fn main()->i64{var value=text.Text.new();value.append(b"\xff").unwrap();0}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append(b"\xff").unwrap();0}"#,
+        r#"import std.text
+fn main()->i64{var value=text.Text.new();value.append("A").unwrap();0}"#,
+        r#"import std.text
+fn main()->i64{let _=text.Text.new().into_bytes();0}"#,
+        r#"import std.text
+fn forge(value:_TextBacking){}"#,
+        r#"fn main()->i64{let _=_text_freeze(Bytes.new());0}"#,
         r#"fn main()->i64{let _=_text_view(ref Bytes.new());0}"#,
         r#"import std.text
 fn main()->i64{let _=text._text_view(ref Bytes.new());0}"#,
@@ -68,7 +74,36 @@ fn native_text_transfers_bytes_returns_invalid_owners_and_appends_valid_text() {
         &Command::new(binary).output().unwrap(),
         1,
         b"2\n1\n\xc3\xa918\n9\n\xc3\xa9\xf0\x9f\x8c\x8d\0e\xcc\x81\xf0\x9f\x8c\x8d\0e\xcc\x8118\n4\n\xf0\x9f\x8c\x8d\0e\xcc\x810\nA\xff1\n99\n",
-        b"std::text.InvalidText\n",
+        b"std::text.TextError\n",
+    );
+}
+
+#[test]
+fn native_frozen_text_can_be_shared_and_recovers_bytes_only_when_unique() {
+    let source = include_str!("../fixtures/text/freeze_recovery.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "freeze-recovery");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"one=\xc3\xa96\n",
+        b"",
+    );
+
+    let conflict = source
+        .replace(
+            "    let published = publish(output)",
+            "    let part = output.view()\n    let published = publish(output)",
+        )
+        .replace(
+            "    let alias = published.share()",
+            "    let _ = print_view(part.as_bytes())\n    let alias = published.share()",
+        );
+    crate::rejected_at(
+        &conflict,
+        "B002",
+        "live loan",
+        "publish(output) catch refused",
     );
 }
 

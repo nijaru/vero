@@ -1,4 +1,7 @@
-use super::super::super::{FunctionChecker, inputs::Input};
+use super::super::super::{
+    FunctionChecker,
+    inputs::{Input, LendingTarget},
+};
 use crate::{
     check::call_header::CallHeader,
     ir::{
@@ -192,7 +195,11 @@ impl FunctionChecker<'_> {
                     continue;
                 };
                 if self
-                    .lending_paths(referent, &wanted, &header.signature.bounds)
+                    .lending_paths(
+                        referent,
+                        LendingTarget::Referent(&wanted),
+                        &header.signature.bounds,
+                    )
                     .iter()
                     .any(|(path, _)| path.iter().any(|part| !matches!(part, Component::Field(_))))
                 {
