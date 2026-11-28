@@ -1,3 +1,5 @@
+import std.alloc.AllocationError
+
 pub struct Text {
     data: Bytes
 }
@@ -24,8 +26,10 @@ impl Text {
         }
     }
 
-    pub fn from_view(part: TextView) -> Text {
-        Text {data: _text_copy(part)}
+    pub fn from_view(part: TextView) -> Result[Text, AllocationError] {
+        var data = Bytes.new()
+        data.extend_from_slice(part.as_bytes())?
+        Ok(Text {data: move data})
     }
 
     pub fn into_bytes(self: Text) -> Bytes {
@@ -58,7 +62,7 @@ impl Text {
         self.view().try_slice(start, end)
     }
 
-    pub fn append(self: mut Text, part: TextView) -> void {
-        _text_append(mut self.data, part)
+    pub fn append(self: mut Text, part: TextView) -> Result[void, AllocationError] {
+        self.data.extend_from_slice(part.as_bytes())
     }
 }

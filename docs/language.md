@@ -2163,8 +2163,7 @@ further allocation. The result is must-use; there is no `Bytes.try_push` alias
 or trapping byte push.
 
 Both methods expose ordinary source interfaces without granting stronger caller-side
-ownership effects. Bytes remains distinct from `List[u8]`; fatal Text copy and
-append APIs have not finished migrating.
+ownership effects. Bytes remains distinct from `List[u8]`.
 
 ### Owning text
 
@@ -2176,25 +2175,27 @@ raw writable bytes and keeps UTF-8 valid through checked operations.
 |---|---|
 | Text.new() | Empty valid Text |
 | Text.from_bytes(bytes) | Acquire/validate once; Result[Text,InvalidText], no byte copy |
-| Text.from_view(view) | Explicit allocating copy |
+| Text.from_view(view) | Independent copy; Result[Text,AllocationError] |
 | text.into_bytes() | Consume Text and transfer its storage |
 | len()/count_scalars() | int byte length / explicit int scalar scan |
 | view()/as_bytes() | Borrowed TextView/ByteView through explicit reference receiver |
 | slice()/try_slice() | Same text bounds/boundary rules |
-| append(part) | Copy valid view bytes into writable Text, possibly growing |
+| append(part) | Append valid view bytes to writable Text; Result[void,AllocationError] |
 
 InvalidText owns rejected Bytes and Utf8Error in public fields with ordinary cleanup;
 consuming complete destructuring recovers them. It is not a view into self-owned error
-storage. Source and destination of append must not overlap; a live same-Text view
-rejects rather than being secretly copied. Explicit Text.from_view can create an
-independent source. Append does not revalidate existing text.
+storage. Text.from_view copies only the selected bytes into a new owner and
+retains no source loan. Append preflights the entire addition; on refusal it leaves
+the destination's length, contents, and capacity unchanged. A live same-Text view
+conflicts with the exclusive receiver; use an independent copy when only a range
+of the destination is available. Neither operation allocates for empty input or
+revalidates UTF-8. Append into available capacity does not allocate.
+
 The accepted [text storage contract](core-design.md#text-storage-and-views) instead
-separates immutable managed Text from affine TextBuilder. Builder.append uses
-recoverable complete-preflight growth by default; freeze preserves its actual
-builder on managed-metadata refusal. Text.from_view/interpolation return typed
-allocation refusal, and Text.from_bytes returns actual Bytes on UTF-8 or metadata
-refusal. Neither that split nor those policies are implemented.
-The current append/from_view conveniences do not provide typed growth refusal.
+separates immutable managed Text from affine TextBuilder. The current append
+qualifies fallible growth on the existing representation, not that split. Managed
+metadata refusal in Text.from_bytes and freeze, and fallible interpolation, are
+not implemented.
 
 ## Cleanup and execution limits
 
@@ -2349,10 +2350,9 @@ implemented target storage/dispatch route.
 The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
 List growth, compact Text copies, freeze and interpolation. List growth and Bytes
-growth (`reserve`, `push`, and `extend_from_slice`) already report typed refusal.
-The remaining fatal Text copy and append APIs are not intended
-compatibility aliases. Empty allocation-free constructors remain plain. Source-only specimen
-reconciliation adds no checking, native refusal injection or cost evidence.
+growth (`reserve`, `push`, and `extend_from_slice`), Text.from_view, and the
+current Text.append report typed refusal. Empty allocation-free constructors
+remain plain.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|

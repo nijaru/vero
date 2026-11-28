@@ -205,15 +205,13 @@ remain checker/lowering obligations.
 Owning Text and InvalidText are ordinary checked records from the embedded
 `std/text.vro`, using the existing opaque Bytes handle and generated field
 cleanup. `from_bytes` and `into_bytes` are checked source functions that relocate
-the handle without a new owner object or byte copy. Only the embedded defining
-module may use the private checked view/copy/append operations. The view operation
-lends referenced Bytes storage under the library's UTF-8 invariant; it does not
-retain the reference descriptor's slot. Explicit copy and append lower to
-`k_rt_bytes_copy(data, len)` and `k_rt_bytes_append(handle, data, len, site, site_len)`.
-Append requires exclusive destination access and a nonaliasing live source. It checks
-the combined int byte extent before growth and reports overflow at the embedded
-source site. Allocation remains the hosted fatal convenience; neither helper
-revalidates text.
+the handle without a new owner object or byte copy. The private text-view
+operation lends referenced Bytes storage under the library's UTF-8 invariant;
+it does not retain the reference descriptor's slot. Text.from_view and the
+current Text.append are checked source wrappers over Bytes.extend_from_slice.
+They use a validated TextView's byte descriptor without revalidating either
+the source or the existing destination. Text.from_view starts with an empty slot
+and publishes a Text only on success.
 
 `Bytes.reserve` is checked source from `std.alloc`. Its private primitive
 lowers to `k_rt_bytes_try_reserve(owner_slot, additional: i64, site, site_len) -> i64`:
@@ -372,8 +370,8 @@ initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
 cleanup guarantee. List and Bytes reservation and growth report typed allocation refusal;
 `List.push` transfers the acquired item to the list on success or to the error on
-refusal, and `Bytes.push` returns the uninserted byte on refusal. Infallible Text
-copy and append still abort on allocation failure.
+refusal, and `Bytes.push` returns the uninserted byte on refusal. Text copy and
+append report the same allocation errors as bulk byte growth.
 
 File reads reject negative limits and check `limit + 1` against int.MAX and
 addressable storage before opening, returning TooLarge on failure. They detect a

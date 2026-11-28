@@ -143,28 +143,17 @@ impl BuiltinHeader {
                     }],
                 )
             }
-            Builtin::CopyTextBytes => (
-                Ty::Bytes,
-                vec![Ty::TextView(Origin::inferred(function, span, 0))],
+            Builtin::TryExtendBytes => (
+                Ty::Integer(ir::IntegerType::I64),
+                vec![
+                    Ty::Reference {
+                        origin: Origin::inferred(function, span, 1),
+                        access: ir::loans::Access::Exclusive,
+                        referent: Box::new(Ty::Bytes),
+                    },
+                    Ty::ByteView(Origin::inferred(function, span, 0)),
+                ],
             ),
-            Builtin::AppendTextBytes | Builtin::TryExtendBytes => {
-                let origin = Origin::inferred(function, span, 0);
-                let (output, source) = match builtin {
-                    Builtin::AppendTextBytes => (Ty::Unit, Ty::TextView(origin)),
-                    _ => (Ty::Integer(ir::IntegerType::I64), Ty::ByteView(origin)),
-                };
-                (
-                    output,
-                    vec![
-                        Ty::Reference {
-                            origin: Origin::inferred(function, span, 1),
-                            access: ir::loans::Access::Exclusive,
-                            referent: Box::new(Ty::Bytes),
-                        },
-                        source,
-                    ],
-                )
-            }
             Builtin::TryReserveBytes => (
                 Ty::Integer(ir::IntegerType::I64),
                 vec![

@@ -118,9 +118,9 @@ owner retry and abandonment as acceptance controls. The
 [conformance catalog](conformance.md#coverage-and-evidence-navigation) records which
 imported callback, replacement, supplier and owned-cursor routes already run.
 
-`Bytes.extend_from_slice` and `Bytes.push` use the canonical fallible names without
-`try_*` aliases, preflighting required growth before mutating. Fatal Text copy and
-append still need separate migration; this does not make Bytes a List alias.
+Bytes growth and the current Text copy and append report typed allocation refusal
+before committing mutations. Bytes remains distinct from List[u8]. Managed Text,
+TextBuilder, and fallible freeze still need their own storage and recovery migration.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

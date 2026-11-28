@@ -75,8 +75,6 @@ impl Module {
             (Self::Alloc, "_bytes_try_extend") => Some(Builtin::TryExtendBytes),
             (Self::Alloc, "_bytes_try_push") => Some(Builtin::TryPushBytes),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
-            (Self::Text, "_text_copy") => Some(Builtin::CopyTextBytes),
-            (Self::Text, "_text_append") => Some(Builtin::AppendTextBytes),
             _ => None,
         }
     }

@@ -435,16 +435,6 @@ fn bytes_owner(bytes: Vec<u8>) -> *mut c_void {
     }
 }
 
-// SAFETY: slot owns either the empty sentinel or one unique Box<Vec<u8>>;
-// its exclusive borrow prevents other accesses through the returned reference.
-unsafe fn bytes_mut(slot: &mut *mut c_void) -> &mut Vec<u8> {
-    if slot.is_null() {
-        *slot = Box::into_raw(Box::new(Vec::<u8>::new())).cast();
-    }
-    // SAFETY: first mutation initialized the unique owner, or it already existed.
-    unsafe { &mut *slot.cast::<Vec<u8>>() }
-}
-
 /// # Safety
 /// handle points to the exclusively borrowed writable slot of a live Bytes owner.
 /// No view or other loan into its storage may remain live across this call.
@@ -541,49 +531,6 @@ pub unsafe extern "C" fn k_rt_bytes_try_extend(
         bytes.extend_from_slice(source);
     }
     status
-}
-
-/// # Safety
-/// data/len lend a live readable ByteView; empty views may have null data.
-/// Explicitly copies bytes into a new owner; empty copies do not allocate.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: i64) -> *mut c_void {
-    // SAFETY: the caller lends the readable bytes for this nonretaining copy.
-    let bytes = unsafe { view(data, len) }.to_vec();
-    bytes_owner(bytes)
-}
-
-/// # Safety
-/// handle points to the exclusively lent writable slot of a live Bytes owner.
-/// data/len lend readable bytes disjoint from that owner and its allocation,
-/// even if growth is unnecessary. location/location_len lend static diagnostic
-/// bytes. No other loan into the destination remains live during mutation/growth.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_append(
-    handle: *mut *mut c_void,
-    data: *const c_void,
-    len: i64,
-    location: *const c_void,
-    location_len: i64,
-) {
-    // SAFETY: the compiler proves exclusive destination access and nonaliasing
-    // input. Extending may reallocate only the destination; neither UTF-8 source
-    // nor already valid destination content is revalidated.
-    let source = unsafe { view(data, len) };
-    if source.is_empty() {
-        return;
-    }
-    // SAFETY: handle is the exclusively borrowed initialized owner slot.
-    let slot = unsafe { &mut *handle };
-    // Both counts fit int and are nonnegative. Check the combined byte extent
-    // before growing, rather than letting Vec panic across the C boundary.
-    if unsafe { k_rt_bytes_len(*slot) }.checked_add(len).is_none() {
-        // SAFETY: the checked caller supplies a static diagnostic literal.
-        report_trap(1, unsafe { view(location, location_len) });
-    }
-    // SAFETY: the checked count fits the object extent, and slot is exclusive.
-    let bytes = unsafe { bytes_mut(slot) };
-    bytes.extend_from_slice(source);
 }
 
 /// # Safety
@@ -1255,20 +1202,15 @@ mod tests {
     }
 
     #[test]
-    fn empty_owner_construction_copy_and_drop_do_not_allocate() {
+    fn empty_owner_construction_and_drop_do_not_allocate() {
         let before = ALLOCATIONS.with(Cell::get);
-        let mut bytes = std::hint::black_box(k_rt_bytes_new());
+        let bytes = std::hint::black_box(k_rt_bytes_new());
         let list = std::hint::black_box(k_rt_list_new());
-        // SAFETY: zero-length views may be null; all handles are live empty owners,
-        // and the exclusively borrowed Bytes slot is initialized.
+        // SAFETY: both handles are unique, live empty owners.
         unsafe {
-            let copy = std::hint::black_box(k_rt_bytes_copy(ptr::null(), 0));
             assert_eq!(k_rt_bytes_len(bytes), 0);
             assert_eq!(k_rt_list_len(list), 0);
-            assert_eq!(k_rt_bytes_len(copy), 0);
-            k_rt_bytes_append(&mut bytes, ptr::null(), 0, ptr::null(), 0);
             assert_eq!(view(k_rt_bytes_data(bytes), 0), &[]);
-            k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
             k_rt_list_drop(list);
         }
@@ -1311,8 +1253,12 @@ mod tests {
             assert!(empty.is_null());
             assert_eq!(DEALLOCATIONS.with(Cell::get) - releases, after);
         }
-        // SAFETY: the input literal is live, and the returned owner is unique.
-        let mut bytes = unsafe { k_rt_bytes_copy(b"abc".as_ptr().cast(), 3) };
+        let mut bytes = k_rt_bytes_new();
+        // SAFETY: the owner slot is exclusive and the input literal is disjoint.
+        assert_eq!(
+            unsafe { k_rt_bytes_try_extend(&mut bytes, b"abc".as_ptr().cast(), 3) },
+            0
+        );
         let owner = bytes;
         // SAFETY: no view is retained across reservation. These raw pointers are
         // compared only after failure, when the original allocation must survive.
@@ -1820,14 +1766,16 @@ mod tests {
             let data = k_rt_bytes_data(bytes);
             assert_eq!(view(data, 3), &[0, 128, 255]);
             assert_eq!(view(data, 3)[2], 255);
-            let mut copy = k_rt_bytes_copy(data, 3);
+            let mut copy = k_rt_bytes_new();
+            assert_eq!(k_rt_bytes_try_extend(&mut copy, data, 3), 0);
             k_rt_bytes_set(bytes, 0, 7, ptr::null(), 0);
             assert_eq!(view(k_rt_bytes_data(copy), 3), &[0, 128, 255]);
-            k_rt_bytes_append(&mut copy, k_rt_bytes_data(bytes), 3, ptr::null(), 0);
+            assert_eq!(
+                k_rt_bytes_try_extend(&mut copy, k_rt_bytes_data(bytes), 3),
+                0
+            );
             assert_eq!(k_rt_bytes_len(copy), 6);
             assert_eq!(view(k_rt_bytes_data(copy), 6), &[0, 128, 255, 7, 128, 255]);
-            k_rt_bytes_append(&mut copy, ptr::null(), 0, ptr::null(), 0);
-            assert_eq!(k_rt_bytes_len(copy), 6);
             k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
             assert_eq!(view(ptr::null(), 0), &[]);
