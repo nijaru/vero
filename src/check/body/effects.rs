@@ -35,13 +35,19 @@ struct FamilyImage {
 enum MapErrorPolicy<'a> {
     Indirect(&'a CallHeader<'a>),
     Deferred(&'a CallHeader<'a>),
-    Construct(crate::ir::Tag),
+    Construct(BTreeSet<crate::ir::Tag>),
 }
 
-fn wrap_case(case: crate::ir::Tag, payload: &Borrowing) -> Borrowing {
+fn wrap_cases(cases: &BTreeSet<crate::ir::Tag>, payload: &Borrowing) -> Borrowing {
     let mut result = Borrowing::default();
-    result.embed(case.component(), payload);
-    result.presence.select(&[], case.number());
+    // Only the outer tag varies. Keep the same complete payload graph in
+    // each mutually exclusive case, including any nested tag coordinates.
+    for case in cases {
+        result.embed(case.component(), payload);
+    }
+    result
+        .presence
+        .select_from(&[], cases.iter().map(|case| case.number()).collect());
     result
 }
 
@@ -66,14 +72,14 @@ impl FunctionChecker<'_> {
             && let Some(callee) = callable_operand
             && let Ty::FunctionPointer(contract) = self.inference.ty(&callee.ty)
             && crate::check::function_pointers::has_family_result(self.program, &contract)
-            && let Some(case) = self.exact_case_constructor(callee, &contract)
+            && let Some(cases) = self.exact_case_targets(callee, &contract)
         {
             // The source call acquired and activated its argument normally.
             // This target transfers that whole operand without running cleanup.
             let [payload] = values else {
                 unreachable!("checked unary constructor call");
             };
-            return Ok(wrap_case(case, payload.borrowing));
+            return Ok(wrap_cases(&cases, payload.borrowing));
         }
         // Preparation covers every alternative before choosing one invocation
         // address. Independent arguments need their own value correlation.
@@ -160,8 +166,7 @@ impl FunctionChecker<'_> {
                 let opaque = function_pointers::has_family_result(self.program, contract);
                 let maps_error = matches!(relay.result, function_pointers::RelayResult::MapError);
                 let constructor = if opaque && maps_error {
-                    callable_operand
-                        .and_then(|operand| self.exact_case_constructor(operand, contract))
+                    callable_operand.and_then(|operand| self.exact_case_targets(operand, contract))
                 } else {
                     None
                 };
@@ -188,7 +193,7 @@ impl FunctionChecker<'_> {
                 let projected = CallHeader::pointer(&projected, vec![]);
                 if let Some(result_ty) = map_output {
                     let policy = match constructor {
-                        Some(case) => MapErrorPolicy::Construct(case),
+                        Some(cases) => MapErrorPolicy::Construct(cases),
                         None if deferred => MapErrorPolicy::Deferred(&projected),
                         None => MapErrorPolicy::Indirect(&projected),
                     };
@@ -353,7 +358,7 @@ impl FunctionChecker<'_> {
         })
     }
 
-    pub(super) fn record_case_constructor(&mut self, local: usize, value: &crate::ir::Expr) {
+    pub(super) fn record_case_targets(&mut self, local: usize, value: &crate::ir::Expr) {
         let binding = &self.locals[local];
         if binding.mutable || !matches!(binding.ty, Ty::FunctionPointer(_)) {
             return;
@@ -361,31 +366,47 @@ impl FunctionChecker<'_> {
         let Ty::FunctionPointer(expected) = self.inference.ty(&binding.ty) else {
             unreachable!("checked binding has a pointer type");
         };
-        let case = self.exact_case_constructor(value, &expected);
+        let targets = self.exact_case_targets(value, &expected);
         self.states
             .get_mut(&local)
             .expect("bound local")
-            .case_constructor = case;
+            .case_targets = targets;
     }
 
-    fn exact_case_constructor(
+    pub(super) fn block_case_targets<'a>(
+        &self,
+        ty: &Ty,
+        blocks: impl IntoIterator<Item = &'a crate::ir::Block>,
+    ) -> Option<BTreeSet<crate::ir::Tag>> {
+        let Ty::FunctionPointer(expected) = self.inference.ty(ty) else {
+            return None;
+        };
+        let mut targets = BTreeSet::new();
+        for block in blocks {
+            if block.ty != Ty::Never {
+                targets.extend(self.exact_case_targets(block.tail.as_deref()?, &expected)?);
+            }
+        }
+        (!targets.is_empty()).then_some(targets)
+    }
+
+    fn exact_case_targets(
         &self,
         mut operand: &crate::ir::Expr,
         expected: &crate::ir::PointerContract,
-    ) -> Option<crate::ir::Tag> {
+    ) -> Option<BTreeSet<crate::ir::Tag>> {
         use crate::ir::ExprKind;
         while let ExprKind::Coerce(inner) | ExprKind::Copy(inner) | ExprKind::Move(inner) =
             &operand.kind
         {
             operand = inner;
         }
-        let tag = match operand.kind {
-            ExprKind::VariantFunction(tag) => tag,
-            ExprKind::Local(id) => self.states.get(&id)?.case_constructor?,
-            _ => return None,
+        let targets = match operand.kind {
+            ExprKind::VariantFunction(tag) => BTreeSet::from([tag]),
+            _ => operand.case_targets.clone()?,
         };
         let Ty::FunctionPointer(actual) = self.inference.ty(&operand.ty) else {
-            unreachable!("checked case constructor has a pointer type");
+            unreachable!("checked case targets have a pointer type");
         };
         // The prepared conversion already checked the invocation domain.
         // Only exact components carry the constructor's transfer into this
@@ -394,7 +415,7 @@ impl FunctionChecker<'_> {
             && expected.origin_count == 0
             && actual.params == expected.params
             && actual.result == expected.result)
-            .then_some(tag)
+            .then_some(targets)
     }
 
     fn mapped_error_effects(
@@ -478,8 +499,8 @@ impl FunctionChecker<'_> {
                     span,
                 };
                 self.require_ready(operand, Passing::Take)?;
-                match policy {
-                    MapErrorPolicy::Construct(case) => wrap_case(case, &payload),
+                match &policy {
+                    MapErrorPolicy::Construct(cases) => wrap_cases(cases, &payload),
                     MapErrorPolicy::Indirect(callback) | MapErrorPolicy::Deferred(callback) => {
                         if !self.program.inhabited(&callback.signature.result) {
                             continue;

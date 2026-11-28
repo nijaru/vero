@@ -51,6 +51,24 @@ fn cap_with_pointer[T](document: Document[T], limit: i64) -> Result[Document[T],
     }
 }
 
+fn cap_selected[T](document: Document[T], limit: i64, defer: bool, direct: bool) -> Result[Document[T], Problem[T]] {
+    let choose: fnptr(Exceeded[T]) -> Problem[T] = if defer {
+        let delayed: fnptr(Exceeded[T]) -> Problem[T] = .Deferred
+        delayed
+    } else {
+        .Limit
+    }
+    let convert = move choose
+    if direct {
+        let checked = cap(document, limit) catch error => {
+            return Err(convert(error))
+        }
+        Ok(checked)
+    } else {
+        cap(document, limit).map_err(move convert)
+    }
+}
+
 fn select_case[T: Sized](defer: bool) -> fnptr(Exceeded[T]) -> Problem[T] {
     if defer {
         .Deferred
@@ -80,7 +98,9 @@ enum Route {
     Concrete,
     Delegated,
     Match,
-    Called
+    Called,
+    Selected,
+    SelectedDirect
 }
 
 fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, route: Route) {
@@ -103,6 +123,8 @@ fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, route: Route) {
             }
         },
         .Called => cap_with_pointer(input, 17),
+        .Selected => cap_selected(input, 17, defer, false),
+        .SelectedDirect => cap_selected(input, 17, defer, true),
     }
     match capped {
         Ok(document) => {
@@ -172,6 +194,11 @@ fn main() {
     run(mut drops, 20, true, Route.Match)
     run(mut drops, 16, false, Route.Called)
     run(mut drops, 23, false, Route.Called)
+    run(mut drops, 15, false, Route.Selected)
+    run(mut drops, 24, true, Route.Selected)
+    run(mut drops, 25, false, Route.Selected)
+    run(mut drops, 26, true, Route.SelectedDirect)
+    run(mut drops, 27, false, Route.SelectedDirect)
     replacement(true)
     replacement(false)
 }

@@ -522,8 +522,10 @@ An initialized immutable local can retain that case from its exact checked
 initializer, including acquisition from another such local. A join keeps the
 fact only if all continuing paths agree. The checker embeds the original graph
 under the case, including its family provenance, and selects the constructed
-tag. An ordinary call through a known constructor pointer uses the same transfer
-after checking argument acquisition and preparation. A pointer's type alone
+tag. An `if` whose returning branches all carry this proof preserves their
+finite set of possible tags. Each tag encloses the same payload graph; the
+cases do not coexist. An ordinary call through such a pointer uses the same
+transfer after checking argument acquisition and preparation. A pointer's type alone
 supplies no such fact. Both routes still invoke the prepared pointer normally.
 When the acquired Result has temporary storage, the Err operand uses its exact
 payload place through readiness and effect analysis. The owner's cleanup

@@ -1194,8 +1194,10 @@ a particular tag or input owner survives an unrestricted indirect call. Invocati
 with still-opaque results normally needs a checked relay and a concrete caller
 boundary. When the checker knows the exact case from its formation or an
 immutable local, directly calling that pointer transfers the whole argument
-into the case even if the result is still opaque. The checked `map_err`
-projection below can use the same evidence. This route does
+into the case even if the result is still opaque. An `if` can choose among
+these constructors when every returning branch has the exact applied
+parameter and result types and a known constructor target. The checked
+`map_err` projection below can use the same evidence. This route does
 not cover first-class generic constructor items, record constructors, or
 named/multiple case payloads.
 
@@ -1753,9 +1755,9 @@ still needs concrete error input capabilities, no opaque result family, and no
 fresh invocation origins. A unary case, such as
 `cap(document, limit).map_err(.Limit)`, can wrap an opaque owner through the
 admitted fixed-origin pointer shapes. Its exact applied input and result types
-must match the converter. Binding the case to an immutable local and forwarding
-it through other immutable locals preserves that evidence. Mutable storage,
-pointer parameters, and results of other calls do not carry it.
+must match the converter. A local `if` can choose among such constructors, and
+copies and moves between immutable locals preserve that evidence. Mutable
+storage, pointer parameters, and results of other calls do not carry it.
 `value.map_err(.Syntax)?` works when `?` supplies the enclosing error type.
 An origin-bearing result may need an explicit method type argument and a
 fixed-origin pointer. The concrete error can contain an owner with borrowed

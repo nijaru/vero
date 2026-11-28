@@ -26,6 +26,7 @@ fn expression(ty: Ty, kind: ExprKind) -> Expr {
         place: None,
         temporary: None,
         borrowing: Default::default(),
+        case_targets: None,
     }
 }
 fn body(statements: Vec<Stmt>) -> Block {

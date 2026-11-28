@@ -68,7 +68,7 @@ fn generic_constructor_calls_preserve_the_actual_document_and_its_loans() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n17\n17\n6\n21\n21\n7\n16\n16\n8\n17\n19\n9\n20\n20\n10\n16\n16\n11\n17\n23\n12\n91\n31\n92\n16\n91\n",
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n17\n17\n6\n21\n21\n7\n16\n16\n8\n17\n19\n9\n20\n20\n10\n16\n16\n11\n17\n23\n12\n15\n15\n13\n24\n24\n14\n17\n25\n15\n26\n26\n16\n17\n27\n17\n91\n31\n92\n16\n91\n",
         b"",
     );
 
@@ -105,6 +105,7 @@ fn opaque_calls_do_not_infer_constructor_identity_from_unknown_storage() {
     for initializer in [
         "var chosen: fnptr(Exceeded[T]) -> Problem[T] = .Limit\n    chosen = .Deferred\n    let saved = chosen",
         "let saved = select_case[T](defer)",
+        "let other = select_case[T](defer)\n    let saved: fnptr(Exceeded[T]) -> Problem[T] = if defer { .Limit } else { other }",
     ] {
         crate::rejected_at(
             &format!(

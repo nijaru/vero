@@ -785,6 +785,9 @@ pub(crate) struct Expr {
     // span or a source place. Synthetic operands may share spans with owners.
     pub temporary: Option<Span>,
     pub borrowing: borrowing::Borrowing,
+    // Checked targets of a whole pointer value, never inferred from its type.
+    // Lowering still invokes the evaluated pointer.
+    pub case_targets: Option<std::collections::BTreeSet<Tag>>,
 }
 
 impl Expr {

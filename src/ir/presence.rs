@@ -114,17 +114,21 @@ impl Presence {
     }
 
     pub fn select(&mut self, path: &[Component], tag: usize) {
+        self.select_from(path, BTreeSet::from([tag]));
+    }
+
+    pub fn select_from(&mut self, path: &[Component], tags: BTreeSet<usize>) {
+        assert!(!tags.is_empty(), "a continuing sum has a possible tag");
         assert!(
             !path.contains(&Component::Element),
-            "one tag cannot select all members"
+            "one tag choice cannot select all members"
         );
-        self.nodes
-            .insert(path.to_vec(), Shape::Tags(BTreeSet::from([tag])));
         self.nodes.retain(|nested, _| {
             !nested.starts_with(path)
                 || nested.len() == path.len()
-                || nested.get(path.len()) == Some(&Component::Variant(tag))
+                || matches!(nested.get(path.len()), Some(Component::Variant(tag)) if tags.contains(tag))
         });
+        self.nodes.insert(path.to_vec(), Shape::Tags(tags));
     }
 
     pub fn tags(&self, path: &[Component]) -> Option<&BTreeSet<usize>> {

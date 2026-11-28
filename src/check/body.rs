@@ -74,7 +74,7 @@ struct State {
     moved_at: BTreeMap<Vec<Component>, Span>,
     borrowing: Borrowing,
     // Only a checked initializer of an immutable whole pointer can supply this.
-    case_constructor: Option<ir::Tag>,
+    case_targets: Option<BTreeSet<ir::Tag>>,
 }
 
 impl State {
@@ -336,7 +336,7 @@ impl<'a> FunctionChecker<'a> {
                 alive: true,
                 moved_at: BTreeMap::new(),
                 borrowing,
-                case_constructor: None,
+                case_targets: None,
             },
         );
         id
@@ -350,6 +350,7 @@ impl<'a> FunctionChecker<'a> {
             place: None,
             temporary: None,
             borrowing: Borrowing::default(),
+            case_targets: None,
         }
     }
 
@@ -824,7 +825,7 @@ impl<'a> FunctionChecker<'a> {
                         if name == "_" {
                             ir::Stmt::Discard { local, value }
                         } else {
-                            self.record_case_constructor(local, &value);
+                            self.record_case_targets(local, &value);
                             ir::Stmt::Let { local, value }
                         }
                     }
@@ -1437,6 +1438,8 @@ impl<'a> FunctionChecker<'a> {
                     );
                 }
                 let borrowing = self.join(&before, &paths, span, &values, Some(&ty));
+                let case_targets =
+                    self.block_case_targets(&ty, std::iter::once(&then_block).chain(&else_block));
                 let mut expression = self.expression(
                     ty,
                     ExprKind::If {
@@ -1447,6 +1450,7 @@ impl<'a> FunctionChecker<'a> {
                     span,
                 );
                 expression.borrowing = borrowing;
+                expression.case_targets = case_targets;
                 expression
             }
             ast::ExprKind::Match { .. } => unreachable!("match dispatched separately"),
@@ -1456,7 +1460,9 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Block(body) => {
                 let body = self.block_context(body, expected, required)?;
                 let slot = body.span;
+                let case_targets = self.block_case_targets(&body.ty, [&body]);
                 let mut value = self.expression(body.ty.clone(), ExprKind::Block(body), span);
+                value.case_targets = case_targets;
                 if let ExprKind::Block(body) = &value.kind
                     && let Some(tail) = &body.tail
                 {
@@ -1484,10 +1490,13 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         let mut value = self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-        value.borrowing = self.guard_views.get(&id).map_or_else(
-            || self.states[&id].borrowing.clone(),
-            |view| view.borrowing.clone(),
-        );
+        if let Some(view) = self.guard_views.get(&id) {
+            value.borrowing = view.borrowing.clone();
+        } else {
+            let state = &self.states[&id];
+            value.borrowing = state.borrowing.clone();
+            value.case_targets = state.case_targets.clone();
+        }
         value.place = Some(place);
         Ok(value)
     }

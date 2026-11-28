@@ -319,6 +319,7 @@ impl Substitute<'_> {
             place: expression.place.clone(),
             temporary: expression.temporary,
             borrowing: expression.borrowing.clone(),
+            case_targets: expression.case_targets.clone(),
         }
     }
 }
