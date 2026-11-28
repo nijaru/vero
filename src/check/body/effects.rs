@@ -333,17 +333,36 @@ impl FunctionChecker<'_> {
         })
     }
 
+    pub(super) fn record_case_constructor(&mut self, local: usize, value: &crate::ir::Expr) {
+        let binding = &self.locals[local];
+        if binding.mutable || !matches!(binding.ty, Ty::FunctionPointer(_)) {
+            return;
+        }
+        let Ty::FunctionPointer(expected) = self.inference.ty(&binding.ty) else {
+            unreachable!("checked binding has a pointer type");
+        };
+        let case = self.exact_case_constructor(value, &expected);
+        self.states
+            .get_mut(&local)
+            .expect("bound local")
+            .case_constructor = case;
+    }
+
     fn exact_case_constructor(
         &self,
         mut operand: &crate::ir::Expr,
         expected: &crate::ir::PointerContract,
     ) -> Option<crate::ir::Tag> {
         use crate::ir::ExprKind;
-        while let ExprKind::Coerce(inner) = &operand.kind {
+        while let ExprKind::Coerce(inner) | ExprKind::Copy(inner) | ExprKind::Move(inner) =
+            &operand.kind
+        {
             operand = inner;
         }
-        let ExprKind::VariantFunction(tag) = operand.kind else {
-            return None;
+        let tag = match operand.kind {
+            ExprKind::VariantFunction(tag) => tag,
+            ExprKind::Local(id) => self.states.get(&id)?.case_constructor?,
+            _ => return None,
         };
         let Ty::FunctionPointer(actual) = self.inference.ty(&operand.ty) else {
             unreachable!("checked case constructor has a pointer type");

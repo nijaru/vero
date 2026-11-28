@@ -100,6 +100,24 @@ fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
 }
 
 #[test]
+fn opaque_mapping_does_not_infer_constructor_identity_from_unknown_storage() {
+    let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
+    for initializer in [
+        "var chosen: fnptr(Exceeded[T]) -> Problem[T] = .Limit\n    chosen = .Deferred\n    let saved = chosen",
+        "let saved = select_case[T](defer)",
+    ] {
+        crate::rejected_at(
+            &format!(
+                "{source}\nfn wrap[T](document: Document[T], limit: i64, defer: bool) -> Result[Document[T], Problem[T]] {{\n    {initializer}\n    cap(document, limit).map_err(saved)\n}}"
+            ),
+            "T010",
+            "policy relay calls require concrete result capabilities",
+            "cap(document, limit).map_err(saved)",
+        );
+    }
+}
+
+#[test]
 fn a_delegated_error_relay_cannot_observe_or_change_the_result_before_return() {
     let relay = r#"fn instrument[S, E, F](input: Result[S, E], convert: fnptr(E) -> F) -> Result[S, F] {
     let mapped = input.map_err(convert)

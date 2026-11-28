@@ -33,8 +33,10 @@ fn normalize[S, E, F](convert: fnptr(E) -> F, result: Result[S, E]) -> Result[S,
 
 fn cap_problem[T](document: Document[T], limit: i64, defer: bool) -> Result[Document[T], Problem[T]] {
     if defer {
+        let wrap: fnptr(Exceeded[T]) -> Problem[T] = Problem.Deferred
+        let alias = wrap
         let checked = cap(document, limit)
-        checked.map_err(Problem.Deferred)
+        checked.map_err(alias)
     } else {
         cap(document, limit).map_err(.Limit)
     }

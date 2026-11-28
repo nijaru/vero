@@ -73,6 +73,8 @@ struct State {
     alive: bool,
     moved_at: BTreeMap<Vec<Component>, Span>,
     borrowing: Borrowing,
+    // Only a checked initializer of an immutable whole pointer can supply this.
+    case_constructor: Option<ir::Tag>,
 }
 
 impl State {
@@ -334,6 +336,7 @@ impl<'a> FunctionChecker<'a> {
                 alive: true,
                 moved_at: BTreeMap::new(),
                 borrowing,
+                case_constructor: None,
             },
         );
         id
@@ -821,6 +824,7 @@ impl<'a> FunctionChecker<'a> {
                         if name == "_" {
                             ir::Stmt::Discard { local, value }
                         } else {
+                            self.record_case_constructor(local, &value);
                             ir::Stmt::Let { local, value }
                         }
                     }

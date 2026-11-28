@@ -516,12 +516,14 @@ boundary, apply the instantiated pointer effects once instead of walking the
 chain's bodies. Known presence and any current tag observation limit feasible
 paths. The success payload may be opaque: the checker forwards its whole
 graph without asking the callback to interpret it. On Err, an unrestricted
-pointer still needs a concrete error input and no opaque result family. For a directly formed
-case with matching fixed components and an opaque result, the checked
-`VariantFunction` operand gives the public whole-payload transfer: embed the
-original graph under that case, including its family provenance, and select
-the constructed tag. This is not a fact inferred from the type of an ordinary
-pointer. The checked relay still invokes the prepared argument normally.
+pointer still needs a concrete error input and no opaque result family. A checked
+`VariantFunction` with matching fixed components proves a whole-payload transfer.
+An initialized immutable local can retain that case from its exact checked
+initializer, including acquisition from another such local. A join keeps the
+fact only if all continuing paths agree. The checker embeds the original graph
+under the case, including its family provenance, and selects the constructed
+tag. A pointer's type alone supplies no such fact, and the checked relay still
+invokes the prepared argument normally.
 When the acquired Result has temporary storage, the Err operand uses its exact
 payload place through readiness and effect analysis. The owner's cleanup
 descriptor is the same holder, not a second loan. The join

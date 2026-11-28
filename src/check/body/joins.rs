@@ -97,6 +97,9 @@ impl FunctionChecker<'_> {
             for path in rest {
                 let after = &path.locals[id];
                 state.alive &= after.alive;
+                if state.case_constructor != after.case_constructor {
+                    state.case_constructor = None;
+                }
                 if after.may_own(*id, &path.capabilities) {
                     if saw_owner {
                         state.borrowing.merge(&after.borrowing);

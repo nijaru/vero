@@ -1191,8 +1191,9 @@ their applied types are known. This route requires an applied constructor with f
 can contain a rigid type parameter in the finite whole-owner shapes described in
 [function values](#function-values). A constructor pointer does not promise that
 a particular tag or input owner survives an ordinary indirect call. Invocation with still-opaque results normally needs a checked relay and a
-concrete caller boundary. A directly formed case can also serve as the converter
-in the checked `map_err` projection described below. This route does
+concrete caller boundary. A directly formed case, or an immutable local that
+retains that exact constructor, can also serve as the converter in the checked
+`map_err` projection described below. This route does
 not cover first-class generic constructor items, record constructors, or
 named/multiple case payloads.
 
@@ -1747,11 +1748,12 @@ parameters) can return `input.map_err(convert)` or forward to another such
 helper. It must pass both original operands and return the entire result
 without other work. At a caller outside such a relay, an unrestricted converter
 still needs concrete error input capabilities, no opaque result family, and no
-fresh invocation origins. A directly formed
-unary case, such as `cap(document, limit).map_err(.Limit)`, can wrap an opaque
-owner through the admitted fixed-origin pointer shapes. Its exact applied input
-and result types must match the converter. A pointer read from a binding or
-received from elsewhere does not currently carry that constructor evidence.
+fresh invocation origins. A unary case, such as
+`cap(document, limit).map_err(.Limit)`, can wrap an opaque owner through the
+admitted fixed-origin pointer shapes. Its exact applied input and result types
+must match the converter. Binding the case to an immutable local and forwarding
+it through other immutable locals preserves that evidence. Mutable storage,
+pointer parameters, and results of other calls do not carry it.
 `value.map_err(.Syntax)?` works when `?` supplies the enclosing error type.
 An origin-bearing result may need an explicit method type argument and a
 fixed-origin pointer. The concrete error can contain an owner with borrowed
