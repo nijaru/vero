@@ -61,14 +61,14 @@ fn main() {
 }
 
 #[test]
-fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
+fn generic_constructor_calls_preserve_the_actual_document_and_its_loans() {
     let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
     let directory = Directory::new();
     let binary = directory.build(source, "wrapped-owner-policy");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n17\n17\n6\n21\n21\n7\n16\n16\n8\n17\n19\n9\n20\n20\n10\n91\n31\n92\n16\n91\n",
+        b"16\n16\n1\n17\n19\n2\n20\n20\n3\n17\n17\n4\n17\n21\n5\n17\n17\n6\n21\n21\n7\n16\n16\n8\n17\n19\n9\n20\n20\n10\n16\n16\n11\n17\n23\n12\n91\n31\n92\n16\n91\n",
         b"",
     );
 
@@ -100,7 +100,7 @@ fn generic_constructor_mapping_preserves_the_actual_document_and_its_loans() {
 }
 
 #[test]
-fn opaque_mapping_does_not_infer_constructor_identity_from_unknown_storage() {
+fn opaque_calls_do_not_infer_constructor_identity_from_unknown_storage() {
     let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
     for initializer in [
         "var chosen: fnptr(Exceeded[T]) -> Problem[T] = .Limit\n    chosen = .Deferred\n    let saved = chosen",
@@ -115,6 +115,14 @@ fn opaque_mapping_does_not_infer_constructor_identity_from_unknown_storage() {
             "cap(document, limit).map_err(saved)",
         );
     }
+    crate::rejected_at(
+        &format!(
+            "{source}\nfn opaque_invoke[T](error: Exceeded[T], defer: bool) -> Problem[T] {{\n    let opaque = select_case[T](defer)\n    opaque(error)\n}}"
+        ),
+        "T010",
+        "opaque policy results are supported only at a whole-value relay boundary",
+        "opaque(error)",
+    );
 }
 
 #[test]

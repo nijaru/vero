@@ -1190,10 +1190,12 @@ empty cases are still values. The same rule covers `Some`, `Ok` and `Err` when
 their applied types are known. This route requires an applied constructor with fixed origins. Its applied type
 can contain a rigid type parameter in the finite whole-owner shapes described in
 [function values](#function-values). A constructor pointer does not promise that
-a particular tag or input owner survives an ordinary indirect call. Invocation with still-opaque results normally needs a checked relay and a
-concrete caller boundary. A directly formed case, or an immutable local that
-retains that exact constructor, can also serve as the converter in the checked
-`map_err` projection described below. This route does
+a particular tag or input owner survives an unrestricted indirect call. Invocation
+with still-opaque results normally needs a checked relay and a concrete caller
+boundary. When the checker knows the exact case from its formation or an
+immutable local, directly calling that pointer transfers the whole argument
+into the case even if the result is still opaque. The checked `map_err`
+projection below can use the same evidence. This route does
 not cover first-class generic constructor items, record constructors, or
 named/multiple case payloads.
 

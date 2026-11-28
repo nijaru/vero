@@ -42,6 +42,15 @@ fn cap_problem[T](document: Document[T], limit: i64, defer: bool) -> Result[Docu
     }
 }
 
+fn cap_with_pointer[T](document: Document[T], limit: i64) -> Result[Document[T], Problem[T]] {
+    let wrap: fnptr(Exceeded[T]) -> Problem[T] = .Limit
+    let convert = move wrap
+    match cap(document, limit) {
+        Ok(document) => Ok(document),
+        Err(error) => Err(convert(error)),
+    }
+}
+
 fn select_case[T: Sized](defer: bool) -> fnptr(Exceeded[T]) -> Problem[T] {
     if defer {
         .Deferred
@@ -70,7 +79,8 @@ enum Route {
     Generic,
     Concrete,
     Delegated,
-    Match
+    Match,
+    Called
 }
 
 fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, route: Route) {
@@ -92,6 +102,7 @@ fn run[origin a](drops: mut[a] i64, value: i64, defer: bool, route: Route) {
                 Err(error) => Err(relay(error, convert)),
             }
         },
+        .Called => cap_with_pointer(input, 17),
     }
     match capped {
         Ok(document) => {
@@ -159,6 +170,8 @@ fn main() {
     run(mut drops, 16, false, Route.Match)
     run(mut drops, 19, false, Route.Match)
     run(mut drops, 20, true, Route.Match)
+    run(mut drops, 16, false, Route.Called)
+    run(mut drops, 23, false, Route.Called)
     replacement(true)
     replacement(false)
 }

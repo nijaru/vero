@@ -127,9 +127,9 @@ pointer maps a concrete error, including a single-payload enum constructor selec
 from the caller’s error type. The concrete Err projection retains its storage
 identity for a nested borrowing owner with Drop. Applied constructor pointers
 can form with a single opaque owner in qualifying input records and result cases,
-and a direct relay can invoke them at a concrete boundary. A generic
-`.map_err(.Limit)` can transfer the actual error through a directly formed
-constructor or an immutable local retaining the exact constructor. Generic
+and a direct relay can invoke them at a concrete boundary. A generic direct
+call or `.map_err(.Limit)` can transfer the actual error through a directly
+formed constructor or an immutable local retaining the exact constructor. Generic
 forwarding helpers with the checked relay shape can pass an unrestricted pointer
 through another verified error relay to a concrete caller. General opaque
 callback effects outside that boundary still need a representation that does not

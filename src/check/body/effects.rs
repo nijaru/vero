@@ -38,6 +38,13 @@ enum MapErrorPolicy<'a> {
     Construct(crate::ir::Tag),
 }
 
+fn wrap_case(case: crate::ir::Tag, payload: &Borrowing) -> Borrowing {
+    let mut result = Borrowing::default();
+    result.embed(case.component(), payload);
+    result.presence.select(&[], case.number());
+    result
+}
+
 struct FamilyTransport {
     graph: Borrowing,
     outgoing: Vec<super::capabilities::Outgoing>,
@@ -53,8 +60,21 @@ impl FunctionChecker<'_> {
         header: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
-        policy_operand: Option<&crate::ir::Expr>,
+        callable_operand: Option<&crate::ir::Expr>,
     ) -> Result<crate::ir::borrowing::Borrowing> {
+        if header.declaration.is_none()
+            && let Some(callee) = callable_operand
+            && let Ty::FunctionPointer(contract) = self.inference.ty(&callee.ty)
+            && crate::check::function_pointers::has_family_result(self.program, &contract)
+            && let Some(case) = self.exact_case_constructor(callee, &contract)
+        {
+            // The source call acquired and activated its argument normally.
+            // This target transfers that whole operand without running cleanup.
+            let [payload] = values else {
+                unreachable!("checked unary constructor call");
+            };
+            return Ok(wrap_case(case, payload.borrowing));
+        }
         // Preparation covers every alternative before choosing one invocation
         // address. Independent arguments need their own value correlation.
         let mut selected = None;
@@ -83,13 +103,13 @@ impl FunctionChecker<'_> {
             };
             if let Some(choices) = choice {
                 if selected.is_some() {
-                    return self.function_effects_once(header, values, site, policy_operand);
+                    return self.function_effects_once(header, values, site, callable_operand);
                 }
                 selected = Some((index, choices));
             }
         }
         let Some((index, choices)) = selected else {
-            return self.function_effects_once(header, values, site, policy_operand);
+            return self.function_effects_once(header, values, site, callable_operand);
         };
         self.selected_address_effects(choices, site.span(), |checker, place| {
             let mut operands = values.to_vec();
@@ -106,7 +126,7 @@ impl FunctionChecker<'_> {
             // Descendants follow the captured referent, never the callee's
             // owned descriptor slot or a later replacement of that slot.
             operands[index].borrowing = &borrowing;
-            checker.function_effects_once(header, &operands, site, policy_operand)
+            checker.function_effects_once(header, &operands, site, callable_operand)
         })
     }
 
@@ -115,7 +135,7 @@ impl FunctionChecker<'_> {
         header: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
-        policy_operand: Option<&crate::ir::Expr>,
+        callable_operand: Option<&crate::ir::Expr>,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
         let signature = header.signature;
@@ -140,7 +160,7 @@ impl FunctionChecker<'_> {
                 let opaque = function_pointers::has_family_result(self.program, contract);
                 let maps_error = matches!(relay.result, function_pointers::RelayResult::MapError);
                 let constructor = if opaque && maps_error {
-                    policy_operand
+                    callable_operand
                         .and_then(|operand| self.exact_case_constructor(operand, contract))
                 } else {
                     None
@@ -459,12 +479,7 @@ impl FunctionChecker<'_> {
                 };
                 self.require_ready(operand, Passing::Take)?;
                 match policy {
-                    MapErrorPolicy::Construct(case) => {
-                        let mut constructed = Borrowing::default();
-                        constructed.embed(case.component(), &payload);
-                        constructed.presence.select(&[], case.number());
-                        constructed
-                    }
+                    MapErrorPolicy::Construct(case) => wrap_case(case, &payload),
                     MapErrorPolicy::Indirect(callback) | MapErrorPolicy::Deferred(callback) => {
                         if !self.program.inhabited(&callback.signature.result) {
                             continue;

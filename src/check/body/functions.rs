@@ -948,21 +948,24 @@ impl FunctionChecker<'_> {
             let operands = (0..values.len())
                 .map(|slot| super::inputs::Operand::from(&values[argument_at(slot)].value))
                 .collect::<Vec<_>>();
-            let policy_operand = header
-                .declaration
-                .and_then(|declaration| self.suppliers.relay(declaration))
-                .filter(|relay| {
-                    matches!(
-                        relay.result,
-                        crate::check::function_pointers::RelayResult::MapError
-                    )
-                })
-                .map(|relay| &values[argument_at(relay.parameter)].value);
+            let callable_operand = match &target {
+                Call::Pointer(callee) => Some(callee.as_ref()),
+                _ => header
+                    .declaration
+                    .and_then(|declaration| self.suppliers.relay(declaration))
+                    .filter(|relay| {
+                        matches!(
+                            relay.result,
+                            crate::check::function_pointers::RelayResult::MapError
+                        )
+                    })
+                    .map(|relay| &values[argument_at(relay.parameter)].value),
+            };
             self.function_effects(
                 &header,
                 &operands,
                 &crate::ir::capabilities::CallSite::Source(span),
-                policy_operand,
+                callable_operand,
             )?
         };
         let mut invocation = self.invocation(target, values, output_ty, span);
