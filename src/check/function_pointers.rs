@@ -196,7 +196,7 @@ fn policy_result_wrapping(
         if !matches!(input, Ty::Parameter(_)) {
             return None;
         }
-        let (owner, fields) = whole_result_path(program, output, CheckedProgram::needs_drop)?;
+        let (owner, fields) = whole_result_path(program, output)?;
         (owner == *input).then_some(fields)
     };
     Some([path(ok, out_ok)?, path(error, out_error)?])
@@ -209,7 +209,7 @@ fn relay_operand(program: &CheckedProgram, ty: &Ty) -> bool {
             access: crate::ir::loans::Access::Shared,
             ..
         }
-    ) || whole_result_arm(program, ty)
+    ) || transports_whole_owner(program, ty)
 }
 
 fn abstract_result_limit(
@@ -223,62 +223,89 @@ fn abstract_result_limit(
     }
     if contract.params.iter().any(|ty| !relay_operand(program, ty)) {
         return Some(
-            "function-pointer results containing a generic owner currently require generic value inputs (possibly in records with one generic owner and no other loan or Drop-hook requirements) or fixed-origin shared references",
+            "function-pointer results containing a generic owner currently require generic value inputs (directly or within supported records and sum cases) or fixed-origin shared references",
         );
     }
-    // A sum's cases are exclusive. Only its selected case can carry an
-    // opaque owner. Coexisting opaque owners, hooks and repeated storage
-    // still require a stronger publication model.
-    let result = &contract.result;
-    let supported = match result {
-        Ty::Result(..) | Ty::Enum(..) => {
-            program.destructor(result).is_none()
-                && program.variant_tags(result).into_iter().all(|tag| {
-                    program.payload_type(result, tag).is_none_or(|arm| {
-                        !program.inhabited(&arm)
-                            || matches!(arm, Ty::Unit | Ty::Bool)
-                            || whole_result_arm(program, &arm)
-                    })
-                })
-        }
-        _ => whole_result_arm(program, result),
-    };
-    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole generic owner directly or per result case")
+    (!transports_whole_owner(program, &contract.result)).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole generic owner directly or per result case")
 }
 
-fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
-    // Builtin cleanup of a disjoint borrow-free field (such as Bytes) has
-    // no capability effects. Transport the whole existing record; unlike a
-    // relay that builds a wrapper, it doesn't synthesize any of these fields.
-    whole_result_path(program, result, CheckedProgram::has_drop_hook).is_some()
+fn transports_whole_owner(program: &CheckedProgram, ty: &Ty) -> bool {
+    let mut pending = vec![ty.clone()];
+    let mut seen = BTreeSet::new();
+    let mut has_owner = false;
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty.clone()) {
+            continue;
+        }
+        if seen.len() > super::aliases::MAX_EXPANDED_NODES {
+            return false;
+        }
+        match ty {
+            Ty::Parameter(_) => has_owner = true,
+            Ty::Record(..) => {
+                // Builtin cleanup of a disjoint borrow-free field has no
+                // capability effects. Transport it with the existing record.
+                let Some((_, child)) =
+                    whole_owner_field(program, &ty, CheckedProgram::has_drop_hook)
+                else {
+                    return false;
+                };
+                pending.push(child);
+            }
+            Ty::Result(..) | Ty::Enum(..) if program.destructor(&ty).is_none() => {
+                // Cases are exclusive, including when nested. They need not
+                // carry the same family, but cannot carry coexisting owners.
+                pending.extend(program.variant_tags(&ty).into_iter().filter_map(|tag| {
+                    let arm = program.payload_type(&ty, tag)?;
+                    (!matches!(arm, Ty::Unit | Ty::Bool) && program.inhabited(&arm)).then_some(arm)
+                }));
+            }
+            _ => return false,
+        }
+    }
+    has_owner
 }
 
 fn whole_result_path(
     program: &CheckedProgram,
     result: &Ty,
-    constraining_cleanup: fn(&CheckedProgram, &Ty) -> bool,
 ) -> Option<(Ty, Vec<crate::ir::borrowing::Component>)> {
     use crate::ir::borrowing::Component;
     let mut ty = result.clone();
     let mut path = vec![];
-    while let Ty::Record(id, _) = ty {
-        if path.len() >= super::aliases::MAX_EXPANDED_NODES || program.destructor(&ty).is_some() {
+    while matches!(ty, Ty::Record(..)) {
+        if path.len() >= super::aliases::MAX_EXPANDED_NODES {
             return None;
         }
-        let mut selected = None;
-        for field in 0..program.records[id].fields.len() {
-            let child = program.field_type(&ty, field);
-            if (program.contains_borrow(&child) || constraining_cleanup(program, &child))
-                && selected.replace((field, child)).is_some()
-            {
-                return None;
-            }
-        }
-        let (field, child) = selected?;
+        // A relay constructing a wrapper permits literal metadata only.
+        let (field, child) = whole_owner_field(program, &ty, CheckedProgram::needs_drop)?;
         path.push(Component::Field(field));
         ty = child;
     }
     matches!(ty, Ty::Parameter(_)).then_some((ty, path))
+}
+
+fn whole_owner_field(
+    program: &CheckedProgram,
+    record: &Ty,
+    constraining_cleanup: fn(&CheckedProgram, &Ty) -> bool,
+) -> Option<(usize, Ty)> {
+    let Ty::Record(id, _) = record else {
+        unreachable!("checked record");
+    };
+    if program.destructor(record).is_some() {
+        return None;
+    }
+    let mut selected = None;
+    for field in 0..program.records[*id].fields.len() {
+        let child = program.field_type(record, field);
+        if (program.contains_borrow(&child) || constraining_cleanup(program, &child))
+            && selected.replace((field, child)).is_some()
+        {
+            return None;
+        }
+    }
+    selected
 }
 
 fn visit_contracts<'a>(

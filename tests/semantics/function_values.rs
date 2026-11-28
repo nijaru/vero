@@ -438,6 +438,10 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "unsupported generic owner output shape",
         ),
         (
+            "struct Pair[T]{first:T, second:T}\nenum Inner[T]{One(T), Two(Pair[T])}\nenum Outer[T]{Nested(Inner[T]), Empty}\nstruct Policy[T]{apply:fnptr(T)->Outer[T]}",
+            "unsupported generic owner output shape",
+        ),
+        (
             "struct Record[origin a, T]{item:T, view:ref[a] i64}\nstruct Policy[origin a,T]{apply:fnptr(T)->Record[origin a,T]}",
             "unsupported generic owner output shape",
         ),

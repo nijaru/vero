@@ -1048,11 +1048,13 @@ result publishes no value at all. These rules use the result type, not what the
 callback happens to construct, and do not remove argument checks.
 
 An imported generic helper can pass its whole owned parameters to a callback and
-return the callback's result unchanged. An operand can be a type parameter or a
-record that encloses one such owner alongside borrow-free fields without custom
-Drop, such as an owned `Bytes` buffer. A returned Result or nominal enum may
-carry one generic owner per case, including different generic owners in
-different cases. A helper can also match a returned Result by value and wrap each arm’s
+return the callback's result unchanged. An operand or result can carry a generic
+owner directly or in a record alongside borrow-free fields without custom Drop,
+such as an owned `Bytes` buffer. Result and nominal enum cases may carry
+different generic owners, including in nested cases, as long as at most one
+generic owner is present at a time. See the
+[staged loader](../tests/fixtures/result_recovery/load_error.vro).
+A helper can also match a returned Result by value and wrap each arm’s
 whole owner in a record without custom Drop. Such a wrapper preserves the tag
 and can add scalar literal metadata, as in `Refused[T]`. A fixed
 [generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) can also

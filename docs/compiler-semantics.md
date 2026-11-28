@@ -490,7 +490,10 @@ from both an incoming occurrence and absence. The checker verifies the relay on
 checked IR: it transfers the owned parameters to the policy and returns the
 result directly or consumes it and wraps the owner in each arm. A transported
 record can carry other borrow-free fields with builtin cleanup, such as `Bytes`.
-They add no loans or custom Drop effects. Wrapping keeps
+They add no loans or custom Drop effects. The transport check visits every
+inhabited payload of a sum, including nested sums. Distinct case paths can end at
+different opaque families; it still rejects two capability-bearing fields that
+could coexist in the same record. Wrapping keeps
 the tag, forwards the whole original payload into the matching field path, and
 adds only literal metadata in records without custom Drop. At a concrete call,
 the ordinary indirect invocation analysis computes writes, cleanup effects and

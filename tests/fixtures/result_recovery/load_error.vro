@@ -1,96 +1,141 @@
 import std.alloc
+import std.num
+import std.text
 
 struct Input[T] {
-    source: Bytes,
-    state: T
+    bytes: Bytes,
+    state: T,
 }
 
 struct Document[T] {
-    input: Input[T],
-    value: int
+    source: text.Text,
+    state: T,
+    value: int,
+}
+
+struct Unparsed[T] {
+    source: text.Text,
+    state: T,
+    cause: num.ParseIntError,
 }
 
 struct Exceeded[T] {
     document: Document[T],
-    limit: int
+    limit: int,
 }
 
 struct ReadError[T] {
     input: Input[T],
-    code: i64
+    code: i64,
+}
+
+struct InvalidInput[T] {
+    input: Input[T],
+    cause: Utf8Error,
 }
 
 enum LoadError[T, E] {
     Read(E),
-    Limit(Exceeded[T]),
-    Unreadable
+    Utf8(InvalidInput[T]),
+    Document(DocumentError[T]),
 }
 
-fn cap[T](input: Input[T], limit: int) -> Result[Document[T], Exceeded[T]] {
-    let count = input.source.len()
-    let document = Document {input, value: count}
-    if count > limit {
+enum DocumentError[T] {
+    Parse(Unparsed[T]),
+    Limit(Exceeded[T]),
+}
+
+fn validate[T](document: Document[T], limit: int) -> Result[Document[T], Exceeded[T]] {
+    if document.value > limit {
         return Err(Exceeded {document, limit})
     }
     Ok(document)
 }
 
+fn parse_validated[T](source: text.Text, state: T, limit: int) -> Result[Document[T], DocumentError[T]] {
+    let value = num.parse_int(source.as_bytes()) catch cause => {
+        return Err(.Parse(Unparsed {source, state, cause}))
+    }
+    validate(Document {source, state, value}, limit).map_err(.Limit)
+}
+
+fn finish[T, E](input: Input[T], limit: int) -> Result[Document[T], LoadError[T, E]] {
+    let Input {bytes, state} = input
+    let source = text.Text.from_bytes(bytes) catch invalid => {
+        return Err(.Utf8(InvalidInput {input: Input {bytes: invalid.bytes, state}, cause: invalid.error}))
+    }
+    parse_validated(source, state, limit).map_err(.Document)
+}
+
 fn load[T, E](read: Result[Input[T], E], limit: int) -> Result[Document[T], LoadError[T, E]] {
     let input = read.map_err(.Read)?
-    cap(input, limit).map_err(.Limit)
+    finish(input, limit)
 }
 
 struct Ticket[origin a] {
-    drops: mut[a] i64
+    drops: mut[a] i64,
 }
 
 impl [origin a] Drop for Ticket[origin a] {
     fn drop(self: mut Ticket[origin a]) {
         deref self.drops += 1
-        let _ = print_i64(51)
     }
 }
 
-fn run[origin a](drops: mut[a] i64, refuse: bool, limit: int) -> i64 {
-    var source = Bytes.new()
-    source.push(42).unwrap()
-    let input = Input {source, state: Ticket {drops: mut deref drops}}
-    let read: Result[Input[Ticket[origin a]], ReadError[Ticket[origin a]]] = if refuse {
+fn run(digits: ByteView, refuse: bool, limit: int) -> bool {
+    var drops: i64 = 0
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(digits).unwrap()
+    let input = Input {bytes, state: Ticket {drops: mut drops}}
+    let read: Result[_, ReadError[_]] = if refuse {
         Err(ReadError {input, code: 7})
     } else {
         Ok(input)
     }
-    let completed = match load(read, limit) {
+    let document = match load(read, limit) {
         Ok(document) => document,
         Err(.Read(error)) => {
             let _ = print_i64(error.code)
-            var retained = error.input
-            retained.source.push(8).unwrap()
-            cap(retained, 2).unwrap()
+            var input = error.input
+            input.bytes.set(1, b'8')
+            finish[_, never](input, 100).unwrap()
         },
-        Err(.Limit(error)) => {
+        Err(.Utf8(error)) => {
+            let Utf8Error.InvalidSequence(offset) = error.cause
+            let _ = print_int(offset)
+            var input = error.input
+            input.bytes.set(offset, b'2')
+            finish[_, never](input, 100).unwrap()
+        },
+        Err(.Document(.Parse(error))) => {
+            let num.ParseIntError.InvalidDigit(offset) = error.cause else {
+                return false
+            }
+            let _ = print_int(offset)
+            var bytes = error.source.into_bytes()
+            bytes.set(offset, b'2')
+            finish[_, never](Input {bytes, state: error.state}, 100).unwrap()
+        },
+        Err(.Document(.Limit(error))) => {
             let _ = print_int(error.limit)
-            cap(error.document.input, 2).unwrap()
-        },
-        Err(.Unreadable) => {
-            return -1
+            validate(error.document, 100).unwrap()
         },
     }
-    let _ = print_int(completed.value)
-    if completed.input.source.at(0) == 42 {
-        42
-    } else {
-        -2
-    }
+    let _ = print_int(document.value)
+    let correct = document.source.as_bytes().at(0) == b'4'
+    let _ = document
+    correct and drops == 1
 }
 
-fn main() {
-    var drops: i64 = 0
-    let value = run(mut drops, true, 2)
-    let _ = print_i64(value)
-    let value = run(mut drops, false, 0)
-    let _ = print_i64(value)
-    let value = run(mut drops, false, 2)
-    let _ = print_i64(value)
-    let _ = print_i64(drops)
+fn main() -> i64 {
+    let success = run(b"42", false, 42)
+    let read = run(b"42", true, 42)
+    let utf8 = run(b"4\xff", false, 42)
+    let parse = run(b"4x", false, 42)
+    let limit = run(b"49", false, 12)
+    if success and read and utf8 and parse and limit {
+        0
+    } else {
+        1
+    }
 }

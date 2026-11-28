@@ -107,23 +107,25 @@ fn applied_load_errors_keep_the_buffer_and_generic_state_for_retry() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"7\n2\n51\n42\n0\n1\n51\n42\n1\n51\n42\n3\n",
+        b"42\n7\n48\n1\n42\n1\n42\n12\n49\n",
         b"",
     );
-    for use_site in ["print_i64(error.code)", "print_int(error.limit)"] {
-        let checked = source.replace(
-            &format!("let _ = {use_site}"),
-            &format!("deref drops = 77\n            let _ = {use_site}"),
-        );
-        crate::rejected_at(&checked, "B002", "live loan", "deref drops = 77");
+    for use_site in [
+        "let _ = print_i64(error.code)",
+        "let Utf8Error.InvalidSequence(offset)",
+        "let num.ParseIntError.InvalidDigit(offset)",
+        "let _ = print_int(error.limit)",
+    ] {
+        let checked = source.replace(use_site, &format!("drops = 77\n            {use_site}"));
+        crate::rejected_at(&checked, "B002", "live loan", "drops = 77");
     }
     crate::rejected_at(
         &format!(
-            "{source}\nfn load_with[T, E](read: Result[Input[T], E], convert: fnptr(E) -> LoadError[T, E], limit: int) -> Result[Document[T], LoadError[T, E]] {{\n    let input = read.map_err(convert)?\n    cap(input, limit).map_err(.Limit)\n}}"
+            "{source}\nfn finish_with[T, E](source: text.Text, state: T, limit: int, convert: fnptr(DocumentError[T]) -> LoadError[T, E]) -> Result[Document[T], LoadError[T, E]] {{\n    parse_validated(source, state, limit).map_err(convert)\n}}"
         ),
         "T010",
         "policy relay calls require concrete result capabilities",
-        "read.map_err(convert)",
+        "parse_validated(source, state, limit).map_err(convert)",
     );
 }
 
