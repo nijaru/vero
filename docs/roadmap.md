@@ -126,8 +126,9 @@ TextBuilder, and fallible freeze still need their own storage and recovery migra
 pointer maps a concrete error, including a single-payload enum constructor selected
 from the caller’s error type. The concrete Err projection retains its storage
 identity for a nested borrowing owner with Drop. Applied constructor pointers
-can form with a single opaque owner in qualifying input records and result cases,
-and a direct relay can invoke them at a concrete boundary. A generic direct
+can form with one opaque owner in qualifying input records and per result case.
+An independent borrow-free `Bytes` field can travel with that owner. A direct
+relay can invoke these pointers at a concrete boundary. A generic direct
 call or `.map_err(.Limit)` can transfer the actual error through a directly
 formed constructor or an immutable local retaining that proof. A local `if`
 may choose among fully known constructors with the same applied type. Generic

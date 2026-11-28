@@ -438,6 +438,14 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "unsupported generic owner output shape",
         ),
         (
+            "struct Record[origin a, T]{item:T, view:ref[a] i64}\nstruct Policy[origin a,T]{apply:fnptr(T)->Record[origin a,T]}",
+            "unsupported generic owner output shape",
+        ),
+        (
+            "struct Audit{id:i64}\nimpl Drop for Audit{fn drop(self:mut Audit){let _ = print_i64(self.id)}}\nstruct Record[T]{item:T, audit:Audit}\nstruct Policy[T]{apply:fnptr(T)->Record[T]}",
+            "unsupported generic owner output shape",
+        ),
+        (
             "struct Factory[T]{make:fnptr(i64)->T}",
             "require generic value inputs",
         ),

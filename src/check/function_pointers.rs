@@ -196,7 +196,7 @@ fn policy_result_wrapping(
         if !matches!(input, Ty::Parameter(_)) {
             return None;
         }
-        let (owner, fields) = whole_result_path(program, output)?;
+        let (owner, fields) = whole_result_path(program, output, CheckedProgram::needs_drop)?;
         (owner == *input).then_some(fields)
     };
     Some([path(ok, out_ok)?, path(error, out_error)?])
@@ -223,7 +223,7 @@ fn abstract_result_limit(
     }
     if contract.params.iter().any(|ty| !relay_operand(program, ty)) {
         return Some(
-            "function-pointer results containing a generic owner currently require generic value inputs (possibly in a single-owner record) or fixed-origin shared references",
+            "function-pointer results containing a generic owner currently require generic value inputs (possibly in records with one generic owner and no other loan or Drop-hook requirements) or fixed-origin shared references",
         );
     }
     // A sum's cases are exclusive. Only its selected case can carry an
@@ -243,16 +243,20 @@ fn abstract_result_limit(
         }
         _ => whole_result_arm(program, result),
     };
-    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole owner directly or per result case")
+    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole generic owner directly or per result case")
 }
 
 fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
-    whole_result_path(program, result).is_some()
+    // Builtin cleanup of a disjoint borrow-free field (such as Bytes) has
+    // no capability effects. Transport the whole existing record; unlike a
+    // relay that builds a wrapper, it doesn't synthesize any of these fields.
+    whole_result_path(program, result, CheckedProgram::has_drop_hook).is_some()
 }
 
 fn whole_result_path(
     program: &CheckedProgram,
     result: &Ty,
+    constraining_cleanup: fn(&CheckedProgram, &Ty) -> bool,
 ) -> Option<(Ty, Vec<crate::ir::borrowing::Component>)> {
     use crate::ir::borrowing::Component;
     let mut ty = result.clone();
@@ -264,7 +268,7 @@ fn whole_result_path(
         let mut selected = None;
         for field in 0..program.records[id].fields.len() {
             let child = program.field_type(&ty, field);
-            if (program.contains_borrow(&child) || program.needs_drop(&child))
+            if (program.contains_borrow(&child) || constraining_cleanup(program, &child))
                 && selected.replace((field, child)).is_some()
             {
                 return None;

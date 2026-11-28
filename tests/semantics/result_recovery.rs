@@ -100,6 +100,34 @@ fn generic_constructor_calls_preserve_the_actual_document_and_its_loans() {
 }
 
 #[test]
+fn applied_load_errors_keep_the_buffer_and_generic_state_for_retry() {
+    let source = include_str!("../fixtures/result_recovery/load_error.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "load-errors");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n2\n51\n42\n0\n1\n51\n42\n1\n51\n42\n3\n",
+        b"",
+    );
+    for use_site in ["print_i64(error.code)", "print_int(error.limit)"] {
+        let checked = source.replace(
+            &format!("let _ = {use_site}"),
+            &format!("deref drops = 77\n            let _ = {use_site}"),
+        );
+        crate::rejected_at(&checked, "B002", "live loan", "deref drops = 77");
+    }
+    crate::rejected_at(
+        &format!(
+            "{source}\nfn load_with[T, E](read: Result[Input[T], E], convert: fnptr(E) -> LoadError[T, E], limit: int) -> Result[Document[T], LoadError[T, E]] {{\n    let input = read.map_err(convert)?\n    cap(input, limit).map_err(.Limit)\n}}"
+        ),
+        "T010",
+        "policy relay calls require concrete result capabilities",
+        "read.map_err(convert)",
+    );
+}
+
+#[test]
 fn opaque_calls_do_not_infer_constructor_identity_from_unknown_storage() {
     let source = include_str!("../fixtures/result_recovery/opaque_callback.vro");
     for initializer in [
