@@ -3,6 +3,74 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn map_err_forwards_an_opaque_success_with_its_actual_drop_and_backing() {
+    let source = r#"
+struct Token[origin a] { id: i64, mark: mut[a] i64 }
+impl [origin a] Drop for Token[origin a] {
+    fn drop(self: mut Token[origin a]) {
+        deref self.mark += 1
+        let _ = print_i64(self.id)
+    }
+}
+struct Failure { id: i64 }
+impl Drop for Failure {
+    fn drop(self: mut Failure) { let _ = print_i64(self.id) }
+}
+enum Diagnostic { Reported(i64) }
+fn report(error: Failure) -> Diagnostic {
+    let _ = print_i64(error.id + 1)
+    Diagnostic.Reported(error.id + 2)
+}
+fn adapt[T](result: Result[T, Failure], convert: fnptr(Failure) -> Diagnostic) -> Result[T, Diagnostic] {
+    let saved = move result
+    saved.map_err(convert)
+}
+fn run[origin a](mark: mut[a] i64, success: bool) {
+    let input: Result[Token[origin a], Failure] = if success {
+        Ok(Token {id: 20, mark: mut deref mark})
+    } else {
+        Err(Failure {id: 30})
+    }
+    let mapped = adapt(input, report)
+    match mapped {
+        Ok(token) => { let _ = print_i64(token.id + 1) },
+        Err(Diagnostic.Reported(id)) => { let _ = print_i64(id) },
+    }
+    let _ = print_i64(deref mark)
+}
+fn main() {
+    var mark: i64 = 41
+    run(mut mark, true)
+    run(mut mark, false)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "map-err-generic-ok");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"21\n20\n42\n31\n30\n32\n42\n",
+        b"",
+    );
+    crate::rejected_at(
+        &source.replace("Ok(token) => {", "Ok(token) => { deref mark = 77;"),
+        "B002",
+        "live loan",
+        "deref mark = 77",
+    );
+}
+
+#[test]
+fn map_err_does_not_expose_an_opaque_error_to_the_projected_callback() {
+    crate::rejected_at(
+        "fn f[E](value: Result[i64, E], convert: fnptr(E) -> i64) -> Result[i64, i64] { value.map_err(convert) }",
+        "T010",
+        "concrete Err input capabilities",
+        "value.map_err(convert)",
+    );
+}
+
+#[test]
 fn map_err_prepares_the_callback_before_selection_and_drops_the_actual_owners() {
     let source = r#"
 struct Token { id: i64 }

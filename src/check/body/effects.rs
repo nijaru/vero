@@ -299,11 +299,17 @@ impl FunctionChecker<'_> {
             Tag,
             capabilities::{CallSite, Position},
         };
-        if input.ty.has_parameters() {
+        // Ok transfers its whole payload without exposing its capabilities to
+        // the callback. Keep the concrete-input restriction on Err alone; the
+        // existing output check already rejects opaque callback producers.
+        let Ty::Result(_, error) = input.ty else {
+            unreachable!("checked conditional policy input");
+        };
+        if error.has_parameters() {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "conditional policy relays require concrete input capabilities",
+                "conditional policy relays require concrete Err input capabilities",
             ));
         }
         let before = self.snapshot();

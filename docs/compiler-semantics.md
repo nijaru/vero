@@ -498,13 +498,16 @@ zero-invocation-origin `fnptr(E) -> F` produce `Result[T, F]` with three distinc
 rigid families. Checked IR must match the acquired Result, forward the original
 Ok payload, and invoke that same pointer once on the original Err payload, with
 no other effects. A saved input or callback result and explicit return do not
-change this check. At a concrete call, known presence and any current tag
-observation limit feasible paths. Only the Err path applies structural pointer
-effects. The join gives the returned tag its own observation, so selecting it can
-recover the corresponding current storage state without undoing later writes.
-The standard `map_err` method uses this same rule as a user-defined relay.
+change this check. At a call, known presence and any current tag observation limit
+feasible paths. The success payload may be opaque: the checker forwards its whole
+graph without asking the callback to interpret it. Only the Err path applies
+structural pointer effects, which still require a concrete error input and no
+opaque result family. The join gives the returned tag its own observation, so
+selecting it can recover the corresponding current storage state without undoing
+later writes. The standard `map_err` method uses this same rule as a user-defined
+relay.
 
-Such a call skips opaque hidden shape invalidation and opaque descriptor
+Whole-family preservation skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes
 and retain their declared effects. Actual acquisition, whole-family publication,
 result obligations, dependency transport and guards remain. Known wrapper hooks and

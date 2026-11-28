@@ -1733,12 +1733,12 @@ An explicit `match` or `catch` can handle that input without the generic call.
 `Result.map_err(convert)` consumes the Result and prepares `convert` after the
 receiver, on either tag. It returns the original Ok payload unchanged or calls
 `convert` once with the actual Err payload and returns `Err` of its result.
-The current route uses named functions and `fnptr(E) -> F` values with no fresh
-invocation origins and concrete payload types. For a single-payload error case,
-`value.map_err(.Syntax)?` works when `?` supplies the enclosing error type. An
-origin-bearing result may need an explicit method type argument and a fixed-origin
-pointer. Closures and still-opaque payloads are not supported on this route. Use a
-consuming `match` when the handler needs other owners.
+The success payload may be generic. The converter must have a concrete error
+input, no opaque result family and no fresh invocation origins. For a single-payload
+error case, `value.map_err(.Syntax)?` works when `?` supplies the enclosing error
+type. An origin-bearing result may need an explicit method type argument and a
+fixed-origin pointer. Closures are not supported on this route. Use a consuming
+`match` when the handler needs other owners.
 
 ## Numbers and conversions
 
