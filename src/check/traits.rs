@@ -183,12 +183,6 @@ impl<'a> Names<'a> {
                     ));
                 };
                 let declaration = &self.traits.declarations[trait_id];
-                if binders
-                    .iter()
-                    .any(|arg| matches!(arg, ast::TypeArg::Type(_)))
-                {
-                    return Err(limit(*span, "trait implementation type parameters"));
-                }
                 let id = program.implementations.len();
                 let owner = Owner::Implementation(id);
                 let (mut scope, parameters) = parameters::Scope::generic(owner, binders)?;
@@ -224,23 +218,24 @@ impl<'a> Names<'a> {
                         "implementation must be in the trait or type's defining module",
                     ));
                 }
-                // A nominal-wide implementation cannot specialize its head by
-                // a repeated or concrete origin. Every binder is determined by
-                // one target slot (the order may differ from the nominal's).
+                // A nominal-wide head is a bijection of the implementation
+                // binders to the target slots, not a type or origin pattern.
                 let mut used = BTreeSet::new();
                 for argument in args {
-                    let Argument::Origin(Origin::Parameter {
-                        owner: binder,
-                        index,
-                    }) = argument
-                    else {
-                        return Err(limit(*span, "specialized trait implementation heads"));
+                    let (binder, slot) = match argument {
+                        Argument::Type(Ty::Parameter(TypeParameter { owner, index })) => {
+                            (*owner, Parameter::Type(*index))
+                        }
+                        Argument::Origin(Origin::Parameter { owner, index }) => {
+                            (*owner, Parameter::Origin(*index))
+                        }
+                        _ => return Err(limit(*span, "specialized trait implementation heads")),
                     };
-                    if *binder != owner || !used.insert(*index) {
+                    if binder != owner || !used.insert(slot) {
                         return Err(limit(*span, "specialized trait implementation heads"));
                     }
                 }
-                if used.len() != parameters.origins.len() {
+                if used.len() != parameters.order.len() {
                     return Err(Diagnostic::new(
                         *span,
                         "T001",
@@ -262,7 +257,18 @@ impl<'a> Names<'a> {
                 well_formed::requirements(program, &target, &mut bounds);
                 let type_requirements =
                     parameters::expand_requirements(program, &program.type_requirements(&target));
+                let public_equations = declaration.public && self.is_public(type_module, type_name);
                 scope.self_type = Some(target.clone());
+                // Register the rigid binder namespace before checking its
+                // equations, including diagnostics naming unmet obligations.
+                program.implementations.push(ir::Implementation {
+                    parameters,
+                    bounds: bounds.clone(),
+                    type_requirements,
+                    ty: target,
+                    associated_types: None,
+                });
+                let type_requirements = &program.implementations[id].type_requirements;
                 let mut equations = BTreeMap::new();
                 for item in associated {
                     if !declaration.associated.contains(&item.name) {
@@ -287,7 +293,7 @@ impl<'a> Names<'a> {
                         &mut scope,
                         super::Position::Declaration,
                     )?;
-                    if declaration.public && self.is_public(type_module, type_name) {
+                    if public_equations {
                         self.public_type(program, &ty, item.span)?;
                     }
                     equations.insert(item.name.clone(), ty);
@@ -310,11 +316,11 @@ impl<'a> Names<'a> {
                         .type_requirements
                         .extend(program.type_requirements(ty));
                 }
-                let replacements = scope.close_pointers(program, &bounds, &type_requirements)?;
+                let replacements = scope.close_pointers(program, &bounds, type_requirements)?;
                 parameters::prove_requirements(
                     program,
                     &parameters::expand_requirements(program, &scope.type_requirements),
-                    &type_requirements,
+                    type_requirements,
                     &bounds,
                     *span,
                 )?;
@@ -324,17 +330,11 @@ impl<'a> Names<'a> {
                 }
                 for ty in &scope.type_arguments {
                     super::types::supported(program, ty, *span)?;
-                    if declaration.public && self.is_public(type_module, type_name) {
+                    if public_equations {
                         self.public_type(program, ty, *span)?;
                     }
                 }
-                program.implementations.push(ir::Implementation {
-                    parameters,
-                    bounds,
-                    type_requirements,
-                    ty: target,
-                    associated_types: Some(equations),
-                });
+                program.implementations[id].associated_types = Some(equations);
                 let mut methods = BTreeMap::new();
                 for member in members {
                     let Some(&requirement) = declaration.methods.get(&member.name) else {
@@ -480,7 +480,8 @@ impl Traits {
                     format!("method {} does not match the trait signature", actual.name),
                 )
             };
-            if !actual.parameters.types.is_empty() || actual.params.len() != required.params.len()
+            if actual.parameters.types.len() != header.parameters.types.len()
+                || actual.params.len() != required.params.len()
                 || actual.parameters.origins.len() != inherited + required.parameters.origins.len()
                 || actual.parameters.order.len() != required.parameters.order.len()
                 || actual.parameters.order.iter().zip(&required.parameters.order).any(|(actual, required)| {

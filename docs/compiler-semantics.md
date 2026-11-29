@@ -931,14 +931,19 @@ member lookup precedes explicit argument evaluation. Candidate alias lookup
 reads its template without creating an application or new inference variables.
 
 `check/traits.rs` registers ordinary trait declarations and checks nominal-wide
-implementation heads. Trait requirement signatures share the header pipeline,
-but their rigid Self and associated slots live in a namespace separate from
-executable functions. Conformance substitutes the implementation's checked types,
-aligns method origin binders, and proves that the override adds no preconditions.
+implementation heads. Each head maps distinct type and origin binders to all
+nominal slots. Associated equations must prove formation under the target's
+domain; acquiring a new obligation does not narrow the head. Trait requirement
+signatures share the header pipeline, but their rigid Self and associated slots
+live in a namespace separate from executable functions. Conformance substitutes
+the implementation's checked types, aligns method origin binders, and proves that
+the override adds no preconditions.
 Lookup selects a checked function ID from the receiver's nominal head and
-the lexical or qualified trait identity. The call uses the substituted requirement
-and the existing preparation, effects, and native instance machinery. There is
-no trait-specific lowering or runtime dispatch table.
+the lexical or qualified trait identity. This also works for a rigid application
+such as `Once[T]`: the head selects the implementation, while its argument
+inference and ownership proofs remain ordinary generic checking. The call uses
+the substituted requirement and the existing preparation, effects, and native
+instance machinery. There is no trait-specific lowering or runtime dispatch table.
 
 Associated-function type prefixes constrain the implementation target before
 argument preparation, independently of the function's result type. These

@@ -1,0 +1,30 @@
+pub trait Iterator {
+    type Item
+    fn next(mut self: Self) -> Option[Self.Item]
+}
+
+pub struct Once[T] {
+    pending: Option[T]
+}
+
+impl [T] Once[T] {
+    pub fn new(item: T) -> Once[T] {
+        Once {pending: Some(item)}
+    }
+
+    pub fn pop(mut self: Once[T]) -> Option[T] {
+        replace(mut self.pending, None)
+    }
+}
+
+impl [T] Iterator for Once[T] {
+    type Item = T
+
+    fn next(mut self: Self) -> Option[Self.Item] {
+        replace(mut self.pending, None)
+    }
+}
+
+pub fn pull[T](cursor: mut Once[T]) -> Option[T] {
+    cursor.next()
+}

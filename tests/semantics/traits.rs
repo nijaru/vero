@@ -118,6 +118,58 @@ fn main() {
     vero::compile(&path).unwrap_or_else(|error| panic!("{error}"));
 }
 
+const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");
+const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
+
+#[test]
+fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
+    let directory = Directory::new();
+    let inherent_cursor = ONCE_CURSOR.replace("    cursor.next()\n}", "    cursor.pop()\n}");
+    let inherent_caller = ONCE_CALLER
+        .replace("import once.Iterator\n", "")
+        .replace("cursor.next()", "cursor.pop()");
+    for (name, cursor, caller) in [
+        ("trait", ONCE_CURSOR, ONCE_CALLER),
+        ("inherent", &inherent_cursor, &inherent_caller),
+    ] {
+        directory.write("cursor.vro", cursor);
+        let binary = directory.build(caller, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"release: Owner\nrelease: Owner\n",
+            b"",
+        );
+    }
+}
+
+#[test]
+fn associated_item_keeps_its_backing_live_through_drop() {
+    let directory = Directory::new();
+    directory.write("cursor.vro", ONCE_CURSOR);
+    let after_drop = "    let _ = ticket\n    source.set(0, b'R')";
+    let choice = r#"if extracted {
+            once.pull(mut cursor)
+        } else {
+            cursor.next()
+        }"#;
+    assert!(ONCE_CALLER.contains(after_drop) && ONCE_CALLER.contains(choice));
+    for (route, pull) in [
+        ("direct", "cursor.next()"),
+        ("extracted", "once.pull(mut cursor)"),
+    ] {
+        let early_write = ONCE_CALLER
+            .replace(choice, pull)
+            .replace(after_drop, "    source.set(0, b'R')\n    let _ = ticket");
+        let path = directory.write(&format!("live-{route}.vro"), early_write);
+        let error = vero::compile(&path)
+            .err()
+            .expect("expected checker rejection");
+        assert!(error.contains("B002: live loan"), "{error}");
+        assert!(error.contains("source.set(0, b'R')"), "{error}");
+    }
+}
+
 #[test]
 fn trait_declarations_and_even_unused_implementations_are_checked() {
     for (source, diagnostic) in [
@@ -182,9 +234,75 @@ impl[origin a] T for Alias[origin a] { type Item = bool }
             "trait T {}\nfn helper[A: T](input: A) -> A { input }",
             "T010: generic trait requirements are not supported yet",
         ),
+        (
+            r#"
+trait Project { type Item }
+type Repeatable[T: Copy] = T
+struct Slot[T] { value: T }
+impl[T] Project for Slot[T] { type Item = Repeatable[T] }
+"#,
+            "T001: T does not satisfy the declaration's Copy requirement",
+        ),
+        (
+            r#"
+trait Project { type Item }
+struct Slot[L,R] { left: L, right: R }
+type Alias[R,L] = Slot[L,R]
+impl[A,B] Project for Slot[A,B] { type Item = B }
+impl[R,L] Project for Alias[R,L] { type Item = R }
+"#,
+            "T001: overlapping trait implementation",
+        ),
+        (
+            "trait T {}\nstruct A[L,R] { left: L, right: R }\nimpl[B] T for A[B,B] {}",
+            "T010: specialized trait implementation heads not supported yet",
+        ),
+        (
+            "trait T {}\nstruct A[L] { value: L }\nimpl[B,Extra] T for A[B] {}",
+            "T001: unconstrained trait implementation parameter",
+        ),
+        (
+            r#"
+trait Step { type Item; fn next(mut self: Self) -> Option[Self.Item] }
+struct Slot[T] { pending: Option[T] }
+impl[T] Step for Slot[T] {
+    type Item = T
+    fn next(mut self: Self) -> Option[Self.Item] { self.pending }
+}
+fn main() {
+    var slot = Slot {pending: Some(42)}
+    let _ = slot.next()
+}
+"#,
+            "B001: cannot extract ownership from borrowed storage",
+        ),
     ] {
         reject(source, diagnostic);
     }
+}
+
+#[test]
+fn associated_equations_can_use_bounds_from_reordered_nominal_arguments() {
+    let directory = Directory::new();
+    let path = directory.write(
+        "reordered.vro",
+        r#"
+trait Project { type Item; fn item(ref self: Self) -> Self.Item }
+type Repeatable[T: Copy] = T
+struct Slot[Marker,Value: Copy] { marker: Marker, value: Value }
+type Swapped[V: Copy,M] = Slot[M,V]
+impl[V,M] Project for Swapped[V,M] {
+    type Item = Repeatable[V]
+    fn item(ref self: Self) -> Self.Item { self.value }
+}
+fn read[Tag,T: Copy](slot: ref Slot[Tag,T]) -> T { slot.item() }
+fn main() {
+    let slot = Slot {marker: true, value: 42}
+    assert(read(slot) == 42)
+}
+"#,
+    );
+    vero::compile(&path).unwrap_or_else(|error| panic!("{error}"));
 }
 
 #[test]

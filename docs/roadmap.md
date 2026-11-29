@@ -131,16 +131,21 @@ with one compact cache. Its indexed lookup remains in place. The same module's
 [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) uses a checked
 `Iterator` implementation with a document-backed associated item. Explicit `next`
 calls retain two rows after cursor cleanup, both inline and through a concrete
-helper. Either retained row still blocks document replacement.
+helper. Either retained row still blocks document replacement. The
+[owned cursor](../tests/fixtures/traits/once/main.vro) qualifies a type-parameterized
+implementation and a generic helper with a known nominal receiver. The item
+comes from a slot and can outlive that cursor with its own loan and Drop.
 
-Next, check an extracted `I: Iterator` helper with a rigid `I.Item`. The method
-can produce an item not supplied by an ordinary incoming owner; do not treat it
-as a forwarded input or an impossible output case. Carry the selected trait
-evidence through checked instantiation along with the ownership and retained
-loans of the produced item. Qualify that route before blanket `IntoIterator`
-implementations and `for ... in`. The specimen's loop needs the checked protocol,
-not a special case for List. The full driver still needs declaration-owned type
-defaults, observer callables and resumable output.
+Next, check an extracted `I: Iterator` helper with a rigid `I.Item`. Unlike the
+known-slot case, the method may produce an item that never existed as an incoming
+whole owner. Do not treat it as a forwarded input or an impossible output case.
+Start with one call that returns the entire outcome unchanged. Carry the checked
+trait evidence and account for both the produced item's loans and the updated
+receiver's public effects. Qualify the owned and document-backed cases through
+that bound before blanket `IntoIterator` implementations and `for ... in`. The
+specimen's loop needs the checked protocol, not a special case for List. The full
+driver still needs declaration-owned type defaults, observer callables and
+resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

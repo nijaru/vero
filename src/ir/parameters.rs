@@ -9,7 +9,7 @@ pub(crate) struct TypeParameter {
     pub index: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Parameter {
     Type(usize),
     Origin(usize),

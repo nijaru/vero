@@ -699,9 +699,9 @@ limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
 Recursively parameterized data, generic trait requirements, closures and
 general callable bounds remain unsupported. [Trait methods](#trait-methods-and-associated-types)
-can select an implementation for a known nominal receiver. Finite borrowing function-pointer values are
-implemented as described [below](#function-values). Inherent implementations may bind
-type/origin parameters as described below.
+can select an implementation when the receiver's nominal head is known, even
+if its arguments are rigid parameters. Finite borrowing function-pointer values
+are implemented as described [below](#function-values).
 Borrow-free nominal trees may recurse through List when inline layout is finite;
 recursive borrowed schemas remain restricted.
 
@@ -1288,10 +1288,12 @@ its implementation methods do not repeat `pub`.
 
 The implementation must belong to the defining module of the trait or the
 nominal type. Aliases do not change that owner or permit another implementation.
-Targets are records or enums with no type arguments; each origin slot must
-use a distinct implementation binder. Equations and bounds must be valid
-throughout the target's domain. Two implementations of the same trait for
-that nominal type overlap, regardless of binder names or order.
+Targets are records or enums. Each type or origin slot must use a distinct
+implementation binder, and every binder must occur in the head. Binder order
+can differ from the nominal declaration's order. Equations and bounds must be
+valid throughout the nominal's domain; specialized heads and extra restrictions
+on that domain are not yet supported. Two implementations of the same trait
+for that nominal type overlap, regardless of binder names or order.
 
 Dot calls prefer an inherent method, then a callable field, then an in-scope
 trait method. A trait is in scope in its defining module or when its name is
@@ -1305,8 +1307,13 @@ argument preparation and evaluation order.
 The [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) calls
 `Iterator.next` from another module. Its [implementation](../tests/fixtures/text/parsed_reload/document.vro)
 sets `Item` to `RowView[origin doc]` without tying that origin to the fresh
-exclusive receiver. Generic trait requirements such as `I: Iterator` and
-projections such as `I.Item` are not yet implemented. Trait parameters, default
+exclusive receiver. The [owned cursor](../tests/fixtures/traits/once/main.vro) uses
+`impl[T] Iterator for Once[T]` with `Item = T`. Both a direct call and an extracted
+`pull[T](cursor: mut Once[T])` can transfer an affine item carrying its own loan.
+The helper knows the nominal head `Once`; it does not need to know `T`.
+
+Generic trait requirements such as `I: Iterator` and projections such as
+`I.Item` are not yet implemented. Trait parameters, default
 methods, signature inheritance, associated families, and blanket implementations
 also remain unsupported.
 
