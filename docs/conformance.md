@@ -710,6 +710,15 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `2398c4c`, macOS arm64 passed all 1,167 workspace tests in both debug and
+release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy, local docs checks, and the records CLI
+passed. Both profiles ran the [two-pool borrowed drain](../examples/resources/explicit_list.vro)
+and the [legacy borrowed-lease example](../examples/resources/borrowed_leases.vro).
+The new tests cover reassignment, vacancy, and old contents without crediting
+a specific payload-to-pool mapping. Larger inventories and custom cleanup are
+not qualified by this checkpoint. Linux and Miri were not rerun.
+
 At `4b9fbdd`, macOS arm64 passed all 1,164 workspace tests in both debug and
 release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records CLI
