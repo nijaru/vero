@@ -1,7 +1,5 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
-# Allocation unwraps deliberately terminate focused fixture setup on refusal;
-# caller policy, not an allocation invariant or application recovery.
-# Callable bounds describe full-arity operations, not omitted-default shapes.
+# Revised for unified ref/mut, hosted Text.from_view, and removal of Maker families.
 
 import "../../text-records/document" as records
 import records.Document
@@ -22,30 +20,26 @@ fn use_interface(document: ref Document) -> Result[void, SummaryFailure] {
     through(summarize_with, document)
 }
 
-trait Ranked {
-    fn rank(ref self: Self) -> u64
-}
-# Named first-order result relationship for genuinely universal producers.
-# A family declaration is not an owning position, so Sized is explicit.
-trait Maker {
-    type Selection[T: Ranked + Sized]:
-        fn(ref T) -> bool + (T: Copy => Copy)
-    fn make[T: Ranked + Sized](ref self: Self, minimum: T) -> Self.Selection[T]
+pub trait Ranked {
+    fn rank(self: ref Self) -> u64
 }
 
 impl Ranked for u64 {
-    fn rank(ref self: Self) -> u64 { self }
+    fn rank(self: ref Self) -> u64 { deref self }
 }
+
 struct CounterEntry[origin counter] {
     score: u64,
     label: Text,
     drops: mut[counter] int,
 }
+
 impl[origin counter] Ranked for CounterEntry[origin counter] {
-    fn rank(ref self: Self) -> u64 { self.score }
+    fn rank(self: ref Self) -> u64 { self.score }
 }
+
 impl[origin counter] Drop for CounterEntry[origin counter] {
-    fn drop(mut self: Self) { deref self.drops += 1 }
+    fn drop(self: mut Self) { deref self.drops += 1 }
 }
 
 fn count_ranked[T: Ranked](values: ref Slice[T], minimum: T) -> int {
@@ -66,36 +60,35 @@ trait CounterCall = for[T: Ranked, F: mut fn(ref T) -> bool]
 
 fn through_counter[C](counter: C) where C: CounterCall {
     let numbers: Array[u64, 3] = [4, 20, 30]
-    assert(count_ranked(numbers.view(), 20u64) == 2)
-    assert(counter(numbers.view(), make_selector(20u64)) == 2)
+    assert(count_ranked(numbers, 20u64) == 2)
+    assert(counter(numbers, make_selector(20u64)) == 2)
     var first_drops: int = 0
     var second_drops: int = 0
     var minimum_drops: int = 0
     var direct_drops: int = 0
     let rows: Array[CounterEntry, 2] = [
         CounterEntry {
-            score: 10, label: Text.from_view("first").unwrap(), drops: mut first_drops,
+            score: 10, label: Text.from_view("first"), drops: mut first_drops,
         },
         CounterEntry {
-            score: 30, label: Text.from_view("second").unwrap(), drops: mut second_drops,
+            score: 30, label: Text.from_view("second"), drops: mut second_drops,
         },
     ]
-    assert(count_ranked(rows.view(), CounterEntry {
-        score: 20, label: Text.from_view("direct minimum").unwrap(), drops: mut direct_drops,
+    assert(count_ranked(rows, CounterEntry {
+        score: 20, label: Text.from_view("direct minimum"), drops: mut direct_drops,
     }) == 1)
     assert(direct_drops == 1)
-    assert(counter(rows.view(), make_selector(CounterEntry {
-        score: 20, label: Text.from_view("owned minimum").unwrap(), drops: mut minimum_drops,
+    assert(counter(rows, make_selector(CounterEntry {
+        score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
     })) == 1)
     assert(minimum_drops == 1)
     let empty: Array[CounterEntry, 0] = []
-    assert(counter(empty.view(), make_selector(CounterEntry {
-        score: 20, label: Text.from_view("unvisited minimum").unwrap(), drops: mut minimum_drops,
+    assert(counter(empty, make_selector(CounterEntry {
+        score: 20, label: Text.from_view("unvisited minimum"), drops: mut minimum_drops,
     })) == 0)
     assert(minimum_drops == 2)
     var calls: int = 0
-    # A supplied predicate has no minimum argument to construct or destroy.
-    assert(counter(rows.view(), fn[mut calls](ref value: CounterEntry) -> bool {
+    assert(counter(rows, fn[mut calls](value: ref CounterEntry) -> bool {
         calls += 1
         value.score >= 30
     }) == 1)

@@ -1,4 +1,5 @@
 # Design-only end-to-end controls: real computed output, retained state and completion.
+# Revised for unified ref/mut and call-site implicit exclusive reborrowing.
 
 import std.io as stdio
 import std.io.Output
@@ -29,30 +30,27 @@ struct WriteOnly[origin storage] {
 impl[origin storage] stdio.Write for WriteOnly[origin storage] {
     type Error = WriteOnlyError
     fn write_all(self, input) {
-        # Each fragment is accepted whole or refused before changing storage.
         if input.len() > self.storage.len() - self.written {
             return Err(WriteOnlyError { accepted: 0 })
         }
-        var index: int = 0
-        while index < input.len() {
+        for index in 0..input.len() {
             self.storage[self.written] = input[index]
             self.written += 1
-            index += 1
         }
         Ok(())
     }
 }
 
-fn forward_summary[W: stdio.Write](mut output: W, summary: ref Summary)
+fn forward_summary[W: stdio.Write](output: mut W, summary: ref Summary)
     -> Result[void, OutputFailure[W.Error]] {
-    write_summary(mut output, summary)
+    write_summary(output, summary)
 }
 
 fn write_only_output() -> Result[bool, OutputFailure[WriteOnlyError]] {
     let summary = Summary { count: 1, sum: 25 }
     var storage: Array[u8, 32] = [0; 32]
     var output = WriteOnly { storage: mut storage, written: 0 }
-    forward_summary(mut output, ref summary)?
+    forward_summary(mut output, summary)?
     let written = output.written
     let retained = same_summary(summary, 1, 25)
     let _ = output
@@ -63,9 +61,9 @@ fn write_only_output() -> Result[bool, OutputFailure[WriteOnlyError]] {
 enum WorkflowError {
     Input(FixtureError),
     Configure(policy.BuildError),
-    Report { document: records.Document, failure: ReportFailure[MemoryFailure] },
+    Report { document: records.Document, failure: ReportFailure[MemoryFailure[memory.MemoryFlushError]] },
     Summary(SummaryFailure),
-    Flush { document: records.Document, summary: Summary, error: MemoryFailure },
+    Flush { document: records.Document, summary: Summary, error: MemoryFailure[memory.MemoryFlushError] },
 }
 
 fn has_second_value(document: ref records.Document) -> bool {
@@ -86,10 +84,10 @@ fn configured_output() -> Result[bool, WorkflowError] {
     }
 
     # Budget spends its only visit on 10, before Minimum rejects it.
-    let summary = report_document(ref document, mut keep, mut output) catch failure => {
+    let summary = report_document(document, mut keep, mut output) catch failure => {
         return Err(.Report { document, failure })
     }
-    if not same_summary(summary, 0, 0) or not has_second_value(ref document) {
+    if not same_summary(summary, 0, 0) or not has_second_value(document) {
         return Ok(false)
     }
     let Err(MemoryFailure.Flush(memory.MemoryFlushError.Refused)) = output.flush() else {
@@ -103,8 +101,8 @@ fn configured_output() -> Result[bool, WorkflowError] {
     }
 
     let next = policy_document(b"c=30\n").map_err(.Input)?
-    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
-    let retained = has_second_value(ref document)
+    let selected = through_policy(next, mut keep).map_err(.Summary)?
+    let retained = has_second_value(document)
     let _ = output
     Ok(retained and same_summary(selected, 0, 0)
         and records.equal(storage.view().slice(0, written), b"count: 0\nsum: 0\n"))
@@ -117,7 +115,7 @@ fn failed_summary_retains_work() -> Result[bool, WorkflowError] {
     var output = TestOutput {
         writer: memory.Memory.new(storage.view_mut(), None, 0),
     }
-    let failure = match report_document(ref document, mut keep, mut output) {
+    let failure = match report_document(document, mut keep, mut output) {
         Err(ReportFailure.Summary(failure)) => failure,
         Err(other) => { return Err(.Report { document, failure: other }) },
         Ok(_) => { return Ok(false) },
@@ -129,7 +127,7 @@ fn failed_summary_retains_work() -> Result[bool, WorkflowError] {
         .None => false,
     }
     let next = policy_document(b"c=30\n").map_err(.Input)?
-    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
+    let selected = through_policy(next, mut keep).map_err(.Summary)?
     Ok(overflow and row == 2 and same_summary(partial, 1, u64.max) and retained
         and same_summary(selected, 0, 0)
         and output.writer.written() == 0 and output.writer.flush_calls() == 0)
@@ -144,7 +142,7 @@ fn failed_output_retains_work() -> Result[bool, WorkflowError] {
     var output = TestOutput {
         writer: memory.Memory.new(storage.view_mut(), Some(11), 0),
     }
-    let (summary, failure) = match report_document(ref document, mut keep, mut output) {
+    let (summary, failure) = match report_document(document, mut keep, mut output) {
         Err(ReportFailure.Output { summary, failure }) => (summary, failure),
         Err(other) => { return Err(.Report { document, failure: other }) },
         Ok(_) => { return Ok(false) },
@@ -157,11 +155,11 @@ fn failed_output_retains_work() -> Result[bool, WorkflowError] {
         _ => false,
     }
     let next = policy_document(b"c=30\n").map_err(.Input)?
-    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
+    let selected = through_policy(next, mut keep).map_err(.Summary)?
     let written = output.writer.written()
     let flushes = output.writer.flush_calls()
     let _ = output
-    Ok(refused and has_second_value(ref document) and same_summary(summary, 1, 25)
+    Ok(refused and has_second_value(document) and same_summary(summary, 1, 25)
         and same_summary(selected, 0, 0) and flushes == 0
         and records.equal(storage.view().slice(0, written), b"count: 1\nsu"))
 }

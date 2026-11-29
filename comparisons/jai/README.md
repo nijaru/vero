@@ -83,7 +83,7 @@ Ordinary helper extraction and early returns should not require memorizing a
 resource wrapper's cleanup exception. This transaction API is a concrete reason
 to exercise Vero's existing normal-exit cleanup contract with complete resource
 programs. It does not justify claiming Vero recovers from the same crashes:
-[Vero traps do not unwind](../../docs/core-design.md#interrupted-preparation-and-destruction).
+[Vero traps do not unwind](../../docs/spec/02-ownership-and-borrowing.md#call-preparation-and-exclusive-reservations).
 
 The reflection-driven row mapper is also a useful authoring comparison: explicit
 resource contracts should not force repetitive application mapping scaffolding.

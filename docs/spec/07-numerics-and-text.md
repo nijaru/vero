@@ -1,0 +1,53 @@
+# 7. Numerics, Text, and I/O
+
+## Defined numerics
+
+Vero separates target-sized integers (`int`, `uint`) from fixed-width integers (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`) and IEEE-754 floats (`f32`, `f64`). Native types are distinct from fixed-width types even when widths match. There are no implicit numeric conversions or mixed-type arithmetic.
+
+- **Signed `int` for sizes and indices:** Collection lengths, capacities, offsets, and array bounds use signed `int` (`0 <= len <= int.max`, including logical counts of zero-sized elements). Negative intermediates like `len - 1` never wrap; invalid indices still fail (`get` returns `None`, `[]` traps).
+- **Literal defaults:** Unconstrained integer/float literals default to `int`/`f64` only after local constraints resolve. Suffixes (`0u64`, `1f32`) fix type immediately. Scalar byte literals (`b'A'`, `b'\n'`, `b'\xe9'`) always have type `u8`.
+- **Build-mode-independent arithmetic:**
+
+| Operation | Contract (identical in debug and release) |
+|---|---|
+| `+`, `-`, `*`, signed `-x` | Exact result or defined overflow trap |
+| `/` | Truncates toward zero; `/ 0` and signed `MIN / -1` trap |
+| `%` | Dividend-signed remainder; `% 0` traps; `MIN % -1 == 0` |
+| `&`, `\|`, `^`, `~` | Fixed-width two's-complement bit operations |
+| `<<`, `>>` | Checked shift count (`0 <= count < width`, else trap); signed `>>` sign-extends |
+
+- **Explicit alternatives:** Every integer primitive offers `try_add/sub/mul/div/rem/neg/shl/shr` returning `Result[Self, NumericError]`, plus `wrapping_*`, `saturating_*`, and `rotate_left/right`. `std.ops.CheckedAdd` abstracts checked addition across primitive and affine user numeric types.
+- **Explicit conversions:**
+  - `I.from(x)` (trapping), `I.try_from(x)` (`Result[I, NumericError]`), `I.wrapping_from(x)`, `I.saturating_from(x)`
+  - `F.round_from(x)` (nearest-even), `F.try_from(x)` (exactness: `OutOfRange` or `Inexact`), `I.from_trunc(f)` / `I.try_from_trunc(f)`
+  - `f32.from_bits`/`to_bits`, `f64.from_bits`/`to_bits`
+- **Strict IEEE floating point:** Preserves signed zero, infinities, NaN, and gradual underflow. No implicit FMA fusion, reassociation, or fast-math flags; use `F.mul_add(b, c)` or explicit relaxed compute policies ([chapter 8](08-concurrency-and-compute.md)).
+- **Ranges:** `a..b`, `a..=b`, and `a..` are iterable integer range values (ascending; inverted ranges are empty). Ranges do not index or slice containers—use explicit `slice(start, end)` / `try_slice(start, end)`.
+
+## Bytes and validated UTF-8 text
+
+Bytes are never silently treated as text, and byte offsets are never character indices.
+
+- **Literals:** `"é"` is static `TextView[origin static]` (valid UTF-8); `b"é"` is static `ByteView[origin static]` (arbitrary bytes). Neither allocates.
+- **`TextView[origin a]`:** `Copy` borrowed slice of valid UTF-8. `.validate(ByteView) -> Result[TextView, Utf8Error]`, `.len()` (byte count), `.count_scalars()` (O(n) scan), `.as_bytes()` (O(1)), `.slice(s, e)` / `.try_slice(s, e)` (checks bounds and UTF-8 scalar boundaries).
+- **`Text`:** Affine owner of immutable validated UTF-8.
+  - `Text.new()` (empty, zero alloc), `Text.from_static(TextView[origin static])` (zero alloc).
+  - `Text.from_view(v) -> Text` (hosted copy, abort-on-OOM) and `Text.try_from_view(v) -> Result[Text, AllocationError]`.
+  - `Text.from_bytes(bytes) -> Result[Text, TextError]` validates UTF-8 and freezes, returning the **actual `bytes`** on UTF-8 or allocation refusal.
+  - `Text.share(self: ref Self) -> Self` and `Text.clone(self: ref Self) -> Self` share backing in O(1) without copying bytes (no refcount traffic on empty/static backing). `Text.compact()` / `Text.try_compact()` create an independent copy.
+  - `Text.range(s, e)` / `Text.try_range(s, e)` return owning `Text` retaining shared backing; `Text.try_into_bytes(self) -> Result[Bytes, Self]` recovers the unique underlying buffer without copying when unshared and full-span.
+- **`TextBuilder`:** Affine mutable UTF-8 buffer (`new`, `from_bytes`, `reserve`/`try_reserve`, `append`/`try_append`, `append_within`/`try_append_within` for duplicating an already-formatted range in place, `into_bytes`, and `freeze`/`try_freeze` returning actual builder on refusal).
+- **Owned text interpolation:** `f"count={count}, sum={sum}"` renders fields left-to-right via `Display` and returns owned `Text` (aborting on OOM at the first refusal without running later fields). For recoverable allocation, use `text.try_build(fn(b) { ... }) -> Result[Text, AllocationError]`.
+
+## I/O and formatting
+
+- **Minimal write vs. completion:**
+  - `std.io.Write`: `type Error; fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]` (formatting sinks only need `Write`, never `flush`).
+  - `std.io.Output: Write`: adds explicit `fn flush(self: mut Self) -> Result[void, Self.Error]`.
+  - `std.io.ProgressWrite`: reports exact accepted byte count on short/partial writes for resumable streaming.
+- **Formatting:**
+  - `std.fmt.Display` writes validated text fragments to a `TextSink`.
+  - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
+- **Everyday printing:** `print(...values)` (variadic shared pack writing to stdout, returning `Result[void, IoError]`), `print_to(writer, ...values)`, and `print_or_exit(...values)` (explicitly fatal stdout convenience).
+- **Bounded filesystem input:** `std.io.read_file(path, max_bytes)` and `read_stdin(max_bytes)` enforce explicit byte limits, reporting `.TooLarge` before unbounded allocation.
+- **Hosted `main`:** Returns `void`, `i64`, `Result[void, E]`, or `Result[i64, E]`. On normal exit, standard streams flush once; on `Err`, runtime reports the error type/variant to stderr without allocating, cleans up, and exits nonzero.

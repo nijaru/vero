@@ -9,7 +9,7 @@ owns current support. The [runnable `ok_or` control](../../../tests/fixtures/opt
 is the smaller eager-conversion case; it does not exercise the deferred callback
 or the combined loader.
 
-The [core error contract](../../core-design.md#11-errors-hosted-entry-and-io) owns
+The [core error contract](../../spec/04-control-and-errors.md#result-first-error-handling) owns
 meaning; [design witnesses](../../design-witnesses.md#error-composition-and-infallible-extraction)
 own the rejection and refactoring controls.
 
@@ -46,7 +46,7 @@ keeps the acquired document in the following scope and destroys an unexpected er
 before else. This is deliberate disposal, not automatic propagation or a rule that
 affine errors cannot be dropped. The recovery drivers instead select the particular
 Err payload they need, then repair/retry its actual owner. In finish,
-[lexical handlers](../../core-design.md#lexical-result-recovery) replace only the
+[lexical handlers](../../spec/04-control-and-errors.md#result-first-error-handling) replace only the
 unchanged success arms. UTF-8 failure returns the rejected bytes, but decimal
 parse failure returns the already validated `TextBuilder` and the caller's state.
 A diagnostic can inspect validated text without scanning it again. A repair that
@@ -64,7 +64,7 @@ state before the outcome. An owning map_err callback would acquire
 it even on success; a consuming match remains an equally valid, more explicit
 spelling. Simple Read/Limit wrappers retain ordinary map_err.
 
-[Early-exit declarations](../../core-design.md#early-exit-declarations) use the existing
+[Early-exit declarations](../../spec/04-control-and-errors.md#matching-patterns-and-early-exits) use the existing
 control-head cleanup policy. Returning a view into an unnamed head-local owner still
 rejects. A borrowed success retains its real container/descriptor-slot lease; ending
 a head does not erase loans published by Drop. A possibly successful propagation in else is
@@ -72,7 +72,7 @@ not sufficient divergence. Success names are unavailable in else, and guards rem
 match-only. Ignoring a selected payload and failing to select a pattern have separate,
 specified disposal paths; the two counters exercise both.
 
-[Contextual cases](../../core-design.md#contextual-enum-cases) also work through the
+[Contextual cases](../../spec/04-control-and-errors.md#matching-patterns-and-early-exits) also work through the
 actual error wrappers and constructor function values, not just adjacent annotations:
 `map_err(.Read)?` resolves through the public map_err and propagation constraints, `.Utf8 { ... }`
 uses the already-applied function error type, and `.BadDigit(index)` tests cause's

@@ -1,0 +1,107 @@
+# 6. Callables, Opacity, and Dynamic Dispatch
+
+## Callables and function values
+
+Vero has three callable forms sharing one invocation, borrowing, and cleanup contract:
+
+- **Function pointers (`fnptr(A) -> R`):** Environment-free `Copy` code pointers. May quantify fresh invocation origins (`for[origin a] fnptr(ref[a] T) -> ref[a] U`), never runtime-universal type/const binders. Non-capturing closures convert implicitly to compatible `fnptr` types; capturing closures never do.
+- **Static generic function items:** A named generic function item (e.g., `count_ranked_with`) retains its unapplied type/const/origin binders as a zero-sized static item type and satisfies compatible universal callable bounds (`for[T: Ranked, F: mut fn(ref T) -> bool] fn(...) -> int`) via static monomorphization—without implying runtime-erased polymorphic dispatch.
+- **Callable bounds:** `fn(A) -> R` (shared environment), `mut fn(A) -> R` (exclusive environment), and `consume fn(A) -> R` (owning environment). Shared callables adapt to exclusive and either to consuming when results and cleanup permit. Reusable callable constraints may be named via `trait Name[Args] = CallableContract`.
+- **Nominal callables:** Any nominal type with a public inherent `call` method satisfies the matching callable bound (`counter(2)` elaborates to `counter.call(2)`).
+- **Reference forwarding:** `ref F` forwards shared `fn`; `mut F` forwards `fn` and `mut fn`. Passing `mut callback` to a generic helper taking `var f: F` lets callers retain stateful callbacks without duplicating environments.
+
+## Closures and captures
+
+Syntax: `[for[binders where preds]] [portable] [consume] fn [[captures]] (params) [-> R] { body }`.
+
+- **Type inference:** Expected callable contracts supply omitted parameter types, result types, and origins. Without an expected contract, body tail/return expressions infer a monomorphic result type if it exposes no unannotated origins.
+- **Inferred captures (omitted list):** Free paths are captured with the minimum required access:
+  - Shared borrow for reads and `Copy` reads.
+  - Unique-immutable borrow for exclusive referent operations through an immutable `mut T` binding (non-`Copy`, requires `mut fn`).
+  - Exclusive borrow for mutating outer storage.
+  - Ownership transfer for affine consumption or explicit `move`.
+  - Captures narrow to used record fields and declared struct `region`s (including disjoint field/region projections through a single `mut` reference, stopping at indexing and whole-`self` receivers), ordered deterministically by declaration and field order—never body first-use order. Failed borrows never retry as ownership.
+- **Explicit captures (`[...]`):**
+  - `[x]` acquires `x` by value (Copy or Move); `[move x]` forces transfer even for `Copy`.
+  - `[var s]` (shorthand for `[var s = s]`) and `[var s = init]` create private writable owned state; `[k = expr]` snapshots an initializer once in written order.
+  - `[ref x]` / `[mut x]` explicitly borrow target places.
+  - `[..]` at the end of a list selects Copy-or-Move value capture for remaining free variables (`fn[..]` captures everything by value).
+  - `fn[]` captures nothing.
+- **Invocation access:** Plain `fn` infers the least required environment access (`fn`, `mut fn`, or `consume fn`) from checked body operations. Write `consume fn` to force owning invocation/cleanup, or explicit `self: ref Env` / `self: mut Env` / `self: Env` to pin receiver access (e.g., returning `Err(self)` on retry).
+- **Cleanup:** Remaining captures destroy in reverse construction order (unwinding in the same order as interrupted construction). Skipped callbacks still destroy their captures.
+
+## Return-position `opaque` types
+
+Return-position `opaque Trait` hides one concrete type selected by the callee without boxing or dynamic dispatch. All returning paths in the function must agree on the same concrete type.
+
+```vero
+pub fn filter[I: Iterator, P](iter: I, pred: P) -> opaque[I, P] Iterator[Item = I.Item]
+where P: mut fn(ref I.Item) -> bool { ... }
+
+pub fn make_checker[T: Ranked](min: T)
+    -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) { ... }
+```
+
+- **Explicit dependency lists:** `opaque Trait` is closed (no free non-static origins or generic parameters). `opaque[origin a, T, N] Trait + Other` explicitly lists every free origin, type, or const parameter the hidden representation may depend on.
+- **Published contract only:** Callers see only the declared bounds, guarded bounds (such as `(T: Copy => Copy)`), associated equalities, and checked origin variance—never private `Copy` or private fields.
+- **Trait method opaque returns:** Trait requirements may return `opaque[...] Trait` indexed only by enclosing trait parameters and method origins (not method type/const parameters), defining an anonymous implementation-specific result family.
+
+## Dynamic dispatch (`dyn Trait` and erased callables)
+
+For open provider sets, heterogeneous collections, plugin boundaries, and reduced monomorphization bloat, Vero provides first-class dynamic dispatch via **`dyn Trait`**.
+
+### Types, origin bounds, and representation
+
+`dyn Trait` is an **unsized referent-only existential**: it cannot live inline by value, but `ref dyn Trait`, `mut dyn Trait`, and `Box[dyn Trait]` are all `Sized` fat pointers `(data_ptr, vtable_ptr)`.
+
+| Spelling | Meaning |
+|---|---|
+| `ref[a] dyn Trait` | Shorthand for `ref[a] dyn[origin a] Trait` (`Copy`; target valid for `a`) |
+| `mut[a] dyn Trait` | Shorthand for `mut[a] dyn[origin a] Trait` (affine; target valid for `a`) |
+| `ref[a] dyn[origin b] Trait` | Borrowed for `a`; hidden target valid for `b` (`origin b: a`) |
+| `Box[dyn Trait]` | Shorthand for `Box[dyn[origin static] Trait]` (affine owned erasure) |
+| `Box[dyn[origin b] Trait]` | Owned erasure whose hidden target may hold loans valid for `b` |
+| `dyn[origin a] (Trait + Send + Share)` | Erasure carrying checked concurrency markers |
+
+- **Coercion at known erased destinations:** `ref T -> ref dyn Trait`, `mut T -> mut dyn Trait`, and `Box[T] -> Box[dyn Trait]` coerce explicitly when `T: Sized`, `T: Trait`, and origin/marker bounds hold—preserving the pointer address with zero extra allocation or payload move. Call-site implicit exclusive reborrowing applies when passing a `mut T` place to a `mut dyn Trait` parameter.
+- **No hidden boxing:** An owned `T` never implicitly becomes `Box[dyn Trait]`. Use `Box.new(v)` (hosted) or `Box.try_new(v)` (recoverable, returning actual `v` on refusal) and then coerce the `Box[T]`.
+- **No implicit downcasting or trait-to-trait upcasting** in the core baseline.
+- **Drop:** Dropping `ref`/`mut dyn Trait` does nothing to the target. Dropping `Box[dyn Trait]` invokes the vtable's checked destructor once in deterministic order and frees the allocation.
+
+### Dyn-compatibility (object safety)
+
+A trait application is dyn-compatible if and only if, after alias normalization:
+
+1. All trait parameters, associated types, and origin-indexed families are fixed by public equations (`Iterator[Item = u8]`, `Handler[for[origin a] Error[origin a] = RouteError[origin a]]`).
+2. Every dispatchable method takes receiver `self: ref Self`, `self: mut Self`, or `self: Box[Self]`. Static methods, by-value `self: Self` methods, and generic methods must be gated with `where Self: Sized` to remain excluded from the vtable. A trait requiring `Self: Sized` is not dyn-compatible.
+3. Dispatchable methods may bind fresh invocation origins, never type/const parameters or packs, and cannot mention `Self` outside the receiver (except receiver outlives predicates) or return implementation-specific `opaque` types.
+4. No source `impl` may overlap the compiler-supplied evidence that `dyn Trait` implements `Trait` and its supertraits.
+
+### Erased callables
+
+`dyn fn(...) -> R`, `dyn mut fn(...) -> R`, and `dyn consume fn(...) -> R` are compiler-known single-method trait objects with receivers `ref Self`, `mut Self`, and `Box[Self]` respectively:
+
+```vero
+let check: ref dyn fn(ref Row) -> bool = ref predicate
+let update: mut dyn mut fn(ref Row) -> bool = mut stateful
+let job: Box[dyn consume fn() -> Result[void, JobError]] = Box.new(task)
+```
+
+Calling `check(row)` shares, `update(row)` exclusively borrows the target, and `job()` consumes the box, runs the environment's checked cleanup, and frees its storage. Shared/exclusive boxed callables invoke through `.as_ref()` / `.as_mut()`.
+
+```vero
+# Open runtime policy chain — no central enum or producer-family reflection needed
+struct PolicyRunner[origin env] {
+    steps: List[Box[dyn[origin env] mut fn(u64) -> bool]],
+}
+
+impl[origin env] PolicyRunner[origin env] {
+    pub fn accepts(self: mut Self, value: u64) -> bool {
+        for i in 0..self.steps.len() {
+            let step = self.steps[i].as_mut()
+            if not step(value) { return false }
+        }
+        true
+    }
+}
+```

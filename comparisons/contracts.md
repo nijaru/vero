@@ -121,7 +121,7 @@ annotation was compiled.
   alternative under the same reservation contract. Automatic reborrowing of an
   existing reference and borrowing an owner are separate policies; neither inherently
   requires giving up direct-call reservations. Vero selects
-  [bounded shared-input borrowing and target bindings](../docs/core-design.md#reference-inspection),
+  [bounded shared-input borrowing and target bindings](../docs/spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing),
   with explicit exclusive children. Ordinary owning positions copy under declared
   Copy evidence or move; a known mut input does not silently reborrow. The
   [iterator source](../docs/specimens/stdlib/iteration/lib.vro) shares the same target
@@ -162,7 +162,7 @@ annotation was compiled.
   from no arguments; [Zig 0.15.2](https://ziglang.org/documentation/0.15.2/#void)
   gives ordinary void a zero-byte size, distinct from opaque and noreturn.
   These are viable countermodels, not measured Vero usability results. The
-  [Vero contract](../docs/core-design.md#1-scope-and-source-conventions) uses the named
+  [Vero contract](../docs/spec/01-syntax-and-modules.md) uses the named
   spelling `void` and structural `()` for one type, with fixed no-data result
   omission outside trait implementations. Naming distinguishes roles in
   `Result[void,E]` and `fnptr(void) -> void`; tuple notation preserves structural
@@ -236,7 +236,7 @@ annotation was compiled.
   cannot: its effectful formatter transforms the source directly into output once,
   then needs the transformed range again. Replaying formatting changes effects;
   a scratch builder requires another owner and two payload copies. The selected
-  [TextBuilder.append_within](../docs/core-design.md#text-storage-and-views)
+  [TextBuilder.append_within](../docs/spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text)
   uses checked offsets plus full reservation, preserving UTF-8 and typed refusal
   without weakening overlap exclusion or selecting COW. This is a 2026-11-16
   source/contract comparison, not Vero execution or a measured speedup. The local
@@ -338,7 +338,7 @@ replace the [adopted Core contracts](../docs/core-design.md) or settle the remai
   evaluate and save their receiver at construction; the receiver's value/pointer
   type affects what is retained. A mutating closure body does not by itself decide
   whether a language should borrow external state or own a snapshot. Vero's
-  [capture and invocation contracts](../docs/core-design.md#contextual-closures-and-captures)
+  [capture and invocation contracts](../docs/spec/06-callables-and-erasure.md#closures-and-captures)
   are separate: omitted lists infer access demand; explicit value entries/remainders
   still choose snapshots/transfers. Compare source reuse, escaped state and cleanup
   when evaluating a different capture policy, not just the closure body.
@@ -491,7 +491,7 @@ whole-language guarantees. No backend, source port or benchmark was run in this 
 | [Slang capabilities](https://shader-slang.org/slang/user-guide/capabilities) | Track operation/target requirements through interfaces, with validation and useful aliases | Target requirements add a real public contract. Capability grammar and private inference do not themselves prove Vero's cleanup legality, host restrictions or concurrent safety |
 | [StableHLO](https://openxla.org/stablehlo) | A shared high-level operation set between ML frameworks and compilers | IR interoperability is not arbitrary source-language portability, accelerator legality of resource payloads or equivalent performance |
 
-The selected [portable-execution constraints](../docs/core-design.md#portable-execution-and-observable-work)
+The selected [portable-execution constraints](../docs/spec/08-concurrency-and-compute.md)
 retain ordinary semantics and permit documented automatic placement/transfer within
 admitted library operations. They do not promise arbitrary automatic loop offload,
 select a universal runtime, or make every host value device-compatible. A concrete
@@ -507,7 +507,7 @@ control, not a performance-portability claim. Chapel's
 are useful comparison pressure, not a reason to introduce a second Vero capture
 model or infer thread safety from Copy. The selected architectural direction is a
 bounded portable bulk operation with ordinary helpers and optional execution policy,
-not arbitrary loop offload. The [four separate admission proofs](../docs/core-design.md#portable-execution-and-observable-work)
+not arbitrary loop offload. The [four separate admission proofs](../docs/spec/08-concurrency-and-compute.md)
 keep ownership, concurrent access, representation/address accessibility and supported
 operations distinct. Exact APIs, address-space formation and the concurrent memory
 model remain excluded source facilities, not delivered by this selection.
@@ -531,7 +531,7 @@ No lifetime failure retries as ownership acquisition. Immediate aggregate and
 explicit borrowed-capture construction share preparation with calls; only explicit
 direct borrows and borrowed receivers reserve, while computed references remain
 active and nested constructions activate at their own boundaries. The
-[new checked-add capability](../docs/core-design.md#primitive-member-interfaces-and-generic-abstraction)
+[new checked-add capability](../docs/spec/07-numerics-and-text.md#defined-numerics)
 lets the existing totals body vary width, support non-Copy numeric owners and carry
 implementation-specific errors without a numeric hierarchy or new failure channel.
 Compound assignment retains place-first preparation: the existing resource/update
@@ -739,7 +739,7 @@ pinned release/source boundaries before extending these observations to later AP
 #### Vero's selected boundary
 
 Vero selects borrowed target bindings plus bounded adjustment at independently
-known shared inputs, with explicit exclusive children. The [semantic owner](../docs/core-design.md#reference-inspection)
+known shared inputs, with explicit exclusive children. The [semantic owner](../docs/spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
 defines type-plan selection, inference, temporary lifetime and access checking.
 An owned value can feed a declared shared input without repeating ref; a borrowed
 target name supports ordinary target operations without repeated deref. Plain
@@ -1219,7 +1219,7 @@ does not qualify the intended Vero lender, erased layout or allocator protocol.
 The word import is common to Python, Go, Swift, Kotlin, Java, JavaScript/TypeScript,
 Haskell and Gleam. Rust uses use, C# using, OCaml/F# open, and Zig @import. Spelling
 alone predicts neither loading effects nor privacy. Vero's choice and grammar belong
-to [Core](../docs/core-design.md#declarations-modules-and-lookup).
+to [Core](../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility).
 
 [Rust use declarations](https://doc.rust-lang.org/reference/items/use-declarations.html)
 show canonical aliases, grouped paths, explicit re-exports and wildcard precedence.
@@ -1289,7 +1289,7 @@ that build script left its previous `OUT_DIR` output in place. This is a bug in
 the probe generator, not a claim that Cargo always serves stale source. It
 shows why a separate output directory alone is insufficient.
 
-The [selected Vero contract](../docs/core-design.md#declarations-modules-and-lookup)
+The [selected Vero contract](../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility)
 keeps automatic discovery for ordinary files and treats build-selected inputs
 separately. An all-explicit source list avoids accidental inclusion but taxes
 routine file splitting. Treating every on-disk source as active avoids that edit
@@ -1327,7 +1327,7 @@ effect rows from this assessment. Choosing Result does not automatically select
 every Try/FromResidual conversion rule. The propagation protocol, temporary regions
 and supported carriers must obey the same value, interface and cleanup contracts.
 This is comparative rationale, not compiler qualification or a semantic owner;
-[Core](../docs/core-design.md#11-errors-hosted-entry-and-io) owns the accepted
+[Core](../docs/spec/04-control-and-errors.md#result-first-error-handling) owns the accepted
 contract. Independent behavioral effects and resumable-control questions remain
 in the [open evaluations](../docs/roadmap.md#open-design-evaluations).
 
@@ -1418,7 +1418,7 @@ need a coherent ordinary-data design, not an error-only inference exception.
 The adopted trade-off keeps recoverable outcomes ordinary values and makes
 propagation convenient, while retaining defined traps for bugs and explicit caller
 policies for fatal allocation or output failure. Ordinary allocating APIs now use
-[typed refusal by default](../docs/core-design.md#allocation-policy), not a fatal
+[typed refusal by default](../docs/spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives), not a fatal
 hosted convenience paired with a try_X alias. It replaces the draft's typed
 channel, not the existing ownership or cleanup obligations. A new Result-producing
 block is not adopted with this choice. General resumable control remains a separate
@@ -1833,7 +1833,7 @@ follows from adopting that model.
 #### Snapshot acquisition through helpers and captures
 
 In the accepted design, owning a lookup result is not itself a missing capability.
-[Text.from_view](../docs/core-design.md#text-storage-and-views) already specifies
+[Text.from_view](../docs/spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text) already specifies
 an independent compact copy with typed refusal; TextBuilder.new is allocation-free,
 while append and freeze likewise return typed refusal. The borrowed Document.find result is an API choice.
 Neither copied Text nor an independently owning shared handle must become Copy
@@ -1870,7 +1870,7 @@ be conflated.
 guarantee of immutable contents. Neither route gains new execution qualification here.
 
 Vero selects affine Shared, Weak and owned Text with explicit sharing, while
-TextView remains Copy. The [managed backing contract](../docs/core-design.md#managed-backing-and-recovery)
+TextView remains Copy. The [managed backing contract](../docs/spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability)
 defines claims, leases, conditional cleanup and overflow. The registry writes
 `events.share()` at the genuine second-owner boundary; passing a named handle
 to a recovery helper transfers it. Refusal requires another actual strong claim,
@@ -1957,7 +1957,7 @@ predicate or Display/Drop interface does not implicitly acquire an allocation er
 prepare before invocation, handle locally, deliberately terminate or change its
 interface. By-value opaque inline predicates do not need heap storage for opacity.
 
-Vero's [selected policy](../docs/core-design.md#allocation-policy) returns typed
+Vero's [selected policy](../docs/spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) returns typed
 refusal from ordinary allocating APIs with a hosted default allocator. Constructor
 refusal returns the actual uninserted affine owner, including borrowed cleanup
 state, through helpers and recovery. The [source controls](../docs/specimens/error-composition/README.md)
@@ -1992,7 +1992,7 @@ separates explicit eligibility from ordinary runtime calls. Julia's
 shows both the utility and code/compilation costs of specializing on values. Neither
 establishes that Vero needs unrestricted staging or source generation.
 
-The 2026-11-17 selection is [restricted scalar const fn](../docs/core-design.md#reusable-scalar-constant-functions),
+The 2026-11-17 selection is [restricted scalar const fn](../docs/spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn),
 not unrestricted staging. The decimal/report program now reuses digit_count at
 runtime and to derive its storage bound from u64.max. A named 20 was simpler for a
 fixed formatter, but did not let a consumer reuse the calculation through that
@@ -2023,7 +2023,7 @@ fusion and parallel execution even when storage can disappear.
 
 [Rust's GlobalAlloc contract](https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html#the-global_allocator-attribute)
 explicitly permits allocation elision and warns against relying on allocation counts
-or failures. Vero's adopted [hosted-storage policy](../docs/core-design.md#optimization-effects-and-hosted-storage)
+or failures. Vero's adopted [hosted-storage policy](../docs/spec/09-representation-and-tooling.md#operational-aliasing-and-optimization-boundaries)
 allows changed contingent OOM outcomes when physical storage needs change, while
 preserving deterministic validation, actual ownership and reservation/publication
 boundaries. Remaining necessary backing requests cannot simply be assumed infallible.

@@ -27,7 +27,7 @@ required successes.
 
 ## Cohesive surface refactors
 
-Evaluate a surface change against the [shared invariants](core-design.md#0-semantic-invariants-and-design-choices),
+Evaluate a surface change against the [shared invariants](spec/README.md#semantic-invariants),
 not just its signature length. These existing complete programs connect the layers;
 reuse their outcomes rather than creating a parallel example or test quota.
 
@@ -51,7 +51,7 @@ remain distinct from reviewing the source.
 
 ### Place-binding separation controls
 
-The [binding rule](core-design.md#place-binding-leaves) must reject a target type invented
+The [binding rule](spec/02-ownership-and-borrowing.md#unified-first-class-references) must reject a target type invented
 under symbolic checking, an affine extraction through
 an alias, mutation through shared protection, and a nested-origin escape:
 
@@ -111,7 +111,7 @@ qualify these negative controls.
 
 ### Reference-inspection controls
 
-The [inspection contract](core-design.md#reference-inspection) distinguishes exact
+The [inspection contract](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing) distinguishes exact
 descriptor transport, target reads, bounded shared-input borrowing and explicit
 exclusive children. The complete iterator program exercises each route without
 requiring Copy items. reference_inputs requests an i64 target alias through its
@@ -867,7 +867,7 @@ may activate together; overlapping ones reject, even when the callee happens to 
 harmless or is known concretely.
 
 The same obligations apply to immediate constructions. Require these distinct
-controls under [Core's preparation lifecycle](core-design.md#call-preparation-and-exclusive-activation):
+controls under [Core's preparation lifecycle](spec/02-ownership-and-borrowing.md#call-preparation-and-exclusive-reservations):
 
 - A retained shared metadata view containing an exclusive descriptor cannot coexist
   with an overlapping activated target child. Initialized pointer bytes alone do
@@ -1701,7 +1701,7 @@ trait assumptions from an output or a favorable body.
 ## Bulk copying and reservation
 
 List.extend_from_slice duplicates Copy elements under the
-[container contract](core-design.md#4-nominal-data-and-ordinary-containers), not an
+[container contract](spec/03-data-and-containers.md), not an
 affine transport exception. Source-composable generic use must retain the copied
 values' real dependencies, not the temporary descriptor/element slots:
 
@@ -1740,7 +1740,7 @@ Driver ingress and pipeline row copy use this API; fixed-buffer output remains
 explicit. Text's validated append has its own UTF-8-preserving contract. Replacing
 incremental push growth with one preflight reservation can change allocation/refusal timing; claim the
 specified success/state guarantees, not identical allocator traces. Under
-[hosted-storage optimization](core-design.md#optimization-effects-and-hosted-storage),
+[hosted-storage optimization](spec/09-representation-and-tooling.md#operational-aliasing-and-optimization-boundaries),
 observe success after reservation, then perform covered insertions: escaping or
 materializing the owner must not introduce a new backing refusal inside those pushes.
 Count/layout refusal retains its meaning even if storage is virtualized; contingent
@@ -2142,7 +2142,7 @@ then destroys it on refusal without running later preparation. Moving preparatio
 into an earlier written argument could instead refuse before the owner exists.
 That refactor changes behavior; it is not a mechanical rewrite of omission.
 
-The [printing contract](core-design.md#ordinary-printing-and-text-presentation)
+The [printing contract](spec/07-numerics-and-text.md#io-and-formatting)
 owns defaults, sink requirements and hosted exit. In the
 [Write-only workflow](specimens/numeric-report/application/workflow.vro), generic
 forwarding must preserve the sink's error type and the caller's Summary without
@@ -2582,7 +2582,7 @@ semantics, not execution, an allocation guarantee or a soundness proof.
 
 ### Named first-order family controls
 
-These standalone design controls exercise the [family rules](core-design.md#traits-and-associated-families),
+These standalone design controls exercise the [family rules](spec/05-generics-and-traits.md#coherent-traits-and-associated-members),
 not compiler support. The domains are public requirements, not restrictions added
 by an implementation:
 

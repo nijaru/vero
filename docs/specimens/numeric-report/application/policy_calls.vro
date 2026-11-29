@@ -8,7 +8,7 @@ enum FixtureError { Allocation(alloc.AllocationError), Records(records.Rejected)
 
 fn policy_document(input: ByteView) -> Result[records.Document, FixtureError] {
     var bytes = Bytes.new()
-    bytes.extend_from_slice(input).map_err(.Allocation)?
+    bytes.try_extend_from_slice(input).map_err(.Allocation)?
     records.Document.from_bytes(bytes).map_err(.Records)
 }
 
@@ -18,7 +18,7 @@ where F: mut fn(u64) -> bool {
     summarize_with(document, keep)
 }
 
-fn same_summary(ref summary: Summary, count: int, sum: u64) -> bool {
+fn same_summary(summary: ref Summary, count: int, sum: u64) -> bool {
     summary.count == count and summary.sum == sum
 }
 

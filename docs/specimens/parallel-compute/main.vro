@@ -1,0 +1,85 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.compute
+import std.compute.gpu
+import std.compute.{Buffer, ComputeError, Device, Host, Index, Read, Tile, Write}
+import std.thread.SpawnError
+
+# 1. Structured CPU parallelism with disjoint slice borrows
+fn bump(xs: mut Slice[u32]) {
+    for i in 0..xs.len() {
+        xs[i] = xs[i].wrapping_add(1)
+    }
+}
+
+pub fn bump_halves(xs: mut Slice[u32], mid: int) -> Result[void, SpawnError] {
+    let (left, right) = xs.split_at_mut(mid)
+    scope s {
+        s.spawn(consume fn[move left]() { bump(left) })?
+        s.spawn(consume fn[move right]() { bump(right) })?
+    }
+    Ok(())
+}
+
+# 2. Disjoint struct regions under scoped concurrency
+pub struct Counters {
+    left_hits: int,
+    right_hits: int,
+
+    pub region left { left_hits }
+    pub region right { right_hits }
+}
+
+impl Counters {
+    pub fn bump_left(self: mut(left) Self, n: int) { self.left_hits += n }
+    pub fn bump_right(self: mut(right) Self, n: int) { self.right_hits += n }
+}
+
+pub fn bump_both(c: mut Counters) -> Result[void, SpawnError] {
+    scope s {
+        s.spawn(consume fn() { c.bump_left(10) })?
+        s.spawn(consume fn() { c.bump_right(20) })?
+    }
+    Ok(())
+}
+
+# 3. Portable bulk algorithm running on CPU or GPU without rewriting logic
+portable fn square_scaled(x: u32, factor: u32) -> u32 {
+    let y = x.wrapping_mul(factor)
+    y.wrapping_mul(y)
+}
+
+pub fn energy(xs: ref Slice[u32], factor: u32, on: compute.Target)
+    -> Result[u32, ComputeError] {
+    compute.map_reduce(
+        on,
+        xs,
+        portable fn[factor](x: u32) -> u32 { square_scaled(x, factor) },
+        .WrappingSum,
+    )
+}
+
+# 4. Explicit tiled GPU kernel with linear barrier visibility and quiescence-tracked submission
+kernel[gpu.workgroup] fn transpose_tile(
+    b: gpu.Block[16, 16],
+    src: Tile[u32, 16, 16, Device, Read],
+    dst: Tile[u32, 16, 16, Device, Write],
+) {
+    let pending = b.stage[17](portable fn[src](r: Index[16], c: Index[16]) -> u32 {
+        src[r, c]
+    })
+    let tile = b.barrier(pending)
+    b.write(dst, portable fn[tile](r: Index[16], c: Index[16]) -> u32 {
+        tile[c, r]
+    })
+}
+
+pub fn transpose(g: ref gpu.Gpu, x: Buffer[u32, Host], rows: int, cols: int)
+    -> Result[Buffer[u32, Host], ComputeError] {
+    let grid = gpu.TileGrid[16, 16].transpose(rows, cols, x.len())?
+    let src = g.upload_async(x)?.wait()?
+    let dst = g.alloc_filled[u32](grid.element_count(), 0)?
+    let job = g.submit_tiles_async(grid, transpose_tile, src, dst)?
+    let out = job.wait()?
+    g.download_async(out)?.wait()
+}

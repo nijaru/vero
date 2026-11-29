@@ -32,7 +32,7 @@ These are design expectations, not compiler results.
 ## Bounded file input
 
 Use [the application loader and path control](application/README.md) with the
-[filesystem contract](../../core-design.md#bounded-filesystem-input).
+[filesystem contract](../../spec/07-numerics-and-text.md#io-and-formatting).
 
 - Project the same ObservedPath twice to size then open. Its counter would be two,
   not one; metadata convenience does not grant permission to replay projection.

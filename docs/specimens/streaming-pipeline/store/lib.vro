@@ -1,4 +1,5 @@
 # Design-only source; see ../README.md. Not currently runnable.
+# Revised for explicit recoverable `try_extend_from_slice` and `try_push`.
 
 import std.alloc
 import "../stream"
@@ -10,7 +11,7 @@ pub struct Row {
 
 pub fn own(record: ref stream.Record) -> Result[Row, alloc.AllocationError] {
     var payload = Bytes.new()
-    payload.extend_from_slice(record.payload)?
+    payload.try_extend_from_slice(record.payload)?
 
     Ok(Row { value: record.value, payload })
 }
@@ -46,8 +47,8 @@ impl[T] Store[T] for Bounded[T] {
             return Err(Refused { item, cause: Cause.Policy })
         }
 
-        match self.items.push(item) {
-            Ok(_) => { Ok(()) },
+        match self.items.try_push(item) {
+            Ok(_) => Ok(()),
             Err(error) => {
                 Err(Refused { item: error.item, cause: Cause.Allocation(error.error) })
             }

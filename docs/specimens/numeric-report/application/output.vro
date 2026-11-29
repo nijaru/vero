@@ -1,4 +1,5 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
+# Revised for unified ref/mut and call-site implicit exclusive reborrowing.
 
 import std.fs
 import std.{io, io.Output}
@@ -12,12 +13,12 @@ pub struct OutputFailure[E] {
 }
 
 # Inspect caller-owned work. No input loading, policy invocation or flush.
-pub fn write_summary[W: io.Write](mut output: W, summary: ref Summary)
+pub fn write_summary[W: io.Write](output: mut W, summary: ref Summary)
     -> Result[void, OutputFailure[W.Error]] {
-    print_to("count:", summary.count, to: mut output) catch error => {
+    print_to("count:", summary.count, to: output) catch error => {
         return Err(OutputFailure { stage: .Count, error })
     }
-    print_to("sum:", summary.sum, to: mut output) catch error => {
+    print_to("sum:", summary.sum, to: output) catch error => {
         return Err(OutputFailure { stage: .Sum, error })
     }
     Ok(())
@@ -29,10 +30,10 @@ pub enum ReportError[E] {
 }
 
 # This convenience creates Summary, so it returns that owner on writing failure.
-pub fn report[P: fs.PathSource, W: io.Write](path: ref P, mut output: W, minimum: u64 = 0)
+pub fn report[P: fs.PathSource, W: io.Write](path: ref P, output: mut W, minimum: u64 = 0)
     -> Result[Summary, ReportError[W.Error]] {
     let summary = load_summary(path, minimum).map_err(.Input)?
-    write_summary(mut output, ref summary) catch failure => {
+    write_summary(output, summary) catch failure => {
         return Err(.Output { summary, failure })
     }
     Ok(summary)
@@ -45,11 +46,11 @@ pub enum ReportFailure[E] {
 
 # The caller retains Document, policy and output on either result.
 pub fn report_document[F, W: io.Write](
-    document: ref records.Document, mut keep: F, mut output: W,
+    document: ref records.Document, keep: mut F, output: mut W,
 ) -> Result[Summary, ReportFailure[W.Error]]
 where F: mut fn(u64) -> bool {
-    let summary = summarize_with(document, mut keep).map_err(.Summary)?
-    write_summary(mut output, ref summary) catch failure => {
+    let summary = summarize_with(document, keep).map_err(.Summary)?
+    write_summary(output, summary) catch failure => {
         return Err(.Output { summary, failure })
     }
     Ok(summary)

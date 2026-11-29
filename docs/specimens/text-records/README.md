@@ -2,7 +2,7 @@
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro),
 [document/lib.vro](document/lib.vro) and [index/lib.vro](index/lib.vro) with the
-[chosen text contract](../../core-design.md#10-bytes-and-validated-text).
+[chosen text contract](../../spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text).
 This is a separate UTF-8 workload, not a change to the runnable records example or
 the comparison corpus's ASCII protocol.
 
@@ -24,7 +24,7 @@ The grammar permits empty input. Each nonempty row requires a nonempty ASCII
 alphanumeric/underscore key, the first `=`, a UTF-8 value and terminating LF. Values
 may be empty or contain `=`/NUL; CR is rejected anywhere in a row. No trimming,
 normalization or replacement decoding occurs. Grammar tests use fixed-u8
-[scalar byte literals](../../core-design.md#scalar-byte-literals) for ASCII letters,
+[scalar byte literals](../../spec/07-numerics-and-text.md#defined-numerics) for ASCII letters,
 digits, `_`, `=`, LF and CR. They do not interpret non-ASCII characters as single
 bytes; ordinary offsets, limits and counts remain numbers. Duplicate keys keep
 input order; lookup returns the first. ASCII separators cannot fall inside a UTF-8 sequence.
@@ -203,7 +203,7 @@ uses its own current backing and preserves the existing no-overlapping-view rule
 No borrowed output descriptor survives growth; offsets are ordinary ints, not
 owner-identity tokens, snapshots or permissions for later destructive edits.
 
-The [standard API contract](../../core-design.md#text-storage-and-views) owns validation,
+The [standard API contract](../../spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text) owns validation,
 reservation, refusal and complexity. within_failures keeps a pure error across later
 editing and tests bounds before scalar boundaries, including empty ranges.
 within_spare_capacity reserves additional bytes on the initialized TextBuilder

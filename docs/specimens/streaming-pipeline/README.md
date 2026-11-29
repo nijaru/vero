@@ -33,7 +33,7 @@ Each selected value is also written as one output byte. The payload checksum sum
 modulo 2⁶⁴ after both accounting calls, keeping the actual byte view live across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.
 The concrete writer and frame/source implementations use
-[inherited method contracts](../../core-design.md#implementation-method-signatures).
+[inherited method contracts](../../spec/05-generics-and-traits.md#coherent-traits-and-associated-members).
 Their omitted results keep the same error/progress types and origin-indexed item
 families; no body inference chooses a more convenient owning or static result.
 
@@ -244,7 +244,7 @@ The source relies on ordinary accepted standard operations rather than implement
 allocation or raw slice formation here:
 
 - Array/list/slice indexing, view/view_mut, len, slice, empty construction and fallible
-  list insertion follow [the container contract](../../core-design.md#4-nominal-data-and-ordinary-containers).
+  list insertion follow [the container contract](../../spec/03-data-and-containers.md).
 - `replace` moves the initialized old owner; it does not destroy it or permit acquiring
   an otherwise suspended value. Direct-call reservations retain
   the core's capture/activation/cancellation distinction.
@@ -260,7 +260,7 @@ Pool, lender, filter, mutable callback, refusal ownership, buffering and complet
 are not left behind an abstract boundary. Source and the local Writer are ordinary traits; the specimen supplies concrete
 implementations. The local Writer combines progress and flush with fixed error
 types for these fault controls; it is not the standard `io.Write` or
-[`io.ProgressWrite`](../../core-design.md#buffered-writers-and-explicit-completion).
+[`io.ProgressWrite`](../../spec/04-control-and-errors.md#explicit-external-completion).
 When PrefixError offers its inner writer one byte, a reported count of two traps
 before translation even if two would fit the outer input. Standard allocation/slice primitives
 are the trusted boundary, not a second interpreter or inferred private-body authority.
@@ -287,7 +287,7 @@ replacing the reusable buffer, or inferring permissions from the selected body.
 The principal Vero qualification gap is **abstract rejected-item recovery**:
 the processing loop must check once under Source/Message, not specialize Framed or
 assume that destroying a wrapper releases all its loans. The core's
-[acquisition/retention argument](../../core-design.md#acquisition-retention-and-recovery)
+[acquisition/retention argument](../../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness)
 distinguishes borrowed-current-storage children from long children of detached
 owners. `continue` must clean up the current iteration before checking the loop
 condition and acquiring another item.

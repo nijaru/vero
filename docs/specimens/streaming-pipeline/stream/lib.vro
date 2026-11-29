@@ -1,4 +1,5 @@
 # Design-only source; see ../README.md. Not currently runnable.
+# Revised for unified ref/mut and explicit non-publishing `Message.finish` / `Lease.release`.
 
 import "../pool" as buffers
 
@@ -18,15 +19,17 @@ pub struct Record[origin a] {
 
 pub trait Message {
     fn decode(self: ref Self) -> Result[Record, ParseError]
+    fn finish(self: Self)
 }
 
 pub trait Source {
     type Item[origin a]: Message where Self: origin a
     type Error: Sized
 
-    fn next[origin a](mut[a] self: Self) -> Result[Option[Self.Item[origin a]], Self.Error]
+    fn next[origin a](self: mut[a] Self) -> Result[Option[Self.Item[origin a]], Self.Error]
 }
 
+@must_use
 pub struct Frame[origin call, origin data] where origin data: call {
     lease: buffers.Lease[origin call, ByteViewMut[origin data]],
     length: int,
@@ -38,6 +41,10 @@ impl[origin call, origin data] Message for Frame[origin call, origin data] where
         if bytes.len() != 2 { return Err(ParseError.WrongLength) }
 
         Ok(Record { kind: bytes[0], value: bytes[1], payload: bytes })
+    }
+
+    fn finish(self: Self) {
+        self.lease.release()
     }
 }
 
@@ -72,22 +79,22 @@ where origin data: pool {
             return Err(.Truncated { offset: self.cursor, expected: length, available })
         }
 
-        var lease = match self.pool.checkout() {
-            Some(value) => { value },
-            Option.None => { return Err(.BufferUnavailable) }
+        let Some(var lease) = self.pool.checkout() else {
+            return Err(.BufferUnavailable)
         }
         let target = lease.get_mut()
         let capacity = target.len()
-        if length > capacity { return Err(.BufferTooSmall { needed: length, capacity }) }
+        if length > capacity {
+            lease.release()
+            return Err(.BufferTooSmall { needed: length, capacity })
+        }
 
-        var index: int = 0
-        while index < length {
+        for index in 0..length {
             (deref target)[index] = self.input[start + index]
-            index = index + 1
         }
 
         self.cursor = start + length
-        self.frames = self.frames + 1
+        self.frames += 1
 
         Ok(Some(Frame { lease, length }))
     }

@@ -10,9 +10,9 @@ the controls below retain distinct arithmetic, ownership and resumable-output ri
 [owned report](output/lib.vro), with [ordinary operator implementations](operators/lib.vro),
 [compound updates](updates/lib.vro), [diagnostic formatting](debug/lib.vro) and
 [call-sequencing helpers](calls/lib.vro).
-Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
-the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
-belong to std.ops; [diagnostic formatting](../../core-design.md#diagnostic-formatting)
+Numeric meaning belongs to [core §9](../../spec/07-numerics-and-text.md#defined-numerics);
+the [fixed interfaces](../../spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn)
+belong to std.ops; [diagnostic formatting](../../spec/07-numerics-and-text.md#io-and-formatting)
 belongs to std.fmt. The source adds no application numeric traits, casts, format-string
 language, transaction effects or standard fold APIs.
 
@@ -24,10 +24,10 @@ Result selects AddError for `.Count`/`.Sum`; required's Result selects ReadError
 `.Parse { field, error }`, and the tail map_err can take `.Add` as an ordinary fixed
 constructor function value. No case spelling chooses a nominal type, invents an
 error union or changes which actual error owns state. These examples exercise
-[contextual cases](../../core-design.md#contextual-enum-cases) through real generic
+[contextual cases](../../spec/04-control-and-errors.md#matching-patterns-and-early-exits) through real generic
 adapters rather than a separate annotation on every expression.
 
-The [chosen inspector](../../core-design.md#checked-interface-inspection) is not an
+The [chosen inspector](../../spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect) is not an
 available compiler command yet. Its required declaration view for required is:
 
 ```text
@@ -54,7 +54,7 @@ aggregate left before right. Missing-right can therefore precede malformed-left;
 this is the caller's chosen sequencing, not a language-wide precedence rule.
 The required-field helper spells each external key once. Its static diagnostic name
 does not compete with the document when inferring the returned value view under
-the [accepted defaults](../../core-design.md#origin-syntax-and-inference).
+the [accepted defaults](../../spec/02-ownership-and-borrowing.md#origins-elision-and-variance).
 Ordinary ok_or explicitly converts absence to Missing(name), then postfix `?` propagates that
 Result. Constructing this small static-label error eagerly is intentional; no
 fallible formatting, allocation or affine input capture is hidden in it.
@@ -141,7 +141,7 @@ It compares escaped scalar byte values with an independently spelled byte string
 checks u8 overflow at FF and explicitly widens before producing 256. The diagnostic
 fixture also uses `[b'A', b'\xff']` while expecting `[65, 255]`: a byte literal is a
 u8 value, not a character or a special Debug type. These use the accepted
-[scalar byte contract](../../core-design.md#scalar-byte-literals). The compiler now
+[scalar byte contract](../../spec/07-numerics-and-text.md#defined-numerics). The compiler now
 supports byte expressions and integer patterns under its
 [current numeric rules](../../language.md#numbers-and-conversions); that does not
 execute this driver or deliver its const, fallback-default, array and Debug dependencies.

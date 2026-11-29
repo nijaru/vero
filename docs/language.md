@@ -237,7 +237,7 @@ Function headers require explicit type arguments; local annotations/constructors
 patterns may infer them. `_` requests type inference; `origin _` requests origin inference.
 Public/unused applications still validate bounds and privacy. Declared generic
 defaults and const parameters belong to the
-[accepted design](core-design.md#declaration-scoped-applications), not current support.
+[accepted design](spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults), not current support.
 
 Each explicit vector belongs to its written declaration: `Type[origin owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input
@@ -957,7 +957,7 @@ cancels the reservation before cleanup and leaves the update unperformed.
 The place must have the exact primitive type: use `deref p += 1` for an ordinary
 reference descriptor or `x += 1` for a writable target binding. Numeric types,
 mixed-width shift counts and traps follow the corresponding binary operators.
-User-defined [compound assignment traits](core-design.md#compound-assignment) are
+User-defined [compound assignment traits](spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn) are
 not implemented.
 
 `replace[T](target: mut T,value: T) -> T` returns the initialized target's old
@@ -1367,7 +1367,7 @@ changes the formerly selected default when a static reference competes with a
 nonstatic view: the result now follows the view. Name an explicit static result
 to preserve independence. A local reference to a descriptor containing static data
 still contributes its nonstatic storage origin; `T: origin static` does not make its slot
-static. These are the [accepted named-interface defaults](core-design.md#origin-syntax-and-inference);
+static. These are the [accepted named-interface defaults](spec/02-ownership-and-borrowing.md#origins-elision-and-variance);
 closure/environment fallback remains unimplemented with closures themselves.
 Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Shared borrowing of a non-place value, such as `inspect(&1)`,
@@ -1729,7 +1729,7 @@ origin adaptation. A known Ok tag, private body or favorable specialization does
 not supply an empty-error proof. Ordinary inference must determine the operand's
 error type; `?` never invents never to make extraction apply. A proved-empty error
 needs no conversion or error-return destination, but acquisition, borrowing and
-cleanup still apply under the [extraction rule](core-design.md#11-errors-hosted-entry-and-io).
+cleanup still apply under the [extraction rule](spec/04-control-and-errors.md#result-first-error-handling).
 
 `option?` acquires a standard `Option[T]` once. Some yields its actual T in the
 surrounding expression region; None returns None from the enclosing function
@@ -1845,7 +1845,7 @@ not establish portable exhaustiveness or declaration irrefutability.
 Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type u8 in
 expressions and integer patterns, including range bounds. They accept exactly one
 printable ASCII character or a supported escape; the
-[byte spelling contract](core-design.md#scalar-byte-literals) defines the complete
+[byte spelling contract](spec/07-numerics-and-text.md#defined-numerics) defines the complete
 grammar and invalid forms. They do not widen, select a float, or retype a rigid
 parameter. Byte patterns can constrain an unresolved local to u8 after ordinary
 reference adjustment, but cannot change an already selected integer type. Ordinary
@@ -2319,7 +2319,7 @@ likewise requires ending its borrowed views. Managed backing is confined to
 the current execution context.
 
 Fallible interpolation remains outside the implemented subset of the
-[text contract](core-design.md#text-storage-and-views).
+[text contract](spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text).
 
 ## Cleanup and execution limits
 
@@ -2340,7 +2340,7 @@ Wildcards/remainders dispose at pattern completion; named `_guard` bindings reta
 lexical lifetime. A plain `let _` discard ends at its full expression.
 
 These delivered boundaries do not qualify the complete
-[temporary-region contract](core-design.md#full-expressions-and-control-heads).
+[temporary-region contract](spec/04-control-and-errors.md#deterministic-lexical-cleanup).
 Its remaining, not-yet-implemented pattern-control forms are still migration work.
 
 A defining module may implement the compiler-known Drop trait with
@@ -2358,7 +2358,7 @@ whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
 
 Public access views and narrowed Drop hooks are excluded from the
-[chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
+[chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending
 source features. Supported acquisition and initialized exchange now require uniform
 readiness. This does not complete ordinary borrowing-resource delivery through
 abstract families, captures, or the full modular interface boundary. Neither
@@ -2465,13 +2465,13 @@ slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
 change it. List.pop, the
-[named Copy drop warning](core-design.md#dropping-a-named-copy-value) and
-[general affine managed handle APIs](core-design.md#managed-backing-and-recovery) are
+[named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
+[general affine managed handle APIs](spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability) are
 separate from the implemented text-specific backing. Runtime callable erasure
 remains an unselected interface question, not an accepted standard owner or an
 implemented target storage/dispatch route.
 
-The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
+The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) now makes ordinary
 allocating APIs typed-refusal by default, including constructor-owner return,
 List growth, compact Text copies, freeze and interpolation. List growth and Bytes
 growth (`reserve`, `push`, and `extend_from_slice`), text constructors, builder
@@ -2486,10 +2486,10 @@ remain plain.
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [fully applied public invocation-result queries and named producer families](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
-| Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
+| Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result
 queries are superseded design plans, not compiler capabilities. Fully applied

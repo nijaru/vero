@@ -664,7 +664,7 @@ inherit qualification merely because a nearby finite case passes:
   `List[int].extend_from_slice` preflight (two destination elements, 64 source
   elements). It observed `OutOfMemory`, unchanged operands, and successful reuse of
   the destination. There is no general native refusal-injection harness. The accepted
-  [hosted-storage optimization policy](core-design.md#optimization-effects-and-hosted-storage)
+  [hosted-storage optimization policy](spec/09-representation-and-tooling.md#operational-aliasing-and-optimization-boundaries)
   adds no native qualification of allocation elision/coallocation or deferred
   materialization, including reservation coverage and stack-exhaustion behavior under
   those transformations. The native `list_bulk_copy` fixture covers the source

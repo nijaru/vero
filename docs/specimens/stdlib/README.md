@@ -103,14 +103,14 @@ privilege. Element references do not survive the method call.
 The sort's `mut data` binding names the slice, not a replaceable descriptor slot;
 its public input is still mut Slice[T]. The iteration module's forward helper keeps
 a plain descriptor binding while its return transfers that descriptor;
-it does not borrow a dying parameter slot. [Place binding](../../core-design.md#place-binding-leaves)
+it does not borrow a dying parameter slot. [Place binding](../../spec/02-ownership-and-borrowing.md#unified-first-class-references)
 changes neither callable compatibility nor actual dependencies. Independently known
 slice inputs accept bounded Array/List views, including explicit direct mut requests;
 the ordinary array callers therefore need no view()/view_mut() plumbing. Explicit
 view methods remain available for storing and returning descriptors.
 
-The boundary is the [existing container and split contract](../../core-design.md#4-nominal-data-and-ordinary-containers),
-[initialized swap](../../core-design.md#owned-record-field-transfers), and ordinary
+The boundary is the [existing container and split contract](../../spec/03-data-and-containers.md),
+[initialized swap](../../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness), and ordinary
 int arithmetic. Length/index address formation and disjoint splitting still need
 trusted storage operations. The convenience adds no raw pointer, indexed hole,
 allocation, T destruction or private-body privilege. Empty and zero-sized regions
@@ -120,7 +120,7 @@ Comparators take shared element references with fresh invocation borrows. They m
 change independent context; returning Ordering is not a purity promise. A callback
 is passed by ordinary value: a named function copies, an affine closure transfers,
 and `mut compare` retains the caller's environment/state through ordinary
-[callable forwarding](../../core-design.md#receiver-adjustment-and-function-values).
+[callable forwarding](../../spec/06-callables-and-erasure.md#callables-and-function-values).
 Only slots needing exclusive invocation are var. The shared Result engine explicitly
 propagates the actual E; plain facades extract their publicly uninhabited residuals.
 Owned-source facades retain their source so callback cleanup still precedes source
@@ -217,7 +217,7 @@ iterator and callback by value. Affine inputs transfer; Copy acquisition duplica
 the value, including any managed claims, without deep-cloning referents. This gives owning pipelines one composition rule through
 their terminal selector, without staging a writable cursor solely for that call.
 Pass mut iterator to advance the actual cursor while retaining it and its
-unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
+unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../spec/05-generics-and-traits.md#coherent-traits-and-associated-members),
 not a second constructor/consumer or implicit reborrowing. Returned ordinary items
 do not gain a loan of local adapter/reference metadata.
 

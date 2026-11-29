@@ -25,7 +25,7 @@ settling the mechanism. Where styles compete, compare the same task and refactor
 in both. Keep alternatives distinct from accepted specimens. Do not start from a
 favorite feature or make the present API the requirement.
 
-Then read the [accepted baseline](../../../docs/core-design.md#0-semantic-invariants-and-design-choices)
+Then read the [accepted baseline](../../../docs/spec/README.md#semantic-invariants)
 and full affected contracts, including interacting acquisition, inference, origins,
 control and cleanup. Use the [roadmap](../../../docs/roadmap.md) for review dependencies
 and unresolved alternatives, not as a second specification.

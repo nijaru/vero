@@ -13,7 +13,7 @@ or a local descriptor.
 
 `decode` is the ordinary interface: return the borrowed bytes and a scalar
 padding count together. `payload` and `decode` take one borrowed input, so their
-result types need [no repeated origin](../../core-design.md#origin-syntax-and-inference).
+result types need [no repeated origin](../../spec/02-ownership-and-borrowing.md#origins-elision-and-variance).
 
 `reuse_case` separately exercises `inspect`, an adapter with two borrowed inputs.
 Here the origin is explicit: the result borrows the page, not the padding slot.
@@ -111,5 +111,5 @@ Moving submission into a consuming callback does not make joining in the caller
 safe if cleanup of that callback can destroy the page first. Protection must
 follow the backing owner, not just a ticket or the outer call. Quiescence only
 permits reuse; it does not certify valid output or successful completion. These
-are [constraints on later interfaces](../../core-design.md#portable-execution-and-observable-work),
+are [constraints on later interfaces](../../spec/08-concurrency-and-compute.md),
 not a new source construct.

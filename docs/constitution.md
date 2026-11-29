@@ -12,7 +12,8 @@ and low-level control must not make ordinary code needlessly ceremonial. CPU-fir
 delivery bounds qualification, not design. Example projects test design choices;
 they neither define Vero's audience nor prescribe the language.
 
-[Core design](core-design.md) owns the accepted language contracts.
+[Language specification](spec/README.md) (indexed via [core-design.md](core-design.md))
+owns the accepted language contracts.
 [Language reference](language.md) owns implemented behavior, which still differs
 from those contracts. [Roadmap](roadmap.md) owns migration and delivery order;
 [verification](conformance.md) owns source-specific qualification. Research and
@@ -56,17 +57,22 @@ exploit implementation knowledge without changing source acceptance.
 
 The former default-read/mut/take parameter modes, caller-dependent nonowning
 read protocol, private-body call privileges, default-read match, negative
-no-copy opt-out, callable-only opacity, and u64-for-all-addressable-sizes plan
-are superseded. They are not compatibility commitments. Their presence in the
-current compiler is migration work, not a reason to preserve them.
+no-copy opt-out, callable-only opacity, separate `ref x: T`/`mut x: T`
+place-binding leaf spellings, fallible-everywhere hosted allocation, applied
+invocation-result reflection (`type[...].Output`), type/const-indexed producer
+families, custom-`Drop` loan publication into surviving storage, and
+u64-for-all-addressable-sizes plan are superseded. They are not compatibility
+commitments. Their presence in the current compiler or older specimens is
+migration work, not a reason to preserve them.
 
 ## Source and abstraction
 
 Source must remain writable and understandable in a plain editor. Keep braces,
 ordinary functions and methods, let/var bindings, records and variants, explicit
 references, exhaustive matching, loops, and expression results. Use one canonical
-surface for a construct rather than accumulating aliases. Formatting cannot
-change evaluation, ownership, statement boundaries, or destruction timing.
+surface for a construct rather than accumulating aliases. Whitespace and
+line-wrapping edits that preserve statement boundaries cannot change evaluation,
+ownership, or destruction timing.
 
 Support imperative loops and local mutation, expression-oriented composition,
 higher-order functions and pipelines, records and trait methods, and data-oriented
@@ -98,15 +104,17 @@ Specify those rules together across bindings, calls, operators, captures and gen
 helpers; do not let a destination or failed access check guess the intended operation.
 Transparency must preserve actual dependencies and expose consequential ownership
 and cost, not merely replace explicit dereference words with hidden conversions.
-Use borrowed target bindings for routine inspection and mutation while preserving
-reference values in ordinary binding, capture and generic forwarding. Known shared
-inputs can borrow without repeated markers. Borrowing owned storage exclusively
-needs a visible request, including a child of an existing exclusive descriptor.
-A plain descriptor copies under declaration-visible Copy evidence or otherwise moves;
-an independently known exclusive input does not silently reborrow. Borrowed method
-receivers retain ergonomic adjustment. This [bounded adjustment](core-design.md#reference-inspection) is not
-permission to infer target snapshots, deep cloning or a more permissive interpretation
-after an access error.
+Use one canonical first-class reference syntax (`x: ref T` and `x: mut T`) across
+parameters, locals, structs, closures, and generics. Known shared inputs borrow
+without repeated markers; independently known exclusive call inputs implicitly
+reborrow existing `mut T` descriptor places while `move p` explicitly transfers.
+Borrowing owned storage exclusively still requires a visible `mut` request outside
+method receivers. Fields, built-in indexing, and borrowed method receivers project
+through safe references automatically. Pairwise-disjoint named `region`s on structs
+support partial-self borrowing without exposing private fields. This
+[bounded borrowing contract](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
+is not permission to infer target snapshots, deep cloning, or a more permissive
+interpretation after an access error.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
 contracts matter more than spelling every internal step at each call. Evaluate those
 choices on complete tasks and realistic refactors, not isolated syntax examples.
@@ -139,14 +147,15 @@ effects or numerics. Reject extra generality whose authoring benefit does not ju
 its semantic, diagnostic and runtime complexity.
 
 Memory spaces, layout and tensor shapes, target operations, parallel access,
-synchronization, numerical behavior and actual asynchronous completion constrain
-core choices now. Target requirements must account for indirect calls, captures
-and cleanup as well as visible arithmetic. A shared reference, Copy value or empty
-error type proves neither device eligibility nor absence of allocation or host IO.
-Transfers and scheduling must preserve ownership and stated costs; dropping a
-submission handle cannot authorize reuse of storage still in use. CPU-first bounds
-delivery, not this design review. This is a design goal, not implemented portability
-or a selected capability syntax, scheduler or accelerator backend.
+synchronization, numerical behavior and actual asynchronous completion shape the
+core contract now ([Chapter 8](spec/08-concurrency-and-compute.md)). Target
+requirements (`portable fn`, `kernel[profile] fn`) account for indirect calls,
+captures and cleanup as well as visible arithmetic. Structural `Send`/`Share`,
+explicit memory spaces (`Host`, `Device`, `Workgroup`, `Local`), and lexical
+`scope`/`spawn` are separate from `Copy` and `origin`. Transfers and scheduling
+preserve ownership and stated costs; dropping a submission handle never authorizes
+reuse of storage still in flight. CPU-first bounds delivery and qualification, not
+the core design.
 
 Libraries own collection, text, I/O, serialization, and application policy.
 Compiler-known primitives must have explicit checked contracts and ordinary
@@ -165,31 +174,32 @@ proof of disjointness. Mutable referent types protect continuing storage.
 Normal exits run deterministic cleanup of initialized owners exactly once.
 Returning or transferring ownership precedes cleanup. Destruction is a possible
 use, including through unknown generic code. Borrow last use is not destruction.
-Destruction may transfer a ready borrowed resource to a surviving owner, as a lease
-returns a buffer to its pool. The loan follows that transfer; ending a carrier is not
-ending its borrowing. Independent children likewise keep their loans. Cleanup cannot
-reinstall a suspended value or erase its dependencies. Traps and process termination
-have a separate no-unwind contract. A safe API
-must not pretend that a fallible destructor or a callback it cannot control
-establishes an external completion guarantee.
+Custom `Drop` is **non-publishing**: cleanup cannot install or retarget a
+loan-bearing value into storage that survives destruction. Returning resources
+to a pool uses explicit `release()` or scoped helpers (reinforced by `@must_use`)
+rather than `Drop` loan publication. Traps and process termination have a separate
+no-unwind contract. A safe API must not pretend that a destructor or a callback
+it cannot control establishes an external completion guarantee.
 
 Recoverable failure is Result-first: ordinary typed outcomes with explicit
 success/error construction, concise propagation and lexical recovery. There is no
 second throwing-function model. Sequential and higher-order code use the same
 contracts; storing an outcome does not require converting a control channel.
-Ordinary allocating APIs return typed refusal by default, using the host default
-allocator without ambient return-type modes or allocator parameters in unrelated
-signatures. Allocation-free constructors remain plain values. Refusal must be
-reportable inline without another successful allocation; allocating constructors
-return actual uninserted owners, and reservation preflights all promised storage.
-Error paths preserve actual resource ownership and specified progress, not a reconstructed placeholder. A returned resource is
-retryable only when the API promises an appropriate live state.
+Ordinary hosted allocation conveniences (`List.push`, `Box.new`, `Text.from_view`,
+`f"..."`, `Clone`) abort on OOM without unwinding, while explicit recoverable
+primitives (`try_push`, `try_reserve`, `Box.try_new`, `Text.try_from_view`,
+`text.try_build`, `TryClone`) return typed refusal without allocating the error,
+preserving the actual uninserted owner and unchanged capacity on failure.
+Allocation-free constructors remain plain values. Error paths preserve actual
+resource ownership and specified progress, not a reconstructed placeholder. A
+returned resource is retryable only when the API promises an appropriate live state.
 
 Flush, finish, close, commit, and durability are explicit operations. Dropping
 a handle does not certify any of them. Cancellation does not prove that a
-foreign thread or device has stopped using memory. Shared ownership, interior
-mutation, dynamic dispatch, and pinning may be useful explicit abstractions;
-none is an implicit repair for rejected code.
+foreign thread or device has stopped using memory. Shared ownership (`Shared`,
+`Arc`), interior mutation (`BorrowCell`, `Mutex`, `Atomic`), and dynamic dispatch
+(`dyn Trait` and erased callables) are explicit first-class abstractions; none is
+an implicit repair for rejected code.
 
 Predictable cost does not mean every operation is constant-time or allocation-
 free. It means allocation, duplication, dispatch, scanning, and completion have
@@ -205,10 +215,11 @@ unsigned native quantities. Fixed-width integers serve portable data and aggrega
 Collection counts and object byte extents are bounded by int.max, including the
 logical count of zero-sized elements. This deliberately sacrifices the upper half
 of an unsigned native count domain for one ordinary index/difference type. Invalid
-indices still fail. Positive growth beyond count/layout limits must report refusal
-without first overflowing, preserving the actual uninserted owner; negative capacity
-requests violate a precondition. Conversions are explicit and checked according to
-the selected policy. Define
+indices still fail. Recoverable `try_*` growth beyond count/layout limits reports
+`.CapacityOverflow` without first overflowing and preserves the actual uninserted
+owner; hosted conveniences trap deterministically after preflight, and negative
+capacity requests violate a precondition. Conversions are explicit and checked
+according to the selected policy. Define
 integer overflow, shifts, evaluation order, floating rounding, and conversions
 independently of build mode. Relaxed numerical behavior must be explicit.
 

@@ -1,4 +1,5 @@
 # Design-only source; see ../README.md. Not currently runnable.
+# Revised for unified ref/mut and call-site implicit exclusive reborrowing.
 
 pub fn find_map[I: Iterator, F, O](var iterator: I, var map: F) -> Option[O]
 where F: mut fn(I.Item) -> Option[O] {
@@ -51,7 +52,7 @@ pub fn filter[I: Iterator, P](iterator: I, predicate: P)
     -> opaque[I, P] Iterator[Item = I.Item]
 where P: mut fn(ref I.Item) -> bool {
     filter_map(iterator, fn[var predicate](item: I.Item) -> Option[I.Item] {
-        if predicate(ref item) { Some(item) } else { None }
+        if predicate(item) { Some(item) } else { None }
     })
 }
 
@@ -65,7 +66,7 @@ where P: mut fn(ref I.Item) -> bool {
 pub fn try_find[I: Iterator, P, E](var iterator: I, var predicate: P) -> Result[Option[I.Item], E]
 where P: mut fn(ref I.Item) -> Result[bool, E] {
     while let Some(item) = iterator.next() {
-        if predicate(ref item)? { return Ok(Some(item)) }
+        if predicate(item)? { return Ok(Some(item)) }
     }
     Ok(None)
 }
@@ -84,7 +85,7 @@ pub fn try_find_lending[origin s, L: Lender, P, E](source: mut[s] L, var predica
     -> Result[Option[L.Item[origin s]], (E, L.Item[origin s])]
 where P: for[origin call where L: origin call] mut fn(ref L.Item[origin call]) -> Result[bool, E] {
     while let Some(item) = source.next() {
-        match predicate(ref item) {
+        match predicate(item) {
             Ok(true) => { return Ok(Some(item)) },
             Ok(false) => {},
             Err(error) => { return Err((error, item)) },

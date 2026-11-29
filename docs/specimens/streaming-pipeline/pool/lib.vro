@@ -1,4 +1,6 @@
 # Design-only source; see ../README.md. Not currently runnable.
+# Non-publishing Drop contract: returning a checked-out resource to its pool is
+# an explicit operation (`release` / `with_lease`), reinforced with `@must_use`.
 
 pub struct Pool[T] { free: Option[T] }
 
@@ -7,29 +9,40 @@ impl[T] Pool[T] {
 
     pub fn checkout[origin p](self: mut[p] Self) -> Option[Lease[origin p, T]] {
         match replace(mut self.free, None) {
-            Some(item) => { Some(Lease { pool: self, item: Some(item) }) },
-            Option.None => { None }
+            Some(item) => Some(Lease { pool: self, item }),
+            .None => None,
         }
+    }
+
+    # Scoped checkout ensures the actual resource returns even when `work`
+    # returns an ordinary `Result.Err`.
+    pub fn with_lease[R, F](self: mut Self, var work: F) -> Option[R]
+    where F: for[origin call where T: origin call] mut fn(mut[call] T) -> R {
+        let Some(var lease) = self.checkout() else { return None }
+        let outcome = work(lease.get_mut())
+        lease.release()
+        Some(outcome)
     }
 }
 
+@must_use
 pub struct Lease[origin p, T] {
     pool: mut[p] Pool[T],
-    item: Option[T],
+    item: T,
 }
 
 impl[origin p, T] Lease[origin p, T] {
-    pub fn get(self: ref Self) -> ref T { self.item.as_ref().unwrap() }
+    pub fn get(self: ref Self) -> ref T { ref self.item }
 
-    pub fn get_mut(self: mut Self) -> mut T { self.item.as_mut().unwrap() }
+    pub fn get_mut(self: mut Self) -> mut T { mut self.item }
 
-    pub fn detach(var self: Self) -> T {
-        replace(mut self.item, None).unwrap()
+    pub fn release(self: Self) {
+        let Lease { pool, item } = move self
+        pool.free = Some(item)
     }
-}
 
-impl[origin p, T] Drop for Lease[origin p, T] {
-    fn drop(self: mut Self) -> void {
-        self.pool.free = replace(mut self.item, None)
+    pub fn detach(self: Self) -> T {
+        let Lease { pool: _, item } = move self
+        item
     }
 }

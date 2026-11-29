@@ -1,4 +1,5 @@
 # Design-only source; see README.md. Not currently runnable.
+# Revised for unified ref/mut, hosted `push`, and explicit `Box.try_new` / `Shared.try_new` recovery.
 
 import std.text
 import std.alloc
@@ -8,7 +9,7 @@ import "handlers"
 struct Ticket[origin drops] { drops: mut[drops] int }
 
 impl[origin drops] Drop for Ticket[origin drops] {
-    fn drop(self: mut Self) -> void { deref self.drops = deref self.drops + 1 }
+    fn drop(self: mut Self) { deref self.drops += 1 }
 }
 
 struct Input[T] { bytes: Bytes, state: T }
@@ -17,17 +18,16 @@ struct ReadError[T] { input: Input[T], code: i64 }
 struct LimitError[T] { document: Document[T], limit: u64 }
 struct Missing[T] { state: T }
 
-fn make_missing[T](state: T, mut built: int) -> Missing[T] {
-    built += 1
+fn make_missing[T](state: T, built: mut int) -> Missing[T] {
+    deref built += 1
     Missing { state }
 }
 
-# A local comparison helper, not another standard-library API.
 fn require_with[T, E, F](candidate: Option[T], make: F) -> Result[T, E]
 where F: consume fn() -> E {
     match candidate {
-        Some(value) => { Ok(value) },
-        .None => { Err(make()) },
+        Some(value) => Ok(value),
+        .None => Err(make()),
     }
 }
 
@@ -43,12 +43,12 @@ enum DocumentError[T] {
 }
 
 fn memory_reader[T](input: Input[T]) -> opaque[T] consume fn() -> Result[Input[T], never] {
-    fn [input]() -> Result[Input[T], never] { Ok(input) }
+    fn[input]() -> Result[Input[T], never] { Ok(input) }
 }
 
 fn refusing_reader[T](input: Input[T])
     -> opaque[T] consume fn() -> Result[Input[T], ReadError[T]] {
-    fn [input]() -> Result[Input[T], ReadError[T]] {
+    fn[input]() -> Result[Input[T], ReadError[T]] {
         Err(ReadError { input, code: 7 })
     }
 }
@@ -91,12 +91,7 @@ fn load_memory[T](input: Input[T], limit: u64) -> Result[Document[T], LoadError[
 
 fn make_input[origin drops](data: ByteView, drops: mut[drops] int) -> Input[Ticket[origin drops]] {
     var bytes = Bytes.new()
-    var index: int = 0
-    while index < data.len() {
-        # Caller policy: terminate focused fixture setup on allocation refusal.
-        bytes.push(data[index]).unwrap()
-        index = index + 1
-    }
+    bytes.extend_from_slice(data)
     Input { bytes, state: Ticket { drops } }
 }
 
@@ -123,9 +118,9 @@ fn recover_read() -> bool {
 fn recover_utf8() -> bool {
     var drops: int = 0
     let invalid: Array[u8, 1] = [255]
-    let Err(.Utf8 { input: var input, cause: _ }) = load_memory(make_input(invalid.view(), mut drops), 100)
+    let Err(.Utf8 { input: var input, cause: _ }) = load_memory(make_input(invalid, mut drops), 100)
         else { return false }
-    input.bytes[0] = 49
+    input.bytes[0] = b'1'
     let Ok(document) = load_memory(input, 100) else { return false }
     let value = document.value
     let _ = document
@@ -150,7 +145,7 @@ fn recover_without_revalidation() -> bool {
     var drops = 0
     let Err(.Document(.Parse { source: var source, state, cause: decimal.ParseError.Empty })) =
         load_memory(make_input(b"", mut drops), 100) else { return false }
-    let Ok(()) = source.append("42") else { return false }
+    source.append("42")
     let Ok(document) = parse_validated(source, state, 100) else { return false }
     let value = document.value
     let _ = document
@@ -168,15 +163,15 @@ fn recover_limit() -> bool {
     value == 99 and drops == 1
 }
 
-fn failed_head(mut drops: int) -> bool {
-    let answer: Result[void, Ticket] = Err(Ticket { drops: mut drops })
-    let Ok(()) = answer else { return drops == 1 }
+fn failed_head(drops: mut int) -> bool {
+    let answer: Result[void, Ticket] = Err(Ticket { drops: mut deref drops })
+    let Ok(()) = answer else { return deref drops == 1 }
     false
 }
 
-fn ignored_success(mut drops: int) -> bool {
-    let Some(_) = Some(Ticket { drops: mut drops }) else { return false }
-    drops == 1
+fn ignored_success(drops: mut int) -> bool {
+    let Some(_) = Some(Ticket { drops: mut deref drops }) else { return false }
+    deref drops == 1
 }
 
 fn early_binding_controls() -> bool {
@@ -233,9 +228,9 @@ fn contextual_defaults() -> bool {
     number = 8
     let descriptor = keep(Mark.Item(ref number))
     let .Item(saved) = snapshot else { return false }
-    let .Item(ref reference) = descriptor else { return false }
+    let .Item(reference) = descriptor else { return false }
     (first == 7 and second == 9 and third == 11 and defaulted == 1
-        and saved == 7 and reference == 8)
+        and saved == 7 and deref reference == 8)
 }
 
 fn optional_adapter(deferred: bool, present: bool) -> bool {
@@ -249,8 +244,8 @@ fn optional_adapter(deferred: bool, present: bool) -> bool {
     }
     let ticket = Ticket { drops: mut error_drops }
     let selected = if deferred {
-        require_with(candidate, consume fn [ticket, mut built]() {
-            make_missing(ticket, mut built)
+        require_with(candidate, consume fn[ticket, mut built]() {
+            make_missing(ticket, built)
         })
     } else {
         candidate.ok_or(make_missing(ticket, mut built))
@@ -259,7 +254,7 @@ fn optional_adapter(deferred: bool, present: bool) -> bool {
     match selected {
         Ok(input) => {
             let valid = (present and error_drops == 1 and deref input.state.drops == 0
-                and input.bytes.len() == 2 and input.bytes[0] == 52 and input.bytes[1] == 50)
+                and input.bytes.len() == 2 and input.bytes[0] == b'4' and input.bytes[1] == b'2')
             let _ = input
             valid and item_drops == 1
         },
@@ -273,15 +268,15 @@ fn optional_adapter(deferred: bool, present: bool) -> bool {
 
 struct ConstructorError[T] { item: T, cause: alloc.AllocationError }
 
-# Separately authored wrappers preserve actual T, including borrowed cleanup state.
+# Explicit `try_new` preserves actual T, including borrowed cleanup state, on OOM.
 fn allocate_box[T](item: T) -> Result[Box[T], ConstructorError[T]] {
-    match Box[T].new(item) {
+    match Box[T].try_new(item) {
         Ok(owner) => Ok(owner),
         Err((item, cause)) => Err(ConstructorError { item, cause }),
     }
 }
 fn allocate_shared[T: origin static](item: T) -> Result[Shared[T], ConstructorError[T]] {
-    match Shared[T].new(item) {
+    match Shared[T].try_new(item) {
         Ok(owner) => Ok(owner),
         Err((item, cause)) => Err(ConstructorError { item, cause }),
     }
@@ -289,8 +284,9 @@ fn allocate_shared[T: origin static](item: T) -> Result[Shared[T], ConstructorEr
 
 struct AllocationTicket[origin drops] { value: int, drops: mut[drops] int }
 impl[origin drops] Drop for AllocationTicket[origin drops] {
-    fn drop(mut self: Self) { deref self.drops += 1 }
+    fn drop(self: mut Self) { deref self.drops += 1 }
 }
+
 fn valid_allocation_cause(cause: alloc.AllocationError) -> bool {
     match cause {
         .OutOfMemory => true,
@@ -306,8 +302,6 @@ fn recover_constructor[origin drops](var item: AllocationTicket[origin drops],
     alive and valid_cause and item.value == 9
 }
 
-# Both refusal branches are source obligations, not forced execution. A future
-# native allocator-injection harness must reach them without a production failpoint.
 fn constructor_owner_recovery() -> bool {
     var box_drops: int = 0
     let boxed = allocate_box(AllocationTicket { value: 7, drops: mut box_drops })
@@ -318,9 +312,8 @@ fn constructor_owner_recovery() -> bool {
         },
         Err(ConstructorError { item, cause }) => recover_constructor(item, cause),
     }
-    # Bytes is a self-contained affine owner; the borrowed ticket above is not.
     var bytes = Bytes.new()
-    bytes.push(b'x').unwrap()  # Fixture setup policy.
+    bytes.push(b'x')
     var actual: Bytes = match allocate_shared(bytes) {
         Ok(owner) => {
             let Ok(actual) = owner.try_unwrap() else { return false }

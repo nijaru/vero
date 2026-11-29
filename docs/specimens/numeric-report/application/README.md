@@ -41,7 +41,7 @@ expectations, not evidence that generated calls are inlined or equally fast.
 - [load.vro](load.vro): load_document returns the actual Document. InputError
   distinguishes bounded filesystem failure from rejected records, whose error
   owns the actual input bytes. The 1 MiB limit uses Core's
-  [filesystem contract](../../../core-design.md#bounded-filesystem-input), not
+  [filesystem contract](../../../spec/07-numerics-and-text.md#io-and-formatting), not
   an assumed runtime implementation. load_summary remains a small threshold-only
   convenience; it drops the document on success and returns it on summary failure.
 - [summary.vro](summary.vro): summarize borrows the document, parses in encounter
@@ -83,7 +83,7 @@ ordinary retry cannot accidentally send that suffix to a different writer. The
 lower-level `Report.send` still works with a caller-owned writer; the caller must
 keep using the same logical stream. Neither API flushes. Exact retry needs a
 sink that reports byte progress;
-the intended standard interface is [`io.ProgressWrite`](../../../core-design.md#buffered-writers-and-explicit-completion).
+the intended standard interface is [`io.ProgressWrite`](../../../spec/04-control-and-errors.md#explicit-external-completion).
 Use the simpler `Write` interface when a caller needs a diagnostic or a fresh
 output attempt, not in-place resumption.
 

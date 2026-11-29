@@ -1,7 +1,7 @@
 # Row ownership and iteration
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro)
-with the [chosen collection contract](../../core-design.md#4-nominal-data-and-ordinary-containers).
+with the [chosen collection contract](../../spec/03-data-and-containers.md).
 This extends the [streaming store](../streaming-pipeline/store/lib.vro), rather than
 inventing another row or bounded-insertion abstraction. The new caller uses one-byte
 owned payloads, not the streaming protocol's two-byte decoded records.

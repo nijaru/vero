@@ -1533,7 +1533,7 @@ also preserves a caller capability jointly usable with every exposed argument; t
 contextual nonexposure proof is not blanket external-data disjointness. General
 repeated Shared DATA guarantees, opaque family promises beyond whole-value
 transport/cleanup, and recursive borrowed schemas remain staged.
-See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
+See [core design §3](spec/02-ownership-and-borrowing.md#origins-elision-and-variance).
 
 Body checking freezes the complete declared result/caller-slot schema at explicit
 returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.

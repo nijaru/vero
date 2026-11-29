@@ -1,81 +1,69 @@
-# Design-only fixed-result cache, plus advanced universal-producer controls.
-# Allocation unwraps deliberately terminate focused fixture setup on refusal;
-# caller policy, not an allocation invariant or application recovery.
-# Ranked, Maker, make_selector and SnapshotMaker are in this module.
+# Design-only open policy cache using first-class `dyn` erasure and hosted/try allocation.
+# Replaces the retired `Maker` producer family and `type[...].Output` reflection queries.
 
+import std.alloc
 import std.text.Text
 
-struct PolicyCache[C, P, T, F]
-where C: fn(T) -> F, F: fn(ref T) -> bool, P: mut fn() -> void {
-    # The selection ends before its producer and installation policy.
-    selected: Option[F],
-    make: C,
-    policy: P,
+type Selection[origin env, T] = Box[dyn[origin env] fn(ref T) -> bool]
+type InstallHook[origin env] = Box[dyn[origin env] mut fn() -> void]
+
+struct PolicyCache[origin env, T] {
+    # Selection destroys before its installation hook.
+    selected: Option[Selection[origin env, T]],
+    policy: InstallHook[origin env],
 }
-impl[C, P, T, F] PolicyCache[C, P, T, F]
-where C: fn(T) -> F, F: fn(ref T) -> bool, P: mut fn() -> void {
-    fn new(make: C, policy: P) -> Self {
-        Self { selected: None, make, policy }
+
+impl[origin env, T] PolicyCache[origin env, T] {
+    fn new(policy: InstallHook[origin env]) -> Self {
+        Self { selected: None, policy }
     }
-    fn install(mut self: Self, minimum: T) {
-        let selected = self.make(minimum)
-        self.install_with(selected)
+
+    # Hosted convenience: aborts on OOM, runs policy before dropping the old selection.
+    fn install[F](self: mut Self, candidate: F)
+    where F: fn(ref T) -> bool + origin env {
+        let next: Selection[origin env, T] = Box.new(candidate)
+        let hook = self.policy.as_mut()
+        hook()
+        let _ = replace(mut self.selected, Some(next))
     }
-    fn install_with(mut self: Self, selected: F) {
-        self.policy()
-        let _ = replace(mut self.selected, Some(selected))
+
+    # Recoverable systems path: returns the actual uninserted `candidate` on OOM
+    # without running `policy` or disturbing the installed selection.
+    fn try_install[F](self: mut Self, candidate: F)
+        -> Result[void, (F, alloc.AllocationError)]
+    where F: fn(ref T) -> bool + origin env {
+        let next: Selection[origin env, T] = Box[F].try_new(candidate)?
+        let hook = self.policy.as_mut()
+        hook()
+        let _ = replace(mut self.selected, Some(next))
+        Ok(())
     }
-    fn accepts(ref self: Self, value: ref T) -> bool {
+
+    fn accepts(self: ref Self, value: ref T) -> bool {
         match self.selected.as_ref() {
-            Some(ref selected) => selected(value),
+            Some(selected) => {
+                let f = selected.as_ref()
+                f(value)
+            },
             .None => false,
         }
     }
 }
 
 fn cache_scalars() -> bool {
-    var cache = PolicyCache[_, _, u64, _].new(make_selector, fn() {})
-    if cache.accepts(ref 30u64) { return false }
-    cache.install(20u64)
-    if not cache.accepts(ref 30u64) { return false }
-    let selected: DirectSelection[u64] = deref cache.selected.as_ref().unwrap()
-    let again = selected
-    if not selected(ref 30u64) or not again(ref 30u64) { return false }
-
-    # Use the same producer's family, not a same-signature unrelated literal.
-    let replacement = make_selector(50u64)
-    cache.install_with(replacement)
-    not cache.accepts(ref 49u64) and cache.accepts(ref 50u64)
-}
-
-# Fallible construction can produce the same ordinary F without output reflection.
-fn adjusted_selector[C, F](make: ref C, minimum: u64, extra: u64)
-    -> Result[F, NumericError]
-where C: fn(u64) -> F {
-    let threshold = minimum.try_add(extra)?
-    Ok(make(threshold))
-}
-
-fn fallible_cache_install() -> bool {
     var calls: int = 0
-    var cache = PolicyCache[_, _, u64, _].new(
-        make_selector, fn[mut calls]() { calls += 1 })
-    cache.install(20u64)
-    let refused = match adjusted_selector(ref cache.make, u64.max, 1) {
-        Err(NumericError.Overflow) => true,
-        _ => false,
-    }
-    if not refused or not cache.accepts(ref 30u64) or cache.accepts(ref 19u64) {
-        return false
-    }
-    let candidate = match adjusted_selector(ref cache.make, 40, 10) {
-        Ok(candidate) => candidate,
-        Err(_) => { return false },
-    }
-    cache.install_with(candidate)
-    let installed = not cache.accepts(ref 49u64) and cache.accepts(ref 50u64)
+    var cache = PolicyCache[origin _, u64].new(Box.new(fn[mut calls]() { calls += 1 }))
+    if cache.accepts(30u64) { return false }
+
+    # Any matching provider fits the open erased slot — no producer-family plumbing.
+    cache.install(make_selector(20u64))
+    if not cache.accepts(30u64) { return false }
+
+    # Unrelated closure literal installs cleanly into the exact same cache.
+    cache.install(fn(v: ref u64) -> bool { deref v >= 50u64 })
+    let ok = not cache.accepts(49u64) and cache.accepts(50u64)
     let _ = cache
-    installed and calls == 2
+    ok and calls == 2
 }
 
 struct CachedEntry[origin counter] {
@@ -83,100 +71,47 @@ struct CachedEntry[origin counter] {
     label: Text,
     drops: mut[counter] int,
 }
+
 impl[origin counter] Ranked for CachedEntry[origin counter] {
-    fn rank(ref self: Self) -> u64 { self.score }
+    fn rank(self: ref Self) -> u64 { self.score }
 }
+
 impl[origin counter] Drop for CachedEntry[origin counter] {
-    fn drop(mut self: Self) {
+    fn drop(self: mut Self) {
         deref self.drops += 1
         print_or_exit("drop:", self.label)
     }
 }
 
-# Construct each Text only at its real installation step. Counter descriptors
-# transfer into entries, not into backing owned by these parameter slots.
-fn cache_affine_policy[origin counter, C, P, F](
-    make: C, policy: P, old: mut[counter] int, next: mut[counter] int,
-    row: ref CachedEntry[origin counter], checkpoint: TextView,
-) -> bool
-where C: fn(CachedEntry[origin counter]) -> F,
-      F: fn(ref CachedEntry[origin counter]) -> bool, P: mut fn() -> void {
-    var cache = PolicyCache[C, P, CachedEntry[origin counter], F].new(make, policy)
-    cache.install(CachedEntry {
-        score: 20, label: Text.from_view("old threshold").unwrap(), drops: move old,
-    })
-    if not cache.accepts(row) { return false }
-    let replacement = cache.make(CachedEntry {
-        score: 40, label: Text.from_view("new threshold").unwrap(), drops: move next,
-    })
-    # There is deliberately no unused 99-threshold owner on this supplied path.
-    cache.install_with(replacement)
-    if cache.accepts(row) { return false }
-    print_or_exit(checkpoint)
-    let _ = cache
-    true
-}
-
-# One owned producer supports scalar and affine inputs without requiring C:Copy.
-# The scalar result needs Copy; no such promise is required for affine thresholds.
-fn drive_maker[origin counter, C, P](
-    make: C, var policy: P, old: mut[counter] int, next: mut[counter] int,
-    row: ref CachedEntry[origin counter], checkpoint: TextView,
-) where C: Maker, P: mut fn() -> void {
-    {
-        # Fixed-T adapter borrows the actual C; it neither copies nor replaces it.
-        let scalar = fn[ref make](minimum: u64) -> C.Selection[u64] {
-            make.make(minimum)
-        }
-        var cache = PolicyCache[_, mut P, u64, C.Selection[u64]].new(scalar, mut policy)
-        cache.install(20u64)
-        let selected: C.Selection[u64] = deref cache.selected.as_ref().unwrap()
-        let again = selected
-        assert(selected(ref 30u64) and again(ref 30u64))
-        cache.install_with(make.make(50u64))
-        assert(not cache.accepts(ref 49u64) and cache.accepts(ref 50u64))
-    }
-    # Own this same C inside the fixed-T producer environment for the affine cache.
-    let affine = fn[move make](minimum: CachedEntry[origin counter])
-        -> C.Selection[CachedEntry[origin counter]] {
-        make.make(minimum)
-    }
-    assert(cache_affine_policy(
-        affine, policy, move old, move next, row, checkpoint))
-}
-
-fn check_maker[C, P](make: C, policy: P, checkpoint: TextView)
-where C: Maker, P: mut fn() -> void {
+# Recoverable installation preserves actual affine owners with borrowed drop counters.
+fn cache_affine_try_install() -> bool {
     var old_drops: int = 0
     var new_drops: int = 0
     var row_drops: int = 0
-    let row = CachedEntry {
-        score: 30, label: Text.from_view("actual row").unwrap(), drops: mut row_drops,
-    }
-    drive_maker(make, policy, mut old_drops, mut new_drops, ref row, checkpoint)
-    # The selection, producer and policy have ended before these reads.
-    assert(old_drops == 1 and new_drops == 1)
-    let _ = row
-    assert(row_drops == 1)
-}
-
-fn factory_cache_shapes[C: Maker](make: C) {
-    snapshot_results()
     var calls: int = 0
-    check_maker(SelectorMaker {}, fn[mut calls]() { calls += 1 }, "installed producer")
-    assert(calls == 4)
-    calls = 0
-    check_maker(make, fn[mut calls]() { calls += 1 }, "installed opaque")
-    assert(calls == 4)
+
+    let row = CachedEntry {
+        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+    }
+    var cache = PolicyCache[origin _, CachedEntry[origin _]].new(
+        Box.new(fn[mut calls]() { calls += 1 })
+    )
+    let first = make_selector(CachedEntry {
+        score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,
+    })
+    let Ok(()) = cache.try_install(first) else { return false }
+    if not cache.accepts(row) { return false }
+
+    let second = make_selector(CachedEntry {
+        score: 40, label: Text.from_view("new threshold"), drops: mut new_drops,
+    })
+    let Ok(()) = cache.try_install(second) else { return false }
+    let rejected = not cache.accepts(row)
+    let _ = cache
+    let _ = row
+    rejected and calls == 2 and old_drops == 1 and new_drops == 1 and row_drops == 1
 }
 
-# A rigid outer T fully applies the invocation binder even for a void output.
-fn discard_cached_input[T](value: T) {}
-type DiscardedCachedInput[T: Sized] =
-    type[discard_cached_input as fn(value: T) -> _].Output
-
-# Additional design witnesses, not called by ordinary report main.
 fn cache_shapes() {
-    assert(cache_scalars() and fallible_cache_install())
-    factory_cache_shapes(SnapshotMaker { adjustment: 0 })
+    assert(cache_scalars() and cache_affine_try_install())
 }

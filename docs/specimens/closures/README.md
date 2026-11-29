@@ -4,7 +4,7 @@
 callable contracts, value captures, opaque returns, tuples, arrays and explicit
 callback boundaries. Its source has not been frontend-checked or executed; it does
 not qualify closure lowering or native allocation behavior.
-[Core design](../../core-design.md#7-callables-and-closure-environments) owns the
+[Core design](../../spec/06-callables-and-erasure.md) owns the
 meaning; [design witnesses](../../design-witnesses.md#closures-and-opaque-adapters)
 own the failure controls and required interactions.
 
@@ -52,7 +52,7 @@ receipt after the second call must diagnose that move, pointing to the consuming
 use in the body. An explicit `[receipt]` can pin that handoff. Owned slots are not
 made writable by inferred invocation access: use explicit var
 for private writable state. The immutable-descriptor caller exercises
-[unique-immutable inferred capture](../../core-design.md#contextual-closures-and-captures),
+[unique-immutable inferred capture](../../spec/06-callables-and-erasure.md#closures-and-captures),
 not a writable metadata slot or an ordinary shared reference with extra authority.
 Its explicit mut deref parent child request joins target mutation and temporary
 metadata inspection while preserving the actual source-storage lease.
@@ -122,7 +122,7 @@ TextBuilder, not an assumed infallible extraction from managed Text.
 
 ## Explicit callback boundaries
 
-[Callback scope](../../core-design.md#callback-scope) is ordinary function scope.
+[Callback scope](../../spec/06-callables-and-erasure.md#closures-and-captures) is ordinary function scope.
 The scratch and buffered-output helpers use explicit nested literals; there is no
 flat use-fn tail surface. A callback's return and ? target that callback. WorkError
 is then wrapped into the outer OutputError by the ordinary helper; no nonlocal
