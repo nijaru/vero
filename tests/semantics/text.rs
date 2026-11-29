@@ -55,6 +55,8 @@ fn main()->i64{let _=text.Text.new().into_bytes();0}"#,
         r#"import std.text
 fn forge(value:_TextBacking){}"#,
         r#"fn main()->i64{let _=_text_freeze(Bytes.new());0}"#,
+        r#"import std.text
+fn main()->i64{var bytes=Bytes.new();let _=text._text_try_append_within(mut bytes,0,0);0}"#,
         r#"fn main()->i64{let _=_text_view(ref Bytes.new());0}"#,
         r#"import std.text
 fn main()->i64{let _=text._text_view(ref Bytes.new());0}"#,
@@ -105,6 +107,29 @@ fn native_frozen_text_can_be_shared_and_recovers_bytes_only_when_unique() {
         "live loan",
         "publish(output) catch refused",
     );
+}
+
+#[test]
+fn native_append_within_reuses_generated_utf8_and_reports_entry_range_errors() {
+    let source = include_str!("../fixtures/text/append_within.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "append-within");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\none=\xc3\xa9&amp;|two=\xc3\xa9&amp;\xc3\xa9\xc3\xa9\xc3\xa9e\xcc\x81\0\xcc\x81\0",
+        b"",
+    );
+
+    let conflict = r#"import std.text
+fn main()->i64 {
+    var output = text.TextBuilder.new()
+    output.append("é").unwrap()
+    let held = output.view()
+    output.append_within(0,2).unwrap()
+    i64.from(held.len())
+}"#;
+    crate::rejected_at(conflict, "B002", "live loan", "output.append_within(0,2)");
 }
 
 #[test]

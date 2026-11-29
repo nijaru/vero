@@ -119,10 +119,10 @@ owner retry and abandonment as acceptance controls. The
 imported callback, replacement, supplier and owned-cursor routes already run.
 
 Bytes and TextBuilder growth report typed allocation refusal before changing the
-buffer. The initial TextBuilder/immutable Text split supports recoverable freeze,
-explicit sharing and unique recovery. Static-backed Text, owning ranges and
-`TextBuilder.append_within` remain separate slices. Bytes remains distinct from
-List[u8].
+buffer. The builder can duplicate an already generated range by byte offset
+without rerunning its formatter. Immutable Text supports recoverable freeze,
+explicit sharing and unique recovery. Static-backed Text and owning ranges
+remain separate slices. Bytes remains distinct from List[u8].
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

@@ -166,6 +166,18 @@ impl BuiltinHeader {
                     Ty::ByteView(Origin::inferred(function, span, 0)),
                 ],
             ),
+            Builtin::TryAppendTextWithin => (
+                Ty::Integer(ir::IntegerType::I64),
+                vec![
+                    Ty::Reference {
+                        origin: Origin::inferred(function, span, 0),
+                        access: ir::loans::Access::Exclusive,
+                        referent: Box::new(Ty::Bytes),
+                    },
+                    Ty::Integer(ir::IntegerType::Int),
+                    Ty::Integer(ir::IntegerType::Int),
+                ],
+            ),
             Builtin::TryReserveBytes => (
                 Ty::Integer(ir::IntegerType::I64),
                 vec![

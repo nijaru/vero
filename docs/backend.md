@@ -204,11 +204,18 @@ remain checker/lowering obligations.
 
 TextBuilder and Text are checked records from `std/text.vro`. The builder
 validates and holds the existing Bytes handle. Append uses
-`Bytes.extend_from_slice` without revalidating either side. Text holds a
-different opaque handle, accessible only in the embedded text module. A
-nonnull backing has an execution-confined strong count and owns the original
-Bytes handle. Both Bytes and managed backing can lend the byte allocation to
-a checked view; the view does not retain either handle.
+`Bytes.extend_from_slice` without revalidating either side. For `append_within`,
+checked source validates the offsets with `TextView.try_slice` and ends that
+borrow before calling the private runtime primitive with the exclusive owner
+slot and the two offsets. The runtime reserves space before copying; after
+possible relocation it derives both addresses from the resulting backing,
+without holding a source pointer across growth. Allocation status travels back
+as `AppendWithinError.Allocation`; boundary errors return earlier as `.Range`.
+
+Text holds a different opaque handle, accessible only in the embedded text
+module. A nonnull backing has an execution-confined strong count and owns the
+original Bytes handle. Both Bytes and managed backing can lend the byte
+allocation to a checked view; the view does not retain either handle.
 
 Freeze allocates only backing metadata. Unique recovery releases that metadata
 and transfers the original Bytes handle without allocating. Both primitives

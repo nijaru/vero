@@ -1945,6 +1945,18 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 self.materialize(ty, &status)
             }
+            Builtin::TryAppendTextWithin => {
+                let start = self.load(&args[1]);
+                let end = self.load(&args[2]);
+                let status = self
+                    .rt(
+                        "k_rt_bytes_try_extend_within",
+                        &[(&args[0].ptr, PTR), (&start, "i64"), (&end, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.materialize(ty, &status)
+            }
             Builtin::TryReserveBytes => {
                 let (site, length) = self.location();
                 let additional = self.load(&args[1]);
@@ -2169,6 +2181,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_try_extend(!llvm.ptr, !llvm.ptr, i64) -> i64
+  llvm.func @k_rt_bytes_try_extend_within(!llvm.ptr, i64, i64) -> i64
   llvm.func @k_rt_bytes_try_push(!llvm.ptr, i8) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64

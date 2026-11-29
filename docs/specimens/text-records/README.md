@@ -200,10 +200,10 @@ reservation, refusal and complexity. within_failures keeps a pure error across l
 editing and tests bounds before scalar boundaries, including empty ranges.
 within_spare_capacity reserves additional bytes on the initialized TextBuilder
 before appending its own range. It does not infer an allocator count
-from bytes alone. Forced growth, deterministic size/layout refusal, unchanged
-capacity and real allocator-refusal behavior still need separately qualified runtime
-checks. No Vero checking, native execution, allocation injection or speedup follows
-from this design source.
+from bytes alone. [Conformance](../../conformance.md#coverage-and-evidence-navigation)
+records separate runtime and native tests of the implemented operation, including
+growth and allocation refusal. The full design source remains non-runnable and
+makes no speedup claim.
 
 Append atomicity is not whole-render atomicity: a later failure leaves the invocation
 counter changed. This helper discards its local output on error; it returns no retry

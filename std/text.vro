@@ -28,6 +28,11 @@ pub struct FreezeError {
     pub error: AllocationError
 }
 
+pub enum AppendWithinError {
+    Range(SliceError),
+    Allocation(AllocationError)
+}
+
 impl Text {
     pub fn new() -> Text {
         Text {data: _text_empty()}
@@ -121,6 +126,23 @@ impl TextBuilder {
 
     pub fn append(self: mut TextBuilder, part: TextView) -> Result[void, AllocationError] {
         self.data.extend_from_slice(part.as_bytes())
+    }
+
+    pub fn append_within(self: mut TextBuilder, start: int, end: int) -> Result[void, AppendWithinError] {
+        # Validate the entry range and end the borrowed view before any growth.
+        let _ = self.view().try_slice(start, end) catch error => {
+            return Err(.Range(error))
+        }
+        let status = _text_try_append_within(mut self.data, start, end)
+        if status == 0 {
+            Ok(())
+        } else {
+            if status == 1 {
+                Err(.Allocation(.OutOfMemory))
+            } else {
+                Err(.Allocation(.CapacityOverflow))
+            }
+        }
     }
 
     pub fn into_bytes(self: TextBuilder) -> Bytes {

@@ -534,6 +534,36 @@ pub unsafe extern "C" fn k_rt_bytes_try_extend(
 }
 
 /// # Safety
+/// handle lends an initialized Bytes owner slot exclusively, with no live views.
+/// The caller has checked 0 <= start <= end <= entry length without changing the
+/// slot or its bytes since that check. Offsets refer to that same entry prefix.
+/// Returns 0 on success, 1 on allocator refusal, or 2 on combined length overflow.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_try_extend_within(
+    handle: *mut *mut c_void,
+    start: i64,
+    end: i64,
+) -> i64 {
+    if start == end {
+        return 0;
+    }
+    // The checked offsets are within the existing buffer and fit usize.
+    let range = start as usize..end as usize;
+    // SAFETY: the caller lends this slot exclusively with no views into it.
+    let slot = unsafe { &mut *handle };
+    // SAFETY: reserve uses the same exclusive loan. No pointer into the byte
+    // allocation is kept across this potentially relocating call.
+    let status = unsafe { bytes_try_reserve(slot, range.len()) };
+    if status == 0 {
+        // SAFETY: the nonempty reservation keeps the entry prefix and supplies
+        // room for the full copy. Reuse the offsets on the new backing.
+        let bytes = unsafe { &mut *slot.cast::<Vec<u8>>() };
+        bytes.extend_from_within(range);
+    }
+    status
+}
+
+/// # Safety
 /// handle is the sole live Bytes owner from this runtime. No loans remain;
 /// ownership is consumed exactly once, including on typed-error cleanup paths.
 #[unsafe(no_mangle)]
@@ -1529,6 +1559,60 @@ mod tests {
             assert_eq!(&bytes[..3], b"abc");
             assert_eq!(&bytes[3..], &copy);
             k_rt_bytes_drop(empty);
+        }
+    }
+
+    #[test]
+    fn byte_append_within_reserves_before_copying_entry_offsets() {
+        let mut owner = k_rt_bytes_new();
+        // SAFETY: exclusive slot throughout; each internal range is in bounds,
+        // and no data pointer is read after a successful growing operation.
+        unsafe {
+            let before = ALLOCATIONS.with(Cell::get);
+            assert_eq!(k_rt_bytes_try_extend_within(&mut owner, 0, 0), 0);
+            assert!(owner.is_null());
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+
+            let input = b"A\xc3\xa9\0";
+            assert_eq!(
+                k_rt_bytes_try_extend(&mut owner, input.as_ptr().cast(), length(input.len())),
+                0
+            );
+            let handle = owner;
+            let data = k_rt_bytes_data(owner);
+            let capacity = (&*owner.cast::<Vec<u8>>()).capacity();
+            for _ in input.len()..capacity {
+                assert_eq!(k_rt_bytes_try_push(&mut owner, b'X'), 0);
+            }
+            let prefix = view(data, length(capacity)).to_vec();
+
+            let status = refuse_allocation(0, || {
+                k_rt_bytes_try_extend_within(&mut owner, 1, length(input.len()))
+            });
+            assert_eq!(status, 1);
+            assert_eq!(owner, handle);
+            assert_eq!(k_rt_bytes_data(owner), data);
+            assert_eq!((&*owner.cast::<Vec<u8>>()).capacity(), capacity);
+            assert_eq!(k_rt_bytes_len(owner), length(capacity));
+            assert_eq!(view(data, length(capacity)), prefix);
+
+            assert_eq!(
+                k_rt_bytes_try_extend_within(&mut owner, 1, length(input.len())),
+                0
+            );
+            let after = view(k_rt_bytes_data(owner), k_rt_bytes_len(owner));
+            assert_eq!(&after[..capacity], prefix);
+            assert_eq!(&after[capacity..], &input[1..]);
+
+            assert_eq!(k_rt_bytes_try_reserve(&mut owner, 64, ptr::null(), 0), 0);
+            let before = ALLOCATIONS.with(Cell::get);
+            let end = k_rt_bytes_len(owner);
+            assert_eq!(k_rt_bytes_try_extend_within(&mut owner, end, end), 0);
+            assert_eq!(k_rt_bytes_try_extend_within(&mut owner, 1, 3), 0);
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            let after = view(k_rt_bytes_data(owner), k_rt_bytes_len(owner));
+            assert_eq!(&after[end as usize..], &input[1..3]);
+            k_rt_bytes_drop(owner);
         }
     }
 

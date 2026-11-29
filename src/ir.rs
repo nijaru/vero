@@ -832,6 +832,7 @@ impl Expr {
                     | Builtin::ShareTextBacking
                     | Builtin::RecoverTextBytes
                     | Builtin::TryExtendBytes
+                    | Builtin::TryAppendTextWithin
                     | Builtin::TryPushBytes
                     | Builtin::TryReserveBytes
                     | Builtin::ListOperation(_)
@@ -996,6 +997,7 @@ pub(crate) enum Builtin {
     ShareTextBacking,
     RecoverTextBytes,
     TryExtendBytes,
+    TryAppendTextWithin,
     TryPushBytes,
     TryReserveBytes,
     ListOperation(ListOperation),

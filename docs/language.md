@@ -2203,6 +2203,7 @@ writable raw bytes. Both `new()` constructors allocate nothing.
 |---|---|
 | TextBuilder.from_bytes(bytes) | Validate once without copying or allocating; `Result[TextBuilder, InvalidText]` |
 | builder.reserve(additional) / builder.append(part) | Reserve additional bytes or append a validated view; `Result[void, AllocationError]` |
+| builder.append_within(start, end) | Duplicate a range of the builder's current contents; `Result[void, AppendWithinError]` |
 | builder.into_bytes() | Consume the builder and return its original buffer |
 | builder.freeze() | Consume and publish immutable Text without a byte copy; `Result[Text, FreezeError]` |
 | Text.from_bytes(bytes) | Validate and freeze without copying; `Result[Text, TextError]` |
@@ -2220,15 +2221,22 @@ capacity does not reserve this backing metadata. `TextError` returns the origina
 buffer's contents and capacity intact. Builders without allocated storage freeze
 without allocating.
 
-Append preflights the whole addition. It does not allocate when existing capacity
-covers the new bytes, and does not revalidate either input. A live view into the
-same builder conflicts with the exclusive append receiver. Use an independent
-copy when appending a range from the destination. A live borrowed view also
-prevents consuming the builder to freeze it or consuming Text to recover bytes.
-Managed backing is confined to the current execution context.
+Both append operations preflight the whole addition and do not allocate when
+existing capacity covers the new bytes. `append(part)` takes an independent
+validated view. `append_within(start, end)` takes byte offsets instead: it checks
+bounds, then the start and end scalar boundaries, even for an empty range.
+Errors are `.Range(SliceError)` or `.Allocation(AllocationError)` and leave the
+builder unchanged. A valid empty range allocates nothing. A nonempty range
+copies the selected entry bytes to the end, without a temporary substring or
+UTF-8 rescan. Earlier formatter or observer effects are not rolled back.
 
-Static-backed owning construction, owning ranges, `TextBuilder.append_within`,
-and fallible interpolation remain outside the implemented subset of the
+A live builder view conflicts with either exclusive append receiver and
+prevents consuming the builder to freeze it. Recovering bytes from Text
+likewise requires ending its borrowed views. Managed backing is confined to
+the current execution context.
+
+Static-backed owning construction, owning ranges, and fallible interpolation
+remain outside the implemented subset of the
 [text contract](core-design.md#text-storage-and-views).
 
 ## Cleanup and execution limits
@@ -2374,7 +2382,7 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. List.pop, TextBuilder.append_within, the
+change it. List.pop, the
 [named Copy drop warning](core-design.md#dropping-a-named-copy-value) and
 [general affine managed handle APIs](core-design.md#managed-backing-and-recovery) are
 separate from the implemented text-specific backing. Runtime callable erasure
@@ -2398,7 +2406,7 @@ remain plain.
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
-| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; static owning Text and owning ranges, `TextBuilder.append_within`, general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; static owning Text and owning ranges, general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result
