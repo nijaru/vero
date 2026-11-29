@@ -278,7 +278,7 @@ not qualify an executable route.
 | Owned fold → collection continuation | Coherent traits and Iterator, callable bounds, actual advanced iterator/state/error, fallible insertion preserving the uninserted owner and accepted prefix |
 | Returning filter → lending collection | Origin-indexed item families, full-domain predicates, real source/storage loans, candidate-preserving errors and readiness after actual cleanup |
 | Callback/resource completion | Value-capture construction, shared/exclusive/consuming invocation, ordered skipped-callback cleanup, actual held U and output suffix through completion-only retry |
-| Fixed-result cache → universal producer | Ordinary explicit F storage/forwarding first; separately qualify universal applied result identity, guarded public Copy and affine inputs. Preserve construction-before-policy, policy-before-replacement and actual cleanup ordering |
+| Fixed-result cache → opaque factory | Qualify ordinary explicit `F` storage and forwarding first, then an opaque factory with declared result and guarded public Copy. Preserve construction-before-policy, policy-before-replacement and actual cleanup ordering |
 | Configured policy → computed report → completion | [Fallible closed configuration and continuing state](specimens/numeric-report/application/README.md#stored-policy-composition), bounded document loading, output of the actual computed Summary, retained document/partial result on failure, and completion-only retry without parsing or policy replay |
 | Text reload → managed snapshots | Affine byte/builders, independent compact copies versus retaining ranges, root/claim/lease transitions, actual-buffer recovery and fallible freeze metadata |
 
@@ -572,8 +572,8 @@ library, callers, diagnostics, and tests together.
 ## 3. Complete ordinary abstraction and borrowing
 
 Complete public Copy/Sized/outlives requirements with coherent traits,
-ordinary associated types, and named first-order origin/type/const families with
-recursive finite layouts. Check bodies once with rigid parameters. Complete omitted literal origins
+ordinary associated types, and origin-indexed associated families. Check recursive
+layouts for finiteness. Check bodies once with rigid parameters. Complete omitted literal origins
 from independently expected callable interfaces before declaration defaults;
 annotations must preserve
 those fixed/fresh relationships. Family well-formedness and higher-ranked bounds
@@ -599,9 +599,9 @@ Qualify the [trait factory and imported consumer](specimens/closures/README.md#t
 and the [factory/cache application](specimens/numeric-report/application/README.md)
 as complete routes. This joins signature inheritance, opaque identity, named
 result equations, guarded public Copy and actual affine input cleanup.
-The [family/query controls](design-witnesses.md#named-first-order-family-controls)
-cover independent formation domains, applied binders and finite normalization.
-Keep fixed-result helpers usable without a universal producer interface. Use the
+The [origin-family controls](design-witnesses.md#named-first-order-family-controls)
+cover formation domains, origin application and finite normalization. Fixed-result
+helpers use their declared output type, not reflection on applied calls. Use the
 existing programs rather than expanding the corpus to qualify each feature in isolation.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
