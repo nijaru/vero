@@ -126,7 +126,7 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
         b"",
     );
     let transferred =
-        program(&parent.replace("mut deref parent, left, right", "parent, left, right"));
+        program(&parent.replace("mut deref parent, left, right", "move parent, left, right"));
     reject_at(&transferred, "B001", "parent.code + 100", "parent.code");
     let moved_local = parent
         .replace(
