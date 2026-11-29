@@ -212,19 +212,21 @@ possible relocation it derives both addresses from the resulting backing,
 without holding a source pointer across growth. Allocation status travels back
 as `AppendWithinError.Allocation`; boundary errors return earlier as `.Range`.
 
-Text holds a different opaque handle and a private byte start and length.
-A nonnull backing has an execution-confined strong count and owns the original
-Bytes handle. Checked source validates a requested range against the current
-span using ordinary slice operations, then retains the backing and stores the
-new span. No pointer or loan to the previous owner is retained. The embedded
-view primitive forms the byte address from the backing and the stored offset
-using an unflagged GEP. It uses the stored length, does not revalidate the
-span, and lends through the current Text owner.
+Text stores a private tagged payload in checked source. The static case
+stores the selected `TextView[origin static]` directly; share and range need
+neither a managed handle nor a count, and cleanup does not free literal data.
+The managed case stores an opaque handle and a byte start and length. A
+nonnull handle points to a backing with an execution-confined strong count
+that owns the original Bytes handle. Range selection validates the requested
+offsets against the current span using ordinary slice operations. The managed
+view primitive forms the byte address from the backing and stored offset
+using an unflagged GEP. It uses the stored length without revalidating it.
+Both cases lend through the current Text owner.
 
-Freeze allocates only backing metadata. Recovering Bytes first checks that the
-selected span covers the full backing. The last owner can then release that
-metadata and transfer the original Bytes handle without allocating. Both primitives
-take an owned input and an output slot. Status zero transfers the runtime
+Freeze allocates only backing metadata. Recovering Bytes first rejects static
+backing and partial managed spans. The last owner of the full managed span can
+then release the metadata and transfer the original Bytes without allocating.
+Both runtime primitives take an owned input and an output slot. Status zero transfers the runtime
 owner to that slot; refusal leaves the input untouched. Lowering chooses the
 Result tag and initializes only the selected payload. The library then builds
 the public typed error, without allocating diagnostic state. Null denotes

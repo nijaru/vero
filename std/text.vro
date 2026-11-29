@@ -1,9 +1,32 @@
 import std.alloc.AllocationError
 
 pub struct Text {
+    storage: TextStorage
+}
+
+enum TextStorage {
+    Managed(ManagedSpan),
+    Static(TextView[origin static])
+}
+
+struct ManagedSpan {
     data: _TextBacking,
     start: int,
     length: int
+}
+
+impl ManagedSpan {
+    fn view[origin a](self: ref[a] ManagedSpan) -> TextView[origin a] {
+        _frozen_text_view(ref self.data, self.start, self.length)
+    }
+
+    fn retain_range(self: ref ManagedSpan, start: int, end: int) -> Text {
+        # Checked relative offsets fit within this handle's span.
+        let span = ManagedSpan {
+            data: _text_share(ref self.data), start: self.start + start, length: end - start,
+        }
+        Text {storage: .Managed(span)}
+    }
 }
 
 pub struct TextBuilder {
@@ -37,7 +60,11 @@ pub enum AppendWithinError {
 
 impl Text {
     pub fn new() -> Text {
-        Text {data: _text_empty(), start: 0, length: 0}
+        Text {storage: .Managed(ManagedSpan {data: _text_empty(), start: 0, length: 0})}
+    }
+
+    pub fn from_static(part: TextView[origin static]) -> Text {
+        Text {storage: .Static(part)}
     }
 
     pub fn from_bytes(bytes: Bytes) -> Result[Text, TextError] {
@@ -60,22 +87,34 @@ impl Text {
     }
 
     pub fn share(self: ref Text) -> Text {
-        self.retain_range(0, self.length)
+        match ref self.storage {
+            .Managed(span) => span.retain_range(0, span.length),
+            .Static(part) => Text.from_static(deref part),
+        }
     }
 
     pub fn try_into_bytes(self: Text) -> Result[Bytes, Text] {
-        if self.start != 0 or self.length != _frozen_text_len(ref self.data) {
-            return Err(self)
+        let Text {storage} = self
+        match storage {
+            .Static(part) => Err(Text.from_static(part)),
+            .Managed(span) => {
+                if span.start != 0 or span.length != _frozen_text_len(ref span.data) {
+                    return Err(Text {storage: .Managed(span)})
+                }
+                let ManagedSpan {data, start, length} = span
+                let bytes = _text_recover_bytes(data) catch retained => {
+                    return Err(Text {storage: .Managed(ManagedSpan {data: retained, start, length})})
+                }
+                Ok(bytes)
+            },
         }
-        let Text {data, start, length} = self
-        let bytes = _text_recover_bytes(data) catch retained => {
-            return Err(Text {data: retained, start, length})
-        }
-        Ok(bytes)
     }
 
     pub fn len(self: ref Text) -> int {
-        self.length
+        match ref self.storage {
+            .Managed(span) => span.length,
+            .Static(part) => (deref part).len(),
+        }
     }
 
     pub fn count_scalars(self: ref Text) -> int {
@@ -83,7 +122,10 @@ impl Text {
     }
 
     pub fn view[origin a](self: ref[a] Text) -> TextView[origin a] {
-        _frozen_text_view(ref self.data, self.start, self.length)
+        match ref self.storage {
+            .Managed(span) => span.view(),
+            .Static(part) => deref part,
+        }
     }
 
     pub fn as_bytes[origin a](self: ref[a] Text) -> ByteView[origin a] {
@@ -100,20 +142,23 @@ impl Text {
     }
 
     pub fn range(self: ref Text, start: int, end: int) -> Text {
-        let _ = self.slice(start, end)
-        self.retain_range(start, end)
+        match ref self.storage {
+            .Managed(span) => {
+                let _ = span.view().slice(start, end)
+                span.retain_range(start, end)
+            },
+            .Static(part) => Text.from_static((deref part).slice(start, end)),
+        }
     }
 
     pub fn try_range(self: ref Text, start: int, end: int) -> Result[Text, SliceError] {
-        let _ = self.try_slice(start, end) catch error => {
-            return Err(error)
+        match ref self.storage {
+            .Managed(span) => {
+                let _ = span.view().try_slice(start, end)?
+                Ok(span.retain_range(start, end))
+            },
+            .Static(part) => Ok(Text.from_static((deref part).try_slice(start, end)?)),
         }
-        Ok(self.retain_range(start, end))
-    }
-
-    fn retain_range(self: ref Text, start: int, end: int) -> Text {
-        # Checked relative offsets fit within this handle's range.
-        Text {data: _text_share(ref self.data), start: self.start + start, length: end - start}
     }
 }
 
@@ -178,6 +223,6 @@ impl TextBuilder {
         let backing = _text_freeze(data) catch bytes => {
             return Err(FreezeError {builder: TextBuilder {data: bytes}, error: .OutOfMemory})
         }
-        Ok(Text {data: backing, start: 0, length})
+        Ok(Text {storage: .Managed(ManagedSpan {data: backing, start: 0, length})})
     }
 }

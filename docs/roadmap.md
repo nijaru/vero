@@ -121,9 +121,9 @@ imported callback, replacement, supplier and owned-cursor routes already run.
 Bytes and TextBuilder growth report typed allocation refusal before changing the
 buffer. The builder can duplicate an already generated range by byte offset
 without rerunning its formatter. Immutable Text supports recoverable freeze,
-owning ranges and explicit sharing, and recovers the original buffer from a
-unique full-span owner. Static-backed Text remains a separate slice. Bytes
-remains distinct from List[u8].
+static-backed construction, owning ranges and explicit sharing. Only a unique
+full-span managed owner recovers the original buffer. Bytes remains distinct
+from List[u8].
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
@@ -625,12 +625,11 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
   [bulk-copy controls](design-witnesses.md#bulk-copying-and-reservation) and
   [owner recovery controls](design-witnesses.md#fallible-collection-ownership).
   Prefer inline metadata and measure allocation and Result ABI costs.
-- **Managed storage:** extend the text-specific backing to cover static-backed
-  Text. The [text specimen](specimens/text-records/README.md) distinguishes
-  compaction from range retention when the caller needs to reuse old storage.
-  Qualify the full reload separately from the narrower native fixtures. Keep
-  general root, claim and lease transitions distinct in checked IR; structural
-  Copy is not a retain/release implementation.
+- **Managed storage:** qualify the full [text reload](specimens/text-records/README.md)
+  separately from the narrower native fixtures. It distinguishes compaction
+  from range retention when the caller needs to reuse old storage. The
+  text-specific backing does not cover general root, claim and lease transitions;
+  keep those distinct in checked IR. Structural Copy is not retain/release.
 - **Interior storage:** use the [guard and registry controls](design-witnesses.md#checked-interior-storage)
   to qualify Busy with an active writer child, actual owner extraction and
   reentrant cleanup. Keep guard leases and payload readiness distinct in checked

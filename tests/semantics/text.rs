@@ -41,11 +41,9 @@ fn main()->i64{let value=text.Text.from_view("A").unwrap();let again=value;i64.f
     }
     for source in [
         r#"import std.text
-fn main()->i64{let value=text.Text{data:Bytes.new()};let _=value;0}"#,
+fn main()->i64{let value=text.Text{storage:.Static("A")};let _=value;0}"#,
         r#"import std.text
-fn main()->i64{let value=text.Text.new();let _=value.data;0}"#,
-        r#"import std.text
-fn main()->i64{let value=text.Text.new();let _=value.start;0}"#,
+fn main()->i64{let value=text.Text.new();let _=value.storage;0}"#,
         r#"import std.text
 fn main()->i64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
@@ -177,6 +175,34 @@ fn main()->i64 {
             .stderr
             .starts_with(b"vero trap: text slice boundary invalid\n")
     );
+}
+
+#[test]
+fn native_static_text_can_share_and_replace_but_never_yields_writable_backing() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/text/static_backing.vro"),
+        "static-backing",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"old \xc3\xa9 threshold\nnew threshold\n\xc3\xa9\0",
+        b"",
+    );
+
+    // Text.view lends from the receiver, even if that Text happens to be static-backed.
+    for constructor in ["from_view(\"é\").unwrap()", "from_static(\"é\")"] {
+        let source = format!(
+            r#"import std.text
+fn main()->i64 {{
+    let seed = text.Text.{constructor}
+    let again = text.Text.from_static(seed.view())
+    i64.from(again.len())
+}}"#
+        );
+        crate::rejected_at(&source, "B003", "required origin", "seed.view()");
+    }
 }
 
 #[test]

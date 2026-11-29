@@ -277,6 +277,12 @@ than borrowing callee-owned parameter storage; borrowed callable forwarding reta
 the actual original frame and descriptor leases. Returning the old callback for
 destruction by the caller would change the specified trace. This is an explicit construction/installation API, not parameter-default reflection.
 
+A [reduced native cache](../../../../tests/fixtures/text/static_backing.vro) checks
+a narrower storage choice: a fixed label can enter the same owning Text slot
+as a runtime label without copying the fixed label into a heap buffer. A slot
+typed as a static view would suffice for fixed labels only. The reduced cache
+does not exercise the generic policies or producer families above.
+
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and
 [decimal module](../decimal/lib.vro) remain the sole parser implementations; this
