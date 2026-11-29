@@ -186,6 +186,9 @@ pub enum EffectPart {
 pub enum EffectPort {
     Declared(Port, Vec<Component>),
     Reachable(Incoming, Vec<super::incoming::Step>),
+    // A frozen whole-value tuple in a finite caller inventory, not a formal
+    // Incoming route and not a physical destination.
+    MemberCapture(usize, Vec<Component>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -294,6 +297,7 @@ impl Position {
             Self::Effect(site, port, _) => {
                 return site.is_repeated()
                     || match port {
+                        EffectPort::MemberCapture(_, path) => path.contains(&Component::Element),
                         EffectPort::Declared(port, path) => {
                             !port.finite() || path.contains(&Component::Element)
                         }

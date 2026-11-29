@@ -1,0 +1,27 @@
+struct Slot[T] { value: Option[T] }
+struct Work[origin a, T] { item: T, slot: mut[a] Slot[T] }
+
+fn leave_occupied[origin a, T](work: List[Work[origin a, T]]) { drop(work) }
+
+fn take[T](slot: mut Slot[T]) -> Option[T] {
+    replace(mut slot.value, None)
+}
+
+fn main() {
+    var a: int = 1
+    var b: int = 2
+    var old_first: int = 3
+    var old_second: int = 4
+    var p = Slot {value: Some(mut old_first)}
+    var q = Slot {value: Some(mut old_second)}
+    var work = List[_].new()
+    work.push(Work {item: mut a, slot: mut p})
+    work.push(Work {item: mut b, slot: mut q})
+    leave_occupied(work)
+    let x = take(mut p).unwrap()
+    let y = take(mut q).unwrap()
+    assert(deref x == 3 and deref y == 4)
+    deref x = 30
+    deref y = 40
+    assert(old_first == 30 and old_second == 40)
+}

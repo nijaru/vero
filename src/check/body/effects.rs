@@ -322,6 +322,11 @@ impl FunctionChecker<'_> {
             return self.consumed_effects(values, span);
         }
 
+        if opaque_effects == OpaqueEffects::General
+            && let Some(result) = self.member_disposition(header, values, &inputs, site)
+        {
+            return result;
+        }
         if header.declaration.is_some()
             && opaque_effects == OpaqueEffects::General
             && inputs.iter().any(|input| {
@@ -1460,6 +1465,31 @@ impl FunctionChecker<'_> {
         self.joint_frontier(formal, actual, &graph, span)
     }
 
+    fn require_family_contract(
+        &mut self,
+        function: usize,
+        port: crate::ir::capabilities::Port,
+        span: crate::source::Span,
+    ) -> crate::ir::borrowing::FamilyContract {
+        use crate::check::authority::{
+            Access, Requirement,
+            proof::{Fact, Proof},
+        };
+        use crate::ir::borrowing::{Exposure, FamilyContract};
+
+        let contract = FamilyContract {
+            function,
+            port,
+            exposure: Exposure::Full,
+        };
+        self.proofs.accesses.push(Access {
+            kind: Requirement::Family,
+            permission: Proof::fact(Fact::Family(contract.clone())),
+            span,
+        });
+        contract
+    }
+
     fn family_transport(
         &mut self,
         inputs: &[super::inputs::Input],
@@ -1472,14 +1502,8 @@ impl FunctionChecker<'_> {
         let span = site.span();
         let mut outgoing = vec![];
         let mut images = vec![];
-        use crate::check::authority::{
-            Access as Obligation, Requirement,
-            proof::{Fact, Proof},
-        };
-        use crate::ir::{
-            borrowing::{Exposure, FamilyContract},
-            capabilities::Position,
-        };
+        use crate::check::authority::{Access as Obligation, Requirement, proof::Proof};
+        use crate::ir::capabilities::Position;
         let Ty::Parameter(parameter) = ty else {
             unreachable!("whole-family formal type")
         };
@@ -1521,16 +1545,7 @@ impl FunctionChecker<'_> {
         }
         // Capture every declaration-compatible graph before any output or slot
         // changes. Provenance validates the producer, never selects a supplier.
-        let contract = FamilyContract {
-            function,
-            port: port.clone(),
-            exposure: Exposure::Full,
-        };
-        self.proofs.accesses.push(Obligation {
-            kind: Requirement::Family,
-            permission: Proof::fact(Fact::Family(contract.clone())),
-            span,
-        });
+        let contract = self.require_family_contract(function, port.clone(), span);
         if suppliers.is_empty() {
             // The checked whole-family minimum permits only supplied T graphs.
             // With no eligible formal supplier, this occurrence cannot exist.

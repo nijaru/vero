@@ -21,9 +21,9 @@ use crate::{
 use std::collections::BTreeSet;
 
 #[derive(Default)]
-struct Footprint {
-    referents: BTreeSet<Place>,
-    guards: BTreeSet<Place>,
+pub(super) struct Footprint {
+    pub referents: BTreeSet<Place>,
+    pub guards: BTreeSet<Place>,
 }
 
 impl FunctionChecker<'_> {
@@ -123,7 +123,7 @@ impl FunctionChecker<'_> {
         true
     }
 
-    fn disposition_footprint(
+    pub(super) fn disposition_footprint(
         &mut self,
         ty: &Ty,
         graph: &Borrowing,

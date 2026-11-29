@@ -242,6 +242,75 @@ fn main() {
 }
 
 #[test]
+fn two_exact_pools_can_recheckout_disjoint_payloads_after_a_generic_call() {
+    let directory = Directory::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/resources/explicit_list.vro");
+    let binary = directory.build_file(&source, "coupled-drain");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    lease_library(&directory);
+    let binary = directory.build(
+        include_str!("../fixtures/member_cleanup/reassigned_lease_slots.vro"),
+        "reassigned",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn an_affine_slot_image_does_not_preserve_the_original_backing_mapping() {
+    let directory = Directory::new();
+    lease_library(&directory);
+    let file = directory.write(
+        "mapping.vro",
+        r#"
+import "drain.vro" as drain
+import "explicit_pool.vro" as loans
+
+fn main() {
+    var a: int = 7
+    var b: int = 9
+    var p = loans.Pool.new(mut a)
+    var q = loans.Pool.new(mut b)
+    var work = List[_].new()
+    work.push(p.checkout().unwrap())
+    work.push(q.checkout().unwrap())
+    drain.release_all(work)
+    drop(p.checkout().unwrap().detach())
+    # The interface doesn't promise which backing the other slot retains.
+    a = 0
+    let saved = q.checkout().unwrap().detach()
+    assert(deref saved == 9)
+}
+"#,
+    );
+    let error = vero::compile(&file)
+        .err()
+        .expect("assumed the original payload mapping");
+    assert!(
+        error.contains(": B002: live loan") && error.contains("a = 0"),
+        "{error}"
+    );
+}
+
+#[test]
+fn coupled_publication_keeps_old_payloads_in_the_caller_inventory() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/member_cleanup/occupied_lease_slots.vro");
+    let binary = directory.build(source, "occupied");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let invalid = source.replace("    let x = take", "    old_first = 0\n    let x = take");
+    let file = directory.write("occupied-conflict.vro", invalid);
+    let error = vero::compile(&file)
+        .err()
+        .expect("lost possible original slot contents");
+    assert!(
+        error.contains(": B002: live loan") && error.contains("old_first = 0"),
+        "{error}"
+    );
+}
+
+#[test]
 fn an_opaque_getter_still_prevents_releasing_the_extracted_lease() {
     let directory = Directory::new();
     lease_library(&directory);

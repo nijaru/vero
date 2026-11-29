@@ -786,6 +786,22 @@ include the complete enclosing CallSite and source port: nested generic hooks ma
 source span without sharing a captured descriptor. Disposal sites grant no cleanup ownership.
 This route changes abstract checking only; native bodies still perform all real cleanup.
 
+`disposition/members.rs` handles the separate two-member, hook-free collection
+route. A move to the call's owned temporary can relocate the known ordinal
+observations; it grants no exact address for a general Element. The named
+void declaration must expose one whole owned T and one Exclusive reference
+to a continuing optional T slot per member, with closed metadata otherwise.
+The actual receivers must name distinct exact bases. Payload reach and
+storage guards must stay outside those bases and the consumed owner.
+The planner freezes the two owned items and the possible old optional
+contents, then joins the complete injective assignments into the two slots
+(including vacancy, at most 21 assignments). Each original retains its
+Current relations, complete graph and validity. Per-slot images replace
+current storage only after ordinary shape invalidation. The repeated Family
+port still checks against the callee's declaration; neither ordinal order nor
+body knowledge assigns an item to a slot. Unknown or larger inventories and
+custom cleanup fall back to general effects.
+
 Other consumed interfaces retain reachable reconstruction, with sources restricted
 to each destination's full incoming anchor, including distinct field occurrences
 inside one formal parameter. Their source graphs are captured before effects and

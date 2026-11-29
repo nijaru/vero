@@ -94,9 +94,39 @@ impl FunctionChecker<'_> {
         }
         // Freeze actual DATA, lineage and slot guards before retiring this
         // occurrence. Remaining sibling roles still belong to the named owner.
+        let order = self
+            .storage(&place.root)
+            .and_then(|stored| stored.ordered_members(&place.fields))
+            .filter(|members| members.len() <= super::list_members::FINITE_MEMBER_INVENTORY)
+            .map(<[_]>::to_vec);
         let mut value = self.acquisition(value, ExprKind::Move);
+        // Relocate exact ordinal observations before retiring the old owner.
+        // This is the same population in a new slot, not additional holders.
+        let order = order.map(|members| {
+            let base = Place {
+                root: PlaceRoot::Temporary(value.span),
+                fields: vec![],
+            };
+            members
+                .iter()
+                .enumerate()
+                .map(|(index, member)| self.freeze_ordered_member(&base, index, member))
+                .collect()
+        });
         self.retire_owned(&place);
         self.retain_temporary(&mut value);
+        if let Some(order) = order {
+            let temporary = value
+                .temporary
+                .expect("a moved List has an owned temporary");
+            let stored = &mut self
+                .temporary_contents
+                .get_mut(&temporary)
+                .expect("current List temporary")
+                .borrowing;
+            stored.set_member_order(vec![], order);
+            value.borrowing = stored.clone();
+        }
         Ok(value)
     }
 

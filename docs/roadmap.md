@@ -558,9 +558,11 @@ projections remain outside the baseline.
    backing left. Migrate the legacy collection routes without assuming that a
    plain helper signature preserves tail identity or emptiness. A generic
    drain of `List[Lease[T]]` now checks cleanup of opaque payloads on early
-   exits. Recheckout across several pools with exclusive borrowed payloads
-   still needs a coupled publication proof at ordinary call boundaries.
-   Generic disposal is not a substitute for release.
+   exits. Ordinary calls now preserve disjoint exclusive payloads across
+   recheckout for two known members with closed optional slots and no hooks.
+   Unknown membership, larger inventories, and cleanup effects beyond this
+   route still need a publication proof. Generic disposal is not a substitute
+   for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

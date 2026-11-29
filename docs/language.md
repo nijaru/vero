@@ -2468,11 +2468,14 @@ descriptors. Their cleanup checks the owned payload's lineage separately from
 any known hooks. In the [explicit List caller](../examples/resources/explicit_list.vro),
 a generic helper drains `List[Lease[T]]` with `pop` and `release`, and early
 exits still destroy the actual remaining owners. Releasing a borrowed payload
-retains its backing loan in the pool. Across several pools with exclusive
-borrowed payloads, a generic call can leave the checker unable to establish
-that the returned payloads are disjoint. The call's signature does not
-guarantee a particular payload-to-pool mapping. Shared member shells exposing
-Exclusive descriptors and general nested resource recovery remain restricted.
+retains its backing loan in the pool. In the borrowed batch of the example,
+the checker can prove that the two rechecked-out payloads are disjoint. This
+route needs two known list members supplying exact, disjoint optional slots,
+without custom cleanup or payload references into the pool metadata. It does
+not infer whether a slot is full or which payload it receives. Larger or
+unresolved populations still use conservative effects. Shared member shells
+exposing Exclusive descriptors and general nested resource recovery remain
+restricted.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
 uses borrow-free `Pool[Bytes]` referents.
 The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)

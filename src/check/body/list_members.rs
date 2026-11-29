@@ -12,6 +12,10 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+// The finite slot image enumerates complete assignments for this inventory.
+// Larger owned moves can still use the ordinary all-member summary.
+pub(super) const FINITE_MEMBER_INVENTORY: usize = 2;
+
 impl FunctionChecker<'_> {
     fn list_base(&self, place: &Place) -> Option<Place> {
         let bases = self.whole_storage_targets(place)?;
@@ -52,19 +56,21 @@ impl FunctionChecker<'_> {
         let Some((base, mut members)) = before else {
             return;
         };
-        let identity = crate::ir::capabilities::Shared::from(base.clone());
-        let ordinal = members.len();
-        let role = |path| Position::OrderedMember(identity.clone(), ordinal, path);
-        let mut member = self.freeze_positions(value, role);
-        for (path, source) in value.discriminants() {
-            let tag = Position::Discriminant(role(path.to_vec()).into());
-            if self.capabilities.copy_discriminant(tag.clone(), source) {
-                member.locate_discriminant(path.to_vec(), tag);
-            }
-        }
-        members.push(member);
+        members.push(self.freeze_ordered_member(&base, members.len(), value));
         self.storage_mut(&base.root)
             .set_member_order(base.fields, members);
+    }
+
+    pub(super) fn freeze_ordered_member(
+        &mut self,
+        base: &Place,
+        ordinal: usize,
+        value: &Borrowing,
+    ) -> Borrowing {
+        let identity = crate::ir::capabilities::Shared::from(base.clone());
+        self.freeze_current_value(value, |path| {
+            Position::OrderedMember(identity.clone(), ordinal, path)
+        })
     }
 
     pub(super) fn pop_list_member(

@@ -1656,12 +1656,18 @@ impl super::FunctionChecker<'_> {
         borrowing: &crate::ir::borrowing::Borrowing,
         span: crate::source::Span,
     ) -> crate::ir::borrowing::Borrowing {
-        let mut frozen = self.freeze_positions(borrowing, |path| Position::Expression(span, path));
+        self.freeze_current_value(borrowing, |path| Position::Expression(span, path))
+    }
+
+    pub(super) fn freeze_current_value(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        position: impl Fn(Vec<crate::ir::borrowing::Component>) -> Position,
+    ) -> crate::ir::borrowing::Borrowing {
+        let mut frozen = self.freeze_positions(borrowing, &position);
         for (path, source) in borrowing.discriminants() {
-            let position = Position::Discriminant(
-                self.member_position(Position::Expression(span, path.to_vec()))
-                    .into(),
-            );
+            let position =
+                Position::Discriminant(self.member_position(position(path.to_vec())).into());
             if self
                 .capabilities
                 .copy_discriminant(position.clone(), source)

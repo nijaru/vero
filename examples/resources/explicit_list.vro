@@ -34,4 +34,24 @@ fn main() {
     release_all(pending)
     first.checkout().unwrap().release()
     second.checkout().unwrap().release()
+
+    borrowed_batch()
+}
+
+fn borrowed_batch() {
+    var a: int = 7
+    var b: int = 9
+    var first = loans.Pool.new(mut a)
+    var second = loans.Pool.new(mut b)
+    var pending = List[_].new()
+    pending.push(first.checkout().unwrap())
+    pending.push(second.checkout().unwrap())
+    release_all(pending)
+
+    let x = first.checkout().unwrap().detach()
+    let y = second.checkout().unwrap().detach()
+    assert(deref x == 7 and deref y == 9)
+    deref x = 70
+    deref y = 90
+    assert(a == 70 and b == 90)
 }
