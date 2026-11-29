@@ -15,6 +15,8 @@ mod shared_search;
 mod support;
 #[path = "semantics/temporary_identity.rs"]
 mod temporary_identity;
+#[path = "semantics/traits.rs"]
+mod traits;
 #[path = "semantics/tuples.rs"]
 mod tuples;
 #[path = "semantics/void.rs"]

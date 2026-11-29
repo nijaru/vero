@@ -85,8 +85,12 @@ impl<'a> Substitution<'a> {
     }
 
     pub fn function(function: usize, types: &'a [Ty], origins: &[Origin]) -> Self {
+        Self::for_owner(Owner::Function(function), types, origins)
+    }
+
+    pub fn for_owner(owner: Owner, types: &'a [Ty], origins: &[Origin]) -> Self {
         Self {
-            owner: Owner::Function(function),
+            owner,
             types: types.iter().collect(),
             origins: origins.to_vec(),
         }

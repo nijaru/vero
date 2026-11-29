@@ -198,7 +198,7 @@ fn requirements(
 pub(super) fn signature(
     program: &CheckedProgram,
     function: usize,
-    syntax: &ast::Function,
+    syntax: &ast::FunctionHeader,
     retained: &[Ty],
 ) -> Result<()> {
     let signature = &program.signatures[function];

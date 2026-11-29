@@ -1,4 +1,5 @@
 import "document.vro" as document
+import document.Iterator
 import std.bytes as byte_ops
 
 fn parse(input: ByteView) -> document.Document {

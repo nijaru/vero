@@ -175,8 +175,17 @@ pub enum Decl {
         span: Span,
     },
     Function(Function),
+    Trait {
+        name: String,
+        public: bool,
+        parameters: Vec<TypeArg>,
+        bounds: Vec<GenericBound>,
+        associated: Vec<AssociatedType>,
+        methods: Vec<FunctionHeader>,
+        span: Span,
+    },
     Implementation {
-        destructor: bool,
+        kind: ImplementationKind,
         parameters: Vec<TypeArg>,
         bounds: Vec<GenericBound>,
         ty: TypeExpr,
@@ -201,14 +210,44 @@ pub struct Variant {
 }
 
 #[derive(Clone, Debug)]
+pub enum ImplementationKind {
+    Inherent,
+    Drop,
+    Trait {
+        contract: TypeExpr,
+        associated: Vec<AssociatedType>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct AssociatedType {
+    pub name: String,
+    pub value: Option<TypeExpr>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
 pub struct Function {
+    pub header: FunctionHeader,
+    pub body: Block,
+}
+
+impl std::ops::Deref for Function {
+    type Target = FunctionHeader;
+
+    fn deref(&self) -> &Self::Target {
+        &self.header
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FunctionHeader {
     pub name: String,
     pub public: bool,
     pub parameters: Vec<TypeArg>,
     pub bounds: Vec<GenericBound>,
     pub params: Vec<Param>,
     pub result: Option<TypeExpr>,
-    pub body: Block,
     pub span: Span,
 }
 

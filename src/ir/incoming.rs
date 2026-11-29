@@ -752,6 +752,7 @@ mod tests {
             }],
             enums: vec![],
             signatures: vec![],
+            trait_signatures: vec![],
             functions: vec![],
             entry: None,
             warnings: vec![],

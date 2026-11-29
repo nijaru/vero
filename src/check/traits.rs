@@ -1,0 +1,585 @@
+//! Ordinary associated types on nominal-wide, statically selected implementations.
+//!
+//! A trait signature is a declaration template, not an executable function. Its
+//! Self and member slots are opaque until an implementation is selected. Once
+//! checked against that template, an override enters the ordinary call pipeline
+//! with its concrete types, origin contract, and function identity.
+use super::{FunctionDefinition, Names, Symbol, headers, methods, parameters, well_formed};
+use crate::ast::{self, TypeExprKind};
+use crate::ir::{
+    self, CheckedProgram, Ty,
+    origins::{Bounds, Origin, Owner},
+    parameters::{Argument, Parameter, Parameters, Substitution, TypeParameter},
+};
+use crate::source::{Diagnostic, Result, Span};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+pub(super) struct Traits {
+    declarations: Vec<Trait>,
+    by_nominal: BTreeMap<methods::Owner, BTreeMap<usize, Implementation>>,
+    overrides: BTreeMap<usize, usize>,
+}
+
+struct Trait {
+    module: usize,
+    name: String,
+    public: bool,
+    associated: Vec<String>,
+    methods: BTreeMap<String, usize>,
+}
+
+struct Implementation {
+    methods: BTreeMap<String, usize>,
+    span: Span,
+}
+
+pub(super) fn declare(
+    program: &mut CheckedProgram,
+    names: &Names<'_>,
+    definitions: Vec<(usize, &ast::Decl)>,
+) -> Result<Traits> {
+    let mut traits = Traits::default();
+    for (module, syntax) in definitions {
+        let ast::Decl::Trait {
+            name,
+            public,
+            parameters,
+            bounds,
+            associated,
+            methods,
+            span,
+        } = syntax
+        else {
+            unreachable!("collected trait declaration")
+        };
+        if !parameters.is_empty() || !bounds.is_empty() {
+            return Err(limit(
+                *span,
+                "trait parameters and trait-level requirements",
+            ));
+        }
+        let mut members = BTreeSet::new();
+        for item in associated {
+            member_name(&mut members, &item.name, item.span)?;
+        }
+        let mut declaration = Trait {
+            module,
+            name: name.clone(),
+            public: *public,
+            associated: associated.iter().map(|item| item.name.clone()).collect(),
+            methods: BTreeMap::new(),
+        };
+        let inherited = Parameters {
+            types: std::iter::once("Self".into())
+                .chain(associated.iter().map(|item| format!("Self.{}", item.name)))
+                .collect(),
+            ..Default::default()
+        };
+        for method in methods {
+            member_name(&mut members, &method.name, method.span)?;
+            if method
+                .parameters
+                .iter()
+                .any(|arg| matches!(arg, ast::TypeArg::Type(_)))
+            {
+                return Err(limit(method.span, "trait method type parameters"));
+            }
+            let id = program.trait_signatures.len();
+            let owner = Owner::TraitMethod(id);
+            let (mut scope, parameters) =
+                parameters::Scope::callable(owner, &inherited, &method.parameters)?;
+            let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
+            let self_ty = rigid(0);
+            scope.self_type = Some(self_ty.clone());
+            scope.associated_types = declaration
+                .associated
+                .iter()
+                .enumerate()
+                .map(|(index, name)| (name.clone(), rigid(index + 1)))
+                .collect();
+            headers::check_header(
+                program, names, module, method, None, owner, scope, parameters,
+            )?;
+            let signature = &program.trait_signatures[id];
+            if !signature.params.first().is_some_and(|param| {
+                param.name == "self"
+                    && match &param.ty {
+                        Ty::Reference { referent, .. } => **referent == self_ty,
+                        ty => *ty == self_ty,
+                    }
+            }) {
+                return Err(limit(
+                    method.span,
+                    "trait functions without a Self receiver",
+                ));
+            }
+            if signature
+                .params
+                .iter()
+                .skip(1)
+                .any(|param| param.name == "self")
+            {
+                return Err(Diagnostic::new(
+                    method.span,
+                    "T001",
+                    "self must be the first parameter",
+                ));
+            }
+            declaration.methods.insert(method.name.clone(), id);
+        }
+        traits.declarations.push(declaration);
+    }
+    Ok(traits)
+}
+
+fn member_name<'a>(seen: &mut BTreeSet<&'a str>, name: &'a str, span: Span) -> Result<()> {
+    if super::reserved_name(name) || name == "_" || !seen.insert(name) {
+        return Err(Diagnostic::new(
+            span,
+            "N001",
+            "duplicate or reserved trait member",
+        ));
+    }
+    Ok(())
+}
+
+fn limit(span: Span, feature: &str) -> Diagnostic {
+    Diagnostic::new(span, "T010", format!("{feature} not supported yet"))
+}
+
+impl<'a> Names<'a> {
+    pub(super) fn register_trait_impls(
+        &mut self,
+        program: &mut CheckedProgram,
+        functions: &mut Vec<FunctionDefinition<'a>>,
+    ) -> Result<()> {
+        for (module, input) in self.inputs.iter().enumerate() {
+            for syntax in &input.syntax.declarations {
+                let ast::Decl::Implementation {
+                    kind:
+                        ast::ImplementationKind::Trait {
+                            contract: trait_ty,
+                            associated,
+                        },
+                    parameters: binders,
+                    bounds: declared_bounds,
+                    ty: target,
+                    functions: members,
+                    span,
+                    ..
+                } = syntax
+                else {
+                    continue;
+                };
+                let TypeExprKind::Named { path, args: None } = &trait_ty.kind else {
+                    return Err(limit(trait_ty.span, "applied trait implementation heads"));
+                };
+                let Symbol::Trait(trait_id) = self.symbol(module, path, trait_ty.span)? else {
+                    return Err(Diagnostic::new(
+                        trait_ty.span,
+                        "T001",
+                        "expected a trait before 'for'",
+                    ));
+                };
+                let declaration = &self.traits.declarations[trait_id];
+                if binders
+                    .iter()
+                    .any(|arg| matches!(arg, ast::TypeArg::Type(_)))
+                {
+                    return Err(limit(*span, "trait implementation type parameters"));
+                }
+                let id = program.implementations.len();
+                let owner = Owner::Implementation(id);
+                let (mut scope, parameters) = parameters::Scope::generic(owner, binders)?;
+                self.generic_bounds(program, module, declared_bounds, &mut scope)?;
+                let target = self.type_in(
+                    program,
+                    module,
+                    target,
+                    &mut scope,
+                    super::Position::Declaration,
+                )?;
+                let (nominal, type_module, type_name, args) = match &target {
+                    Ty::Record(i, args) => (
+                        methods::Owner::Record(*i),
+                        program.records[*i].module,
+                        &program.records[*i].name,
+                        args,
+                    ),
+                    Ty::Enum(i, args) => (
+                        methods::Owner::Enum(*i),
+                        program.enums[*i].module,
+                        &program.enums[*i].name,
+                        args,
+                    ),
+                    _ => return Err(limit(*span, "trait implementations on non-nominal targets")),
+                };
+                if !self.same_module(module, declaration.module)
+                    && !self.same_module(module, type_module)
+                {
+                    return Err(Diagnostic::new(
+                        *span,
+                        "N003",
+                        "implementation must be in the trait or type's defining module",
+                    ));
+                }
+                // A nominal-wide implementation cannot specialize its head by
+                // a repeated or concrete origin. Every binder is determined by
+                // one target slot (the order may differ from the nominal's).
+                let mut used = BTreeSet::new();
+                for argument in args {
+                    let Argument::Origin(Origin::Parameter {
+                        owner: binder,
+                        index,
+                    }) = argument
+                    else {
+                        return Err(limit(*span, "specialized trait implementation heads"));
+                    };
+                    if *binder != owner || !used.insert(*index) {
+                        return Err(limit(*span, "specialized trait implementation heads"));
+                    }
+                }
+                if used.len() != parameters.origins.len() {
+                    return Err(Diagnostic::new(
+                        *span,
+                        "T001",
+                        "unconstrained trait implementation parameter",
+                    ));
+                }
+                if let Some(previous) = self
+                    .traits
+                    .by_nominal
+                    .get(&nominal)
+                    .and_then(|traits| traits.get(&trait_id))
+                {
+                    return Err(
+                        Diagnostic::new(*span, "T001", "overlapping trait implementation")
+                            .related(previous.span, "previous implementation"),
+                    );
+                }
+                let mut bounds = Bounds::default();
+                well_formed::requirements(program, &target, &mut bounds);
+                let type_requirements =
+                    parameters::expand_requirements(program, &program.type_requirements(&target));
+                scope.self_type = Some(target.clone());
+                let mut equations = BTreeMap::new();
+                for item in associated {
+                    if !declaration.associated.contains(&item.name) {
+                        return Err(Diagnostic::new(
+                            item.span,
+                            "T001",
+                            "unknown associated type in implementation",
+                        ));
+                    }
+                    if equations.contains_key(&item.name) {
+                        return Err(Diagnostic::new(
+                            item.span,
+                            "N001",
+                            "duplicate associated type equation",
+                        ));
+                    }
+                    let value = item.value.as_ref().expect("parsed equation");
+                    let ty = self.type_in(
+                        program,
+                        module,
+                        value,
+                        &mut scope,
+                        super::Position::Declaration,
+                    )?;
+                    if declaration.public && self.is_public(type_module, type_name) {
+                        self.public_type(program, &ty, item.span)?;
+                    }
+                    equations.insert(item.name.clone(), ty);
+                }
+                for name in &declaration.associated {
+                    if !equations.contains_key(name) {
+                        return Err(Diagnostic::new(
+                            *span,
+                            "T001",
+                            format!("missing associated type {name}"),
+                        ));
+                    }
+                }
+                // The equations must be well formed throughout the target's
+                // domain. Formation may not silently narrow the impl head.
+                well_formed::check_bounds(&scope.requirements, &mut bounds, false, *span)?;
+                for ty in equations.values().chain(&scope.type_arguments) {
+                    well_formed::check(program, ty, &mut bounds, false, *span)?;
+                    scope
+                        .type_requirements
+                        .extend(program.type_requirements(ty));
+                }
+                let replacements = scope.close_pointers(program, &bounds, &type_requirements)?;
+                parameters::prove_requirements(
+                    program,
+                    &parameters::expand_requirements(program, &scope.type_requirements),
+                    &type_requirements,
+                    &bounds,
+                    *span,
+                )?;
+                for value in equations.values_mut() {
+                    *value = super::invocation::replace(value, &replacements);
+                    super::types::supported(program, value, *span)?;
+                }
+                for ty in &scope.type_arguments {
+                    super::types::supported(program, ty, *span)?;
+                    if declaration.public && self.is_public(type_module, type_name) {
+                        self.public_type(program, ty, *span)?;
+                    }
+                }
+                program.implementations.push(ir::Implementation {
+                    parameters,
+                    bounds,
+                    type_requirements,
+                    ty: target,
+                    associated_types: Some(equations),
+                });
+                let mut methods = BTreeMap::new();
+                for member in members {
+                    let Some(&requirement) = declaration.methods.get(&member.name) else {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "T001",
+                            "method is not a requirement of this trait",
+                        ));
+                    };
+                    if member.public {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "T001",
+                            "trait method visibility is declared by the trait",
+                        ));
+                    }
+                    let function = functions.len();
+                    if methods.insert(member.name.clone(), function).is_some() {
+                        return Err(Diagnostic::new(
+                            member.span,
+                            "N001",
+                            "duplicate method implementation",
+                        ));
+                    }
+                    self.traits.overrides.insert(function, requirement);
+                    functions.push(FunctionDefinition {
+                        module,
+                        syntax: member,
+                        implementation: Some(id),
+                    });
+                }
+                for name in declaration.methods.keys() {
+                    if !methods.contains_key(name) {
+                        return Err(Diagnostic::new(
+                            *span,
+                            "T001",
+                            format!("missing trait method {name}"),
+                        ));
+                    }
+                }
+                self.traits.by_nominal.entry(nominal).or_default().insert(
+                    trait_id,
+                    Implementation {
+                        methods,
+                        span: *span,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn trait_member(
+        &self,
+        ty: &Ty,
+        name: &str,
+        module: usize,
+        qualification: Option<usize>,
+        span: Span,
+    ) -> Result<Option<usize>> {
+        let mut ty = ty;
+        while let Ty::Reference { referent, .. } = ty {
+            ty = referent;
+        }
+        let candidates = methods::owner(ty).and_then(|owner| self.traits.by_nominal.get(&owner));
+        let mut selected = None;
+        let mut missing_import = None;
+        for (&id, implementation) in candidates.into_iter().flatten() {
+            let Some(&function) = implementation.methods.get(name) else {
+                continue;
+            };
+            let declaration = &self.traits.declarations[id];
+            if let Some(requested) = qualification {
+                if id != requested {
+                    continue;
+                }
+            } else if !self.same_module(module, declaration.module)
+                && !self.local_members[module]
+                    .values()
+                    .chain(self.namespace(module).values())
+                    .any(|decl| decl.symbol == Symbol::Trait(id))
+            {
+                if declaration.public {
+                    missing_import = Some(&declaration.name);
+                }
+                continue;
+            }
+            if selected.replace(function).is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("ambiguous trait method {name}; qualify it with its trait name"),
+                ));
+            }
+        }
+        if selected.is_none() {
+            if let Some(id) = qualification {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!(
+                        "no applicable implementation of {}.{name}",
+                        self.traits.declarations[id].name
+                    ),
+                ));
+            }
+            if let Some(trait_name) = missing_import {
+                return Err(Diagnostic::new(
+                    span,
+                    "N002",
+                    format!("method {name} requires importing {trait_name} or qualifying the call"),
+                ));
+            }
+        }
+        Ok(selected)
+    }
+}
+
+impl Traits {
+    pub(super) fn requirement(&self, function: usize) -> Option<usize> {
+        self.overrides.get(&function).copied()
+    }
+
+    pub(super) fn check_implementations(
+        &self,
+        program: &mut CheckedProgram,
+        functions: &[FunctionDefinition<'_>],
+    ) -> Result<()> {
+        for (&function, &method) in &self.overrides {
+            let actual = &program.signatures[function];
+            let required = &program.trait_signatures[method];
+            let owner = Owner::Function(function);
+            let id = actual
+                .implementation
+                .expect("registered trait implementation");
+            let header = &program.implementations[id];
+            let inherited = header.parameters.origins.len();
+            let site = functions[function].syntax.span;
+            let mismatch = || {
+                Diagnostic::new(
+                    site,
+                    "T001",
+                    format!("method {} does not match the trait signature", actual.name),
+                )
+            };
+            if !actual.parameters.types.is_empty() || actual.params.len() != required.params.len()
+                || actual.parameters.origins.len() != inherited + required.parameters.origins.len()
+                || actual.parameters.order.len() != required.parameters.order.len()
+                || actual.parameters.order.iter().zip(&required.parameters.order).any(|(actual, required)| {
+                    !matches!((actual, required), (Parameter::Origin(a), Parameter::Origin(b)) if *a == inherited + *b)
+                })
+            {
+                return Err(mismatch());
+            }
+            let mut scope = parameters::Scope::body(function, &actual.parameters.origins);
+            scope.implementation_types(program, id);
+            let types = std::iter::once(scope.self_type.clone().expect("trait Self"))
+                .chain(required.parameters.types.iter().skip(1).map(|name| {
+                    scope.associated_types
+                        [name.strip_prefix("Self.").expect("trait member parameter")]
+                    .clone()
+                }))
+                .collect::<Vec<_>>();
+            let origins = (inherited..actual.parameters.origins.len())
+                .map(|index| Origin::Parameter { owner, index })
+                .collect::<Vec<_>>();
+            let contract = Substitution::for_owner(Owner::TraitMethod(method), &types, &origins);
+            let mut remaining = super::aliases::MAX_EXPANDED_NODES;
+            for ty in required
+                .params
+                .iter()
+                .map(|param| &param.ty)
+                .chain(std::iter::once(&required.result))
+                .chain(
+                    required
+                        .type_requirements
+                        .iter()
+                        .map(|requirement| requirement.ty()),
+                )
+            {
+                remaining -= contract
+                    .node_count(ty, remaining)
+                    .ok_or_else(|| super::aliases::size_limit(site))?;
+            }
+            if actual
+                .params
+                .iter()
+                .zip(&required.params)
+                .any(|(actual, required)| actual.ty != contract.ty(&required.ty))
+                || actual.result != contract.ty(&required.result)
+            {
+                return Err(mismatch());
+            }
+            let args = header.parameters.rigid_arguments(owner);
+            let target = Substitution::new(Owner::Implementation(id), &header.parameters, &args);
+            let mut bounds = Bounds::default();
+            for (a, b) in header.bounds.iter() {
+                bounds.require(target.origin(a), target.origin(b));
+            }
+            for (a, b) in required.bounds.iter() {
+                bounds.require(contract.origin(a), contract.origin(b));
+            }
+            for ty in actual.params.iter().map(|param| &param.ty) {
+                well_formed::requirements(program, ty, &mut bounds);
+                scope
+                    .type_requirements
+                    .extend(program.type_requirements(ty));
+            }
+            for requirement in header
+                .type_requirements
+                .iter()
+                .map(|required| required.substitute(&target))
+                .chain(
+                    required
+                        .type_requirements
+                        .iter()
+                        .map(|required| required.substitute(&contract)),
+                )
+            {
+                scope.require(requirement);
+            }
+            for (a, b) in scope.requirements.iter() {
+                bounds.require(a, b);
+            }
+            let types = parameters::expand_requirements(program, &scope.type_requirements);
+            if actual.bounds.iter().any(|(a, b)| !bounds.outlives(a, b))
+                || !parameters::requirements_hold(
+                    program,
+                    &actual.type_requirements,
+                    &types,
+                    &bounds,
+                )
+            {
+                return Err(Diagnostic::new(
+                    site,
+                    "T001",
+                    "trait method implementation adds an input requirement",
+                ));
+            }
+            // Publish the requirement's contract, not stronger permissions
+            // inferred from the body or weaker obligations of an override.
+            let actual = &mut program.signatures[function];
+            actual.bounds = bounds;
+            actual.type_requirements = types;
+        }
+        Ok(())
+    }
+}

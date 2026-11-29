@@ -16,6 +16,7 @@ mod inference;
 mod invocation;
 mod methods;
 mod parameters;
+mod traits;
 mod type_application;
 mod types;
 mod typing;
@@ -54,6 +55,7 @@ enum Symbol {
     Record(usize),
     Enum(usize),
     Function(usize),
+    Trait(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +86,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
         records: vec![],
         enums: vec![],
         signatures: vec![],
+        trait_signatures: vec![],
         functions: vec![],
         entry: None,
         warnings: vec![],
@@ -92,6 +95,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
     let mut record_defs = Vec::new();
     let mut enum_defs = Vec::new();
     let mut alias_defs = Vec::new();
+    let mut trait_defs = Vec::new();
     for (module, input) in inputs.iter().enumerate() {
         for declaration in &input.syntax.declarations {
             let (name, span, symbol, public) = match declaration {
@@ -180,6 +184,13 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
                     (name, *span, Symbol::Enum(id), *public)
                 }
                 ast::Decl::Implementation { .. } => continue,
+                ast::Decl::Trait {
+                    name, public, span, ..
+                } => {
+                    let id = trait_defs.len();
+                    trait_defs.push((module, declaration));
+                    (name, *span, Symbol::Trait(id), *public)
+                }
                 ast::Decl::Function(function) => {
                     let id = functions.len();
                     functions.push(FunctionDefinition {
@@ -241,6 +252,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
         local_members: &local_members,
         symbols,
         methods: BTreeMap::new(),
+        traits: traits::Traits::default(),
         aliases: aliases::Aliases::new(alias_defs),
     };
     names.resolve_aliases(&program)?;
@@ -428,7 +440,12 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
             site.span,
         )?;
     }
+    names.traits = traits::declare(&mut program, &names, trait_defs)?;
+    names.register_trait_impls(&mut program, &mut functions)?;
     headers::check(&mut program, &names, &functions)?;
+    names
+        .traits
+        .check_implementations(&mut program, &functions)?;
     names.check_receivers(&program, &functions)?;
     program.entry = match names
         .namespace(0)
@@ -493,6 +510,7 @@ struct Names<'a> {
     symbols: Vec<BTreeMap<String, Declaration>>,
     aliases: aliases::Aliases<'a>,
     methods: BTreeMap<methods::Owner, BTreeMap<String, methods::Member>>,
+    traits: traits::Traits,
 }
 
 impl Names<'_> {

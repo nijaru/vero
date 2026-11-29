@@ -77,15 +77,21 @@ impl<'a> Names<'a> {
         for (module, Input { syntax, .. }) in self.inputs.iter().enumerate() {
             for declaration in &syntax.declarations {
                 let ast::Decl::Implementation {
-                    destructor,
+                    kind,
                     parameters: binders,
                     bounds: declared_bounds,
                     ty,
                     functions: members,
                     span,
+                    ..
                 } = declaration
                 else {
                     continue;
+                };
+                let destructor = match kind {
+                    ast::ImplementationKind::Inherent => false,
+                    ast::ImplementationKind::Drop => true,
+                    ast::ImplementationKind::Trait { .. } => continue,
                 };
                 let ast::TypeExprKind::Named { path, .. } = &ty.kind else {
                     return Err(Diagnostic::new(
@@ -108,7 +114,7 @@ impl<'a> Names<'a> {
                         super::Symbol::Record(_)
                         | super::Symbol::Enum(_)
                         | super::Symbol::Alias(_) => {}
-                        super::Symbol::Function(_) => {
+                        super::Symbol::Function(_) | super::Symbol::Trait(_) => {
                             return Err(Diagnostic::new(
                                 *span,
                                 "T001",
@@ -156,7 +162,7 @@ impl<'a> Names<'a> {
                     ));
                 }
                 if owner == Owner::Bytes
-                    && (*destructor
+                    && (destructor
                         || !implementation_parameters.types.is_empty()
                         || !implementation_parameters.origins.is_empty())
                 {
@@ -167,7 +173,7 @@ impl<'a> Names<'a> {
                     ));
                 }
                 if matches!(owner, Owner::Slice | Owner::List)
-                    && (*destructor || !implementation_parameters.origins.is_empty())
+                    && (destructor || !implementation_parameters.origins.is_empty())
                 {
                     return Err(Diagnostic::new(
                         *span,
@@ -176,7 +182,7 @@ impl<'a> Names<'a> {
                     ));
                 }
                 if owner == Owner::Result
-                    && (*destructor || !implementation_parameters.origins.is_empty())
+                    && (destructor || !implementation_parameters.origins.is_empty())
                 {
                     return Err(Diagnostic::new(
                         *span,
@@ -184,7 +190,7 @@ impl<'a> Names<'a> {
                         "primitive Result implementation has no origin binders or custom Drop",
                     ));
                 }
-                if *destructor {
+                if destructor {
                     if members.len() != 1 || members[0].name != "drop" {
                         return Err(Diagnostic::new(
                             *span,
@@ -223,6 +229,7 @@ impl<'a> Names<'a> {
                     implementation,
                 });
                 program.implementations.push(crate::ir::Implementation {
+                    associated_types: None,
                     parameters: implementation_parameters,
                     type_requirements: vec![],
                     bounds,
@@ -262,7 +269,7 @@ impl<'a> Names<'a> {
                         module,
                         public: function.public,
                         receiver,
-                        destructor: *destructor,
+                        destructor,
                     };
                     // The free exchange intrinsic and the embedded Slice method
                     // are distinct lookup forms. Other reserved names stay reserved.

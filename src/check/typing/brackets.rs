@@ -25,16 +25,29 @@ impl Elaborator<'_> {
                 let declaration = if self.flow.local(base).is_none() && base.path().is_some() {
                     true
                 } else if let ast::ExprKind::Field(receiver, name) = &base.kind {
-                    // A callable field remains an ordinary value. Inherent
-                    // member declarations select application instead.
+                    // A callable field remains an ordinary value; a method
+                    // declaration selects application instead.
                     let ty = self.expr(receiver, None, true, true)?;
                     let ty = self.resolved(&ty);
-                    if matches!(ty, Ty::TypeVariable(_)) {
-                        // A pending receiver cannot select indexing: its member
-                        // may still resolve to a declaration on the next pass.
+                    let mut head = &ty;
+                    while let Ty::Reference { referent, .. } = head {
+                        head = referent;
+                    }
+                    if matches!(head, Ty::TypeVariable(_)) {
                         return Ok(false);
                     }
-                    self.values.member(&ty, name, base.span)?.is_some()
+                    if self.values.member(&ty, name, base.span)?.is_some() {
+                        true
+                    } else if matches!(head, Ty::Record(id, _)
+                        if self.values.program.records[*id].fields.iter().any(|field| field.name == *name))
+                    {
+                        false
+                    } else {
+                        self.values
+                            .names
+                            .trait_member(&ty, name, self.values.module, None, base.span)?
+                            .is_some()
+                    }
                 } else {
                     false
                 };

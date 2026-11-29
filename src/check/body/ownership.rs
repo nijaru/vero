@@ -222,6 +222,7 @@ mod tests {
             local_members: &[],
             symbols: vec![],
             methods: Default::default(),
+            traits: Default::default(),
             aliases: Aliases::new(vec![]),
         };
         let prepared = Prepared::resolve(&program, &names, 0, 0, function).unwrap();

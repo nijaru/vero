@@ -237,8 +237,13 @@ const ROW_CURSOR: &str = include_str!("../fixtures/text/parsed_reload/row_cursor
 #[test]
 fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
     let directory = parsed_reload_directory();
-    let binary = directory.build(ROW_CURSOR, "row-cursor");
-    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let inherent = ROW_CURSOR
+        .replace("import document.Iterator\n", "")
+        .replace("cursor.next()", "cursor.next_row()");
+    for (name, source) in [("trait", ROW_CURSOR), ("inherent", &inherent)] {
+        let binary = directory.build(source, name);
+        expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    }
 }
 
 #[test]

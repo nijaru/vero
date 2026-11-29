@@ -48,6 +48,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
         records: vec![],
         enums: vec![],
         signatures: vec![],
+        trait_signatures: vec![],
         functions: vec![],
         entry: Some(crate::ir::Entry {
             function: arities.iter().position(|&arity| arity == 0).unwrap(),

@@ -6,6 +6,7 @@ pub(crate) enum Owner {
     Alias(usize),
     Implementation(usize),
     Function(usize),
+    TraitMethod(usize),
     Record(usize),
     Enum(usize),
     // Elaboration-only namespace; closed pointer contracts never retain it.

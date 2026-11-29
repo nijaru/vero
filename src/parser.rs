@@ -524,10 +524,11 @@ impl<'a> Parser<'a> {
                     Kind::Struct => self.record_decl(start, public, must_use, copy)?,
                     Kind::Enum => self.enum_decl(start, public, must_use, copy)?,
                     Kind::Type => self.alias_decl(start, public)?,
+                    Kind::Trait => self.trait_decl(start, public)?,
                     Kind::Impl if !public => self.implementation(start)?,
                     _ => {
                         return Err(self.error(
-                            "expected fn, struct, enum, type, impl, or import declaration",
+                            "expected fn, struct, enum, type, trait, impl, or import declaration",
                         ));
                     }
                 };
@@ -598,19 +599,76 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn trait_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
+        self.bump(); // trait
+        self.newlines();
+        let (name, _) = self.name()?;
+        let (parameters, mut bounds) = self.generic_binders()?;
+        bounds.extend(self.where_bounds()?);
+        self.newlines();
+        self.expect(&Kind::LBrace, "'{' before trait requirements")?;
+        self.separators();
+        let mut associated = Vec::new();
+        let mut methods = Vec::new();
+        while !self.at(&Kind::RBrace) {
+            match self.peek().kind {
+                Kind::Type => associated.push(self.associated_type(false)?),
+                Kind::Fn => methods.push(self.function_header(self.peek().span, public)?),
+                _ => return Err(self.error("expected a type or method requirement")),
+            }
+            self.statement_end(&Kind::RBrace)?;
+        }
+        let end = self.expect(&Kind::RBrace, "'}' after trait requirements")?;
+        Ok(Decl::Trait {
+            name,
+            public,
+            parameters,
+            bounds,
+            associated,
+            methods,
+            span: start.join(end),
+        })
+    }
+
+    fn associated_type(&mut self, equation: bool) -> Result<AssociatedType> {
+        let start = self.bump().span; // type
+        self.newlines();
+        let (name, end) = self.name()?;
+        let value = if equation {
+            self.newlines();
+            self.expect(&Kind::Assign, "'=' in associated type equation")?;
+            Some(self.ty(true)?)
+        } else {
+            None
+        };
+        Ok(AssociatedType {
+            name,
+            span: start.join(value.as_ref().map_or(end, |ty| ty.span)),
+            value,
+        })
+    }
+
     fn implementation(&mut self, start: Span) -> Result<Decl> {
         self.bump(); // impl
         let (parameters, mut bounds) = self.generic_binders()?;
-        let destructor = if matches!(self.peek().kind, Kind::Ident("Drop")) {
-            self.bump();
-            self.newlines();
-            self.expect(&Kind::For, "'for' after Drop")?;
-            true
-        } else {
-            false
-        };
-        let ty = self.ty(true)?;
+        let head = self.ty(true)?;
         self.newlines();
+        let destructor =
+            matches!(&head.kind, TypeExprKind::Named { path, args: None } if path == &["Drop"]);
+        let (mut kind, ty) = if destructor {
+            self.expect(&Kind::For, "'for' after Drop")?;
+            (ImplementationKind::Drop, self.ty(true)?)
+        } else if self.eat(&Kind::For).is_some() {
+            (
+                ImplementationKind::Trait {
+                    contract: head,
+                    associated: vec![],
+                },
+                self.ty(true)?,
+            )
+        } else {
+            (ImplementationKind::Inherent, head)
+        };
         bounds.extend(self.where_bounds()?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before implementation functions")?;
@@ -618,17 +676,23 @@ impl<'a> Parser<'a> {
         let mut functions = Vec::new();
         while !self.at(&Kind::RBrace) {
             let start = self.peek().span;
-            let public = self.eat(&Kind::Pub).is_some();
-            self.newlines();
-            if !self.at(&Kind::Fn) {
-                return Err(self.error("expected fn in implementation"));
+            if let ImplementationKind::Trait { associated, .. } = &mut kind
+                && self.at(&Kind::Type)
+            {
+                associated.push(self.associated_type(true)?);
+            } else {
+                let public = self.eat(&Kind::Pub).is_some();
+                self.newlines();
+                if !self.at(&Kind::Fn) {
+                    return Err(self.error("expected fn in implementation"));
+                }
+                functions.push(self.function(start, public)?);
             }
-            functions.push(self.function(start, public)?);
             self.statement_end(&Kind::RBrace)?;
         }
         let end = self.expect(&Kind::RBrace, "'}' after implementation")?;
         Ok(Decl::Implementation {
-            destructor,
+            kind,
             parameters,
             bounds,
             ty,
@@ -691,6 +755,14 @@ impl<'a> Parser<'a> {
     }
 
     fn function(&mut self, start: Span, public: bool) -> Result<Function> {
+        let mut header = self.function_header(start, public)?;
+        self.newlines();
+        let body = self.block()?;
+        header.span = start.join(body.span);
+        Ok(Function { header, body })
+    }
+
+    fn function_header(&mut self, start: Span, public: bool) -> Result<FunctionHeader> {
         self.bump(); // fn
         self.newlines();
         let (name, _) = self.name()?;
@@ -746,27 +818,28 @@ impl<'a> Parser<'a> {
             self.expect(&Kind::Comma, "',' between parameters")?;
             self.newlines();
         }
-        self.expect(&Kind::RParen, "')'")?;
-        self.newlines();
-        let result = if self.eat(&Kind::Arrow).is_some() {
+        let close = self.expect(&Kind::RParen, "')'")?;
+        let result = if self.at_after_newlines(&Kind::Arrow) {
             self.newlines();
+            self.bump();
             Some(self.ty(true)?)
         } else {
             None
         };
-        bounds.extend(self.where_bounds()?);
-        self.newlines();
-        let body = self.block()?;
-        let span = start.join(body.span);
-        Ok(Function {
+        let where_bounds = self.where_bounds()?;
+        let end = where_bounds.last().map_or_else(
+            || result.as_ref().map_or(close, |ty| ty.span),
+            |bound| bound.requirement.span(),
+        );
+        bounds.extend(where_bounds);
+        Ok(FunctionHeader {
             name,
             public,
             parameters,
             bounds,
             params,
             result,
-            body,
-            span,
+            span: start.join(end),
         })
     }
 

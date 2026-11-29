@@ -854,6 +854,7 @@ mod tests {
                 contains_borrow: true,
                 must_use: false,
             }],
+            trait_signatures: vec![],
             signatures: vec![Signature {
                 implementation: None,
                 list_operation: None,

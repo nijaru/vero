@@ -361,6 +361,8 @@ pub(super) struct Scope {
     named: BTreeMap<String, Origin>,
     types: BTreeMap<String, TypeParameter>,
     infer_types: bool,
+    pub self_type: Option<Ty>,
+    pub associated_types: BTreeMap<String, Ty>,
     pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
     pub pointer_wf: Vec<super::invocation::PointerWf>,
@@ -427,6 +429,8 @@ impl Scope {
             named: BTreeMap::new(),
             types: BTreeMap::new(),
             infer_types: false,
+            self_type: None,
+            associated_types: BTreeMap::new(),
             type_requirements: vec![],
             type_arguments: vec![],
             pointer_wf: vec![],
@@ -454,6 +458,8 @@ impl Scope {
             invocation.named.entry(name.clone()).or_insert(*origin);
         }
         invocation.types = self.types.clone();
+        invocation.self_type = self.self_type.clone();
+        invocation.associated_types = self.associated_types.clone();
         invocation.infer_types = self.infers_types(position);
         Ok(invocation)
     }
@@ -582,20 +588,20 @@ impl Scope {
         inherited: &Parameters,
         declared: &[ast::TypeArg],
     ) -> Result<(Self, Parameters)> {
-        let mut scope = Self::body(function, &inherited.origins);
+        Self::callable(Owner::Function(function), inherited, declared)
+    }
+
+    pub fn callable(
+        owner: Owner,
+        inherited: &Parameters,
+        declared: &[ast::TypeArg],
+    ) -> Result<(Self, Parameters)> {
+        let mut scope = Self::with_owner(owner, &inherited.origins);
         scope.types = inherited
             .types
             .iter()
             .enumerate()
-            .map(|(index, name)| {
-                (
-                    name.clone(),
-                    TypeParameter {
-                        owner: Owner::Function(function),
-                        index,
-                    },
-                )
-            })
+            .map(|(index, name)| (name.clone(), TypeParameter { owner, index }))
             .collect();
         let mut parameters = scope.binders(declared)?;
         let mut types = inherited.types.clone();
@@ -626,7 +632,27 @@ impl Scope {
             })
             .collect();
         scope.type_requirements = signature.type_requirements.clone();
+        if let Some(id) = signature.implementation {
+            scope.implementation_types(program, id);
+        }
         scope
+    }
+
+    pub fn implementation_types(&mut self, program: &crate::ir::CheckedProgram, id: usize) {
+        let header = &program.implementations[id];
+        if let Some(types) = &header.associated_types {
+            let arguments = header.parameters.rigid_arguments(self.owner);
+            let substitution = crate::ir::parameters::Substitution::new(
+                Owner::Implementation(id),
+                &header.parameters,
+                &arguments,
+            );
+            self.self_type = Some(substitution.ty(&header.ty));
+            self.associated_types = types
+                .iter()
+                .map(|(name, ty)| (name.clone(), substitution.ty(ty)))
+                .collect();
+        }
     }
 
     fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {
@@ -649,9 +675,15 @@ impl Scope {
     }
 
     pub fn body(function: usize, labels: &[String]) -> Self {
+        Self::with_owner(Owner::Function(function), labels)
+    }
+
+    fn with_owner(owner: Owner, labels: &[String]) -> Self {
         Self {
-            owner: Owner::Function(function),
+            owner,
             infer_types: false,
+            self_type: None,
+            associated_types: BTreeMap::new(),
             types: BTreeMap::new(),
             type_requirements: vec![],
             type_arguments: vec![],
@@ -660,15 +692,7 @@ impl Scope {
                 .iter()
                 .enumerate()
                 .filter(|(_, name)| !name.is_empty())
-                .map(|(index, name)| {
-                    (
-                        name.clone(),
-                        Origin::Parameter {
-                            owner: Owner::Function(function),
-                            index,
-                        },
-                    )
-                })
+                .map(|(index, name)| (name.clone(), Origin::Parameter { owner, index }))
                 .collect(),
             labels: labels.to_vec(),
             output_origins: BTreeMap::new(),
@@ -721,6 +745,13 @@ impl Scope {
                         Origin::Parameter {
                             owner: self.owner,
                             index,
+                        }
+                    } else if matches!(self.owner, Owner::TraitMethod(_)) {
+                        // A declaration-only output hole, replaced by elision
+                        // before this contract acquires checked identity.
+                        Origin::Parameter {
+                            owner: self.owner,
+                            index: usize::MAX - self.output_origins.len(),
                         }
                     } else {
                         self.inferred_origin(span, self.output_origins.len())

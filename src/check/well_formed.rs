@@ -66,6 +66,7 @@ pub(super) fn nominal_bounds<'a>(
                 Owner::Alias(_)
                 | Owner::Implementation(_)
                 | Owner::Function(_)
+                | Owner::TraitMethod(_)
                 | Owner::Invocation(_) => {
                     unreachable!("nominal declaration owner")
                 }
@@ -79,6 +80,7 @@ pub(super) fn nominal_bounds<'a>(
                 Owner::Alias(_)
                 | Owner::Implementation(_)
                 | Owner::Function(_)
+                | Owner::TraitMethod(_)
                 | Owner::Invocation(_) => {
                     unreachable!("nominal declaration owner")
                 }
@@ -314,6 +316,7 @@ mod tests {
                 must_use: false,
             }],
             signatures: vec![],
+            trait_signatures: vec![],
             functions: vec![],
             entry: None,
             warnings: vec![],

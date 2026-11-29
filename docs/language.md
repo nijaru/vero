@@ -13,6 +13,7 @@ qualified source/platform checkpoints. Both the language and its APIs are unstab
 - [Generic declarations and applications](#generic-declarations-and-applications)
 - [Types, acquisition, and calls](#types-and-access)
 - [Patterns and partial ownership](#patterns-and-partial-ownership)
+- [Methods and traits](#trait-methods-and-associated-types)
 - [References and function origins](#references-and-function-origins)
 - [Expressions, control flow, and errors](#expressions-control-flow-and-errors)
 - [Numbers and conversions](#numbers-and-conversions)
@@ -696,8 +697,9 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, ordinary traits/associated types, closures and
-general callable bounds remain unsupported. Finite borrowing function-pointer values are
+Recursively parameterized data, generic trait requirements, closures and
+general callable bounds remain unsupported. [Trait methods](#trait-methods-and-associated-types)
+can select an implementation for a known nominal receiver. Finite borrowing function-pointer values are
 implemented as described [below](#function-values). Inherent implementations may bind
 type/origin parameters as described below.
 Borrow-free nominal trees may recurse through List when inline layout is finite;
@@ -1252,8 +1254,8 @@ impl[T: Copy] Cell[T] {
 
 Cell[Bytes] remains a valid affine type; only duplicate requires a Copy element.
 Type/implementation and member applications retain their separate vectors. The
-lexical `Self` type shorthand is not implemented yet; repeat the implementation
-target type.
+lexical `Self` type shorthand is available in trait implementations only;
+repeat the implementation target type in inherent methods.
 
 Dot receiver adjustment is separate from shared-input borrowing. Qualified calls
 such as `Counter.peek(counter)` use the ordinary shared-input rule; exclusive
@@ -1270,6 +1272,43 @@ Readonly paths never grant exclusive authority; borrowed affine referents cannot
 extracted. Returned loans follow the adjusted referent, not a temporary receiver slot.
 Taking an owned receiver acquires at `value.method()`; `(move value).method()` remains
 explicit syntax. A bound method value needs a closure, which is not implemented.
+
+### Trait methods and associated types
+
+A trait can declare required receiver methods and ordinary associated types.
+An `impl Trait for Type` supplies each method with its types written out and
+each associated type with an equation. `Self` denotes the target type.
+Equations can name `Self` but not other associated types; methods can use
+`Self.Item` to name the selected equation for `Item`.
+The compiler checks the requirement before the override and checks all method
+bodies, including unused ones. Implementations cannot add input requirements
+or change the parameter and result types. Argument labels come from the trait,
+not the override's local binding names. Use `pub trait` to export the trait;
+its implementation methods do not repeat `pub`.
+
+The implementation must belong to the defining module of the trait or the
+nominal type. Aliases do not change that owner or permit another implementation.
+Targets are records or enums with no type arguments; each origin slot must
+use a distinct implementation binder. Equations and bounds must be valid
+throughout the target's domain. Two implementations of the same trait for
+that nominal type overlap, regardless of binder names or order.
+
+Dot calls prefer an inherent method, then a callable field, then an in-scope
+trait method. A trait is in scope in its defining module or when its name is
+brought in by a member import; a module alias alone does not activate its traits.
+If more than one trait supplies a method, qualify the call (for example
+`document.Iterator.next(mut cursor)`). There is no retry based on argument types,
+expected result, or access failure. Dot calls use the usual receiver adjustment.
+A qualified call supplies the receiver as an ordinary input and uses ordinary
+argument preparation and evaluation order.
+
+The [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) calls
+`Iterator.next` from another module. Its [implementation](../tests/fixtures/text/parsed_reload/document.vro)
+sets `Item` to `RowView[origin doc]` without tying that origin to the fresh
+exclusive receiver. Generic trait requirements such as `I: Iterator` and
+projections such as `I.Item` are not yet implemented. Trait parameters, default
+methods, signature inheritance, associated families, and blanket implementations
+also remain unsupported.
 
 ### References and function origins
 
@@ -2251,12 +2290,12 @@ and reuse of the old buffer. This uses indexed metadata lookup, not the
 iterator, observer, or writer routes in the full text-records specimen.
 
 The same module's [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro)
-uses an inherent `Rows.next` method with an exclusive receiver and a separate
-`origin doc` for its result. Successive calls return key/value views in input
-order, followed by `None` at exhaustion. Both rows can outlive the cursor block
-or the helper that owns the cursor: they borrow the document, not the cursor's
-storage. A later use of either row still prevents exclusive access to the
-document. This uses ordinary calls and `Option`, not `Iterator` or `for ... in`.
+uses `Iterator.next` with an exclusive receiver and a separate `origin doc` for
+its result. Successive calls return key/value views in input order, followed by
+`None` at exhaustion. Both rows can outlive the cursor block or the helper that
+owns the cursor: they borrow the document, not the cursor's storage. A later use
+of either row still prevents exclusive access to the document. The helper names
+the concrete cursor type; it does not use a trait bound or `for ... in`.
 
 Both append operations preflight the whole addition and do not allocate when
 existing capacity covers the new bytes. `append(part)` takes an independent
@@ -2440,8 +2479,8 @@ remain plain.
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

@@ -30,6 +30,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
         symbols: vec![BTreeMap::new()],
         aliases: Aliases::new(vec![]),
         methods: BTreeMap::new(),
+        traits: Default::default(),
     };
     let crate::ast::Decl::Function(main) = &inputs[0].syntax.declarations[1] else {
         unreachable!()

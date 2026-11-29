@@ -91,6 +91,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
         local_members: &[BTreeMap::new()],
         symbols: vec![symbols],
         methods: BTreeMap::new(),
+        traits: Default::default(),
         aliases: aliases::Aliases::new(definitions),
     };
     names.resolve_aliases(&program)?;

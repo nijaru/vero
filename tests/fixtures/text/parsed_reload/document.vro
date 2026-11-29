@@ -155,8 +155,21 @@ pub struct Rows[origin doc] {
     cursor: int
 }
 
+pub trait Iterator {
+    type Item
+    fn next(mut self: Self) -> Option[Self.Item]
+}
+
+impl [origin doc] Iterator for Rows[origin doc] {
+    type Item = RowView[origin doc]
+
+    fn next(mut self: Self) -> Option[Self.Item] {
+        self.next_row()
+    }
+}
+
 impl [origin doc] Rows[origin doc] {
-    pub fn next(self: mut Rows[origin doc]) -> Option[RowView[origin doc]] {
+    pub fn next_row(self: mut Rows[origin doc]) -> Option[RowView[origin doc]] {
         if self.cursor == self.lines.len() {
             return None
         }

@@ -202,6 +202,28 @@ impl Names<'_> {
                 }
             }
             TypeExprKind::Named { path, args } => {
+                if path.first().is_some_and(|name| name == "Self")
+                    && let Some(self_type) = &origins.self_type
+                {
+                    let ty = match path.as_slice() {
+                        [_] => Some(self_type),
+                        [_, member] => origins.associated_types.get(member),
+                        _ => None,
+                    };
+                    return match (ty, args) {
+                        (Some(ty), None) => Ok(ty.clone()),
+                        (Some(_), Some(_)) => Err(Diagnostic::new(
+                            syntax.span,
+                            "T001",
+                            "Self and ordinary associated types take no arguments",
+                        )),
+                        _ => Err(Diagnostic::new(
+                            syntax.span,
+                            "N002",
+                            "unknown associated type",
+                        )),
+                    };
+                }
                 let explicit = args.as_deref();
                 let args = explicit.unwrap_or(&[]);
                 let type_arg = |index: usize, origins: &mut Scope| -> Result<Ty> {
@@ -359,11 +381,15 @@ impl Names<'_> {
                                 }
                                 return Ok(expansion.ty);
                             }
-                            super::Symbol::Function(_) => {
+                            symbol @ (super::Symbol::Function(_) | super::Symbol::Trait(_)) => {
                                 return Err(Diagnostic::new(
                                     syntax.span,
                                     "T001",
-                                    "a function is not a type",
+                                    if matches!(symbol, super::Symbol::Trait(_)) {
+                                        "a trait is not a value type"
+                                    } else {
+                                        "a function is not a type"
+                                    },
                                 ));
                             }
                         };

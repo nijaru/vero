@@ -16,6 +16,7 @@ pub(crate) enum Kind<'a> {
     Text(Vec<u8>),
     Fn,
     Impl,
+    Trait,
     For,
     Pub,
     MustUse,
@@ -155,6 +156,7 @@ fn scan<'a>(
             match word {
                 "fn" => Kind::Fn,
                 "impl" => Kind::Impl,
+                "trait" => Kind::Trait,
                 "for" => Kind::For,
                 "pub" => Kind::Pub,
                 "struct" => Kind::Struct,

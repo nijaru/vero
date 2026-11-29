@@ -265,6 +265,15 @@ impl Names<'_> {
                     None
                 }
                 ast::TypeArg::Type(ty) => {
+                    if let ast::TypeExprKind::Named { path, .. } = &ty.kind
+                        && let Ok(super::Symbol::Trait(_)) = self.symbol(module, path, ty.span)
+                    {
+                        return Err(Diagnostic::new(
+                            ty.span,
+                            "T010",
+                            "generic trait requirements are not supported yet",
+                        ));
+                    }
                     return Err(Diagnostic::new(
                         ty.span,
                         "T010",

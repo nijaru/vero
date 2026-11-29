@@ -214,6 +214,7 @@ impl Signature {
 }
 
 pub(crate) struct Implementation {
+    pub associated_types: Option<std::collections::BTreeMap<String, Ty>>,
     pub parameters: parameters::Parameters,
     pub type_requirements: Vec<parameters::TypeRequirement>,
     pub bounds: origins::Bounds,
@@ -251,6 +252,7 @@ pub struct CheckedProgram {
     pub(crate) records: Vec<Record>,
     pub(crate) enums: Vec<Enum>,
     pub(crate) signatures: Vec<Signature>,
+    pub(crate) trait_signatures: Vec<Signature>,
     pub(crate) functions: Vec<Function>,
     pub(crate) entry: Option<Entry>,
     pub(crate) warnings: Vec<crate::source::Diagnostic>,
@@ -349,6 +351,7 @@ impl CheckedProgram {
             Owner::Alias(id) => &self.alias_parameters[id].origins,
             Owner::Implementation(id) => &self.implementations[id].parameters.origins,
             Owner::Function(id) => &self.signatures[id].parameters.origins,
+            Owner::TraitMethod(id) => &self.trait_signatures[id].parameters.origins,
             Owner::Record(id) => &self.records[id].parameters.origins,
             Owner::Enum(id) => &self.enums[id].parameters.origins,
             Owner::Invocation(_) => unreachable!("invocation labels belong to elaboration scope"),
@@ -361,6 +364,7 @@ impl CheckedProgram {
             Owner::Record(id) => &self.records[id].parameters,
             Owner::Enum(id) => &self.enums[id].parameters,
             Owner::Function(id) => &self.signatures[id].parameters,
+            Owner::TraitMethod(id) => &self.trait_signatures[id].parameters,
             Owner::Implementation(id) => &self.implementations[id].parameters,
             Owner::Invocation(_) => {
                 unreachable!("invocation parameters belong to elaboration scope")

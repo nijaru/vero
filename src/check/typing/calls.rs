@@ -279,6 +279,51 @@ impl Elaborator<'_> {
                 }
                 return Ok(output);
             }
+            if let Some((method, prefix)) = path.names.split_last()
+                && let Some(Symbol::Trait(trait_id)) = self.values.symbol(prefix)
+            {
+                self.values.names.symbol(self.values.module, prefix, span)?;
+                path.check_applications(&[path.names.len()], span)?;
+                let receiver = match labels.first() {
+                    Some((0, _, _)) => labels
+                        .iter()
+                        .find_map(|(index, name, _)| (name == "self").then_some(*index)),
+                    _ => (!args.is_empty()).then_some(0),
+                }
+                .ok_or_else(|| {
+                    Diagnostic::new(span, "T001", "qualified trait call needs a receiver")
+                })?;
+                let ty = self.expr(&args[receiver], None, true, admitted)?;
+                let ty = self.resolved(&ty);
+                let mut head = &ty;
+                while let Ty::Reference { referent, .. } = head {
+                    head = referent;
+                }
+                if matches!(head, Ty::TypeVariable(_)) {
+                    for (index, argument) in args.iter().enumerate() {
+                        if index != receiver {
+                            self.expr(argument, None, true, admitted)?;
+                        }
+                    }
+                    return Ok(self.deferred(span));
+                }
+                let function = self
+                    .values
+                    .names
+                    .trait_member(&ty, method, self.values.module, Some(trait_id), span)?
+                    .expect("qualified lookup selects a method or reports why not");
+                return self.function_call(
+                    function,
+                    path.arguments_for(path.names.len()),
+                    None,
+                    None,
+                    args,
+                    labels,
+                    span,
+                    expected,
+                    admitted,
+                );
+            }
             if let Some(associated) = self.values.associated(&path, callee, span)? {
                 self.prepare_use(&associated.prefix)?;
                 let prefix = associated.prefix.application.ty.clone();
@@ -398,9 +443,20 @@ impl Elaborator<'_> {
                 positional_only()?;
                 return self.pointer_call(callee, args, span, expected, admitted);
             }
-            if let Some(member) = self.values.member(&receiver_ty, method, span)? {
+            let function = if let Some(member) = self.values.member(&receiver_ty, method, span)? {
+                Some(member.function)
+            } else {
+                self.values.names.trait_member(
+                    &receiver_ty,
+                    method,
+                    self.values.module,
+                    None,
+                    span,
+                )?
+            };
+            if let Some(function) = function {
                 return self.function_call(
-                    member.function,
+                    function,
                     explicit,
                     None,
                     Some((receiver_ty, method_callee.span)),
@@ -460,7 +516,11 @@ impl Elaborator<'_> {
         admitted: bool,
     ) -> Result<Ty> {
         let first = usize::from(receiver.is_some());
-        let params = &self.values.program.signatures[function].params;
+        let params = if let Some(method) = self.values.names.traits.requirement(function) {
+            &self.values.program.trait_signatures[method].params
+        } else {
+            &self.values.program.signatures[function].params
+        };
         let mut slots = vec![];
         if let Some(&(positional, _, _)) = labels.first() {
             slots = (first..first + args.len()).collect();

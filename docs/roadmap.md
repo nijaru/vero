@@ -128,17 +128,19 @@ from List[u8].
 The [parsed reload reduction](conformance.md#coverage-and-evidence-navigation)
 qualifies staged publication, syntax refusal and retry, and immediate recovery
 with one compact cache. Its indexed lookup remains in place. The same module's
-[inherent row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) qualifies
-retaining two document-backed rows after cursor cleanup, both inline and through
-an ordinary helper. Either retained row still blocks document replacement.
+[row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) uses a checked
+`Iterator` implementation with a document-backed associated item. Explicit `next`
+calls retain two rows after cursor cleanup, both inline and through a concrete
+helper. Either retained row still blocks document replacement.
 
-For ordinary iteration, start with checked trait declarations and coherent
-implementations with ordinary associated types and method selection, using
-explicit `next` calls before loop syntax. Neither the `Iterator` declaration nor
-`impl Iterator for Rows` parses. The specimen's `for line in ref self.lines` also
-does not parse and needs the checked `IntoIterator`/`Iterator` protocol, not a
-special case for List. The full driver still needs declaration-owned type defaults,
-observer callables and resumable output.
+Next, check an extracted `I: Iterator` helper with a rigid `I.Item`. The method
+can produce an item not supplied by an ordinary incoming owner; do not treat it
+as a forwarded input or an impossible output case. Carry the selected trait
+evidence through checked instantiation along with the ownership and retained
+loans of the produced item. Qualify that route before blanket `IntoIterator`
+implementations and `for ... in`. The specimen's loop needs the checked protocol,
+not a special case for List. The full driver still needs declaration-owned type
+defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
@@ -612,8 +614,8 @@ Keep fixed-result helpers usable without a universal producer interface. Use the
 existing programs rather than expanding the corpus to qualify each feature in isolation.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
-displacement routes without treating them as delivery of Iterator traits, for-loop
-syntax or general opaque-family lending/publication. Their exact admitted shapes
+displacement routes without treating concrete trait calls as delivery of generic
+trait-bound iteration, for-loop syntax or general opaque-family lending/publication. Their exact admitted shapes
 belong to the [current reference](language.md), with source-specific routes in
 [conformance](conformance.md#coverage-and-evidence-navigation). Preserve actual
 slot leases, suspended parents, backing owners and eager argument cleanup while

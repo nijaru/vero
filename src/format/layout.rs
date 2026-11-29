@@ -243,6 +243,7 @@ fn class(kind: &Kind<'_>) -> Class {
         Kind::Ref | Kind::Mut => Class::Access,
         Kind::Fn
         | Kind::Impl
+        | Kind::Trait
         | Kind::Pub
         | Kind::Struct
         | Kind::Enum

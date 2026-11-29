@@ -34,6 +34,7 @@ fn front_end(
         records: vec![],
         enums: vec![],
         signatures: vec![],
+        trait_signatures: vec![],
         functions: vec![],
         entry: None,
         warnings: vec![],
@@ -94,6 +95,7 @@ fn front_end(
         local_members: &[BTreeMap::new()],
         symbols: vec![symbols],
         methods: Default::default(),
+        traits: Default::default(),
         aliases: aliases::Aliases::new(definitions),
     };
     names.resolve_aliases(&program)?;
@@ -431,6 +433,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
         local_members: &[],
         symbols: vec![],
         methods: Default::default(),
+        traits: Default::default(),
         aliases: aliases::Aliases::new(vec![]),
     };
     let span = crate::source::Span {

@@ -930,6 +930,16 @@ ordinary function signature/body pipeline and resolved function IDs; private
 member lookup precedes explicit argument evaluation. Candidate alias lookup
 reads its template without creating an application or new inference variables.
 
+`check/traits.rs` registers ordinary trait declarations and checks nominal-wide
+implementation heads. Trait requirement signatures share the header pipeline,
+but their rigid Self and associated slots live in a namespace separate from
+executable functions. Conformance substitutes the implementation's checked types,
+aligns method origin binders, and proves that the override adds no preconditions.
+Lookup selects a checked function ID from the receiver's nominal head and
+the lexical or qualified trait identity. The call uses the substituted requirement
+and the existing preparation, effects, and native instance machinery. There is
+no trait-specific lowering or runtime dispatch table.
+
 Associated-function type prefixes constrain the implementation target before
 argument preparation, independently of the function's result type. These
 constraints and inherited bounds enter the ordinary origin solver, not DATA or

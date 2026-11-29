@@ -63,6 +63,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         alias_parameters: vec![],
         records: vec![],
         enums: vec![],
+        trait_signatures: vec![],
         signatures: vec![Signature {
             implementation: None,
             list_operation: None,
@@ -93,6 +94,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         local_members: &[],
         symbols: vec![],
         methods: Default::default(),
+        traits: Default::default(),
         aliases: crate::check::aliases::Aliases::new(vec![]),
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();

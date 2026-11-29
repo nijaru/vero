@@ -26,6 +26,7 @@ fn lending_candidate_queries_do_not_anchor_flexible_origins() {
         symbols: vec![BTreeMap::new()],
         aliases: Aliases::new(vec![]),
         methods: BTreeMap::new(),
+        traits: Default::default(),
     };
     let crate::ast::Decl::Function(syntax) = &inputs[0].syntax.declarations[2] else {
         unreachable!()

@@ -47,7 +47,20 @@ impl Plan {
                 }
             }
             Decl::Function(function) => self.function(function, tokens),
+            Decl::Trait {
+                associated,
+                methods,
+                span,
+                ..
+            } => {
+                self.data(*span, tokens);
+                self.associated_types(associated, tokens);
+                for method in methods {
+                    self.function_header(method, tokens);
+                }
+            }
             Decl::Implementation {
+                kind,
                 ty,
                 functions,
                 span,
@@ -55,9 +68,26 @@ impl Plan {
             } => {
                 self.data(*span, tokens);
                 self.ty(ty, tokens);
+                if let crate::ast::ImplementationKind::Trait {
+                    contract,
+                    associated,
+                } = kind
+                {
+                    self.ty(contract, tokens);
+                    self.associated_types(associated, tokens);
+                }
                 for function in functions {
                     self.function(function, tokens);
                 }
+            }
+        }
+    }
+
+    fn associated_types(&mut self, types: &[crate::ast::AssociatedType], tokens: &Tokens) {
+        for ty in types {
+            self.before.insert(ty.span.start);
+            if let Some(value) = &ty.value {
+                self.ty(value, tokens);
             }
         }
     }
@@ -70,6 +100,11 @@ impl Plan {
     }
 
     fn function(&mut self, function: &Function, tokens: &Tokens) {
+        self.function_header(&function.header, tokens);
+        self.block(&function.body, tokens);
+    }
+
+    fn function_header(&mut self, function: &crate::ast::FunctionHeader, tokens: &Tokens) {
         self.before.insert(function.span.start);
         for param in &function.params {
             self.ty(&param.ty, tokens);
@@ -77,7 +112,6 @@ impl Plan {
         if let Some(result) = &function.result {
             self.ty(result, tokens);
         }
-        self.block(&function.body, tokens);
     }
 
     fn ty(&mut self, ty: &TypeExpr, tokens: &Tokens) {
