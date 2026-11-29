@@ -707,6 +707,15 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `47ca934`, macOS arm64 passed all 1,151 workspace tests in both debug and
+release with Rust 1.100.1 and Homebrew LLVM 23.1.6. The totals include 272
+library, 29 bounded-model, four inspection, 54 native, one runtime launcher,
+and 791 semantic tests per profile. Workspace and standalone runtime formatting
+and strict Clippy, local documentation checks, the records CLI gates, and both
+explicit-release resource examples passed. The inspection suite verifies a
+library target without `main` or native tools. No Linux, `List.pop`, or general
+non-publishing `Drop` qualification is implied.
+
 The parameterized trait implementation passed 1,131 workspace tests per profile
 on macOS arm64 (Rust 1.100.1, LLVM 23.1.6). Both profiles checked, built, and ran
 the owned cursor, ran the document cursor, and passed the records CLI gates.
