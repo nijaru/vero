@@ -95,8 +95,7 @@ impl FunctionChecker<'_> {
         // Freeze actual DATA, lineage and slot guards before retiring this
         // occurrence. Remaining sibling roles still belong to the named owner.
         let order = self
-            .storage(&place.root)
-            .and_then(|stored| stored.ordered_members(&place.fields))
+            .list_member_order(&place)
             .filter(|members| members.len() <= super::list_members::FINITE_MEMBER_INVENTORY)
             .map(<[_]>::to_vec);
         let mut value = self.acquisition(value, ExprKind::Move);

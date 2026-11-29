@@ -2261,8 +2261,11 @@ Matching its result can retain this distinction through a local binding and move
 after dropping the refused lease, its pool can be checked out while the earlier
 members remain in the list. This works for the lease examples with either owned
 or borrowed buffer payloads. A failed first push also permits normal cleanup
-of the still-empty list on early return. Selecting the tag does not undo
-intervening writes.
+of the still-empty list on early return. When an exact local list has a known
+prefix and the append would leave at most two members, matching the outcome
+can also recover the order: success adds the tail, refusal keeps just the
+prefix. The known order supports a later pop or local move into an explicit
+lease drain. Selecting the tag does not undo intervening writes.
 Replacing the result does not make the new tag evidence about the original call.
 In the checked three-lease case, another direct append of an independent lease
 can run before selecting the saved result; selecting the earlier refusal keeps

@@ -563,9 +563,11 @@ projections remain outside the baseline.
    drain of `List[Lease[T]]` now checks cleanup of opaque payloads on early
    exits. Ordinary calls now preserve disjoint exclusive payloads across
    recheckout for two known members with closed optional slots and no hooks,
-   including after a local move. Unknown membership, larger inventories, and
-   cleanup effects beyond this route still need a publication proof. Generic
-   disposal is not a substitute for release.
+   including after direct fallible appends whose outcomes are handled before
+   a local move. The exclusive borrowed-buffer witness still needs ordinary
+   forwarding to preserve a finite inventory without promising a specific
+   order or routing. Larger inventories and custom cleanup effects need
+   further proof. Generic disposal is not a substitute for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

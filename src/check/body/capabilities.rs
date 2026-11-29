@@ -248,6 +248,11 @@ impl Frame {
         self.values.clear_roles(view);
     }
 
+    pub fn append_succeeded(&self, position: &Position) -> Option<bool> {
+        let tag = self.values.exact_discriminant(position)?;
+        Some(tag == crate::ir::Tag::Ok.number())
+    }
+
     pub fn set_discriminant(&mut self, position: Position, tag: usize) {
         self.values.set_discriminant(position, tag);
     }

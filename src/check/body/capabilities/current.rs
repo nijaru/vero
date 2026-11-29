@@ -123,6 +123,14 @@ impl Current {
         self.discriminants.keys()
     }
 
+    pub fn exact_discriminant(&self, position: &Position) -> Option<usize> {
+        let tags = self.discriminants.get(position)?;
+        if tags.len() != 1 {
+            return None;
+        }
+        tags.first().copied().flatten()
+    }
+
     pub fn set_discriminant(&mut self, position: Position, tag: usize) {
         self.install_fact(position, FactId::Discriminant(Some(tag)));
     }

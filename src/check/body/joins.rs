@@ -148,6 +148,9 @@ impl FunctionChecker<'_> {
                 owner = parent;
             }
             let contents = match owner {
+                Position::OrderedMember(base, ordinal, _) => {
+                    return snapshot.absent_ordered_member(base, *ordinal);
+                }
                 Position::Local(local, path) => {
                     let Some(state) = snapshot.locals.get(local) else {
                         return false;

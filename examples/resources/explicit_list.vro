@@ -36,8 +36,17 @@ fn borrowed_batch() {
     var first = loans.Pool.new(mut a)
     var second = loans.Pool.new(mut b)
     var pending = List[_].new()
-    pending.push(first.checkout().unwrap())
-    pending.push(second.checkout().unwrap())
+    pending.try_push(first.checkout().unwrap()) catch refusal => {
+        refusal.item.release()
+        return
+    }
+    let inserted = pending.try_push(second.checkout().unwrap())
+    let saved = move inserted
+    saved catch refusal => {
+        refusal.item.release()
+        loans.release_all(pending)
+        return
+    }
     let batch = pending
     loans.release_all(batch)
 

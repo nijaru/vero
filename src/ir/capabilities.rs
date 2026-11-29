@@ -212,6 +212,8 @@ pub enum Position {
     // Observation of the actual member at this ordinal of one known list.
     // It is not a source-addressable Element or an additional retained value.
     OrderedMember(Shared<super::Place>, usize, Vec<Component>),
+    // Owner of the tag observation for the current conditional tail.
+    ListAppend(Shared<super::Place>),
     // Ephemeral substitutions must not share span-only names across binders.
     Scoped(Shared<MemberScope>, Shared<Position>),
     Expression(Span, Vec<Component>),
@@ -246,7 +248,7 @@ impl Position {
     pub fn within(&self, scope: &MemberScope) -> bool {
         match self {
             Self::Member(member, _) => member.within(scope),
-            Self::OrderedMember(base, ..) => base.root.within(scope),
+            Self::OrderedMember(base, ..) | Self::ListAppend(base) => base.root.within(scope),
             Self::Scoped(member, position) => member.within(scope) || position.within(scope),
             Self::Referent(owner, _) | Self::Loaded(_, owner) | Self::Discriminant(owner) => {
                 owner.within(scope)
@@ -294,6 +296,7 @@ impl Position {
                 return source.is_repeated();
             }
             Self::Selected(_, _, target) => return Self::repeated_storage(target),
+            Self::ListAppend(base) => return Self::repeated_storage(base),
             Self::Effect(site, port, _) => {
                 return site.is_repeated()
                     || match port {

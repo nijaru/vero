@@ -127,6 +127,23 @@ impl Descriptor {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MemberOrder {
+    members: Shared<Vec<Borrowing>>,
+    // If present, the last member exists only on the append's success row.
+    append: Option<Position>,
+}
+
+impl MemberOrder {
+    fn observations(&self) -> impl Iterator<Item = &Position> {
+        self.append.iter().chain(
+            self.members
+                .iter()
+                .flat_map(|member| member.positions().chain(member.discriminants.values())),
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Borrowing {
     components: BTreeMap<Vec<Component>, Descriptor>,
@@ -139,7 +156,7 @@ pub(crate) struct Borrowing {
     // Exact storage refinement, not another set of held owners. Only the
     // canonical collection reads this order, and ordinary value projection
     // or transport uses the Element inventory without the refinement.
-    ordered_members: BTreeMap<Vec<Component>, Shared<Vec<Self>>>,
+    ordered_members: BTreeMap<Vec<Component>, MemberOrder>,
     pub presence: super::presence::Presence,
 }
 
@@ -208,28 +225,69 @@ impl Borrowing {
                 self.ordered_members
                     .iter()
                     .filter(move |(base, _)| base.starts_with(prefix))
-                    .flat_map(|(_, members)| {
-                        members.iter().flat_map(|member| {
-                            member.positions().chain(member.discriminants.values())
-                        })
-                    }),
+                    .flat_map(|(_, order)| order.observations()),
             )
     }
 
     pub fn ordered_members(&self, base: &[Component]) -> Option<&[Self]> {
-        self.ordered_members
-            .get(base)
-            .map(|members| members.as_slice())
+        self.resolve_member_order(base, |_| None)
+    }
+
+    pub fn resolve_member_order(
+        &self,
+        base: &[Component],
+        appended: impl FnOnce(&Position) -> Option<bool>,
+    ) -> Option<&[Self]> {
+        let order = self.ordered_members.get(base)?;
+        if let Some(outcome) = &order.append
+            && !appended(outcome)?
+        {
+            return order.members.split_last().map(|(_, prefix)| prefix);
+        }
+        Some(&order.members)
     }
 
     pub fn set_member_order(&mut self, base: Vec<Component>, members: Vec<Self>) {
+        self.install_member_order(base, members, None);
+    }
+
+    pub fn set_append_order(
+        &mut self,
+        base: Vec<Component>,
+        members: Vec<Self>,
+        outcome: Position,
+    ) {
+        assert!(!members.is_empty(), "a conditional append has a tail");
+        self.install_member_order(base, members, Some(outcome));
+    }
+
+    fn install_member_order(
+        &mut self,
+        base: Vec<Component>,
+        members: Vec<Self>,
+        append: Option<Position>,
+    ) {
         assert!(!base.contains(&Component::Element), "one exact collection");
         assert!(
             members
                 .iter()
                 .all(|member| member.ordered_members.is_empty())
         );
-        self.ordered_members.insert(base, members.into());
+        self.ordered_members.insert(
+            base,
+            MemberOrder {
+                members: members.into(),
+                append,
+            },
+        );
+    }
+
+    pub fn remove_member_order(&mut self, base: &[Component]) -> BTreeSet<Position> {
+        self.ordered_members
+            .remove(base)
+            .map_or_else(BTreeSet::new, |order| {
+                order.observations().cloned().collect()
+            })
     }
 
     pub fn forget_member_order(&mut self, path: &[Component]) {

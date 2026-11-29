@@ -5,7 +5,7 @@ use crate::ir::loans::{Access, Site, Target};
 use crate::ir::{
     Builtin, Call, Expr, ExprKind, Passing, Place, PlaceRoot, PreparedOperand, Tag, Ty,
 };
-use crate::source::{Diagnostic, Result, Span};
+use crate::source::{Result, Span};
 
 impl FunctionChecker<'_> {
     pub(super) fn constructor(&mut self, span: Span) -> Result<(Tag, Ty, Option<Ty>)> {
@@ -161,11 +161,11 @@ impl FunctionChecker<'_> {
         // Require exclusive access even on no-op paths: reserve can relocate
         // slots, push can initialize them, and pop can move from them.
         self.writable(&place, receiver.span)?;
+        let Ty::Reference { referent, .. } = &receiver.ty else {
+            unreachable!("checked List receiver")
+        };
         let item = match operation {
             ListOperation::Pop { some, none } => {
-                let Ty::Reference { referent, .. } = &receiver.ty else {
-                    unreachable!("checked List.pop receiver")
-                };
                 return self.pop_list_member(&place, referent, (some, none), output, span);
             }
             ListOperation::Reserve | ListOperation::TryReserve(_) => {
@@ -175,7 +175,8 @@ impl FunctionChecker<'_> {
                 let value = value.expect("checked push item");
                 // Only insertion returns. The fatal path never cleans up.
                 self.consume_temporary(value);
-                self.append_list_member(receiver, value)?;
+                let order = self.before_list_append(&place, referent);
+                self.append_list_member(&place, referent, value, order)?;
                 return Ok(Borrowing::default());
             }
             ListOperation::TryPush { item, .. } => item,
@@ -184,6 +185,7 @@ impl FunctionChecker<'_> {
         let value = value.expect("checked try_push item");
         // Both returning exits transfer the acquired input. Neither destroys it.
         self.consume_temporary(value);
+        let before = self.before_list_append(&place, referent);
         let base = self.snapshot();
         let witness = value.borrowing.has_capabilities().then(|| {
             crate::ir::capabilities::Position::Discriminant(
@@ -199,11 +201,15 @@ impl FunctionChecker<'_> {
             error.locate_discriminant(vec![], witness.clone());
         }
         let refusal = self.snapshot();
-        self.append_list_member(receiver, value)?;
-        if let Some(witness) = witness {
+        let stored = self.append_list_member(&place, referent, value, before)?;
+        let order = witness
+            .as_ref()
+            .and(stored)
+            .and_then(|base| self.finite_append_order(&base).map(|order| (base, order)));
+        if let Some(witness) = &witness {
             self.capabilities
                 .set_discriminant(witness.clone(), Tag::Ok.number());
-            success.locate_discriminant(vec![], witness);
+            success.locate_discriminant(vec![], witness.clone());
         }
         let appended = self.snapshot();
 
@@ -214,44 +220,17 @@ impl FunctionChecker<'_> {
         error.presence.select(&[], Tag::Err.number());
         // Use the ordinary synchronized value/storage join. An unresolved
         // receiver remains conservative, as in source reserve + push branches.
-        Ok(self.join(
+        let result = self.join(
             &base,
             &[appended, refusal],
             span,
             &[Some(&success), Some(&error)],
             Some(output),
-        ))
-    }
-
-    fn append_list_member(&mut self, receiver: &Expr, value: &Expr) -> Result<()> {
-        let Ty::Reference { referent, .. } = &receiver.ty else {
-            unreachable!("checked List receiver")
-        };
-        let place = self.referent_place(receiver);
-        let before = self.before_list_append(&place, referent);
-        if !value.borrowing.is_empty() {
-            if self.ephemeral_borrow(self.retained_places(value.borrowing.positions().cloned())) {
-                return Err(Diagnostic::new(
-                    value.span,
-                    "B003",
-                    "a collection cannot retain a temporary owner; bind the owner first",
-                ));
-            }
-            self.retain_origin_evidence(&value.ty, &value.borrowing, true);
-            self.validate_inference(value.span)?;
-            self.store_contents(
-                &place,
-                &[crate::ir::borrowing::Component::Element],
-                &value.borrowing,
-                true,
-                value.span,
-            )?;
+        );
+        if let (Some((base, order)), Some(witness)) = (order, witness) {
+            self.record_conditional_append(base, order, &witness);
         }
-        // Join against the old population before widening it. An empty
-        // collection contributes no invented member graph.
-        self.insert_member_presence(&place, referent, &value.borrowing);
-        self.record_list_append(before, &value.borrowing);
-        Ok(())
+        Ok(result)
     }
 
     fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {

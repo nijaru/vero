@@ -124,7 +124,15 @@ graphs. Hosted push appends on its only returning path; fallible push joins
 insertion and actual-owner refusal after argument activation. Only insertion
 changes the collection. The checked standard declarations must delegate directly
 to their own primitives. A saved outcome can select current correlated facts, not replay an
-earlier storage state. When cleanup of an exact list finds a mandatory member
+earlier storage state. For an exact local or temporary base with a known
+prefix and at most two members after insertion, the checker keeps a conditional
+ordinal tail. A storage-local tag observation shares the outcome's Current
+choice. Inactive ordinals contribute absence at the join, not unknown DATA.
+Resolving the tag makes the order available to pop or whole local acquisition;
+later writes invalidate the observation rather than replaying a prefix.
+Overlapping an unresolved append with another append discards the ordinal
+refinement before updating the canonical Element inventory. When cleanup of an
+exact list finds a mandatory member
 descriptor provably absent in every remaining world, there is no member hook to
 check, even if the joined shape still describes possible members. Missing DATA or
 an absent field behind a variant or nested collection is not this proof.

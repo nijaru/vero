@@ -227,6 +227,49 @@ fn main() { exercise(false) }
 }
 
 #[test]
+fn saved_append_selects_the_tail_without_replaying_a_later_element_write() {
+    let source = r#"
+fn main() {
+    var first: int = 1
+    var second: int = 2
+    var replacement: int = 3
+    var items = List[_].new()
+    items.push(ref first)
+    let result = items.try_push(ref second)
+    let saved = move result
+    match saved {
+        Ok(()) => {
+            let tail = items.pop().unwrap()
+            assert(deref tail == 2)
+            second = 20
+            assert(deref items[0] == 1 and second == 20)
+        },
+        Err(refused) => {
+            assert(deref refused.item == 2)
+            let tail = items.pop().unwrap()
+            assert(deref tail == 1 and items.len() == 0)
+        },
+    }
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "append-tail");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let invalid = source
+        .replace(
+            "    match saved {",
+            "    items[0] = ref replacement\n    match saved {",
+        )
+        .replace("            second = 20", "            replacement = 4")
+        .replace(
+            "deref items[0] == 1 and second == 20",
+            "deref items[0] == 3",
+        );
+    crate::rejected_at(&invalid, "B002", "live loan", "replacement = 4");
+}
+
+#[test]
 fn pop_preserves_the_selected_address_and_nested_population() {
     let source = r#"
 fn selected(right: bool) {

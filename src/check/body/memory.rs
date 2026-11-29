@@ -36,6 +36,31 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    pub(super) fn absent_ordered_member(&self, base: &Place, ordinal: usize) -> bool {
+        let Some(stored) = canonical_storage(
+            &base.root,
+            &self.locals,
+            &self.incoming,
+            &self.temporaries,
+            &self.members,
+        ) else {
+            return false;
+        };
+        let order = stored.resolve_member_order(&base.fields, |outcome| {
+            self.capabilities.append_succeeded(outcome)
+        });
+        // An absent ordinal supplies no descriptor. An unknown order,
+        // however, is not evidence that any real member disappeared.
+        order.map_or_else(
+            || {
+                let mut element = base.fields.clone();
+                element.push(Component::Element);
+                !stored.presence.may_contain(&element)
+            },
+            |members| ordinal >= members.len(),
+        )
+    }
+
     pub(super) fn retain_current(
         &mut self,
         prepared: impl IntoIterator<Item = crate::ir::capabilities::Position>,

@@ -4,7 +4,7 @@
 use super::FunctionChecker;
 use crate::{
     ir::{
-        Place, Tag, Ty,
+        Expr, Place, PlaceRoot, Tag, Ty,
         borrowing::{Borrowing, Component},
         capabilities::Position,
     },
@@ -25,9 +25,16 @@ impl FunctionChecker<'_> {
         Some(base.clone())
     }
 
+    pub(super) fn list_member_order(&self, base: &Place) -> Option<&[Borrowing]> {
+        self.storage(&base.root)?
+            .resolve_member_order(&base.fields, |outcome| {
+                self.capabilities.append_succeeded(outcome)
+            })
+    }
+
     fn known_list_members(&self, base: &Place) -> Option<Vec<Borrowing>> {
         let storage = self.storage(&base.root)?;
-        if let Some(members) = storage.ordered_members(&base.fields) {
+        if let Some(members) = self.list_member_order(base) {
             return Some(members.to_vec());
         }
         let mut member_path = base.fields.clone();
@@ -36,7 +43,7 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn before_list_append(
-        &self,
+        &mut self,
         place: &Place,
         list: &Ty,
     ) -> Option<(Place, Vec<Borrowing>)> {
@@ -44,21 +51,80 @@ impl FunctionChecker<'_> {
             return None;
         }
         let base = self.list_base(place)?;
-        let members = self.known_list_members(&base)?;
-        Some((base, members))
+        if let Some(members) = self.known_list_members(&base) {
+            return Some((base, members));
+        }
+        // We do not maintain an order across independent appends. Forget
+        // obsolete ordinal views before the current Element overlay, which
+        // can still preserve correlation with a saved result.
+        let retired = self
+            .storage_mut(&base.root)
+            .remove_member_order(&base.fields);
+        self.capabilities.forget(&retired);
+        None
     }
 
-    pub(super) fn record_list_append(
+    pub(super) fn append_list_member(
         &mut self,
+        place: &Place,
+        list: &Ty,
+        value: &Expr,
         before: Option<(Place, Vec<Borrowing>)>,
-        value: &Borrowing,
-    ) {
+    ) -> Result<Option<Place>> {
+        if !value.borrowing.is_empty() {
+            if self.ephemeral_borrow(self.retained_places(value.borrowing.positions().cloned())) {
+                return Err(Diagnostic::new(
+                    value.span,
+                    "B003",
+                    "a collection cannot retain a temporary owner; bind the owner first",
+                ));
+            }
+            self.retain_origin_evidence(&value.ty, &value.borrowing, true);
+            self.validate_inference(value.span)?;
+            self.store_contents(
+                place,
+                &[Component::Element],
+                &value.borrowing,
+                true,
+                value.span,
+            )?;
+        }
+        // Join against the old population before widening it. An empty
+        // collection contributes no invented member graph.
+        self.insert_member_presence(place, list, &value.borrowing);
         let Some((base, mut members)) = before else {
-            return;
+            return Ok(None);
         };
-        members.push(self.freeze_ordered_member(&base, members.len(), value));
+        members.push(self.freeze_ordered_member(&base, members.len(), &value.borrowing));
         self.storage_mut(&base.root)
-            .set_member_order(base.fields, members);
+            .set_member_order(base.fields.clone(), members);
+        Ok(Some(base))
+    }
+
+    pub(super) fn finite_append_order(&self, base: &Place) -> Option<Vec<Borrowing>> {
+        if !matches!(base.root, PlaceRoot::Local(_) | PlaceRoot::Temporary(_)) {
+            return None;
+        }
+        let order = self.storage(&base.root)?.ordered_members(&base.fields)?;
+        (order.len() <= FINITE_MEMBER_INVENTORY).then(|| order.to_vec())
+    }
+
+    pub(super) fn record_conditional_append(
+        &mut self,
+        base: Place,
+        members: Vec<Borrowing>,
+        witness: &Position,
+    ) {
+        // The storage observation has its own coordinate, so evaluating the
+        // same expression again cannot retag this list or earlier result copies.
+        let outcome = Position::Discriminant(Position::ListAppend(base.clone().into()).into());
+        if self
+            .capabilities
+            .copy_discriminant(outcome.clone(), witness)
+        {
+            self.storage_mut(&base.root)
+                .set_append_order(base.fields, members, outcome);
+        }
     }
 
     pub(super) fn relocate_list_order(
