@@ -21,12 +21,18 @@ pub(super) struct Traits {
     overrides: BTreeMap<usize, usize>,
 }
 
-struct Trait {
-    module: usize,
+pub(super) struct Trait {
+    pub(super) module: usize,
     name: String,
-    public: bool,
-    associated: Vec<String>,
-    methods: BTreeMap<String, usize>,
+    pub(super) public: bool,
+    pub(super) associated: Vec<String>,
+    pub(super) methods: BTreeMap<String, usize>,
+}
+
+impl Traits {
+    pub(super) fn into_declarations(self) -> Vec<Trait> {
+        self.declarations
+    }
 }
 
 struct Implementation {

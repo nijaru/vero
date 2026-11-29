@@ -38,6 +38,13 @@ cargo run --locked -- run examples/records/lookup -- examples/records/input.txt 
 cargo run --locked -- test --project examples/records/vero.toml
 ```
 
+Run `cargo test --locked --test inspect` for declaration inspection. The CLI
+tests remove native tools from the process environment and check a library with
+no `main`, symbolic bounds and binder roles in text and JSON, directory target
+routing with per-file import scopes, renamed re-exports without private fields or
+members, and the ordinary checker diagnostic with no partial JSON on failure.
+This does not qualify node lookup or stable API artifacts.
+
 The local directory-module route is exercised by
 `cargo test --locked --test native project_cli_checks_directory_modules_and_preserves_private_helpers`.
 It checks a library directory and runs a separate caller from an unrelated working

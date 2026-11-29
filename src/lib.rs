@@ -82,11 +82,18 @@ pub fn format_file(path: &Path, write: bool) -> Result<(String, bool), String> {
 
 pub struct Compilation {
     program: CheckedProgram,
+    interface: check::interface::Interface,
     sources: Vec<source::Source>,
     manifests: Vec<PathBuf>,
 }
 
 impl Compilation {
+    /// Inspect declarations in the checked target module, optionally as JSON.
+    /// This neither prepares native output nor requires an executable entry.
+    pub fn inspect(&self, declaration: Option<&str>, json: bool) -> Result<String, String> {
+        self.interface.inspect(&self.program, declaration, json)
+    }
+
     pub fn source_count(&self) -> usize {
         self.sources.len()
     }
@@ -170,10 +177,11 @@ pub fn compile_filtered_tests(
 }
 
 fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {
-    let program = check::check_modules(&graph.inputs, &graph.module_owners)
+    let (program, interface) = check::check_modules(&graph.inputs, &graph.module_owners)
         .map_err(|error| source::render(&graph.sources, &error))?;
     Ok(Compilation {
         program,
+        interface,
         sources: graph.sources,
         manifests: graph.manifests,
     })

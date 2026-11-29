@@ -15,6 +15,8 @@ struct Vero {
 enum Commands {
     /// Parse, resolve, and type/access-check a source graph; main is optional.
     Check(Check),
+    /// Show the checked target module interface; no native tools or main required.
+    Inspect(Inspect),
     /// Format a source file, or check or rewrite a directory tree.
     Fmt(Format),
     /// Build a native executable from the checked program.
@@ -36,6 +38,25 @@ struct Check {
     /// List the checked source files, including embedded standard sources.
     #[usage(long)]
     list_sources: bool,
+    #[usage(value_hint = usage::ValueHint::FilePath)]
+    source: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct Inspect {
+    /// Select directory modules within this explicit local source root.
+    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
+    source_root: Option<PathBuf>,
+    /// Select a vero.toml project instead of discovering one from the source target.
+    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
+    project: Option<PathBuf>,
+    /// Show one declaration in the target module, or an inherent member (Type.method).
+    #[usage(long, value_name = "NAME")]
+    decl: Option<String>,
+    /// Emit the inspection as JSON (not a stable API artifact).
+    #[usage(long)]
+    json: bool,
+    /// A source file or directory module; defaults to the project's entry.
     #[usage(value_hint = usage::ValueHint::FilePath)]
     source: Option<PathBuf>,
 }
@@ -180,6 +201,21 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             } else {
                 println!("checked {} source file(s)", compilation.source_count());
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Inspect(command) => {
+            let (_, compilation) = compile(
+                command.source.as_deref(),
+                command.source_root.as_deref(),
+                command.project.as_deref(),
+            )?;
+            report_warnings(&compilation);
+            let view = compilation.inspect(command.decl.as_deref(), command.json)?;
+            use std::io::Write;
+            std::io::stdout()
+                .lock()
+                .write_all(view.as_bytes())
+                .map_err(|error| format!("cannot print checked interface: {error}"))?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Fmt(command) => {

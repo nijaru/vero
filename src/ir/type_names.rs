@@ -12,12 +12,23 @@ use super::{
 
 impl CheckedProgram {
     pub(crate) fn type_name(&self, ty: &Ty) -> String {
-        TypeNames::new(self, ty).ty(ty)
+        TypeNames::new(self, ty, None).ty(ty)
     }
+
+    pub(crate) fn interface_type_name(&self, ty: &Ty, spelling: &dyn TypeSpelling) -> String {
+        TypeNames::new(self, ty, Some(spelling)).ty(ty)
+    }
+}
+
+pub(crate) trait TypeSpelling {
+    fn nominal_name(&self, ty: &Ty) -> String;
+    fn origin_name(&self, origin: Origin) -> String;
+    fn show_requirement(&self, requirement: &TypeRequirement) -> bool;
 }
 
 struct TypeNames<'a> {
     program: &'a CheckedProgram,
+    spelling: Option<&'a dyn TypeSpelling>,
     reserved: BTreeSet<String>,
     scopes: Vec<OriginScope>,
     next_origin: usize,
@@ -41,9 +52,10 @@ fn pending_identity_owner((longer, shorter): (Origin, Origin)) -> Option<Owner> 
 }
 
 impl<'a> TypeNames<'a> {
-    fn new(program: &'a CheckedProgram, ty: &Ty) -> Self {
+    fn new(program: &'a CheckedProgram, ty: &Ty, spelling: Option<&'a dyn TypeSpelling>) -> Self {
         let mut names = Self {
             program,
+            spelling,
             reserved: BTreeSet::new(),
             scopes: vec![],
             next_origin: 0,
@@ -90,7 +102,7 @@ impl<'a> TypeNames<'a> {
                     ..
                 }
         ) {
-            self.reserved.insert(self.program.origin_name(origin));
+            self.reserved.insert(self.origin(origin));
         }
     }
 
@@ -128,7 +140,10 @@ impl<'a> TypeNames<'a> {
         }
         // Standalone components can contain free bound origins. Keep their
         // explicit depth/index notation rather than inventing a local binder.
-        self.program.origin_name(origin)
+        match self.spelling {
+            Some(spelling) => spelling.origin_name(origin),
+            None => self.program.origin_name(origin),
+        }
     }
 
     fn ty(&mut self, ty: &Ty) -> String {
@@ -176,8 +191,8 @@ impl<'a> TypeNames<'a> {
             Ty::Result(ok, error) => {
                 format!("Result[{}, {}]", self.ty(ok), self.ty(error))
             }
-            Ty::Record(id, args) => self.application(&self.program.records[*id].name, args),
-            Ty::Enum(id, args) => self.application(&self.program.enums[*id].name, args),
+            Ty::Record(id, args) => self.nominal(ty, &self.program.records[*id].name, args),
+            Ty::Enum(id, args) => self.nominal(ty, &self.program.enums[*id].name, args),
         }
     }
 
@@ -203,10 +218,12 @@ impl<'a> TypeNames<'a> {
                 format!("origin {}: {}", self.origin(longer), self.origin(shorter))
             })
             .collect();
+        let spelling = self.spelling;
         predicates.extend(
             contract
                 .type_requirements
                 .iter()
+                .filter(|required| spelling.is_none_or(|s| s.show_requirement(required)))
                 .map(|required| match required {
                     TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
                     TypeRequirement::Sized(ty) => format!("{}: Sized", self.ty(ty)),
@@ -234,6 +251,13 @@ impl<'a> TypeNames<'a> {
         let result = self.ty(&contract.result);
         self.scopes.pop();
         format!("{prefix}fnptr({params}) -> {result}")
+    }
+
+    fn nominal(&mut self, ty: &Ty, name: &str, args: &[Argument]) -> String {
+        match self.spelling {
+            Some(spelling) => self.application(&spelling.nominal_name(ty), args),
+            None => self.application(name, args),
+        }
     }
 
     fn application(&mut self, name: &str, args: &[Argument]) -> String {

@@ -13,6 +13,7 @@ mod flow;
 mod function_pointers;
 mod headers;
 mod inference;
+pub(crate) mod interface;
 mod invocation;
 mod methods;
 mod parameters;
@@ -73,12 +74,15 @@ struct FunctionDefinition<'a> {
 
 pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let module_owners: Vec<_> = (0..inputs.len()).collect();
-    check_modules(inputs, &module_owners)
+    check_modules(inputs, &module_owners).map(|(program, _)| program)
 }
 
 // Each input retains its lexical import scope. The owner table maps it to the
 // representative input of its declaration namespace and privacy boundary.
-pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result<CheckedProgram> {
+pub(crate) fn check_modules(
+    inputs: &[Input],
+    module_owners: &[usize],
+) -> Result<(CheckedProgram, interface::Interface)> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
         implementations: vec![],
@@ -395,7 +399,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
         aliases::template_supported(&program, &Ty::Enum(id, arguments), *span, false)?;
     }
     // Copy requirements observe final affinity, including late Drop hooks.
-    names.check_aliases(&program)?;
+    let alias_headers = names.check_aliases(&program)?;
     for (id, declaration) in program.records.iter().enumerate() {
         parameters::validate_requirements(
             &program,
@@ -475,7 +479,8 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
     program.functions = function_drafts;
     program.warnings = warnings;
     ir::instances::validate_recursion(&program)?;
-    Ok(program)
+    let interface = interface::Interface::new(names, alias_headers, &functions);
+    Ok((program, interface))
 }
 
 pub(crate) fn reserved_name(name: &str) -> bool {

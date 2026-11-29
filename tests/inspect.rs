@@ -1,0 +1,277 @@
+#[allow(dead_code)]
+mod support;
+
+use serde_json::Value;
+use std::process::{Command, Output};
+use support::Directory;
+
+fn inspect(directory: &Directory) -> Command {
+    let absent = directory.as_ref().join("absent");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vero"));
+    command
+        .current_dir(directory.as_ref())
+        .env("PATH", &absent)
+        .env("RUSTC", absent.join("rustc"))
+        .env("LLVM_BIN_DIR", &absent)
+        .arg("inspect");
+    command
+}
+
+fn output(command: &mut Command) -> Output {
+    command.output().unwrap()
+}
+
+fn success(command: &mut Command) -> String {
+    let result = output(command);
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    String::from_utf8(result.stdout).unwrap()
+}
+
+fn json(command: &mut Command) -> Value {
+    serde_json::from_str(&success(command.arg("--json"))).unwrap()
+}
+
+fn rejection(command: &mut Command, message: &str) -> String {
+    let result = output(command);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains(message), "{stderr}");
+    stderr
+}
+
+fn declaration<'a>(view: &'a Value, name: &str) -> &'a Value {
+    view["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|decl| decl["name"] == name)
+        .unwrap_or_else(|| panic!("missing {name} in {view}"))
+}
+
+#[test]
+fn symbolic_headers_and_properties_use_the_same_checked_facts_in_text_and_json() {
+    let directory = Directory::new();
+    directory.write(
+        "library.vro",
+        r#"
+@derive(Copy) @must_use pub struct Boxed[T] { hidden_payload: T }
+@derive(Copy) pub struct Flag { pub value: bool }
+pub enum Empty {}
+struct Secret { hidden_never: never }
+pub struct Impossible { hidden_secret: Secret }
+pub struct Owned {}
+impl Drop for Owned { fn drop(self: mut Owned) {} }
+impl[T] Boxed[T] {
+    pub fn project[U: Copy](self: ref Self, passthrough: U) -> ref T { ref self.hidden_payload }
+    fn local_method(self: ref Self) {}
+}
+type Erase[T: Copy] = int
+pub type Erased[T] = Erase[T]
+pub type Lending = fnptr(ref int) -> ref int
+pub fn echo[origin input0, T](source: ref T) -> ref T { source }
+fn helper() { let internal_binding = 42 }
+pub trait Reader { type Item; fn read(self: ref Self) -> Self.Item }
+"#,
+    );
+    let text = success(inspect(&directory).arg("library.vro"));
+    for expected in [
+        "pub struct Boxed[T] where T: Sized",
+        "Copy: conditional, @must_use",
+        "pub fn Boxed.project[U](self: ref[input0] Boxed[T], passthrough: U) -> ref[input0] T where T: Sized, T: origin input0, U: Copy; implementation binders: T; implicit binders: origin input0",
+        "pub type Erased[T] = int where T: Copy",
+        "pub type Lending = for[origin call0] fnptr(ref[call0] int) -> ref[call0] int",
+        "pub fn echo[origin input0, T](source: ref[input1] T) -> ref[input1] T where T: origin input1; implicit binders: origin input1",
+        "Reader.read(self: ref[input0] Self) -> Self.Item",
+    ] {
+        assert!(text.contains(expected), "missing {expected} in {text}");
+    }
+    for private in [
+        "hidden_payload",
+        "Secret",
+        "hidden_secret",
+        "local_method",
+        "helper",
+        "internal_binding",
+        "Owned.drop",
+    ] {
+        assert!(!text.contains(private), "leaked {private} in {text}");
+    }
+    let view = json(inspect(&directory).arg("library.vro"));
+    assert_eq!(view["module"], "library");
+    let boxed = declaration(&view, "Boxed");
+    assert_eq!(boxed["properties"]["copy"], "conditional");
+    assert_eq!(boxed["properties"]["must_use"], true);
+    assert_eq!(boxed["fields"], serde_json::json!([]));
+    assert_eq!(
+        declaration(&view, "Flag")["properties"]["copy"],
+        "guaranteed"
+    );
+    for name in ["Empty", "Impossible"] {
+        assert_eq!(
+            declaration(&view, name)["properties"]["provably_uninhabited"],
+            true
+        );
+    }
+    assert_eq!(
+        declaration(&view, "Owned")["properties"]["custom_drop"],
+        true
+    );
+    assert_eq!(
+        declaration(&view, "Erased")["bounds"],
+        serde_json::json!(["T: Copy"])
+    );
+    assert_eq!(declaration(&view, "echo")["result"], "ref[input1] T");
+    let selected = json(inspect(&directory).args(["library.vro", "--decl", "Boxed.project"]));
+    let method = declaration(&selected, "Boxed.project");
+    assert_eq!(method, &boxed["members"][0]);
+    assert_eq!(method["implementation"], "Boxed[T]");
+    assert_eq!(
+        method["binders"],
+        serde_json::json!([
+            {"kind":"type", "name":"T", "role":"implementation"},
+            {"kind":"type", "name":"U", "role":"explicit"},
+            {"kind":"origin", "name":"input0", "role":"implicit"}
+        ])
+    );
+    let local = success(inspect(&directory).args(["library.vro", "--decl", "Boxed"]));
+    assert!(
+        local.contains("hidden_payload: T") && local.contains("fn Boxed.local_method"),
+        "{local}"
+    );
+    assert_eq!(
+        success(inspect(&directory).args(["library.vro", "--decl", "helper"])),
+        "module library\nfn helper() -> void\n"
+    );
+}
+
+#[test]
+fn directory_target_uses_the_module_namespace_but_types_use_the_defining_file_imports() {
+    let directory = Directory::new();
+    directory.write(
+        "app/first.vro",
+        r#"
+import "../left" as shared
+pub fn left(input: shared.Row) -> shared.Row { input }
+fn peer() {}
+"#,
+    );
+    directory.write(
+        "app/second.vro",
+        r#"
+import "../right" as shared
+import shared.{Row as Other}
+pub fn right(input: Other) -> Other { peer(); input }
+"#,
+    );
+    directory.write("left/row.vro", "pub struct Row { pub value: int }");
+    directory.write("right/row.vro", "pub struct Row { pub value: bool }");
+    let text = success(inspect(&directory).args(["--source-root", ".", "app/second.vro"]));
+    assert_eq!(
+        text,
+        "module app\npub fn left(input: left::Row) -> left::Row\npub fn right(input: Other) -> Other\n"
+    );
+    assert_eq!(
+        success(inspect(&directory).args(["--source-root", ".", "app", "--decl", "peer"])),
+        "module app\nfn peer() -> void\n"
+    );
+    rejection(
+        inspect(&directory).args(["--source-root", ".", "app", "--decl", "Other"]),
+        "no declaration \"Other\"",
+    );
+}
+
+#[test]
+fn reexports_use_target_names_without_exposing_dependency_privates_or_ordinary_imports() {
+    let directory = Directory::new();
+    directory.write(
+        "app/vero.toml",
+        "name = 'app'\nentry = '.'\n[dependencies]\napi = '../lib'\n",
+    );
+    directory.write("lib/vero.toml", "name = 'upstream'\n");
+    directory.write(
+        "lib/source.vro",
+        r#"
+@derive(Copy) struct HiddenType {}
+@derive(Copy) pub struct Row { pub visible: int, hidden: HiddenType }
+impl Row {
+    pub fn get(self: ref Row) -> int { self.visible }
+    fn secret(self: ref Row) -> int { 3 }
+}
+pub fn relay(value: Row) -> Row where Row: Copy { let copy = value; copy }
+pub fn not_exported() {}
+fn hidden_function() {}
+"#,
+    );
+    directory.write(
+        "app/source.vro",
+        r#"
+import api
+import api.{not_exported as imported}
+pub import api.{Row as Exposed, relay as export}
+fn local() { imported() }
+"#,
+    );
+    let text = success(inspect(&directory).args(["--project", "app/vero.toml"]));
+    for expected in [
+        "pub struct Exposed",
+        "pub visible: int",
+        "pub fn Exposed.get",
+        "pub fn export(value: Exposed) -> Exposed where Exposed: Copy",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    let selected = success(inspect(&directory).args(["app", "--decl", "Exposed"]));
+    let export = success(inspect(&directory).args(["app", "--decl", "export", "--json"]));
+    for private in [
+        "HiddenType",
+        "hidden:",
+        "secret",
+        "hidden_function",
+        "not_exported",
+        "imported",
+        "local",
+    ] {
+        for view in [&text, &selected, &export] {
+            assert!(!view.contains(private), "leaked {private} in {view}");
+        }
+    }
+    let selected = json(inspect(&directory).args(["app", "--decl", "Exposed.get"]));
+    let get = declaration(&selected, "Exposed.get");
+    assert_eq!(get["result"], "int");
+    assert_eq!(get["parameters"][0]["ty"], "ref[input0] Exposed");
+    for selector in [
+        "Exposed.secret",
+        "api.hidden_function",
+        "hidden_function",
+        "imported",
+        "not_exported",
+        "Row",
+    ] {
+        rejection(
+            inspect(&directory).args(["app", "--decl", selector]),
+            &format!("no declaration {selector:?}"),
+        );
+    }
+}
+
+#[test]
+fn invalid_bodies_produce_check_diagnostics_and_no_partial_json() {
+    let directory = Directory::new();
+    directory.write(
+        "broken.vro",
+        "pub fn valid() -> bool { true }\nfn broken() -> int { false }\n",
+    );
+    let checked = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.as_ref())
+        .args(["check", "broken.vro"])
+        .output()
+        .unwrap();
+    assert_eq!(checked.status.code(), Some(1), "{checked:?}");
+    let stderr = rejection(
+        inspect(&directory).args(["broken.vro", "--decl", "valid", "--json"]),
+        "T001",
+    );
+    assert_eq!(stderr.as_bytes(), checked.stderr);
+}

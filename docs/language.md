@@ -74,6 +74,21 @@ an unused source expression once, not once per checker replay. Location labels r
 byte columns; caret padding expands tabs at four-column stops and uses Unicode scalar
 cell widths. This display policy does not change byte-based source spans.
 
+`vero inspect SOURCE` uses the same target and project routing as `vero check`.
+It checks the full source graph before printing the target module's public
+interface, including re-exports. It needs neither `main` nor native tools.
+`--decl NAME` selects one declaration or a `Type.method` inherent member;
+`Trait.method` selects a trait requirement, not an override. An explicit query
+can show private declarations and members in the target module, but following a
+re-export does not reveal private dependency declarations, fields, or methods.
+File-local import names are not declaration selectors.
+
+The view shows resolved types, checked bounds, and explicit, inherited, and
+implicit binders separately. The nominal properties shown are Copy status
+(guaranteed, conditional, or not Copy), proven uninhabitation, custom Drop, and
+`@must_use`. `--json` exposes the same facts for tools; its shape is not a stable
+API artifact. Check errors and selector failures print no interface.
+
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
 The flags conflict. Formatting does not load imports, check types, or invoke native
@@ -2532,7 +2547,7 @@ remain plain.
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
-| Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
+| Tooling | Source excerpts, related move/borrow locations, and declaration-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result
 queries are superseded design plans, not compiler capabilities. Fully applied

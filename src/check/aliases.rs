@@ -327,28 +327,37 @@ impl Names<'_> {
         Ok(())
     }
 
-    pub(super) fn check_aliases(&self, program: &CheckedProgram) -> Result<()> {
+    pub(super) fn check_aliases(
+        &self,
+        program: &CheckedProgram,
+    ) -> Result<Vec<super::interface::AliasHeader>> {
+        let mut headers = Vec::with_capacity(self.aliases.definitions.len());
         for (id, definition) in self.aliases.definitions.iter().enumerate() {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
-            let mut bounds = expansion.requirements.clone();
-            let mut requirements = expansion.type_requirements.clone();
+            let mut bounds = expansion.requirements;
+            let mut requirements = expansion.type_requirements;
             for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
                 super::well_formed::requirements(program, ty, &mut bounds);
                 requirements.extend(program.type_requirements(ty));
             }
-            let pointers = super::invocation::finish(
-                program,
-                expansion.pointer_wf.clone(),
-                &bounds,
-                &requirements,
-            )?;
+            let pointers =
+                super::invocation::finish(program, expansion.pointer_wf, &bounds, &requirements)?;
             super::parameters::validate_requirements(program, &requirements, definition.ty.span)?;
-            for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
-                let ty = super::invocation::replace(ty, &pointers);
+            let target = super::invocation::replace(&expansion.ty, &pointers);
+            template_supported(program, &target, definition.ty.span, false)?;
+            for argument in &expansion.type_arguments {
+                let ty = super::invocation::replace(argument, &pointers);
                 template_supported(program, &ty, definition.ty.span, false)?;
             }
+            super::invocation::replace_requirements(&mut requirements, &pointers);
+            headers.push(super::interface::AliasHeader {
+                file: definition.module,
+                target,
+                bounds,
+                requirements,
+            });
         }
-        Ok(())
+        Ok(headers)
     }
 }
 

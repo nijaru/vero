@@ -18,6 +18,7 @@ pub(crate) mod parameters;
 mod presence;
 mod properties;
 mod type_names;
+pub(crate) use type_names::TypeSpelling;
 
 use crate::ast::{Binary, Unary};
 use crate::source::Span;

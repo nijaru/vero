@@ -515,7 +515,10 @@ type properties inspectable apart from bodies, using the same checked program; d
 introduce a separate specification input or semantic checker merely to support
 interface review. Its declaration/node selectors, public-versus-local fact boundary,
 text/JSON views and explicit-versus-implicit binder distinctions are chosen in the
-core, not decisions waiting for the future diagnostic framework.
+core, not decisions waiting for the future diagnostic framework. The declaration
+view now covers the supported signatures, aliases, and nominal properties.
+Qualify the node selector (`--at`) and the stable artifact (`--api`) separately;
+add structural and operational facts as the checker starts publishing them.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
