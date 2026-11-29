@@ -175,7 +175,12 @@ impl Elaborator<'_> {
         let annotation = annotation
             .map(|syntax| self.local_type(syntax))
             .transpose()?;
-        let ty = self.expr(value, annotation.as_ref(), true, admitted)?;
+        let ty = self.expr_input(
+            value,
+            annotation.as_ref(),
+            super::InputMode::VALUE,
+            admitted,
+        )?;
         let head = annotation.unwrap_or_else(|| ty.clone());
         let mut budget = super::PatternBudget::new();
         let selections = super::matching::candidates::declaration_selections(pattern, &mut budget)?;
@@ -788,52 +793,10 @@ impl Elaborator<'_> {
         } else {
             Some(ty)
         };
-        let common = if let Some(target) = self.flow.target_binding(local) {
-            let access = match target {
-                ast::TargetBinding::Shared => Access::Shared,
-                ast::TargetBinding::Exclusive => Access::Exclusive,
-            };
-            // This is the type of the hidden backing local, not that of the
-            // name. Even a temporarily unresolved pattern exposes exactly
-            // one target layer to the lexical walk.
-            let referent = self.components.variable(TypeVariable::TargetBinding(site));
-            let common = Ty::Reference {
-                origin: Origin::inferred(self.values.function, site, local),
-                access,
-                referent: Box::new(referent.clone()),
-            };
-            match &binding_ty {
-                None => {}
-                Some(Ty::Never) => self.constrain_shape(&Ty::Never, &referent, span)?,
-                Some(input)
-                    if matches!(input, Ty::TypeVariable(_))
-                        || matches!(input, Ty::Reference { access: actual, .. } if *actual == access) =>
-                {
-                    self.constrain_shape(input, &common, span)?;
-                }
-                Some(_) => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        match target {
-                            ast::TargetBinding::Shared => {
-                                "ref pattern binding requires a shared reference"
-                            }
-                            ast::TargetBinding::Exclusive => {
-                                "mut pattern binding requires an exclusive reference"
-                            }
-                        },
-                    ));
-                }
-            }
-            common
-        } else {
-            let common = self.components.variable(variable);
-            if let Some(binding_ty) = &binding_ty {
-                self.constrain_shape(binding_ty, &common, span)?;
-            }
-            common
-        };
+        let common = self.components.variable(variable);
+        if let Some(binding_ty) = &binding_ty {
+            self.constrain_shape(binding_ty, &common, span)?;
+        }
         self.facts.locals.insert(local, common);
         resolved.bindings.push(PatternBinding {
             projection: projection.to_vec(),

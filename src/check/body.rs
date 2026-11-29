@@ -780,7 +780,6 @@ impl<'a> FunctionChecker<'a> {
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
                     name,
-                    target,
                     annotation,
                     value,
                     ..
@@ -793,16 +792,11 @@ impl<'a> FunctionChecker<'a> {
                         self.require_type(ty, statement.span)?;
                     }
                     let id = self.flow.bindings[&statement.span];
-                    let value = if target.is_some() {
-                        let descriptor = self.typing.local(id).clone();
-                        self.expr(value, Some(&descriptor))?
+                    let value = self.expr(value, annotation.as_ref())?;
+                    let value = if annotation.is_none() && value.ty.borrow().is_some() {
+                        self.coerce(value, &self.typing.local(id).clone())?
                     } else {
-                        let value = self.expr(value, annotation.as_ref())?;
-                        if annotation.is_none() && value.ty.borrow().is_some() {
-                            self.coerce(value, &self.typing.local(id).clone())?
-                        } else {
-                            value
-                        }
+                        value
                     };
                     let value = self.own(value)?;
                     if name != "_"
@@ -1054,12 +1048,6 @@ impl<'a> FunctionChecker<'a> {
                     let descriptor = self.own(value)?;
                     value = self.exclusive_list_view(descriptor, syntax.span)?;
                 }
-                typing::View::ExclusiveBorrow { dereference, slice } => {
-                    if dereference {
-                        value = self.dereference(value, syntax.span, false)?;
-                    }
-                    value = self.borrow_target(value, slice, syntax.span)?;
-                }
                 typing::View::Borrow(depth) | typing::View::ListSlice(depth) => {
                     for _ in 0..depth {
                         value = self.dereference(value, syntax.span, false)?;
@@ -1181,7 +1169,7 @@ impl<'a> FunctionChecker<'a> {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
-                if self.flow.is_target_binding(id) {
+                if self.flow.is_target_parameter(id) {
                     let descriptor = self.local_expression(id, span, true)?;
                     self.dereference(descriptor, span, reading)?
                 } else {

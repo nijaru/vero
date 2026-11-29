@@ -802,24 +802,28 @@ Replacing a parameter's local descriptor slot requires `var`; this never replace
 the caller's descriptor slot. A descriptor does not own or destroy its referent.
 `move` parameter prefixes reject.
 
-A target binding changes what the body names, not how callers pass an input.
-`ref[a] x: T` has the same input type as `x: ref[a] T`, including for methods
-and function pointers. The target name exposes exactly one reference layer. `ref x`
-and `mut x` borrow the target; bare `x` can copy a Copy target but cannot move out
-of borrowed storage. Assignment to a writable target replaces its contents, not the
-hidden descriptor. Use a descriptor binding when forwarding or replacing the
-reference itself. Target parameters cannot be declared `var`.
+The legacy target parameter spelling changes what the body names, not how callers
+pass the input. `ref[a] x: T` has the same input type as `x: ref[a] T`, including
+for methods and function pointers. The name exposes one reference layer: bare `x`
+can copy a Copy target but cannot move out of borrowed storage. Assignment to a
+writable target updates its contents, not the hidden descriptor. Target parameters
+cannot be declared `var`.
 
-A single local declaration can bind a target too: `let ref alias = value`
-uses ordinary shared-input borrowing, and `let mut alias = value` borrows a
-writable place immediately. Given an exclusive descriptor place `p`,
-`let mut alias = p` reborrows its immediate target without consuming `p`.
-Use `let mut slot = mut p` to borrow the descriptor slot itself, or a computed
-reference (including `move p`) to transfer the descriptor. An annotation names
-the target type, not the hidden reference. For example, `let mut items: Slice[int] = values`
-borrows a slice of a writable `List[int]` named `values` without allocating.
-These bindings do not extend temporaries. Borrowed prefixes on nested pattern
-leaves are not implemented.
+Local bindings always name values, including reference descriptors. The
+`let ref name` and `let mut name` prefixes are rejected. A binding annotation
+constrains the descriptor type and does not request a borrow.
+
+```vero
+let shared: ref int = ref value
+let child: mut int = mut deref parent  # lend the referent
+let slot: mut mut int = mut parent    # lend the descriptor slot (requires var parent)
+```
+
+`let child: mut int = parent` transfers the descriptor. Shared descriptor
+bindings copy it and retain its actual loans. `var` allows replacing the
+descriptor; `deref child = n` writes the referent even when `child` itself is
+immutable. Use `values.view()` or `values.view_mut()` to bind a borrowed List
+slice. Binding a descriptor does not extend the life of its backing owner.
 
 ```vero
 fn size(ref input: Bytes) -> int { input.len() }
@@ -841,8 +845,10 @@ on their element type. The resulting view borrows the list's backing storage
 without acquiring any elements or extending a temporary owner's lifetime.
 This shared rule never supplies exclusive access or an owning conversion.
 
-This rule applies to free, qualified, intrinsic and function-pointer calls, constructor
-fields and payloads, typed local initializers, results, and assignment RHSs. Assignment
+The compiler applies this rule to free, qualified, intrinsic and function-pointer
+calls, constructor fields and payloads, results, and assignment RHSs. A local
+declaration initializer, including block, branch, and loop results supplying it,
+uses value acquisition instead. Assignment
 uses only the statically known destination type as context: the shared RHS view is
 active before destination evaluation, and rebinding an independent descriptor there
 does not retarget that view. Explicit type arguments, annotations and independently
@@ -859,9 +865,8 @@ descriptor place `p` lends a child for the call; `move p` transfers it. An alrea
 computed descriptor transfers normally. Borrowing owned storage exclusively still
 requires `mut place` (except for dot-receiver adjustment). Local initialization,
 assignment, returns and bare generic `T` inputs do not implicitly reborrow.
-Borrowed parameters, local target bindings, and
-[borrowed pattern leaves](#patterns-and-partial-ownership) expose one reference
-target rather than a replaceable descriptor slot.
+Only the legacy target parameter spelling exposes the referent directly;
+local and pattern bindings expose the descriptor.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses), an implicit exclusive reborrow, and an exclusive
 dot-receiver adjustment. Record and tuple literals also reserve a direct
@@ -966,7 +971,7 @@ reference slot during the RHS does not retarget the update. An early RHS exit
 cancels the reservation before cleanup and leaves the update unperformed.
 
 The place must have the exact primitive type: use `deref p += 1` for an ordinary
-reference descriptor or `x += 1` for a writable target binding. Numeric types,
+reference descriptor or `x += 1` for a legacy exclusive target parameter. Numeric types,
 mixed-width shift counts and traps follow the corresponding binary operators.
 User-defined [compound assignment traits](spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn) are
 not implemented.
@@ -1632,14 +1637,12 @@ transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patter
 retain type-validity evidence; transferred reference patterns use the ordinary
 validity-region relation. Nested records and tuples inherit the adjusted access.
 
-A `ref name` or `mut name` leaf binds the target of exactly one reference
-layer after that adjustment. For example, `if let Some(mut item) =
-values.get_mut(0) { item += 1 }` uses the existing exclusive reference returned
-by the accessor. A record leaf is written `field: ref name` or `field: mut name`.
-The leaf requires the corresponding access kind; it does not add a borrow to an
-owned field or turn a shared reference into an exclusive one. A `var` declaration
-cannot cover a borrowed leaf. Use `let` with `var name` on any owned leaves
-that need writable bindings. Alternatives must agree on binding permissions.
+A binding leaf names the resulting value. For example, `if let Some(item) =
+values.get_mut(0) { deref item += 1 }` acquires the exclusive descriptor returned
+by the accessor. The same `Some(item)` on a borrowed Option instead binds a
+reference to its payload slot. Record patterns use `field: name` (or shorthand
+`field`); no leaf uses a `ref name` or `mut name` prefix. Use `var name` when
+the slot itself must be writable. Alternatives must agree on binding permissions.
 
 Custom Drop prevents ownership-removing field transfers through that ancestor, not Copy-only
 decomposition. Residual owners and consuming catchalls use immediate disposal as
@@ -2490,9 +2493,8 @@ and paired plain/Result callback traversal APIs, and selects
 checked BorrowCell storage plus stable API artifacts/build-input contracts. Restricted scalar const functions and dependency-root
 export boundaries are also design-only; no evaluator or root/export checker is
 claimed here. The accepted acquisition correction retains ordinary
-Copy-or-Move descriptor transfer and requires explicit exclusive children, rather than
-known-input implicit reborrowing. That alignment does not qualify the complete design
-preparation contract. The CheckedAdd capability/generic totals are also design-only;
+Copy-or-Move descriptor acquisition in value positions and call-only reborrowing at
+known exclusive inputs. Erased-object and pipe calls are not yet implemented. The CheckedAdd capability/generic totals are also design-only;
 none is qualified merely by those design edits.
 
 The accepted migration replaces, rather than completes, the prior nonowning read-mode

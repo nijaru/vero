@@ -10,10 +10,7 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{
-        self, Builtin, CheckedProgram, FloatType, Tag, Ty,
-        origins::{Origin, Owner},
-    },
+    ir::{self, Builtin, CheckedProgram, FloatType, Tag, Ty, origins::Owner},
     source::{Diagnostic, Result, Span},
 };
 
@@ -81,11 +78,7 @@ pub(super) struct ValueTypes<'a> {
 }
 
 impl ValueTypes<'_> {
-    pub fn local(
-        &self,
-        syntax: &ast::TypeExpr,
-        target: Option<(crate::ir::loans::Access, Origin)>,
-    ) -> Result<TypeUse> {
+    pub fn local(&self, syntax: &ast::TypeExpr) -> Result<TypeUse> {
         Ok(TypeUse {
             application: TypeApplication::local(
                 self.program,
@@ -93,7 +86,6 @@ impl ValueTypes<'_> {
                 self.module,
                 self.function,
                 syntax,
-                target,
             )?,
             context: None,
             span: syntax.span,
@@ -546,7 +538,7 @@ impl ValueTypes<'_> {
             unreachable!("associated member path")
         };
         let application = if prefix == ["List"] {
-            self.local(&base.type_form().expect("List type prefix"), None)?
+            self.local(&base.type_form().expect("List type prefix"))?
         } else if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
             self.names.symbol(self.module, prefix, base.span)?;
             let application = self.alias(id, path.arguments_for(prefix.len()), None, base.span)?;
@@ -664,7 +656,7 @@ impl ValueTypes<'_> {
                     self.nominal(Owner::Enum(id), type_arguments, None, base.span)?
                 }
                 MemberOwner::Slice | MemberOwner::List | MemberOwner::Result => {
-                    self.local(&base.type_form().expect("primitive type prefix"), None)?
+                    self.local(&base.type_form().expect("primitive type prefix"))?
                 }
                 MemberOwner::Bytes => {
                     if type_arguments.is_some() {

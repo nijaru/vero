@@ -348,8 +348,8 @@ fn main() {
     }
     var x: i64 = 7
     let wrapped: Result[mut i64, Token] = Ok(mut x)
-    let mut target = take(wrapped)
-    target += 1
+    let target = take(wrapped)
+    deref target += 1
     let _ = print_i64(x)
 }
 "#;
@@ -363,7 +363,7 @@ fn main() {
     );
 
     crate::rejected_at(
-        &source.replace("target += 1", "x = 9; target += 1"),
+        &source.replace("deref target += 1", "x = 9; deref target += 1"),
         "B002",
         "live loan",
         "x = 9",

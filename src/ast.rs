@@ -279,7 +279,6 @@ pub enum StmtKind {
     Let {
         name: String,
         mutable: bool,
-        target: Option<TargetBinding>,
         annotation: Option<TypeExpr>,
         value: Expr,
     },
@@ -311,12 +310,6 @@ pub enum StmtKind {
     Expr(Expr),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TargetBinding {
-    Shared,
-    Exclusive,
-}
-
 #[derive(Clone, Debug)]
 pub struct BindingPattern {
     pub kind: BindingPatternKind,
@@ -332,7 +325,6 @@ pub enum BindingPatternKind {
     Name {
         name: String,
         mutable: bool,
-        target: Option<TargetBinding>,
     },
     Record(RecordPattern),
     Constructor {
@@ -621,7 +613,6 @@ pub enum PatternKind {
     Binding {
         name: String,
         mutable: bool,
-        target: Option<TargetBinding>,
     },
     Bool(bool),
     Integer(IntegerPattern),

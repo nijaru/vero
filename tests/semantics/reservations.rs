@@ -247,7 +247,7 @@ fn main() -> i64 {
     assert(rows[0] == 5 and parent[0] == 3)
     fill(parent, parent[0] + 4)
     assert(parent[0] == 7)
-    let slice: mut Slice[int] = mut other
+    let slice: mut Slice[int] = other.view_mut()
     fill(slice, 9)
     assert(slice[0] == 9)
     assert(abandon(rows) == 1)

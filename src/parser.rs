@@ -1189,9 +1189,6 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
-        if mutable && matches!(self.peek().kind, Kind::Ref | Kind::Mut) {
-            return Err(self.error("borrowed target bindings require 'let', not 'var'"));
-        }
         let pattern = self.binding_alternatives()?;
         let annotation = if self.eat(&Kind::Colon).is_some() {
             Some(self.ty(false)?)
@@ -1208,20 +1205,7 @@ impl<'a> Parser<'a> {
             .is_some_and(|token| token.kind == Kind::Else);
         let otherwise = if has_else {
             self.newlines();
-            let otherwise = self.bump();
-            if matches!(
-                pattern.kind,
-                BindingPatternKind::Name {
-                    target: Some(_),
-                    ..
-                }
-            ) {
-                return Err(Diagnostic::new(
-                    otherwise.span,
-                    "parse",
-                    "a single borrowed target has no 'else' block",
-                ));
-            }
+            self.bump(); // else
             self.newlines();
             Some(self.block()?)
         } else {
@@ -1232,11 +1216,9 @@ impl<'a> Parser<'a> {
             BindingPatternKind::Name {
                 name,
                 mutable: leaf_mutable,
-                target,
             } if otherwise.is_none() => StmtKind::Let {
                 name,
                 mutable: mutable || leaf_mutable,
-                target,
                 annotation,
                 value,
             },
@@ -1338,29 +1320,26 @@ impl<'a> Parser<'a> {
                 kind: BindingPatternKind::Integer(integer),
             });
         }
-        if matches!(self.peek().kind, Kind::Var | Kind::Ref | Kind::Mut) {
-            let prefix = self.bump();
+        if matches!(self.peek().kind, Kind::Ref | Kind::Mut) {
+            return Err(self.error(
+                "borrowed binding prefixes are retired; borrow in the expression and bind the reference",
+            ));
+        }
+        if let Some(prefix) = self.eat(&Kind::Var) {
             let (name, span) = self.name()?;
-            let target = match prefix.kind {
-                Kind::Ref => Some(TargetBinding::Shared),
-                Kind::Mut => Some(TargetBinding::Exclusive),
-                _ => None,
-            };
             if name == "_" {
-                let message = if target.is_some() {
-                    "borrowed target requires a name"
-                } else {
-                    "'var' requires a named binding, not '_'"
-                };
-                return Err(Diagnostic::new(span, "parse", message));
+                return Err(Diagnostic::new(
+                    span,
+                    "parse",
+                    "'var' requires a named binding, not '_'",
+                ));
             }
             return Ok(BindingPattern {
                 kind: BindingPatternKind::Name {
                     name,
-                    mutable: prefix.kind == Kind::Var,
-                    target,
+                    mutable: true,
                 },
-                span: prefix.span.join(span),
+                span: prefix.join(span),
             });
         }
         let path = self.value_path()?;
@@ -1386,7 +1365,6 @@ impl<'a> Parser<'a> {
             BindingPatternKind::Name {
                 name,
                 mutable: false,
-                target: None,
             }
         } else {
             BindingPatternKind::Constructor {
@@ -1437,7 +1415,6 @@ impl<'a> Parser<'a> {
                         kind: BindingPatternKind::Name {
                             name: name.clone(),
                             mutable: false,
-                            target: None,
                         },
                         span,
                     }
@@ -1923,7 +1900,6 @@ impl<'a> Parser<'a> {
                                     kind: BindingPatternKind::Name {
                                         name: name.clone(),
                                         mutable: false,
-                                        target: None,
                                     },
                                 }),
                             },
@@ -2416,7 +2392,6 @@ impl<'a> Parser<'a> {
                 PatternKind::Binding {
                     name: path.path().expect("binding path").names[0].clone(),
                     mutable: false,
-                    target: None,
                 }
             } else {
                 PatternKind::Constructor {
@@ -2462,15 +2437,7 @@ fn match_binding(binding: BindingPattern) -> Pattern {
         kind: match binding.kind {
             BindingPatternKind::Tuple(items) => PatternKind::Tuple(items),
             BindingPatternKind::Name { name, .. } if name == "_" => PatternKind::Wildcard,
-            BindingPatternKind::Name {
-                name,
-                mutable,
-                target,
-            } => PatternKind::Binding {
-                name,
-                mutable,
-                target,
-            },
+            BindingPatternKind::Name { name, mutable } => PatternKind::Binding { name, mutable },
             BindingPatternKind::Record(record) => PatternKind::Record(record),
             BindingPatternKind::Constructor { path, payload } => PatternKind::Constructor {
                 path,
@@ -3219,7 +3186,7 @@ pub fn handle(var
             panic!()
         };
         assert!(
-            matches!(&payload.kind, BindingPatternKind::Name { name, mutable: false, target: None } if name == "_")
+            matches!(&payload.kind, BindingPatternKind::Name { name, mutable: false } if name == "_")
         );
         let PatternKind::Constructor { path, payload } = &arms[2].pattern.kind else {
             panic!()

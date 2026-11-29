@@ -227,72 +227,139 @@ fn native_compound_assignment_traps_at_the_place_before_rhs_and_checks_overflow(
     }
 }
 
-#[test]
-fn native_borrowed_local_targets_select_once_and_keep_real_loans() {
+fn native_reference_locals_select_once_and_keep_real_loans() {
     let directory = Directory::new();
     let binary = directory.build(
         include_str!("../fixtures/assignment/borrowed_locals.vro"),
-        "borrowed-local-targets",
+        "reference-locals",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"10\n", b"");
 }
 
-#[test]
-fn borrowed_local_targets_do_not_grant_new_permissions_or_extend_temporaries() {
+fn reference_locals_do_not_implicitly_borrow_or_reborrow() {
     for (source, code, message, operation) in [
         (
-            "fn bad() { let n: int = 1; let mut a = n; a += 2 }",
+            "fn bad() { let n: int = 1; let a = mut n; deref a += 2 }",
             "B004",
             "modification requires",
-            "n; a += 2",
+            "mut n; deref a += 2",
         ),
         (
-            "fn bad() { var n: int = 1; var p = mut n; let mut slot: mut int = p; let _ = deref slot }",
+            "fn bad() { var n: int = 1; var p = mut n; let slot: mut mut int = p; let _ = deref deref slot }",
             "T001",
             "expected mut[_] int, found int",
             "p; let _",
         ),
         (
-            "fn bad() { let ref a = Bytes.new(); let _ = a.len() }",
+            "fn bad() { let a: ref Bytes = ref Bytes.new(); let _ = a.len() }",
             "B003",
             "cannot retain a temporary owner",
-            "Bytes.new()",
+            "ref Bytes.new()",
         ),
         (
-            "fn bad() { var n: int = 1; let ref a = n; a += 1 }",
+            "fn bad() { var n: int = 1; let a = ref n; deref a += 1 }",
             "B004",
             "modification requires",
-            "a += 1",
+            "deref a += 1",
         ),
         (
-            "fn bad() { var n: int = 1; let mut a = n; n += 2; a += 3 }",
+            "fn bad() { var n: int = 1; let a: mut int = mut n; n += 2; deref a += 3 }",
             "B002",
             "live loan",
             "n += 2",
         ),
         (
-            "fn bad(p: ref mut int) { let mut a = deref p; a += 2 }",
+            "fn bad(p: ref mut int) { let a = mut deref deref p; deref a += 2 }",
             "B004",
             "modification requires",
-            "deref p",
+            "mut deref deref p",
         ),
         (
-            "fn bad() { var n: int = 1; var mut a = n }",
-            "parse",
-            "require 'let', not 'var'",
-            "mut a",
+            "fn bad() { var n: int = 1; let p = mut n; let q: mut int = p; deref q += 1; deref p += 1 }",
+            "B001",
+            "moved",
+            "p += 1",
+        ),
+        (
+            "fn bad() { var n: int = 1; let p: mut int = mut n; p = mut n }",
+            "B004",
+            "modification requires",
+            "p = mut",
+        ),
+        (
+            "fn bad(p: mut int) { let q: ref int = p; let _ = q }",
+            "T001",
+            "expected ref",
+            "p; let",
+        ),
+        (
+            "fn bad(n: int) { let p: mut int = n; let _ = p }",
+            "T001",
+            "expected mut",
+            "n; let",
+        ),
+        (
+            "fn bad(xs: List[int]) { let p: ref Slice[int] = xs; let _ = p }",
+            "T001",
+            "expected ref",
+            "xs; let",
+        ),
+        (
+            "fn bad(var xs: List[int]) { let p: mut Slice[int] = mut xs; let _ = p }",
+            "T001",
+            "expected Slice",
+            "mut xs; let",
+        ),
+        (
+            "fn bad(n: int) { let p: ref int = { n }; let _ = p }",
+            "T001",
+            "expected ref",
+            "n }; let",
+        ),
+        (
+            "fn bad(n: int) { let p: ref int = if true { n } else { ref n }; let _ = p }",
+            "T001",
+            "expected ref",
+            "n } else",
+        ),
+        (
+            "fn bad(n: int) { let p: ref int = match true { true => { n }, false => { ref n } }; let _ = p }",
+            "T001",
+            "expected ref",
+            "n }, false",
+        ),
+        (
+            "fn bad(n: int) { let p: ref int = loop { break n }; let _ = p }",
+            "T001",
+            "expected ref",
+            "n }; let",
+        ),
+        (
+            "fn bad(n: int) { let p = loop { if true { break ref n }; break n }; let _ = p }",
+            "T001",
+            "expected ref",
+            "n }; let",
+        ),
+        (
+            "fn bad(n: (int,)) { let (p,): ref (int,) = n; let _ = p }",
+            "T001",
+            "expected ref",
+            "n; let",
         ),
     ] {
         rejected_at(source, code, message, operation);
     }
 }
 
-#[test]
-fn formatter_keeps_borrowed_bindings_and_compound_operators() {
+fn formatter_keeps_reference_bindings_and_compound_operators() {
     let formatted =
-        vero::format_source("fn half(mut x: i64){let mut target=x;target>>=1}").unwrap();
-    assert!(formatted.contains("let mut target = x"), "{formatted}");
-    assert!(formatted.contains("target >>= 1"), "{formatted}");
+        vero::format_source("fn half(x:mut i64){let target:mut i64=mut deref x;deref target>>=1}")
+            .unwrap();
+    assert!(
+        formatted.contains("let target: mut i64 = mut deref x"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("deref target >>= 1"), "{formatted}");
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     check_source(&formatted).unwrap();
 }

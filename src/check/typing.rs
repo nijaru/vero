@@ -453,10 +453,33 @@ impl Typing {
     }
 }
 
+struct InputMode {
+    required: bool,
+    adapt: bool,
+}
+
+impl InputMode {
+    const VALUE: Self = Self {
+        required: true,
+        adapt: false,
+    };
+    const ADAPT: Self = Self {
+        required: true,
+        adapt: true,
+    };
+
+    fn with_required(self, required: bool) -> Self {
+        Self { required, ..self }
+    }
+
+    fn when(self, admitted: bool) -> Self {
+        self.with_required(self.required && admitted)
+    }
+}
 struct Loop {
     constraint_scope: usize,
     expected: Option<Ty>,
-    required: bool,
+    input: InputMode,
     ty: Option<Ty>,
     pending: bool,
     producers: Vec<Ty>,
@@ -549,15 +572,7 @@ impl Elaborator<'_> {
     }
 
     fn local_type(&mut self, syntax: &ast::TypeExpr) -> Result<Ty> {
-        self.local_type_application(syntax, None)
-    }
-
-    fn local_type_application(
-        &mut self,
-        syntax: &ast::TypeExpr,
-        target: Option<(Access, Origin)>,
-    ) -> Result<Ty> {
-        let facts = self.values.local(syntax, target)?;
+        let facts = self.values.local(syntax)?;
         self.prepare_use(&facts)?;
         self.facts.uses.insert(syntax.span, facts);
         self.close_ready_pointers()?;
@@ -616,9 +631,19 @@ impl Elaborator<'_> {
         required: bool,
         admitted: bool,
     ) -> Result<Ty> {
+        self.block_input(syntax, expected, InputMode::ADAPT.when(required), admitted)
+    }
+
+    fn block_input(
+        &mut self,
+        syntax: &ast::Block,
+        expected: Option<&Ty>,
+        input: InputMode,
+        admitted: bool,
+    ) -> Result<Ty> {
         let scope = self.constraint_scope;
         self.constraint_scope += usize::from(!admitted);
-        let result = self.block_type(syntax, expected, required);
+        let result = self.block_type(syntax, expected, input);
         self.constraint_scope = scope;
         result
     }
@@ -627,7 +652,7 @@ impl Elaborator<'_> {
         &mut self,
         syntax: &ast::Block,
         expected: Option<&Ty>,
-        required: bool,
+        input: InputMode,
     ) -> Result<Ty> {
         let admitted = true;
         let mut terminated = false;
@@ -641,28 +666,14 @@ impl Elaborator<'_> {
             }
             let ty = match &statement.kind {
                 ast::StmtKind::Let {
-                    target: Some(binding),
-                    annotation,
-                    value,
-                    ..
-                } => self.target_binding(
-                    *binding,
-                    annotation.as_ref(),
-                    value,
-                    statement.span,
-                    admitted,
-                )?,
-                ast::StmtKind::Let {
-                    target: None,
-                    annotation,
-                    value,
-                    ..
+                    annotation, value, ..
                 } => {
                     let annotation = annotation
                         .as_ref()
                         .map(|syntax| self.local_type(syntax))
                         .transpose()?;
-                    let mut ty = self.expr(value, annotation.as_ref(), true, admitted)?;
+                    let mut ty =
+                        self.expr_input(value, annotation.as_ref(), InputMode::VALUE, admitted)?;
                     if self.inhabited(&ty) != Some(false)
                         && let Some(annotation) = &annotation
                     {
@@ -743,7 +754,7 @@ impl Elaborator<'_> {
                     Some(condition),
                     body,
                     Some(&Ty::Unit),
-                    true,
+                    InputMode::ADAPT,
                     admitted,
                 )?,
                 ast::StmtKind::Break { value, .. } => {
@@ -751,9 +762,16 @@ impl Elaborator<'_> {
                     let control = &self.loops[&target];
                     let expected = control.ty.as_ref().or(control.expected.as_ref()).cloned();
                     let admitted = control.constraint_scope == self.constraint_scope;
-                    let required = admitted && (control.ty.is_some() || control.required);
+                    let input = control
+                        .input
+                        .with_required(control.input.required || control.ty.is_some());
                     let ty = match value {
-                        Some(value) => self.expr(value, expected.as_ref(), required, admitted)?,
+                        Some(value) => self.expr_input(
+                            value,
+                            expected.as_ref(),
+                            input.when(admitted),
+                            admitted,
+                        )?,
                         None => Ty::Unit,
                     };
                     if self.inhabited(&ty) != Some(false) {
@@ -774,7 +792,7 @@ impl Elaborator<'_> {
             Some(tail) if terminated && !self.pending => {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
-            Some(tail) => self.expr(tail, expected, required, admitted)?,
+            Some(tail) => self.expr_input(tail, expected, input, admitted)?,
             None if terminated => Ty::Never,
             None => Ty::Unit,
         };
@@ -783,7 +801,9 @@ impl Elaborator<'_> {
         } else {
             Ty::Never
         };
-        if required && let Some(expected) = expected {
+        if input.required
+            && let Some(expected) = expected
+        {
             self.constrain(&ty, expected, syntax.span)?;
         }
         self.facts.types.insert(syntax.span, ty.clone());
@@ -845,7 +865,7 @@ impl Elaborator<'_> {
         }
         let control = &self.loops[&target];
         let expected = control.ty.as_ref().or(control.expected.as_ref()).cloned();
-        if (control.required || control.ty.is_some())
+        if (control.input.required || control.ty.is_some())
             && let Some(expected) = &expected
         {
             self.constrain(&value, expected, span)?;
@@ -869,7 +889,7 @@ impl Elaborator<'_> {
         condition: Option<&ast::Expr>,
         body: &ast::Block,
         expected: Option<&Ty>,
-        required: bool,
+        input: InputMode,
         admitted: bool,
     ) -> Result<Ty> {
         self.loops.insert(
@@ -877,7 +897,7 @@ impl Elaborator<'_> {
             Loop {
                 constraint_scope: self.constraint_scope,
                 expected: expected.cloned(),
-                required,
+                input,
                 ty: None,
                 pending: false,
                 producers: Vec::new(),
@@ -939,12 +959,22 @@ impl Elaborator<'_> {
         required: bool,
         admitted: bool,
     ) -> Result<Ty> {
+        self.expr_input(syntax, expected, InputMode::ADAPT.when(required), admitted)
+    }
+
+    fn expr_input(
+        &mut self,
+        syntax: &ast::Expr,
+        expected: Option<&Ty>,
+        input: InputMode,
+        admitted: bool,
+    ) -> Result<Ty> {
         // Impossible operands do not constrain enclosing loop results, but a
         // loop written inside them still has its own ordinary result contract.
         // Numeric equations deliberately cross this lexical constraint scope.
         let scope = self.constraint_scope;
         self.constraint_scope += usize::from(!admitted);
-        let result = self.expression_type(syntax, expected, required);
+        let result = self.expression_type(syntax, expected, input);
         self.constraint_scope = scope;
         result
     }
@@ -953,18 +983,24 @@ impl Elaborator<'_> {
         &mut self,
         syntax: &ast::Expr,
         expected: Option<&Ty>,
-        required: bool,
+        input: InputMode,
     ) -> Result<Ty> {
         let admitted = true;
         let span = syntax.span;
         let expected = expected.map(|ty| self.resolved(ty));
         let expected = expected.as_ref();
-        if required && let Some(expected) = expected {
-            self.prepare_context_input(span, expected);
+        if input.required
+            && let Some(expected) = expected
+        {
+            if input.adapt {
+                self.prepare_context_input(span, expected);
+            } else {
+                self.prepare_value_input(span, expected);
+            }
         }
-        let shared = required && self.shared_input(span);
-        let input_required = required;
-        let required = required && !shared && !matches!(expected, Some(Ty::TypeVariable(_)));
+        let input_required = input.required;
+        let result_input =
+            input.when(!self.shared_input(span) && !matches!(expected, Some(Ty::TypeVariable(_))));
         let ty = match &syntax.kind {
             ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
@@ -980,7 +1016,7 @@ impl Elaborator<'_> {
             ast::ExprKind::Name(name) => {
                 if let Some(id) = self.flow.local(syntax) {
                     let ty = &self.facts.locals[&id];
-                    if self.flow.is_target_binding(id) {
+                    if self.flow.is_target_parameter(id) {
                         let Ty::Reference { referent, .. } = ty else {
                             unreachable!("normalized target binding")
                         };
@@ -1228,10 +1264,10 @@ impl Elaborator<'_> {
                 let continuing = self.inhabited(&condition) != Some(false);
                 let unknown = matches!(condition, Ty::TypeVariable(_));
                 let branch_expected = if unknown { None } else { expected };
-                let then_ty = self.block(
+                let then_ty = self.block_input(
                     then_block,
                     branch_expected,
-                    required && continuing && !unknown,
+                    result_input.when(continuing && !unknown),
                     admitted && continuing && !unknown,
                 )?;
                 let second = if unknown {
@@ -1241,10 +1277,10 @@ impl Elaborator<'_> {
                         .or_else(|| (self.inhabited(&then_ty) == Some(true)).then_some(&then_ty))
                 };
                 let else_ty = match else_block {
-                    Some(body) => self.block(
+                    Some(body) => self.block_input(
                         body,
                         second,
-                        required && continuing && !unknown,
+                        result_input.when(continuing && !unknown),
                         admitted && continuing && !unknown,
                     )?,
                     None => Ty::Unit,
@@ -1257,11 +1293,15 @@ impl Elaborator<'_> {
                     Ty::Never
                 }
             }
-            ast::ExprKind::Match { .. } => self.matching(syntax, expected, required, admitted)?,
-            ast::ExprKind::Loop { body, .. } => {
-                self.loop_type(span, None, body, expected, required, admitted)?
+            ast::ExprKind::Match { .. } => {
+                self.matching(syntax, expected, result_input, admitted)?
             }
-            ast::ExprKind::Block(body) => self.block(body, expected, required, admitted)?,
+            ast::ExprKind::Loop { body, .. } => {
+                self.loop_type(span, None, body, expected, result_input, admitted)?
+            }
+            ast::ExprKind::Block(body) => {
+                self.block_input(body, expected, result_input, admitted)?
+            }
         };
         let ty = self.resolved(&ty);
         let output = TypeVariable::Expression(span);

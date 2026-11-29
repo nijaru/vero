@@ -27,7 +27,7 @@ pub(super) struct Flow {
     indices: BTreeSet<Span>,
     index_metadata_places: BTreeMap<Span, LocalPlace>,
     local_places: BTreeMap<Span, LocalPlace>,
-    target_bindings: BTreeMap<usize, ast::TargetBinding>,
+    target_parameters: BTreeSet<usize>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
@@ -53,17 +53,7 @@ impl Flow {
         for (id, parameter) in function.params.iter().enumerate() {
             resolver.scopes[0].insert(parameter.name.clone(), id);
             if parameter.target_binding {
-                let ast::TypeExprKind::Reference { exclusive, .. } = parameter.ty.kind else {
-                    unreachable!("normalized target parameter type")
-                };
-                resolver.flow.target_bindings.insert(
-                    id,
-                    if exclusive {
-                        ast::TargetBinding::Exclusive
-                    } else {
-                        ast::TargetBinding::Shared
-                    },
-                );
+                resolver.flow.target_parameters.insert(id);
             }
         }
         resolver.block(&function.body)?;
@@ -167,12 +157,8 @@ impl Flow {
         self.block(body, Live::new());
     }
 
-    pub fn target_binding(&self, local: usize) -> Option<ast::TargetBinding> {
-        self.target_bindings.get(&local).copied()
-    }
-
-    pub fn is_target_binding(&self, local: usize) -> bool {
-        self.target_binding(local).is_some()
+    pub fn is_target_parameter(&self, local: usize) -> bool {
+        self.target_parameters.contains(&local)
     }
 
     pub fn local(&self, expression: &ast::Expr) -> Option<usize> {
@@ -235,7 +221,7 @@ impl Flow {
                     {
                         live.kill(place.local, &place.fields);
                     } else if let Some(id) = self.local(target)
-                        && !self.is_target_binding(id)
+                        && !self.is_target_parameter(id)
                     {
                         live.remove(&id);
                     }
@@ -306,7 +292,7 @@ impl Flow {
         match &expression.kind {
             ExprKind::Name(_) => {
                 if let Some(id) = self.local(expression)
-                    && self.is_target_binding(id)
+                    && self.is_target_parameter(id)
                 {
                     live.demand_at(id, &[], expression.span);
                 }
@@ -504,7 +490,6 @@ impl Resolver {
         &mut self,
         name: &str,
         mutable: bool,
-        target: Option<ast::TargetBinding>,
         span: Span,
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -516,9 +501,7 @@ impl Resolver {
             ));
         }
         if let Some(&local) = self.pattern_bindings.get(name) {
-            if self.flow.declarations[&local].mutable != mutable
-                || self.flow.target_binding(local) != target
-            {
+            if self.flow.declarations[&local].mutable != mutable {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
@@ -528,11 +511,6 @@ impl Resolver {
             self.flow.bindings.insert(span, local);
         } else {
             self.bind(name, mutable, span);
-            if let Some(target) = target {
-                self.flow
-                    .target_bindings
-                    .insert(self.flow.bindings[&span], target);
-            }
             if name != "_" {
                 self.pattern_bindings
                     .insert(name.into(), self.flow.bindings[&span]);
@@ -571,11 +549,9 @@ impl Resolver {
             }
             ast::PatternKind::Record(record) => self.record_pattern(record, false, names)?,
             ast::PatternKind::Wildcard => self.bind("_", false, pattern.span),
-            ast::PatternKind::Binding {
-                name,
-                mutable,
-                target,
-            } => self.bind_pattern(name, *mutable, *target, pattern.span, names)?,
+            ast::PatternKind::Binding { name, mutable } => {
+                self.bind_pattern(name, *mutable, pattern.span, names)?;
+            }
             _ => {}
         }
         Ok(())
@@ -608,17 +584,7 @@ impl Resolver {
             ast::BindingPatternKind::Name {
                 name,
                 mutable: leaf_mutable,
-                target,
-            } => {
-                if mutable && target.is_some() {
-                    return Err(Diagnostic::new(
-                        pattern.span,
-                        "T001",
-                        "borrowed target bindings require 'let', not 'var'",
-                    ));
-                }
-                self.bind_pattern(name, mutable || *leaf_mutable, *target, pattern.span, names)?;
-            }
+            } => self.bind_pattern(name, mutable || *leaf_mutable, pattern.span, names)?,
             ast::BindingPatternKind::Record(record) => {
                 self.record_pattern(record, mutable, names)?
             }
@@ -663,17 +629,11 @@ impl Resolver {
                 StmtKind::Let {
                     name,
                     mutable,
-                    target,
                     value,
                     ..
                 } => {
                     self.expression(value)?;
                     self.bind(name, *mutable, statement.span);
-                    if let Some(target) = target {
-                        self.flow
-                            .target_bindings
-                            .insert(self.flow.bindings[&statement.span], *target);
-                    }
                 }
                 StmtKind::Destructure {
                     pattern,

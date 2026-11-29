@@ -130,7 +130,7 @@ impl Elaborator<'_> {
         &mut self,
         syntax: &ast::Expr,
         expected: Option<&Ty>,
-        required: bool,
+        input: super::InputMode,
         admitted: bool,
     ) -> Result<Ty> {
         let ast::ExprKind::Match { value, arms, style } = &syntax.kind else {
@@ -147,7 +147,11 @@ impl Elaborator<'_> {
         );
         let unit = Ty::Unit;
         let expected = if no_else { Some(&unit) } else { expected };
-        let required = required || no_else;
+        let input = if no_else {
+            super::InputMode::ADAPT
+        } else {
+            input
+        };
         let mut value_ty = self.expr(value, None, true, admitted)?;
         if *style == ast::MatchStyle::Catch {
             if matches!(value_ty, Ty::TypeVariable(_)) {
@@ -365,12 +369,11 @@ impl Elaborator<'_> {
                     "a catchall must be the final match arm",
                 );
                 let note = match &previous.kind {
-                    ast::PatternKind::Binding {
-                        name, target: None, ..
-                    } if self
-                        .values
-                        .contextual_constructor(name, &self.resolved(&value_ty), previous.span)
-                        .is_ok_and(|case| case.payload.is_none()) =>
+                    ast::PatternKind::Binding { name, .. }
+                        if self
+                            .values
+                            .contextual_constructor(name, &self.resolved(&value_ty), previous.span)
+                            .is_ok_and(|case| case.payload.is_none()) =>
                     {
                         format!(
                             "`{name}` binds a variable here; write `.{name}` to match the variant"
@@ -580,14 +583,14 @@ impl Elaborator<'_> {
             if !reachable {
                 self.numeric_contexts.extend(waiting.iter().copied());
             }
-            let body = self.block(
+            let body = self.block_input(
                 &arm.body,
                 if reachable {
                     expected.or(inferred)
                 } else {
                     None
                 },
-                required && reachable,
+                input.when(reachable),
                 admitted && reachable,
             )?;
             self.numeric_contexts.truncate(numeric_depth);

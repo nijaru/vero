@@ -2,7 +2,7 @@
 use super::Elaborator;
 use crate::{
     ast,
-    ir::{Ty, TypeVariable, loans::Access, origins::Origin, parameters::Argument},
+    ir::{Ty, loans::Access, parameters::Argument},
     source::{Diagnostic, Result, Span},
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -12,15 +12,12 @@ pub(in crate::check) enum View {
     Borrow(usize),
     ListSlice(usize),
     ExclusiveListSlice,
-    ExclusiveBorrow { dereference: bool, slice: bool },
 }
 
 #[derive(Clone)]
 enum Kind {
     Value,
     ExclusiveSlice,
-    ExclusivePlace,
-    PendingPlace,
     Shared { target: Option<Ty> },
 }
 
@@ -47,7 +44,7 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn prepare_input(&mut self, span: Span, expected: &Ty) {
-        self.register_input(span, expected, true);
+        self.register_input(span, expected, true, None);
     }
 
     pub(super) fn prepare_call_input(&mut self, span: Span, expected: &Ty) {
@@ -73,10 +70,10 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn prepare_context_input(&mut self, span: Span, expected: &Ty) {
-        self.register_input(span, expected, false);
+        self.register_input(span, expected, false, None);
     }
 
-    fn register_input(&mut self, span: Span, expected: &Ty, data: bool) {
+    fn register_input(&mut self, span: Span, expected: &Ty, data: bool, kind: Option<Kind>) {
         if self.inputs.0.contains_key(&span) {
             return;
         }
@@ -85,7 +82,7 @@ impl Elaborator<'_> {
             Input {
                 actual: None,
                 expected: expected.clone(),
-                kind: None,
+                kind,
                 done: false,
                 view: None,
                 data,
@@ -100,9 +97,7 @@ impl Elaborator<'_> {
             .get(&span)
             .is_some_and(|input| match input.kind {
                 Some(Kind::Shared { .. }) => true,
-                Some(
-                    Kind::Value | Kind::ExclusiveSlice | Kind::ExclusivePlace | Kind::PendingPlace,
-                ) => false,
+                Some(Kind::Value | Kind::ExclusiveSlice) => false,
                 None => matches!(
                     self.resolved(&input.expected),
                     Ty::Reference {
@@ -149,84 +144,9 @@ impl Elaborator<'_> {
         }
     }
 
-    pub(super) fn target_binding(
-        &mut self,
-        binding: ast::TargetBinding,
-        annotation: Option<&ast::TypeExpr>,
-        value: &ast::Expr,
-        span: Span,
-        admitted: bool,
-    ) -> Result<Ty> {
-        let access = match binding {
-            ast::TargetBinding::Shared => Access::Shared,
-            ast::TargetBinding::Exclusive => Access::Exclusive,
-        };
-        let origin = Origin::inferred(self.values.function, span, 0);
-        let expected = match annotation {
-            Some(annotation) => self.local_type_application(annotation, Some((access, origin)))?,
-            None => Ty::Reference {
-                origin,
-                access,
-                referent: Box::new(self.components.variable(TypeVariable::TargetBinding(span))),
-            },
-        };
-        let actual = self.expr(value, Some(&expected), false, admitted)?;
-        self.facts
-            .locals
-            .insert(self.flow.bindings[&span], expected.clone());
-        if self.inhabited(&actual) == Some(false) {
-            if annotation.is_none() {
-                let Ty::Reference { referent, .. } = &expected else {
-                    unreachable!()
-                };
-                self.constrain_shape(&Ty::Never, referent, span)?;
-            }
-            return Ok(actual);
-        }
-        self.prepare_context_input(value.span, &expected);
-        if access == Access::Exclusive {
-            let kind = if matches!(value.kind, ast::ExprKind::Deref(_))
-                || matches!(value.kind, ast::ExprKind::Name(_)) && self.flow.local(value).is_some()
-                || matches!(
-                    self.facts.fields.get(&value.span),
-                    Some(super::Field::Record(_))
-                )
-                || self.facts.indices.contains(&value.span)
-            {
-                Some(Kind::ExclusivePlace)
-            } else if matches!(
-                value.kind,
-                ast::ExprKind::Field(..) | ast::ExprKind::Bracket { .. }
-            ) && matches!(self.resolved(&actual), Ty::TypeVariable(_))
-            {
-                // An unresolved field/index is not evidence of a computed reference.
-                Some(Kind::PendingPlace)
-            } else {
-                None
-            };
-            let input = self.inputs.0.get_mut(&value.span).expect("target input");
-            if let Some(kind) = kind {
-                input.kind = Some(kind);
-            } else if matches!(input.kind, Some(Kind::PendingPlace)) {
-                input.kind = None;
-            }
-        }
-        self.input_equation(&actual, &expected, value.span)?;
-        Ok(actual)
-    }
-
     pub(super) fn input_equation(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
         self.prepare_context_input(span, expected);
-        if !matches!(
-            self.inputs.0[&span].kind,
-            Some(Kind::ExclusivePlace | Kind::PendingPlace)
-        ) && !matches!(
-            self.resolved(expected),
-            Ty::Reference {
-                access: Access::Shared,
-                ..
-            }
-        ) {
+        if !self.shared_input(span) {
             self.expose_reference_context(actual, expected, span)?;
         }
         let input = self.inputs.0.get_mut(&span).expect("prepared input schema");
@@ -279,12 +199,7 @@ impl Elaborator<'_> {
             .inputs
             .0
             .iter()
-            .filter(|(_, input)| {
-                matches!(
-                    input.kind,
-                    Some(Kind::Value | Kind::ExclusiveSlice | Kind::ExclusivePlace)
-                )
-            })
+            .filter(|(_, input)| matches!(input.kind, Some(Kind::Value | Kind::ExclusiveSlice)))
             .filter_map(|(&span, input)| {
                 input
                     .actual
@@ -307,41 +222,7 @@ impl Elaborator<'_> {
             let input = &self.inputs.0[&span];
             let actual = self.resolved(&actual);
             let expected = self.resolved(&expected);
-            let projection = if matches!(input.kind, Some(Kind::ExclusivePlace)) {
-                // An annotation can constrain the selected target but cannot
-                // turn an exclusive descriptor place into a slot borrow.
-                if matches!(actual, Ty::TypeVariable(_)) {
-                    continue;
-                }
-                let (referent, dereference) = match &actual {
-                    Ty::Reference {
-                        access: Access::Exclusive,
-                        referent,
-                        ..
-                    } => (referent.as_ref(), true),
-                    _ => (&actual, false),
-                };
-                let Ty::Reference {
-                    access,
-                    origin,
-                    referent: target,
-                } = &expected
-                else {
-                    unreachable!("target leaf input")
-                };
-                let (referent, slice) = match (target.as_ref(), referent) {
-                    (Ty::Slice(_), Ty::List(item)) => (Ty::Slice(item.clone()), true),
-                    _ => (referent.clone(), false),
-                };
-                Some((
-                    Ty::Reference {
-                        access: *access,
-                        origin: *origin,
-                        referent: Box::new(referent),
-                    },
-                    View::ExclusiveBorrow { dereference, slice },
-                ))
-            } else if matches!(input.kind, Some(Kind::ExclusiveSlice))
+            let projection = if matches!(input.kind, Some(Kind::ExclusiveSlice))
                 && let Ty::Reference {
                     referent: target, ..
                 } = &expected
@@ -554,12 +435,7 @@ impl Elaborator<'_> {
             .iter()
             .filter_map(|(&span, input)| {
                 let target = match &input.kind {
-                    Some(
-                        Kind::Value
-                        | Kind::ExclusiveSlice
-                        | Kind::ExclusivePlace
-                        | Kind::PendingPlace,
-                    ) => return None,
+                    Some(Kind::Value | Kind::ExclusiveSlice) => return None,
                     Some(Kind::Shared {
                         target: Some(target),
                     }) => target.clone(),
@@ -603,6 +479,10 @@ impl Elaborator<'_> {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn prepare_value_input(&mut self, span: Span, expected: &Ty) {
+        self.register_input(span, expected, false, Some(Kind::Value));
     }
 }
 

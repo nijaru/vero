@@ -62,7 +62,7 @@ fn target_parameters_do_not_expose_the_hidden_slot_or_erase_loans() {
 }
 
 #[test]
-fn pattern_targets_alias_the_adjusted_layer_and_preserve_cleanup() {
+fn reference_patterns_bind_descriptors_and_preserve_cleanup() {
     let source = r#"
 struct Token { id: i64 }
 impl Drop for Token {
@@ -72,29 +72,41 @@ struct Holder[origin a] { field: mut[a] i64 }
 fn main() {
     let left: i64 = 2
     var right: i64 = 3
-    let (ref read, mut write, var delta, _) = (ref left, mut right, 1i64, Token { id: 10 })
-    delta += read
-    write += delta
+    let (read, write, var delta, _) = (ref left, mut right, 1i64, Token { id: 10 })
+    delta += deref read
+    deref write += delta
     let _ = print_i64(right)
     {
         var holder = Holder { field: mut right }
-        let Holder { field: mut slot } = mut holder
-        deref slot += 1
+        let Holder { field: slot } = mut holder
+        deref deref slot += 1
     }
     let _ = print_i64(right)
-    if let Some(mut slot) = Some(mut right) { slot *= 2 }
+    if let Some(slot) = Some(mut right) { deref slot *= 2 }
     match Some((mut right, Token { id: 20 })) {
-        Some((mut slot, _)) if slot < 0 => { slot += 900 },
-        Some((mut slot, _)) => { slot += 1 },
+        Some((slot, _)) if deref slot < 0 => { deref slot += 900 },
+        Some((slot, _)) => { deref slot += 1 },
         .None => {},
     }
     let _ = print_i64(right)
+    var spare: i64 = 20
+    {
+        let .Some(var slot) = Some(mut right) else { return }
+        slot = mut spare
+        deref slot += 1
+    }
+    assert(right == 15 and spare == 21)
+    {
+        let failure: Result[void, mut i64] = Err(mut right)
+        failure catch slot => { deref slot += 1 }
+    }
+    assert(right == 16)
 }
 "#;
     let formatted = vero::format_source(source).unwrap();
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     let directory = Directory::new();
-    let binary = directory.build(&formatted, "pattern-targets");
+    let binary = directory.build(&formatted, "reference-patterns");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -104,77 +116,83 @@ fn main() {
 }
 
 #[test]
-fn pattern_targets_reject_wrong_access_and_keep_ordinary_storage_restrictions() {
+fn reference_patterns_keep_access_and_storage_restrictions() {
     for (source, code, message, operation) in [
         (
-            "fn f(value: (int,)) { let (ref read,) = value; let _ = read }",
-            "T001",
-            "requires a shared reference",
-            "ref read",
+            "fn f(value: ref (i64,)) { let (read,) = value; deref read = 3 }",
+            "B004",
+            "modification requires",
+            "deref read = 3",
         ),
         (
-            "fn f(value: (mut int,)) { let (ref read,) = value; let _ = read }",
-            "T001",
-            "requires a shared reference",
-            "ref read",
-        ),
-        (
-            "fn f(value: ref (i64,)) { let (mut write,) = value; write = 3 }",
-            "T001",
-            "requires an exclusive reference",
-            "mut write",
-        ),
-        (
-            "fn f[T](value: (T,)) { let (ref read,) = value; let _ = read }",
-            "T001",
-            "requires a shared reference",
-            "ref read",
-        ),
-        (
-            "fn f(value: (ref int,)) { var (ref read,) = value; let _ = read }",
-            "T001",
-            "require 'let'",
-            "ref read",
-        ),
-        (
-            "fn f(value: Result[ref int,ref int])->int{match value{Ok(ref x)|Err(x)=>x}}",
+            "fn f(value: Result[ref int,ref int])->int{match value{Ok(var x)|Err(x)=>deref x}}",
             "T001",
             "same binding permissions",
-            "x)=>x",
+            "x)=>deref x",
         ),
         (
-            "fn f(value: mut Bytes) -> Bytes { match value { mut alias => alias } }",
+            "fn f(value: mut Bytes) -> Bytes { match value { alias => deref alias } }",
             "B001",
             "cannot extract ownership from borrowed storage",
-            "alias }",
+            "deref alias",
         ),
         (
-            "fn f(value: ref (mut int,)) { let (ref slot,) = value; deref slot = 7 }",
+            "fn f(value: ref (mut int,)) { let (slot,) = value; deref deref slot = 7 }",
             "B004",
             "modification requires",
-            "deref slot = 7",
+            "deref deref slot = 7",
         ),
         (
-            "fn f(value: (mut int,)) { let (mut x,) = value; let child = mut x; x = 7; deref child = 8 }",
+            "fn f(value: (mut int,)) { let (x,) = value; let child = mut deref x; deref x = 7; deref child = 8 }",
             "B002",
             "live loan",
-            "x = 7",
+            "deref x = 7",
         ),
         (
-            "fn edit(v: mut int) -> bool {deref v = 7; true}; fn f(v: Option[mut int]) { match v { Some(mut x) if edit(mut x) => {}, Some(mut x) => {}, .None => {} } }",
+            "fn edit(v: mut int) -> bool {deref v = 7; true}; fn f(v: Option[mut int]) { match v { Some(x) if edit(mut deref x) => {}, Some(x) => {}, .None => {} } }",
             "B004",
             "modification requires",
-            "edit(mut x)",
+            "edit(mut deref x)",
         ),
         (
-            "struct Guard[origin a]{port:mut[a] i64};impl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a]){}};fn f(value:Guard){let Guard{port:mut x}=value; x=3}",
+            "struct Guard[origin a]{port:mut[a] i64};impl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a]){}};fn f(value:Guard){let Guard{port:x}=value; deref x=3}",
             "B001",
             "cannot move a field out of a type with custom Drop",
-            "mut x",
+            "x}=value",
         ),
     ] {
         let program = format!("{source}\nfn main(){{}}");
         rejected_at(&program, code, message, operation);
+    }
+}
+
+#[test]
+fn retired_local_and_pattern_prefixes_reject_in_compiler_and_formatter() {
+    for (source, operation) in [
+        ("fn f() { let ref x: int = 1 }", "ref x"),
+        ("fn f() { let mut x = 1 }", "mut x"),
+        ("fn f() { var mut x = 1 }", "mut x"),
+        ("fn f(v: (ref int,)) { let (ref x,) = v }", "ref x"),
+        ("fn f(v: Box[int]) { let Box { item: mut x } = v }", "mut x"),
+        ("fn f(v: ref int) { match v { ref x => {} } }", "ref x"),
+        (
+            "fn f(v: Option[mut int]) { if let Some(mut x) = v {} }",
+            "mut x",
+        ),
+        (
+            "fn f(v: Option[mut int]) { while let Some(mut x) = v {} }",
+            "mut x",
+        ),
+        (
+            "fn f(v: Result[void,ref int]) { v catch ref x => {} }",
+            "ref x",
+        ),
+    ] {
+        let message = "borrowed binding prefixes are retired";
+        rejected_at(source, "parse", message, operation);
+        let diagnostic = vero::format_source(source).unwrap_err();
+        assert_eq!(diagnostic.code, "parse");
+        assert!(diagnostic.message.contains(message), "{diagnostic:?}");
     }
 }
 

@@ -11,7 +11,7 @@ impl Elaborator<'_> {
         // Thin indirections instead select their referent address before effects.
         if matches!(self.resolved(self.facts.ty(base.span)), Ty::Slice(_))
             && let Some(local) = self.flow.local(base)
-            && self.flow.is_target_binding(local)
+            && self.flow.is_target_parameter(local)
         {
             return Some(crate::check::flow::LocalPlace {
                 local,
@@ -44,7 +44,7 @@ impl Elaborator<'_> {
             ast::ExprKind::Name(_) => self
                 .flow
                 .local(syntax)
-                .filter(|&local| !self.flow.is_target_binding(local))
+                .filter(|&local| !self.flow.is_target_parameter(local))
                 .map(|local| crate::check::flow::LocalPlace {
                     local,
                     fields: vec![],

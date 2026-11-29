@@ -564,11 +564,11 @@ implementation order, not another specification.
 
 ### Source migration is semantic, not textual
 
-The compiler already uses `ref`, `mut` and `deref`; migrating to
-[unified references and call-site exclusive reborrowing](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
-retires the separate `ref x: T`/`mut x: T` place-binding leaf spelling. Keep
-explicit `move` where descriptor transfer is intended; migrate the standard
-library, callers, diagnostics, and tests together.
+Local and pattern bindings now name reference descriptors rather than implicit
+targets. The remaining source migration retires legacy target parameters and
+adds [call-only implicit exclusive reborrowing](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing).
+Keep explicit `move` at calls where descriptor transfer is intended; migrate
+the standard library, callers, diagnostics, and tests together.
 
 ## 3. Complete ordinary abstraction and borrowing
 

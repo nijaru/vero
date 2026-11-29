@@ -89,10 +89,10 @@ fn summarize[origin a](input: ByteView[origin a], start: int, width: int, select
                 return Err(ReportError.InvalidNumber(row))
             }
         }
-        let mut total = groups.try_get_or_insert(key, 0) catch refusal => {
+        let total = groups.try_get_or_insert(key, 0) catch refusal => {
             return Err(ReportError.Allocation(refusal.error))
         }
-        total = total.try_add(amount) catch _ => {
+        deref total = (deref total).try_add(amount) catch _ => {
             return Err(ReportError.SumOverflow(row))
         }
         row = row + 1

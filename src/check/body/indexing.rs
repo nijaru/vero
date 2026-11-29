@@ -28,7 +28,7 @@ impl FunctionChecker<'_> {
             (ast::ExprKind::Deref(inner), Ty::Slice(_)) => self.expr_access(inner, None, false)?,
             (ast::ExprKind::Name(_), Ty::Slice(_))
                 if let Some(id) = self.flow.local(syntax_base)
-                    && self.flow.is_target_binding(id) =>
+                    && self.flow.is_target_parameter(id) =>
             {
                 self.capabilities.forget_expression(syntax_base.span);
                 self.live = self.flow.after[&syntax_base.span].clone();

@@ -18,7 +18,7 @@ pub(super) struct StorageGuard {
 #[derive(Clone, Copy)]
 enum BorrowSite {
     Source,
-    Argument { slice: bool },
+    Argument,
 }
 
 impl FunctionChecker<'_> {
@@ -37,16 +37,7 @@ impl FunctionChecker<'_> {
         exclusive: bool,
         span: Span,
     ) -> Result<Expr> {
-        self.borrow_value_at(
-            value,
-            exclusive,
-            span,
-            BorrowSite::Argument { slice: false },
-        )
-    }
-
-    pub(super) fn borrow_target(&mut self, value: Expr, slice: bool, span: Span) -> Result<Expr> {
-        self.borrow_value_at(value, true, span, BorrowSite::Argument { slice })
+        self.borrow_value_at(value, exclusive, span, BorrowSite::Argument)
     }
 
     fn borrow_value_at(
@@ -94,17 +85,16 @@ impl FunctionChecker<'_> {
         let ty = Ty::Reference {
             origin: match site {
                 BorrowSite::Source => Origin::inferred(self.function, span, 0),
-                BorrowSite::Argument { .. } => Origin::adjustment(self.function, span),
+                BorrowSite::Argument => Origin::adjustment(self.function, span),
             },
             access,
             referent: Box::new(
                 if exclusive
-                    && (matches!(site, BorrowSite::Argument { slice: true })
-                        || matches!(site, BorrowSite::Source)
-                            && matches!(
-                                self.typing.view(span),
-                                Some(crate::check::typing::View::ExclusiveListSlice)
-                            ))
+                    && matches!(site, BorrowSite::Source)
+                    && matches!(
+                        self.typing.view(span),
+                        Some(crate::check::typing::View::ExclusiveListSlice)
+                    )
                 {
                     let Ty::List(item) = &value.ty else {
                         unreachable!("selected exclusive List address");
@@ -135,13 +125,11 @@ impl FunctionChecker<'_> {
             access,
             match site {
                 BorrowSite::Source => crate::ir::loans::Site::Borrow(span),
-                BorrowSite::Argument { .. } => crate::ir::loans::Site::Adjustment(span),
+                BorrowSite::Argument => crate::ir::loans::Site::Adjustment(span),
             },
             match site {
                 BorrowSite::Source => crate::ir::capabilities::Position::Expression(span, vec![]),
-                BorrowSite::Argument { .. } => {
-                    crate::ir::capabilities::Position::Adjustment(span, vec![])
-                }
+                BorrowSite::Argument => crate::ir::capabilities::Position::Adjustment(span, vec![]),
             },
         )
     }

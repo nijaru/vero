@@ -39,8 +39,8 @@ fn read(p:ref i64)->i64{deref p}
     for tail in [
         "read(h.p)",
         "let f:fnptr(ref i64)->i64=read;f(h.p)",
-        "let r:ref i64=h.p;deref r",
-        "let r:ref i64={h.p};deref r",
+        "let r:ref i64=ref deref h.p;deref r",
+        "let r:ref i64={ref deref h.p};deref r",
         "let held=Hold{value:h.p};deref held.value",
         "let refs:(ref i64,i64)=(h.p,0);let(r,_)=refs;deref r",
         "let choice=Choice.Item(h.p);match choice{.Item(p)=>{deref p}}",
@@ -266,7 +266,7 @@ fn bytes_view(value: ref Bytes) -> ByteView { value.view() }
 fn edit(value: mut i64) -> void { deref value = 8 }
 "#;
     for body in [
-        "let n:i64=7;let p:ref i64=n;deref p",
+        "let n:i64=7;let p:ref i64=ref n;deref p",
         "let n:i64=7;let p=ref n;let q=ref p;let f:fnptr(ref i64)->i64=read;f(q)",
         "let n:i64=7;let held=Hold{value:n};deref held.value",
         "let n:i64=7;let held:Choice=Choice.Item(n);let Choice.Item(p)=held;deref p",
@@ -292,7 +292,7 @@ fn edit(value: mut i64) -> void { deref value = 8 }
             "var n:i64=7;let parent=mut n;let shared=ref parent;edit(mut deref deref shared);0",
             "B004",
         ),
-        ("let p:ref i64=identity(7);deref p", "B003"),
+        ("let p:ref i64=ref identity(7);deref p", "B003"),
         (
             "var data=Bytes.new();let view=bytes_view(data);data.push(7).unwrap();i64.from(view.len())",
             "B002",
