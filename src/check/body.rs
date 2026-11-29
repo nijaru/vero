@@ -23,6 +23,7 @@ mod operators;
 mod outgoing;
 mod ownership;
 mod preparation;
+mod publication;
 mod reachability;
 mod receivers;
 mod references;

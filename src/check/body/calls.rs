@@ -164,6 +164,12 @@ impl FunctionChecker<'_> {
         let Ty::Reference { referent, .. } = &receiver.ty else {
             unreachable!("checked List receiver")
         };
+        if matches!(
+            operation,
+            ListOperation::Push | ListOperation::TryPush { .. }
+        ) {
+            self.check_drop_write(&place, referent, receiver.span)?;
+        }
         let item = match operation {
             ListOperation::Pop { some, none } => {
                 return self.pop_list_member(&place, referent, (some, none), output, span);

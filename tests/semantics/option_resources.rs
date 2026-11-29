@@ -24,9 +24,9 @@ fn native_imported_option_pool_returns_ready_resources_and_detaches_once() {
 }
 
 #[test]
-fn pool_publication_retains_backing_after_the_lease_carrier_ends() {
+fn explicit_pool_release_retains_backing_after_the_lease_carrier_ends() {
     let source = format!(
-        "{POOL}fn main()->i64{{var backing=7;var pool=Pool.new(mut backing);{{var lease=pool.checkout().unwrap();deref deref lease.get_mut()=8}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
+        "{POOL}fn main()->i64{{var backing=7;var pool=Pool.new(mut backing);{{var lease=pool.checkout().unwrap();deref deref lease.get_mut()=8;lease.release()}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
     );
     rejected_at(&source, "B002", "live loan", "backing=9");
 }

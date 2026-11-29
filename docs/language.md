@@ -686,9 +686,9 @@ for up to two members when the interface conserves the whole owner. A
 `List[T] -> List[T]` interface does not conserve a particular list or its
 membership. The pools still retain the original backing loans.
 The [current-spelling Option-based Pool/Lease](../tests/fixtures/option_resources/pool.vro)
-also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters, ready
-borrowed-resource return from Drop, recheckout with mutations preserved, and detachment
-that leaves the pool empty. Affine payloads with nonstatic keys are destroyed once.
+also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters,
+explicit release of ready borrowed resources, recheckout with mutations preserved,
+and detachment that leaves the pool empty. Affine payloads with nonstatic keys are destroyed once.
 Getter descendants retain the actual lease storage; ending a lease does not release
 backing retained in the pool. This does not execute the full streaming pipeline or
 qualify repeated opaque family effects.
@@ -2439,8 +2439,12 @@ Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is not yet enforced; use explicit release in new code that puts a borrowing
-resource back into surviving storage.
+is partly enforced. Direct standard `List.push` and `List.try_push` reject in
+a hook when elements can carry loans and the destination is not proved local
+to cleanup. A list inside the dying owner or a local variable can still hold
+borrowing elements, and an external list of borrow-free elements can still
+grow. General stores, exchange, and transitive call checks remain to be
+migrated. Use explicit release to return a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending

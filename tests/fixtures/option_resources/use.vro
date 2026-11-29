@@ -17,11 +17,13 @@ fn borrowed() -> void {
         {
             var lease = pool.checkout().unwrap()
             deref deref lease.get_mut() = 11
+            lease.release()
         }
         {
             var lease = pool.checkout().unwrap()
             let _ = print_int(deref deref lease.get())
             deref deref lease.get_mut() = 12
+            lease.release()
         }
         let detached = pool.checkout().unwrap().detach()
         deref detached = 13
@@ -44,6 +46,7 @@ fn affine() -> void {
         var lease = pool.checkout().unwrap()
         lease.get_mut().n = 42
         let _ = print_int(lease.get().n)
+        lease.release()
     }
     {
         let lease = pool.checkout().unwrap()

@@ -1,6 +1,7 @@
 pub struct Pool[T] {
     free: Option[T]
 }
+@must_use
 pub struct Lease[origin p, T] {
     pool: mut[p] Pool[T],
     item: Option[T]
@@ -32,13 +33,12 @@ impl [origin p, T] Lease[origin p, T] {
         self.item.as_mut().unwrap()
     }
 
+    pub fn release(self: Self) {
+        let Self {pool, item} = self
+        pool.free = item
+    }
+
     pub fn detach(var self: Lease[origin p, T]) -> T {
         replace(mut self.item, None).unwrap()
-    }
-}
-
-impl [origin p, T] Drop for Lease[origin p, T] {
-    fn drop(self: mut Lease[origin p, T]) -> void {
-        self.pool.free = replace(mut self.item, None)
     }
 }

@@ -223,9 +223,12 @@ impl[origin a] Drop for Mixed[origin a]{
         let _=print_i64(deref self.views[0])
     }
 }
+"#;
+
+const PUBLISH_ROWS: &str = r#"
 struct Rows[origin slot,origin data]{views:mut[slot] List[ref[data] i64]}
-impl[origin slot,origin data] Drop for Rows[origin slot,origin data]{
-    fn drop(self:mut Rows[origin slot,origin data])->void{
+impl[origin slot,origin data] Rows[origin slot,origin data] where origin data:slot {
+    fn duplicate(self:Self) {
         self.views.try_push(self.views[0]).unwrap()
     }
 }
@@ -252,7 +255,7 @@ fn main()->i64{
     let _=print_i64(counter)
     var views:List[ref i64]=List[_].new()
     views.try_push(ref first).unwrap()
-    {let rows=Rows{views:mut views}}
+    Rows{views:mut views}.duplicate()
     let _=print_i64(i64.from(views.len()))
     let _=print_i64(deref views[1])
     0
@@ -260,10 +263,10 @@ fn main()->i64{
 "#;
 
 #[test]
-fn native_drop_separates_shared_collection_and_exclusive_reference_routes() {
+fn native_drop_keeps_independent_dependencies_and_explicit_append_works() {
     let directory = Directory::new();
     let binary = directory.build(
-        &format!("{COLLECTION_FIELDS}{COLLECTION_NATIVE}"),
+        &format!("{COLLECTION_FIELDS}{PUBLISH_ROWS}{COLLECTION_NATIVE}"),
         "mixed-collection-drop",
     );
     expect(
@@ -272,6 +275,71 @@ fn native_drop_separates_shared_collection_and_exclusive_reference_routes() {
         b"7\n2\n9\n3\n2\n7\n",
         b"",
     );
+}
+
+#[test]
+fn drop_cannot_append_a_loan_to_a_surviving_list() {
+    let source = PUBLISH_ROWS
+        .replace("] Rows[", "] Drop for Rows[")
+        .replace("fn duplicate(self:Self)", "fn drop(self:mut Self)");
+    for (body, call) in [
+        (
+            "self.views.push(self.views[0])",
+            "self.views.push(self.views[0])",
+        ),
+        (
+            "self.views.try_push(self.views[0]).unwrap()",
+            "self.views.try_push(self.views[0]).unwrap()",
+        ),
+        (
+            "List[ref[data] i64].push(self.views, self.views[0])",
+            "List[ref[data] i64].push(self.views, self.views[0])",
+        ),
+        (
+            "let item = self.views[0]\n        let destination = mut deref self.views\n        destination.try_push(item).unwrap()",
+            "destination.try_push(item)",
+        ),
+    ] {
+        let source = source.replace("self.views.try_push(self.views[0]).unwrap()", body);
+        crate::rejected_at(
+            &format!("{source}\nfn main() {{}}"),
+            "B005",
+            "loan-bearing value in surviving storage",
+            call,
+        );
+    }
+}
+
+#[test]
+fn drop_can_append_inside_its_owner_and_to_a_borrow_free_external_list() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Append[origin data,origin sink] {
+    payload: List[ref[data] i64],
+    value: ref[data] i64,
+    sink: mut[sink] List[i64],
+}
+
+impl[origin data,origin sink] Drop for Append[origin data,origin sink] {
+    fn drop(self: mut Self) {
+        self.payload.try_push(self.value).unwrap()
+        var scratch = List[_].new()
+        scratch.push(self.value)
+        self.sink.push(deref self.payload[0] + deref scratch[0])
+    }
+}
+
+fn main() {
+    let value: i64 = 23
+    var sink = List[_].new()
+    { let task = Append {payload: List[_].new(), value: ref value, sink: mut sink} }
+    assert(sink.len() == 1 and sink[0] == 46)
+}
+"#,
+        "local-drop-appends",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
 }
 
 #[test]

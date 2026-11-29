@@ -79,7 +79,7 @@ fn propagated(flag: bool) -> Result[int, int] {
     Ok(9)
 }
 
-fn publication() -> void {
+fn lease_selection() -> void {
     var backing = 10
     var outgoing = 1
     {
@@ -89,22 +89,27 @@ fn publication() -> void {
         match selected {
             Ok(n) => {
                 deref n = 7
-                var again = pool.checkout().unwrap()
-                deref deref again.get_mut() = 11
+                # Eager cleanup discarded the lease; it did not return it.
+                let .None = pool.checkout() else { assert(false); return }
                 assert(deref n == 7)
-                let _ = print_int(deref deref again.get())
             },
             Err(lease) => {
-                let _ = lease
+                drop(lease)
                 assert(false)
             }
         }
+    }
+    assert(backing == 10 and outgoing == 7)
+    {
+        var pool = resources.Pool.new(mut backing)
         let missing: Option[int] = None
         let selected = missing.ok_or(pool.checkout().unwrap())
         match selected {
             Err(lease) => {
-                assert(deref deref lease.get() == 11)
-                let _ = lease
+                var lease = lease
+                deref deref lease.get_mut() = 11
+                let _ = print_int(deref deref lease.get())
+                lease.release()
             },
             Ok(_) => {
                 assert(false)
@@ -112,8 +117,8 @@ fn publication() -> void {
         }
         let again = pool.checkout().unwrap()
         assert(deref deref again.get() == 11)
+        again.release()
     }
-    assert(outgoing == 7)
     let _ = print_int(backing)
 }
 
@@ -134,7 +139,7 @@ fn main() -> i64 {
             let _ = print_int(error)
         }
     }
-    publication()
+    lease_selection()
     var values: List[int] = List[_].new()
     values.try_push(23).unwrap()
     match lookup(values.view(), 0) {

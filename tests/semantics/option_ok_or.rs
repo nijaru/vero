@@ -7,7 +7,7 @@ use std::process::Command;
 const POOL: &str = include_str!("../fixtures/option_resources/pool.vro");
 
 #[test]
-fn native_ok_or_is_eager_affine_and_preserves_cleanup_publication() {
+fn native_ok_or_is_eager_affine_and_preserves_selected_owners() {
     let directory = Directory::new();
     directory.write("pool.vro", POOL);
     let source = directory.write(
@@ -56,7 +56,7 @@ fn ok_or_acquires_the_error_even_when_the_receiver_is_some() {
 }
 
 #[test]
-fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
+fn ok_or_error_preserves_the_returned_owners_backing_loan() {
     rejected_at(
         "fn main()->i64{var data=Bytes.new();let selected=None[int].ok_or(data.view());data.push(1).unwrap();let _=match selected{Ok(n)=>{n},Err(view)=>{view.len()}};0}",
         "B002",
@@ -64,7 +64,7 @@ fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
         "data.push(1)",
     );
     let source = format!(
-        "{POOL}fn main()->i64{{var backing=7;var pool=Pool.new(mut backing);let selected=Some(1).ok_or(pool.checkout().unwrap());match selected{{Ok(_)=>{{}},Err(lease)=>{{let _=lease}}}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
+        "{POOL}fn main()->i64{{var backing=7;var pool=Pool.new(mut backing);let selected=None[int].ok_or(pool.checkout().unwrap());backing=9;let Err(lease)=selected else{{return 1}};let _=deref deref lease.get();lease.release();0}}"
     );
     rejected_at(&source, "B002", "live loan", "backing=9");
 }

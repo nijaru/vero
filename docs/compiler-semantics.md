@@ -119,8 +119,12 @@ a new owner. Backend lowering neither recognizes public error names nor reconstr
 library policy.
 
 Direct calls to the standard `List.reserve`, `List.try_reserve`, `List.push`,
-and `List.try_push` use checked primitives. Both reservations preserve member
-graphs. Hosted push appends on its only returning path; fallible push joins
+and `List.try_push` use checked primitives. In a custom Drop body, insertion
+of a type that can carry loans requires every current target to be a local,
+temporary, or part of the original dying receiver. Loading an embedded
+descriptor does not inherit the receiver's dying-storage status. This check
+does not yet extend to ordinary or indirect calls. Both reservations preserve
+member graphs. Hosted push appends on its only returning path; fallible push joins
 insertion and actual-owner refusal after argument activation. Only insertion
 changes the collection. The checked standard declarations must delegate directly
 to their own primitives. A saved outcome can select current correlated facts, not replay an
