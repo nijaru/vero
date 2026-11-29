@@ -532,7 +532,7 @@ impl Names<'_> {
     fn prelude_symbol(&self, name: &str) -> Option<Symbol> {
         let standard = match name {
             "Option" => crate::stdlib::Module::Option,
-            "assert" => crate::stdlib::Module::Core,
+            "assert" | "drop" => crate::stdlib::Module::Core,
             _ => return None,
         };
         self.standard_symbol(standard, name)

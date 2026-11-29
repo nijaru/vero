@@ -2337,7 +2337,11 @@ owned parameters follow in reverse parameter order; record fields use declaratio
 order; List elements ascending index; expression temporaries reverse completion order.
 Interleaved expression/lexical regions preserve prepared owners on early exits.
 Wildcards/remainders dispose at pattern completion; named `_guard` bindings retain
-lexical lifetime. A plain `let _` discard ends at its full expression.
+lexical lifetime. A plain `let _` discard ends at its full expression. The
+shadowable prelude function `drop(value)` takes an ordinary owned argument and
+cleans it up on return. It applies the usual Copy-or-Move rule: dropping a Copy
+place disposes of the copy, not the original. It does not expose `Drop.drop` as
+a callable method or value.
 
 These delivered boundaries do not qualify the complete
 [temporary-region contract](spec/04-control-and-errors.md#deterministic-lexical-cleanup).
@@ -2356,6 +2360,9 @@ elided receiver origin. Conditional/specialized implementations are unsupported.
 Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
+The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
+is not yet enforced; use explicit release in new code that puts a borrowing
+resource back into surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending

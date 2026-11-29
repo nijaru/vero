@@ -4,6 +4,10 @@ pub fn assert(condition: bool) {
     }
 }
 
+pub fn drop[T](value: T) {
+    # The owned parameter is destroyed at the function's normal exit.
+}
+
 impl [T, E] Result[T, E] {
     pub fn map_err[F](self: Result[T, E], convert: fnptr(E) -> F) -> Result[T, F] {
         match self {

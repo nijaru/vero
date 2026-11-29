@@ -28,6 +28,60 @@ impl Drop for Log {
 "#;
 
 #[test]
+fn consuming_drop_runs_the_hook_and_releases_its_descriptor_before_continuing() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Ticket[origin a] { counter: mut[a] i64 }
+impl [origin a] Drop for Ticket[origin a] {
+    fn drop(self: mut Ticket[origin a]) {
+        deref self.counter = deref self.counter + 1
+        let _ = print_i64(deref self.counter)
+    }
+}
+fn dispose[T](value: T) { drop(value) }
+fn main() -> i64 {
+    var counter = 0
+    let ticket = Ticket { counter: mut counter }
+    dispose(ticket)
+    let _ = print_i64(counter + 10)
+    drop(Ticket { counter: mut counter })
+    counter - 2
+}
+"#,
+        "consuming-drop",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n11\n2\n",
+        b"",
+    );
+}
+
+#[test]
+fn consuming_drop_is_shadowable_and_does_not_make_the_hook_callable() {
+    vero::check_source("fn drop(n:i64)->i64{n+1}\nfn main()->i64{drop(1)-2}").unwrap();
+    for body in [
+        "var log=Log{n:0};log.drop();0",
+        "var log=Log{n:0};Log.drop(mut log);0",
+        "let hook:fnptr(mut Log)->void=Log.drop;0",
+    ] {
+        let error = vero::check_source(&format!("{LOG}\nfn main()->i64{{{body}}}"))
+            .err()
+            .expect("the source cannot access a cleanup hook");
+        assert_eq!(error.code, "T001", "{body}: {}", error.message);
+        assert!(error.message.contains("Drop cannot be called explicitly"));
+    }
+    let error = vero::check_source(&format!(
+        "{LOG}\nfn main()->i64{{let log=Log{{n:1}};drop(log);log.n}}"
+    ))
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "B001", "{}", error.message);
+}
+
+#[test]
 fn owned_branch_results_transfer_before_their_source_regions_are_cleaned() {
     let directory = Directory::new();
     let source = format!(
