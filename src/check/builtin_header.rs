@@ -132,23 +132,31 @@ impl BuiltinHeader {
                     vec![Ty::ByteView(origin)],
                 )
             }
-            Builtin::TrustedTextView | Builtin::FrozenTextView | Builtin::ShareTextBacking => {
+            Builtin::TrustedTextView
+            | Builtin::FrozenTextView
+            | Builtin::FrozenTextLen
+            | Builtin::ShareTextBacking => {
                 let origin = Origin::inferred(function, span, 0);
-                (
-                    match builtin {
-                        Builtin::ShareTextBacking => Ty::TextBacking,
-                        _ => Ty::TextView(origin),
-                    },
-                    vec![Ty::Reference {
-                        origin,
-                        access: ir::loans::Access::Shared,
-                        referent: Box::new(if matches!(builtin, Builtin::TrustedTextView) {
-                            Ty::Bytes
-                        } else {
-                            Ty::TextBacking
-                        }),
-                    }],
-                )
+                let int = Ty::Integer(ir::IntegerType::Int);
+                let mut inputs = vec![Ty::Reference {
+                    origin,
+                    access: ir::loans::Access::Shared,
+                    referent: Box::new(if matches!(builtin, Builtin::TrustedTextView) {
+                        Ty::Bytes
+                    } else {
+                        Ty::TextBacking
+                    }),
+                }];
+                let output = match builtin {
+                    Builtin::ShareTextBacking => Ty::TextBacking,
+                    Builtin::FrozenTextLen => int,
+                    Builtin::FrozenTextView => {
+                        inputs.extend([int.clone(), int]);
+                        Ty::TextView(origin)
+                    }
+                    _ => Ty::TextView(origin),
+                };
+                (output, inputs)
             }
             Builtin::EmptyTextBacking => (Ty::TextBacking, vec![]),
             Builtin::FreezeTextBacking => (result(Ty::TextBacking, Ty::Bytes), vec![Ty::Bytes]),

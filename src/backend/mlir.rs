@@ -1541,15 +1541,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 (data, length)
             }
-            Ty::Bytes | Ty::TextBacking => {
-                let (data, len) = if value.ty == Ty::Bytes {
-                    ("k_rt_bytes_data", "k_rt_bytes_len")
-                } else {
-                    ("k_rt_text_data", "k_rt_text_len")
-                };
+            Ty::Bytes => {
                 let handle = self.load(value);
-                let data = self.rt(data, &[(&handle, PTR)], Some(PTR)).unwrap();
-                let length = self.rt(len, &[(&handle, PTR)], Some("i64")).unwrap();
+                let data = self
+                    .rt("k_rt_bytes_data", &[(&handle, PTR)], Some(PTR))
+                    .unwrap();
+                let length = self
+                    .rt("k_rt_bytes_len", &[(&handle, PTR)], Some("i64"))
+                    .unwrap();
                 (data, length)
             }
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_) => {
@@ -1911,9 +1910,30 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
-            Builtin::TrustedTextView | Builtin::FrozenTextView => {
+            Builtin::TrustedTextView => {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
+            }
+            Builtin::FrozenTextView => {
+                let handle = self.load(&args[0]);
+                let data = self
+                    .rt("k_rt_text_data", &[(&handle, PTR)], Some(PTR))
+                    .unwrap();
+                let start = self.load(&args[1]);
+                let len = self.load(&args[2]);
+                // std.text maintains the span within this backing. An
+                // unallocated empty Text supplies null with offset zero.
+                let data = self.op(format!(
+                    "llvm.getelementptr {data}[{start}] : ({PTR}, i64) -> {PTR}, i8"
+                ));
+                self.view(&data, &len, ty)
+            }
+            Builtin::FrozenTextLen => {
+                let handle = self.load(&args[0]);
+                let len = self
+                    .rt("k_rt_text_len", &[(&handle, PTR)], Some("i64"))
+                    .unwrap();
+                self.materialize(ty, &len)
             }
             Builtin::EmptyTextBacking => {
                 let null = self.op(format!("llvm.mlir.zero : {PTR}"));

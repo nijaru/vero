@@ -2208,11 +2208,12 @@ writable raw bytes. Both `new()` constructors allocate nothing.
 | builder.freeze() | Consume and publish immutable Text without a byte copy; `Result[Text, FreezeError]` |
 | Text.from_bytes(bytes) | Validate and freeze without copying; `Result[Text, TextError]` |
 | Text.from_view(part) | Copy the selected bytes into independent backing; `Result[Text, AllocationError]` |
-| text.share() | Retain the same immutable backing without copying or allocating; this is not Copy |
-| text.try_into_bytes() | Return the original buffer if uniquely owned, or return the unchanged Text; no allocation or copy |
+| text.share() | Retain the same span and backing without copying or allocating; this is not Copy |
+| text.try_into_bytes() | Return the original buffer for a unique owner of the full backing, or return the unchanged Text; no allocation or copy |
 | view() / as_bytes() | On either owner, borrow a TextView / ByteView; the view does not retain the owner |
 | text.len() / text.count_scalars() | int byte length / explicit int scalar scan |
 | text.slice() / text.try_slice() | Borrow with the same bounds and UTF-8 boundary rules as TextView |
+| text.range() / text.try_range() | Retain the backing and return an owning Text for the selected span; trap or return `SliceError` |
 
 `InvalidText` returns the original `bytes` and the UTF-8 `error`. `FreezeError`
 returns the original `builder` and the allocation `error`; reserving builder
@@ -2220,6 +2221,15 @@ capacity does not reserve this backing metadata. `TextError` returns the origina
 `bytes` on either `.Utf8` or `.Allocation` in its `cause` field. Refusal leaves the
 buffer's contents and capacity intact. Builders without allocated storage freeze
 without allocating.
+
+Owning ranges check bounds first, then the start and end scalar boundaries,
+even for an empty range. Offsets and errors are relative to the current span,
+not the whole backing. Successful ranges retain the backing without copying or
+allocating; they can outlive the source Text. A view borrowed from a range still
+requires that range owner to stay live. Use a borrowed slice when the owner can
+stay in place, or `Text.from_view` for an independent compact copy when the old
+allocation must be released or reused. Even a unique partial range cannot
+recover the original Bytes.
 
 Both append operations preflight the whole addition and do not allocate when
 existing capacity covers the new bytes. `append(part)` takes an independent
@@ -2235,7 +2245,7 @@ prevents consuming the builder to freeze it. Recovering bytes from Text
 likewise requires ending its borrowed views. Managed backing is confined to
 the current execution context.
 
-Static-backed owning construction, owning ranges, and fallible interpolation
+Static-backed owning construction and fallible interpolation
 remain outside the implemented subset of the
 [text contract](core-design.md#text-storage-and-views).
 
@@ -2406,7 +2416,7 @@ remain plain.
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports, named-trait lookup, and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
-| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; static owning Text and owning ranges, general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; static owning Text, general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result

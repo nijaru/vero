@@ -45,6 +45,8 @@ fn main()->i64{let value=text.Text{data:Bytes.new()};let _=value;0}"#,
         r#"import std.text
 fn main()->i64{let value=text.Text.new();let _=value.data;0}"#,
         r#"import std.text
+fn main()->i64{let value=text.Text.new();let _=value.start;0}"#,
+        r#"import std.text
 fn main()->i64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
 fn main()->i64{var value=text.TextBuilder.new();value.append(b"\xff").unwrap();0}"#,
@@ -130,6 +132,51 @@ fn main()->i64 {
     i64.from(held.len())
 }"#;
     crate::rejected_at(conflict, "B002", "live loan", "output.append_within(0,2)");
+}
+
+#[test]
+fn native_owning_ranges_retain_old_text_without_borrowing_the_replaced_owner() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/text/owning_ranges.vro"),
+        "owning-ranges",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"\xc3\xa9oldolda=fresh\n\xc3\xa9",
+        b"",
+    );
+
+    let conflict = r#"import std.text
+fn main()->i64 {
+    let original = text.Text.from_view("[é]").unwrap()
+    let range = original.range(1, 3)
+    let _ = original
+    let held = range.view()
+    let _ = range.try_into_bytes()
+    i64.from(held.len())
+}"#;
+    crate::rejected_at(conflict, "B002", "live loan", "range.try_into_bytes()");
+
+    let trap = directory.build(
+        r#"import std.text
+fn main()->i64 {
+    let original = text.Text.from_view("[é]").unwrap()
+    let selected = original.range(1, 3)
+    let _ = selected.range(1, 1)
+    0
+}"#,
+        "range-boundary",
+    );
+    let output = Command::new(trap).output().unwrap();
+    assert_eq!(output.status.code(), Some(70));
+    assert!(output.stdout.is_empty());
+    assert!(
+        output
+            .stderr
+            .starts_with(b"vero trap: text slice boundary invalid\n")
+    );
 }
 
 #[test]

@@ -1,7 +1,9 @@
 import std.alloc.AllocationError
 
 pub struct Text {
-    data: _TextBacking
+    data: _TextBacking,
+    start: int,
+    length: int
 }
 
 pub struct TextBuilder {
@@ -35,7 +37,7 @@ pub enum AppendWithinError {
 
 impl Text {
     pub fn new() -> Text {
-        Text {data: _text_empty()}
+        Text {data: _text_empty(), start: 0, length: 0}
     }
 
     pub fn from_bytes(bytes: Bytes) -> Result[Text, TextError] {
@@ -58,19 +60,22 @@ impl Text {
     }
 
     pub fn share(self: ref Text) -> Text {
-        Text {data: _text_share(ref self.data)}
+        self.retain_range(0, self.length)
     }
 
     pub fn try_into_bytes(self: Text) -> Result[Bytes, Text] {
-        let Text {data} = self
+        if self.start != 0 or self.length != _frozen_text_len(ref self.data) {
+            return Err(self)
+        }
+        let Text {data, start, length} = self
         let bytes = _text_recover_bytes(data) catch retained => {
-            return Err(Text {data: retained})
+            return Err(Text {data: retained, start, length})
         }
         Ok(bytes)
     }
 
     pub fn len(self: ref Text) -> int {
-        self.view().len()
+        self.length
     }
 
     pub fn count_scalars(self: ref Text) -> int {
@@ -78,7 +83,7 @@ impl Text {
     }
 
     pub fn view[origin a](self: ref[a] Text) -> TextView[origin a] {
-        _frozen_text_view(ref self.data)
+        _frozen_text_view(ref self.data, self.start, self.length)
     }
 
     pub fn as_bytes[origin a](self: ref[a] Text) -> ByteView[origin a] {
@@ -92,6 +97,23 @@ impl Text {
     pub fn try_slice[origin a](self: ref[a] Text, start: int, end: int)
     -> Result[TextView[origin a], SliceError] {
         self.view().try_slice(start, end)
+    }
+
+    pub fn range(self: ref Text, start: int, end: int) -> Text {
+        let _ = self.slice(start, end)
+        self.retain_range(start, end)
+    }
+
+    pub fn try_range(self: ref Text, start: int, end: int) -> Result[Text, SliceError] {
+        let _ = self.try_slice(start, end) catch error => {
+            return Err(error)
+        }
+        Ok(self.retain_range(start, end))
+    }
+
+    fn retain_range(self: ref Text, start: int, end: int) -> Text {
+        # Checked relative offsets fit within this handle's range.
+        Text {data: _text_share(ref self.data), start: self.start + start, length: end - start}
     }
 }
 
@@ -151,10 +173,11 @@ impl TextBuilder {
     }
 
     pub fn freeze(self: TextBuilder) -> Result[Text, FreezeError] {
+        let length = self.data.len()
         let TextBuilder {data} = self
         let backing = _text_freeze(data) catch bytes => {
             return Err(FreezeError {builder: TextBuilder {data: bytes}, error: .OutOfMemory})
         }
-        Ok(Text {data: backing})
+        Ok(Text {data: backing, start: 0, length})
     }
 }

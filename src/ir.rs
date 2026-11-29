@@ -827,6 +827,7 @@ impl Expr {
                     | Builtin::ValidateText
                     | Builtin::TrustedTextView
                     | Builtin::FrozenTextView
+                    | Builtin::FrozenTextLen
                     | Builtin::EmptyTextBacking
                     | Builtin::FreezeTextBacking
                     | Builtin::ShareTextBacking
@@ -992,6 +993,7 @@ pub(crate) enum Builtin {
     ValidateText,
     TrustedTextView,
     FrozenTextView,
+    FrozenTextLen,
     EmptyTextBacking,
     FreezeTextBacking,
     ShareTextBacking,

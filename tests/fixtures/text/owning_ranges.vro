@@ -1,0 +1,127 @@
+import std.text
+
+fn old_document() -> text.Text {
+    var bytes = Bytes.new()
+    bytes.reserve(8192).unwrap()
+    bytes.extend_from_slice("a=éold\nb=keep\npad=".as_bytes()).unwrap()
+    while bytes.len() < 8191 {
+        bytes.push(b'x').unwrap()
+    }
+    bytes.push(b'\n').unwrap()
+    text.Text.from_bytes(bytes).unwrap()
+}
+
+fn keep_value(source: ref text.Text, start: int, end: int) -> Result[text.Text, SliceError] {
+    source.try_range(start, end)
+}
+
+fn reload_with_cache() -> bool {
+    var current = old_document()
+    let cached = keep_value(ref current, 2, 7).unwrap()
+    let nested = cached.range(2, 5)
+    let duplicate = cached.share()
+    let _ = cached
+    let next = text.Text.from_view("a=fresh\n").unwrap()
+    let old = replace(mut current, next)
+    let Err(retained) = old.try_into_bytes() else {
+        return false
+    }
+    if retained.len() != 8192 or duplicate.len() != 5 or duplicate.count_scalars() != 4 {
+        return false
+    }
+    let _ = print_view(duplicate.as_bytes())
+    let _ = print_view(nested.as_bytes())
+    let _ = print_view(current.as_bytes())
+    let _ = duplicate
+    # Releasing one range does not release the nested owner.
+    let Err(retained) = retained.try_into_bytes() else {
+        return false
+    }
+    let _ = nested
+    let Ok(var recovered) = retained.try_into_bytes() else {
+        return false
+    }
+    if recovered.len() != 8192 or recovered.view().at(2) != 0xc3u8 {
+        return false
+    }
+    recovered.push(b'!').unwrap()
+    recovered.len() == 8193
+}
+
+fn last_range_is_not_the_full_buffer() -> bool {
+    let original = text.Text.from_view("[é]").unwrap()
+    let middle = original.range(1, 3)
+    let _ = original
+    let Err(middle) = middle.try_into_bytes() else {
+        return false
+    }
+    let _ = print_view(middle.as_bytes())
+    # Full relative to this handle is still partial relative to the backing.
+    let inner_full = middle.range(0, 2)
+    let _ = middle
+    let Err(inner_full) = inner_full.try_into_bytes() else {
+        return false
+    }
+    if inner_full.len() != 2 {
+        return false
+    }
+    let original = text.Text.from_view("[é]").unwrap()
+    let prefix = original.range(0, 1)
+    let _ = original
+    let Err(prefix) = prefix.try_into_bytes() else {
+        return false
+    }
+    prefix.len() == 1 and prefix.as_bytes().at(0) == b'['
+}
+
+fn ranges_check_relative_coordinates() -> bool {
+    let original = text.Text.from_view("[éé]").unwrap()
+    let selected = original.range(1, 5)
+    let Err(SliceError.Bounds) = selected.try_range(1, 5) else {
+        return false
+    }
+    let Err(SliceError.Boundary(1)) = selected.try_range(1, 3) else {
+        return false
+    }
+    let Err(SliceError.Boundary(3)) = selected.try_range(0, 3) else {
+        return false
+    }
+    let Err(interior) = selected.try_range(1, 1) else {
+        return false
+    }
+    let empty = selected.try_range(4, 4).unwrap()
+    if empty.len() != 0 {
+        return false
+    }
+    let Err(empty) = empty.try_into_bytes() else {
+        return false
+    }
+    let _ = selected
+    let Err(original) = original.try_into_bytes() else {
+        return false
+    }
+    let _ = empty
+    let full = original.range(0, original.len())
+    let _ = original
+    # Errors kept across moves carry offsets only and acquired no backing owner.
+    let Ok(bytes) = full.try_into_bytes() else {
+        return false
+    }
+    let SliceError.Boundary(1) = interior else {
+        return false
+    }
+    bytes.len() == 6 and text.Text.new().range(0, 0).try_into_bytes().unwrap().len() == 0
+}
+
+fn main() -> i64 {
+    if not reload_with_cache() {
+        return 1
+    }
+    if not last_range_is_not_the_full_buffer() {
+        return 2
+    }
+    if not ranges_check_relative_coordinates() {
+        return 3
+    }
+    0
+}

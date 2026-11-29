@@ -77,6 +77,7 @@ impl Module {
             (Self::Text, "_text_try_append_within") => Some(Builtin::TryAppendTextWithin),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
             (Self::Text, "_frozen_text_view") => Some(Builtin::FrozenTextView),
+            (Self::Text, "_frozen_text_len") => Some(Builtin::FrozenTextLen),
             (Self::Text, "_text_empty") => Some(Builtin::EmptyTextBacking),
             (Self::Text, "_text_freeze") => Some(Builtin::FreezeTextBacking),
             (Self::Text, "_text_share") => Some(Builtin::ShareTextBacking),

@@ -95,10 +95,11 @@ The malformed input owner is separately recovered and mutated.
 Seven selected bytes versus an 8192-byte old input describe logical payloads, not
 capacities, allocator calls or resident memory. The cached Text values use managed
 backing, but no claim retains the old 8192-byte input. A shared range of that input
-would not meet the recovery requirement. This does not claim that independent
-copying is always preferable, or introduce implicit COW.
-It is design-only source; the Rust/Swift controls in the comparison have their own
-recorded native routes.
+would not meet the immediate recovery requirement. A separate
+[native reload fixture](../../../tests/fixtures/text/owning_ranges.vro) shows when
+a range is useful: the cache survives replacement without a copy, and recovery
+can wait until the caches are released. The full specimen remains design-only;
+the Rust/Swift controls in the comparison have their own recorded native routes.
 
 ## Stable metadata index
 

@@ -212,13 +212,18 @@ possible relocation it derives both addresses from the resulting backing,
 without holding a source pointer across growth. Allocation status travels back
 as `AppendWithinError.Allocation`; boundary errors return earlier as `.Range`.
 
-Text holds a different opaque handle, accessible only in the embedded text
-module. A nonnull backing has an execution-confined strong count and owns the
-original Bytes handle. Both Bytes and managed backing can lend the byte
-allocation to a checked view; the view does not retain either handle.
+Text holds a different opaque handle and a private byte start and length.
+A nonnull backing has an execution-confined strong count and owns the original
+Bytes handle. Checked source validates a requested range against the current
+span using ordinary slice operations, then retains the backing and stores the
+new span. No pointer or loan to the previous owner is retained. The embedded
+view primitive forms the byte address from the backing and the stored offset
+using an unflagged GEP. It uses the stored length, does not revalidate the
+span, and lends through the current Text owner.
 
-Freeze allocates only backing metadata. Unique recovery releases that metadata
-and transfers the original Bytes handle without allocating. Both primitives
+Freeze allocates only backing metadata. Recovering Bytes first checks that the
+selected span covers the full backing. The last owner can then release that
+metadata and transfer the original Bytes handle without allocating. Both primitives
 take an owned input and an output slot. Status zero transfers the runtime
 owner to that slot; refusal leaves the input untouched. Lowering chooses the
 Result tag and initializes only the selected payload. The library then builds
