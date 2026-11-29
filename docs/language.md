@@ -2074,6 +2074,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
+| pop() | Mutable `List[T]` -> `Option[T]`, owned tail or `None` |
 | push(value) / try_push(value) | Mutable List[T] -> void (hosted) / Result[void, alloc.PushError[T]] |
 | reserve(additional) / try_reserve(additional) | Mutable List[T], int additional count -> void (hosted) / Result[void, alloc.AllocationError] |
 | push(value) | Mutable Bytes -> Result[void, alloc.PushError[u8]] |
@@ -2088,6 +2089,20 @@ the reference, not its local descriptor slot; an immutable binding holding
 Copies, helper results, and stored slice references retain the actual owner loans.
 Reference-storage leases still constrain children reached through `mut mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
+
+`List.pop()` moves the last initialized member into `Some`, or returns `None` for
+an empty list. It neither allocates nor shrinks capacity, invokes no element
+cleanup, and leaves the other members in order. A live List view or element loan
+blocks it. There is no `T: Copy` or `T: origin static` requirement.
+
+For a known ordered population, the checker transfers the tail's loans and keeps
+only the peers' loans in the list. See the [explicit-release caller](../examples/resources/explicit_list.vro).
+After order is lost through a move, join, or opaque mutation, the checker can
+still separate the returned owner from its peers, but may retain more than one
+possible backing on either side. A plain wrapper signature does not expose the
+primitive's exact extraction or empty-on-`None` promise. Borrowing payloads need
+a whole-list address (one per selected address world); source-indexed inner
+lists and indirect borrowed repeated-slot calls still have qualification limits.
 
 List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
 methods. The List methods forward through a view of the same storage. They
@@ -2527,7 +2542,7 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. List.pop, the
+change it. `List.remove`, `List.swap_remove`, the
 [named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
 [general affine managed handle APIs](spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability) are
 separate from the implemented text-specific backing. The specification selects

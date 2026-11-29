@@ -206,6 +206,9 @@ pub enum Position {
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
     Member(Shared<MemberScope>, Vec<Component>),
+    // Observation of the actual member at this ordinal of one known list.
+    // It is not a source-addressable Element or an additional retained value.
+    OrderedMember(Shared<super::Place>, usize, Vec<Component>),
     // Ephemeral substitutions must not share span-only names across binders.
     Scoped(Shared<MemberScope>, Shared<Position>),
     Expression(Span, Vec<Component>),
@@ -240,6 +243,7 @@ impl Position {
     pub fn within(&self, scope: &MemberScope) -> bool {
         match self {
             Self::Member(member, _) => member.within(scope),
+            Self::OrderedMember(base, ..) => base.root.within(scope),
             Self::Scoped(member, position) => member.within(scope) || position.within(scope),
             Self::Referent(owner, _) | Self::Loaded(_, owner) | Self::Discriminant(owner) => {
                 owner.within(scope)
@@ -258,6 +262,7 @@ impl Position {
         let path = match self {
             Self::Local(_, path)
             | Self::Member(_, path)
+            | Self::OrderedMember(_, _, path)
             | Self::Temporary(_, path)
             | Self::Expression(_, path)
             | Self::Exchange(_, _, path)
@@ -328,6 +333,9 @@ impl Position {
         let paths = match (self, other) {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
             (Self::Member(x, a), Self::Member(y, b)) if x == y => Some((a, b)),
+            (Self::OrderedMember(x, i, a), Self::OrderedMember(y, j, b)) if x == y && i == j => {
+                Some((a, b))
+            }
             (Self::Scoped(x, a), Self::Scoped(y, b)) if x == y => return a.incompatible(b),
             (Self::Referent(x, a), Self::Referent(y, b)) if x == y && !x.is_repeated() => {
                 Some((a, b))

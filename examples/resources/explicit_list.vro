@@ -1,0 +1,32 @@
+import "explicit_pool.vro" as loans
+
+fn main() {
+    var first = loans.Pool.new(17)
+    var second = loans.Pool.new(29)
+    var pending = List[_].new()
+    pending.push(first.checkout().unwrap())
+    pending.push(second.checkout().unwrap())
+
+    let tail = pending.pop().unwrap()
+    assert(deref tail.get() == 29)
+    tail.release()
+    # The second pool is reusable; the first still has a lease in pending.
+    second.checkout().unwrap().release()
+
+    let head = pending.pop().unwrap()
+    assert(deref head.get() == 17)
+    head.release()
+    first.checkout().unwrap().release()
+
+    let .None = pending.pop() else { assert(false); return }
+
+    # Drain a new batch even after the loop loses the exact member order.
+    pending.push(first.checkout().unwrap())
+    pending.push(second.checkout().unwrap())
+    loop {
+        let Some(lease) = pending.pop() else { break }
+        lease.release()
+    }
+    first.checkout().unwrap().release()
+    second.checkout().unwrap().release()
+}

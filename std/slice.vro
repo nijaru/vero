@@ -17,6 +17,10 @@ impl [T] List[T] {
         _try_push_list(move self, value)
     }
 
+    pub fn pop(self: mut List[T]) -> Option[T] {
+        _pop_list(move self)
+    }
+
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
     where T: Copy {
         let length = source.len()

@@ -354,7 +354,7 @@ impl FunctionChecker<'_> {
             contents.presence.complete(self.program, ty);
             let contents = self.complete_projection_at(ty, contents, span, Some(&target));
             let stored = self.storage_mut(&target.root);
-            stored.replace(&target.fields, &contents);
+            stored.complete_projection(&target.fields, &contents);
         }
     }
 
@@ -728,6 +728,7 @@ impl FunctionChecker<'_> {
         }
         for target in self.physical(destination) {
             let stored = self.storage_mut(&target.root);
+            stored.forget_member_order(&target.fields);
             stored
                 .presence
                 .insert_member(&target.fields, &value.presence);
@@ -814,6 +815,7 @@ impl FunctionChecker<'_> {
                 .cloned()
                 .collect();
             stored.presence.replace(&target.fields, &unknown.presence);
+            stored.forget_member_order(&target.fields);
             stored.forget_discriminants(&target.fields);
             self.capabilities.invalidate_storage_refinements(&roles);
         }
@@ -890,8 +892,13 @@ impl FunctionChecker<'_> {
         for target in targets {
             let mut prefix = target.fields.clone();
             prefix.extend_from_slice(path);
-            let strong = !uncertain && (population || !prefix.contains(&Component::Element));
-            let selection = if !population && !prefix.contains(&Component::Element) {
+            // A selected descriptor can address one pointee of an incoming
+            // member population. Its canonical root still represents the
+            // peers as well; one source write cannot replace their contents.
+            let repeated = prefix.contains(&Component::Element)
+                || matches!(&target.root, PlaceRoot::Incoming(source) if source.is_repeated());
+            let strong = !uncertain && (population || !repeated);
+            let selection = if !population && !repeated {
                 match &destination.root {
                     PlaceRoot::Through { positions, .. } if positions.len() == 1 => {
                         Some((&positions[0], destination.fields.as_slice(), &target, weak))

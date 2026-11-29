@@ -149,7 +149,7 @@ impl FunctionChecker<'_> {
         &mut self,
         operation: crate::ir::ListOperation,
         receiver: &Expr,
-        value: &Expr,
+        value: Option<&Expr>,
         output: &Ty,
         span: Span,
     ) -> Result<crate::ir::borrowing::Borrowing> {
@@ -158,13 +158,21 @@ impl FunctionChecker<'_> {
             borrowing::{Borrowing, Component},
         };
         let place = self.referent_place(receiver);
-        // Even a metadata-only reservation can relocate the element addresses.
+        // Require exclusive access even on no-op paths: reserve can relocate
+        // slots, push can initialize them, and pop can move from them.
         self.writable(&place, receiver.span)?;
         let item = match operation {
+            ListOperation::Pop { some, none } => {
+                let Ty::Reference { referent, .. } = &receiver.ty else {
+                    unreachable!("checked List.pop receiver")
+                };
+                return self.pop_list_member(&place, referent, (some, none), output, span);
+            }
             ListOperation::Reserve | ListOperation::TryReserve(_) => {
                 return Ok(Borrowing::default());
             }
             ListOperation::Push => {
+                let value = value.expect("checked push item");
                 // Only insertion returns. The fatal path never cleans up.
                 self.consume_temporary(value);
                 self.append_list_member(receiver, value)?;
@@ -173,6 +181,7 @@ impl FunctionChecker<'_> {
             ListOperation::TryPush { item, .. } => item,
         };
 
+        let value = value.expect("checked try_push item");
         // Both returning exits transfer the acquired input. Neither destroys it.
         self.consume_temporary(value);
         let base = self.snapshot();
@@ -219,6 +228,7 @@ impl FunctionChecker<'_> {
             unreachable!("checked List receiver")
         };
         let place = self.referent_place(receiver);
+        let before = self.before_list_append(&place, referent);
         if !value.borrowing.is_empty() {
             if self.ephemeral_borrow(self.retained_places(value.borrowing.positions().cloned())) {
                 return Err(Diagnostic::new(
@@ -240,6 +250,7 @@ impl FunctionChecker<'_> {
         // Join against the old population before widening it. An empty
         // collection contributes no invented member graph.
         self.insert_member_presence(&place, referent, &value.borrowing);
+        self.record_list_append(before, &value.borrowing);
         Ok(())
     }
 
@@ -489,7 +500,7 @@ impl FunctionChecker<'_> {
                 expression.borrowing = self.list_operation(
                     operation,
                     &args[0].value,
-                    &args[1].value,
+                    args.get(1).map(|arg| &arg.value),
                     &expression.ty,
                     span,
                 )?;

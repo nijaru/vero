@@ -172,11 +172,15 @@ impl FunctionChecker<'_> {
             } = &tail.kind
             && *operation == declared
             && delivery.is_empty()
-            && args.len() == 2
+            && args.len() == declared.arity()
             && args
                 .iter()
                 .enumerate()
                 .all(|(id, arg)| forwarded_local(&arg.value) == Some(id))
+            && (!matches!(declared, crate::ir::ListOperation::Pop { .. })
+                || (args[0].storage == crate::ir::OperandStorage::Owned
+                    && matches!(&args[0].value.kind, ExprKind::Move(value)
+                        if matches!(value.kind, ExprKind::Local(0)))))
         {
             return Ok(());
         }
@@ -927,7 +931,7 @@ impl FunctionChecker<'_> {
             self.list_operation(
                 operation,
                 &values[argument_at(0)].value,
-                &values[argument_at(1)].value,
+                (operation.arity() == 2).then(|| &values[argument_at(1)].value),
                 &output_ty,
                 span,
             )?

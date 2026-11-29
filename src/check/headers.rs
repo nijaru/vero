@@ -34,7 +34,7 @@ fn list_operation(
             format!("invalid standard List.{method} interface"),
         )
     };
-    let [receiver, input] = params else {
+    let [receiver, inputs @ ..] = params else {
         return Err(invalid());
     };
     let Ty::Reference {
@@ -46,6 +46,41 @@ fn list_operation(
         return Err(invalid());
     };
     let Ty::List(element) = referent.as_ref() else {
+        return Err(invalid());
+    };
+    if method == "pop" {
+        let Some(super::Symbol::Enum(id)) =
+            names.standard_symbol(crate::stdlib::Module::Option, "Option")
+        else {
+            return Err(invalid());
+        };
+        let option = &program.enums[id];
+        if !inputs.is_empty()
+            || option.destructor.is_some()
+            || option.variants.len() != 2
+            || option.parameters.types.len() != 1
+            || !option.parameters.origins.is_empty()
+            || *result != Ty::Enum(id, vec![Argument::Type(*element.clone())])
+        {
+            return Err(invalid());
+        }
+        let tag = |name, payload| {
+            option
+                .variants
+                .iter()
+                .enumerate()
+                .position(|(variant, (case, _))| {
+                    case == name && program.variant_type(result, variant) == payload
+                })
+                .map(|variant| Tag::Variant { id, variant })
+                .ok_or_else(invalid)
+        };
+        return Ok(ListOperation::Pop {
+            some: tag("Some", Some(*element.clone()))?,
+            none: tag("None", None)?,
+        });
+    }
+    let [input] = inputs else {
         return Err(invalid());
     };
     let reserve = matches!(method, "reserve" | "try_reserve");
@@ -272,7 +307,7 @@ pub(super) fn check_header(
             .is_some_and(|id| matches!(program.implementations[id].ty, ir::Ty::List(_)))
         && matches!(
             function.name.as_str(),
-            "reserve" | "try_reserve" | "push" | "try_push"
+            "reserve" | "try_reserve" | "push" | "try_push" | "pop"
         ) {
         Some(list_operation(
             program,

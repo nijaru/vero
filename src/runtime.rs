@@ -1051,9 +1051,37 @@ pub unsafe extern "C" fn k_rt_list_try_push(
 }
 
 /// # Safety
+/// `handle` lends exclusive access to a live list (or is the null empty
+/// sentinel). No element loans may remain. If a nonzero-sized element is
+/// present, `out` is writable for its checked layout and disjoint from the
+/// list's metadata and backing allocation. Otherwise `out` is unused.
+/// Returns 0 after transferring the last element (logically for a ZST),
+/// or 1 if empty. Capacity and handle identity are unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_pop(handle: *mut c_void, out: *mut c_void) -> i64 {
+    if handle.is_null() {
+        return 1;
+    }
+    // SAFETY: the caller exclusively lends this live owner.
+    let list = unsafe { &mut *handle.cast::<RawList>() };
+    let Some(last) = list.len.checked_sub(1) else {
+        return 1;
+    };
+    let size = list.element.size();
+    if size != 0 {
+        // SAFETY: `last` selects an initialized slot, and `out` has disjoint
+        // writable storage. Copy the representation (including padding), not
+        // ownership twice: shortening the list disarms the old slot.
+        unsafe { ptr::copy_nonoverlapping(list.slot(last), out.cast::<u8>(), size) };
+    }
+    list.len = last;
+    0
+}
+
+/// # Safety
 /// handle is a live list shared-borrowed through this call. The returned slot is
 /// read-only and borrowed from that owner; it may not outlive it or remain live
-/// across push/drop. Affine elements may not be moved out of this address.
+/// across push/pop/drop. Affine elements may not be moved out of this address.
 /// location/len lend static diagnostic bytes through this call or a trap.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_at(
@@ -1085,7 +1113,7 @@ pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> i64 {
 
 /// # Safety
 /// handle is a live list borrowed for the returned data's entire lifetime;
-/// push/drop must not overlap that borrow. align is the checked element alignment
+/// push/pop/drop must not overlap that borrow. align is the checked element alignment
 /// (a positive power of two), including for a never-initialized empty owner.
 /// An empty view returns an aligned non-null sentinel, not element permission.
 /// Nonempty ZST views likewise carry a logical count but require no allocation.
@@ -1246,6 +1274,147 @@ mod tests {
             }
             // SAFETY: the caller supplies the original allocation and valid new size.
             unsafe { std::alloc::GlobalAlloc::realloc(&std::alloc::System, pointer, layout, size) }
+        }
+    }
+
+    #[test]
+    fn list_pop_transfers_a_padded_owner_and_preserves_allocation() {
+        use std::mem::{ManuallyDrop, MaybeUninit};
+
+        #[repr(C, align(32))]
+        struct Item {
+            id: u8,
+            value: Box<i64>,
+        }
+
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            // SAFETY: the test lends a live trace and transfers one Item.
+            let trace = unsafe { &*context.cast::<Cell<u32>>() };
+            let item = unsafe { slot.cast::<Item>().read() };
+            trace.set(trace.get() * 10 + u32::from(item.id));
+        }
+
+        let trace = Cell::new(0_u32);
+        let context = (&raw const trace).cast_mut().cast();
+        let size = size_of::<Item>() as i64;
+        let align = align_of::<Item>() as i64;
+        let mut handle = k_rt_list_new();
+        let mut untouched = 99_i64;
+        let empty_out = (&raw mut untouched).cast();
+        // SAFETY: all handles are unique; both raw outputs are disjoint from
+        // the list. Successful appends move the actual Item out of ManuallyDrop.
+        unsafe {
+            assert_eq!(k_rt_list_pop(handle, empty_out), 1);
+            assert_eq!(untouched, 99);
+            assert_eq!(
+                k_rt_list_try_reserve(
+                    &mut handle,
+                    context,
+                    size,
+                    align,
+                    Some(dropped),
+                    4,
+                    ptr::null(),
+                    0
+                ),
+                0
+            );
+            let data = k_rt_list_data(handle, align);
+            let capacity = (*handle.cast::<RawList>()).capacity;
+            assert_eq!(k_rt_list_pop(handle, empty_out), 1);
+            assert_eq!(untouched, 99);
+            let push = |handle: &mut *mut c_void, id| {
+                let item = ManuallyDrop::new(Item {
+                    id,
+                    value: Box::new(i64::from(id) + 40),
+                });
+                let address = ptr::from_ref(item.value.as_ref());
+                assert_eq!(
+                    k_rt_list_try_push(
+                        handle,
+                        context,
+                        size,
+                        align,
+                        Some(dropped),
+                        (&raw const item).cast(),
+                        ptr::null(),
+                        0
+                    ),
+                    0
+                );
+                address
+            };
+            push(&mut handle, 1);
+            push(&mut handle, 2);
+            let original = push(&mut handle, 3);
+            let mut out = MaybeUninit::<Item>::uninit();
+            let before = (ALLOCATIONS.with(Cell::get), DEALLOCATIONS.with(Cell::get));
+            assert_eq!(
+                refuse_allocation(0, || k_rt_list_pop(handle, out.as_mut_ptr().cast())),
+                0
+            );
+            assert_eq!(
+                (ALLOCATIONS.with(Cell::get), DEALLOCATIONS.with(Cell::get)),
+                before
+            );
+            assert_eq!(trace.get(), 0);
+            assert_eq!(k_rt_list_len(handle), 2);
+            assert_eq!(k_rt_list_data(handle, align), data);
+            assert_eq!((*handle.cast::<RawList>()).capacity, capacity);
+            let item = out.assume_init_ref();
+            assert_eq!((item.id, *item.value), (3, 43));
+            assert_eq!(ptr::from_ref(item.value.as_ref()), original);
+            push(&mut handle, 4);
+            k_rt_list_drop(handle);
+            assert_eq!(trace.get(), 124);
+            dropped(context, out.as_mut_ptr().cast());
+            assert_eq!(trace.get(), 1243);
+        }
+    }
+
+    #[test]
+    fn list_pop_moves_a_logical_zst_without_touching_sentinel_storage() {
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            assert_eq!(slot.addr() % 128, 0);
+            // SAFETY: the test trace lives through all callbacks.
+            let count = unsafe { &*context.cast::<Cell<usize>>() };
+            count.set(count.get() + 1);
+        }
+        let count = Cell::new(0_usize);
+        let context = (&raw const count).cast_mut().cast();
+        let mut handle = k_rt_list_new();
+        // SAFETY: the owner is unique and a ZST can be transferred with null
+        // source or output; no pointer arithmetic or byte accesses are needed.
+        unsafe {
+            for _ in 0..3 {
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut handle,
+                        context,
+                        0,
+                        128,
+                        Some(dropped),
+                        ptr::null(),
+                        ptr::null(),
+                        0
+                    ),
+                    0
+                );
+            }
+            let before = (ALLOCATIONS.with(Cell::get), DEALLOCATIONS.with(Cell::get));
+            let data = k_rt_list_data(handle, 128);
+            assert_eq!(k_rt_list_pop(handle, ptr::null_mut()), 0);
+            assert_eq!(
+                (ALLOCATIONS.with(Cell::get), DEALLOCATIONS.with(Cell::get)),
+                before
+            );
+            assert_eq!(k_rt_list_len(handle), 2);
+            assert_eq!(k_rt_list_data(handle, 128), data);
+            assert_eq!(count.get(), 0);
+            k_rt_list_drop(handle);
+            assert_eq!(count.get(), 2);
+            dropped(context, ptr::without_provenance_mut(128));
+            assert_eq!(count.get(), 3);
         }
     }
 

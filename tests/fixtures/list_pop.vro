@@ -1,0 +1,75 @@
+struct Ticket {
+    kind: u8,
+    data: Bytes,
+    id: u16
+}
+
+impl Drop for Ticket {
+    fn drop(self: mut Ticket) {
+        print_u64(u64.from(self.id)).unwrap()
+    }
+}
+
+struct Marker {
+}
+impl Drop for Marker {
+    fn drop(self: mut Marker) {
+        print_i64(7).unwrap()
+    }
+}
+
+fn ticket(id: u16) -> Ticket {
+    var data = Bytes.new()
+    data.push(65).unwrap()
+    Ticket {kind: 19, data, id}
+}
+
+fn main() {
+    var numbers = List[u8].new()
+    let pop: fnptr(mut List[u8]) -> Option[u8] = List[u8].pop
+    assert(match pop(mut numbers) {
+            .None => true,
+            Some(_) => false
+        })
+    numbers.push(11)
+    numbers.push(22)
+    assert(List[u8].pop(mut numbers).unwrap() == 22)
+    assert(numbers.len() == 1 and numbers[0] == 11)
+    assert(pop(mut numbers).unwrap() == 11)
+    assert(match numbers.pop() {
+            .None => true,
+            Some(_) => false
+        })
+    numbers.push(33)
+    assert(numbers.pop().unwrap() == 33)
+
+    var rows = List[Ticket].new()
+    rows.push(ticket(1))
+    rows.push(ticket(2))
+    rows.push(ticket(3))
+    let taken = rows.pop()
+    assert(rows.len() == 2 and rows[1].id == 2)
+    print_i64(100).unwrap()
+    drop(rows)
+    print_i64(200).unwrap()
+    let last = taken.unwrap()
+    assert(last.kind == 19 and last.data.at(0) == 65 and last.id == 3)
+    drop(last)
+
+    var markers = List[Marker].new()
+    markers.push(Marker {})
+    markers.push(Marker {})
+    let taken = markers.pop()
+    assert(markers.len() == 1)
+    print_i64(300).unwrap()
+    drop(markers)
+    print_i64(400).unwrap()
+    drop(taken)
+    print_i64(500).unwrap()
+
+    var impossible = List[never].new()
+    assert(match impossible.pop() {
+            .None => true,
+            Some(_) => false
+        })
+}

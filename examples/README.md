@@ -92,6 +92,17 @@ with a live getter, and reuse while a refused owner or pool still retains borrow
 This is a finite resource protocol. It does not qualify mutable iteration, general
 lending, fallible List growth, or the design-only pipeline.
 
+### Explicit release from a collection
+
+[resources/explicit_list.vro](resources/explicit_list.vro) pops a lease from a
+`List` and releases it before the list is empty. Its pool can lend again while
+another pool's lease remains in the list. The example also drains a second batch
+with a loop. It exits zero without printing.
+
+```sh
+cargo run --locked -- run examples/resources/explicit_list.vro
+```
+
 ### Checked-out buffers in a collection
 
 The next three collection examples still use the compiler's legacy

@@ -541,7 +541,7 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
 }
 
 #[test]
-fn standard_list_growth_cannot_claim_effects_for_a_different_body() {
+fn standard_list_cannot_claim_effects_for_a_different_body() {
     let mut graph = crate::load::memory("fn main() {}").unwrap();
     let module = crate::stdlib::Module::Slice;
     let id = graph
@@ -550,16 +550,16 @@ fn standard_list_growth_cannot_claim_effects_for_a_different_body() {
         .position(|input| input.standard == Some(module))
         .unwrap();
     let source = module.source();
-    for intrinsic in [
-        "_reserve_list_or_trap",
-        "_try_reserve_list",
-        "_push_list_or_trap",
-        "_try_push_list",
+    for call in [
+        "_reserve_list_or_trap(move self,",
+        "_try_reserve_list(move self,",
+        "_push_list_or_trap(move self,",
+        "_try_push_list(move self,",
+        "_pop_list(move self)",
     ] {
-        let modified = source.text().replace(
-            &format!("{intrinsic}(move self,"),
-            &format!("deref self = List[T].new()\n        {intrinsic}(move self,"),
-        );
+        let modified = source
+            .text()
+            .replace(call, &format!("deref self = List[T].new()\n        {call}"));
         assert_ne!(source.text(), modified);
         graph.inputs[id].syntax = crate::parser::parse(&modified, id).unwrap();
         let error = crate::check::check(&graph.inputs)

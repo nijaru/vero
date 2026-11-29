@@ -1658,6 +1658,46 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&join);
         result
     }
+    fn list_pop(&mut self, list: &Value, ty: &Ty, some: Tag, none: Tag) -> Value {
+        let Ty::List(item) = &list.ty else {
+            unreachable!("checked List.pop receiver")
+        };
+        let result = self.slot(ty, true);
+        // Raw output is not an owner. Only success initializes it; load the
+        // checked type and use normal variant construction rather than making
+        // the runtime write into the enum's erased payload storage.
+        let llvm = self.module.llvm(item);
+        let align = self.module.types.entries[self.module.ty(item)].align;
+        let out = self.alloca(&llvm, align);
+        let handle = self.load(list);
+        let status = self
+            .rt("k_rt_list_pop", &[(&handle, PTR), (&out, PTR)], Some("i64"))
+            .unwrap();
+        let zero = self.constant(0);
+        let present = self.cmp("eq", &status, &zero);
+        let found = self.label();
+        let empty = self.label();
+        let join = self.label();
+        self.cond(&present, &found, &empty);
+        self.mark(&found);
+        if self.module.program.inhabited(item) {
+            self.write_variant_header(&result, some);
+            let payload = self.payload(&result, item);
+            let loaded = self.load_raw(&out, &llvm);
+            self.store_raw(&payload.ptr, &loaded, &llvm);
+            self.br(&join);
+        } else {
+            // An uninhabited item cannot have been inserted.
+            self.line("llvm.unreachable");
+        }
+        self.mark(&empty);
+        self.write_variant_header(&result, none);
+        self.br(&join);
+        self.mark(&join);
+        self.initialized(&result, true);
+        result
+    }
+
     // The runtime transfers the input handle only on success. Refusal returns
     // the original input as the Err payload, not a reconstructed owner.
     fn text_owner_conversion(&mut self, name: &str, input: &Value, ty: &Ty) -> Value {
@@ -2017,6 +2057,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 self.materialize(ty, &status)
             }
+            Builtin::ListOperation(crate::ir::ListOperation::Pop { some, none }) => {
+                self.list_pop(&args[0], ty, some, none)
+            }
             Builtin::ListOperation(operation) => {
                 use crate::ir::ListOperation;
                 let (site, length) = self.location();
@@ -2040,6 +2083,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     ListOperation::Push | ListOperation::TryPush { .. } => {
                         ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
                     }
+                    ListOperation::Pop { .. } => unreachable!("pop lowered separately"),
                 };
                 let status = self
                     .rt(
@@ -2058,6 +2102,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     )
                     .unwrap();
                 match operation {
+                    ListOperation::Pop { .. } => unreachable!("pop lowered separately"),
                     ListOperation::TryReserve(allocation) => {
                         self.list_try_result(&status, allocation, None, &args[1], ty)
                     }
@@ -2253,6 +2298,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_list_new() -> !llvm.ptr
   llvm.func @k_rt_list_try_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
+  llvm.func @k_rt_list_pop(!llvm.ptr, !llvm.ptr) -> i64
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_data(!llvm.ptr, i64) -> !llvm.ptr

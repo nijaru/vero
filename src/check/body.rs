@@ -16,6 +16,7 @@ mod guards;
 mod indexing;
 mod inputs;
 mod joins;
+mod list_members;
 mod matching;
 mod memory;
 mod operators;

@@ -1,6 +1,6 @@
 use super::{
     CheckedProgram, Ty,
-    capabilities::{Port, Position},
+    capabilities::{Port, Position, Shared},
     incoming::Incoming,
     loans::LoanId,
     parameters::TypeParameter,
@@ -136,6 +136,10 @@ pub(crate) struct Borrowing {
     // A whole occurrence that cannot exist, conditional on checked public
     // contracts. This is neither an empty supplied graph nor a constructor tag.
     vacancies: BTreeMap<Vec<Component>, BTreeSet<FamilyContract>>,
+    // Exact storage refinement, not another set of held owners. Only the
+    // canonical collection reads this order, and ordinary value projection
+    // or transport uses the Element inventory without the refinement.
+    ordered_members: BTreeMap<Vec<Component>, Shared<Vec<Self>>>,
     pub presence: super::presence::Presence,
 }
 
@@ -182,7 +186,34 @@ impl Borrowing {
     }
 
     pub fn observations(&self) -> impl Iterator<Item = &Position> {
-        self.positions().chain(self.discriminants.values())
+        self.positions().chain(self.discriminants.values()).chain(
+            self.ordered_members.values().flat_map(|members| {
+                members
+                    .iter()
+                    .flat_map(|member| member.positions().chain(member.discriminants.values()))
+            }),
+        )
+    }
+
+    pub fn ordered_members(&self, base: &[Component]) -> Option<&[Self]> {
+        self.ordered_members
+            .get(base)
+            .map(|members| members.as_slice())
+    }
+
+    pub fn set_member_order(&mut self, base: Vec<Component>, members: Vec<Self>) {
+        assert!(!base.contains(&Component::Element), "one exact collection");
+        assert!(
+            members
+                .iter()
+                .all(|member| member.ordered_members.is_empty())
+        );
+        self.ordered_members.insert(base, members.into());
+    }
+
+    pub fn forget_member_order(&mut self, path: &[Component]) {
+        self.ordered_members
+            .retain(|base, _| !base.starts_with(path) && !path.starts_with(base));
     }
 
     pub fn discriminant(&self, path: &[Component]) -> Option<&Position> {
@@ -270,6 +301,7 @@ impl Borrowing {
         self.families.retain(|stored, _| !stored.starts_with(path));
         self.vacancies.retain(|stored, _| !stored.starts_with(path));
         self.vacancies.insert(path.to_vec(), calls);
+        self.forget_member_order(path);
         self.forget_discriminants(path);
         self.widen_vacancies();
     }
@@ -348,6 +380,10 @@ impl Borrowing {
         // guesses. Keep it only if every alternative has that coordinate.
         self.discriminants
             .retain(|path, position| other.discriminants.get(path) == Some(position));
+        // In particular an append back-edge and its unmodified entry cannot
+        // grow an unbounded sequence during fixed-point checking.
+        self.ordered_members
+            .retain(|path, members| other.ordered_members.get(path) == Some(members));
         self.presence.merge(&other.presence);
         for (path, family) in &other.families {
             self.insert_family(path.clone(), family.clone());
@@ -433,7 +469,28 @@ impl Borrowing {
         selected
     }
 
+    // Completing a typed projection can add schema facts, but cannot
+    // replace a descriptor, family, or order observation of current storage.
+    pub fn complete_projection(&mut self, base: &[Component], completed: &Self) {
+        self.presence.embed_at(base, &completed.presence);
+        for (path, descriptor) in &completed.components {
+            let mut stored = base.to_vec();
+            stored.extend_from_slice(path);
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.components.entry(stored)
+            {
+                assert!(
+                    !self.families.keys().any(|family| {
+                        entry.key().starts_with(family) || family.starts_with(entry.key())
+                    }),
+                    "completed descriptor cannot overlap an opaque family"
+                );
+                entry.insert(descriptor.clone());
+            }
+        }
+    }
+
     pub fn replace(&mut self, path: &[Component], value: &Self) {
+        self.forget_member_order(path);
         assert!(
             !self
                 .families

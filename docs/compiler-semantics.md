@@ -2638,6 +2638,25 @@ Native lowering still invokes hooks on actual runtime elements. No source local,
 runtime member object, cleanup-specific source mutation privilege, or specialized
 body check is introduced.
 
+### Owned tail extraction
+
+`List.pop` changes a whole collection, not a selected Element place. A canonical
+collection can carry an ordered sequence of member observations after known
+appends. These positions refine the Element inventory; only that inventory keeps
+the list's loans live. A strong store or a possible overlapping write invalidates
+order, and a join keeps it only if both paths agree. Ordinary value relocation
+does not preserve the order observations. On a known pop the checker freezes the
+outgoing occurrence before rebuilding the residual inventory from the remaining
+observations. A reused ordinal is not the old outgoing owner.
+
+An unordered pop uses distinct-occurrence permissions to separate one whole
+member from the other members. The result and residual may still both retain
+possible backing loans. The checked Some/None join correlates descriptor absence
+on the empty path without turning a saved tag into a later store. Opaque family
+provenance follows the selected occurrence. The trusted standard wrapper is
+verified against this primitive; ordinary wrappers do not publish its exact
+population transition through a plain signature.
+
 ## Hosted entry
 
 Checking resolves the entry function, void/i64 success policy, and canonical

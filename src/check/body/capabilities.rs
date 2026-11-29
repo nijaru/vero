@@ -1557,6 +1557,7 @@ impl super::FunctionChecker<'_> {
         selection: Option<(&Position, &[crate::ir::borrowing::Component], &Place, bool)>,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        located.forget_member_order(&[]);
         located.forget_discriminants(&[]);
         if !weak && selection.is_none() {
             for (path, source) in borrowing.discriminants() {
@@ -1739,12 +1740,13 @@ impl super::FunctionChecker<'_> {
         self.freeze_positions(borrowing, |path| Position::Exit(span, path))
     }
 
-    fn freeze_positions(
+    pub(super) fn freeze_positions(
         &mut self,
         borrowing: &crate::ir::borrowing::Borrowing,
         position: impl Fn(Vec<crate::ir::borrowing::Component>) -> Position,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        located.forget_member_order(&[]);
         // Interface/effect images do not promise a current discriminant.
         located.forget_discriminants(&[]);
         for (path, _) in borrowing.families() {
