@@ -172,6 +172,56 @@ fn named_calls_reject_unknown_duplicate_and_missing_parameters() {
 const HEADER: &str = "fn set_to(slot:mut i64,value:i64)->void{deref slot=value}\nfn pair(a:mut i64,b:mut i64)->void{deref a=1;deref b=2}";
 
 #[test]
+fn reserved_call_rejects_reachable_access_through_a_shared_descriptor_slot() {
+    const DECLS: &str = r#"
+struct Read[origin slot, origin data] { slot: ref[slot] mut[data] i64 }
+fn direct(target: mut i64, reader: ref mut i64) { deref target = deref deref reader }
+fn reversed(reader: ref mut i64, target: mut i64) { deref target = deref deref reader }
+fn wrapped(target: mut i64, reader: Read) { deref target = deref deref reader.slot }
+"#;
+    for (call, operand) in [
+        ("direct(mut deref p, ref p)", "ref p"),
+        ("reversed(ref p, mut deref p)", "ref p"),
+        (
+            "wrapped(mut deref p, Read{slot: ref p})",
+            "Read{slot: ref p}",
+        ),
+    ] {
+        let source = format!("{DECLS}\nfn main()->i64{{var n=2;let p=mut n;{call};0}}");
+        let error = vero::check_source(&source)
+            .err()
+            .expect("overlapping access");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert!(error.message.contains("retains access to reserved storage"));
+        assert_eq!(&source[error.span.start..error.span.end], operand);
+    }
+}
+
+#[test]
+fn reservation_allows_temporary_reads_and_a_disjoint_live_descriptor_slot() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn read(slot: ref mut i64) -> i64 { deref deref slot }
+fn set(target: mut i64, value: i64, separate: ref mut i64) {
+    deref target = value + read(separate)
+}
+fn main() -> i64 {
+    var n = 2
+    var m = 3
+    let p = mut n
+    let q = mut m
+    set(mut deref p, read(ref p), ref q)
+    assert(deref p == 5 and deref q == 3)
+    0
+}
+"#,
+        "reservation-reachable-access",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn native_exclusive_list_projection_reserves_the_selected_list_and_transfers_descriptors() {
     let directory = Directory::new();
     let binary = directory.build(

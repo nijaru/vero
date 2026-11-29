@@ -300,6 +300,49 @@ impl FunctionChecker<'_> {
         Ok(operand)
     }
 
+    fn check_reservation_reach(&mut self, value: &Expr, reserved: &[(&Place, Span)]) -> Result<()> {
+        use crate::check::authority::{Access as Requirement, Requirement as Kind, proof::Proof};
+        let roots: std::collections::BTreeSet<_> = value.borrowing.positions().cloned().collect();
+        let reachable = self.retained_positions(roots.iter().cloned());
+        for position in reachable.difference(&roots) {
+            let data = self.capabilities.value(position);
+            if data.supply.is_absent() {
+                continue;
+            }
+            let reached = Place {
+                root: PlaceRoot::Through {
+                    positions: vec![position.clone()],
+                    loans: data.loans.iter().copied().collect(),
+                    storage: vec![],
+                    access: Access::Shared,
+                    holder: None,
+                },
+                fields: vec![],
+            };
+            for &(target, span) in reserved {
+                // A borrowed descriptor slot can still expose the target
+                // even when the root reference only points at that slot.
+                let permission = self.joint_place_access(target, &reached);
+                if permission == Proof::no() {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "B002",
+                        "call argument retains access to reserved storage",
+                    )
+                    .related(span, "exclusive access reserved here"));
+                }
+                if permission != Proof::yes() {
+                    self.proofs.accesses.push(Requirement {
+                        kind: Kind::Authority,
+                        permission,
+                        span: value.span,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn activate_call_operands(
         &mut self,
         values: &mut [crate::ir::PreparedOperand],
@@ -326,6 +369,14 @@ impl FunctionChecker<'_> {
         for (index, (address, span)) in addresses.iter().enumerate() {
             for (other, _) in &addresses[..index] {
                 self.check_reservation_pair(address, other, *span)?;
+            }
+        }
+        if !addresses.is_empty() {
+            for operand in values
+                .iter()
+                .filter(|operand| matches!(operand.storage, crate::ir::OperandStorage::Owned))
+            {
+                self.check_reservation_reach(&operand.value, &addresses)?;
             }
         }
         // Validate the complete prospective boundary before creating any new

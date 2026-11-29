@@ -870,8 +870,11 @@ Use `mut deref parent` to lend from a descriptor without transferring it;
 `mut parent` borrows the descriptor slot and does not project the list.
 `set_to(mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
-must end before activation. All arguments complete before the call creates its
-exclusive descriptors. Stored descriptors, nested returned references, and
+must end before activation. An argument that retains access to the reserved
+target through a borrowed descriptor slot also conflicts. A temporary read
+through that slot is allowed if the resulting argument does not retain access.
+All arguments complete before the call creates its exclusive descriptors.
+Stored descriptors, nested returned references, and
 conditional or block reference values remain active during later arguments.
 Abandoning a call cancels its reservations before crossed cleanup, but preserves
 acquired owners and actual loans. The address is captured once, even if an owned
