@@ -8,10 +8,10 @@ struct Events { cleanups: Array[Option[Cleanup], 4], count: int }
 struct Registry { entry: cell.BorrowCell[Option[Registration]] }
 struct Registration { id: int, registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
 
-fn observe(ref registry: Weak[Registry]) -> Observation {
+fn observe(registry: ref Weak[Registry]) -> Observation {
     let Some(root) = registry.upgrade() else { return .Closed }
     let owner = root.as_ref()
-    match owner.entry.try_read() {
+    match owner.entry.try_borrow() {
         Ok(reader) => match reader.get() {
             Some(active) => .Active(active.id),
             .None => .Empty,
@@ -22,9 +22,9 @@ fn observe(ref registry: Weak[Registry]) -> Observation {
 }
 
 impl Drop for Registration {
-    fn drop(mut self: Self) {
+    fn drop(self: mut Self) {
         let observation = observe(ref self.registry)
-        var writer = self.events.as_ref().try_write().unwrap()
+        var writer = self.events.as_ref().try_borrow_mut().unwrap()
         let events = writer.get_mut()
         assert(events.count < events.cleanups.len())
         events.cleanups[events.count] = Some(Cleanup { id: self.id, observed: observation })
@@ -34,28 +34,27 @@ impl Drop for Registration {
 
 struct ExchangeRefused[T] { replacement: T, cause: cell.BorrowError }
 
-fn exchange[T](ref target: cell.BorrowCell[T], replacement: T) -> Result[T, ExchangeRefused[T]] {
-    var writer = target.try_write() catch cause => {
+fn exchange[T](target: ref cell.BorrowCell[T], replacement: T) -> Result[T, ExchangeRefused[T]] {
+    var writer = target.try_borrow_mut() catch cause => {
         return Err(ExchangeRefused { replacement, cause })
     }
     Ok(replace(writer.get_mut(), replacement))
 }
 
-fn entry(ref root: Shared[Registry], id: int, events: Shared[cell.BorrowCell[Events]]) -> Registration {
+fn entry(root: ref Shared[Registry], id: int, events: Shared[cell.BorrowCell[Events]]) -> Registration {
     Registration { id, registry: root.downgrade(), events }
 }
 
 pub fn reentrant_cleanup() -> bool {
-    # Caller policy: terminate focused fixture setup on allocation refusal.
     let events = Shared.new(cell.BorrowCell.new(Events {
         cleanups: [None, None, None, None], count: 0,
-    })).unwrap()
-    let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
+    }))
+    let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) })
     let owner = root.as_ref()
     let Ok(None) = exchange(ref owner.entry, Some(entry(ref root, 1, events.share())))
         else { return false }
     let candidate = {
-        let reader = owner.entry.try_read().unwrap()
+        let reader = owner.entry.try_borrow().unwrap()
         let Err(ExchangeRefused { replacement: Some(candidate), cause: cell.BorrowError.Busy }) =
             exchange(ref owner.entry, Some(entry(ref root, 2, events.share()))) else { return false }
         let Some(active) = reader.get() else { return false }
@@ -67,7 +66,7 @@ pub fn reentrant_cleanup() -> bool {
     let _ = previous
 
     {
-        var writer = owner.entry.try_write().unwrap()
+        var writer = owner.entry.try_borrow_mut().unwrap()
         let Some(previous) = replace(writer.get_mut(), Some(entry(ref root, 3, events.share())))
             else { return false }
         if previous.id != 2 { return false }
@@ -80,7 +79,7 @@ pub fn reentrant_cleanup() -> bool {
     let Ok(None) = exchange(ref owner.entry, Some(entry(ref root, 4, events.share())))
         else { return false }
     let _ = root
-    let reader = events.as_ref().try_read().unwrap()
+    let reader = events.as_ref().try_borrow().unwrap()
     let trace = reader.get()
     let Some(Cleanup { id: 1, observed: Observation.Active(2) }) = ref trace.cleanups[0]
         else { return false }
@@ -98,12 +97,11 @@ fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {
 }
 
 pub fn recovery_helpers() -> bool {
-    # Allocation unwraps deliberately terminate fixture setup on refusal.
-    let fresh = match Shared.new(3).unwrap().try_unwrap() {
+    let fresh = match Shared.new(3).try_unwrap() {
         Ok(value) => { value == 3 },
         Err(_) => { false }
     }
-    let root = Shared.new(5).unwrap()
+    let root = Shared.new(5)
     let sibling = root.share()
     let actual = match recover_actual(root) {
         Err(actual) => { actual },
@@ -112,7 +110,7 @@ pub fn recovery_helpers() -> bool {
     let same_root = actual.ptr_equal(ref sibling)
     let _ = sibling
     let recovered = recover_actual(actual).unwrap()
-    let root = Shared.new(9).unwrap()
+    let root = Shared.new(9)
     let weak = root.downgrade()
     let extracted = root.try_unwrap().unwrap()
     # Sharing a closed weak claim keeps metadata, not the payload.

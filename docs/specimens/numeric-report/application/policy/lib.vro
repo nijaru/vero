@@ -22,49 +22,49 @@ impl Plan {
     pub fn from_config(configured: ref Slice[Rule]) -> Result[Self, BuildError] {
         # Reject invalid configuration before allocating or constructing state.
         var occurrence: int = 0
-        for rule in configured {
-            if let Rule.EveryNth(0) = deref rule {
+        for index in 0..configured.len() {
+            if let Rule.EveryNth(0) = configured[index] {
                 return Err(.InvalidStride { occurrence })
             }
             occurrence += 1
         }
 
         var steps = List[Step].new()
-        steps.reserve(configured.len()).map_err(.Allocation)?
-        # Full count/layout/metadata reservation covers every push unwrap below.
-        for rule in configured {
-            let step = match deref rule {
+        steps.try_reserve(configured.len()).map_err(.Allocation)?
+        # The successful reservation covers every push below.
+        for index in 0..configured.len() {
+            let step = match configured[index] {
                 Rule.Minimum(value) => Step.Minimum(value),
                 Rule.Budget(count) => Step.Budget(count),
                 Rule.EveryNth(stride) => Step.EveryNth { stride, cursor: 0 },
             }
-            steps.push(step).unwrap()
+            steps.push(step)
         }
         Ok(Self { steps })
     }
 
     # Refusal preserves the continuing plan; success installs fresh independent state.
-    pub fn reconfigure(mut self: Self, configured: ref Slice[Rule]) -> Result[void, BuildError] {
+    pub fn reconfigure(self: mut Self, configured: ref Slice[Rule]) -> Result[void, BuildError] {
         let replacement = Self.from_config(configured)?
-        self = replacement
+        deref self = replacement
         Ok(())
     }
 
-    pub fn call(mut self: Self, value: u64) -> bool {
+    pub fn call(self: mut Self, value: u64) -> bool {
         var index: int = 0
         while index < self.steps.len() {
             match mut self.steps[index] {
-                Step.Minimum(mut minimum) => {
-                    if value < minimum { return false }
+                Step.Minimum(minimum) => {
+                    if value < deref minimum { return false }
                 },
-                Step.Budget(mut remaining) => {
-                    if remaining == 0 { return false }
-                    remaining -= 1
+                Step.Budget(remaining) => {
+                    if deref remaining == 0 { return false }
+                    deref remaining -= 1
                 },
-                Step.EveryNth { stride: mut stride, cursor: mut cursor } => {
-                    cursor += 1
-                    if cursor != stride { return false }
-                    cursor = 0
+                Step.EveryNth { stride, cursor } => {
+                    deref cursor += 1
+                    if deref cursor != deref stride { return false }
+                    deref cursor = 0
                 },
             }
             index += 1

@@ -5,8 +5,9 @@ assembles private-state [counter](providers/counter/lib.vro) and
 [gate](providers/gate/lib.vro) providers in a named enum.
 [The generic host](host/lib.vro) owns an inline array whose capacity is chosen
 by the application as a constant. It
-dispatches synchronously in slot order (not registration-time order); it does
-not allocate, support reentrant removal, or promise independent runtime plugins.
+dispatches synchronously in slot order (not registration-time order). The closed
+assembly does not allocate. The host does not support reentrant removal or define
+a runtime plugin loader.
 
 `Host[Route, 2]` and `Host[Route, 0]` use the same implementation. Initialization
 constructs each vacant `Option[H]` independently with `from_fn`. Repeating `None`
@@ -53,7 +54,8 @@ alternatives in `RouteError` and maps them with `map_err(.Count)` and
 The match supplies the output type; each provider call supplies the constructor's
 input type. The common host needs neither provider knowledge nor an error bound.
 This keeps closed assembly explicit without requiring a closure or a conversion
-implementation for each arm. It does not solve open-ended provider assembly.
+implementation for each arm. Matching the exclusive route descriptor gives each
+plain binding an exclusive payload reference; the match does not move a handler.
 
 `dispatch` attaches the failing slot to the mapped error without losing the
 provider's typed cause. The host uses `map_err` and `?`. The error mapper borrows the iteration index only for the immediate call.
@@ -63,10 +65,30 @@ its loan. The slot is diagnostic context, not a retry token. Earlier handlers
 have already run, and the failing handler's contract does not promise rollback,
 so dispatching the entire event again may repeat work.
 
-The enum allocates no separate handler environments and uses inline storage
-large enough for its largest variant. This is a fit for a bounded set assembled
-by the application, not proof that erasure is unnecessary. Adding a provider
-without changing the assembly vocabulary still calls for a different model.
-The [countermodel](../../../comparisons/contracts.md#synchronous-event-composition)
-compares owned erasure and names which storage, refusal and cleanup contracts
-it would need. There are no Vero runtime or performance results here.
+## Open providers through `dyn Handler`
+
+[open.vro](open.vro) uses the same Host with `Box[dyn Handler[...]]` slots. The
+public equation fixes `Error[origin input] = OpenRefusal[origin input]` for every
+input origin. Providers implement that interface in their own modules; adding
+one requires no new host arm or provider discriminant. The shared refusal
+vocabulary is part of the interface. A provider with different errors must map
+them explicitly, not hide them behind a downcast. The Box implementation
+forwards to a borrowed erased receiver; no handler ownership crosses dispatch.
+
+The fixture uses hosted `Box.new`, then coerces at the known erased destination.
+The non-static object origin retains the counter's actual audit loan. Erasure
+adds no allocation, but unlike the inline enum this assembly boxes provider
+state and dispatches through a vtable. An application that must recover from
+boxing refusal uses `Box.try_new` before erasure, which returns the actual
+concrete owner and the allocation error. This is separate from a full host:
+`register` returns the actual erased box without invoking or destroying it.
+
+The open driver exercises both refused dispatch and refused admission. After
+removing and disposing of the counter through the vtable, it registers the
+returned disabled gate and dispatches an empty event. It reads the earlier
+rejection bytes after host shutdown, then edits their backing; the counter
+drops once. A borrowed event error is independent of the host in either assembly.
+
+Neither assembly is runnable qualification. The
+[comparison](../../../comparisons/contracts.md#synchronous-event-composition)
+provides independent context, not Vero runtime or performance evidence.

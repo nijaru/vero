@@ -35,7 +35,7 @@ pub fn summarize(document: ref Document) -> Result[Summary, SummaryFailure] {
 
 struct Scan { partial: Summary, row: int }
 
-fn step[P](mut scan: Scan, row: records.RowView, keep: mut P) -> Result[void, SummaryCause]
+fn step[P](scan: mut Scan, row: records.RowView, keep: mut P) -> Result[void, SummaryCause]
 where P: mut fn(u64) -> bool {
     scan.row += 1
     let value = numbers.parse(row.value).map_err(.Number)?
@@ -61,8 +61,8 @@ fn summarize_fold[P](document: ref Document, var keep: P)
 where P: mut fn(u64) -> bool {
     let scan = Scan { partial: Summary { count: 0, sum: 0 }, row: 0 }
     let finished = fold.try_run(document.rows(), scan,
-        fn[mut keep](mut scan: Scan, row: records.RowView) -> Result[void, SummaryCause] {
-            step(mut scan, row, mut keep)
+        fn[mut keep](scan: mut Scan, row: records.RowView) -> Result[void, SummaryCause] {
+            step(scan, row, keep)
         }
     ) catch failure => {
         let fold.FoldError { remaining, state, error } = failure

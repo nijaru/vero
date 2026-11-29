@@ -49,8 +49,8 @@ fn count_ranked[T: Ranked](values: ref Slice[T], minimum: T) -> int {
 fn count_ranked_with[T: Ranked, F](values: ref Slice[T], var keep: F) -> int
 where F: mut fn(ref T) -> bool {
     var count: int = 0
-    for value in values {
-        if keep(value) { count += 1 }
+    for i in 0..values.len() {
+        if keep(values[i]) { count += 1 }
     }
     count
 }
@@ -89,7 +89,7 @@ fn through_counter[C](counter: C) where C: CounterCall {
     assert(minimum_drops == 2)
     var calls: int = 0
     assert(counter(rows, fn[mut calls](value: ref CounterEntry) -> bool {
-        calls += 1
+        deref calls += 1
         value.score >= 30
     }) == 1)
     assert(calls == 2 and minimum_drops == 2 and rows.len() == 2)

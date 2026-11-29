@@ -1,15 +1,15 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 
-import std.fs
+import std.io
 import "../../text-records/document" as records
 
 pub enum InputError {
-    Read(fs.ReadError),
+    Read(io.ReadError),
     Records(records.Rejected),
 }
 
-pub fn load_document[P: fs.PathSource](path: ref P) -> Result[records.Document, InputError] {
-    let bytes = fs.read_bytes(path, limit: 1_048_576).map_err(.Read)?
+pub fn load_document(path: TextView) -> Result[records.Document, InputError] {
+    let bytes = io.read_file(path, max_bytes: 1_048_576).map_err(.Read)?
     records.Document.from_bytes(bytes).map_err(.Records)
 }
 
@@ -18,7 +18,7 @@ pub enum LoadError {
     Summary { document: records.Document, failure: SummaryFailure },
 }
 
-pub fn load_summary[P: fs.PathSource](path: ref P, minimum: u64 = 0)
+pub fn load_summary(path: TextView, minimum: u64 = 0)
     -> Result[Summary, LoadError] {
     let document = load_document(path).map_err(.Input)?
     let summary = summarize_with(ref document, fn [minimum](value: u64) -> bool {

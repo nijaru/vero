@@ -10,11 +10,11 @@ enum RouteError[origin input] { Count(counter.Refusal), Gate(gate.Refusal[origin
 impl[origin audit] host.Handler for Route[origin audit] {
     type Error[origin input] = RouteError[origin input]
 
-    fn handle[origin input](mut self: Self, event: ByteView[origin input])
+    fn handle[origin input](self: mut Self, event: ByteView[origin input])
         -> Result[void, Self.Error[origin input]] {
-        match mut self {
-            .Count(mut handler) => handler.observe(event).map_err(.Count),
-            .Gate(mut handler) => handler.check(event).map_err(.Gate),
+        match self {
+            .Count(handler) => handler.observe(event).map_err(.Count),
+            .Gate(handler) => handler.check(event).map_err(.Gate),
         }
     }
 }
@@ -98,5 +98,6 @@ fn main() -> i64 {
     assert(exercise())
     assert(failure_after_progress())
     assert(zero_capacity())
+    assert(open_providers())
     0
 }

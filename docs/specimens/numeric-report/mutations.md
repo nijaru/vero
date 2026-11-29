@@ -280,9 +280,9 @@ Use [the application loader and path control](application/README.md) with the
   actual descriptors. With `fn identity[T](value:T)->T { value }`, a first pipe
   activates its own input before returning; a second acquires the returned value.
 - Pipe move parent, then reuse parent in the factory/arguments: the forced transfer
-  invalidates it. A plain descriptor input also transfers at a known exclusive call
-  slot. An explicit mut deref parent input instead reserves a child; temporary shared
-  reads can finish before activation. No failed-access retry or
+  invalidates it. A plain descriptor place at a known exclusive input reserves
+  a child, as does explicit `mut deref parent`. Temporary shared reads can finish
+  before activation. No failed-access retry or
   retroactive reservation of a returned reference is permitted.
 - Pipe a temporary Digits.view() through identity and bind the returned view beyond
   that expression. The temporary owner still dies at its ordinary boundary. A

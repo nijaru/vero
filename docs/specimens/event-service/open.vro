@@ -1,0 +1,40 @@
+# Design-only open assembly; the same host stores boxed handles in its inline slots.
+
+import "host"
+import "providers/counter"
+import "providers/gate"
+
+fn open_providers() -> bool {
+    var drops: int = 0
+    var event: Array[u8, 2] = [b'!', b'x']
+    let rejected = {
+        var routes = host.Host[host.Provider[origin _], 2].new()
+        # Hosted boxing in this fixture. Erasing the box adds no allocation.
+        let enabled: host.Provider[origin _] = Box.new(gate.Gate.new(true))
+        let counted: host.Provider[origin _] = Box.new(counter.Counter.new(1, mut drops))
+        let Ok(0) = routes.register(enabled) else { return false }
+        let Ok(1) = routes.register(counted) else { return false }
+        let disabled: host.Provider[origin _] = Box.new(gate.Gate.new(false))
+        let Err(refused) = routes.register(disabled) else { return false }
+
+        let Err(failure) = routes.dispatch(event.view()) else { return false }
+        let .Rejected(bytes) = failure.cause else { return false }
+        if failure.slot != 0 { return false }
+
+        let Ok(()) = routes.dispatch(b"ab") else { return false }
+        let Err(full) = routes.dispatch(b"xyz") else { return false }
+        let .VisitLimit = full.cause else { return false }
+        if full.slot != 1 { return false }
+
+        # Remove and destroy the actual counter through the vtable, without downcasting.
+        let Some(actual) = routes.remove(1) else { return false }
+        drop(actual)
+        drop(routes.remove(0))
+        let Ok(0) = routes.register(refused) else { return false }
+        let Ok(()) = routes.dispatch(b"") else { return false }
+        bytes
+    }
+    let observed = rejected[1] == b'x'
+    event[0] = b'a'
+    observed and event[0] == b'a' and drops == 1
+}

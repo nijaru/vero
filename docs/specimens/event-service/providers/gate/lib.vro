@@ -1,16 +1,27 @@
 # Design-only second provider, introduced without changing the host.
 
+import "../../host"
+
 pub struct Gate { enabled: bool }
 pub struct Refusal[origin input] { pub rejected: ByteView[origin input] }
 
 impl Gate {
     pub fn new(enabled: bool) -> Self { Self { enabled } }
 
-    pub fn check[origin input](ref self: Self, event: ByteView[origin input])
+    pub fn check[origin input](self: ref Self, event: ByteView[origin input])
         -> Result[void, Refusal[origin input]] {
         if self.enabled and (event.len() == 0 or event[0] == b'!') {
             return Err(Refusal { rejected: event })
         }
         Ok(())
+    }
+}
+
+impl host.Handler for Gate {
+    type Error[origin input] = host.OpenRefusal[origin input]
+
+    fn handle[origin input](self: mut Self, event: ByteView[origin input])
+        -> Result[void, Self.Error[origin input]] {
+        self.check(event).map_err(fn(cause) { host.OpenRefusal.Rejected(cause.rejected) })
     }
 }

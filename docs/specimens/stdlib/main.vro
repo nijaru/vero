@@ -9,13 +9,13 @@ import "registry"
 import "ordered"
 import "audit"
 
-fn integer_order(ref left: i64, ref right: i64) -> ops.Ordering {
-    if left < right { return ops.Ordering.Less }
-    if left > right { return ops.Ordering.Greater }
+fn integer_order(left: ref i64, right: ref i64) -> ops.Ordering {
+    if deref left < deref right { return ops.Ordering.Less }
+    if deref left > deref right { return ops.Ordering.Greater }
     ops.Ordering.Equal
 }
 
-fn find_sorted(ref values: Slice[i64], key: i64) -> Option[int] {
+fn find_sorted(values: ref Slice[i64], key: i64) -> Option[int] {
     let position = slices.lower_bound(values, ref key, integer_order)
     if position < values.len() and values[position] == key {
         Some(position)
@@ -46,11 +46,11 @@ fn composed_sort_and_search() -> bool {
     var completed: int = 0
     var calls: int = 0
     var compare = fn[mut calls](left: ref i64, right: ref i64) -> ops.Ordering {
-        calls += 1
+        deref calls += 1
         integer_order(left, right)
     }
     let position = audit.call(fn[mut values, ref key, mut compare]() {
-        ordered.sort_and_lower_bound(mut values, ref key, mut compare)
+        ordered.sort_and_lower_bound(values, key, compare)
     }, mut started, mut completed)
     let _ = compare
     let expected: Array[i64, 5] = [2, 4, 4, 7, 9]
@@ -66,7 +66,7 @@ fn composed_sort_and_search() -> bool {
         and calls == 11 and started == 1 and completed == 1)
 }
 
-fn equal(ref left: Slice[i64], ref right: Slice[i64]) -> bool {
+fn equal(left: ref Slice[i64], right: ref Slice[i64]) -> bool {
     if left.len() != right.len() { return false }
     var index: int = 0
     while index < left.len() {
@@ -81,7 +81,7 @@ fn integer_boundaries() -> bool {
     if let Some(_) = vacant.pop() { return false }
     var comparisons: int = 0
     var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
-        comparisons = comparisons + 1
+        deref comparisons += 1
         integer_order(left, right)
     }
     var empty: Array[i64, 0] = []
@@ -132,7 +132,7 @@ fn signed_bounds() -> bool {
 fn sorted_and_reverse() -> bool {
     var comparisons: int = 0
     var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
-        comparisons = comparisons + 1
+        deref comparisons += 1
         integer_order(left, right)
     }
     var ascending: Array[i64, 4] = [1, 2, 3, 4]
@@ -142,7 +142,7 @@ fn sorted_and_reverse() -> bool {
 
     comparisons = 0
     var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
-        comparisons = comparisons + 1
+        deref comparisons += 1
         integer_order(left, right)
     }
     var descending: Array[i64, 4] = [4, 3, 2, 1]
@@ -161,9 +161,9 @@ fn fallible_sort_and_search(fail_at: Option[int]) -> bool {
     var calls: int = 0
     var compare = fn[mut calls, fail_at](left: ref i64, right: ref i64)
         -> Result[ops.Ordering, CompareError] {
-        calls += 1
+        deref calls += 1
         if let Some(limit) = fail_at {
-            if calls == limit { return Err(CompareError { call: calls }) }
+            if deref calls == limit { return Err(CompareError { call: deref calls }) }
         }
         Ok(integer_order(left, right))
     }
@@ -172,7 +172,7 @@ fn fallible_sort_and_search(fail_at: Option[int]) -> bool {
     var started: int = 0
     var completed: int = 0
     let result = audit.call(fn[mut values, ref key, mut compare, run]() {
-        run(mut values, ref key, mut compare)
+        run(values, key, compare)
     }, mut started, mut completed)
     let _ = compare
     let outcome = match (fail_at, result) {
@@ -188,15 +188,15 @@ fn fallible_sort_and_search(fail_at: Option[int]) -> bool {
 fn callback_outcomes() -> bool {
     var values: Array[i64, 2] = [2, 1]
     let sort = carry(slices.try_insertion_sort)
-    let error = match sort(mut values, fn(ref left: i64, ref right: i64) {
-        if left < right { Err(7) } else { Ok(ops.Ordering.Equal) }
+    let error = match sort(mut values, fn(left: ref i64, right: ref i64) {
+        if deref left < deref right { Err(7) } else { Ok(ops.Ordering.Equal) }
     }) {
         Err(error) => error,
         Ok(_) => { return false },
     }
     let unchanged = values[0] == 2 and values[1] == 1
-    slices.insertion_sort(mut values, fn(ref left: i64, ref right: i64) {
-        if left < right { .Less } else if left > right { .Greater } else { .Equal }
+    slices.insertion_sort(mut values, fn(left: ref i64, right: ref i64) {
+        if deref left < deref right { .Less } else if deref left > deref right { .Greater } else { .Equal }
     })
     let nested: Array[Result[int, void], 1] = [Ok(7)]
     let selected = iter.find_map(nested.into_iter(), fn(item) { Some(item) })

@@ -59,7 +59,7 @@ impl[W: Writer] Delivery[W] {
 
     pub fn sent(self: ref Self) -> int { self.report.sent() }
 
-    pub fn send(mut self: Self) -> Result[void, io.WriteError] {
+    pub fn send(self: mut Self) -> Result[void, io.WriteError] {
         self.report.send(mut self.writer)
     }
 

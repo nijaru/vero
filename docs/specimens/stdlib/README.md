@@ -100,14 +100,12 @@ implementation splits at the larger index and calls ordinary initialized swap on
 the two disjoint regions. Dynamic index inequality alone grants no borrowing
 privilege. Element references do not survive the method call.
 
-The sort's `mut data` binding names the slice, not a replaceable descriptor slot;
-its public input is still mut Slice[T]. The iteration module's forward helper keeps
-a plain descriptor binding while its return transfers that descriptor;
-it does not borrow a dying parameter slot. [Place binding](../../spec/02-ownership-and-borrowing.md#unified-first-class-references)
-changes neither callable compatibility nor actual dependencies. Independently known
-slice inputs accept bounded Array/List views, including explicit direct mut requests;
-the ordinary array callers therefore need no view()/view_mut() plumbing. Explicit
-view methods remain available for storing and returning descriptors.
+The sort's `data: mut Slice[T]` slot holds an exclusive descriptor. A call with
+a known exclusive input reborrows it; an owning position transfers it. The
+iteration module's forward helper returns its descriptor, not a reference to its
+local slot. Known shared slice inputs accept Array/List views; borrowing owned
+storage exclusively still needs `mut values`. Explicit view methods remain useful
+when storing or returning descriptors.
 
 The boundary is the [existing container and split contract](../../spec/03-data-and-containers.md),
 [initialized swap](../../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness), and ordinary
@@ -193,9 +191,9 @@ upgrade and another protocol acquisition; it is not given private access privile
 | `registry.reentrant_cleanup` | Installing candidate 2 while a reader holds entry 1 returns Busy and leaves entry 1 readable. Retrying candidate 2 after reader release returns entry 1, whose destructor can already read the newly published entry 2. Directly replacing entry 2 under a writer and disposing of it before releasing the guard observes Busy. Explicit removal returns entry 3, whose destructor sees an empty but live registry. Final strong release destroys entry 4 after weak upgrades close. The trace distinguishes all four destructor calls in order | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
 | `registry.recovery_helpers` | Fresh recovery returns 3. An explicitly shared sibling makes recovery refuse with the actual claim; after discarding the sibling the helper recovers 5. Unique extraction returns 9; sharing and keeping the closed weak claim still cannot upgrade | Ordinary consuming calls, explicit fan-out, actual refused owner and weak metadata lifetime |
 
-Allocating Shared.new and collection setup explicitly unwrap their Result as
-fatal fixture caller policy, not an allocation invariant. BorrowCell.new remains
-inline and allocation-free. No allocation error is silently added to the fixed
+Shared.new and the list setup use hosted allocation. BorrowCell.new remains
+inline and allocation-free; `try_borrow` and `try_borrow_mut` handle contention
+independently of how storage was allocated. No allocation error is silently added to the fixed
 bool controls or reentrant Drop interface.
 
 Events are kept in an independent shared cell. They remain observable after the
@@ -214,7 +212,7 @@ they establish no Vero execution, concurrent payload permission or allocator res
 
 `filter_map`, `map`, `filter`, `find_map`, and `find` acquire their
 iterator and callback by value. Affine inputs transfer; Copy acquisition duplicates
-the value, including any managed claims, without deep-cloning referents. This gives owning pipelines one composition rule through
+the value, including shared reference descriptors, without deep-cloning referents. This gives owning pipelines one composition rule through
 their terminal selector, without staging a writable cursor solely for that call.
 Pass mut iterator to advance the actual cursor while retaining it and its
 unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../spec/05-generics-and-traits.md#coherent-traits-and-associated-members),
@@ -245,8 +243,8 @@ times; those user operations have their own costs. It requests no more items aft
 choosing a result, but destructors still run ordinary user code. Ordinary array/list
 iterators destroy the remaining owners;
 with n such Drop-bearing owners, even an immediate match can require O(n) destruction.
-Custom cleanup may instead transfer resources into surviving storage, retaining
-their loans. Passing mut I leaves source disposal with the caller. Moving from a
+Custom Drop cannot publish loan-bearing values into surviving storage; explicit
+resource handoff must preserve any retained loans. Passing mut I leaves source disposal with the caller. Moving from a
 borrowed call to an owned pipeline can therefore change cleanup timing relative to
 a later unwrap or error conversion; it is not a formatting-only refactor. Adapter
 storage is its iterator and callback plus constant control state; those values may
@@ -254,31 +252,25 @@ themselves own allocations. No adapter allocation or cloning is introduced here.
 
 Filter/find inspect ref I.Item, retaining affine candidates until the decision.
 For Item = mut T this is genuinely ref mut T, not a flattened associated item.
-The named large(ref i64) caller requests the target with
-`fn(ref item: mut i64) { large(item, settings.minimum) }`. Its odd predicate uses
-`read_scalar(item) % 2`. Those independently known shared i64 inputs select a
-shared view through the stored exclusive descriptor, still clamped by the outer
-shared input. Neither route acquires the affine item nor lengthens its data loan. No Borrow-target protocol, overlapping blanket
-or Copy requirement is needed.
+The filter writes `item: ref mut i64`; `deref deref item` selects the scalar
+place, with access still clamped by the outer shared descriptor. A known shared
+input can borrow that place without acquiring the exclusive item. The caller's
+selected item remains affine and writing its scalar target uses `deref selected`.
 
-Value arguments and operators keep their actual types; independently known shared
-inputs can borrow. Helpers use target binders for readable bodies, or descriptor
-bindings when they transport or replace references. An owning int input does not
-peel a reference into an int. reference_inputs requests an i64 target alias through
-three reference layers, and also passes its original outer descriptor across direct,
-pointer, generic and pipe shared inputs. All routes read 4 without repeated ref or
-deref markers. Shared paths still reject writes, and real descriptor-storage leases
-survive the selection. The same caller's repeated_call_inputs reuses an exclusive
-descriptor through explicit children in direct/pointer/generic/pipe calls, then
-transfers it ordinarily; its scalar ends at 19. Two explicit child tuples retain
-the named descriptor tuple, then a moved spread transfers it; both targets end at 3.
-Returned children still suspend parents, plain carry inputs still move, and tuple
-construction activates at its own boundary, not retroactively at the outer call.
-known_input_storage exercises explicit children in typed aliases, field literals,
-callable constructors and non-call exclusive slice projection, plus explicit target
-binders: parent reuse remains valid, its scalar reaches 7, and the array becomes [3,5].
-Repeating the selected type in an annotation cannot change move to reborrow; changing
-declaration-visible Copy evidence can change acquisition.
+`reference_inputs` explicitly projects through three descriptor layers, lends an
+exclusive descriptor to a known shared input, and forwards the shared projection
+through pointer, generic and pipe calls. Ordinary snapshots and arithmetic read
+the scalar with `deref`. Its unfixed `carry` acquires the original exclusive
+descriptor instead of reborrowing. `repeated_call_inputs` exercises implicit
+exclusive reborrows in direct, pointer, generic and pipe calls; a returned child
+suspends the parent until its last use. Passing `move parent` transfers the
+descriptor. Independently reborrowing both tuple fields leaves the tuple intact;
+destructuring and moving its fields later transfers them.
+
+`known_input_storage` compares explicit children in value positions with known
+inputs on monomorphic constructor pointers. A type annotation on a binding or
+field does not insert a reborrow. A direct child of an array descriptor and the
+explicit slice view both preserve the actual backing.
 
 `find_lending` accepts bool predicates and returns Option[Item]; `try_find_lending`
 accepts Result[bool,E] and returns Result[Option[Item],(E,Item)]. Both borrow one
@@ -318,11 +310,11 @@ These are design obligations, not execution results:
 | Caller in iteration/lib.vro | Expected outcome | Distinct risk |
 |---|---|---|
 | `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both target addition orders produce i64 5 and a target-bound u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
-| `repeated_call_inputs` | Direct/pointer/generic/pipe explicit children reach 19; explicit tuple-field children then moved transfer reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
-| `known_input_storage` | Explicit children and target binders in typed aliases and field/constructor inputs preserve parent reuse; scalar 7 and array [3,5] | Ordinary acquisition versus explicit lending, active non-call views and no invented metadata lease |
+| `repeated_call_inputs` | Direct/pointer/generic/pipe reborrows and final transfer reach 19; tuple-field reborrows then transfers reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
+| `known_input_storage` | Explicit children in value positions and implicit reborrows at known constructor inputs preserve parent reuse; scalar 7 and array [3,5] | Ordinary acquisition versus explicit lending, active non-call views and no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
 | `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
-| `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus inferred scalar snapshot, public shared-input target selection, affine mut items independent of metadata |
+| `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus value-rest scalar snapshot, public shared-input target selection, affine mut items independent of metadata |
 | `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
 | `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
 | `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
@@ -348,7 +340,7 @@ Item[origin s] predicate instead, the assignment would type-check and obstruct r
 ```vero
 fn stash_rejected[origin s](source: mut[s] SharedReplay) -> void {
     let first: Option[ByteView[origin s]] = None
-    let _ = iter.find_lending(mut deref source, fn[var first](item) {
+    let _ = iter.find_lending(source, fn[var first](item) {
         if let Some(previous) = ref first { return previous[0] == item.bytes[0] }
         first = Some(item.bytes)
         false

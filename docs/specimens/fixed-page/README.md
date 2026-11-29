@@ -45,8 +45,9 @@ short-circuiting search, not validation of the entire image.
 
 The predicate can update caller state without owning the page. It is called once
 per successfully decoded page through the first match, never on a malformed page.
-The search borrows the predicate rather than consuming it, so the caller can reuse
-the same state across searches and keep earlier matches live. Each `FoundPage`
+The search takes `select: mut F` rather than consuming F. The caller writes
+`mut select` for its owned callback; its `select(page)` call borrows the decoded
+page for the known shared input. Earlier matches remain live across later searches. Each `FoundPage`
 returns the page and the unscanned suffix, so the caller can continue without
 knowing the page width or visiting any page twice. Both views borrow `image`,
 not the predicate or the temporary page slot passed to it. Failure offsets are

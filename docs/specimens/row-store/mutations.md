@@ -47,9 +47,9 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - In the owned-indexing alternative, explicitly acquire head after borrowing its
   element: use drop(head), let _ = head, an identity call or an owning capture before
   returning item. Plain implicit cleanup does not acquire a suspended reference.
-  Any ordinary owning helper input transfers a ready exclusive descriptor, known
-  or generic; reusing that old binding is a moved-value error. An explicit
-  mut deref head child request instead lends, but still rejects access incompatible
+  An unfixed owning generic input or explicit `move head` transfers only a ready
+  descriptor; reusing the moved binding is invalid. A known exclusive input (or
+  explicit `mut deref head`) lends instead, but still rejects access incompatible
   with the retained child.
 - Keep the old whole remainder in self while returning an exclusive head, or
   reinstall that whole descriptor after splitting. Its overlapping capabilities
@@ -78,7 +78,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   post-step state and tail. Drop the whole error or detach all three for continuation;
   do not reconstruct them from numeric row values.
 - Retry by consuming the bounded wrapper into its existing List, mutate the refused
-  row/payload, reserve for both it and the remaining tail, insert it once, then resume
+  row/payload, `try_reserve` for both it and the remaining tail, insert it once, then resume
   only that tail. Successful reservation covers the two fixture pushes without further
   allocation; relocation invokes no element destructor. Rebuilding an empty list,
   skipping the refused owner or restarting the input changes the result or cleanup.

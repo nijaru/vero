@@ -30,18 +30,18 @@ impl[origin counter] Number[origin counter] {
 }
 
 impl[origin counter] Drop for Number[origin counter] {
-    fn drop(mut self) { deref self.counter = deref self.counter + 1 }
+    fn drop(self) { deref self.counter = deref self.counter + 1 }
 }
 
 # Diagnostic policy deliberately omits the private borrowed counter.
 impl[origin counter] fmt.Debug for Number[origin counter] {
-    fn debug[Out: stdio.Write](self: ref Self, mut writer: Out) {
+    fn debug[Out: stdio.Write](self: ref Self, writer: mut Out) {
         let emit: for[origin call, origin data where Out: origin call]
             fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[void, Out.Error]
             = stdio.Write.write_all
-        emit(mut writer, b"Number { value: ")?
-        self.value.debug(mut writer)?
-        emit(mut writer, b" }")
+        emit(writer, b"Number { value: ")?
+        self.value.debug(writer)?
+        emit(writer, b" }")
     }
 }
 
@@ -66,7 +66,7 @@ impl[origin counter] ops.AddAssign[u64] for Number[origin counter] {
 }
 
 impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[origin left] {
-    fn add_assign(mut self, right) {
+    fn add_assign(self, right) {
         self.value += right.value
     }
 }
@@ -86,13 +86,13 @@ impl[origin left, origin right] ops.Equal[Number[origin right]] for Number[origi
 }
 
 impl[origin counter] ops.Equal[u64] for Number[origin counter] {
-    fn equal(self, right) { self.value == right }
+    fn equal(self, right) { self.value == deref right }
 }
 
 impl[origin counter] ops.PartialOrder[u64] for Number[origin counter] {
     fn partial_compare(self, right) {
-        if self.value < right { return Some(ops.Ordering.Less) }
-        if self.value > right { return Some(ops.Ordering.Greater) }
+        if self.value < deref right { return Some(ops.Ordering.Less) }
+        if self.value > deref right { return Some(ops.Ordering.Greater) }
         Some(ops.Ordering.Equal)
     }
 }

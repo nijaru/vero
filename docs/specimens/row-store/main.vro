@@ -9,7 +9,7 @@ import store.{Store}
 
 fn row(value: u8) -> Result[store.Row, alloc.AllocationError] {
     var payload = Bytes.new()
-    match payload.push(value) {
+    match payload.try_push(value) {
         Ok(_) => {},
         Err(error) => { return Err(error.error) }
     }
@@ -52,16 +52,13 @@ fn fallible_collection(retry: bool) -> bool {
     var items = state.into_items()
     item.value.value = 21
     item.value.payload[0] = 21
-    if let Err(_) = items.reserve(2) { return false }
-    if let Err(_) = items.push(item) { return false }
+    if let Err(_) = items.try_reserve(2) { return false }
+    items.push(item)
     var resumed: int = 0
-    let items = match fold.try_run(remaining, items, fn[mut resumed](state, item) {
-        resumed += 1
+    let items = fold.run(remaining, items, fn[mut resumed](state, item) {
+        deref resumed += 1
         state.push(item)
-    }) {
-        Ok(items) => { items },
-        Err(_) => { return false }
-    }
+    })
     var valid = held and resumed == 1 and items.len() == 3
     for index in 0..items.len() {
         let item = items.get(index).unwrap()

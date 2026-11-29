@@ -17,13 +17,13 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 |---|---|---|
 | Local predicate | `local_predicate` | Explicit `[..]` snapshots the Copy array and threshold; changing the caller's array does not change the captured data, while indexing happens during invocation |
 | Returned predicate | `above`, `returned_predicate` | An owned scalar snapshot survives its factory; explicit `[limit]` or `[..]` retains the snapshot; omission borrows and cannot escape the dying parameter |
-| Trait factories | `factory/lib.vro`, `factory_calls/lib.vro` | Generic clients borrow anonymous outputs without Copy; inherited conjunction accepts only 4 and 5; repeated calls to one implementation share a type; only published opaque Copy is visible |
+| Trait factories | `factory/lib.vro`, `factory_calls/lib.vro` | Generic consumers carry anonymous outputs without reflection; generic conjunction accepts 4 and 5; repeated calls to one implementation share a type; only published opaque Copy is visible |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves sequence 1, 2, 3; explicit mut capture updates the caller's counter twice |
 | Immutable descriptor capture | `borrowed_descriptor_callback` | One inferred capture permits sequential target mutation and metadata inspection; total reaches 3, calls reaches 2, and the uncaptured sibling remains writable at 7 |
 | Construction preparation | `construction_preparation` | Literal fields and explicit borrowed captures can prepare an exclusive view before reading the source length; final values are [2,3], with length 2 |
 | Frozen target, replaceable metadata | `frozen_reference_target` | The literal consumes the original descriptor into a slice view and changes 4 to 5; the writable source slot is reinitialized to the separate [9] |
 | Assignment source context | `assignment_reference_view` | The RHS consumes the original descriptor into a slice view of [4] before destination-index evaluation reinitializes parent to [9]; installation does not retarget it |
-| Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and affine exchange returns 7 while installing 9 |
+| Reference bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and affine exchange returns 7 while installing 9 |
 | Mixed capture construction | `capture_remainder` | Explicit initialization retargets the outer shared descriptor to second; inferred value capture then duplicates that descriptor; subsequent outer rebinding does not retarget it; the unused guard drops once |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's affine captured guard; failed completion destroys produced U, success returns actual U; every guard drops once |
 | Admission/retry | `admitted`, `admission_retry` | Budget 0 returns the original two-byte job and its work callback intact. Retry at budget 2 returns 2 and drops the captured guard once |
@@ -35,9 +35,11 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 The counter initializes private writable `[var count = start]` beside immutable
 step. Repeating a mut fn literal prefix is unnecessary: body uses establish
 invocation access, not a different capture policy. Changing step still rejects.
-The increment literal mutates only its explicit mut parameter, so its empty
-environment remains shared-callable. A target binder names the target; the input
-remains mut int, with no argument autoborrowing.
+The increment literal mutates only the target of its `slot: mut int` parameter,
+so its empty environment remains shared-callable. Callers write `mut parameter`
+for an owned slot; forwarding an existing exclusive descriptor to that same
+known input implicitly reborrows it. Matching `mut number` lends its `Some(item)`
+payload by reference; `deref item` writes the integer.
 
 Without a capture list, checked operations infer shared borrowing, exclusive borrowing
 or actual affine ownership demand. Inspection no longer takes ownership merely because
@@ -54,11 +56,11 @@ made writable by inferred invocation access: use explicit var
 for private writable state. The immutable-descriptor caller exercises
 [unique-immutable inferred capture](../../spec/06-callables-and-erasure.md#closures-and-captures),
 not a writable metadata slot or an ordinary shared reference with extra authority.
-Its explicit mut deref parent child request joins target mutation and temporary
-metadata inspection while preserving the actual source-storage lease.
+Its known `mut int` input reborrows `parent` for target mutation; the next
+operation can inspect the descriptor slot while preserving the actual source-storage lease.
 
-frozen_reference_target and assignment_reference_view consume the old descriptor
-into the projected slice, then reinitialize its writable slot to the separate [9].
+`frozen_reference_target` and `assignment_reference_view` transfer the old slice
+descriptor, then reinitialize its writable slot with a view of the separate [9].
 Their [4] view is never retargeted. No metadata freeze or invented slot lease is
 needed; an immutable or unreinitialized source slot could not support the later
 parent use. Existing loans through continuing borrowed storage remain real.
@@ -95,30 +97,27 @@ the parameter slot. Its output lists `origin view, Self`, retaining the actual
 borrow without imposing Sized Self. The consumer ends the first selector before
 changing threshold from 4 to 8, then observes rejection at 7 and acceptance at 8.
 
-SelectorFactory's owning make returns scalar snapshots. Its default both[G] borrows
-the two captured predicates under their public shared-call bounds; no Copy proof is
-needed. Threshold 4 with interval [2,6) accepts 4 and 5. The generic default is
-checked once, not against favorable implementations. Its existing result family
-includes G; anonymous environments need no nominal wrapper or erasure.
+SelectorFactory's owning `make` returns scalar snapshots. The free generic
+`both` helper owns the two outputs, then borrows them under their public shared-call
+contracts. A threshold of 4 combined with [2,6) accepts 4 and 5. This helper declares
+`opaque[F, G]` on a free function; a trait method's opaque result cannot depend on
+a method type parameter.
 
-Two Interval calls share an applied opaque identity despite runtime limits. Their
-branch observations at 5 and 9 are (true,true) or (false,true). A Threshold at 4 tested at 3/4 and an Interval
-of [4,8) tested at 3/7 both yield (false,true), but they belong to distinct opaque
-families with the same call signature. Threshold's implementation explicitly
-publishes Copy, which public_copy and fork use to produce two owned copies. Interval's private scalar captures do not publish
-Copy, and unknown SelectorFactory code cannot assume Threshold's stronger promise.
-Implementation headers inherit omitted contracts; explicit stronger bounds remain
-visible only through the selected public implementation.
+Two Interval calls share a result type despite differing runtime limits. At 5 and 9,
+their branch observations are (true,true) or (false,true). Threshold at 4 tested at
+3/4 and Interval [4,8) tested at 3/7 both yield (false,true), but their trait factories
+have distinct opaque results despite the same callable signature. The concrete
+`Threshold.make_copyable` entry point publishes Copy; the trait requirement does
+not, and neither does Interval's implementation merely because its captures are scalars.
 
-Made[F], Saved and combine_exact name and retain existing outputs without creating
-new opaque identities. These queries fully apply declaration type/const binders;
-G in combine_exact is a rigid outer argument, not an unresolved invocation binder.
-Generated opaque method families remain available alongside named associated families.
-Borrowed[origin a,F] applies a method's declared origin;
-FieldView instead applies a signature to an unbound method with an elided input/
-result relation. View fixes a callable environment receiver. HeldView must end
-before its Bytes-owning viewer. That viewer receives actual storage from an affine
-TextBuilder, not an assumed infallible extraction from managed Text.
+`save[P]` and `fork[P: Copy]` take the selected callable itself, with no applied
+output query. The same storage helper retains a borrowed predicate until its
+last use, then the caller can change the threshold. `field_view` names the
+method's declared receiver/result relationship as `ref[a] i64`; `hold_view` names
+the environment view as `ByteView[origin a]`. HeldView must end before its Bytes-owning
+viewer. That viewer receives the buffer from TextBuilder, without assuming
+infallible extraction from managed Text. The setup uses hosted append; the
+admission example's budget refusal still returns the actual callback and its data.
 
 ## Explicit callback boundaries
 
@@ -129,10 +128,11 @@ is then wrapped into the outer OutputError by the ordinary helper; no nonlocal
 return is inferred to remove braces. Name the helper's result when caller code
 must continue afterward.
 
-Both inputs use borrowed-place binders. Inner `[mut writer]` explicitly reborrows
-the writer target, rather than acquiring the affine Buffered value or borrowing a
-hidden parameter-descriptor slot. Its loan ends before output completion. Scratch
-is helper-owned; its higher-ranked borrow cannot escape through fixed U/E.
+Both callback parameters use `name: mut T`. Inner `[writer = mut deref writer]`
+explicitly captures a child of the writer target, not the Buffered value or the
+outer descriptor slot. `write_all(writer, ...)` reborrows that child at each call.
+Its loan ends before output completion. Scratch is helper-owned; its higher-ranked
+borrow cannot escape through fixed U/E.
 
 A skipped consuming callback still destroys its acquired receipt exactly once.
 The mutable callback returns snapshots 1 and 2. twice_owned requires Copy and invokes

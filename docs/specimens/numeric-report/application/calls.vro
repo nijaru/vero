@@ -2,7 +2,9 @@
 
 import "../../text-records/document" as records
 import records.Document
+import std.text
 import std.text.Text
+import "../decimal"
 import std.fmt
 import std.io
 import std.alloc
@@ -35,18 +37,33 @@ where F: fn(name: ref N, greeting: TextView) -> Result[void, io.IoError] {
 enum MessageError { Allocation(alloc.AllocationError), Output(io.IoError) }
 
 fn messages() -> Result[void, MessageError] {
-    let name = Text.from_view("Ada").map_err(.Allocation)?
+    let name = Text.try_from_view("Ada").map_err(.Allocation)?
     let twice = preserve_item(greet_twice)
     twice(greet, name).map_err(.Output)?
     print(name).map_err(.Output)?  # Borrow Text without another owning claim.
     print("left", "right", sep: ", ", end: "!\n").map_err(.Output)?
-    let count = 2
-    let message = f"count={count}, maximum={u64.max}".map_err(.Allocation)?
+    let message = try_count_message(2).map_err(.Allocation)?
     print(message).map_err(.Output)
 }
 
+# Hosted interpolation returns owned Text and aborts on OOM.
+fn count_message(count: u64) -> Text { f"count={count}, maximum={u64.max}" }
+
+# The equivalent fixture line under a recoverable allocation policy.
+fn try_count_message(count: u64) -> Result[Text, alloc.AllocationError] {
+    let digits = decimal.Digits.new(count)
+    let maximum = decimal.Digits.new(u64.max)
+    text.try_build(fn[ref digits, ref maximum](builder: mut TextBuilder) {
+        builder.try_append("count=")?
+        # Digits emits only ASCII decimal bytes.
+        builder.try_append(TextView.validate(digits.view()).unwrap())?
+        builder.try_append(", maximum=")?
+        builder.try_append(TextView.validate(maximum.view()).unwrap())
+    })
+}
+
 # Same count line, without an owned message or an allocation-refusal channel.
-fn print_count(count: int) -> Result[void, io.IoError] {
+fn print_count(count: u64) -> Result[void, io.IoError] {
     print("count=", count, ", maximum=", u64.max, sep: "")
 }
 
@@ -74,8 +91,8 @@ fn show_twice[...T: fmt.Display](values: ...ref T) -> Result[void, io.IoError] {
     print(...values)
 }
 
-fn write_and_keep[W: io.Write, T: fmt.Display](mut output: W, value: T)
+fn write_and_keep[W: io.Write, T: fmt.Display](output: mut W, value: T)
     -> Result[T, (T, W.Error)] {
-    print_to(value, to: mut output) catch error => { return Err((value, error)) }
+    print_to(output, value) catch error => { return Err((value, error)) }
     Ok(value)
 }

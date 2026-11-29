@@ -10,10 +10,10 @@ pub enum AddError[E = NumericError] { Count(NumericError), Sum(E) }
 pub struct Totals[T = u64] { pub count: u64, pub sum: T }
 
 impl[T: ops.CheckedAdd] Totals[T] {
-    pub fn add(mut self: Self, value: T) -> Result[void, AddError[T.Error]] {
+    pub fn add(self: mut Self, value: T) -> Result[void, AddError[T.Error]] {
         let count = self.count.try_add(1).map_err(.Count)?
         let sum = self.sum.try_add(value).map_err(.Sum)?
-        self = Self { count, sum }
+        deref self = Self { count, sum }
         Ok(())
     }
 }

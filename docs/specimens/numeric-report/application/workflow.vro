@@ -49,7 +49,7 @@ fn forward_summary[W: stdio.Write](output: mut W, summary: ref Summary)
 fn write_only_output() -> Result[bool, OutputFailure[WriteOnlyError]] {
     let summary = Summary { count: 1, sum: 25 }
     var storage: Array[u8, 32] = [0; 32]
-    var output = WriteOnly { storage: mut storage, written: 0 }
+    var output = WriteOnly { storage: storage.view_mut(), written: 0 }
     forward_summary(mut output, summary)?
     let written = output.written
     let retained = same_summary(summary, 1, 25)

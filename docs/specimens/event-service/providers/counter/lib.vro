@@ -1,5 +1,7 @@
 # Design-only provider; private fields are not part of registration.
 
+import "../../host"
+
 pub struct Counter[origin audit] {
     limit: int,
     bytes: int,
@@ -14,7 +16,7 @@ impl[origin audit] Counter[origin audit] {
         Self { limit, bytes: 0, visits: 0, audit }
     }
 
-    pub fn observe(mut self: Self, event: ByteView) -> Result[void, Refusal] {
+    pub fn observe(self: mut Self, event: ByteView) -> Result[void, Refusal] {
         if self.visits == self.limit { return Err(.VisitLimit) }
         if event.len() > int.max - self.bytes { return Err(.ByteOverflow) }
         self.visits += 1
@@ -22,9 +24,23 @@ impl[origin audit] Counter[origin audit] {
         Ok(())
     }
 
-    pub fn totals(ref self: Self) -> (int, int) { (self.visits, self.bytes) }
+    pub fn totals(self: ref Self) -> (int, int) { (self.visits, self.bytes) }
 }
 
 impl[origin audit] Drop for Counter[origin audit] {
-    fn drop(mut self: Self) { deref self.audit += 1 }
+    fn drop(self: mut Self) { deref self.audit += 1 }
+}
+
+impl[origin audit] host.Handler for Counter[origin audit] {
+    type Error[origin input] = host.OpenRefusal[origin input]
+
+    fn handle[origin input](self: mut Self, event: ByteView[origin input])
+        -> Result[void, Self.Error[origin input]] {
+        self.observe(event).map_err(fn(cause) {
+            match cause {
+                .VisitLimit => host.OpenRefusal.VisitLimit,
+                .ByteOverflow => host.OpenRefusal.ByteOverflow,
+            }
+        })
+    }
 }

@@ -13,7 +13,7 @@ import std.ops.Equal
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
-    bytes.extend_from_slice(input)?
+    bytes.try_extend_from_slice(input)?
     Ok(bytes)
 }
 
@@ -29,7 +29,7 @@ fn load(input: ByteView) -> Option[document.Document] {
 }
 
 fn freeze(builder: text.TextBuilder) -> Result[text.Text, alloc.AllocationError] {
-    match builder.freeze() {
+    match builder.try_freeze() {
         Ok(text) => { Ok(text) },
         Err(text.FreezeError { builder, error }) => {
             let _ = builder
@@ -51,13 +51,13 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
         Option.None => { return Err(RenderError.Missing) }
     }
     var output = text.TextBuilder.new()
-    output.append("one=").map_err(RenderError.Allocation)?
-    output.append(value).map_err(RenderError.Allocation)?
+    output.try_append("one=").map_err(RenderError.Allocation)?
+    output.try_append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
-    output.append("\ntwo=").map_err(RenderError.Allocation)?
-    output.append(value).map_err(RenderError.Allocation)?
+    output.try_append("\ntwo=").map_err(RenderError.Allocation)?
+    output.try_append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
-    output.append("\n").map_err(RenderError.Allocation)?
+    output.try_append("\n").map_err(RenderError.Allocation)?
     freeze(output).map_err(RenderError.Allocation)
 }
 
@@ -96,15 +96,15 @@ fn render_existing(doc: ref document.Document) -> Result[text.Text, RenderError]
         Option.None => { return Err(RenderError.Missing) }
     }
     var output = text.TextBuilder.new()
-    output.append("one=").map_err(RenderError.Allocation)?
+    output.try_append("one=").map_err(RenderError.Allocation)?
     let start = output.view().len()
-    output.append(value).map_err(RenderError.Allocation)?
+    output.try_append(value).map_err(RenderError.Allocation)?
     let end = output.view().len()
-    let copied = text.Text.from_view(output.view().slice(start, end))
-        .map_err(RenderError.Allocation)?
-    output.append("\ntwo=").map_err(RenderError.Allocation)?
-    output.append(copied.view()).map_err(RenderError.Allocation)?
-    output.append("\n").map_err(RenderError.Allocation)?
+    let view = output.view().slice(start, end)
+    let copied = text.Text.try_from_view(view).map_err(RenderError.Allocation)?
+    output.try_append("\ntwo=").map_err(RenderError.Allocation)?
+    output.try_append(copied.view()).map_err(RenderError.Allocation)?
+    output.try_append("\n").map_err(RenderError.Allocation)?
     freeze(output).map_err(RenderError.Allocation)
 }
 
@@ -113,31 +113,31 @@ enum GeneratedError {
     Duplicate(text.AppendWithinError),
 }
 
-fn append_amp_escaped(mut output: text.TextBuilder, input: TextView, mut calls: int)
+fn append_amp_escaped(output: mut text.TextBuilder, input: TextView, calls: mut int)
     -> Result[void, alloc.AllocationError] {
-    calls += 1
+    deref calls += 1
     let bytes = input.as_bytes()
     var start: int = 0
     var index: int = 0
     while index < bytes.len() {
         if bytes[index] == b'&' {
-            output.append(input.slice(start, index))?
-            output.append("&amp;")?
+            output.try_append(input.slice(start, index))?
+            output.try_append("&amp;")?
             start = index + 1
         }
         index += 1
     }
-    output.append(input.slice(start, input.len()))
+    output.try_append(input.slice(start, input.len()))
 }
 
-fn render_generated(input: TextView, mut calls: int) -> Result[text.Text, GeneratedError] {
+fn render_generated(input: TextView, calls: mut int) -> Result[text.Text, GeneratedError] {
     var output = text.TextBuilder.new()
-    output.append("one=").map_err(GeneratedError.Allocation)?
+    output.try_append("one=").map_err(GeneratedError.Allocation)?
     let start = output.view().len()
-    append_amp_escaped(mut output, input, mut calls).map_err(GeneratedError.Allocation)?
+    append_amp_escaped(mut output, input, calls).map_err(GeneratedError.Allocation)?
     let end = output.view().len()
-    output.append("|two=").map_err(GeneratedError.Allocation)?
-    output.append_within(start, end).map_err(GeneratedError.Duplicate)?
+    output.try_append("|two=").map_err(GeneratedError.Allocation)?
+    output.try_append_within(start, end).map_err(GeneratedError.Duplicate)?
     freeze(output).map_err(GeneratedError.Allocation)
 }
 
@@ -156,8 +156,8 @@ fn report_and_temporary_key() -> bool {
         Option.None => { return false }
     }
     let query = document.lookup
-    # Caller policy: terminate temporary-key fixture setup on allocation refusal.
-    let found = query(ref data, text.Text.from_view("name").unwrap().view()).unwrap()
+    # Hosted setup creates an owned temporary for the key-origin control.
+    let found = query(ref data, text.Text.from_view("name").view()).unwrap()
     let exact = (document.equal(found.as_bytes(), b"é") and found.len() == 2
         and found.count_scalars() == 1
         and data.find("other").unwrap().count_scalars() == 2)
@@ -169,9 +169,9 @@ fn report_and_temporary_key() -> bool {
     let report = match render_with(ref data,
         for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix])
             -> Result[void, never] {
-            calls += 1
-            byte_sum += prefix.len()
-            scalar_sum += prefix.count_scalars()
+            deref calls += 1
+            deref byte_sum += prefix.len()
+            deref scalar_sum += prefix.count_scalars()
             Ok(())
         }) {
         Ok(report) => { report },
@@ -201,8 +201,8 @@ fn fallible_preview() -> bool {
         let error = match render_with(ref data,
             for[origin prefix] fn[mut writer, mut calls](prefix: TextView[origin prefix])
                 -> Result[void, io.WriteError] {
-                calls += 1
-                io.write_all(mut writer, prefix.as_bytes())
+                deref calls += 1
+                io.write_all(writer, prefix.as_bytes())
             }) {
             Err(RenderError.Observe(error)) => { error },
             _ => { return false }
@@ -292,7 +292,7 @@ fn resumable_report() -> bool {
     let refused = match first.kind { io.WriteKind.Refused => { true }, _ => { false } }
     let partial = (refused and first.accepted == 12 and report.cursor == 12
         and buffered.pending() == 1 and buffered.sink().written() == 11
-        and boundary_error(report.text.try_slice(report.cursor, report.text.len()), 12))
+        and boundary_error(report.text.view().try_slice(report.cursor, report.text.len()), 12))
 
     var report = report
     match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }
@@ -356,7 +356,7 @@ fn recover_syntax() -> bool {
         document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 7 },
         _ => { false }
     }
-    match bytes.push(b'\n') {
+    match bytes.try_push(b'\n') {
         Ok(_) => {},
         Err(_) => { return false }
     }
@@ -380,22 +380,22 @@ fn reload_with_copied_cache() -> bool {
         Err(_) => { return false }
     }
     while input.len() < 8191 {
-        if let Err(_) = input.push(b'x') { return false }
+        if let Err(_) = input.try_push(b'x') { return false }
     }
-    if let Err(_) = input.push(b'\n') { return false }
+    if let Err(_) = input.try_push(b'\n') { return false }
     var current = match document.Document.from_bytes(input) {
         Ok(current) => { current },
         Err(_) => { return false }
     }
 
     var first = text.TextBuilder.new()
-    if let Err(_) = first.append(current.find("a").unwrap()) { return false }
+    if let Err(_) = first.try_append(current.find("a").unwrap()) { return false }
     let first = match freeze(first) {
         Ok(first) => { first },
         Err(_) => { return false }
     }
     var second = text.TextBuilder.new()
-    if let Err(_) = second.append(current.find("b").unwrap()) { return false }
+    if let Err(_) = second.try_append(current.find("b").unwrap()) { return false }
     let second = match freeze(second) {
         Ok(second) => { second },
         Err(_) => { return false }
@@ -419,7 +419,7 @@ fn reload_with_copied_cache() -> bool {
         and document.equal(second.as_bytes(), b"keep")) { return false }
     # Repair and submit the buffer returned by the failed reload.
     refused[2] = b'B'
-    let Ok(()) = refused.extend_from_slice(b"\nb=fresh\n") else { return false }
+    let Ok(()) = refused.try_extend_from_slice(b"\nb=fresh\n") else { return false }
     # Staging alone needs no exclusive access to the current document.
     let previous = current.find("a").unwrap()
     let Ok(next) = document.Document.from_bytes(refused) else { return false }
@@ -477,13 +477,13 @@ fn text_boundaries() -> bool {
 
 fn range_failures() -> bool {
     var output = text.TextBuilder.new()
-    if let Err(_) = output.append("é") { return false }
+    if let Err(_) = output.try_append("é") { return false }
     let error = match output.view().try_slice(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let unchanged = output.view().len() == 2
-    if let Err(_) = output.append("x") { return false }
+    if let Err(_) = output.try_append("x") { return false }
     let pure = match error {
         SliceError.Boundary(offset) => { offset == 1 },
         _ => { false }
@@ -497,47 +497,47 @@ fn range_failures() -> bool {
         _ => { false }
     }
     let empty = output.view().slice(2, 2).len() == 0
-    if let Err(_) = output.append("") { return false }
+    if let Err(_) = output.try_append("") { return false }
     var copied = text.TextBuilder.new()
     {
         let part = output.view().slice(0, 3)
-        if let Err(_) = copied.append(part) { return false }
+        if let Err(_) = copied.try_append(part) { return false }
     }
-    if let Err(_) = output.append(copied.view()) { return false }
+    if let Err(_) = output.try_append(copied.view()) { return false }
     unchanged and pure and bounds and negative and empty and document.equal(output.as_bytes(), b"éxéx")
 }
 
 fn within_failures() -> bool {
     var output = text.TextBuilder.new()
-    if let Err(_) = output.append_within(0, 0) { return false }
-    if let Err(_) = output.append("éé") { return false }
-    let error = match output.append_within(1, 1) {
+    if let Err(_) = output.try_append_within(0, 0) { return false }
+    if let Err(_) = output.try_append("éé") { return false }
+    let error = match output.try_append_within(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
-    let bounds_first = match output.append_within(1, 99) {
+    let bounds_first = match output.try_append_within(1, 99) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let negative = match output.append_within(int.min, 0) {
+    let negative = match output.try_append_within(int.min, 0) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let reversed = match output.append_within(3, 2) {
+    let reversed = match output.try_append_within(3, 2) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let end_inside = match output.append_within(0, 1) {
+    let end_inside = match output.try_append_within(0, 1) {
         Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
         _ => { false }
     }
-    let start_first = match output.append_within(1, 3) {
+    let start_first = match output.try_append_within(1, 3) {
         Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
         _ => { false }
     }
     let unchanged = document.equal(output.as_bytes(), b"éé")
-    if let Err(_) = output.append_within(4, 4) { return false }
-    if let Err(_) = output.append_within(0, 2) { return false }
+    if let Err(_) = output.try_append_within(4, 4) { return false }
+    if let Err(_) = output.try_append_within(0, 2) { return false }
     let pure = match error {
         text.AppendWithinError.Range(SliceError.Boundary(offset)) => { offset == 1 },
         _ => { false }
@@ -555,8 +555,8 @@ fn within_spare_capacity() -> bool {
         Ok(output) => { output },
         Err(_) => { return false }
     }
-    if let Err(_) = output.reserve(64) { return false }
-    if let Err(_) = output.append_within(1, 4) { return false }
+    if let Err(_) = output.try_reserve(64) { return false }
+    if let Err(_) = output.try_append_within(1, 4) { return false }
     document.equal(output.as_bytes(), b"e\xCC\x81\0\xCC\x81\0")
 }
 
@@ -575,12 +575,12 @@ fn indexed_query_keys() -> bool {
     let sorted = index.Index.new(ref doc).unwrap()
     let literal = sorted.find("a").unwrap()
     let borrowed = {
-        # Caller policy: terminate temporary-key fixture setup on allocation refusal.
-        let key = text.Text.from_view("a").unwrap()
+        # Owned key, independent of the returned document view.
+        let key = text.Text.from_view("a")
         sorted.find(key.view()).unwrap()
     }
-    # Same explicit fatal fixture policy for the expression-local key.
-    let found = sorted.find(text.Text.from_view("a").unwrap().view()).unwrap()
+    # The expression-local owned key ends before the result's later use.
+    let found = sorted.find(text.Text.from_view("a").view()).unwrap()
     let absent = match sorted.find("b") {
         Option.None => { true },
         Some(_) => { false }
@@ -603,8 +603,8 @@ fn watched_order[origin left, origin right](left: ref watch.Watched[origin left,
     right: ref watch.Watched[origin right, Keyed])
     -> ops.Ordering { integer_order(left.value.key, right.value.key) }
 
-fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], ref right: i64)
-    -> ops.Ordering { integer_order(left.value.key, right) }
+fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], right: ref i64)
+    -> ops.Ordering { integer_order(left.value.key, deref right) }
 
 fn affine_ordering() -> bool {
     var a: int = 0
@@ -624,10 +624,10 @@ fn affine_ordering() -> bool {
 
 enum CompareError { Unordered }
 
-fn float_order(ref left: f64, ref right: f64) -> Result[ops.Ordering, CompareError] {
-    if left < right { return Ok(ops.Ordering.Less) }
-    if left > right { return Ok(ops.Ordering.Greater) }
-    if left == right { return Ok(ops.Ordering.Equal) }
+fn float_order(left: ref f64, right: ref f64) -> Result[ops.Ordering, CompareError] {
+    if deref left < deref right { return Ok(ops.Ordering.Less) }
+    if deref left > deref right { return Ok(ops.Ordering.Greater) }
+    if deref left == deref right { return Ok(ops.Ordering.Equal) }
     Err(CompareError.Unordered)
 }
 

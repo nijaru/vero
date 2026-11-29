@@ -1,29 +1,38 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 
-import std.fs
+import std.io
 import std.cell
 
 struct ObservedPath[origin path, origin counter] {
-    bytes: ByteView[origin path],
+    text: TextView[origin path],
     calls: ref[counter] cell.BorrowCell[int],
 }
 
-impl[origin path, origin counter] fs.PathSource for ObservedPath[origin path, origin counter] {
-    fn path_bytes[origin p](ref[p] self: Self) -> ByteView[origin p] {
-        var writer = self.calls.try_write().unwrap()
+trait PathSource {
+    fn path_view[origin p](self: ref[p] Self) -> TextView[origin p]
+}
+
+impl[origin path, origin counter] PathSource for ObservedPath[origin path, origin counter] {
+    fn path_view[origin p](self: ref[p] Self) -> TextView[origin p] {
+        var writer = self.calls.try_borrow_mut().unwrap()
         deref writer.get_mut() += 1
-        self.bytes
+        self.text
     }
+}
+
+fn read_path[P: PathSource](path: ref P, max_bytes: int) -> Result[Bytes, io.ReadError] {
+    io.read_file(path.path_view(), max_bytes)
 }
 
 fn filesystem_input_controls() -> bool {
     let calls = cell.BorrowCell.new(0)
     let result = {
         let name: Array[u8, 3] = [b'a', 0, b'b']
-        let path = ObservedPath { bytes: name.view(), calls: ref calls }
-        fs.read_bytes(ref path, limit: 0)
+        let text = TextView.validate(name.view()).unwrap()
+        let path = ObservedPath { text, calls: ref calls }
+        read_path(path, 0)
     }
-    let Err(fs.ReadError.InvalidPath) = result else { return false }
-    let reader = calls.try_read().unwrap()
+    let Err(io.ReadError.InvalidPath) = result else { return false }
+    let reader = calls.try_borrow().unwrap()
     deref reader.get() == 1
 }

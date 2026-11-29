@@ -11,13 +11,14 @@ pub trait Predicate {
 
 pub trait SelectorFactory where Self: Predicate {
     fn make(self: Self) -> opaque fn(value: i64) -> bool
+}
 
-    fn both[G: SelectorFactory](self: Self, other: G)
-        -> opaque[Self, G] fn(value: i64) -> bool {
-        let left = self.make()
-        let right = other.make()
-        fn[left, right](value) { left(value) and right(value) }
-    }
+# The type parameter G belongs to a free function, not a trait's opaque result family.
+pub fn both[F: SelectorFactory, G: SelectorFactory](first: F, second: G)
+    -> opaque[F, G] fn(value: i64) -> bool {
+    let left = first.make()
+    let right = second.make()
+    fn[left, right](value) { left(value) and right(value) }
 }
 
 pub struct Threshold { pub minimum: i64 }
@@ -27,10 +28,14 @@ impl Predicate for Threshold {
     fn includes(self, value) { value >= self.minimum }
 }
 
-impl SelectorFactory for Threshold {
-    fn make(self) -> opaque Copy + fn(value: i64) -> bool {
+impl Threshold {
+    pub fn make_copyable(self: Self) -> opaque (fn(value: i64) -> bool + Copy) {
         fn[minimum = self.minimum](value) { value >= minimum }
     }
+}
+
+impl SelectorFactory for Threshold {
+    fn make(self) { self.make_copyable() }
 }
 
 impl Predicate for Interval {

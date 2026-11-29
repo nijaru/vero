@@ -18,15 +18,15 @@ where F: for[origin s] consume fn(scratch: mut[s] Array[u8, 2]) -> Result[U, E] 
 
 fn nested[origin drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt[origin drops], refuse: bool)
     -> Result[io.Completed[Receipt[origin drops], W], io.OutputError[W, WorkError]] {
-    io.with_buffer(output, fn [receipt, refuse](mut writer: io.Buffered[W])
+    io.with_buffer(output, fn [receipt, refuse](writer: mut io.Buffered[W])
         -> Result[Receipt[origin drops], WorkError] {
-        with_scratch(fn [receipt, mut writer, refuse](mut scratch: Array[u8, 2])
+        with_scratch(fn [receipt, writer = mut deref writer, refuse](scratch: mut Array[u8, 2])
             -> Result[Receipt[origin drops], WorkError] {
             scratch[0] = 65
             scratch[1] = 66
-            io.write_all(mut writer, scratch.view().slice(0, 1)).map_err(.Write)?
+            io.write_all(writer, scratch.view().slice(0, 1)).map_err(.Write)?
             if refuse { return Err(.Refused) }
-            io.write_all(mut writer, scratch.view().slice(1, 2)).map_err(.Write)?
+            io.write_all(writer, scratch.view().slice(1, 2)).map_err(.Write)?
             Ok(receipt)
         })
     })

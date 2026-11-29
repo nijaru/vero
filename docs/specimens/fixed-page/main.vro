@@ -31,7 +31,7 @@ struct FoundPage[origin image] {
 }
 
 # The first match wins. A malformed page before it is an error, not a miss.
-fn try_find_page[origin image, F, E](input: ByteView[origin image], mut select: F)
+fn try_find_page[origin image, F, E](input: ByteView[origin image], select: mut F)
     -> Result[Option[FoundPage[origin image]], ScanError[E]]
 where F: mut fn(ref Page) -> Result[bool, E] {
     var offset = 0
@@ -43,7 +43,7 @@ where F: mut fn(ref Page) -> Result[bool, E] {
         let page = decode(input.slice(offset, end)).map_err(fn(cause) {
             ScanError { offset, cause: .InvalidPage(cause) }
         })?
-        let matched = select(ref page).map_err(fn(cause) {
+        let matched = select(page).map_err(fn(cause) {
             ScanError { offset, cause: .Selection(cause) }
         })?
         if matched {
@@ -54,25 +54,25 @@ where F: mut fn(ref Page) -> Result[bool, E] {
     Ok(None)
 }
 
-fn find_page[origin image, F](input: ByteView[origin image], mut select: F)
+fn find_page[origin image, F](input: ByteView[origin image], select: mut F)
     -> Result[Option[FoundPage[origin image]], ScanError]
 where F: mut fn(ref Page) -> bool {
-    var checked = fn(ref page: Page) -> Result[bool, never] {
-        Ok(select(ref page))
+    var checked = fn(page: ref Page) -> Result[bool, never] {
+        Ok(select(page))
     }
     try_find_page(input, mut checked)
 }
 
-fn starts_with(ref page: Page, key: u8) -> bool {
+fn starts_with(page: ref Page, key: u8) -> bool {
     page.contents.len() != 0 and page.contents[0] == key
 }
 
 fn scan_cases() -> bool {
     let input = b"P\x00\x00...P\x00\x02bc!P\x00\x01b..X\x00\x00..."
     var calls = 0
-    var select = fn(ref page: Page) {
+    var select = fn(page: ref Page) {
         calls += 1
-        starts_with(ref page, b'b')
+        starts_with(page, b'b')
     }
     let Ok(Some(first)) = find_page(input, mut select) else { return false }
 
@@ -85,7 +85,7 @@ fn scan_cases() -> bool {
     if contents.len() != 2 or contents[1] != b'c' or padding != 1 { return false }
     if second.page.contents.len() != 1 or second.page.padding != 2 { return false }
 
-    var miss = fn(ref page: Page) { starts_with(ref page, b'z') }
+    var miss = fn(page: ref Page) { starts_with(page, b'z') }
     let Err(late) = find_page(input, mut miss) else { return false }
     if late.offset != 18 { return false }
     let Ok(None) = find_page(input.slice(0, 12), mut miss) else { return false }
@@ -99,10 +99,10 @@ enum Refusal { BudgetExhausted }
 fn retry_selection() -> bool {
     let input = b"P\x00\x00...P\x00\x01b..X\x00\x00..."
     var budget = 1
-    var choose = fn(ref page: Page) -> Result[bool, Refusal] {
+    var choose = fn(page: ref Page) -> Result[bool, Refusal] {
         if budget == 0 { return Err(.BudgetExhausted) }
         budget -= 1
-        Ok(starts_with(ref page, b'b'))
+        Ok(starts_with(page, b'b'))
     }
     let Err(ScanError { offset, cause: ScanCause.Selection(Refusal.BudgetExhausted) }) =
         try_find_page(input, mut choose) else { return false }
@@ -110,9 +110,9 @@ fn retry_selection() -> bool {
 
     # Switch to an unrestricted policy at the refused page, not at the start.
     var visits = 0
-    var retry = fn(ref page: Page) {
+    var retry = fn(page: ref Page) {
         visits += 1
-        starts_with(ref page, b'b')
+        starts_with(page, b'b')
     }
     let Ok(Some(found)) = find_page(input.slice(offset, input.len()), mut retry)
         else { return false }

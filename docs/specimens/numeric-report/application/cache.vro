@@ -52,7 +52,7 @@ impl[origin env, T] PolicyCache[origin env, T] {
 
 fn cache_scalars() -> bool {
     var calls: int = 0
-    var cache = PolicyCache[origin _, u64].new(Box.new(fn[mut calls]() { calls += 1 }))
+    var cache = PolicyCache[origin _, u64].new(Box.new(fn[mut calls]() { deref calls += 1 }))
     if cache.accepts(30u64) { return false }
 
     # Any matching provider fits the open erased slot — no producer-family plumbing.
@@ -94,7 +94,7 @@ fn cache_affine_try_install() -> bool {
         score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
     }
     var cache = PolicyCache[origin _, CachedEntry[origin _]].new(
-        Box.new(fn[mut calls]() { calls += 1 })
+        Box.new(fn[mut calls]() { deref calls += 1 })
     )
     let first = make_selector(CachedEntry {
         score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,

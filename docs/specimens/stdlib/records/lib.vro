@@ -36,15 +36,15 @@ fn row_key[origin counter, origin data](left: ref watch.Watched[origin counter, 
 
 struct CompareError { call: int }
 
-fn add_plain(mut state: watch.Watched[int], item: int) { state.value += item }
+fn add_plain(state: mut watch.Watched[int], item: int) { state.value += item }
 
 fn plain_fold_ownership() -> bool {
     var drops: int = 0
     let state = fold.run([1, 2].into_iter(), watch.Watched.new(0, mut drops), add_plain)
     let live = state.value == 3 and state.drop_count() == 0
     let _ = state
-    let scalar = fold.run([1, 2].into_iter(), 0, fn(mut state: int, item: int) {
-        state += item
+    let scalar = fold.run([1, 2].into_iter(), 0, fn(state: mut int, item: int) {
+        deref state += item
     })
     live and drops == 1 and scalar == 3
 }
@@ -54,9 +54,9 @@ fn container_ownership() -> bool {
     var a: int = 0
     var b: int = 0
     var rows = List[watch.Watched[Row]].new()
-    # Caller policy: terminate focused fixture setup on allocation refusal.
-    rows.push(watch.Watched.new(Row { key: backing.view().slice(0, 1), serial: 0 }, mut a)).unwrap()
-    rows.push(watch.Watched.new(Row { key: backing.view().slice(1, 2), serial: 1 }, mut b)).unwrap()
+    # Fixture setup uses hosted allocation; the comparator refusal is recoverable.
+    rows.push(watch.Watched.new(Row { key: backing.view().slice(0, 1), serial: 0 }, mut a))
+    rows.push(watch.Watched.new(Row { key: backing.view().slice(1, 2), serial: 1 }, mut b))
     rows.view_mut().swap(0, 0)
     if rows[0].value.serial != 0 or rows[1].value.serial != 1 { return false }
     rows.view_mut().swap(0, 1)
@@ -93,12 +93,12 @@ pub fn check() -> bool {
     let error = {
         let key = watch.Watched.new(Row { key: b"a", serial: -1 }, mut key_drops)
         var compare = fn[mut calls](left, right) -> Result[ops.Ordering, CompareError] {
-            calls = calls + 1
-            if calls == 2 { return Err(CompareError { call: calls }) }
+            deref calls += 1
+            if deref calls == 2 { return Err(CompareError { call: deref calls }) }
             Ok(row_order(left, right))
         }
         match audit.call(fn[mut rows, ref key, mut compare]() {
-            ordered.try_sort_and_lower_bound(mut rows, ref key, mut compare)
+            ordered.try_sort_and_lower_bound(rows, key, compare)
         }, mut started, mut completed) {
             Err(error) => { error },
             Ok(_) => { return false }
@@ -114,7 +114,7 @@ pub fn check() -> bool {
     let position = {
         let key = watch.Watched.new(Row { key: b"a", serial: -1 }, mut key_drops)
         audit.call(fn[mut rows, ref key]() {
-            ordered.sort_and_lower_bound(mut rows, ref key, row_order)
+            ordered.sort_and_lower_bound(rows, key, row_order)
         }, mut started, mut completed)
     }
     let selected = {

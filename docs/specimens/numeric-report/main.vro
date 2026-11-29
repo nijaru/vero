@@ -18,7 +18,7 @@ import std.ops.Equal
 
 fn load(input: ByteView) -> Option[document.Document] {
     var bytes = Bytes.new()
-    match bytes.extend_from_slice(input) {
+    match bytes.try_extend_from_slice(input) {
         Ok(_) => {},
         Err(_) => { return None }
     }
@@ -162,9 +162,9 @@ fn fold_recovers_borrowing_state() -> bool {
     sum_failed and tail and ended and held and drops == 1
 }
 
-fn keep_failed[origin counter](mut state: u64, item: watch.Watched[origin counter, u64])
+fn keep_failed[origin counter](state: mut u64, item: watch.Watched[origin counter, u64])
     -> Result[void, watch.Watched[origin counter, u64]] {
-    state += 1
+    deref state += 1
     Err(item)
 }
 
@@ -187,8 +187,8 @@ fn fold_returns_mutated_state() -> bool {
     held and first_drops == 1 and second_drops == 1
 }
 
-fn save_then_fail[T](mut state: Option[T], item: T) -> Result[void, int] {
-    state = Some(item)
+fn save_then_fail[T](state: mut Option[T], item: T) -> Result[void, int] {
+    deref state = Some(item)
     Err(7)
 }
 
@@ -401,8 +401,7 @@ enum PipeError { Numeric(NumericError) }
 
 fn pipe_argument_slots() -> bool {
     var piped = totals.Totals { count: 0, sum: 40 }
-    let result = (2
-        |> calls.choose(true)(mut piped, _).map_err(PipeError.Numeric))
+    let result = (2 |> calls.choose(true)(mut piped, _)).map_err(PipeError.Numeric)
     let piped_ok = match result { Ok(_) => { true }, Err(_) => { false } }
 
     var ordinary = totals.Totals { count: 0, sum: 40 }
@@ -486,7 +485,7 @@ enum CounterError { Limit(NumericError) }
 struct AffineCount { value: u64 }
 impl ops.CheckedAdd for AffineCount {
     type Error = CounterError
-    fn try_add(ref self: Self, ref right: Self) -> Result[Self, Self.Error] {
+    fn try_add(self: ref Self, right: ref Self) -> Result[Self, Self.Error] {
         let value = self.value.try_add(right.value).map_err(.Limit)?
         Ok(Self { value })
     }
@@ -497,10 +496,10 @@ struct CountedNumber[origin log] {
     value: u64, serial: int, log: ref[log] cell.BorrowCell[NumberLog],
 }
 impl[origin log] ops.CheckedAdd for CountedNumber[origin log] {
-    fn try_add(ref self: Self, ref right: Self) -> Result[Self, NumericError] {
+    fn try_add(self: ref Self, right: ref Self) -> Result[Self, NumericError] {
         {
-            var writer = self.log.try_write().unwrap()
-            let mut state = writer.get_mut()
+            var writer = self.log.try_borrow_mut().unwrap()
+            let state = writer.get_mut()
             state.calls += 1
         }
         let value = self.value.try_add(right.value)?
@@ -508,9 +507,9 @@ impl[origin log] ops.CheckedAdd for CountedNumber[origin log] {
     }
 }
 impl[origin log] Drop for CountedNumber[origin log] {
-    fn drop(mut self: Self) {
-        var writer = self.log.try_write().unwrap()
-        let mut state = writer.get_mut()
+    fn drop(self: mut Self) {
+        var writer = self.log.try_borrow_mut().unwrap()
+        let state = writer.get_mut()
         state.order[state.len] = self.serial
         state.len += 1
     }
@@ -530,8 +529,8 @@ fn counted_totals_case(mode: int) -> bool {
         _ => false,
     }
     let before = {
-        let reader = log.try_read().unwrap()
-        let ref observed = reader.get()
+        let reader = log.try_borrow().unwrap()
+        let observed = reader.get()
         if mode == 0 {
             observed.calls == 1 and observed.len == 2 and observed.order[0] == 10
                 and observed.order[1] == 20 and state.count == 1 and state.sum.value == 2
@@ -543,8 +542,8 @@ fn counted_totals_case(mode: int) -> bool {
     }
     let _ = state
     let after = {
-        let reader = log.try_read().unwrap()
-        let ref observed = reader.get()
+        let reader = log.try_borrow().unwrap()
+        let observed = reader.get()
         if mode == 0 {
             observed.len == 3 and observed.order[2] == 30
         } else {

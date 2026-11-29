@@ -6,8 +6,8 @@ import "../../text-records/document"
 import "../operators"
 import std.ops.Equal
 
-pub fn accumulate[T, R](mut target: T, right: R) -> void
-where T: ops.AddAssign[R] { target += right }
+pub fn accumulate[T, R](target: mut T, right: R) -> void
+where T: ops.AddAssign[R] { deref target += right }
 
 struct Counter { value: u64 }
 impl ops.AddAssign[u64] for Counter {

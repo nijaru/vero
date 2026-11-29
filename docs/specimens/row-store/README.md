@@ -50,8 +50,9 @@ cannot read third_drops while its other returned items remain live merely from
 private-body knowledge or numeric value tags. It checks all parent counters after
 both returned owners end. Intermediate cleanup timing is a contract obligation,
 not a parent-counter observation secretly justified by this helper's implementation.
-A destroyed wrapper may publish borrowing in general; this particular hook does not.
-Do not extrapolate its recovery to unknown T or Drop.
+Custom Drop cannot publish loan-bearing values into surviving storage. This hook
+updates only a borrow-free counter; disposing of the wrapper still destroys its
+actual T, with all of that value's cleanup obligations.
 
 ## Fallible collection and continuation
 
@@ -77,10 +78,11 @@ already advanced past that item. No Copy/static bound or new collect API is need
 Abandoning the whole error disposes those three partitions once. Continuation instead
 consumes Bounded.into_items, transferring the original List rather than constructing
 another collection or cloning its rows. It edits the actual refused row, then
-reserve(2) at length one covers both that retry and the single remaining row. Relocation may copy
-inline owner metadata, but runs no element Drop. Temporary inspection references
-end before reservation/growth. Unexpected row construction, initial insertion or
-retry reservation refusal fails the fixture; this is not native OOM injection.
+`try_reserve(2)` at length one covers both that retry and the single remaining
+row. Relocation may move inline owner metadata, but runs no element Drop. The
+covered `push` calls cannot grow the backing; the second fold is plain. Unexpected
+row construction, initial insertion or retry reservation refusal fails the fixture;
+this is not native OOM injection.
 
 The second fold uses a List step whose parameter/result types follow from its known
 state and item. The original named step has no captured state to recover. General
@@ -117,10 +119,10 @@ head would acquire it and must reject while its child remains needed.
 | Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-A borrowed dot receiver reborrows its target; a free helper uses
-helper(mut deref window) to request that child explicitly. Both helper(window) and
-helper(move window) transfer the descriptor under ordinary acquisition, as does an
-unknown owning generic input. Neither extends an incoming short origin.
+A borrowed dot receiver reborrows its target. A free helper with a known exclusive
+input likewise reborrows on `helper(window)`; `helper(mut deref window)` spells out
+the child. `helper(move window)` transfers the descriptor, as does passing it to
+an unfixed owning generic input. None extends an incoming short origin.
 Some(data), Some(tail) and Some(item) transfer the actual descriptors into the
 optional remainder or result; result annotations do not insert children of dying
 local descriptor storage. There is no new split syntax, transport exception,

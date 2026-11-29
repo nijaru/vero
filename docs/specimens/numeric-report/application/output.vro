@@ -1,7 +1,6 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 # Revised for unified ref/mut and call-site implicit exclusive reborrowing.
 
-import std.fs
 import std.{io, io.Output}
 import "../../text-records/document" as records
 
@@ -15,10 +14,10 @@ pub struct OutputFailure[E] {
 # Inspect caller-owned work. No input loading, policy invocation or flush.
 pub fn write_summary[W: io.Write](output: mut W, summary: ref Summary)
     -> Result[void, OutputFailure[W.Error]] {
-    print_to("count:", summary.count, to: output) catch error => {
+    print_to(output, "count:", summary.count) catch error => {
         return Err(OutputFailure { stage: .Count, error })
     }
-    print_to("sum:", summary.sum, to: output) catch error => {
+    print_to(output, "sum:", summary.sum) catch error => {
         return Err(OutputFailure { stage: .Sum, error })
     }
     Ok(())
@@ -30,7 +29,7 @@ pub enum ReportError[E] {
 }
 
 # This convenience creates Summary, so it returns that owner on writing failure.
-pub fn report[P: fs.PathSource, W: io.Write](path: ref P, output: mut W, minimum: u64 = 0)
+pub fn report[W: io.Write](path: TextView, output: mut W, minimum: u64 = 0)
     -> Result[Summary, ReportError[W.Error]] {
     let summary = load_summary(path, minimum).map_err(.Input)?
     write_summary(output, summary) catch failure => {

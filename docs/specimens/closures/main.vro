@@ -1,6 +1,5 @@
 # Design-only source; see README.md. Not currently runnable.
-# Allocation unwraps below deliberately terminate fixture setup on refusal:
-# caller policy, not an allocation invariant or ordinary application recovery.
+# Byte fixtures use hosted push; admission refusal below is an independent policy.
 
 import "scoped"
 import "factory_calls"
@@ -27,7 +26,7 @@ fn borrowed_default() -> bool {
     count == 2
 }
 
-fn increment_reference(mut value: int) { value += 1 }
+fn increment_reference(value: mut int) { deref value += 1 }
 fn inspect_descriptor(slot: ref mut int) -> int { deref deref slot }
 
 struct CaptureStats { calls: int, unrelated: int }
@@ -38,24 +37,25 @@ fn borrowed_descriptor_callback() -> bool {
     var stats = CaptureStats { calls: 0, unrelated: 0 }
     {
         var run = fn() {
-            increment_reference(mut deref parent)
-            stats.calls += 1
+            increment_reference(parent)
+            stats.deref calls += 1
             assert(inspect_descriptor(ref parent) == stats.calls)
         }
         stats.unrelated = 7
         run()
         run()
     }
-    increment_reference(mut deref parent)
+    increment_reference(parent)
     deref parent == 3 and stats.calls == 2 and stats.unrelated == 7
 }
 
+struct ArrayWindow[origin data] { items: mut[data] Array[int, 2], length: int }
 struct Window[origin data] { items: mut[data] Slice[int], length: int }
 
 fn construction_preparation() -> bool {
     var values: Array[int, 2] = [1, 2]
     let literal_ok = {
-        let window = Window { items: mut values, length: values.len() }
+        let window = ArrayWindow { items: mut values, length: values.len() }
         window.items[0] += 1
         window.length == 2 and window.items[0] == 2
     }
@@ -72,11 +72,11 @@ fn construction_preparation() -> bool {
 fn frozen_reference_target() -> bool {
     var first: Array[int, 1] = [4]
     var second: Array[int, 1] = [9]
-    var parent = mut first
+    var parent = first.view_mut()
     let window = Window {
-        # Transfer into a slice view; the next initializer reinitializes parent.
+        # Transfer the slice descriptor; the next initializer reinitializes parent.
         items: parent,
-        length: { parent = mut second; 1 },
+        length: { parent = second.view_mut(); 1 },
     }
     window.items[0] += 1
     window.items[0] == 5 and parent[0] == 9
@@ -86,10 +86,10 @@ fn assignment_reference_view() -> bool {
     var first: Array[int, 1] = [4]
     var second: Array[int, 1] = [9]
     var spare: Array[int, 1] = [0]
-    var parent = mut first
-    var slots: Array[mut Slice[int], 1] = [mut spare]
-    # RHS transfers into a slice view before destination evaluation repairs parent.
-    slots[{ parent = mut second; 0 }] = parent
+    var parent = first.view_mut()
+    var slots: Array[mut Slice[int], 1] = [spare.view_mut()]
+    # RHS transfers the slice descriptor before destination evaluation repairs parent.
+    slots[{ parent = second.view_mut(); 0 }] = parent
     slots[0][0] == 4 and parent[0] == 9
 }
 
@@ -117,46 +117,46 @@ fn stateful_callbacks() -> bool {
 
     var total: int = 0
     let (fourth, fifth) = twice(fn [mut total]() -> int {
-        total = total + 1
-        total
+        deref total += 1
+        deref total
     })
-    let increment = fn [](mut slot: int) -> void { slot = slot + 1 }
+    let increment = fn[](slot: mut int) { deref slot += 1 }
     var parameter: int = 0
     increment(slot: mut parameter)
     (first == 1 and second == 2 and third == 3
         and fourth == 1 and fifth == 2 and total == 2 and parameter == 1)
 }
 
-fn apply_twice[T, F](mut target: T, var action: F) -> void
+fn apply_twice[T, F](target: mut T, var action: F) -> void
 where F: mut fn(mut T) -> void {
-    action(mut target)
-    action(mut target)
+    action(target)
+    action(target)
 }
 
-fn relay_target[T](mut target: T) -> mut T { mut target }
-fn install_target[T](mut target: T, value: T) -> T { replace(mut target, value) }
+fn relay_target[T](target: mut T) -> mut T { target }
+fn install_target[T](target: mut T, value: T) -> T { replace(target, value) }
 
 fn place_bindings() -> bool {
     var count: int = 0
-    let bump: fnptr(mut int) -> void = fn [](mut count) { count += 1 }
+    let bump: fnptr(mut int) -> void = fn[](count) { deref count += 1 }
     apply_twice(mut count, bump)
 
     var calls: int = 0
     {
-        let tracked = fn [bump, mut calls](mut count: int) -> void {
-            calls += 1
-            bump(mut count)
+        var tracked = fn [bump, mut calls](count: mut int) -> void {
+            deref calls += 1
+            bump(count)
         }
-        apply_twice(mut count, tracked)
+        apply_twice(mut count, mut tracked)
     }
     {
-        let mut target = relay_target(mut count)
-        bump(mut target)
+        let target = relay_target(mut count)
+        bump(target)
     }
 
     var number = Some(3)
     match mut number {
-        Some(mut item) => { item += 1 },
+        Some(item) => { deref item += 1 },
         Option.None => { return false },
     }
     let pattern_ok = match number {
@@ -200,9 +200,9 @@ fn capture_initializers() -> bool {
     var references: int = 0
     var borrowed: int = 0
     {
-        var increment = fn [mut value = { references += 1; mut borrowed }]() -> int {
-            value += 1
-            value
+        var increment = fn [value = { references += 1; mut borrowed }]() -> int {
+            deref value += 1
+            deref value
         }
         let first = increment()
         let second = increment()
@@ -303,8 +303,8 @@ fn admission_retry() -> bool {
     var drops: int = 0
     let guard = Guard { value: 7, drops: mut drops }
     var data = Bytes.new()
-    data.push(65).unwrap()
-    data.push(66).unwrap()
+    data.push(65)
+    data.push(66)
     let pending = admitted(data, consume fn [guard](data: Bytes) -> int {
         let _ = guard.value
         data.len()
@@ -381,8 +381,8 @@ fn external_labeled[origin data](data: ByteView[origin data])
 
 fn lending_callbacks() -> bool {
     var owned_data = Bytes.new()
-    owned_data.push(65).unwrap()
-    owned_data.push(66).unwrap()
+    owned_data.push(65)
+    owned_data.push(66)
     let owned_view_ok = {
         let source = viewer(owned_data)
         let view = peek(ref source)
@@ -391,7 +391,7 @@ fn lending_callbacks() -> bool {
 
     let labeled_ok = {
         var data = Bytes.new()
-        data.push(70).unwrap()
+        data.push(70)
         let source = labeled_viewer(data)
         let view = peek_labeled(ref source, b"field")
         view.len() == 1 and view[0] == 70
@@ -399,8 +399,8 @@ fn lending_callbacks() -> bool {
 
     let bounded_ok = {
         var data = Bytes.new()
-        data.push(68).unwrap()
-        data.push(69).unwrap()
+        data.push(68)
+        data.push(69)
         let source = bounded_viewer(data)
         let view = {
             let limits = Limits { end: 1 }
@@ -414,7 +414,7 @@ fn lending_callbacks() -> bool {
     let second = deref tick(mut next)
 
     var backing = Bytes.new()
-    backing.push(67).unwrap()
+    backing.push(67)
     let independent = {
         let temporary = external_view(backing.view())
         temporary()

@@ -1,7 +1,7 @@
 # Everyday report application
 
 **Design-only source, not runnable or compiler-qualified.** This application uses
-the current [language contract](../../../core-design.md); [current support](../../../language.md#accepted-core-work-not-yet-implemented)
+the accepted [language specification](../../../spec/README.md); [current support](../../../language.md#accepted-core-work-not-yet-implemented)
 separately records implementation gaps.
 
 [main.vro](main.vro) constructs a policy, loads [records.txt](records.txt) once,
@@ -83,7 +83,7 @@ ordinary retry cannot accidentally send that suffix to a different writer. The
 lower-level `Report.send` still works with a caller-owned writer; the caller must
 keep using the same logical stream. Neither API flushes. Exact retry needs a
 sink that reports byte progress;
-the intended standard interface is [`io.ProgressWrite`](../../../spec/04-control-and-errors.md#explicit-external-completion).
+the intended standard interface is [`io.ProgressWrite`](../../../spec/07-numerics-and-text.md#io-and-formatting).
 Use the simpler `Write` interface when a caller needs a diagnostic or a fresh
 output attempt, not in-place resumption.
 
@@ -116,11 +116,10 @@ erasure. Adding a provider changes application assembly; a nominal provider can
 keep its fields private even when an application enum stores it.
 
 Plan.from_config first validates every stride, returning InvalidStride with the
-zero-based occurrence before allocation. It then reserves the complete entry count.
+zero-based occurrence before allocation. It then calls `try_reserve` for the complete entry count.
 Allocation refusal returns a typed error with the borrowed configuration unchanged;
-no partial plan is published. The successful full count/layout/metadata reservation
-covers every subsequent insertion, justifying the covered push unwraps; it does not
-cover separate payload allocations. This is a non-resumable construction policy, not a progressed-prefix
+no partial plan is published. A successful reservation covers the subsequent plain
+`push` calls, which cannot grow the backing. It does not cover separate payload allocations. This is a non-resumable construction policy, not a progressed-prefix
 retry protocol. reconfigure builds a replacement before assigning it to the
 continuing plan: refusal preserves its existing state; success installs fresh state.
 
@@ -152,28 +151,27 @@ the intervening assignment, not silently change the snapshot.
 
 The [comparison](../../../../comparisons/contracts.md#stored-runtime-policy-composition)
 retains common-state and owned-target alternatives, including executed Rust/Go
-kernels. Those alternatives do not establish that this application needs a standard
-erased callable owner. Such an API remains an
-[open boundary](../../../roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries),
-including fresh borrowed row inputs, admission failure and resource cleanup.
+kernels. The report plan needs only the closed rule set. The separate cache below exercises
+[accepted erased callables](../../../spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables)
+where the provider set is open.
 
 ## Additional abstraction controls
 
-These files are not called by ordinary report main. The affine label/cache controls
-explicitly unwrap allocating Text construction as fatal fixture caller policy, not
-an allocation invariant or application recovery. Their fixed bool predicates and
-void installation/Drop policies do not acquire a hidden AllocationError channel;
-labels are prepared before invocation. By-value opaque predicates stay inline and
-need no heap merely for opacity.
+These files are not called by ordinary report main. The affine label/cache fixtures
+construct labels using hosted `Text.from_view`, before invoking their callbacks.
+Plain predicates have no hidden allocation error channel. By-value opaque predicates
+need no heap merely for opacity; erased storage uses explicit boxes.
 
 These additional controls cover:
 
-- [paths.vro](paths.vro): one effectful PathSource projection; embedded NUL gives
-  InvalidPath before host I/O, and the error survives local path/backing destruction.
+- [paths.vro](paths.vro): one effectful application PathSource projection before
+  `io.read_file`; embedded NUL gives InvalidPath before host I/O, and the error
+  survives local path/backing destruction.
 - [calls.vro](calls.vro): ordinary helper extraction, explicit policy forwarding,
   borrowed Text presentation, Option propagation, typed packs and canonical defaults.
-  messages propagates actual allocation refusal from Text copies/interpolation as
-  MessageError.Allocation and output errors as MessageError.Output. `print_count`
+  `messages` maps refusal from `Text.try_from_view` and `text.try_build` to
+  MessageError.Allocation and output errors to MessageError.Output. `count_message`
+  contrasts hosted, abort-on-OOM `f"..."` with the recoverable builder. `print_count`
   renders the same count line directly into stdout without building an owned Text;
   its returned error is only the sink error, which can follow a partial write.
   [api.vro](api.vro) re-exports canonical identities.
@@ -181,49 +179,24 @@ These additional controls cover:
   and affine record inputs. An empty traversal still destroys its acquired threshold.
   A supplied predicate constructs no unused minimum; its two visits leave
   minimum_drops at two. Each array row drops once after its actual owner ends.
-- [results.vro](results.vro): fixed-T forward/save/pick/replace helpers carry ordinary
-  F parameters; storage requires no producer-result query or universal producer.
-  Duplication requires F:Copy, not producer Copy. Two producers used interchangeably
-  must return the same F, not merely the same callable signature.
-  The separate named Maker interface in [interfaces.vro](interfaces.vro) exercises
-  a genuinely stronger relationship: one unknown producer works across every
-  admitted T:Ranked+Sized, exposing Selection[T] with guarded Copy. Its family
-  declaration is not an owning position; Sized is an explicit public domain bound.
-  SelectorMaker is a zero-state provider delegating to the ordinary Fn producer
-  make_selector. SnapshotMaker implements the same interface using its existing
-  public opaque call-output query. Neither creates a second selection identity.
-  Queries remain available for concrete aliases/fields/bounds, not a prerequisite
-  for every callback container. Public structural signature witnesses are removed.
-- SnapshotMaker snapshots only its scalar adjustment. Its predicate evaluates
-  value.rank(), then minimum.rank(), once each at invocation time, accepting when
-  their mathematical difference meets the adjustment. A threshold above u64-max
-  accepts nothing; it neither traps nor silently saturates. Boundary controls cover
-  minimum u64-max with adjustment 0/1 and the exact u64-max-1 plus 1 threshold.
-  In `snapshot_results`, two selectors created under separate maker scopes fit
-  in one array after both makers end. The first accepts 30 at threshold 20;
-  the second rejects 45 and accepts 50 at threshold 40 plus adjustment 10.
-  The affine minimum likewise survives its local maker, retains its actual counter
-  loan and drops once when the saved selector is disposed. Affine thresholds are
-  not ranked or destroyed early to simplify construction.
-- [cache.vro](cache.vro): PolicyCache stores Option[F], producer C and policy P in
-  that cleanup order. Its non-failing factory contract is C:fn(T)->F; install first
-  constructs F, then install_with runs policy before replacing/destroying the old F.
-  A fallible producer can instead construct the candidate before calling install_with;
-  failure then performs neither installation policy nor replacement. The
-  fallible_cache_install control refuses an unrepresentable configured threshold,
-  preserves the 20-threshold selection, then installs 50 successfully: two policy
-  calls total. This construction-error policy is distinct from SnapshotMaker's
-  mathematical comparison policy above.
-  Supplying an F constructs no unused minimum. The separate universal drive_maker
-  uses Maker's public family/Copy guarantees without requiring producer Copy.
-  Its scalar fixed-T closure borrows the actual maker; after that cache ends, its
-  affine fixed-T closure owns the same maker. No duplicate maker or environment
-  replacement is introduced. These explicit adapters are extra authoring work
-  compared with structural callable conformance; the benefit is one named indexed
-  relationship model, not a claim of cheaper checking or execution.
+- [results.vro](results.vro): fixed-T forwarding and storage carry the selected
+  callable as an ordinary F parameter. Duplication requires public F: Copy, not
+  producer Copy. `make_selector` exposes guarded Copy; `hidden_selector` does not.
+  SnapshotMaker captures the actual minimum and a scalar adjustment. Invocation
+  reads each rank once and subtracts only when the candidate rank is at least the
+  minimum's rank. A minimum of u64.max accepts u64.max with adjustment 0, but
+  rejects it with adjustment 1 without overflowing. A saved predicate keeps its
+  affine minimum live after its local maker ends, until the predicate is disposed.
+- [cache.vro](cache.vro): PolicyCache stores an optional boxed `dyn fn` and a
+  boxed `dyn mut fn` installation hook. One slot can hold unrelated providers
+  with the same callable contract. Hosted `install` boxes the actual candidate;
+  `try_install` returns that candidate and the allocation error if boxing refuses.
+  Refusal leaves the old selection untouched and does not run the hook. On success
+  the hook runs before replacement destroys the old selection. Boxing and erasure
+  are separate operations; erasure itself adds no allocation.
 - [defaults.vro](defaults.vro) exercises exact-item transport, concrete nominal
   invocation and named wrappers for fallible preparation.
-- [lending.vro](lending.vro) uses the public lending protocol through for.
+- [lending.vro](lending.vro) uses a `while let` loop over the public lending protocol.
 
 ## Canonical defaults and full-arity projections
 
@@ -248,51 +221,34 @@ These are source expectations, not execution evidence. See the
 
 ## Factory and cache observations
 
-If `cache_shapes()` is invoked successfully, its expected stdout is:
+If `cache_shapes()` succeeds, the scalar cache installs two unrelated callable
+types and its hook runs twice. The affine cache also installs twice on the
+success path and produces this diagnostic trace:
 
 ```text
 drop: old threshold
-installed producer
-drop: new threshold
-drop: actual row
-drop: old threshold
-installed opaque
 drop: new threshold
 drop: actual row
 ```
 
-`factory_cache_shapes(SnapshotMaker { adjustment: 0 })` has the same output.
-The first route uses SelectorMaker's zero-state wrapper; the second uses the actual
-SnapshotMaker argument. Ordinary direct make_selector remains an Fn producer and
-fixed-T PolicyCache callers need no Maker implementation.
-Its scalar/snapshot controls print nothing. The diagnostic lifecycle paths deliberately use print_or_exit; they do not turn
-ordinary print into a fatal or fallible-destructor operation. Each policy runs four times: two
-scalar installations and two affine installations. Producing a replacement alone
-does not invoke the installation policy. The supplied route constructs no unused minimum.
-The old 20-threshold predicate ends inside install_with; the 40-threshold replacement
-remains installed through the checkpoint, then ends before the producer environment
-(and its actual C), then the policy, followed by the actual row. Thresholds are
-constructed at their installation steps, not eagerly as caller arguments. Counter descriptors move into the entries rather
-than borrowing callee-owned parameter storage; borrowed callable forwarding retains
-the actual original frame and descriptor leases. Returning the old callback for
-destruction by the caller would change the specified trace. This is an explicit construction/installation API, not parameter-default reflection.
+The first selection accepts 30; the replacement rejects it. Replacement destroys
+the old selection. Destroying the cache disposes of the current selection before
+its hook, and the caller disposes of the row afterward. The three entry counters
+are each 1 and the hook counter is 2. The fallible install API preserves actual
+owners on refusal, but this fixture does not force allocator refusal. The
+diagnostics deliberately use `print_or_exit`; Drop cannot return I/O failure.
 
 A [reduced native cache](../../../../tests/fixtures/text/static_backing.vro) checks
 a narrower storage choice: a fixed label can enter the same owning Text slot
 as a runtime label without copying the fixed label into a heap buffer. A slot
 typed as a static view would suffice for fixed labels only. The reduced cache
-does not exercise the generic policies or producer families above.
+does not exercise erased callbacks or recoverable installation.
 
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and
 [decimal module](../decimal/lib.vro) remain the sole parser implementations; this
 application does not copy them. The original [numeric controls](../README.md)
 retain their distinct overflow, recovery, partial-write and cleanup obligations.
-
-The DiscardedCachedInput[T] alias explicitly applies the invocation type binder
-using rigid outer T. Omitting that application rejects even for a void output;
-[family/query controls](../../../design-witnesses.md#named-first-order-family-controls)
-separately cover origin/type/const domains and fully applied public queries.
 
 These sources specify expected behavior and refactors. They do not establish the
 guarded checker, pack expansion, standard-output shutdown, allocation cost or native

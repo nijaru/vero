@@ -2,58 +2,26 @@
 
 import "../factory"
 import factory.{Predicate, SelectorFactory}
-import std.bytes.{Bytes, ByteView}
 import std.text.TextBuilder
 
-type Made[F: SelectorFactory] = type[F as SelectorFactory].make.Output
-struct Saved[F: SelectorFactory] { selected: Made[F] }
+struct Saved[P] { selected: P }
 
-fn save[F: SelectorFactory](source: F) -> Saved[F] {
-    Saved { selected: source.make() }
-}
+fn save[P](selected: P) -> Saved[P] { Saved { selected } }
 
-fn fork[F: SelectorFactory](source: F) -> (Made[F], Made[F])
-where Made[F]: Copy {
-    let selected = source.make()
-    (selected, selected)
-}
+fn fork[P: Copy](selected: P) -> (P, P) { (selected, selected) }
 
-fn combine_exact[F: SelectorFactory, G: SelectorFactory](first: F, second: G)
-    -> type[F as SelectorFactory].both[G].Output {
-    first.both(second)
-}
-
-type Borrowed[origin a, F: Predicate] =
-    type[F as Predicate].borrowed[origin a].Output
-where F: origin a
-struct Live[origin a, F: Predicate] where F: origin a {
-    selected: Borrowed[origin a, F],
-}
-fn save_live[origin a, F: Predicate](source: ref[a] F) -> Live[origin a, F] {
-    Live { selected: source.borrowed() }
-}
-
-# This receiver/result relationship is elided in the already-checked method.
-# Signature application fixes it without an invisible method origin argument.
+# The trait declares a reference result; a helper can name its origin directly.
 trait Field { fn minimum(self: ref Self) -> ref i64 }
 impl Field for factory.Threshold {
     fn minimum(self) { ref self.minimum }
 }
-type FieldView[origin a, F: Field] =
-    type[type[F as Field].minimum as fn(ref[a] F) -> _].Output
-where F: origin a
-fn field_view[origin a, F: Field](source: ref[a] F) -> FieldView[origin a, F] {
+fn field_view[origin a, F: Field](source: ref[a] F) -> ref[a] i64 {
     Field.minimum(source)
 }
 
-# Here self is instead the callable environment, not an unbound method argument.
-type View[origin a, C] =
-    type[C as fn(self: ref[a] Env) -> _].Output
-where C: fn() -> ByteView, C: origin a
-struct HeldView[origin a, C] where C: fn() -> ByteView, C: origin a {
-    view: View[origin a, C],
-}
-fn hold_view[origin a, C](source: ref[a] C) -> HeldView[origin a, C]
+struct HeldView[origin a] { view: ByteView[origin a] }
+
+fn hold_view[origin a, C](source: ref[a] C) -> HeldView[origin a]
 where C: fn() -> ByteView {
     HeldView { view: source() }
 }
@@ -84,7 +52,7 @@ fn same_implementation(first: bool) -> (bool, bool) {
 }
 
 fn public_copy() -> bool {
-    let selected = factory.SelectorFactory.make(factory.Threshold { minimum: 4 })
+    let selected = (factory.Threshold { minimum: 4 }).make_copyable()
     let again = selected
     selected(4) and again(4)
 }
@@ -95,23 +63,23 @@ pub fn check() -> bool {
     let (low, high) = probe(factory.Interval { lower: 4, upper: 8 }, 3, 7)
     if low or not high { return false }
 
-    let combined = combine_exact(
+    let combined = factory.both(
         factory.Threshold { minimum: 4 }, factory.Interval { lower: 2, upper: 6 })
     if combined(3) or not combined(4) or not combined(5) or combined(6) { return false }
     let (first, second) = same_implementation(true)
     if not first or not second { return false }
     let (first, second) = same_implementation(false)
     if first or not second or not public_copy() { return false }
-    let (one, two) = fork(factory.Threshold { minimum: 4 })
+    let (one, two) = fork((factory.Threshold { minimum: 4 }).make_copyable())
     if not one(4) or not two(4) { return false }
-    let saved = save(factory.Interval { lower: 4, upper: 8 })
+    let saved = save(factory.SelectorFactory.make(factory.Interval { lower: 4, upper: 8 }))
     if not saved.selected(7) or saved.selected(8) { return false }
     let _ = saved
 
     var threshold = factory.Threshold { minimum: 4 }
     let (low, high) = live_probe(ref threshold, 3, 4)
     if low or not high { return false }
-    let live = save_live(ref threshold)
+    let live = save(threshold.borrowed())
     let accepted = live.selected(4)
     let _ = live
     threshold.minimum = 8
@@ -123,8 +91,7 @@ pub fn check() -> bool {
     let _ = updated
 
     var builder = TextBuilder.new()
-    # Caller policy: terminate focused fixture setup on allocation refusal.
-    builder.append("abc").unwrap()
+    builder.append("abc")
     let lender = viewer(builder.into_bytes())
     let held = hold_view(ref lender)
     let length = held.view.len()

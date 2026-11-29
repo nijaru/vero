@@ -16,12 +16,12 @@ where F: fn(value: T, scale: int) -> (T, int) {
 
 struct DefaultCounter { value: int }
 impl DefaultCounter {
-    pub fn advance(mut self: Self) -> int {
+    pub fn advance(self: mut Self) -> int {
         let step = self.value + 1
         self.call(step)
     }
 
-    pub fn call(mut self: Self, step: int = 1) -> int {
+    pub fn call(self: mut Self, step: int = 1) -> int {
         self.value += step
         self.value
     }
@@ -56,19 +56,19 @@ fn default_transport() -> bool {
 }
 
 fn default_event(log: ref cell.BorrowCell[int], digit: int) {
-    var writer = log.try_write().unwrap()
-    let mut value = writer.get_mut()
-    value = value * 10 + digit
+    var writer = log.try_borrow_mut().unwrap()
+    let value = writer.get_mut()
+    deref value = deref value * 10 + digit
 }
 
 fn default_observed(log: ref cell.BorrowCell[int]) -> int {
-    let reader = log.try_read().unwrap()
+    let reader = log.try_borrow().unwrap()
     deref reader.get()
 }
 
 struct DefaultGuard[origin log] { log: ref[log] cell.BorrowCell[int], digit: int }
 impl[origin log] Drop for DefaultGuard[origin log] {
-    fn drop(mut self: Self) { default_event(self.log, self.digit) }
+    fn drop(self: mut Self) { default_event(self.log, self.digit) }
 }
 
 fn default_owner[origin log](log: ref[log] cell.BorrowCell[int]) -> DefaultGuard[origin log] {
@@ -108,7 +108,7 @@ fn default_run_prepared[origin log](log: ref[log] cell.BorrowCell[int], refuse: 
 
 struct DefaultPolicy[origin log] { guard: DefaultGuard[origin log] }
 impl[origin log] DefaultPolicy[origin log] {
-    pub fn call(mut self: Self, value: u64) -> bool {
+    pub fn call(self: mut Self, value: u64) -> bool {
         default_event(self.guard.log, 4)
         value >= 20
     }
@@ -157,7 +157,7 @@ fn default_factory_effects() -> Result[bool, FixtureError] {
     var visits: int = 0
     var keep = fn[ref supplied, mut visits](value: u64) -> bool {
         default_event(supplied, 4)
-        visits += 1
+        deref visits += 1
         value >= 30
     }
     # Supplying a policy bypasses preparation entirely.
