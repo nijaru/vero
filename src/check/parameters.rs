@@ -640,14 +640,14 @@ impl Scope {
 
     pub fn implementation_types(&mut self, program: &crate::ir::CheckedProgram, id: usize) {
         let header = &program.implementations[id];
+        let arguments = header.parameters.rigid_arguments(self.owner);
+        let substitution = crate::ir::parameters::Substitution::new(
+            Owner::Implementation(id),
+            &header.parameters,
+            &arguments,
+        );
+        self.self_type = Some(substitution.ty(&header.ty));
         if let Some(types) = &header.associated_types {
-            let arguments = header.parameters.rigid_arguments(self.owner);
-            let substitution = crate::ir::parameters::Substitution::new(
-                Owner::Implementation(id),
-                &header.parameters,
-                &arguments,
-            );
-            self.self_type = Some(substitution.ty(&header.ty));
             self.associated_types = types
                 .iter()
                 .map(|(name, ty)| (name.clone(), substitution.ty(ty)))

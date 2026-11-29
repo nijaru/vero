@@ -34,6 +34,72 @@ fn main() -> i64 {
 }
 
 #[test]
+fn lexical_self_preserves_permuted_binders_and_the_nominal_target() {
+    let source = r#"
+struct Parcel[origin a, T] { count: ref[a] int, value: T }
+impl [T, origin a] Parcel[origin a, T] {
+    fn new(count: ref[a] int, value: T) -> Self {
+        let parcel: Self = Self { count, value }
+        parcel
+    }
+    fn relay[U](self: Self, token: U) -> (Self, U) {
+        let Self { count, value } = self
+        (Self.new(count, value), token)
+    }
+}
+enum Receipt[T] { Present(T), Empty }
+impl [T] Receipt[T] {
+    fn into_option(self: Self) -> Option[T] {
+        match self {
+            Self.Present(value) => Some(value),
+            Self.Empty => None,
+        }
+    }
+    fn issue(value: T) -> Self { Self.Present(value) }
+}
+struct Mark { n: i64 }
+impl Drop for Mark {
+    fn drop(self: mut Self) { let _ = print_i64(self.n) }
+}
+fn main() -> i64 {
+    let count: int = 4
+    let (parcel, valid) = Parcel.new(ref count, Mark { n: 7 }).relay[bool](true)
+    assert(valid)
+    assert(deref parcel.count == 4)
+    let _ = Receipt[Mark].issue(parcel.value).into_option()
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "lexical-self");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n", b"");
+}
+
+#[test]
+fn lexical_self_cannot_be_reapplied_or_selected_by_the_result_context() {
+    rejects(
+        "struct R[T]{value:T}\nimpl[T] R[T]{fn make(value:T)->R[bool]{Self{value}}}\nfn main()->i64{0}",
+        "T001",
+        "expected",
+    );
+    rejects(
+        "struct R[T]{value:T}\nimpl[T] R[T]{fn make(value:T)->Self[T]{R{value}}}\nfn main()->i64{0}",
+        "T001",
+        "take no arguments",
+    );
+    rejects(
+        "struct R[T]{value:T}\nimpl[T] R[T]{fn make(value:T)->Self{Self[T]{value}}}\nfn main()->i64{0}",
+        "T001",
+        "takes no arguments",
+    );
+    rejects(
+        "fn main()->i64{let _=Self{};0}",
+        "N002",
+        "requires an enclosing implementation",
+    );
+}
+
+#[test]
 fn bounded_members_copy_scalars_without_restricting_affine_container_uses() {
     let source = r#"
 struct Box[T] { value: T }

@@ -1248,14 +1248,18 @@ add stronger requirements.
 ```vero
 struct Cell[T] { value: T }
 impl[T: Copy] Cell[T] {
-    fn duplicate(self: ref Cell[T]) -> (T, T) { (self.value, self.value) }
+    fn duplicate(self: ref Self) -> (T, T) { (self.value, self.value) }
 }
 ```
 
 Cell[Bytes] remains a valid affine type; only duplicate requires a Copy element.
-Type/implementation and member applications retain their separate vectors. The
-lexical `Self` type shorthand is available in trait implementations only;
-repeat the implementation target type in inherent methods.
+Type/implementation and member applications retain their separate vectors.
+Within an implementation's methods, including custom `Drop`, `Self` names the
+exact implementing type with its declared arguments. It needs no application
+of its own and cannot be changed by an expected result type. For nominal
+targets it also works in record literals and patterns (`Self { ... }`), and
+as the prefix of a variant or qualified member (`Self.Name`). Usual access and
+member bounds still apply.
 
 Dot receiver adjustment is separate from shared-input borrowing. Qualified calls
 such as `Counter.peek(counter)` use the ordinary shared-input rule; exclusive

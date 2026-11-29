@@ -148,32 +148,37 @@ impl Elaborator<'_> {
         span: Span,
     ) -> Result<Ty> {
         let explicit = path.arguments(path.names.len(), span)?;
-        let application = match self
-            .values
-            .names
-            .symbol(self.values.module, &path.names, span)?
-        {
-            Symbol::Record(id) => {
-                self.values
-                    .nominal(Owner::Record(id), explicit, expected, span)?
-            }
-            Symbol::Alias(id) => {
-                let expected = expected.map(|mut ty| {
-                    while let Ty::Reference { referent, .. } = ty {
-                        ty = referent;
+        let application =
+            if let Some(application) = self.values.lexical_self(&path.names, explicit, span)? {
+                application
+            } else {
+                match self
+                    .values
+                    .names
+                    .symbol(self.values.module, &path.names, span)?
+                {
+                    Symbol::Record(id) => {
+                        self.values
+                            .nominal(Owner::Record(id), explicit, expected, span)?
                     }
-                    ty
-                });
-                self.values.alias(id, explicit, expected, span)?
-            }
-            _ => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "record construction needs a record type",
-                ));
-            }
-        };
+                    Symbol::Alias(id) => {
+                        let expected = expected.map(|mut ty| {
+                            while let Ty::Reference { referent, .. } = ty {
+                                ty = referent;
+                            }
+                            ty
+                        });
+                        self.values.alias(id, explicit, expected, span)?
+                    }
+                    _ => {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "record construction needs a record type",
+                        ));
+                    }
+                }
+            };
         self.prepare_use(&application)?;
         if let Some(previous) = self.facts.uses.get(&span) {
             let previous = previous.application.ty.clone();

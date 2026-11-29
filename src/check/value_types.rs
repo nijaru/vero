@@ -100,6 +100,32 @@ impl ValueTypes<'_> {
         })
     }
 
+    // The lexical target is a rigid application, not a new nominal inference
+    // site. In particular, an expected result cannot rebind its parameters.
+    pub fn lexical_self(
+        &self,
+        path: &[String],
+        explicit: Option<&[ast::TypeArg]>,
+        span: Span,
+    ) -> Result<Option<TypeUse>> {
+        if path != ["Self"] {
+            return Ok(None);
+        }
+        let ty = self
+            .program
+            .implementation_target(self.function)
+            .ok_or_else(|| {
+                Diagnostic::new(span, "N002", "Self requires an enclosing implementation")
+            })?;
+        if explicit.is_some() {
+            return Err(Diagnostic::new(span, "T001", "Self takes no arguments"));
+        }
+        let mut application = TypeUse::plain(ty, span);
+        application.application.obligations =
+            Obligations::for_type(self.program, &application.application.ty, span)?;
+        Ok(Some(application))
+    }
+
     pub fn nominal(
         &self,
         owner: Owner,
@@ -246,27 +272,33 @@ impl ValueTypes<'_> {
         // Lookup only recognizes a type prefix here. Ordinary value receivers
         // remain in the value namespace and are resolved by member().
         let prefix = &path[..path.len() - 1];
-        let application = match self.symbol(prefix) {
-            Some(Symbol::Enum(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                self.nominal(
-                    Owner::Enum(id),
-                    value_path.arguments_for(prefix.len()),
-                    expected,
-                    span,
-                )?
+        let application = if let Some(application) =
+            self.lexical_self(prefix, value_path.arguments_for(prefix.len()), span)?
+        {
+            application
+        } else {
+            match self.symbol(prefix) {
+                Some(Symbol::Enum(id)) => {
+                    self.names.symbol(self.module, prefix, span)?;
+                    self.nominal(
+                        Owner::Enum(id),
+                        value_path.arguments_for(prefix.len()),
+                        expected,
+                        span,
+                    )?
+                }
+                Some(Symbol::Alias(id)) => {
+                    self.names.symbol(self.module, prefix, span)?;
+                    let expected = expected.map(|mut ty| {
+                        while let Ty::Reference { referent, .. } = ty {
+                            ty = referent;
+                        }
+                        ty
+                    });
+                    self.alias(id, value_path.arguments_for(prefix.len()), expected, span)?
+                }
+                _ => return Ok(None),
             }
-            Some(Symbol::Alias(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                let expected = expected.map(|mut ty| {
-                    while let Ty::Reference { referent, .. } = ty {
-                        ty = referent;
-                    }
-                    ty
-                });
-                self.alias(id, value_path.arguments_for(prefix.len()), expected, span)?
-            }
-            _ => return Ok(None),
         };
         let name = path.last().expect("nonempty");
         if let Some(owner) = owner(&application.application.ty)
@@ -583,37 +615,46 @@ impl ValueTypes<'_> {
             unreachable!("associated member path")
         };
         let type_arguments = path.arguments_for(prefix.len());
-        let alias = if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
+        let lexical = self.lexical_self(prefix, type_arguments, base.span)?;
+        let is_self = lexical.is_some();
+        let applied = if is_self {
+            lexical
+        } else if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
             self.names.symbol(self.module, prefix, span)?;
             Some(self.alias(id, type_arguments, None, base.span)?)
         } else {
             None
         };
-        let nominal = primitive.or_else(|| match self.symbol(prefix) {
-            Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
-            Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
-            Some(Symbol::Alias(_)) => owner(
-                &alias
+        let nominal = primitive
+            .or_else(|| {
+                applied
                     .as_ref()
-                    .expect("resolved alias prefix")
-                    .application
-                    .ty,
-            ),
-            _ => None,
-        });
+                    .and_then(|prefix| owner(&prefix.application.ty))
+            })
+            .or_else(|| match self.symbol(prefix) {
+                Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
+                Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
+                _ => None,
+            });
         let Some(nominal) = nominal else {
             return Ok(None);
         };
         let Some(member) = self.names.member(nominal, name, self.module, span)? else {
             return Ok(None);
         };
-        if primitive.is_none() {
+        if primitive.is_none() && !is_self {
             self.names.symbol(self.module, prefix, span)?;
         }
         path.check_applications(&[prefix.len(), path.names.len()], span)?;
         // Prefix and function binders have distinct, real source sites.
-        let mut ty = if let Some(alias) = alias {
-            alias
+        if is_self {
+            return Ok(Some(Associated {
+                member,
+                prefix: applied.expect("lexically resolved Self"),
+            }));
+        }
+        let mut ty = if let Some(ty) = applied {
+            ty
         } else {
             match nominal {
                 MemberOwner::Record(id) => {
