@@ -2,7 +2,7 @@ import "fold.vro" as fold
 
 fn row(id: i64, byte: u8) -> fold.Row {
     var payload: List[u8] = List[_].new()
-    payload.push(byte).unwrap()
+    payload.try_push(byte).unwrap()
     fold.Row { id, payload }
 }
 
