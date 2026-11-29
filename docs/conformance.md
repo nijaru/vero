@@ -711,6 +711,14 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `c8d6a9a`, macOS arm64 passed all 1,168 workspace tests in both debug and
+release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy, local docs checks, and the records CLI
+passed. Both profiles ran the [explicit List drain](../examples/resources/explicit_list.vro)
+with a local move and the [legacy borrowed-lease example](../examples/resources/borrowed_leases.vro).
+The qualification covers whole local replacement and still rejects stale order
+after an indexed update. Linux and Miri were not rerun.
+
 At `2398c4c`, macOS arm64 passed all 1,167 workspace tests in both debug and
 release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records CLI

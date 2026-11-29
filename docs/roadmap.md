@@ -561,8 +561,8 @@ projections remain outside the baseline.
    exits. Ordinary calls now preserve disjoint exclusive payloads across
    recheckout for two known members with closed optional slots and no hooks,
    including after a local move. Unknown membership, larger inventories, and
-   cleanup effects beyond this route still need a publication proof. Generic disposal is not a substitute
-   for release.
+   cleanup effects beyond this route still need a publication proof. Generic
+   disposal is not a substitute for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 
