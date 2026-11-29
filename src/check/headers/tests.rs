@@ -541,25 +541,31 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
 }
 
 #[test]
-fn standard_list_reservation_cannot_claim_effects_for_a_different_body() {
+fn standard_list_growth_cannot_claim_effects_for_a_different_body() {
     let mut graph = crate::load::memory("fn main() {}").unwrap();
     let module = crate::stdlib::Module::Slice;
-    let (id, input) = graph
+    let id = graph
         .inputs
-        .iter_mut()
-        .enumerate()
-        .find(|(_, input)| input.standard == Some(module))
+        .iter()
+        .position(|input| input.standard == Some(module))
         .unwrap();
     let source = module.source();
-    let modified = source.text().replace(
-        "_reserve_list(move self, additional)",
-        "deref self = List[T].new()\n        _reserve_list(move self, additional)",
-    );
-    assert_ne!(source.text(), modified);
-    input.syntax = crate::parser::parse(&modified, id).unwrap();
-    let error = crate::check::check(&graph.inputs)
-        .err()
-        .expect("nonprimitive implementation");
-    assert_eq!(error.code, "T001", "{error:?}");
-    assert!(error.message.contains("delegate directly"), "{error:?}");
+    for intrinsic in [
+        "_reserve_list_or_trap",
+        "_try_reserve_list",
+        "_push_list_or_trap",
+        "_try_push_list",
+    ] {
+        let modified = source.text().replace(
+            &format!("{intrinsic}(move self,"),
+            &format!("deref self = List[T].new()\n        {intrinsic}(move self,"),
+        );
+        assert_ne!(source.text(), modified);
+        graph.inputs[id].syntax = crate::parser::parse(&modified, id).unwrap();
+        let error = crate::check::check(&graph.inputs)
+            .err()
+            .expect("nonprimitive implementation");
+        assert_eq!(error.code, "T001", "{error:?}");
+        assert!(error.message.contains("delegate directly"), "{error:?}");
+    }
 }

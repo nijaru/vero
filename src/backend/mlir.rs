@@ -1599,22 +1599,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(&value, true);
         value
     }
-    fn list_operation_result(
+    fn list_try_result(
         &mut self,
         status: &str,
-        operation: crate::ir::ListOperation,
+        allocation: crate::ir::AllocationVariants,
+        push_fields: Option<(usize, usize)>,
         input: &Value,
         ty: &Ty,
     ) -> Value {
-        use crate::ir::ListOperation;
-        let (allocation, push_fields) = match operation {
-            ListOperation::Reserve(allocation) => (allocation, None),
-            ListOperation::Push {
-                allocation,
-                item,
-                error,
-            } => (allocation, Some((item, error))),
-        };
         let Ty::Result(_, error_ty) = ty else {
             unreachable!("checked reservation result")
         };
@@ -2022,6 +2014,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &status)
             }
             Builtin::ListOperation(operation) => {
+                use crate::ir::ListOperation;
                 let (site, length) = self.location();
                 let Ty::List(item) = &args[0].ty else {
                     unreachable!("checked list insertion")
@@ -2037,10 +2030,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
                 };
                 let (native, operand, operand_type) = match operation {
-                    crate::ir::ListOperation::Reserve(_) => {
+                    ListOperation::Reserve | ListOperation::TryReserve(_) => {
                         ("k_rt_list_try_reserve", self.load(&args[1]), "i64")
                     }
-                    crate::ir::ListOperation::Push { .. } => {
+                    ListOperation::Push | ListOperation::TryPush { .. } => {
                         ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
                     }
                 };
@@ -2060,7 +2053,43 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         Some("i64"),
                     )
                     .unwrap();
-                self.list_operation_result(&status, operation, &args[1], ty)
+                match operation {
+                    ListOperation::TryReserve(allocation) => {
+                        self.list_try_result(&status, allocation, None, &args[1], ty)
+                    }
+                    ListOperation::TryPush {
+                        allocation,
+                        item,
+                        error,
+                    } => {
+                        self.list_try_result(&status, allocation, Some((item, error)), &args[1], ty)
+                    }
+                    ListOperation::Reserve | ListOperation::Push => {
+                        let zero = self.constant(0);
+                        let success = self.cmp("eq", &status, &zero);
+                        let done = self.label();
+                        let fatal = self.label();
+                        self.cond(&success, &done, &fatal);
+                        self.mark(&fatal);
+                        let one = self.constant(1);
+                        let refused = self.cmp("eq", &status, &one);
+                        let oom = self.constant(13);
+                        let overflow = self.constant(14);
+                        let code =
+                            self.op(format!("arith.select {refused}, {oom}, {overflow} : i64"));
+                        self.rt(
+                            "k_rt_trap",
+                            &[(&code, "i64"), (&site, PTR), (&length, "i64")],
+                            None,
+                        );
+                        self.line("llvm.unreachable");
+                        self.mark(&done);
+                        if operation == ListOperation::Push {
+                            self.initialized(&args[1], false);
+                        }
+                        self.unit()
+                    }
+                }
             }
             Builtin::Set => {
                 let (site, length) = self.location();

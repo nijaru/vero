@@ -33,11 +33,11 @@ pub fn run() -> Result[i64, IoError] {
                 return Ok(2)
             }
         }
-        leases.push(left) catch refusal => {
+        leases.try_push(left) catch refusal => {
             assert(refusal.item.get().at(0) == 65 and right.get().at(0) == 66)
             return Ok(5)
         }
-        let inserted = leases.push(right)
+        let inserted = leases.try_push(right)
         match inserted {
             Ok(()) => {
             },

@@ -22,9 +22,9 @@ fn main()->i64 {
     }
     {
         var list:List[Maybe[Hold[Guard]]]=List[_].new()
-        list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:2}})).unwrap()
-        list.push(Maybe[Hold[Guard]].None).unwrap()
-        list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:3}})).unwrap()
+        list.try_push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:2}})).unwrap()
+        list.try_push(Maybe[Hold[Guard]].None).unwrap()
+        list.try_push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:3}})).unwrap()
     }
     0
 }

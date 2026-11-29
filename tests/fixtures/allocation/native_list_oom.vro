@@ -1,0 +1,101 @@
+import std.alloc.AllocationError
+import std.process.args
+
+# Three machine words, with both owned storage and an exclusive loan.
+struct Ticket[origin a] {
+    id: i64,
+    data: Bytes,
+    backing: mut[a] i64,
+}
+
+impl[origin a] Drop for Ticket[origin a] {
+    fn drop(self: mut Ticket[origin a]) {
+        let _ = print_i64(self.id)
+    }
+}
+
+fn ticket[origin a](id: i64, backing: mut[a] i64) -> Ticket[origin a] {
+    var data = Bytes.new()
+    data.push(65).unwrap()
+    Ticket {id, data, backing}
+}
+
+fn incoming(backing: mut i64) -> Ticket {
+    let _ = print_i64(90)
+    ticket(5, backing)
+}
+
+fn bulk(hosted: bool) {
+    var destination = List[(i64, i64, i64)].new()
+    destination.reserve(4)
+    destination.push((9, 8, 7))
+    var source = List[(i64, i64, i64)].new()
+    source.reserve(7)
+    var n: i64 = 1
+    while n <= 7 {
+        source.push((n, 0, 0))
+        n = n + 1
+    }
+    if hosted {
+        destination.extend_from_slice(source.view())
+        assert(false)
+        return
+    }
+    let Err(AllocationError.OutOfMemory) = destination.try_extend_from_slice(source.view())
+        else { assert(false); return }
+    assert(destination.len() == 1 and destination[0].0 == 9)
+    assert(source.len() == 7 and source[0].0 == 1 and source[6].0 == 7)
+    destination.extend_from_slice(source.view())
+    assert(destination.len() == 8 and destination[0].0 == 9 and destination[7].0 == 7)
+}
+
+fn main() {
+    let mode = args().len()
+    if mode >= 4 {
+        bulk(mode == 5)
+        return
+    }
+    var a: i64 = 1
+    var b: i64 = 2
+    var c: i64 = 3
+    var d: i64 = 4
+    var e: i64 = 5
+    {
+        var items = List[_].new()
+        items.reserve(4)
+        items.push(ticket(1, mut a))
+        if mode == 2 {
+            let Err(AllocationError.OutOfMemory) = items.try_reserve(7) else { assert(false); return }
+            assert(items.len() == 1 and items[0].id == 1)
+        }
+        if mode == 3 {
+            items.reserve({let _ = print_i64(90); 7})
+            assert(false)
+            return
+        }
+        items.push(ticket(2, mut b))
+        items.push(ticket(3, mut c))
+        items.push(ticket(4, mut d))
+        if mode == 1 {
+            items.push(incoming(mut e))
+            assert(false)
+            return
+        }
+        if mode == 2 {
+            # The one refusal was at reserve, so growing here succeeds.
+            items.push(incoming(mut e))
+        } else {
+            let result = items.try_push(incoming(mut e))
+            let Err(refusal) = result else { assert(false); return }
+            let AllocationError.OutOfMemory = refusal.error else { assert(false); return }
+            assert(items.len() == 4 and items[0].id == 1 and items[3].id == 4)
+            let _ = print_i64(91)
+            var item = refusal.item
+            assert(item.id == 5 and item.data.at(0) == 65)
+            deref item.backing = 55
+            items.push(item)
+        }
+        assert(items.len() == 5 and items[4].id == 5)
+    }
+    assert(e == if mode == 2 { 5 } else { 55 })
+}

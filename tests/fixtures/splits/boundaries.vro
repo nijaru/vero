@@ -13,7 +13,7 @@ fn main() -> i64 {
     let _ = print_int(b.len())
 
     var units: List[void] = List[_].new()
-    units.push(()).unwrap()
+    units.try_push(()).unwrap()
     let (a, b) = units.view_mut().split_at_mut(1)
     let _ = print_int(a.len())
     let _ = print_int(b.len())
@@ -22,8 +22,8 @@ fn main() -> i64 {
     let _ = print_int(b.len())
 
     var zeros: List[Zero] = List[_].new()
-    zeros.push(Zero {}).unwrap()
-    zeros.push(Zero {}).unwrap()
+    zeros.try_push(Zero {}).unwrap()
+    zeros.try_push(Zero {}).unwrap()
     let (left, right) = parts.split(zeros.view_mut(), 1)
     let a = mut left[0]
     let b = mut right[0]
@@ -36,10 +36,10 @@ fn main() -> i64 {
     let _ = print_i64(80)
 
     var mixed: List[(u8, i64, void)] = List[_].new()
-    mixed.push((1, 10, ())).unwrap()
-    mixed.push((2, 20, ())).unwrap()
-    mixed.push((3, 30, ())).unwrap()
-    mixed.push((4, 40, ())).unwrap()
+    mixed.try_push((1, 10, ())).unwrap()
+    mixed.try_push((2, 20, ())).unwrap()
+    mixed.try_push((3, 30, ())).unwrap()
+    mixed.try_push((4, 40, ())).unwrap()
     let ((a, b), c) = parts.nested(mixed.view_mut())
     a[0].1 = 11
     b[0].1 = 22

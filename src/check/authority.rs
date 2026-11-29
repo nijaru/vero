@@ -331,14 +331,14 @@ enum Choice[origin a]{Empty,A(ref[a] i64),B(ref[a] i64)}
 fn empty[origin a](anchor:ref[a] i64)->List[ref[a] i64]{List[_].new()}
 fn forward[origin a](input:List[ref[a] i64])->List[ref[a] i64]{move input}
 fn empty_forward[origin a](anchor:ref[a] i64)->List[ref[a] i64]{forward(empty(anchor))}
-fn append[origin a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value).unwrap()}
+fn append[origin a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.try_push(value).unwrap()}
 fn install[origin a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=List[_].new();append(mut target,value);target}
 fn append_ref[origin a,origin slot](target:mut[slot] List[ref[a] i64],value:ref[a] i64)->void
-where origin a:slot{target.push(value).unwrap()}
+where origin a:slot{target.try_push(value).unwrap()}
 fn install_ref[origin a](value:ref[a] i64)->List[ref[a] i64]{var target:List[ref[a] i64]=List[_].new();append_ref(mut target,value);target}
 fn make[origin a](a:ref[a] i64,b:ref[a] i64)->List[Choice[origin a]]{
     var values:List[Choice[origin a]]=List[_].new()
-    values.push(Choice.A(a)).unwrap();values.push(Choice.Empty).unwrap();values.push(Choice.B(b)).unwrap()
+    values.try_push(Choice.A(a)).unwrap();values.try_push(Choice.Empty).unwrap();values.try_push(Choice.B(b)).unwrap()
     values
 }
 fn pass[origin a](values:List[Choice[origin a]])->List[Choice[origin a]]{move values}
@@ -419,27 +419,27 @@ fn main()->i64{0}
 enum Choice[origin a]{Empty,A(ref[a] i64),B(ref[a] i64)}
 struct Rows[origin a]{values:List[Choice[origin a]]}
 fn none[origin a](anchor:ref[a] i64)->List[Choice[origin a]]{
-    var values:List[Choice[origin a]]=List[_].new();values.push(Choice.Empty).unwrap();values
+    var values:List[Choice[origin a]]=List[_].new();values.try_push(Choice.Empty).unwrap();values
 }
 fn only_b[origin a](anchor:ref[a] i64)->List[Choice[origin a]]{
-    var values:List[Choice[origin a]]=List[_].new();values.push(Choice.B(anchor)).unwrap();values
+    var values:List[Choice[origin a]]=List[_].new();values.try_push(Choice.B(anchor)).unwrap();values
 }
 fn unknown[origin a](anchor:ref[a] i64)->List[Choice[origin a]]{unknown(anchor)}
 fn poison[origin a](anchor:ref[a] i64)->List[Choice[origin a]]{
-    var values:List[Choice[origin a]]=List[_].new();values.push(Choice.Empty).unwrap();values.push(unknown(anchor)[0]).unwrap();values
+    var values:List[Choice[origin a]]=List[_].new();values.try_push(Choice.Empty).unwrap();values.try_push(unknown(anchor)[0]).unwrap();values
 }
 fn relay_rows[origin a,origin slot](rows:ref[slot] Rows[origin a])->ref[slot] Rows[origin a]
 where origin a:slot{relay_rows(rows)}
 fn read_relay[origin a,origin slot](anchor:ref[a] i64,slot:ref[slot] i64)->Choice[origin a]
 where origin a:slot{
-    var values:List[Choice[origin a]]=List[_].new();values.push(Choice.B(anchor)).unwrap()
+    var values:List[Choice[origin a]]=List[_].new();values.try_push(Choice.B(anchor)).unwrap()
     let rows=Rows{values:move values}
     let selected=relay_rows(ref rows)
     selected.values[0]
 }
 fn independent[origin a,origin slot](anchor:ref[a] i64,slot:ref[slot] i64)->Choice[origin a]
 where origin a:slot{
-    var values:List[Choice[origin a]]=List[_].new();values.push(Choice.B(anchor)).unwrap()
+    var values:List[Choice[origin a]]=List[_].new();values.try_push(Choice.B(anchor)).unwrap()
     let rows=Rows{values:move values}
     let selected=relay_rows(ref rows)
     let ignored=selected.values[0]
@@ -507,7 +507,7 @@ fn clear[origin a](target:mut List[ref[a] i64])->void{deref target=List[_].new()
 fn cleared_unknown[origin a](anchor:ref[a] i64)->List[ref[a] i64]{var target=unknown(anchor);clear(mut target);target}
 fn poisoned[origin a](anchor:ref[a] i64)->List[Choice[origin a]]{
     var values:List[Choice[origin a]]=List[_].new()
-    values.push(Choice.A(anchor)).unwrap();values.push(unknown_choice(anchor)[0]).unwrap()
+    values.try_push(Choice.A(anchor)).unwrap();values.try_push(unknown_choice(anchor)[0]).unwrap()
     values
 }
 fn main()->i64{0}
@@ -558,9 +558,9 @@ fn copy_after_match[origin a](a:ref[a] i64)->Opt[origin a]{
     let value=ghost_value(a)
     match ghost_opt(ref value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
 }
-fn collect[origin a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.push(ghost(v)[0]).unwrap();out}
-fn field[origin a](v:ref[a] Row[origin a])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.push(ghost_row(v).values[0]).unwrap();out}
-fn independent[origin a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{let ignored=ghost(v)[0];var out:List[ref[a] i64]=List[_].new();out.push(v[0]).unwrap();out}
+fn collect[origin a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.try_push(ghost(v)[0]).unwrap();out}
+fn field[origin a](v:ref[a] Row[origin a])->List[ref[a] i64]{var out:List[ref[a] i64]=List[_].new();out.try_push(ghost_row(v).values[0]).unwrap();out}
+fn independent[origin a](v:ref[a] List[ref[a] i64])->List[ref[a] i64]{let ignored=ghost(v)[0];var out:List[ref[a] i64]=List[_].new();out.try_push(v[0]).unwrap();out}
 fn copied_empty[origin a](anchor:ref[a] i64)->Opt[origin a]{let value:Opt[origin a]=Opt.None;deref ghost_opt(ref value)}
 fn direct_empty[origin a](anchor:ref[a] i64)->Opt[origin a]{let value:Opt[origin a]=Opt.None;deref (ref value)}
 struct Edit[origin a]{value:mut[a] i64}

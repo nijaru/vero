@@ -24,9 +24,9 @@ fn main() -> Result[i64, IoError] {
     print_i64(before.count)?
     print_i64(row.count)?
     var rows: List[Row] = List[_].new()
-    rows.push(before).unwrap()
+    rows.try_push(before).unwrap()
     let element = rows[0]
-    rows.push(Row { count: 7 }).unwrap()
+    rows.try_push(Row { count: 7 }).unwrap()
     print_i64(element.count)?
     print_i64(packet().count)?
     var choice = Choice.Value(Row { count: 5 })

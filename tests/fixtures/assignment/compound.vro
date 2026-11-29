@@ -33,8 +33,8 @@ fn double(mut x: int) {
 }
 fn main() -> Result[i64, IoError] {
     var values: List[int] = List[_].new()
-    values.push(3).unwrap()
-    values.push(5).unwrap()
+    values.try_push(3).unwrap()
+    values.try_push(5).unwrap()
     values[{
         print_i64(1)?
         1

@@ -16,7 +16,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         "var data=Bytes.new();data.push(65).unwrap();{let read=Read{view:data.view()}};data.push(66).unwrap();0",
         "let read=Read{view:b\"static\"};let moved=move read;0",
         "let read=Read{view:b\"static\"};let Read{view}=move read;0",
-        "var reads:List[Read[origin static]]=List[_].new();reads.push(Read{view:b\"static\"}).unwrap();0",
+        "var reads:List[Read[origin static]]=List[_].new();reads.try_push(Read{view:b\"static\"}).unwrap();0",
     ] {
         vero::check_source(&format!("{SHARED}\nfn main()->i64{{{body}}}")).unwrap();
     }
@@ -60,13 +60,13 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
         "var reads:List[Read[origin static]]=List[_].new();0",
         "let mixed:Result[Read[origin static],IoError]=Err(IoError.Read);0",
         "let outer=Outer{inner:Read{view:b\"S\"}};0",
-        "var data=Bytes.new();let reads={var reads:List[Read]=List[_].new();reads.push(Read{view:data.view()}).unwrap();move reads};0",
+        "var data=Bytes.new();let reads={var reads:List[Read]=List[_].new();reads.try_push(Read{view:data.view()}).unwrap();move reads};0",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}")).unwrap();
     }
     for wrapper in [
         "let held=Choice.Full(Read{view:data.view()})",
-        "var held:List[Read]=List[_].new();held.push(Read{view:data.view()}).unwrap()",
+        "var held:List[Read]=List[_].new();held.try_push(Read{view:data.view()}).unwrap()",
         "let held=Outer{inner:Read{view:data.view()}}",
     ] {
         let error = vero::check_source(&format!(
@@ -136,7 +136,7 @@ impl[origin a] Drop for Maybe[origin a]{{fn drop(self:mut Maybe[origin a])->void
             "B002",
         ),
         (
-            "var data=Bytes.new();let batch={var items:List[Read]=List[_].new();items.push(Read{view:data.view()}).unwrap();Batch{items:move items}};data.push(65).unwrap();0",
+            "var data=Bytes.new();let batch={var items:List[Read]=List[_].new();items.try_push(Read{view:data.view()}).unwrap();Batch{items:move items}};data.push(65).unwrap();0",
             "B002",
         ),
         (
@@ -174,7 +174,7 @@ impl[origin a] Drop for Choice[origin a]{{
         match mut deref self{{
             Choice.Empty=>{{let _=print_view(b"0")}},
             Choice.Full(read)=>{{let _=print_view(b"1");let _=print_view(read.view)}},
-            Choice.Many(reads)=>{{let _=print_i64(i64.from(reads.len()));reads.push(Read{{view:b"+"}}).unwrap()}}
+            Choice.Many(reads)=>{{let _=print_i64(i64.from(reads.len()));reads.try_push(Read{{view:b"+"}}).unwrap()}}
         }}
     }}
 }}
@@ -187,9 +187,9 @@ fn main()->i64{{
     {{let empty:Choice[origin static]=Choice.Empty}}
     {{let full=Choice.Full(Read{{view:b"A"}})}}
     {{let empty:Choice[origin static]=Choice.Many(List[_].new())}}
-    {{var reads:List[Read[origin static]]=List[_].new();reads.push(Read{{view:b"B"}}).unwrap();reads.push(Read{{view:b"C"}}).unwrap();let many=Choice.Many(move reads)}}
+    {{var reads:List[Read[origin static]]=List[_].new();reads.try_push(Read{{view:b"B"}}).unwrap();reads.try_push(Read{{view:b"C"}}).unwrap();let many=Choice.Many(move reads)}}
     {{let empty:Batch[origin static]=Batch{{items:List[_].new()}}}}
-    {{var reads:List[Read[origin static]]=List[_].new();reads.push(Read{{view:b"D"}}).unwrap();reads.push(Read{{view:b"E"}}).unwrap();let batch=Batch{{items:move reads}}}}
+    {{var reads:List[Read[origin static]]=List[_].new();reads.try_push(Read{{view:b"D"}}).unwrap();reads.try_push(Read{{view:b"E"}}).unwrap();let batch=Batch{{items:move reads}}}}
     {{let inactive:Result[Choice[origin static],IoError]=Err(IoError.Read)}}
     take(Choice.Full(Read{{view:b"F"}}))
     match fail(b"G"){{Ok(_)=>{{}},Err(_)=>{{}}}}
@@ -236,7 +236,7 @@ fn main()->i64{{
     let view=forward(data.view())
     let _=print_view(view)
     {{let choice=Choice.Full(Read{{view:b"C"}});let empty:Choice[origin static]=Choice.Empty}}
-    {{var empty:List[Read[origin static]]=List[_].new();var reads:List[Read[origin static]]=List[_].new();reads.push(Read{{view:b"D"}}).unwrap();reads.push(Read{{view:b"E"}}).unwrap()}}
+    {{var empty:List[Read[origin static]]=List[_].new();var reads:List[Read[origin static]]=List[_].new();reads.try_push(Read{{view:b"D"}}).unwrap();reads.try_push(Read{{view:b"E"}}).unwrap()}}
     let n=7
     {{let scalar=Scalar{{value:ref n}}}}
     let carrier=data.view()

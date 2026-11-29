@@ -25,8 +25,8 @@ fn anchor_list[origin a](x: ref List[ByteView[origin a]], witness: ref List[Byte
 fn lists[origin a, origin b](left: ByteView[origin a], right: ByteView[origin b], witness: ref List[ByteView[origin b]]) -> i64 where origin a: b {
     var x: List[ByteView] = List[_].new()
     var y: List[ByteView] = List[_].new()
-    x.push(left).unwrap()
-    y.push(right).unwrap()
+    x.try_push(left).unwrap()
+    y.try_push(right).unwrap()
     same_list(ref x, ref y)
     anchor_list(ref x, witness)
     i64.from(y[0].at(0))
@@ -38,14 +38,14 @@ fn descriptor[origin a](input: ByteView[origin a], witness: Result[ByteView[orig
     let wrapped: Result[ByteView, i64] = Ok(value)
     anchor_result(wrapped, witness)
     var local = Bytes.new()
-    local.push(9).unwrap()
+    local.try_push(9).unwrap()
     value = local.view()
     i64.from(value.at(0))
 }
 fn main() -> Result[i64, IoError] {
     let witness: Result[ByteView[origin static], i64] = Ok(b"B")
     var list_witness: List[ByteView[origin static]] = List[_].new()
-    list_witness.push(b"B").unwrap()
+    list_witness.try_push(b"B").unwrap()
     print_i64(results(b"A", b"B", witness))?
     print_i64(lists(b"A", b"B", ref list_witness))?
     print_i64(descriptor(b"B", witness))?

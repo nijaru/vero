@@ -25,10 +25,10 @@ fn probe(grow: bool) -> Result[void, IoError] {
     var backing: i64 = 0
     {
         var list = List[_].new()
-        list.push(Ticket {id: 31, backing: mut backing}).unwrap()
+        list.try_push(Ticket {id: 31, backing: mut backing}).unwrap()
         # Growth reallocates. An impossible request must leave that same member
         # in place. The length read runs after the receiver is prepared.
-        match list.reserve(additional: request(list.len(), grow)) {
+        match list.try_reserve(additional: request(list.len(), grow)) {
             Ok(()) => {
                 assert(grow)
             },
@@ -47,9 +47,9 @@ fn probe(grow: bool) -> Result[void, IoError] {
 
 fn through_pointer() -> Result[void, AllocationError] {
     var list = List[i64].new()
-    let reserve: fnptr(mut List[i64], int) -> Result[void, AllocationError] = List[i64].reserve
+    let reserve: fnptr(mut List[i64], int) -> Result[void, AllocationError] = List[i64].try_reserve
     reserve(mut list, 8)?
-    list.push(42).unwrap()
+    list.try_push(42).unwrap()
     assert(list[0] == 42)
     Ok(())
 }

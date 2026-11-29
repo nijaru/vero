@@ -37,10 +37,10 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(2)
                 }
             }
-            leases.push(left) catch _ => {
+            leases.try_push(left) catch _ => {
                 return Ok(5)
             }
-            let inserted = leases.push(right)
+            let inserted = leases.try_push(right)
             match inserted {
                 Ok(()) => {
                 },

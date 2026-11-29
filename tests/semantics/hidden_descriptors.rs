@@ -51,7 +51,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "let handle = id(Handle { slot: mut pointer, backup: ref m })",
         "var handle = Handle { slot: mut pointer, backup: ref m }; inspect(mut handle)",
         "let handle = keep(0,Handle{slot:mut pointer,backup:ref m})",
-        "var handles:List[Handle]=List[_].new();handles.push(Handle{slot:mut pointer,backup:ref m}).unwrap();let handle=empty(handles)",
+        "var handles:List[Handle]=List[_].new();handles.try_push(Handle{slot:mut pointer,backup:ref m}).unwrap();let handle=empty(handles)",
     ] {
         let source = format!(
             "{HEADER}\nimpl[origin s,origin d] Drop for Handle[origin s,origin d]{{fn drop(self:mut Handle[origin s,origin d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",

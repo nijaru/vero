@@ -6,18 +6,11 @@ fn less(ref left: int, ref right: int) -> bool {
 
 fn main() -> Result[i64, IoError] {
     var values = List[int].new()
-    values.push(1) catch _ => {
-        return Ok(1)
-    }
-    values.push(1) catch _ => {
-        return Ok(1)
-    }
-    values.push(2) catch _ => {
-        return Ok(1)
-    }
-    values.push(3) catch _ => {
-        return Ok(1)
-    }
+    values.reserve(4)
+    values.push(1)
+    values.push(1)
+    values.push(2)
+    values.push(3)
     var key = 0
     while key <= 4 {
         print_int(search.lower_bound(values, ref key, less))?

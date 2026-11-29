@@ -10,7 +10,7 @@ fn main()->i64{
     var count=0
     loop{let l=r.Resource.new(4);count=count+1;if count==1{continue};break}
     'outer: loop{let l=r.Resource.new(5);loop{let inner=r.Resource.new(6);break 'outer}}
-    {var ls:List[r.Resource]=List[_].new();ls.push(r.Resource.new(7)).unwrap();ls.push(r.Resource.new(8)).unwrap()}
-    {var ls:List[r.Context]=List[_].new();ls.push(r.Context.new()).unwrap();ls.push(r.Context.new()).unwrap()}
+    {var ls:List[r.Resource]=List[_].new();ls.try_push(r.Resource.new(7)).unwrap();ls.try_push(r.Resource.new(8)).unwrap()}
+    {var ls:List[r.Context]=List[_].new();ls.try_push(r.Context.new()).unwrap();ls.try_push(r.Context.new()).unwrap()}
     0
 }

@@ -77,7 +77,7 @@ fn inspect[origin a,origin b](slot: ref[b] Holder[origin a]) -> i64 { deref slot
         "let a=move Bytes.new();i64.from(relay(a).len())",
         "let n=7;shared(ref n)",
         "let n=7;let _=print_i64(deref (ref n));0",
-        "let n=7;var refs:List[ref i64]=List[_].new();refs.push(ref n).unwrap();deref refs[0]",
+        "let n=7;var refs:List[ref i64]=List[_].new();refs.try_push(ref n).unwrap();deref refs[0]",
         "var n=7;shared(ref n)",
         "let n=7;var h=Holder{p:ref n};let parent=hold(mut h);inspect(ref deref parent)",
         "let n=7;let p=ref n;nested(ref p)+nested(ref p)",
@@ -354,7 +354,7 @@ fn main() -> Result[i64, IoError] {
     print_i64(reserved)?
     {
         var values:List[Item]=List[_].new()
-        values.push(Item{n:12}).unwrap()
+        values.try_push(Item{n:12}).unwrap()
         print_i64(inspect(values[0]))?
     }
     print_i64(shape(ref n,nested))?
@@ -489,7 +489,7 @@ fn redirect[origin a](slot: mut mut[a] i64, other: mut[a] i64) -> void { deref s
         ("let p={let n=7;let r=ref n;inside(ref r)};deref p", "B003"),
         ("let p=inside(ref (ref 7));deref p", "B003"),
         (
-            "var n=7;let p=mut n;var refs:List[mut i64]=List[_].new();refs.push(p).unwrap();deref p",
+            "var n=7;let p=mut n;var refs:List[mut i64]=List[_].new();refs.try_push(p).unwrap();deref p",
             "B001",
         ),
         (

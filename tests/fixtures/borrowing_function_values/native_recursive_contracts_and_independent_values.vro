@@ -19,7 +19,7 @@ struct Node{children:List[Node],a:Callback,b:Callback}
 struct Both{left:Node,right:Node}
 fn make(deep:bool,callback:Callback,noise:Callback)->Node{
     var children:List[Node]=List[_].new()
-    if deep{children.push(make(false,callback,noise)).unwrap()}
+    if deep{children.try_push(make(false,callback,noise)).unwrap()}
     Node{children:children,a:callback,b:noise}
 }
 fn projected()->ByteView[origin static]{

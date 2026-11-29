@@ -44,7 +44,7 @@ fn main()->Result[i64,IoError]{{
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var items:List[pool.Lease[mut i64]]=List[_].new();items.push(left).unwrap();items.push(right).unwrap()
+            var items:List[pool.Lease[mut i64]]=List[_].new();items.try_push(left).unwrap();items.try_push(right).unwrap()
             var input=source.Source.new(items)
             let frame=match input.next(){{Ok(frame)=>{{frame}},Err(_)=>{{return Ok(3)}}}}
             {inside}

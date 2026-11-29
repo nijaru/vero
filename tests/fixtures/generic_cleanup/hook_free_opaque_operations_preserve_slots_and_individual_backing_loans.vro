@@ -43,8 +43,8 @@ fn run(mode: i64) -> Result[i64, IoError] {
                 consume(pair(left, old))
             } else {
                 var values = List[_].new()
-                values.push(left).unwrap()
-                values.push(right).unwrap()
+                values.try_push(left).unwrap()
+                values.try_push(right).unwrap()
                 consume_list(values)
             }
             # Both current slots remain usable after generic disposal.

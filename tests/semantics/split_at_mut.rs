@@ -6,7 +6,7 @@ use std::process::Command;
 use vero::check_source;
 
 const PREFIX: &str = "fn split[origin s,T](data:mut[s] Slice[T],mid:int)->(mut[s] Slice[T],mut[s] Slice[T]){data.split_at_mut(mid)};";
-const ITEMS: &str = "var items:List[int]=List[_].new();items.push(1).unwrap();items.push(2).unwrap();items.push(3).unwrap();items.push(4).unwrap();";
+const ITEMS: &str = "var items:List[int]=List[_].new();items.try_push(1).unwrap();items.try_push(2).unwrap();items.try_push(3).unwrap();items.try_push(4).unwrap();";
 
 #[test]
 fn native_generic_module_split_tuple_moves_nested_children_and_borrowed_rows() {
@@ -57,7 +57,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
     // in backend/mlir/tests.rs. These are well-typed runtime-precondition failures.
     for (name, mid) in [("negative", "-1"), ("large", "3"), ("maximum", "int.MAX")] {
         let source = format!(
-            "struct Token{{n:i64}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.n)}}}};fn main()->i64{{var xs:List[Token]=List[_].new();xs.push(Token{{n:71}}).unwrap();xs.push(Token{{n:72}}).unwrap();let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
+            "struct Token{{n:i64}};impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.n)}}}};fn main()->i64{{var xs:List[Token]=List[_].new();xs.try_push(Token{{n:71}}).unwrap();xs.try_push(Token{{n:72}}).unwrap();let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("split-{name}.vro"), source);
@@ -76,7 +76,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
 fn native_empty_split_children_still_bounds_check_zero_sized_elements() {
     for (name, mid, selected) in [("empty-head", 0, "a"), ("empty-tail", 1, "b")] {
         let source = format!(
-            "fn main()->i64{{var xs:List[void]=List[_].new();xs.push(()).unwrap();let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
+            "fn main()->i64{{var xs:List[void]=List[_].new();xs.try_push(()).unwrap();let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("{name}.vro"), source);
@@ -97,7 +97,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
         for conflict in [
             "let _=parent.len()",
             "let _=parent",
-            "items.push(5)",
+            "items.try_push(5)",
             "let _=items",
         ] {
             let source = format!(
@@ -105,7 +105,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
             );
             rejected_at(&source, "B002", "live loan", conflict);
         }
-        check_source(&format!("{PREFIX}fn main()->i64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};let head=mut a[0];b[0]=9;let _=deref head;let (c,d)=a.split_at_mut(1);c[0]=10;d[0]=20;let _=b[0];let _=c[0]+d[0];let _=parent.len();items.push(5).unwrap();0}}")).unwrap();
+        check_source(&format!("{PREFIX}fn main()->i64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};let head=mut a[0];b[0]=9;let _=deref head;let (c,d)=a.split_at_mut(1);c[0]=10;d[0]=20;let _=b[0];let _=c[0]+d[0];let _=parent.len();items.try_push(5).unwrap();0}}")).unwrap();
     }
     rejected_at(
         &format!(
@@ -152,14 +152,14 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
     }
     for through in ["(mut deref slot).split_at_mut(2)", "slot.split_at_mut(2)"] {
         let source = format!(
-            "fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.push(9).unwrap();var slot=items.view_mut();let pointer=mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
+            "fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.try_push(9).unwrap();var slot=items.view_mut();let pointer=mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
             through.replace("slot", "pointer")
         );
         rejected_at(&source, "B002", "storage", "slot=spare.view_mut()");
     }
     // A direct owned descriptor slot has no artificial lease: overwriting its
     // bits cannot retarget the old children.
-    check_source(&format!("fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.push(9).unwrap();var slot=items.view_mut();let (a,b)=slot.split_at_mut(2);slot=spare.view_mut();a[0]=10;b[0]=20;let _=a[0]+b[0];let _=slot.len();0}}")).unwrap();
+    check_source(&format!("fn main()->i64{{{ITEMS}var spare:List[int]=List[_].new();spare.try_push(9).unwrap();var slot=items.view_mut();let (a,b)=slot.split_at_mut(2);slot=spare.view_mut();a[0]=10;b[0]=20;let _=a[0]+b[0];let _=slot.len();0}}")).unwrap();
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
     );
     rejected_at(
         &format!(
-            "fn main()->i64{{{ITEMS}var other:List[int]=List[_].new();other.push(9).unwrap();var packet=(items.view_mut(),());let (slot,())=mut packet;let (a,b)=slot.split_at_mut(2);packet.0=other.view_mut();let _=a[0]+b[0];0}}"
+            "fn main()->i64{{{ITEMS}var other:List[int]=List[_].new();other.try_push(9).unwrap();var packet=(items.view_mut(),());let (slot,())=mut packet;let (a,b)=slot.split_at_mut(2);packet.0=other.view_mut();let _=a[0]+b[0];0}}"
         ),
         "B002",
         "storage",
@@ -183,7 +183,7 @@ fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
 
 #[test]
 fn native_split_regions_protect_captured_nested_index_storage_across_call_routes() {
-    let setup = "var items:List[List[int]]=List[_].new();var a:List[int]=List[_].new();a.push(1).unwrap();var b:List[int]=List[_].new();b.push(2).unwrap();var c:List[int]=List[_].new();c.push(3).unwrap();var d:List[int]=List[_].new();d.push(4).unwrap();items.push(a).unwrap();items.push(b).unwrap();items.push(c).unwrap();items.push(d).unwrap();";
+    let setup = "var items:List[List[int]]=List[_].new();var a:List[int]=List[_].new();a.try_push(1).unwrap();var b:List[int]=List[_].new();b.try_push(2).unwrap();var c:List[int]=List[_].new();c.try_push(3).unwrap();var d:List[int]=List[_].new();d.try_push(4).unwrap();items.try_push(a).unwrap();items.try_push(b).unwrap();items.try_push(c).unwrap();items.try_push(d).unwrap();";
     for (name, acquire) in [
         ("direct", "let pair=items.view_mut().split_at_mut(2);"),
         (
@@ -203,7 +203,7 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
         let before =
             format!("{PREFIX}fn main()->i64{{{setup}{acquire}let left=pair.0;let right=pair.1;");
         let source = format!(
-            "{before}let n=left[0][{{let (a,b)=right.split_at_mut(1);a[0].push(9).unwrap();let _=b.len();0}}];let _=print_int(n);let held=mut right[0][0];let (a,b)=left.split_at_mut(1);a[0].push(5).unwrap();b[0].push(6).unwrap();let _=print_int(deref held);let _=print_int(a[0].len()+b[0].len());0}}"
+            "{before}let n=left[0][{{let (a,b)=right.split_at_mut(1);a[0].try_push(9).unwrap();let _=b.len();0}}];let _=print_int(n);let held=mut right[0][0];let (a,b)=left.split_at_mut(1);a[0].try_push(5).unwrap();b[0].try_push(6).unwrap();let _=print_int(deref held);let _=print_int(a[0].len()+b[0].len());0}}"
         );
         let directory = Directory::new();
         let binary = directory.build(&source, &format!("split-index-{name}"));
@@ -220,11 +220,11 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
             "left.split_at_mut(1)",
         );
         let conflict =
-            format!("{before}let _=left[0][{{items.push(List[_].new()).unwrap();0}}];0}}");
+            format!("{before}let _=left[0][{{items.try_push(List[_].new()).unwrap();0}}];0}}");
         let error = check_source(&conflict)
             .err()
             .expect("captured list storage");
-        let start = conflict.rfind("items.push").unwrap();
+        let start = conflict.rfind("items.try_push").unwrap();
         assert_eq!(error.code, "B002", "{error:?}");
         assert!(
             error.message.contains("captured indexed storage"),
@@ -232,7 +232,7 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
         );
         assert_eq!(
             error.span.start..error.span.end,
-            start..start + "items.push".len()
+            start..start + "items.try_push".len()
         );
     }
 }
@@ -244,7 +244,7 @@ fn native_split_keeps_nested_descriptor_slot_guards_without_confusing_sibling_st
         "split(items.view_mut(),1)",
     ] {
         let before = format!(
-            "{PREFIX}struct Entry[origin a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=List[_].new();items.push(Entry{{v:mut x}}).unwrap();items.push(Entry{{v:mut y}}).unwrap();let (left,right)={route};let h=mut deref left[0].v;"
+            "{PREFIX}struct Entry[origin a]{{v:mut[a] int}};fn main()->i64{{var x=1;var y=2;var z=3;var items:List[Entry]=List[_].new();items.try_push(Entry{{v:mut x}}).unwrap();items.try_push(Entry{{v:mut y}}).unwrap();let (left,right)={route};let h=mut deref left[0].v;"
         );
         let directory = Directory::new();
         let source = format!(
@@ -272,11 +272,11 @@ fn split_prepares_receiver_before_mid_effects_and_cancels_on_exit() {
     check_source(&format!("fn main()->i64{{{ITEMS}let p=items.view_mut();let (a,b)=p.split_at_mut(p.len()/2);a[0]=1;b[0]=2;0}}")).unwrap();
     rejected_at(
         &format!(
-            "fn main()->i64{{{ITEMS}let p=items.view_mut();let _=p.split_at_mut({{items.push(5).unwrap();2}});0}}"
+            "fn main()->i64{{{ITEMS}let p=items.view_mut();let _=p.split_at_mut({{items.try_push(5).unwrap();2}});0}}"
         ),
         "B002",
         "pending call",
-        "items.push(5)",
+        "items.try_push(5)",
     );
     rejected_at(
         &format!(
@@ -286,5 +286,5 @@ fn split_prepares_receiver_before_mid_effects_and_cancels_on_exit() {
         "pending call",
         "p[0]=5",
     );
-    check_source(&format!("fn main()->i64{{{ITEMS}let p=items.view_mut();let count=loop{{let _=p.split_at_mut({{break 2}});}};items.push(count).unwrap();0}}")).unwrap();
+    check_source(&format!("fn main()->i64{{{ITEMS}let p=items.view_mut();let count=loop{{let _=p.split_at_mut({{break 2}});}};items.try_push(count).unwrap();0}}")).unwrap();
 }

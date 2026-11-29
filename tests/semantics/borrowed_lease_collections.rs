@@ -76,7 +76,7 @@ var first=Pool.new(mut x);var second=Pool.new(mut y)
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 var items:List[Lease[mut i64]]=List[_].new()
-if keep{items.push(right).unwrap();items.push(left).unwrap()}
+if keep{items.try_push(right).unwrap();items.try_push(left).unwrap()}
 let _=items
 "#;
     let program = |operation| {
@@ -114,7 +114,7 @@ var first=Pool.new(mut a);var second=Pool.new(mut b)
 var items:List[Lease[mut Bytes]]=List[_].new()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-items.push(left).unwrap();items.push(right).unwrap()
+items.try_push(left).unwrap();items.try_push(right).unwrap()
 "#;
     for (operation, conflicting_use) in [
         (
@@ -218,7 +218,7 @@ fn collection_publication_and_long_results_preserve_real_retention() {
 var items:List[Lease[mut Bytes]]=List[_].new()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-items.push(left).unwrap();items.push(right).unwrap()
+items.try_push(left).unwrap();items.try_push(right).unwrap()
 let forwarded=forward(items)
 "#;
     let backing = format!(

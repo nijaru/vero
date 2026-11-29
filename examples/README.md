@@ -29,7 +29,8 @@ After hello, follow the [ownership walkthrough](../docs/learn.md) or replace
 | [errors.vro](basics/errors.vro) | A domain error, `Result`, propagation with `?` and explicit handling | `11`, `division by zero` |
 
 Every output line ends with LF. The sample runs exit zero with no stderr.
-Output failures propagate `IoError`.
+Output failures propagate `IoError`. The collection examples use hosted List
+growth unless allocation refusal is part of the workload.
 
 ## Generics, callbacks and algorithms
 
@@ -109,7 +110,7 @@ cargo run --locked -- run examples/resources/leases.vro
 It prints `A`, `A`, `B` on separate lines and exits zero. The first line reads
 through a short getter. Collection cleanup returns each buffer to its original
 pool; the last two lines check those buffers out again. On allocation refusal the
-example exits with status 5. If the second push fails, it drops the refused lease,
+example exits with status 5. If the second `try_push` fails, it drops the refused lease,
 then checks out that buffer again while the first lease is still in the list.
 A live getter still prevents consuming the collection. Tests also use owned
 payloads with Drop hooks: returning them to their pools does not destroy them
@@ -130,7 +131,7 @@ cargo run --locked -- run examples/resources/borrowed_leases.vro
 ```
 
 It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Each
-`push` installs that lease or returns it on allocation refusal. The handler
+`try_push` installs that lease or returns it on allocation refusal. The handler
 discards the returned lease and exits with status 5. After the second insertion
 is refused, it checks out the second pool again while the first lease is still
 in the list. Generic disposal runs the leases' cleanup, returning their borrowed

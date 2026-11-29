@@ -7,6 +7,6 @@ pub fn clear[origin p,origin d](items:List[pool.Lease[origin p,mut[d] i64]])->Li
 pub fn collect[origin p,origin d](var first:pool.Lease[origin p,mut[d] i64],var second:pool.Lease[origin p,mut[d] i64],keep:bool)->List[pool.Lease[origin p,mut[d] i64]]{
     swap(first.get_mut(),second.get_mut())
     var items:List[pool.Lease[mut i64]]=List[_].new()
-    if keep{items.push(second).unwrap();items.push(first).unwrap()}
+    if keep{items.try_push(second).unwrap();items.try_push(first).unwrap()}
     items
 }

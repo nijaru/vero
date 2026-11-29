@@ -235,13 +235,13 @@ fn abandon(var values: List[int]) -> i64 {
 }
 fn main() -> i64 {
     var rows: List[int] = List[_].new()
-    rows.push(0).unwrap()
+    rows.try_push(0).unwrap()
     let call: fnptr(mut Slice[int], int) -> void = fill
     call(mut rows, rows.len())
     assert(rows[0] == 1)
 
     var other: List[int] = List[_].new()
-    other.push(3).unwrap()
+    other.try_push(3).unwrap()
     var parent = mut rows
     fill(parent, { parent = mut other; 5 })
     assert(rows[0] == 5 and parent[0] == 3)
@@ -275,10 +275,10 @@ fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
             "rows.len()",
         ),
         (
-            "fill(mut rows,{rows.push(2).unwrap();1})",
+            "fill(mut rows,{rows.try_push(2).unwrap();1})",
             "B002",
             "pending call protects reserved storage",
-            "rows.push(2)",
+            "rows.try_push(2)",
         ),
         (
             "let parent=mut rows;fill(mut parent,1)",
@@ -289,7 +289,7 @@ fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
         ("fill(ref rows,1)", "T001", "expected mut", "ref rows"),
     ] {
         let source = format!(
-            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->i64{{var rows:List[int]=List[_].new();rows.push(0).unwrap();{body};0}}"
+            "fn fill(data:mut Slice[int],n:int){{data[0]=n}};fn main()->i64{{var rows:List[int]=List[_].new();rows.try_push(0).unwrap();{body};0}}"
         );
         crate::rejected_at(&source, code, reason, operation);
     }
@@ -410,7 +410,7 @@ fn main() -> i64 {
 #[test]
 fn builtin_receivers_share_the_reservation_lifecycle() {
     for body in [
-        "var values:List[int]=List[_].new();values.push(values.len()).unwrap();i64.from(values[0])",
+        "var values:List[int]=List[_].new();values.try_push(values.len()).unwrap();i64.from(values[0])",
         "var bytes=Bytes.new();bytes.push(7).unwrap();bytes.set(0,bytes.at(0)+1);i64.from(bytes.at(0))",
         "var bytes=Bytes.new();let view=bytes.view();bytes.push(u8.from(view.len())).unwrap();i64.from(bytes.len())",
         "var bytes=Bytes.new();let p=mut bytes;p.push(u8.from(p.len())).unwrap();i64.from(p.len())",

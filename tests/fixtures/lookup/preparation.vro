@@ -7,10 +7,10 @@ fn consume(value: Token, found: Option[mut int]) -> void {
 }
 fn main() -> i64 {
     var first: List[int] = List[_].new()
-    first.push(10).unwrap()
-    first.push(20).unwrap()
+    first.try_push(10).unwrap()
+    first.try_push(20).unwrap()
     var second: List[int] = List[_].new()
-    second.push(50).unwrap()
+    second.try_push(50).unwrap()
     var parent = first.view_mut()
     let _ = match parent.get_mut({
         parent = second.view_mut()
@@ -36,11 +36,11 @@ fn main() -> i64 {
             break 9
         }))
     }
-    first.push(count).unwrap()
+    first.try_push(count).unwrap()
     let _ = print_int(first.len())
     var tokens: List[Token] = List[_].new()
-    tokens.push(Token { n: 81 }).unwrap()
-    tokens.push(Token { n: 82 }).unwrap()
+    tokens.try_push(Token { n: 81 }).unwrap()
+    tokens.try_push(Token { n: 82 }).unwrap()
     let _ = match tokens.view_mut().get_mut(-1) {
         .None => { let _ = print_i64(0) },
         Some(_) => { return 93 }

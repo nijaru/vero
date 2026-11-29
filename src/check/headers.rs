@@ -48,6 +48,17 @@ fn list_operation(
     let Ty::List(element) = referent.as_ref() else {
         return Err(invalid());
     };
+    let reserve = matches!(method, "reserve" | "try_reserve");
+    if reserve && input.ty != Ty::Integer(ir::IntegerType::Int) || !reserve && input.ty != **element
+    {
+        return Err(invalid());
+    }
+    match method {
+        "reserve" if *result == Ty::Unit => return Ok(ListOperation::Reserve),
+        "push" if *result == Ty::Unit => return Ok(ListOperation::Push),
+        "try_reserve" | "try_push" => {}
+        _ => return Err(invalid()),
+    }
     let Some(super::Symbol::Enum(id)) =
         names.standard_symbol(crate::stdlib::Module::Alloc, "AllocationError")
     else {
@@ -69,13 +80,11 @@ fn list_operation(
         out_of_memory: tag("OutOfMemory")?,
         capacity_overflow: tag("CapacityOverflow")?,
     };
-    if method == "reserve" {
-        if *result != super::result(Ty::Unit, error_ty)
-            || input.ty != Ty::Integer(ir::IntegerType::Int)
-        {
+    if reserve {
+        if *result != super::result(Ty::Unit, error_ty) {
             return Err(invalid());
         }
-        return Ok(ListOperation::Reserve(allocation));
+        return Ok(ListOperation::TryReserve(allocation));
     }
     let Some(super::Symbol::Record(id)) =
         names.standard_symbol(crate::stdlib::Module::Alloc, "PushError")
@@ -89,7 +98,6 @@ fn list_operation(
         || record.parameters.types.len() != 1
         || !record.parameters.origins.is_empty()
         || *result != super::result(Ty::Unit, push_error.clone())
-        || input.ty != **element
     {
         return Err(invalid());
     }
@@ -103,7 +111,7 @@ fn list_operation(
             })
             .ok_or_else(invalid)
     };
-    Ok(ListOperation::Push {
+    Ok(ListOperation::TryPush {
         allocation,
         item: field("item", *element.clone())?,
         error: field("error", error_ty)?,
@@ -262,8 +270,10 @@ pub(super) fn check_header(
     let list_operation = if names.inputs[module].standard == Some(crate::stdlib::Module::Slice)
         && implementation
             .is_some_and(|id| matches!(program.implementations[id].ty, ir::Ty::List(_)))
-        && matches!(function.name.as_str(), "reserve" | "push")
-    {
+        && matches!(
+            function.name.as_str(),
+            "reserve" | "try_reserve" | "push" | "try_push"
+        ) {
         Some(list_operation(
             program,
             names,

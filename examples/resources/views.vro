@@ -39,10 +39,10 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(2)
                 }
             }
-            leases.push(left) catch _ => {
+            leases.try_push(left) catch _ => {
                 return Ok(5)
             }
-            leases.push(right) catch _ => {
+            leases.try_push(right) catch _ => {
                 return Ok(5)
             }
             let forwarded = forward(leases)

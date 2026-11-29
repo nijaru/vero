@@ -3,8 +3,8 @@ struct Token{n:int}
 impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 struct Row[origin key]{key:ref[key] int,token:Token}
 fn exercise[origin key](left:ref[key] int,right:ref[key] int)->Result[i64,IoError]{
-    var a:List[Row[origin key]]=List[_].new();a.push(Row{key:left,token:Token{n:1}}).unwrap()
-    var b:List[Row[origin key]]=List[_].new();b.push(Row{key:right,token:Token{n:2}}).unwrap()
+    var a:List[Row[origin key]]=List[_].new();a.try_push(Row{key:left,token:Token{n:1}}).unwrap()
+    var b:List[Row[origin key]]=List[_].new();b.try_push(Row{key:right,token:Token{n:2}}).unwrap()
     let (first,second)=product.pair_views(a.view_mut(),b.view_mut())
     print_int(deref first[0].key)?
     print_int(deref second[0].key)?

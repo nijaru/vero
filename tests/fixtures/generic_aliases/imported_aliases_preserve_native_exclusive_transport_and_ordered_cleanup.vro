@@ -13,9 +13,9 @@ fn main()->i64 {
     let retained=observed
     let _=print_i64(deref observed+deref retained-n)
     var guards:types.Id=List[_].new()
-    guards.push(Ok(Guard{value:1})).unwrap()
-    guards.push(Err(())).unwrap()
-    guards.push(Ok(Guard{value:2})).unwrap()
+    guards.try_push(Ok(Guard{value:1})).unwrap()
+    guards.try_push(Err(())).unwrap()
+    guards.try_push(Ok(Guard{value:2})).unwrap()
     {
         let value:types.Either[_,never]=Ok(Guard{value:3})
         match value { Ok(g)=>{let _=print_i64(g.value)}, }

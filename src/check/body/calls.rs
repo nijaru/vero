@@ -160,11 +160,20 @@ impl FunctionChecker<'_> {
         let place = self.referent_place(receiver);
         // Even a metadata-only reservation can relocate the element addresses.
         self.writable(&place, receiver.span)?;
-        let ListOperation::Push { item, .. } = operation else {
-            return Ok(Borrowing::default());
+        let item = match operation {
+            ListOperation::Reserve | ListOperation::TryReserve(_) => {
+                return Ok(Borrowing::default());
+            }
+            ListOperation::Push => {
+                // Only insertion returns. The fatal path never cleans up.
+                self.consume_temporary(value);
+                self.append_list_member(receiver, value)?;
+                return Ok(Borrowing::default());
+            }
+            ListOperation::TryPush { item, .. } => item,
         };
 
-        // Both exits transfer the acquired input. Neither destroys it.
+        // Both returning exits transfer the acquired input. Neither destroys it.
         self.consume_temporary(value);
         let base = self.snapshot();
         let witness = value.borrowing.has_capabilities().then(|| {

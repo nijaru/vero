@@ -33,10 +33,10 @@ fn shared_list_projection_checks_lifetimes_access_and_joint_element_types() {
         "fresh(true)",
     );
     rejected_at(
-        "fn len(v:ref Slice[int],n:int)->int{v.len()+n};fn main()->i64{var values:List[int]=List[_].new();i64.from(len(values,{values.push(1).unwrap();0}))}",
+        "fn len(v:ref Slice[int],n:int)->int{v.len()+n};fn main()->i64{var values:List[int]=List[_].new();i64.from(len(values,{values.try_push(1).unwrap();0}))}",
         "B002",
         "overlapping call arguments",
-        "values.push(1)",
+        "values.try_push(1)",
     );
     rejected_at(
         "fn id[T](value:T)->T{value};fn main()->i64{let values:List[int]=List[_].new();let owned=id(values);i64.from(values.len())}",
@@ -72,7 +72,7 @@ fn before(row:ref Row,key:ref int)->bool{deref row.key<deref key}
 "#;
     let use_result = "match found{Ok(row)=>{let _=print_int(deref row.key)},Err(_)=>{}}";
     for mutation in [
-        "rows.push(Row{key:ref key,token:Token{id:72}}).unwrap()",
+        "rows.try_push(Row{key:ref key,token:Token{id:72}}).unwrap()",
         "key=9",
     ] {
         for live_after_mutation in [false, true] {
@@ -85,7 +85,7 @@ fn before(row:ref Row,key:ref int)->bool{deref row.key<deref key}
                 format!("    {use_result}\n    {mutation}")
             };
             let source = format!(
-                "{prelude}\nfn main()->i64{{\n    var key:int=2\n    var rows:List[Row]=List[_].new()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}}).unwrap()\n    let found=search.first_not_before(rows,ref 2,before)\n{steps}\n    0\n}}\n"
+                "{prelude}\nfn main()->i64{{\n    var key:int=2\n    var rows:List[Row]=List[_].new()\n    rows.try_push(Row{{key:ref key,token:Token{{id:71}}}}).unwrap()\n    let found=search.first_not_before(rows,ref 2,before)\n{steps}\n    0\n}}\n"
             );
             let main = directory.write("tests/fixtures/shared_search/main.vro", &source);
             let result = vero::compile(&main);

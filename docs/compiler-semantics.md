@@ -118,11 +118,12 @@ returns a scalar status; a failed payload or metadata allocation never publishes
 a new owner. Backend lowering neither recognizes public error names nor reconstructs
 library policy.
 
-Direct calls to the standard `List.reserve` and `List.push` use checked primitives.
-Reservation preserves member graphs. Push joins insertion and refusal after
-argument activation; only insertion changes the collection, and refusal returns
-the acquired item. The checked standard declarations must delegate to these
-primitives. A saved outcome can select current correlated facts, not replay an
+Direct calls to the standard `List.reserve`, `List.try_reserve`, `List.push`,
+and `List.try_push` use checked primitives. Both reservations preserve member
+graphs. Hosted push appends on its only returning path; fallible push joins
+insertion and actual-owner refusal after argument activation. Only insertion
+changes the collection. The checked standard declarations must delegate directly
+to their own primitives. A saved outcome can select current correlated facts, not replay an
 earlier storage state. When cleanup of an exact list finds a mandatory member
 descriptor provably absent in every remaining world, there is no member hook to
 check, even if the joined shape still describes possible members. Missing DATA or

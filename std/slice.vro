@@ -1,24 +1,45 @@
 import std.alloc.{AllocationError, PushError}
 
 impl [T] List[T] {
-    pub fn reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
-        _reserve_list(move self, additional)
+    pub fn reserve(self: mut List[T], additional: int) {
+        _reserve_list_or_trap(move self, additional)
     }
 
-    pub fn push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
-        _push_list(move self, value)
+    pub fn try_reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
+        _try_reserve_list(move self, additional)
+    }
+
+    pub fn push(self: mut List[T], value: T) {
+        _push_list_or_trap(move self, value)
+    }
+
+    pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
+        _try_push_list(move self, value)
     }
 
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
+    where T: Copy {
+        let length = source.len()
+        self.reserve(length)
+        self.copy_reserved(source, length)
+    }
+
+    pub fn try_extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
     -> Result[void, AllocationError] where T: Copy {
         let length = source.len()
-        self.reserve(length)?
+        self.try_reserve(length)?
+        self.copy_reserved(source, length)
+        Ok(())
+    }
+
+    # Both callers preflight the full length, including owner metadata.
+    fn copy_reserved[origin src](self: mut List[T], source: ref[src] Slice[T], length: int)
+    where T: Copy {
         var index: int = 0
         while index < length {
-            self.push(source[index]) catch refusal => { return Err(refusal.error) }
+            self.push(source[index])
             index = index + 1
         }
-        Ok(())
     }
 
     pub fn get[origin s](self: ref[s] List[T], index: int) -> Option[ref[s] T] {

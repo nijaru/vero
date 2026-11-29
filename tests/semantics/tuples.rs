@@ -289,7 +289,7 @@ fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     rejected("fn f[T](p:T)->void{let (a,b)=p}", "T001", "same arity");
     check_source("fn f(p:(bool,int))->int{let (true,n)=p else{return 0};n}").unwrap();
     check_source("fn f()->void{let (x,y)=loop{}}").unwrap();
-    check_source("fn f()->void{var values=List[_].new();let tuple=values[0];let n=tuple.0;values.push((1,true)).unwrap();let _:int=n;()}").unwrap();
+    check_source("fn f()->void{var values=List[_].new();let tuple=values[0];let n=tuple.0;values.try_push((1,true)).unwrap();let _:int=n;()}").unwrap();
     rejected_at(
         "fn f[origin a,origin b](p:ref[a] (mut[b] int,))->mut[a] int{let (x,)=p; mut deref deref x}",
         "B004",

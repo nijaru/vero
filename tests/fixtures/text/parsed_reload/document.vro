@@ -79,7 +79,7 @@ fn scan(input: TextView) -> Result[List[Line], Cause] {
             }
         }
         let line = Line {start, key_end, value_start: key_end + 1, end: cursor}
-        match lines.push(line) {
+        match lines.try_push(line) {
             Ok(_) => {
             },
             Err(error) => {

@@ -351,17 +351,17 @@ mod tests {
     fn empty_collections_survive_value_flow_but_not_population_or_opaque_effects() {
         let program = crate::check_source(
             r#"
-fn grow[origin a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.push(value).unwrap()}
+fn grow[origin a](target:mut List[ref[a] i64],value:ref[a] i64)->void{target.try_push(value).unwrap()}
 fn empty[origin a](value:ref[a] i64)->List[ref[a] i64]{List[_].new()}
 struct Saved[origin a]{items:List[ref[a] i64]}
 fn probe[origin a](value:ref[a] i64,flag:bool)->void{
     let fresh:List[ref[a] i64]=List[_].new()
     let moved=move fresh
     var changed:List[ref[a] i64]=List[_].new()
-    changed.push(value).unwrap()
+    changed.try_push(value).unwrap()
     let pushed=move changed
     var nested:List[List[ref[a] i64]]=List[_].new()
-    nested.push(List[_].new()).unwrap()
+    nested.try_push(List[_].new()).unwrap()
     let nested_pushed=move nested
     var target:List[ref[a] i64]=List[_].new()
     grow(mut target,value)
@@ -373,7 +373,7 @@ fn probe[origin a](value:ref[a] i64,flag:bool)->void{
     let Saved{items:field}=move record
     let field_moved=move field
     var looped:List[ref[a] i64]=List[_].new()
-    while flag{looped.push(value).unwrap()}
+    while flag{looped.try_push(value).unwrap()}
     let after_loop=move looped
     let choice:Result[List[ref[a] i64],void]=if flag{Ok(List[_].new())}else{Err(())}
 }
@@ -463,21 +463,21 @@ fn main()->i64{0}
         let program = crate::check_source(
             r#"
 enum Choice[origin a]{Empty,A(ref[a] i64),B(ref[a] i64)}
-fn change[origin a](values:mut List[Choice[origin a]],anchor:ref[a] i64)->void{values.push(Choice.A(anchor)).unwrap()}
+fn change[origin a](values:mut List[Choice[origin a]],anchor:ref[a] i64)->void{values.try_push(Choice.A(anchor)).unwrap()}
 fn probe[origin a](anchor:ref[a] i64,flag:bool)->void{
     var one:List[Choice[origin a]]=List[_].new()
-    one.push(Choice.Empty).unwrap()
-    while flag{one.push(Choice.B(anchor)).unwrap()}
+    one.try_push(Choice.Empty).unwrap()
+    while flag{one.try_push(Choice.B(anchor)).unwrap()}
     let repeated=move one
     var two:List[Choice[origin a]]=List[_].new()
-    two.push(Choice.A(anchor)).unwrap();two.push(Choice.B(anchor)).unwrap()
+    two.try_push(Choice.A(anchor)).unwrap();two.try_push(Choice.B(anchor)).unwrap()
     let mixed=move two
     let joined=if flag{move repeated}else{move mixed}
     var nested:List[List[Choice[origin a]]]=List[_].new()
-    nested.push(List[_].new()).unwrap()
+    nested.try_push(List[_].new()).unwrap()
     let empty_members=move nested
     var unknown:List[Choice[origin a]]=List[_].new()
-    unknown.push(Choice.B(anchor)).unwrap()
+    unknown.try_push(Choice.B(anchor)).unwrap()
     change(mut unknown,anchor)
     let opaque=move unknown
 }
@@ -486,7 +486,7 @@ impl Drop for Leaf{fn drop(self:mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
 fn recursive(flag:bool)->void{
     var forest:List[Node]=List[_].new()
-    while flag{let previous=move forest;forest=List[_].new();forest.push(Node.Many(move previous)).unwrap()}
+    while flag{let previous=move forest;forest=List[_].new();forest.try_push(Node.Many(move previous)).unwrap()}
     let bounded=move forest
 }
 fn main()->i64{0}
@@ -581,7 +581,7 @@ where origin a:slot{if flag{left}else{right}}
 fn probe[origin a](value:ref[a] i64,flag:bool)->void{
     var left:List[ref[a] i64]=List[_].new()
     var right:List[ref[a] i64]=List[_].new()
-    right.push(value).unwrap()
+    right.try_push(value).unwrap()
     let selected=pick(flag,mut left,mut right)
     let length=selected.len()
 }
@@ -752,7 +752,7 @@ fn first(value:ref Node)->ref Node{
 }
 fn probe()->i64{
     var children:List[Node]=List[_].new()
-    children.push(Node.Full(Leaf{n:1})).unwrap()
+    children.try_push(Node.Full(Leaf{n:1})).unwrap()
     let node=Node.Many(move children)
     let selected=first(ref node)
     match selected{Node.Empty=>{},Node.Many(nodes)=>{},Node.Full(leaf)=>{}};

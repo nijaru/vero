@@ -2057,10 +2057,12 @@ original input may duplicate it. Structured native causes/writers are not delive
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
-| push(value) | Mutable List[T] -> Result[void,alloc.PushError[T]]; mutable Bytes -> Result[void,alloc.PushError[u8]] |
+| push(value) / try_push(value) | Mutable List[T] -> void (hosted) / Result[void, alloc.PushError[T]] |
+| reserve(additional) / try_reserve(additional) | Mutable List[T], int additional count -> void (hosted) / Result[void, alloc.AllocationError] |
+| push(value) | Mutable Bytes -> Result[void, alloc.PushError[u8]] |
+| reserve(additional) | Mutable Bytes, int additional count -> Result[void, alloc.AllocationError] |
 | set(index,byte) | Mutable Bytes only, bounds-checked u8 replacement |
-| reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
-| extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> `Result[void, alloc.AllocationError]` |
+| extend_from_slice(source) / try_extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> void (hosted) / `Result[void, alloc.AllocationError]` |
 | extend_from_slice(source) | Mutable Bytes, ByteView source -> Result[void,alloc.AllocationError] |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
@@ -2202,17 +2204,23 @@ room for the requested additional byte insertions without another allocation,
 including metadata. Zero reservation allocates nothing but still
 requires exclusive receiver access. OS process termination is not recoverable refusal.
 
-List.reserve(additional) uses the same typed errors, bounds the logical count
-and element layout, and reserves any owner metadata as well as element storage.
+`List.try_reserve(additional)` uses the same typed errors, bounds the logical count
+and element layout by int.MAX, and reserves any owner metadata as well as element
+storage.
 It leaves length unchanged and preserves contents and their embedded loans on
 success and failure. Capacity is unchanged on failure. Even a zero request requires
 exclusive access: no element reference may remain live across the call. Direct
 calls to the standard method preserve this member information in the checker. An
 ordinary wrapper or function pointer does not carry the same effect in its type.
-Successful reservation admits that many additional pushes without another allocation,
-including zero-sized elements.
+Successful reservation admits that many additional `push` or `try_push` calls
+without another allocation, including for zero-sized elements.
 
-`List.push` acquires the item once. Success appends that item. On refusal the
+`List.reserve` and `List.push` return void. They terminate without unwinding
+on allocator refusal or count/layout overflow, and negative reservation counts
+trap for both forms. Direct hosted push has only the successful insertion
+effect on normal return; it does not construct a Result or destroy the item.
+
+`List.try_push` acquires the item once. Success appends that item. On refusal the
 list, its existing elements, and its capacity are unchanged; `PushError[T]` returns
 the same acquired item, including its loans. Neither path runs an element's Drop
 inside the operation. A direct call checks the append and refusal paths together.
@@ -2228,14 +2236,14 @@ can run before selecting the saved result; selecting the earlier refusal keeps
 that later member live. The checker preserves a single binary population choice
 across a fixed member addition, not arbitrary delayed effects. More complex
 writes can still lose this precision. Ordinary wrappers and function pointers do
-not gain the direct-call effect. The result is must-use; there is no
-`List.try_push` alias or trapping List append.
+not gain the direct-call effect. The fallible results are must-use.
 
-`List[T].extend_from_slice` requires `T: Copy`. It reserves space for the entire
-source before inserting any element, then appends copies in order. An empty
-source allocates nothing; reservation refusal leaves the destination unchanged.
-Copied values retain their embedded loans, not a loan of the source element slots.
-An overlapping source view of the destination is rejected.
+Both List bulk append forms require `T: Copy`. They reserve space for the entire
+source before inserting any element, then append copies in order without further
+allocation. An empty source allocates nothing. `try_extend_from_slice` returns
+typed refusal with the destination unchanged; `extend_from_slice` terminates
+without unwinding on refusal. Copied values retain their embedded loans, not a
+loan of the source element slots. An overlapping source view is rejected.
 
 `Bytes.extend_from_slice` reserves the complete addition, then copies the source
 bytes in order without further allocation. Refusal inserts no prefix and preserves
@@ -2503,8 +2511,8 @@ implemented target storage/dispatch route.
 
 The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) pairs
 hosted conveniences that terminate on failure with recoverable `try_*` APIs.
-The two Text view-copy constructors implement that split. List and Bytes growth
-(`reserve`, `push`, and `extend_from_slice`), TextBuilder growth and freeze still
+The two Text view-copy constructors and List reservation, insertion, and bulk
+append implement that split. Bytes growth and TextBuilder growth and freeze still
 report typed refusal under their current names. `Text.from_bytes` also reports
 typed refusal and returns its actual input. Empty allocation-free constructors
 remain plain.

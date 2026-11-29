@@ -43,8 +43,8 @@ fn exercise(first_present:bool,second_present:bool)->Result[i64,IoError]{
         var second=make_pool(second_present,mut b)
         {
             var items:List[Lease[mut i64]]=List[_].new()
-            match first.checkout(){Ok(lease)=>{items.push(lease).unwrap()},Err(_)=>{}}
-            match second.checkout(){Ok(lease)=>{items.push(lease).unwrap()},Err(_)=>{}}
+            match first.checkout(){Ok(lease)=>{items.try_push(lease).unwrap()},Err(_)=>{}}
+            match second.checkout(){Ok(lease)=>{items.try_push(lease).unwrap()},Err(_)=>{}}
             let forwarded=forward(items)
             let _=forwarded
         }

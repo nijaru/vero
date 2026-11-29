@@ -11,8 +11,8 @@ fn main()->Result[i64,IoError]{
             var leases:List[pool.Lease[Token]]=List[_].new()
             let a=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let b=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            leases.push(a) catch _ => { return Ok(5) }
-            leases.push(b) catch _ => { return Ok(5) }
+            leases.try_push(a) catch _ => { return Ok(5) }
+            leases.try_push(b) catch _ => { return Ok(5) }
             let forwarded=relay(leases)
         }
         print_i64(3)?

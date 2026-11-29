@@ -34,10 +34,10 @@ fn fresh[T]() -> List[T] {
 
 fn main() -> Result[void, IoError] {
     var numbers: List[int] = List[_].new()
-    numbers.push(1).unwrap()
-    numbers.push(1).unwrap()
-    numbers.push(2).unwrap()
-    numbers.push(3).unwrap()
+    numbers.try_push(1).unwrap()
+    numbers.try_push(1).unwrap()
+    numbers.try_push(2).unwrap()
+    numbers.try_push(3).unwrap()
     var query: int = 0
     while query <= 4 {
         print_int(algorithm.lower_bound(numbers, ref query, less))?
@@ -54,10 +54,10 @@ fn main() -> Result[void, IoError] {
     let two: int = 2
     let three: int = 3
     var rows: List[Row] = List[_].new()
-    rows.push(Row {key: ref one, token: Token {id: 71}}).unwrap()
-    rows.push(Row {key: ref another_one, token: Token {id: 72}}).unwrap()
-    rows.push(Row {key: ref two, token: Token {id: 73}}).unwrap()
-    rows.push(Row {key: ref three, token: Token {id: 74}}).unwrap()
+    rows.try_push(Row {key: ref one, token: Token {id: 71}}).unwrap()
+    rows.try_push(Row {key: ref another_one, token: Token {id: 72}}).unwrap()
+    rows.try_push(Row {key: ref two, token: Token {id: 73}}).unwrap()
+    rows.try_push(Row {key: ref three, token: Token {id: 74}}).unwrap()
     query = 0
     while query <= 4 {
         print_int(algorithm.lower_bound(rows.view(), ref query, before_row))?
@@ -95,8 +95,8 @@ fn main() -> Result[void, IoError] {
         },
     }
     var widths: List[int] = List[_].new()
-    widths.push(10).unwrap()
-    widths.push(20).unwrap()
+    widths.try_push(10).unwrap()
+    widths.try_push(20).unwrap()
     print_int(algorithm.lower_bound(ref rows, widths, before_width))?
     print_i64(70)?
     Ok(())

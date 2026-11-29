@@ -322,7 +322,7 @@ fn native_indirect_callees_are_frozen_before_arguments_and_factories_return_owne
 fn plus(x:i64)->i64{x+1}
 fn minus(x:i64)->i64{x-1}
 fn id[T](x:T)->T{x}
-fn make()->List[i64]{var xs:List[i64]=List[_].new();xs.push(17).unwrap();xs}
+fn make()->List[i64]{var xs:List[i64]=List[_].new();xs.try_push(17).unwrap();xs}
 struct Factory{produce:fnptr()->List[i64]}
 struct Maker[T]{}
 impl[T] Maker[T]{fn keep(value:T)->T{value}}

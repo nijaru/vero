@@ -1034,8 +1034,10 @@ pub(crate) struct AllocationVariants {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ListOperation {
-    Reserve(AllocationVariants),
-    Push {
+    Reserve,
+    Push,
+    TryReserve(AllocationVariants),
+    TryPush {
         allocation: AllocationVariants,
         item: usize,
         error: usize,
@@ -1045,8 +1047,10 @@ pub(crate) enum ListOperation {
 impl ListOperation {
     pub fn intrinsic_name(self) -> &'static str {
         match self {
-            Self::Reserve(_) => "_reserve_list",
-            Self::Push { .. } => "_push_list",
+            Self::Reserve => "_reserve_list_or_trap",
+            Self::Push => "_push_list_or_trap",
+            Self::TryReserve(_) => "_try_reserve_list",
+            Self::TryPush { .. } => "_try_push_list",
         }
     }
 }

@@ -269,8 +269,12 @@ for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks
 receive the hosted entry context and element address; opaque lists retain that
 context until destruction, allowing destructor code to access arguments without
 a global store. Empty lists have no elements or callback obligation; the first
-insertion registers that metadata. The entry context outlives all generated owners. Push
-transfers an initialized value without cloning. Checked List indexing uses
+insertion registers that metadata. The entry context outlives all generated owners.
+Both push forms transfer an initialized value without cloning. Both growth forms
+use the same runtime reserve/push entry points and scalar status. Lowering builds
+the checked Result only for `try_reserve` and `try_push`, using the original owned
+input in a refused push. Hosted lowering traps on a nonzero status without
+materializing a Result or cleaning up the refused owner. Checked List indexing uses
 `k_rt_list_at` only after index effects finish; the handle is loaded from the captured
 owner slot at that point. Slice places carry fat-descriptor storage, not an element
 pointer. Checked Index evaluates that recipe before the index, then extracts its
@@ -389,10 +393,11 @@ there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
-cleanup guarantee. List and Bytes reservation and growth report typed allocation refusal;
-`List.push` transfers the acquired item to the list on success or to the error on
-refusal, and `Bytes.push` returns the uninserted byte on refusal. Text copy and
-append report the same allocation errors as bulk byte growth.
+cleanup guarantee. `List.try_reserve` and `List.try_push` report typed refusal;
+`try_push` transfers the acquired item to the list on success or to the error
+on refusal. Hosted `List.reserve` and `List.push` terminate on allocator refusal
+and count/layout overflow. Bytes growth and recoverable Text copy and append
+report typed allocation errors.
 
 File reads reject negative limits and check `limit + 1` against int.MAX and
 addressable storage before opening, returning TooLarge on failure. They detect a

@@ -155,10 +155,10 @@ fn compound_assignment_rejects_conflicts_and_nonprimitive_targets() {
             "x = 7",
         ),
         (
-            "fn bad() { var xs: List[int] = List[_].new(); xs[0] += { xs.push(1).unwrap(); 2 } }",
+            "fn bad() { var xs: List[int] = List[_].new(); xs[0] += { xs.try_push(1).unwrap(); 2 } }",
             "B002",
             "protects reserved storage",
-            "xs.push(1)",
+            "xs.try_push(1)",
         ),
         (
             "fn bad() { var x: i64 = 1; let p = ref x; x += 2; let _ = deref p }",

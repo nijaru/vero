@@ -35,8 +35,8 @@ fn returned_pointee_readiness_preserves_readonly_paths_and_outside_loans() {
 var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
 var left=Cell{slot:Slot.Empty};var right=Cell{slot:Slot.Empty}
 var items:List[Packet]=List[_].new()
-items.push(Packet{cell:mut left,data:mut a}).unwrap()
-items.push(Packet{cell:mut right,data:mut b}).unwrap()
+items.try_push(Packet{cell:mut left,data:mut a}).unwrap()
+items.try_push(Packet{cell:mut right,data:mut b}).unwrap()
 var out=identity(relay(items))
 "#;
     for (tail, code, conflicting_use) in [

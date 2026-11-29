@@ -7,7 +7,7 @@ pub fn cursor[T]() -> Cursor[T] {
 
 impl[T] Cursor[T] {
     pub fn push(self: mut Cursor[T], item: T) {
-        self.slots.push(Ok(item)).unwrap()
+        self.slots.try_push(Ok(item)).unwrap()
     }
 
     fn next(self: mut Cursor[T]) -> Result[T, void] {
@@ -24,7 +24,7 @@ pub fn run[T](var items: Cursor[T], var state: List[T], allow: fnptr(int) -> boo
         match items.next() {
             Ok(item) => {
                 if not allow(state.len()) { return Err(Failure { state, item, remaining: items }) }
-                state.push(item).unwrap()
+                state.try_push(item).unwrap()
             },
             Err(_) => { return Ok(state) },
         }

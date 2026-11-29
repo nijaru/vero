@@ -80,6 +80,8 @@ fn report_trap(code: i64, location: &[u8]) -> ! {
         10 => "text slice boundary invalid",
         11 => "negative capacity request",
         12 => "precondition failed",
+        13 => "out of memory",
+        14 => "capacity overflow",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {

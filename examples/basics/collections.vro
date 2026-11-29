@@ -1,5 +1,3 @@
-import std.alloc.PushError
-
 fn total(values: ref List[i64]) -> i64 {
     var sum = 0
     var index: int = 0
@@ -10,25 +8,20 @@ fn total(values: ref List[i64]) -> i64 {
     sum
 }
 
-fn append(var values: List[i64]) -> Result[List[i64], PushError[i64]] {
-    values.push(30)?
-    Ok(values)
+fn append(var values: List[i64]) -> List[i64] {
+    values.push(30)
+    values
 }
 
 fn main() -> Result[i64, IoError] {
     var values = List[i64].new()
-    values.push(10) catch _ => {
-        return Ok(1)
-    }
-    values.push(20) catch _ => {
-        return Ok(1)
-    }
+    values.reserve(2)
+    values.push(10)
+    values.push(20)
     print_i64(total(ref values))?
     print_int(values.len())?
 
-    let grown = append(values) catch _ => {
-        return Ok(1)
-    }
+    let grown = append(values)
     print_i64(total(ref grown))?
     print_int(grown.len())?
     Ok(0)

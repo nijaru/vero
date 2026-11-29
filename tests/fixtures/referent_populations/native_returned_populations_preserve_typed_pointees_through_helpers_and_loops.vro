@@ -8,8 +8,8 @@ fn main()->Result[i64,IoError]{
   var right=packets.Cell{slot:packets.Slot.Empty}
   {
    var items:List[packets.Packet]=List[_].new()
-   items.push(packets.Packet{cell:mut left,data:mut a}).unwrap()
-   items.push(packets.Packet{cell:mut right,data:mut b}).unwrap()
+   items.try_push(packets.Packet{cell:mut left,data:mut a}).unwrap()
+   items.try_push(packets.Packet{cell:mut right,data:mut b}).unwrap()
    var forwarded=packets.identity(packets.relay(items))
    var n=0
    while n<2{

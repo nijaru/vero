@@ -276,7 +276,7 @@ fn main()->i64{
  {
   var leases:List[pool.Lease[Watch]]=List[_].new()
   let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}
-  leases.push(lease).unwrap()
+  leases.try_push(lease).unwrap()
   let forwarded=relay(leases)
  }
  backing.push(65).unwrap()
@@ -301,8 +301,8 @@ fn main()->i64{
  var first=Cell{value:1,link:ref outside}
  var second=Cell{value:2,link:ref first.value}
  var items:List[Touch]=List[_].new()
- items.push(Touch{cell:mut second}).unwrap()
- items.push(Touch{cell:mut first}).unwrap()
+ items.try_push(Touch{cell:mut second}).unwrap()
+ items.try_push(Touch{cell:mut first}).unwrap()
  0
 }
 "#,
@@ -328,7 +328,7 @@ fn main()->i64{
  var output=ref b
  {
   var items:List[Publish]=List[_].new()
-  items.push(Publish{source:Ok(mut a),destination:mut output}).unwrap()
+  items.try_push(Publish{source:Ok(mut a),destination:mut output}).unwrap()
   let forwarded=relay(items)
  }
  a=9
@@ -352,27 +352,27 @@ fn legacy_resource_api_retains_affinity_and_readonly_access() {
     for (name, body, code) in [
         (
             "shared-pool-retention",
-            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease).unwrap();let forwarded=relay(leases)};backing.push(65).unwrap();let again=available.checkout();0",
+            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases)};backing.push(65).unwrap();let again=available.checkout();0",
             "B002",
         ),
         (
             "shared-copy-retention",
-            "var backing=Bytes.new();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65).unwrap();i64.from(saved.len())",
+            "var backing=Bytes.new();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65).unwrap();i64.from(saved.len())",
             "B002",
         ),
         (
             "shared-readonly",
-            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
+            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
             "B004",
         ),
         (
             "collection-held",
-            "var bytes=Bytes.new();bytes.push(65).unwrap();var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease).unwrap();let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
+            "var bytes=Bytes.new();bytes.push(65).unwrap();var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
             "B002",
         ),
         (
             "collection-pool",
-            "var available=pool.Pool.new(Bytes.new());var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease).unwrap();let forwarded=relay(leases);let again=available.checkout();let _=forwarded;0",
+            "var available=pool.Pool.new(Bytes.new());var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let again=available.checkout();let _=forwarded;0",
             "B002",
         ),
         (

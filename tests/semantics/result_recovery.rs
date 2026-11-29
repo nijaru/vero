@@ -293,7 +293,7 @@ struct Held[origin a] { inner: mut[a] i64 }
 fn code[origin a](refusal: PushError[Held[origin a]]) -> AllocationError { refusal.error }
 fn run[origin a](target: mut[a] i64) -> i64 {
     var items = List[Held[origin a]].new()
-    let pending = items.push(Held { inner: mut deref target })
+    let pending = items.try_push(Held { inner: mut deref target })
     let convert: fnptr(PushError[Held[origin a]]) -> AllocationError = code
     let changed = pending.map_err[AllocationError](convert)
     let saved = move changed
@@ -484,8 +484,8 @@ fn imported_owned_loop_resumes_after_the_refused_item_without_replay() {
     );
 
     let invalid = source.replace(
-        "state.push(item).unwrap()",
-        "state.push(item).unwrap()\n                let _ = item",
+        "state.try_push(item).unwrap()",
+        "state.try_push(item).unwrap()\n                let _ = item",
     );
     assert_ne!(invalid, source);
     let entry = directory.write("main.vro", invalid);
@@ -831,8 +831,8 @@ fn select[origin data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data]
 }
 fn exchange[origin data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
     var rows: List[Row[origin data]] = List[_].new()
-    rows.push(Row { key: first }).unwrap()
-    rows.push(Row { key: second }).unwrap()
+    rows.try_push(Row { key: first }).unwrap()
+    rows.try_push(Row { key: second }).unwrap()
     let callback: fnptr(ref Row[origin data]) -> ref[data] int = borrow_key
     let saved = select[origin data,Row[origin data]](rows.view_mut(), callback)
     rows.view_mut().swap(0,1)

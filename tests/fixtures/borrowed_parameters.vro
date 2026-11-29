@@ -62,8 +62,8 @@ fn main() -> i64 {
     deref slot = 9
     assert(x == 7 and y == 9)
     var values: List[int] = List[_].new()
-    values.push(2).unwrap()
-    values.push(3).unwrap()
+    values.try_push(2).unwrap()
+    values.try_push(3).unwrap()
     set_items(mut values)
     assert(values[0] == 5 and values[1] == 8)
     0

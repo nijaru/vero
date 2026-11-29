@@ -1,7 +1,7 @@
 
-fn escape()->i64{var values:List[int]=List[_].new();values.push({return 9})}
+fn escape()->i64{var values:List[int]=List[_].new();values.try_push({return 9})}
 fn main()->i64{
-    var values:List[int]=List[_].new();values.push(values.len()).unwrap();values.push(values.len()).unwrap();
+    var values:List[int]=List[_].new();values.try_push(values.len()).unwrap();values.try_push(values.len()).unwrap();
     let _=print_int(values[0]);let _=print_int(values[1]);
     var bytes=Bytes.new();bytes.push(7).unwrap();bytes.set(0,bytes.at(0)+1);
     let _=print_u64(u64.from(bytes.at(0)));

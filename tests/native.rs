@@ -464,7 +464,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             var owned=Bytes.new()
             owned.push(88).unwrap()
             var values:List[Bytes]=List[_].new()
-            values.push(Bytes.new()).unwrap()
+            values.try_push(Bytes.new()).unwrap()
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
         pub fn identity[origin a](p:Ref[origin a])->Ref[origin a]{p}
@@ -635,7 +635,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             loop {
                 var parts:List[Bytes]=List[_].new()
                 var piece=Bytes.new();piece.push(66).unwrap()
-                parts.push(move piece).unwrap()
+                parts.try_push(move piece).unwrap()
                 break parts
             }
         }
@@ -1103,7 +1103,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
         struct Owned {data:Bytes,nested:List[Bytes]}
         fn owned()->Owned {
             var nested:List[Bytes]=List[_].new()
-            nested.push(Bytes.new()).unwrap()
+            nested.try_push(Bytes.new()).unwrap()
             Owned{data:Bytes.new(),nested:move nested}
         }
         fn consume(var owner:Owned)->Result[Owned,Fault] {
@@ -2137,7 +2137,7 @@ fn fallible_list_growth_preserves_contents_and_accepts_affine_items() {
         "main.vro",
         r#"import std.alloc.{AllocationError, PushError}
 fn insert[T](target: mut List[T], item: T) -> Result[void, PushError[T]] {
-    target.push(item)
+    target.try_push(item)
 }
 fn main() -> Result[i64, AllocationError] {
     var values: List[Bytes] = List[_].new()
@@ -2148,11 +2148,11 @@ fn main() -> Result[i64, AllocationError] {
         Err(refusal) => { return Err(refusal.error) }
     }
     let maximum: int = 9223372036854775807
-    match values.reserve(maximum) {
+    match values.try_reserve(maximum) {
         Err(AllocationError.CapacityOverflow) => {},
         _ => { return Ok(1) }
     }
-    values.reserve(8)?
+    values.try_reserve(8)?
     assert(values.len() == 1 and values[0].at(0) == 77)
     Ok(0)
 }

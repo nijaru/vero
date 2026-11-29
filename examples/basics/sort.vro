@@ -34,18 +34,11 @@ fn before_key(ref row: Row, ref key: int) -> bool {
 
 fn main() -> Result[i64, IoError] {
     var rows = List[Row].new()
-    rows.push(Row {key: 3, token: Token {id: 30}}) catch _ => {
-        return Ok(1)
-    }
-    rows.push(Row {key: 1, token: Token {id: 11}}) catch _ => {
-        return Ok(1)
-    }
-    rows.push(Row {key: 4, token: Token {id: 40}}) catch _ => {
-        return Ok(1)
-    }
-    rows.push(Row {key: 1, token: Token {id: 12}}) catch _ => {
-        return Ok(1)
-    }
+    rows.reserve(4)
+    rows.push(Row {key: 3, token: Token {id: 30}})
+    rows.push(Row {key: 1, token: Token {id: 11}})
+    rows.push(Row {key: 4, token: Token {id: 40}})
+    rows.push(Row {key: 1, token: Token {id: 12}})
     match sort.try_insertion_sort(mut rows, checked_before) {
         Err(error) => {
             print_int(error.key)?

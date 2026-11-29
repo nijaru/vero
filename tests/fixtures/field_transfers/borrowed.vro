@@ -5,8 +5,8 @@ struct Row[origin key]{key:ref[key] int,token:Token}
 struct Guard[origin a]{target:mut[a] int}
 impl[origin a] Drop for Guard[origin a]{fn drop(self:mut Guard[origin a])->void{deref self.target=deref self.target+100}}
 fn exercise[origin key](left:ref[key] int,right:ref[key] int)->Result[i64,IoError]{
-    var a:List[Row[origin key]]=List[_].new();a.push(Row{key:left,token:Token{n:1}}).unwrap()
-    var b:List[Row[origin key]]=List[_].new();b.push(Row{key:right,token:Token{n:2}}).unwrap()
+    var a:List[Row[origin key]]=List[_].new();a.try_push(Row{key:left,token:Token{n:1}}).unwrap()
+    var b:List[Row[origin key]]=List[_].new();b.try_push(Row{key:right,token:Token{n:2}}).unwrap()
     let pair=lib.views(a.view_mut(),b.view_mut())
     let first=pair.first
     let second=pair.second

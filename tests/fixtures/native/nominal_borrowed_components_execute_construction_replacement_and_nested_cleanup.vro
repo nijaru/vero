@@ -45,7 +45,7 @@ fn main()->Result[i64,IoError] {
     let token:Token[origin static]=Token{}
     print_i64(token_size(ref token))?
     var entries:List[Link]=List[_].new()
-    entries.push(Link{first:b"list",second:b"element"}).unwrap()
+    entries.try_push(Link{first:b"list",second:b"element"}).unwrap()
     print_view(entries[0].first)?
     var data=Bytes.new()
     data.push(1).unwrap()

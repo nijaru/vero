@@ -2,9 +2,9 @@ import "cursor.vro" as lending
 
 fn main() -> i64 {
     var values: List[int] = List[_].new()
-    values.push(10).unwrap()
-    values.push(20).unwrap()
-    values.push(30).unwrap()
+    values.try_push(10).unwrap()
+    values.try_push(20).unwrap()
+    values.try_push(30).unwrap()
     var cursor = lending.Cursor { remaining: Some(values.view_mut()) }
     let first = match cursor.next() {
         Some(value) => { value },
@@ -26,7 +26,7 @@ fn main() -> i64 {
         .None => { 0 },
         Some(_) => { return 94 }
     }
-    values.push(40).unwrap()
+    values.try_push(40).unwrap()
     let _ = print_int(values[0] + values[1] + values[2] + values[3])
     0
 }

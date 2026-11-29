@@ -12,7 +12,7 @@ fn main()->i64{var value=text.TextBuilder.new();value.append("é").unwrap();let 
 fn main()->Result[i64,words.TextError]{var raw=Bytes.new();raw.push(195).unwrap();raw.push(169).unwrap();let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row[origin a]{part:TextView[origin a]}
-fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
+fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.try_push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
 fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let copy=text.Text.from_view(value.view());value.append(copy.view()).unwrap();let raw=value.into_bytes();i64.from(raw.len())}"#,
         r#"import std.text

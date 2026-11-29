@@ -3,6 +3,6 @@ pub type Slots[origin p,origin data]=List[mut[p] mut[data] i64]
 pub fn forward[origin p,origin data](xs:Slots[origin p,origin data])->Slots[origin p,origin data]{xs}
 pub fn relay[origin p,origin data](xs:Slots[origin p,origin data])->Slots[origin p,origin data]{forward(xs)}
 pub fn collect[origin p,origin data](a:mut[p] mut[data] i64,b:mut[p] mut[data] i64)->Slots[origin p,origin data]{
- var xs:Slots[origin p,origin data]=List[_].new();xs.push(a).unwrap();xs.push(b).unwrap();relay(xs)
+ var xs:Slots[origin p,origin data]=List[_].new();xs.try_push(a).unwrap();xs.try_push(b).unwrap();relay(xs)
 }
 pub fn clear[origin p,origin data](xs:Slots[origin p,origin data])->Slots[origin p,origin data]{List[_].new()}
