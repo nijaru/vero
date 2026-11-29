@@ -510,7 +510,11 @@ fn main()->i64{0}
 
 #[test]
 fn drop_rejects_moved_self_and_the_wrong_target_layer() {
-    for (header, code) in [("move self:R", "parse"), ("mut self:mut R", "T001")] {
+    for (header, code) in [
+        ("move self:R", "parse"),
+        ("mut self:R", "parse"),
+        ("self:mut mut R", "T001"),
+    ] {
         let source = format!(
             "struct R{{n:i64}}\nimpl Drop for R{{fn drop({header})->void{{}}}}\nfn main()->i64{{0}}"
         );
