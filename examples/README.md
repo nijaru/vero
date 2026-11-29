@@ -61,11 +61,9 @@ original backing until the pool itself is disposed of.
 cargo run --locked -- run examples/resources/release.vro
 ```
 
-It exits zero without printing. The older examples below still exercise the
-compiler's legacy destructor-based return path; use `release()` for new code.
+It exits zero without printing.
 
-[resources/main.vro](resources/main.vro) combines a public generic
-[single-slot pool and lease](resources/pool.vro) with a
+[resources/main.vro](resources/main.vro) uses the same pool with a
 [bounded append request](resources/buffer.vro):
 
 ```sh
@@ -75,10 +73,11 @@ cargo run --locked -- run examples/resources/main.vro
 
 It prints `refused`, `AB`, `ABC`, `ABCD`, `ABCD` on separate lines and exits zero.
 A refused request returns the actual lease; retry appends AB without checking out a
-replacement. Scope cleanup returns it to the pool, so the next checkout appends C
-to the same buffer. Consuming detach returns its borrowed descriptor beyond the
-pool's metadata scope. Appending D uses that descriptor; the final line comes from
-the original backing owner after all retainers end.
+replacement. Explicit `release()` returns it to the pool, so the next checkout
+appends C to the same buffer. Consuming `detach()` leaves the pool empty and
+returns the borrowed descriptor beyond the pool's metadata scope. Appending D
+uses that descriptor; the final line comes from the original backing owner after
+all retainers end.
 
 The deliberate first refusal is a request-size limit, not an allocator failure.
 Both kinds return the same lease and leave its buffer unchanged: the helper checks
@@ -93,6 +92,10 @@ This is a finite resource protocol. It does not qualify mutable iteration, gener
 lending, fallible List growth, or the design-only pipeline.
 
 ### Checked-out buffers in a collection
+
+The next three collection examples still use the compiler's legacy
+[destructor-based return path](resources/pool.vro). Use explicit release for new
+code that returns an item to a surviving pool.
 
 [resources/leases.vro](resources/leases.vro) moves two Bytes owners into separate
 pools, collects their leases in a `List[pool.Lease[Bytes]]`, and forwards the list

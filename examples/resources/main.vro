@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 import "buffer.vro"
 
 pub fn run() -> Result[i64, IoError] {
@@ -38,8 +38,8 @@ pub fn run() -> Result[i64, IoError] {
                 }
                 print_view(lease.get().view())?
                 print_view(b"\n")?
+                lease.release()
             }
-            # The previous lease's Drop returned the same borrowed buffer.
             {
                 let lease = match available.checkout() {
                     Ok(lease) => {
@@ -59,6 +59,7 @@ pub fn run() -> Result[i64, IoError] {
                 }
                 print_view(lease.get().view())?
                 print_view(b"\n")?
+                lease.release()
             }
             let lease = match available.checkout() {
                 Ok(lease) => {
@@ -68,14 +69,7 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(6)
                 }
             }
-            match lease.detach() {
-                Ok(bytes) => {
-                    bytes
-                },
-                Err(_) => {
-                    return Ok(7)
-                }
-            }
+            lease.detach()
         }
         # Detachment outlives pool metadata, but still borrows backing.
         detached.push(68) catch _ => {

@@ -649,7 +649,12 @@ hooks and remaining fields in order. A generic void-returning call may publish l
 through its inputs; ending its argument owner does not release those surviving loans.
 Supplier-backed finite variant family output and publication are supported,
 including conditional absence, error propagation, and aliased alternative destinations.
-A current-syntax Result-based Pool/Lease implementation has native coverage for
+The [bounded buffer caller](../examples/resources/main.vro) uses a hook-free
+`Lease` with an explicit consuming `release()`. It can also detach the actual
+item, leaving the pool empty. An explicit release of a borrowed buffer ends the
+lease on the pool, but the pool still retains the backing loan. Dropping the
+lease without release destroys the item and leaves the pool empty.
+The legacy Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. Finite generic pair forwarding now
 composes with both opaque consumption and direct field cleanup of borrowed-buffer

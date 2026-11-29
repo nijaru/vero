@@ -4,14 +4,19 @@ use std::{path::Path, process::Command};
 use support::{Directory, expect};
 
 const OUTPUT: &[u8] = b"refused\nAB\nABC\nABCD\nABCD\n";
+const APPEND_CALLER: &str = include_str!("../../examples/resources/main.vro");
 
-#[test]
-fn explicit_release_ends_the_pool_loan_but_retains_the_backing() {
-    let directory = Directory::new();
+fn explicit_pool(directory: &Directory) {
     directory.write(
         "explicit_pool.vro",
         include_str!("../../examples/resources/explicit_pool.vro"),
     );
+}
+
+#[test]
+fn explicit_release_ends_the_pool_loan_but_retains_the_backing() {
+    let directory = Directory::new();
+    explicit_pool(&directory);
     let source = include_str!("../../examples/resources/release.vro");
     let binary = directory.build(source, "explicit-release");
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -45,34 +50,88 @@ fn explicit_release_ends_the_pool_loan_but_retains_the_backing() {
     }
 }
 
-fn libraries(directory: &Directory) {
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
+#[test]
+fn generic_drop_of_a_lease_destroys_the_item_and_leaves_the_pool_empty() {
+    let directory = Directory::new();
+    explicit_pool(&directory);
+    let source = r#"
+import "explicit_pool.vro" as loans
+
+struct Ticket[origin a] { count: mut[a] int }
+impl [origin a] Drop for Ticket[origin a] {
+    fn drop(self: mut Self) {
+        deref self.count += 1
+        let _ = print_int(deref self.count)
+    }
+}
+
+fn dispose[T](value: T) { drop(value) }
+
+fn main() -> i64 {
+    var count = 0
+    var pool = loans.Pool.new(Ticket {count: mut count})
+    let lease = pool.checkout().unwrap()
+    dispose(lease)
+    match pool.checkout() {
+        Err(loans.Unavailable.Empty) => { let _ = print_int(2) },
+        Ok(_) => { assert(false) },
+    }
+    drop(pool)
+    assert(count == 1)
+    0
+}
+"#;
+    let binary = directory.build(source, "generic-lease-disposal");
+    expect(&Command::new(binary).output().unwrap(), 0, b"1\n2\n", b"");
+
+    let held = source.replace(
+        "    dispose(lease)",
+        "    let held = lease.get()\n    dispose(lease)\n    assert(deref held.count == 0)",
     );
+    let error = vero::compile(&directory.write("held-while-disposing.vro", held))
+        .err()
+        .expect("generic drop cannot consume an owner with a live getter");
+    assert!(
+        error.contains(": B002:") && error.contains("dispose(lease)"),
+        "{error}"
+    );
+}
+
+fn append_libraries(directory: &Directory) {
+    explicit_pool(directory);
     directory.write(
         "buffer.vro",
         include_str!("../../examples/resources/buffer.vro"),
     );
 }
 
+fn libraries(directory: &Directory) {
+    directory.write(
+        "pool.vro",
+        include_str!("../../examples/resources/pool.vro"),
+    );
+}
+
 #[test]
 fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
-    for (file, source, output) in [
+    for (file, source, output, install) in [
         (
             "main.vro",
-            include_str!("../../examples/resources/main.vro"),
+            APPEND_CALLER,
             OUTPUT,
+            append_libraries as fn(&Directory),
         ),
         (
             "leases.vro",
             include_str!("../../examples/resources/leases.vro"),
             &b"A\nA\nB\n"[..],
+            libraries,
         ),
         (
             "views.vro",
             include_str!("../../examples/resources/views.vro"),
             &b"A\nA\nB\nA\nAC\nBD\n"[..],
+            libraries,
         ),
     ] {
         let directory = Directory::new();
@@ -83,7 +142,7 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
         expect(&Command::new(binary).output().unwrap(), 0, output, b"");
 
         // Exercise the same public source through an imported helper twice.
-        libraries(&directory);
+        install(&directory);
         directory.write("workload.vro", source);
         let binary = directory.build(
             include_str!("../fixtures/resources_example/published_resource_program_and_modular_forwarding_preserve_actual_owners.vro"),
@@ -91,6 +150,42 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
         );
         let expected = output.repeat(2);
         expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
+    }
+}
+
+#[test]
+fn explicit_append_protocol_retains_the_actual_backing_and_lease_loans() {
+    let directory = Directory::new();
+    append_libraries(&directory);
+    for (name, before, after, operation) in [
+        (
+            "released-backing",
+            "                lease.release()",
+            "                lease.release()\n                backing.push(70).unwrap()",
+            "backing.push(70)",
+        ),
+        (
+            "held-getter",
+            "            lease.detach()",
+            "            let held = lease.get()\n            let detached = lease.detach()\n            assert(held.len() == 3)\n            detached",
+            "lease.detach()",
+        ),
+        (
+            "refused-live",
+            "                let buffer.Refused {item: lease, error} = refused",
+            "                let again = available.checkout()\n                let buffer.Refused {item: lease, error} = refused",
+            "available.checkout()",
+        ),
+    ] {
+        let source = APPEND_CALLER.replacen(before, after, 1);
+        assert_ne!(source, APPEND_CALLER);
+        let error = vero::compile(&directory.write(&format!("{name}.vro"), source))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {name}"));
+        assert!(
+            error.contains(": B002:") && error.contains(operation),
+            "{name}: {error}"
+        );
     }
 }
 
@@ -251,7 +346,7 @@ fn main()->i64{
 }
 
 #[test]
-fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
+fn legacy_resource_api_retains_affinity_and_readonly_access() {
     let directory = Directory::new();
     libraries(&directory);
     for (name, body, code) in [
@@ -296,11 +391,6 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
             "B002",
         ),
         (
-            "refused",
-            "var backing=Bytes.new();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();i64.from(refused.item.get().len())",
-            "B002",
-        ),
-        (
             "backing",
             "var backing=Bytes.new();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65).unwrap();match available.checkout(){Ok(lease)=>{i64.from(lease.get().len())},Err(_)=>{1}}",
             "B002",
@@ -308,7 +398,7 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
     ] {
         let file = directory.write(
             &format!("{name}.vro"),
-            format!("import \"pool.vro\"\nimport \"buffer.vro\"\nfn relay[T](items:List[T])->List[T]{{items}}\nfn main()->i64{{{body}}}"),
+            format!("import \"pool.vro\"\nfn relay[T](items:List[T])->List[T]{{items}}\nfn main()->i64{{{body}}}"),
         );
         let error = vero::compile(&file)
             .err()

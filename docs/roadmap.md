@@ -548,7 +548,11 @@ projections remain outside the baseline.
 2. Enforce non-publishing `Drop` ([Chapter 4](spec/04-control-and-errors.md#non-publishing-drop))
    transitively via public writable reach, retiring the complex correlated
    Drop-publication routing in the checker. Migrate `Pool`/`Lease` witnesses to
-   explicit `release()` / `with_lease` + `@must_use`.
+   explicit `release()` / `with_lease` + `@must_use`. The bounded buffer caller
+   now releases explicitly. The legacy collection routes still need a way to
+   extract actual affine members or a migrated protocol that keeps them out of
+   indexed storage: `members[i].release()` cannot move a lease out of a `List`.
+   Generic disposal is not a substitute for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 import std.alloc.AllocationError
 
 pub enum AppendError {

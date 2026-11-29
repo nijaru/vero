@@ -26,6 +26,10 @@ impl [T] Pool[T] {
 }
 
 impl [origin pool, T] Lease[origin pool, T] {
+    pub fn get[origin call](self: ref[call] Self) -> ref[call] T {
+        ref self.item
+    }
+
     pub fn get_mut[origin call](self: mut[call] Self) -> mut[call] T {
         mut self.item
     }
@@ -33,5 +37,11 @@ impl [origin pool, T] Lease[origin pool, T] {
     pub fn release(self: Self) {
         let Self {pool, item} = self
         pool.free = Some(item)
+    }
+
+    # Keep the item and leave the pool empty.
+    pub fn detach(self: Self) -> T {
+        let Self {pool: _, item} = self
+        item
     }
 }
