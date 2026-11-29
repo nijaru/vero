@@ -555,7 +555,10 @@ projections remain outside the baseline.
    now releases explicitly. The legacy collection routes still need a way to
    extract actual affine members or a migrated protocol that keeps them out of
    indexed storage: `members[i].release()` cannot move a lease out of a `List`.
-   Generic disposal is not a substitute for release.
+   For `List.pop`, qualify an exact transfer into `Option[T]` and the continuing
+   population, including the empty case. The cleanup member binder alone cannot
+   remove one member's loans from the residual population while preserving those
+   of its peers. Generic disposal is not a substitute for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

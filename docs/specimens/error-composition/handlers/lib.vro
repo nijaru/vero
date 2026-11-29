@@ -3,20 +3,20 @@
 struct Guard[origin a] { count: mut[a] int, value: int }
 
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(mut self: Self) { deref self.count += 1 }
+    fn drop(self: mut Self) { deref self.count += 1 }
 }
 
 impl[origin a] Guard[origin a] {
-    fn attempt(ref self: Self, fail: bool) -> Result[int, void] {
+    fn attempt(self: ref Self, fail: bool) -> Result[int, void] {
         if fail { Err(()) } else { Ok(self.value) }
     }
 
-    fn rejected(ref self: Self) -> Result[never, void] { Err(()) }
+    fn rejected(self: ref Self) -> Result[never, void] { Err(()) }
 
-    fn checked(ref self: Self) -> Result[ref int, void] { Ok(ref self.value) }
+    fn checked(self: ref Self) -> Result[ref int, void] { Ok(ref self.value) }
 }
 
-fn observe(value: int, ref count: int) -> int { value + count }
+fn observe(value: int, count: ref int) -> int { value + deref count }
 
 fn error_head_cleanup() -> int {
     var cleaned: int = 0
@@ -39,9 +39,9 @@ fn accept(earlier: Guard, value: int) -> int {
     value
 }
 
-fn accept_view(earlier: Guard, ref value: int) -> int {
+fn accept_view(earlier: Guard, value: ref int) -> int {
     if deref earlier.count != 0 { return -1 }
-    value
+    deref value
 }
 
 fn nested_head() -> bool {
@@ -60,8 +60,8 @@ fn successful_arguments() -> Result[bool, void] {
     Ok(answer == 7 and outer == 1 and inner == 1)
 }
 
-fn reject_after(ref value: int) -> Result[never, void] {
-    let _ = value
+fn reject_after(value: ref int) -> Result[never, void] {
+    let _ = deref value
     Err(())
 }
 
