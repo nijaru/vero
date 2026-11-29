@@ -5,6 +5,46 @@ use support::{Directory, expect};
 
 const OUTPUT: &[u8] = b"refused\nAB\nABC\nABCD\nABCD\n";
 
+#[test]
+fn explicit_release_ends_the_pool_loan_but_retains_the_backing() {
+    let directory = Directory::new();
+    directory.write(
+        "explicit_pool.vro",
+        include_str!("../../examples/resources/explicit_pool.vro"),
+    );
+    let source = include_str!("../../examples/resources/release.vro");
+    let binary = directory.build(source, "explicit-release");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let release = "    lease.release()";
+    for (name, source, code, operation) in [
+        (
+            "backing-live",
+            source.replacen(release, "    lease.release()\n    data = 0", 1),
+            "B002",
+            "data = 0",
+        ),
+        (
+            "lease-moved",
+            source.replacen(release, "    lease.release()\n    lease.release()", 1),
+            "B001",
+            "lease.release()",
+        ),
+        (
+            "implicit-discard",
+            source.replace(release, "    lease;"),
+            "T003",
+            "must-use",
+        ),
+    ] {
+        let error = vero::compile(&directory.write(&format!("{name}.vro"), source))
+            .err()
+            .expect("the invalid release variant must be rejected");
+        assert!(error.contains(&format!(": {code}:")), "{name}: {error}");
+        assert!(error.contains(operation), "{name}: {error}");
+    }
+}
+
 fn libraries(directory: &Directory) {
     directory.write(
         "pool.vro",

@@ -1,0 +1,37 @@
+pub enum Unavailable {
+    Empty,
+}
+
+pub struct Pool[T] {
+    free: Option[T],
+}
+
+@must_use
+pub struct Lease[origin pool, T] {
+    pool: mut[pool] Pool[T],
+    item: T,
+}
+
+impl [T] Pool[T] {
+    pub fn new(item: T) -> Pool[T] {
+        Pool {free: Some(item)}
+    }
+
+    pub fn checkout[origin pool](self: mut[pool] Pool[T]) -> Result[Lease[origin pool, T], Unavailable] {
+        match replace(mut self.free, None) {
+            Some(item) => Ok(Lease {pool: self, item}),
+            .None => Err(Unavailable.Empty),
+        }
+    }
+}
+
+impl [origin pool, T] Lease[origin pool, T] {
+    pub fn get_mut[origin call](self: mut[call] Lease[origin pool, T]) -> mut[call] T {
+        mut self.item
+    }
+
+    pub fn release(self: Lease[origin pool, T]) {
+        let Lease {pool, item} = self
+        pool.free = Some(item)
+    }
+}

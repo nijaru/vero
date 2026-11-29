@@ -51,6 +51,19 @@ pointer with a concrete error type, not a capturing or generic-error callback.
 
 ## Borrowed resources and owned recovery
 
+Start with [resources/release.vro](resources/release.vro) for the selected
+explicit-release pattern. A generic [`Lease`](resources/explicit_pool.vro)
+returns the actual item through its consuming `release()` method. The pool is
+available for another checkout immediately; it still retains the loan of the
+original backing until the pool itself is disposed of.
+
+```sh
+cargo run --locked -- run examples/resources/release.vro
+```
+
+It exits zero without printing. The older examples below still exercise the
+compiler's legacy destructor-based return path; use `release()` for new code.
+
 [resources/main.vro](resources/main.vro) combines a public generic
 [single-slot pool and lease](resources/pool.vro) with a
 [bounded append request](resources/buffer.vro):

@@ -1,0 +1,22 @@
+import "explicit_pool.vro" as loans
+
+fn main() -> i64 {
+    var data = 7
+    var pool = loans.Pool.new(mut data)
+
+    var lease = pool.checkout().unwrap()
+    let slot = lease.get_mut()
+    deref deref slot += 5
+    lease.release()
+
+    # Release ends the lease on the pool, but the pool still borrows data.
+    var again = pool.checkout().unwrap()
+    let slot = again.get_mut()
+    let observed = deref deref slot
+    again.release()
+    assert(observed == 12)
+
+    drop(pool)
+    assert(data == 12)
+    0
+}
