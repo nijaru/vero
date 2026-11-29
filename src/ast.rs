@@ -255,8 +255,6 @@ pub struct FunctionHeader {
 pub struct Param {
     pub name: String,
     pub mutable: bool,
-    // The type is already normalized to a reference for a target binding.
-    pub target_binding: bool,
     pub ty: TypeExpr,
     pub span: Span,
 }

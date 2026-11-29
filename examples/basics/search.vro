@@ -1,7 +1,7 @@
 import "search_algorithm.vro" as search
 
-fn less(ref left: int, ref right: int) -> bool {
-    left < right
+fn less(left: ref int, right: ref int) -> bool {
+    deref left < deref right
 }
 
 fn main() -> Result[i64, IoError] {

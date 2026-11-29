@@ -167,10 +167,10 @@ fn compound_assignment_rejects_conflicts_and_nonprimitive_targets() {
             "x += 2",
         ),
         (
-            "fn bad(ref x: int) { x += 1 }",
+            "fn bad(x: ref int) { deref x += 1 }",
             "B004",
             "modification requires",
-            "x += 1",
+            "deref x += 1",
         ),
         (
             "fn bad(var x: mut int) { x += 1 }",

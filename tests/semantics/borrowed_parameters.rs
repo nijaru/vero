@@ -3,7 +3,7 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 
 #[test]
-fn target_parameters_share_the_reference_abi_and_preserve_replacement_cleanup() {
+fn reference_parameters_preserve_descriptor_access_and_replacement_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(
         include_str!("../fixtures/borrowed_parameters.vro"),
@@ -18,43 +18,49 @@ fn target_parameters_share_the_reference_abi_and_preserve_replacement_cleanup() 
 }
 
 #[test]
-fn target_parameters_do_not_expose_the_hidden_slot_or_erase_loans() {
+fn reference_parameters_distinguish_slots_from_targets_and_retain_loans() {
     for (source, code, message, operation) in [
         (
-            "fn invalid(ref value: i64) { value = 3 }",
+            "fn invalid(value: ref i64) { deref value = 3 }",
             "B004",
             "modification requires",
-            "value = 3",
+            "deref value = 3",
         ),
         (
-            "fn invalid(mut value: Bytes) -> Bytes { value }",
+            "fn invalid(value: mut Bytes) -> Bytes { deref value }",
             "B001",
             "cannot extract ownership from borrowed storage",
-            "value }",
+            "deref value",
         ),
         (
-            "fn invalid(ref slot: mut i64) { deref slot = 3 }",
+            "fn invalid(slot: ref mut i64) { deref deref slot = 3 }",
             "B004",
             "modification requires",
-            "deref slot = 3",
+            "deref deref slot = 3",
         ),
         (
-            "fn invalid(mut value: int) { let child = mut value; value = 4; deref child = 2 }",
+            "fn invalid(value: mut int) { let child = mut deref value; deref value = 4; deref child = 2 }",
             "B002",
             "live loan",
-            "value = 4",
+            "deref value = 4",
         ),
         (
-            "fn relay(ref x: int) -> ref int { ref x }; fn escape() -> ref[static] int { relay(42) }",
+            "fn relay(x: ref int) -> ref int { x }; fn escape() -> ref[static] int { relay(42) }",
             "B003",
             "does not outlive",
             "relay(42)",
         ),
         (
-            "fn invalid(mut value: int) -> mut int { value }",
+            "fn invalid(value: mut int) -> int { value }",
             "T001",
-            "found int",
+            "found mut",
             "value }",
+        ),
+        (
+            "fn invalid[origin a](value: mut[a] int, other: mut[a] int) { value = other }",
+            "B004",
+            "modification requires",
+            "value = other",
         ),
     ] {
         rejected_at(source, code, message, operation);
@@ -197,14 +203,41 @@ fn retired_local_and_pattern_prefixes_reject_in_compiler_and_formatter() {
 }
 
 #[test]
-fn formatter_preserves_the_side_of_the_colon_that_has_the_access_prefix() {
+fn retired_parameter_prefixes_reject_in_compiler_and_formatter() {
+    for (source, operation) in [
+        ("fn f(ref x: int) {}", "ref x"),
+        ("fn f(x: ref int, mut y: int) {}", "mut y"),
+        ("fn f[origin a](var ref[a] x: int) {}", "ref[a] x"),
+        ("struct A {}\nimpl A { fn f(mut self: A) {} }", "mut self"),
+        (
+            "trait T { fn f[origin a](ref[a] self: Self) -> int }",
+            "ref[a] self",
+        ),
+        (
+            "trait T { fn f(self: mut Self) }\nstruct A {}\nimpl T for A { fn f[origin a](mut[a] self: Self) {} }",
+            "mut[a] self",
+        ),
+    ] {
+        let message = "borrowed parameter prefixes are retired";
+        rejected_at(source, "parse", message, operation);
+        let diagnostic = vero::format_source(source).unwrap_err();
+        assert_eq!(diagnostic.code, "parse");
+        assert!(diagnostic.message.contains(message), "{diagnostic:?}");
+    }
+}
+
+#[test]
+fn formatter_preserves_reference_parameter_types_and_slot_writability() {
     let formatted = vero::format_source(
-        "fn lend[origin a](mut[a]   value: int)->mut[a] int {mut value}\n\
-         fn forward[origin a](value:mut[a]int)->mut[a]int{value}",
+        "trait Read {fn read[origin a](self:ref[a]Self)->int}\n\
+         fn forward[origin a](var value:mut[a]int,next:mut[a]int)->mut[a]int{value=next;value}",
     )
     .unwrap();
-    assert!(formatted.contains("(mut[a] value: int)"), "{formatted}");
-    assert!(formatted.contains("(value: mut[a] int)"), "{formatted}");
+    assert!(formatted.contains("(self: ref[a] Self)"), "{formatted}");
+    assert!(
+        formatted.contains("(var value: mut[a] int, next: mut[a] int)"),
+        "{formatted}"
+    );
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     vero::check_source(&formatted).unwrap();
 }

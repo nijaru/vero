@@ -1169,12 +1169,7 @@ impl<'a> FunctionChecker<'a> {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
-                if self.flow.is_target_parameter(id) {
-                    let descriptor = self.local_expression(id, span, true)?;
-                    self.dereference(descriptor, span, reading)?
-                } else {
-                    self.local_expression(id, span, reading)?
-                }
+                self.local_expression(id, span, reading)?
             }
             ast::ExprKind::Borrow { exclusive, place } => {
                 let value = self.expr_access(place, None, false)?;

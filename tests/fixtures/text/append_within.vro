@@ -1,9 +1,9 @@
 import std.alloc
 import std.text
 
-fn append_amp_escaped(mut output: text.TextBuilder, input: TextView, mut calls: int)
+fn append_amp_escaped(output: mut text.TextBuilder, input: TextView, calls: mut int)
 -> Result[void, alloc.AllocationError] {
-    calls += 1
+    deref calls += 1
     let bytes = input.as_bytes()
     var start: int = 0
     var index: int = 0
@@ -18,15 +18,15 @@ fn append_amp_escaped(mut output: text.TextBuilder, input: TextView, mut calls: 
     output.try_append(input.slice(start, input.len()))
 }
 
-fn duplicate(mut output: text.TextBuilder, start: int, end: int) -> Result[void, text.AppendWithinError] {
+fn duplicate(output: mut text.TextBuilder, start: int, end: int) -> Result[void, text.AppendWithinError] {
     output.try_append_within(start, end)
 }
 
-fn render(input: TextView, mut calls: int) -> text.Text {
+fn render(input: TextView, calls: mut int) -> text.Text {
     var output = text.TextBuilder.new()
     output.append("one=")
     let start = output.view().len()
-    append_amp_escaped(mut output, input, mut calls).unwrap()
+    append_amp_escaped(mut output, input, calls).unwrap()
     let end = output.view().len()
     output.append("|two=")
     duplicate(mut output, start, end) catch refused => {

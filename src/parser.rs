@@ -778,36 +778,20 @@ impl<'a> Parser<'a> {
             }
             let mutable = self.eat(&Kind::Var).is_some();
             self.newlines();
-            let target = if matches!(self.peek().kind, Kind::Ref | Kind::Mut) {
-                if mutable {
-                    return Err(self.error("a borrowed target parameter cannot be declared var"));
-                }
-                Some(self.access_prefix(true)?)
-            } else {
-                None
-            };
+            if matches!(self.peek().kind, Kind::Ref | Kind::Mut) {
+                return Err(self.error(
+                    "borrowed parameter prefixes are retired; write name: ref T or name: mut T",
+                ));
+            }
             let (name, _) = self.name()?;
             self.newlines();
             self.expect(&Kind::Colon, "':' after parameter name")?;
             self.newlines();
-            let mut ty = self.ty(true)?;
+            let ty = self.ty(true)?;
             let span = param_start.join(ty.span);
-            let target_binding = target.is_some();
-            if let Some((start, exclusive, origin)) = target {
-                ty = TypeExpr {
-                    span: start.join(ty.span),
-                    kind: TypeExprKind::Reference {
-                        origin,
-                        exclusive,
-                        referent: Box::new(ty),
-                    },
-                };
-                nesting::check(nesting::Node::Type(&ty))?;
-            }
             params.push(Param {
                 name,
                 mutable,
-                target_binding,
                 ty,
                 span,
             });
@@ -3945,7 +3929,8 @@ pub fn handle(var
     #[test]
     fn retired_parameter_modes_reject_at_the_source_boundary() {
         for prefix in [
-            "move", "move mut", "mut move", "read", "take", "var mut", "var ref",
+            "move", "move mut", "mut move", "read", "take", "var mut", "var ref", "mut", "ref",
+            "mut[a]", "ref[a]",
         ] {
             let text = format!("fn f({prefix} x:i64)->void{{}}");
             assert_eq!(parse(&text, 0).unwrap_err().code, "parse", "{text}");

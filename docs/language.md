@@ -809,20 +809,18 @@ reference access:
 | `var x: T` | Own T in writable local storage |
 | `x: ref T` | Own a shared descriptor; access T through that descriptor |
 | `x: mut T` | Own an exclusive descriptor; mutate T without replacing x |
-| `ref x: T` | Take a shared descriptor and bind `x` to its target |
-| `mut x: T` | Take an exclusive descriptor and bind `x` to its writable target |
 
 Owning inputs copy when Copy is proved, otherwise transfer the whole affine owner.
-Replacing a parameter's local descriptor slot requires `var`; this never replaces
-the caller's descriptor slot. A descriptor does not own or destroy its referent.
-`move` parameter prefixes reject.
+Reference parameters bind the descriptor, not its target. Use `deref x` to access
+one referent layer, or use automatic projection for fields, indexing and borrowed
+method receivers. Replacing a parameter's own descriptor slot requires `var`;
+replacing the caller's descriptor requires access to its actual slot (for example,
+through a `slot: mut mut T` parameter). A descriptor does not own or destroy its
+referent.
 
-The legacy target parameter spelling changes what the body names, not how callers
-pass the input. `ref[a] x: T` has the same input type as `x: ref[a] T`, including
-for methods and function pointers. The name exposes one reference layer: bare `x`
-can copy a Copy target but cannot move out of borrowed storage. Assignment to a
-writable target updates its contents, not the hidden descriptor. Target parameters
-cannot be declared `var`.
+The compiler and formatter reject `ref x: T`, `mut x: T`, and their
+origin-annotated forms in function, method and trait headers. Write the reference
+type after the colon, as in `x: ref[a] T`. `move` parameter prefixes also reject.
 
 Local bindings always name values, including reference descriptors. The
 `let ref name` and `let mut name` prefixes are rejected. A binding annotation
@@ -841,8 +839,10 @@ immutable. Use `values.view()` or `values.view_mut()` to bind a borrowed List
 slice. Binding a descriptor does not extend the life of its backing owner.
 
 ```vero
-fn size(ref input: Bytes) -> int { input.len() }
-fn append(mut input: Bytes, byte: u8) -> Result[void, alloc.PushError[u8]] { input.push(byte) }
+import std.alloc
+
+fn size(input: ref Bytes) -> int { input.len() }
+fn append(input: mut Bytes, byte: u8) -> Result[void, alloc.PushError[u8]] { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
 fn mark(var input: Bytes) -> Bytes { input.set(0, 65); input }
 ```
@@ -880,8 +880,6 @@ descriptor place `p` lends a child for the call; `move p` transfers it. An alrea
 computed descriptor transfers normally. Borrowing owned storage exclusively still
 requires `mut place` (except for dot-receiver adjustment). Local initialization,
 assignment, returns and bare generic `T` inputs do not implicitly reborrow.
-Only the legacy target parameter spelling exposes the referent directly;
-local and pattern bindings expose the descriptor.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses), an implicit exclusive reborrow, and an exclusive
 dot-receiver adjustment. Record and tuple literals also reserve a direct
@@ -985,18 +983,19 @@ write or a loan still live at activation rejects. Rebinding an independent
 reference slot during the RHS does not retarget the update. An early RHS exit
 cancels the reservation before cleanup and leaves the update unperformed.
 
-The place must have the exact primitive type: use `deref p += 1` for an ordinary
-reference descriptor or `x += 1` for a legacy exclusive target parameter. Numeric types,
-mixed-width shift counts and traps follow the corresponding binary operators.
+The place must have the exact primitive type: use `deref p += 1` to update a scalar
+through an exclusive reference descriptor. Numeric types, mixed-width shift counts
+and traps follow the corresponding binary operators.
 User-defined [compound assignment traits](spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn) are
 not implemented.
 
 `replace[T](target: mut T,value: T) -> T` returns the initialized target's old
 owner while installing the new owner without destruction. `swap[T](left: mut T,
-right: mut T) -> void` exchanges nonoverlapping initialized storage. Supply explicit
-references: `replace(mut value,next)` or a final owned `target` descriptor; use
-`mut deref target` when retaining that descriptor. Exchanging reference descriptor slots
-uses `swap(mut first,mut second)`, not a pointee exchange.
+right: mut T) -> void` exchanges nonoverlapping initialized storage. Use
+`replace(mut value,next)` to lend owned storage, `replace(target,next)` to reborrow an
+existing descriptor's referent, or `replace(move target,next)` to transfer the
+descriptor. Exchanging reference descriptor slots uses `swap(mut first,mut second)`,
+not a pointee exchange.
 
 Exchange preserves invariant embedded origins; its outer reference origins are
 independent. Incoming and displaced values must be ready, including their embedded

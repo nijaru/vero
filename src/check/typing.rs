@@ -1019,15 +1019,7 @@ impl Elaborator<'_> {
             },
             ast::ExprKind::Name(name) => {
                 if let Some(id) = self.flow.local(syntax) {
-                    let ty = &self.facts.locals[&id];
-                    if self.flow.is_target_parameter(id) {
-                        let Ty::Reference { referent, .. } = ty else {
-                            unreachable!("normalized target binding")
-                        };
-                        *referent.clone()
-                    } else {
-                        ty.clone()
-                    }
+                    self.facts.locals[&id].clone()
                 } else if let Some(constructor) = self.values.constructor(
                     &syntax.path().expect("name path"),
                     span,

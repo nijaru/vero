@@ -157,13 +157,13 @@ pub struct Rows[origin doc] {
 
 pub trait Iterator {
     type Item
-    fn next(mut self: Self) -> Option[Self.Item]
+    fn next(self: mut Self) -> Option[Self.Item]
 }
 
 impl [origin doc] Iterator for Rows[origin doc] {
     type Item = RowView[origin doc]
 
-    fn next(mut self: Self) -> Option[Self.Item] {
+    fn next(self: mut Self) -> Option[Self.Item] {
         self.next_row()
     }
 }

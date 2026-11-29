@@ -138,10 +138,7 @@ impl Plan {
             TypeExprKind::Named { args, .. } => {
                 self.arguments(args.as_deref().unwrap_or(&[]), tokens)
             }
-            TypeExprKind::Reference { referent, .. } => {
-                self.prefixes(ty.span.start, referent.span.start, tokens);
-                self.ty(referent, tokens);
-            }
+            TypeExprKind::Reference { referent, .. } => self.ty(referent, tokens),
         }
     }
 

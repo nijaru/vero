@@ -2,7 +2,7 @@ struct Guard[origin data] {
     slot: mut[data] i64
 }
 impl[origin data] Drop for Guard[origin data] {
-    fn drop(mut self: Guard[origin data]) {
+    fn drop(self: mut Guard[origin data]) {
         deref self.slot += 1
         let _ = print_i64(deref self.slot)
     }
@@ -11,7 +11,7 @@ struct Token {
     tag: i64
 }
 impl Drop for Token {
-    fn drop(mut self: Token) {
+    fn drop(self: mut Token) {
         let _ = print_i64(self.tag)
     }
 }
@@ -28,8 +28,8 @@ fn canceled() -> Result[int, i64] {
     }
     Ok(0)
 }
-fn double(mut x: int) {
-    x += x
+fn double(x: mut int) {
+    deref x += deref x
 }
 fn main() -> Result[i64, IoError] {
     var values: List[int] = List[_].new()

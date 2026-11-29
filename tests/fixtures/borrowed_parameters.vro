@@ -2,45 +2,45 @@ struct Token {
     id: i64
 }
 impl Drop for Token {
-    fn drop(mut self: Token) {
+    fn drop(self: mut Token) {
         let _ = print_i64(self.id)
     }
 }
 impl Token {
-    fn update(mut self: Token, next: i64) {
-        self = {
+    fn update(self: mut Token, next: i64) {
+        deref self = {
             let _ = print_i64(90)
             Token {id: next}
         }
     }
-    fn inspect(ref self: Token) -> i64 {
+    fn inspect(self: ref Token) -> i64 {
         self.id
     }
 }
-fn read[T: Copy](ref value: T) -> T {
-    value
+fn read[T: Copy](value: ref T) -> T {
+    deref value
 }
-fn lend[origin a, T](mut[a] value: T) -> mut[a] T {
-    mut value
+fn lend[origin a, T](value: mut[a] T) -> mut[a] T {
+    mut deref value
 }
 fn transport[origin a, T](reference: mut[a] T) -> mut[a] T {
     reference
 }
-fn overwrite(mut value: int) {
-    let child = mut value
-    value = {
+fn overwrite(value: mut int) {
+    let child = mut deref value
+    deref value = {
         deref child = 3
         4
     }
 }
-fn set_items(mut values: Slice[int]) {
+fn set_items(values: mut Slice[int]) {
     values[{
         values[1] = 8
         0
     }] = 5
 }
-fn swap_slot[origin a, T](mut slot: mut[a] T, next: mut[a] T) -> mut[a] T {
-    replace(mut slot, next)
+fn swap_slot[origin a, T](slot: mut mut[a] T, next: mut[a] T) -> mut[a] T {
+    replace(slot, move next)
 }
 fn main() -> i64 {
     var token = Token {id: 1}
@@ -48,7 +48,7 @@ fn main() -> i64 {
     assert(token.inspect() == 2)
     let new = lend(mut token)
     new.update(3)
-    let moved = transport(new)
+    let moved = transport(move new)
     assert(moved.inspect() == 3)
     let copy: fnptr(ref i64) -> i64 = read[i64]
     assert(copy(token.id) == 3)

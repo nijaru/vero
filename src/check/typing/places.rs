@@ -9,15 +9,6 @@ impl Elaborator<'_> {
     ) -> Option<crate::check::flow::LocalPlace> {
         // Fat-reference dereference keeps the descriptor slot as its recipe.
         // Thin indirections instead select their referent address before effects.
-        if matches!(self.resolved(self.facts.ty(base.span)), Ty::Slice(_))
-            && let Some(local) = self.flow.local(base)
-            && self.flow.is_target_parameter(local)
-        {
-            return Some(crate::check::flow::LocalPlace {
-                local,
-                fields: vec![],
-            });
-        }
         let preparation = match &base.kind {
             ast::ExprKind::Deref(inner)
                 if matches!(self.resolved(self.facts.ty(base.span)), Ty::Slice(_)) =>
@@ -41,14 +32,14 @@ impl Elaborator<'_> {
     ) -> Option<crate::check::flow::LocalPlace> {
         use crate::ir::borrowing::Component;
         match &syntax.kind {
-            ast::ExprKind::Name(_) => self
-                .flow
-                .local(syntax)
-                .filter(|&local| !self.flow.is_target_parameter(local))
-                .map(|local| crate::check::flow::LocalPlace {
-                    local,
-                    fields: vec![],
-                }),
+            ast::ExprKind::Name(_) => {
+                self.flow
+                    .local(syntax)
+                    .map(|local| crate::check::flow::LocalPlace {
+                        local,
+                        fields: vec![],
+                    })
+            }
             ast::ExprKind::Field(base, _) | ast::ExprKind::Bracket { base, .. } => {
                 let mut place = self.direct_local_place(base)?;
                 let component = match &syntax.kind {

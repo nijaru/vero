@@ -566,11 +566,12 @@ implementation order, not another specification.
 
 ### Source migration is semantic, not textual
 
-Local and pattern bindings now name reference descriptors rather than implicit
-targets. The remaining source migration retires legacy target parameters and
-adds [call-only implicit exclusive reborrowing](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing).
-Keep explicit `move` at calls where descriptor transfer is intended; migrate
-the standard library, callers, diagnostics, and tests together.
+Parameters, locals and pattern bindings now name reference descriptors rather
+than implicit targets. Implemented calls use
+[call-only implicit exclusive reborrowing](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
+at independently known exclusive inputs. Keep explicit `move` at those calls
+where descriptor transfer is intended; future call routes must preserve that
+distinction.
 
 ## 3. Complete ordinary abstraction and borrowing
 

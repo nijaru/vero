@@ -27,7 +27,6 @@ pub(super) struct Flow {
     indices: BTreeSet<Span>,
     index_metadata_places: BTreeMap<Span, LocalPlace>,
     local_places: BTreeMap<Span, LocalPlace>,
-    target_parameters: BTreeSet<usize>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
@@ -52,9 +51,6 @@ impl Flow {
         };
         for (id, parameter) in function.params.iter().enumerate() {
             resolver.scopes[0].insert(parameter.name.clone(), id);
-            if parameter.target_binding {
-                resolver.flow.target_parameters.insert(id);
-            }
         }
         resolver.block(&function.body)?;
         resolver.flow.next = resolver.next;
@@ -157,10 +153,6 @@ impl Flow {
         self.block(body, Live::new());
     }
 
-    pub fn is_target_parameter(&self, local: usize) -> bool {
-        self.target_parameters.contains(&local)
-    }
-
     pub fn local(&self, expression: &ast::Expr) -> Option<usize> {
         match &expression.kind {
             ExprKind::Name(_) => self.uses.get(&expression.span).copied(),
@@ -220,9 +212,7 @@ impl Flow {
                             .all(|part| matches!(part, Component::Field(_)))
                     {
                         live.kill(place.local, &place.fields);
-                    } else if let Some(id) = self.local(target)
-                        && !self.is_target_parameter(id)
-                    {
+                    } else if let Some(id) = self.local(target) {
                         live.remove(&id);
                     }
                     // The address is evaluated after the prepared RHS. Its
@@ -290,14 +280,7 @@ impl Flow {
 
     fn address(&mut self, expression: &ast::Expr, mut live: Live) -> Live {
         match &expression.kind {
-            ExprKind::Name(_) => {
-                if let Some(id) = self.local(expression)
-                    && self.is_target_parameter(id)
-                {
-                    live.demand_at(id, &[], expression.span);
-                }
-                live
-            }
+            ExprKind::Name(_) => live,
             ExprKind::Field(base, _) if self.local_places.contains_key(&expression.span) => {
                 self.place_address(base, live)
             }

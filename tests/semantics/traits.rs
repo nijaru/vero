@@ -174,7 +174,7 @@ fn associated_item_keeps_its_backing_live_through_drop() {
 fn trait_declarations_and_even_unused_implementations_are_checked() {
     for (source, diagnostic) in [
         (
-            "trait Broken { fn get(ref self: Self) -> Self.Missing }",
+            "trait Broken { fn get(self: ref Self) -> Self.Missing }",
             "N002: unknown associated type",
         ),
         (
@@ -199,7 +199,7 @@ impl T for A { type Item = bool; fn get(self: Self) -> int { self.value } }
         ),
         (
             r#"
-trait T { fn get[origin call](ref[call] self: Self) -> int }
+trait T { fn get[origin call](self: ref[call] Self) -> int }
 struct A { value: int }
 impl T for A {
     fn get[origin call](self: ref[call] Self) -> int where origin call: static { self.value }
@@ -263,11 +263,11 @@ impl[R,L] Project for Alias[R,L] { type Item = R }
         ),
         (
             r#"
-trait Step { type Item; fn next(mut self: Self) -> Option[Self.Item] }
+trait Step { type Item; fn next(self: mut Self) -> Option[Self.Item] }
 struct Slot[T] { pending: Option[T] }
 impl[T] Step for Slot[T] {
     type Item = T
-    fn next(mut self: Self) -> Option[Self.Item] { self.pending }
+    fn next(self: mut Self) -> Option[Self.Item] { self.pending }
 }
 fn main() {
     var slot = Slot {pending: Some(42)}
@@ -287,13 +287,13 @@ fn associated_equations_can_use_bounds_from_reordered_nominal_arguments() {
     let path = directory.write(
         "reordered.vro",
         r#"
-trait Project { type Item; fn item(ref self: Self) -> Self.Item }
+trait Project { type Item; fn item(self: ref Self) -> Self.Item }
 type Repeatable[T: Copy] = T
 struct Slot[Marker,Value: Copy] { marker: Marker, value: Value }
 type Swapped[V: Copy,M] = Slot[M,V]
 impl[V,M] Project for Swapped[V,M] {
     type Item = Repeatable[V]
-    fn item(ref self: Self) -> Self.Item { self.value }
+    fn item(self: ref Self) -> Self.Item { self.value }
 }
 fn read[Tag,T: Copy](slot: ref Slot[Tag,T]) -> T { slot.item() }
 fn main() {
@@ -311,7 +311,7 @@ fn trait_method_origin_arguments_use_the_ordinary_receiver_contract() {
     let binary = directory.build(
         r#"
 trait Peek {
-    fn peek[origin call](ref[call] self: Self) -> ref[call] int
+    fn peek[origin call](self: ref[call] Self) -> ref[call] int
 }
 struct Cell { value: int }
 impl Peek for Cell {
