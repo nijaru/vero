@@ -494,6 +494,12 @@ for `List[T] -> List[T]`, preservation on an error alternative lacking T, or con
 of one family when another can be destroyed. A callback input whose result can
 produce an opaque family disqualifies these inventory fast paths: a concrete
 target can destroy an input and return a replacement without changing the count.
+A named call with one input and result of the same rigid T, and a preserved
+owner inventory, can keep existing ordinal observations of an actual List up
+to two members. The call still checks ordinary family transport of the canonical
+Element inventory. The result carries the ordinal observations until exact
+storage installation relocates them. It does not recover an order the input
+did not have or give `List[T] -> List[T]` the same effect.
 For checked whole-value policy relays, a symbolic policy result is distinct
 from both an incoming occurrence and absence. The checker verifies the relay on
 checked IR: it transfers the owned parameters to the policy and returns the

@@ -553,21 +553,19 @@ projections remain outside the baseline.
    Drop-publication routing in the checker. Migrate `Pool`/`Lease` witnesses to
    explicit `release()` / `with_lease` + `@must_use`. The bounded buffer caller
    and the [List](../examples/resources/explicit_list.vro),
-   [owned-buffer](../examples/resources/leases.vro), and
-   [shared-view](../examples/resources/views.vro) collection callers now
-   release explicitly. `List.pop` transfers an actual owner and separates its
-   loans from the list's peers; when order is unknown it cannot narrow which
-   backing left. Migrate the remaining exclusive borrowed-buffer collection
-   without assuming that a plain helper signature preserves tail identity
-   or emptiness. A generic
-   drain of `List[Lease[T]]` now checks cleanup of opaque payloads on early
-   exits. Ordinary calls now preserve disjoint exclusive payloads across
-   recheckout for two known members with closed optional slots and no hooks,
-   including after direct fallible appends whose outcomes are handled before
-   a local move. The exclusive borrowed-buffer witness still needs ordinary
-   forwarding to preserve a finite inventory without promising a specific
-   order or routing. Larger inventories and custom cleanup effects need
-   further proof. Generic disposal is not a substitute for release.
+   [owned-buffer](../examples/resources/leases.vro),
+   [shared-view](../examples/resources/views.vro), and
+   [exclusive borrowed-buffer](../examples/resources/borrowed_leases.vro)
+   collection callers now release explicitly. `List.pop` transfers an actual
+   owner and separates its loans from the list's peers; when order is unknown
+   it cannot narrow which backing left. A generic drain of `List[Lease[T]]`
+   checks opaque payload cleanup on early exits. Ordinary calls preserve
+   disjoint exclusive payloads across recheckout for two known members with
+   closed optional slots and no hooks, including after handled fallible
+   appends and forwarding the list through a single whole-owner `T -> T`
+   interface. General List-to-List interfaces do not promise membership or
+   order. Larger inventories and custom cleanup effects need further proof.
+   Legacy publishing fixtures remain until the Drop rule is enforced.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

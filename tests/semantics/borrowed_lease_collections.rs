@@ -4,14 +4,14 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
-fn collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools() {
+fn legacy_collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools() {
     let directory = Directory::new();
     directory.write(
         "pool.vro",
         include_str!("../../examples/resources/pool.vro"),
     );
     let binary = directory.build(
-        include_str!("../../examples/resources/borrowed_leases.vro"),
+        include_str!("../fixtures/borrowed_lease_collections/legacy_borrowed_buffers.vro"),
         "borrowed-lease-collection",
     );
     expect(

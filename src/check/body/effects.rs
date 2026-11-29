@@ -345,7 +345,13 @@ impl FunctionChecker<'_> {
             .declaration
             .map(|id| self.capture_transports(id, &mut inputs, site))
             .unwrap_or_default();
-        self.function_effects_inputs(header, &inputs, site, None, transports)
+        let mut result = self.function_effects_inputs(header, &inputs, site, None, transports)?;
+        if let Some(order) = self.whole_list_order(header, values, opaque_effects) {
+            // The checked effect transports the canonical Element inventory.
+            // Keep its ordinal observations until installation relocates them.
+            result.set_member_order(vec![], order.to_vec());
+        }
+        Ok(result)
     }
 
     fn same_enclosing_error_relay(&self, input: &Ty, policy: &Ty, output: &Ty) -> bool {

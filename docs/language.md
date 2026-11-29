@@ -679,8 +679,12 @@ borrow-free payloads also forward through helpers and return those owners to the
 original pools on cleanup. Leases of Shared-only borrowing payloads, including
 ByteView and records with observing Drop hooks, also compose in collections.
 Copied shared views retain their backing loans independently of the leases and pools.
-Concrete collections of `Lease[mut Bytes]` also forward and return borrowed buffers
-to reusable pools; the pools continue retaining the original backing loans.
+The published exclusive-buffer collection instead forwards its entire
+`List[Lease[mut Bytes]]` through a single rigid `T -> T` call and releases
+the leases explicitly. A named call of that shape can preserve known List order
+for up to two members when the interface conserves the whole owner. A
+`List[T] -> List[T]` interface does not conserve a particular list or its
+membership. The pools still retain the original backing loans.
 The [current-spelling Option-based Pool/Lease](../tests/fixtures/option_resources/pool.vro)
 also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters, ready
 borrowed-resource return from Drop, recheckout with mutations preserved, and detachment
@@ -2488,11 +2492,11 @@ instead uses `Pool[ByteView]`. Both examples forward the collection before
 calling the pool module's generic `release_all`. Shared data may alias, and a
 retained view still prevents conflicting backing mutation. The
 [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
-uses `Pool[mut Bytes]`. Cleanup follows each actual member's current metadata
-pointer, keeping selected target effects and current pointee populations correlated.
-Concrete and generic forwarding, payload permutation, and helpers that destroy the
-list before returning an empty one preserve pool reuse. This neither assumes fixed
-list membership nor frees the pools' backing loans.
+uses `Pool[mut Bytes]`. It handles fallible appends, forwards the list as one opaque
+owner, and releases the leases before checking out from both pools again. Legacy
+fixtures separately exercise cleanup through each actual member's current metadata
+pointer, payload permutation, and helpers that destroy their list before returning
+an empty one. Returning a lease does not free the backing loan held by the pool.
 General nested resource publication remains restricted.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
 Repeated initialized replacement through concrete borrowed variants also works after

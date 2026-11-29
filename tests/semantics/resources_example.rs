@@ -6,6 +6,8 @@ use support::{Directory, expect};
 const OUTPUT: &[u8] = b"refused\nAB\nABC\nABCD\nABCD\n";
 const APPEND_CALLER: &str = include_str!("../../examples/resources/main.vro");
 const OWNED_COLLECTION: &str = include_str!("../../examples/resources/leases.vro");
+const EXCLUSIVE_COLLECTION: &str = include_str!("../../examples/resources/borrowed_leases.vro");
+const EXCLUSIVE_OUTPUT: &[u8] = b"A\nA\nB\nAC\nBD\n";
 const SHARED_COLLECTION: &str = include_str!("../../examples/resources/views.vro");
 
 fn explicit_pool(directory: &Directory) {
@@ -130,6 +132,12 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
             explicit_pool,
         ),
         (
+            "borrowed_leases.vro",
+            EXCLUSIVE_COLLECTION,
+            EXCLUSIVE_OUTPUT,
+            explicit_pool,
+        ),
+        (
             "views.vro",
             SHARED_COLLECTION,
             &b"A\nA\nB\nA\nAC\nBD\n"[..],
@@ -152,6 +160,66 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
         );
         let expected = output.repeat(2);
         expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
+    }
+}
+
+#[test]
+fn whole_owner_forwarding_does_not_depend_on_an_identity_body() {
+    let directory = Directory::new();
+    explicit_pool(&directory);
+    directory.write(
+        "carry.vro",
+        r#"
+pub fn carry[Owner](value: Owner) -> Owner {
+    var slot = List[Owner].new()
+    slot.push(value)
+    slot.pop().unwrap()
+}
+"#,
+    );
+    let identity = "fn forward[T](value: T) -> T {\n    value\n}";
+    let imported = EXCLUSIVE_COLLECTION
+        .replace(identity, "import \"carry.vro\"")
+        .replace("forward(leases)", "carry.carry(leases)");
+    assert_ne!(imported, EXCLUSIVE_COLLECTION);
+    let binary = directory.build(&imported, "opaque-forward");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        EXCLUSIVE_OUTPUT,
+        b"",
+    );
+
+    for (name, source, conflict) in [
+        (
+            "element-only",
+            EXCLUSIVE_COLLECTION.replace(
+                identity,
+                "fn forward[T](value: List[T]) -> List[T] { value }",
+            ),
+            "let left = match first.checkout()",
+        ),
+        (
+            "held-getter",
+            imported.replace(
+                "            let forwarded = carry.carry(leases)",
+                "            let held = leases[0].get().view()\n            let forwarded = carry.carry(leases)\n            print_view(held)?",
+            ),
+            "carry.carry(leases)",
+        ),
+        (
+            "pool-retains",
+            imported.replace(
+                "        # The drain returns the exclusive borrows",
+                "        a.push(67).unwrap()\n        # The drain returns the exclusive borrows",
+            ),
+            "a.push(67).unwrap()",
+        ),
+    ] {
+        let error = vero::compile(&directory.write(&format!("{name}.vro"), source))
+            .err()
+            .expect("whole-owner transport does not erase a live loan");
+        assert!(error.contains(": B002:") && error.contains(conflict), "{name}: {error}");
     }
 }
 

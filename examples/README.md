@@ -132,10 +132,9 @@ use the next example.
 ### Leases of exclusive borrowed buffers
 
 [resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
-owners outside their pools, forwards a `List[pool.Lease[mut Bytes]]`, and disposes
-it through a generic `List[T] -> void` helper. This example still uses the
-legacy [destructor-based return path](resources/pool.vro); use explicit release
-for new code that returns an item to a surviving pool.
+owners outside their pools. Its `forward[T](value: T) -> T` helper takes the whole
+list as one opaque owner before `release_all` drains it. A helper that takes
+`List[T]` instead could change the collection, even if its elements are opaque.
 
 ```sh
 cargo run --locked -- check examples/resources/borrowed_leases.vro
@@ -143,15 +142,12 @@ cargo run --locked -- run examples/resources/borrowed_leases.vro
 ```
 
 It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Each
-`try_push` installs that lease or returns it on allocation refusal. The handler
-discards the returned lease and exits with status 5. After the second insertion
-is refused, it checks out the second pool again while the first lease is still
-in the list. Generic disposal runs the leases' cleanup, returning their borrowed
-descriptors; both pools
-can check out their buffers again. The pools still retain the backing loans, so
-only after the pools end can the original buffers grow. A live getter still
-prevents consuming the collection. This concrete route does not qualify general
-nested resource recovery; ordinary checked List indexing has its own access rules.
+`try_push` installs that lease or returns it on allocation refusal. The caller
+releases the returned lease before exiting with status 5. On second refusal,
+it checks out the second pool again while the first lease is still in the
+list, then releases both. After a successful drain, both pools can check out
+again. The pools still hold the backing loans: the original buffers can grow
+only after the pools end. A live getter prevents consuming the collection.
 
 ### Leases of shared buffer views
 

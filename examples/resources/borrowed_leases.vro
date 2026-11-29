@@ -1,10 +1,12 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 
-fn forward[origin pool, origin data](items: List[pool.Lease[origin pool, mut[data] Bytes]]) -> List[pool.Lease[origin pool, mut[data] Bytes]] {
-    items
+fn forward[T](value: T) -> T {
+    value
 }
 
-fn dispose[T](items: List[T]) {
+fn print_buffer(buffer: ref Bytes) -> Result[void, IoError] {
+    print_view(buffer.view())?
+    print_view(b"\n")
 }
 
 pub fn run() -> Result[i64, IoError] {
@@ -34,10 +36,13 @@ pub fn run() -> Result[i64, IoError] {
                     lease
                 },
                 Err(_) => {
+                    left.release()
                     return Ok(2)
                 }
             }
-            leases.try_push(left) catch _ => {
+            leases.try_push(left) catch refused => {
+                refused.item.release()
+                right.release()
                 return Ok(5)
             }
             let inserted = leases.try_push(right)
@@ -45,21 +50,24 @@ pub fn run() -> Result[i64, IoError] {
                 Ok(()) => {
                 },
                 Err(refusal) => {
-                    let _ = refusal
+                    refusal.item.release()
                     let Ok(again) = second.checkout() else {
+                        pool.release_all(leases)
                         return Ok(6)
                     }
                     assert(again.get().at(0) == 66)
                     assert(leases[0].get().at(0) == 65)
+                    again.release()
+                    pool.release_all(leases)
                     return Ok(5)
                 },
             }
             let forwarded = forward(leases)
-            print_view(forwarded[0].get().view())?
-            print_view(b"\n")?
-            dispose(forwarded)
+            let shown = print_buffer(forwarded[0].get())
+            pool.release_all(forwarded)
+            shown?
         }
-        # Disposing the collection returns the borrowed buffers, not their owners.
+        # The drain returns the exclusive borrows, not the buffers' owners.
         {
             let left = match first.checkout() {
                 Ok(lease) => {
@@ -69,8 +77,9 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(3)
                 }
             }
-            print_view(left.get().view())?
-            print_view(b"\n")?
+            let shown = print_buffer(left.get())
+            left.release()
+            shown?
         }
         {
             let right = match second.checkout() {
@@ -81,8 +90,9 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(4)
                 }
             }
-            print_view(right.get().view())?
-            print_view(b"\n")?
+            let shown = print_buffer(right.get())
+            right.release()
+            shown?
         }
     }
     # The pools also have to end before their backing buffers can be reused.
