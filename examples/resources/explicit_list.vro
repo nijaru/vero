@@ -46,7 +46,8 @@ fn borrowed_batch() {
     var pending = List[_].new()
     pending.push(first.checkout().unwrap())
     pending.push(second.checkout().unwrap())
-    release_all(pending)
+    let batch = pending
+    release_all(batch)
 
     let x = first.checkout().unwrap().detach()
     let y = second.checkout().unwrap().detach()

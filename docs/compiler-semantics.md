@@ -787,8 +787,8 @@ source span without sharing a captured descriptor. Disposal sites grant no clean
 This route changes abstract checking only; native bodies still perform all real cleanup.
 
 `disposition/members.rs` handles the separate two-member, hook-free collection
-route. A move to the call's owned temporary can relocate the known ordinal
-observations; it grants no exact address for a general Element. The named
+route. Exact moves through owned temporaries and locals can relocate the known
+ordinal observations; they grant no exact address for a general Element. The named
 void declaration must expose one whole owned T and one Exclusive reference
 to a continuing optional T slot per member, with closed metadata otherwise.
 The actual receivers must name distinct exact bases. Payload reach and
@@ -2663,11 +2663,13 @@ body check is introduced.
 `List.pop` changes a whole collection, not a selected Element place. A canonical
 collection can carry an ordered sequence of member observations after known
 appends. These positions refine the Element inventory; only that inventory keeps
-the list's loans live. A strong store or a possible overlapping write invalidates
-order, and a join keeps it only if both paths agree. Ordinary value relocation
-does not preserve the order observations. On a known pop the checker freezes the
-outgoing occurrence before rebuilding the residual inventory from the remaining
-observations. A reused ordinal is not the old outgoing owner.
+the list's loans live. Moving a whole list with at most two known members can
+rebase those observations at the new owner, including a local binding or a
+whole owned replacement. Retirement forgets the old coordinates. Weak or
+selected writes cannot install order, and a join keeps it only if both paths
+agree. On a known pop the checker freezes the outgoing occurrence before
+rebuilding the residual inventory from the remaining observations. A reused
+ordinal is not the old outgoing owner.
 
 An unordered pop uses distinct-occurrence permissions to separate one whole
 member from the other members. The result and residual may still both retain

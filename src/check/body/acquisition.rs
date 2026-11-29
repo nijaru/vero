@@ -102,16 +102,14 @@ impl FunctionChecker<'_> {
         let mut value = self.acquisition(value, ExprKind::Move);
         // Relocate exact ordinal observations before retiring the old owner.
         // This is the same population in a new slot, not additional holders.
-        let order = order.map(|members| {
-            let base = Place {
-                root: PlaceRoot::Temporary(value.span),
-                fields: vec![],
-            };
-            members
-                .iter()
-                .enumerate()
-                .map(|(index, member)| self.freeze_ordered_member(&base, index, member))
-                .collect()
+        let order = order.and_then(|members| {
+            self.relocate_list_order(
+                &Place {
+                    root: PlaceRoot::Temporary(value.span),
+                    fields: vec![],
+                },
+                &members,
+            )
         });
         self.retire_owned(&place);
         self.retain_temporary(&mut value);

@@ -917,6 +917,9 @@ impl FunctionChecker<'_> {
             let stored = self.storage_mut(&target.root);
             if strong {
                 stored.replace(&prefix, &value);
+                if let Some(order) = value.ordered_members(&[]) {
+                    stored.set_member_order(prefix, order.to_vec());
+                }
             } else {
                 // Join the entire occurrence, including vacancy. An alternative
                 // real write must not leave an earlier absence certificate live.

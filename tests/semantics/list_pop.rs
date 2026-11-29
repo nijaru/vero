@@ -158,15 +158,46 @@ fn main() {
 }
 
 #[test]
+fn whole_list_replacement_relocates_observations_and_retires_old_owners() {
+    let source = r#"
+fn main() {
+    var displaced: int = 5
+    var first: int = 7
+    var last: int = 9
+    var installed = List[_].new()
+    installed.push(mut displaced)
+    var batch = List[_].new()
+    batch.push(mut first)
+    batch.push(mut last)
+    installed = batch
+    displaced = 50
+
+    drop(installed.pop().unwrap())
+    last = 90
+    let peer = installed.pop().unwrap()
+    deref peer = 70
+    assert(displaced == 50 and first == 70 and last == 90)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "installed-members");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let invalid = source.replace("    last = 90", "    first = 0");
+    crate::rejected_at(&invalid, "B002", "live loan", "first = 0");
+}
+
+#[test]
 fn saved_pop_outcomes_and_indexed_updates_do_not_erase_later_loans() {
     let indexed_store = r#"
 fn main() {
     var first: int = 1
     var second: int = 2
     var replacement: int = 3
-    var items = List[_].new()
-    items.push(ref first)
-    items.push(ref second)
+    var original = List[_].new()
+    original.push(ref first)
+    original.push(ref second)
+    var items = original
     items[0] = ref replacement
     let _ = items.pop()
     replacement = 4

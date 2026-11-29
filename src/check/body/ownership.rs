@@ -33,8 +33,7 @@ impl FunctionChecker<'_> {
         let retired: std::collections::BTreeSet<_> = self
             .storage(&place.root)
             .expect("owned storage")
-            .subtree(&place.fields)
-            .observations()
+            .observations_below(&place.fields)
             .cloned()
             .collect();
         self.storage_mut(&place.root)

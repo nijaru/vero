@@ -1560,6 +1560,22 @@ impl super::FunctionChecker<'_> {
         located.forget_member_order(&[]);
         located.forget_discriminants(&[]);
         if !weak && selection.is_none() {
+            // Transfer the bounded observation of a whole List, not the
+            // ordinal coordinates of the source or any selected Element.
+            use crate::ir::{PlaceRoot, borrowing::Component};
+            if matches!(root, PlaceRoot::Local(_) | PlaceRoot::Temporary(_))
+                && !prefix.contains(&Component::Element)
+                && let Some(members) = borrowing.ordered_members(&[])
+                && let Some(order) = self.relocate_list_order(
+                    &Place {
+                        root: root.clone(),
+                        fields: prefix.to_vec(),
+                    },
+                    members,
+                )
+            {
+                located.set_member_order(vec![], order);
+            }
             for (path, source) in borrowing.discriminants() {
                 let mut fields = prefix.to_vec();
                 fields.extend_from_slice(path);

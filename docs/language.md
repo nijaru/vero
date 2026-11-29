@@ -2097,9 +2097,10 @@ blocks it. There is no `T: Copy` or `T: origin static` requirement.
 
 For a known ordered population, the checker transfers the tail's loans and keeps
 only the peers' loans in the list. See the [explicit-release caller](../examples/resources/explicit_list.vro).
-After order is lost through a move, join, or opaque mutation, the checker can
-still separate the returned owner from its peers, but may retain more than one
-possible backing on either side. A plain wrapper signature does not expose the
+A whole move into another local can preserve an inventory of up to two known
+members. When order is lost, for example after an indexed update or opaque
+mutation, the checker can still separate the returned owner from its peers
+but may retain more than one possible backing on either side. A plain wrapper signature does not expose the
 primitive's exact extraction or empty-on-`None` promise. Borrowing payloads need
 a whole-list address (one per selected address world); source-indexed inner
 lists and indirect borrowed repeated-slot calls still have qualification limits.
@@ -2472,9 +2473,9 @@ retains its backing loan in the pool. In the borrowed batch of the example,
 the checker can prove that the two rechecked-out payloads are disjoint. This
 route needs two known list members supplying exact, disjoint optional slots,
 without custom cleanup or payload references into the pool metadata. It does
-not infer whether a slot is full or which payload it receives. A direct move
-into the call can preserve the member inventory; an intervening local binding
-can lose it. Larger or unresolved populations still use conservative effects.
+not infer whether a slot is full or which payload it receives. The example
+keeps the known inventory through a local binding before the call. Larger
+or unresolved populations still use conservative effects.
 Shared member shells exposing Exclusive descriptors and general nested resource
 recovery remain restricted.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)

@@ -186,13 +186,34 @@ impl Borrowing {
     }
 
     pub fn observations(&self) -> impl Iterator<Item = &Position> {
-        self.positions().chain(self.discriminants.values()).chain(
-            self.ordered_members.values().flat_map(|members| {
-                members
+        self.observations_below(&[])
+    }
+
+    pub fn observations_below<'a>(
+        &'a self,
+        prefix: &'a [Component],
+    ) -> impl Iterator<Item = &'a Position> {
+        // Retirement includes exact ordinal roles under the retiring base.
+        // A general subtree projection does not transfer those observations.
+        self.components
+            .iter()
+            .filter(move |(path, _)| path.starts_with(prefix))
+            .flat_map(|(_, descriptor)| &descriptor.positions)
+            .chain(
+                self.discriminants()
+                    .filter(move |(path, _)| path.starts_with(prefix))
+                    .map(|(_, position)| position),
+            )
+            .chain(
+                self.ordered_members
                     .iter()
-                    .flat_map(|member| member.positions().chain(member.discriminants.values()))
-            }),
-        )
+                    .filter(move |(base, _)| base.starts_with(prefix))
+                    .flat_map(|(_, members)| {
+                        members.iter().flat_map(|member| {
+                            member.positions().chain(member.discriminants.values())
+                        })
+                    }),
+            )
     }
 
     pub fn ordered_members(&self, base: &[Component]) -> Option<&[Self]> {

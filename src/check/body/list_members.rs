@@ -10,7 +10,7 @@ use crate::{
     },
     source::{Diagnostic, Result, Span},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // The finite slot image enumerates complete assignments for this inventory.
 // Larger owned moves can still use the ordinary all-member summary.
@@ -61,7 +61,21 @@ impl FunctionChecker<'_> {
             .set_member_order(base.fields, members);
     }
 
-    pub(super) fn freeze_ordered_member(
+    pub(super) fn relocate_list_order(
+        &mut self,
+        base: &Place,
+        members: &[Borrowing],
+    ) -> Option<Vec<Borrowing>> {
+        (members.len() <= FINITE_MEMBER_INVENTORY).then(|| {
+            members
+                .iter()
+                .enumerate()
+                .map(|(ordinal, member)| self.freeze_ordered_member(base, ordinal, member))
+                .collect()
+        })
+    }
+
+    fn freeze_ordered_member(
         &mut self,
         base: &Place,
         ordinal: usize,
@@ -138,8 +152,12 @@ impl FunctionChecker<'_> {
         members: &[Borrowing],
         span: Span,
     ) -> Result<()> {
-        let before = self.storage(&base.root).expect("canonical list");
-        let retired = before.subtree(&base.fields);
+        let retired = self
+            .storage(&base.root)
+            .expect("canonical list")
+            .observations_below(&base.fields)
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let mut inventory = Borrowing::default();
         inventory.presence.empty_collection();
         if let Some((first, peers)) = members.split_first() {
@@ -153,19 +171,13 @@ impl FunctionChecker<'_> {
         let invalidation = self.capabilities.capture_referent_write(place);
         self.store_population(base, &[], &inventory, false, span, &invalidation)?;
         let stored = self.storage_mut(&base.root);
-        let continuing = stored
-            .subtree(&base.fields)
-            .observations()
-            .cloned()
-            .collect::<std::collections::BTreeSet<_>>();
         stored.set_member_order(base.fields.clone(), members.to_vec());
-        self.capabilities.forget(
-            &retired
-                .observations()
-                .filter(|role| !continuing.contains(*role))
-                .cloned()
-                .collect(),
-        );
+        let continuing = stored
+            .observations_below(&base.fields)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        self.capabilities
+            .forget(&retired.difference(&continuing).cloned().collect());
         Ok(())
     }
 
