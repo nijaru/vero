@@ -1,4 +1,5 @@
 use crate::support;
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use support::{Directory, expect};
 
@@ -7,14 +8,14 @@ fn owning_text_is_a_private_library_record_with_ordinary_moves_and_loans() {
     for source in [
         r#"import std.text
 fn lend[origin a](value:ref[a] text.TextBuilder)->TextView[origin a]{value.view()}
-fn main()->i64{var value=text.TextBuilder.new();value.append("é").unwrap();let part=lend(ref value);let n=part.count_scalars();value.append("🌍").unwrap();let raw=value.into_bytes();i64.from(n+raw.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("é");let part=lend(ref value);let n=part.count_scalars();value.append("🌍");let raw=value.into_bytes();i64.from(n+raw.len())}"#,
         r#"import std.text as words
 fn main()->Result[i64,words.TextError]{var raw=Bytes.new();raw.push(195).unwrap();raw.push(169).unwrap();let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row[origin a]{part:TextView[origin a]}
 fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.try_push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
-fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let copy=text.Text.from_view(value.view());value.append(copy.view()).unwrap();let raw=value.into_bytes();i64.from(raw.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=value.into_bytes();i64.from(raw.len())}"#,
         r#"import std.text
 fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=value.try_into_bytes().unwrap();i64.from(raw.len())},Err(error)=>{let text.TextError{bytes,cause}=error;let _=cause;i64.from(bytes.len())}}}"#,
     ] {
@@ -22,7 +23,7 @@ fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=value
     }
     for source in [
         r#"import std.text
-fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let part=value.view();value.append("é").unwrap();i64.from(part.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A");let part=value.view();value.append("é");i64.from(part.len())}"#,
         r#"import std.text
 fn main()->i64{let value=text.Text.from_view("A");let part=value.view();let raw=value.try_into_bytes().unwrap();let _=raw;i64.from(part.len())}"#,
         r#"import std.text
@@ -30,7 +31,7 @@ fn main()->i64{let part={let value=text.Text.from_view("A");value.view()};i64.fr
         r#"import std.text
 fn main()->i64{let part=text.Text.from_view("A").view();i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();value.append(value.view()).unwrap();0}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A");value.try_append(value.view());0}"#,
         r#"import std.text
 fn main()->i64{let value=text.Text.from_view("A");let again=value;i64.from(value.len()+again.len())}"#,
     ] {
@@ -47,9 +48,9 @@ fn main()->i64{let value=text.Text.new();let _=value.storage;0}"#,
         r#"import std.text
 fn main()->i64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
-fn main()->i64{var value=text.TextBuilder.new();value.append(b"\xff").unwrap();0}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append(b"\xff");0}"#,
         r#"import std.text
-fn main()->i64{var value=text.Text.new();value.append("A").unwrap();0}"#,
+fn main()->i64{var value=text.Text.new();value.append("A");0}"#,
         r#"import std.text
 fn main()->i64{let _=text.Text.new().into_bytes();0}"#,
         r#"import std.text
@@ -85,6 +86,92 @@ fn native_text_transfers_bytes_returns_invalid_owners_and_appends_valid_text() {
         b"2\n1\n\xc3\xa918\n9\n\xc3\xa9\xf0\x9f\x8c\x8d\0e\xcc\x81\xf0\x9f\x8c\x8d\0e\xcc\x8118\n4\n\xf0\x9f\x8c\x8d\0e\xcc\x810\nA\xff1\n99\n",
         b"std::text.TextError\n",
     );
+}
+
+#[test]
+fn native_text_allocation_policy_preserves_refusals_and_never_unwinds_hosted_calls() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "allocation-policy.vro",
+        include_str!("../fixtures/text/allocation_policy.vro"),
+    );
+    let allocator = directory.write(
+        "allocator.rs",
+        include_str!("../fixtures/text/fail_text_allocation.rs"),
+    );
+    // Compile the unmodified staged runtime with a test-only global allocator.
+    let wrapper = directory.write(
+        "rustc",
+        "#!/bin/sh\nset -eu\nfor source; do :; done\nprintf '\\n' >> \"$source\"\ncat \"$TEXT_TEST_ALLOCATOR_FILE\" >> \"$source\"\nexec \"$REAL_RUSTC\" \"$@\"\n",
+    );
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let binary = directory.as_ref().join("allocation-policy");
+    support::compiler::expect_build(
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .arg("build")
+            .arg(source)
+            .arg("-o")
+            .arg(&binary)
+            .env("TEXT_TEST_ALLOCATOR_FILE", allocator)
+            .env(
+                "REAL_RUSTC",
+                std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
+            )
+            .env("RUSTC", wrapper)
+            .output()
+            .unwrap(),
+    );
+    let run = |operation: &str, refusal: &str| {
+        Command::new(&binary)
+            .arg(operation)
+            .env("VERO_TEXT_TEST_REFUSAL", refusal)
+            .output()
+            .unwrap()
+    };
+
+    for stage in ["p", "b", "f"] {
+        for operation in ["V", "C"] {
+            expect(&run(operation, stage), 0, b"", b"");
+        }
+    }
+    for operation in ["F", "B"] {
+        expect(&run(operation, "r"), 0, b"", b"");
+    }
+    for operation in ["R", "A", "W"] {
+        expect(&run(operation, "g"), 0, b"", b"");
+    }
+
+    for (operation, refusal, diagnostic) in [
+        ("v", "p", "out of memory"),
+        ("v", "b", "out of memory"),
+        ("v", "f", "out of memory"),
+        ("c", "p", "out of memory"),
+        ("r", "p", "out of memory"),
+        ("a", "b", "out of memory"),
+        ("w", "g", "out of memory"),
+        ("f", "r", "out of memory"),
+        ("o", "", "capacity overflow"),
+        ("n", "", "negative capacity request"),
+        ("s", "", "text slice boundary invalid"),
+        ("d", "", "slice bounds invalid"),
+    ] {
+        let output = run(operation, refusal);
+        assert_eq!(
+            output.status.code(),
+            Some(70),
+            "{operation}/{refusal}: {output:?}"
+        );
+        // Only the statement preceding the operation runs, not its continuation
+        // or the caller's Drop hook. For hosted freeze the allocator also checks
+        // the refused builder was not released before termination.
+        assert_eq!(output.stdout, b"40\n", "{operation}/{refusal}: {output:?}");
+        assert!(
+            output
+                .stderr
+                .starts_with(format!("vero trap: {diagnostic}\n").as_bytes()),
+            "{operation}/{refusal}: {output:?}"
+        );
+    }
 }
 
 #[test]
@@ -131,9 +218,9 @@ fn native_append_within_reuses_generated_utf8_and_reports_entry_range_errors() {
     let conflict = r#"import std.text
 fn main()->i64 {
     var output = text.TextBuilder.new()
-    output.append("é").unwrap()
+    output.append("é")
     let held = output.view()
-    output.append_within(0,2).unwrap()
+    output.append_within(0,2)
     i64.from(held.len())
 }"#;
     crate::rejected_at(conflict, "B002", "live loan", "output.append_within(0,2)");

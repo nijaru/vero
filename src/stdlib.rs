@@ -1,5 +1,8 @@
 //! Fixed embedded standard modules; no package lookup or user-controlled trust.
-use crate::{ir::Builtin, source::Source};
+use crate::{
+    ir::{Builtin, TrapKind},
+    source::Source,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Module {
@@ -62,7 +65,7 @@ impl Module {
     // never by a filesystem path, import alias, or user-authored module name.
     pub fn intrinsic(self, name: &str) -> Option<Builtin> {
         match (self, name) {
-            (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
+            (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap(TrapKind::Precondition)),
             (Self::Process, "_argument_count") => Some(Builtin::ArgumentCount),
             (Self::Process, "_argument") => Some(Builtin::Argument),
             (Self::Io, "_read_stdin") => Some(Builtin::ReadStdin),
@@ -74,6 +77,8 @@ impl Module {
             (Self::Alloc, "_bytes_try_reserve") => Some(Builtin::TryReserveBytes),
             (Self::Alloc, "_bytes_try_extend") => Some(Builtin::TryExtendBytes),
             (Self::Alloc, "_bytes_try_push") => Some(Builtin::TryPushBytes),
+            (Self::Text, "_allocation_oom") => Some(Builtin::Trap(TrapKind::OutOfMemory)),
+            (Self::Text, "_allocation_overflow") => Some(Builtin::Trap(TrapKind::CapacityOverflow)),
             (Self::Text, "_text_try_append_within") => Some(Builtin::TryAppendTextWithin),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
             (Self::Text, "_frozen_text_view") => Some(Builtin::FrozenTextView),

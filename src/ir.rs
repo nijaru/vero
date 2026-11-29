@@ -840,7 +840,7 @@ impl Expr {
                     | Builtin::TryPushBytes
                     | Builtin::TryReserveBytes
                     | Builtin::ListOperation(_)
-                    | Builtin::Trap
+                    | Builtin::Trap(_)
                     | Builtin::Slice
                     | Builtin::TrySlice
                     | Builtin::TrySliceElements
@@ -1006,7 +1006,7 @@ pub(crate) enum Builtin {
     TryPushBytes,
     TryReserveBytes,
     ListOperation(ListOperation),
-    Trap,
+    Trap(TrapKind),
     Slice,
     TrySlice,
     TrySliceElements,
@@ -1023,6 +1023,13 @@ pub(crate) enum Builtin {
         destination: NumericType,
         policy: ConversionPolicy,
     },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TrapKind {
+    Precondition,
+    OutOfMemory,
+    CapacityOverflow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -47,6 +47,10 @@ fn static_spans() -> bool {
     let first = initial.try_range(0, 4).unwrap()
     let second = first.range(1, 4).share()
     let empty = initial.range(5, 5)
+    let copied = second.compact().try_into_bytes().unwrap()
+    let copied_empty = empty.try_compact().unwrap().try_into_bytes().unwrap()
+    assert(copied.len() == 3 and copied.at(0) == 0xc3u8 and copied.at(2) == 0)
+    assert(copied_empty.len() == 0)
     let _ = initial
     let _ = first
     # No writable buffer exists, even for a unique or empty static owner.

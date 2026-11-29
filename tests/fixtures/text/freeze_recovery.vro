@@ -2,21 +2,21 @@ import std.text
 import std.alloc
 
 fn publish(builder: text.TextBuilder) -> Result[text.Text, text.FreezeError] {
-    builder.freeze()
+    builder.try_freeze()
 }
 
 fn render(name: TextView) -> i64 {
     var output = text.TextBuilder.new()
-    output.reserve(64).unwrap()
-    output.append("one=").unwrap()
-    output.append(name).unwrap()
+    output.reserve(64)
+    output.append("one=")
+    output.append(name)
     let published = publish(output) catch refused => {
         let text.FreezeError {builder: var output, error: alloc.AllocationError.OutOfMemory} = refused else {
             return 2
         }
         let _ = print_i64(30)
         let _ = print_view(output.as_bytes())
-        output.append("!").unwrap()
+        output.append("!")
         publish(output).unwrap()
     }
     let alias = published.share()
@@ -38,6 +38,6 @@ fn main() -> i64 {
     if result != 0 {
         return result
     }
-    let empty = text.TextBuilder.new().freeze().unwrap()
+    let empty = text.TextBuilder.new().freeze()
     i64.from(empty.try_into_bytes().unwrap().len())
 }

@@ -2290,14 +2290,15 @@ writable raw bytes. Both `new()` constructors allocate nothing.
 | Operation | Current contract |
 |---|---|
 | TextBuilder.from_bytes(bytes) | Validate once without copying or allocating; `Result[TextBuilder, InvalidText]` |
-| builder.reserve(additional) / builder.append(part) | Reserve additional bytes or append a validated view; `Result[void, AllocationError]` |
-| builder.append_within(start, end) | Duplicate a range of the builder's current contents; `Result[void, AppendWithinError]` |
+| builder.reserve(additional) / builder.try_reserve(additional) | Reserve additional bytes; hosted `void` or `Result[void, AllocationError]` |
+| builder.append(part) / builder.try_append(part) | Append a validated view; hosted `void` or `Result[void, AllocationError]` |
+| builder.append_within(start, end) / builder.try_append_within(start, end) | Duplicate a range of the builder's current contents; hosted `void` or `Result[void, AppendWithinError]` |
 | builder.into_bytes() | Consume the builder and return its original buffer |
-| builder.freeze() | Consume and publish immutable Text without a byte copy; `Result[Text, FreezeError]` |
+| builder.freeze() / builder.try_freeze() | Consume and publish immutable Text without a byte copy; hosted `Text` or `Result[Text, FreezeError]` |
 | Text.from_bytes(bytes) | Validate and freeze without copying; `Result[Text, TextError]` |
 | Text.from_static(part) | Wrap a `TextView[origin static]` as Text without copying, allocation or a reference count |
-| Text.from_view(part) | Copy into independent backing; `Text`, or trap without unwinding on allocation failure |
-| Text.try_from_view(part) | Same copy, with typed refusal; `Result[Text, AllocationError]` |
+| Text.from_view(part) / Text.try_from_view(part) | Copy a view into independent backing; hosted `Text` or `Result[Text, AllocationError]` |
+| text.compact() / text.try_compact() | Copy only the current span into independent backing; hosted `Text` or `Result[Text, AllocationError]` |
 | text.share() | Retain the same span and backing without copying or allocating; this is not Copy |
 | text.try_into_bytes() | Return the original buffer for a unique owner of the full managed backing, or return the unchanged Text; no allocation or copy |
 | view() / as_bytes() | On either owner, borrow a TextView / ByteView; the view does not retain the owner |
@@ -2312,11 +2313,17 @@ capacity does not reserve this backing metadata. `TextError` returns the origina
 buffer's contents and capacity intact. Builders without allocated storage freeze
 without allocating.
 
-Both view-copy constructors retain no loan on `part` and allocate nothing for
-an empty view. `Text.try_from_view` reports `.OutOfMemory` or `.CapacityOverflow`
-without allocating the error. `Text.from_view` traps on either using the
-ordinary `Result.unwrap` trap (`precondition failed`, exit 70). Use
-`Text.try_from_view` to propagate or recover from allocation refusal.
+The hosted builder and copy forms terminate without unwinding on allocation
+refusal or capacity overflow. Negative reservation counts trap in both forms.
+For `append_within`, invalid bounds or scalar boundaries trap in the hosted
+form; `try_append_within` reports `.Range` before attempting to allocate and
+`.Allocation` for allocation refusal. Successful reservation covers subsequent
+appends up to capacity, not freeze metadata.
+
+Neither view copy nor compaction retains a loan. An empty copy allocates
+nothing. The recoverable forms report `.OutOfMemory` or `.CapacityOverflow`
+without allocating the error. Compaction never just shares the backing, even
+for a full-span or static source.
 
 Use `Text.from_static` when a known static view needs to occupy an owning Text
 slot. A literal is still a TextView; no implicit owning conversion occurs.
@@ -2330,7 +2337,7 @@ even for an empty range. Offsets and errors are relative to the current span,
 not the whole backing. Successful ranges retain the backing without copying or
 allocating; they can outlive the source Text. A view borrowed from a range still
 requires that range owner to stay live. Use a borrowed slice when the owner can
-stay in place, or `Text.from_view` for an independent compact copy when the old
+stay in place, or `compact` for an independent copy of an owning span when the old
 allocation must be released or reused. Even a unique partial range cannot
 recover the original Bytes.
 
@@ -2524,16 +2531,16 @@ still describe the older implemented behavior; adopting those contracts does not
 change it. List.pop, the
 [named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
 [general affine managed handle APIs](spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability) are
-separate from the implemented text-specific backing. Runtime callable erasure
-remains an unselected interface question, not an accepted standard owner or an
-implemented target storage/dispatch route.
+separate from the implemented text-specific backing. The specification selects
+`dyn` trait objects and erased callables; their storage and dispatch are not
+implemented.
 
 The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) pairs
 hosted conveniences that terminate on failure with recoverable `try_*` APIs.
-The two Text view-copy constructors and List reservation, insertion, and bulk
-append implement that split. Bytes growth and TextBuilder growth and freeze still
-report typed refusal under their current names. `Text.from_bytes` also reports
-typed refusal and returns its actual input. Empty allocation-free constructors
+Text view copies, compaction, and TextBuilder growth and freeze implement that
+split, as do List reservation, insertion, and bulk append. `Text.from_bytes`
+reports typed refusal and returns its actual input. Bytes growth still reports
+typed refusal under its existing names. Empty allocation-free constructors
 remain plain.
 
 | Area | Accepted replacement / unfinished work |

@@ -204,13 +204,15 @@ remain checker/lowering obligations.
 
 TextBuilder and Text are checked records from `std/text.vro`. The builder
 validates and holds the existing Bytes handle. Append uses
-`Bytes.extend_from_slice` without revalidating either side. For `append_within`,
-checked source validates the offsets with `TextView.try_slice` and ends that
-borrow before calling the private runtime primitive with the exclusive owner
-slot and the two offsets. The runtime reserves space before copying; after
+`Bytes.extend_from_slice` without revalidating either side. Both within-buffer
+append forms validate offsets with the matching `TextView.slice` or `try_slice`
+and end the borrow before calling the same private runtime primitive with the
+exclusive owner slot and the two offsets. The runtime reserves space before copying; after
 possible relocation it derives both addresses from the resulting backing,
 without holding a source pointer across growth. Allocation status travels back
-as `AppendWithinError.Allocation`; boundary errors return earlier as `.Range`.
+as `AppendWithinError.Allocation` in `try_append_within`; invalid ranges return
+earlier as `.Range`. Hosted allocation failures use trusted `never` operations
+with distinct OOM and capacity-overflow diagnostics and no unwinding.
 
 Text stores a private tagged payload in checked source. The static case
 stores the selected `TextView[origin static]` directly; share and range need
@@ -221,7 +223,9 @@ that owns the original Bytes handle. Range selection validates the requested
 offsets against the current span using ordinary slice operations. The managed
 view primitive forms the byte address from the backing and stored offset
 using an unflagged GEP. It uses the stored length without revalidating it.
-Both cases lend through the current Text owner.
+Both cases lend through the current Text owner. Compaction feeds that view into
+the appropriate copy constructor and retains neither the original handle nor
+its loan.
 
 Freeze allocates only backing metadata. Recovering Bytes first rejects static
 backing and partial managed spans. The last owner of the full managed span can

@@ -1,4 +1,5 @@
 import std.text
+import std.bytes as byte_ops
 
 fn old_document() -> text.Text {
     var bytes = Bytes.new()
@@ -20,6 +21,7 @@ fn reload_with_cache() -> bool {
     let cached = keep_value(ref current, 2, 7).unwrap()
     let nested = cached.range(2, 5)
     let duplicate = cached.share()
+    let independent = cached.try_compact().unwrap()
     let _ = cached
     let next = text.Text.from_view("a=fresh\n")
     let old = replace(mut current, next)
@@ -44,8 +46,10 @@ fn reload_with_cache() -> bool {
     if recovered.len() != 8192 or recovered.view().at(2) != 0xc3u8 {
         return false
     }
+    recovered.set(2, b'X')
     recovered.push(b'!').unwrap()
-    recovered.len() == 8193
+    let copy = independent.try_into_bytes().unwrap()
+    recovered.len() == 8193 and byte_ops.equal(copy.view(), b"éold")
 }
 
 fn last_range_is_not_the_full_buffer() -> bool {
@@ -113,6 +117,14 @@ fn ranges_check_relative_coordinates() -> bool {
     bytes.len() == 6 and text.Text.new().range(0, 0).try_into_bytes().unwrap().len() == 0
 }
 
+fn full_span_compaction_is_independent() -> bool {
+    let original = text.Text.from_view("é")
+    let compacted = original.compact()
+    var recovered = original.try_into_bytes().unwrap()
+    recovered.set(0, b'X')
+    byte_ops.equal(compacted.try_into_bytes().unwrap().view(), b"é")
+}
+
 fn main() -> i64 {
     if not reload_with_cache() {
         return 1
@@ -122,6 +134,9 @@ fn main() -> i64 {
     }
     if not ranges_check_relative_coordinates() {
         return 3
+    }
+    if not full_span_compaction_is_independent() {
+        return 4
     }
     0
 }

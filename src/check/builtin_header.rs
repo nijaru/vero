@@ -219,7 +219,7 @@ impl BuiltinHeader {
                         .collect(),
                 )
             }
-            Builtin::Trap => (Ty::Never, vec![]),
+            Builtin::Trap(_) => (Ty::Never, vec![]),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

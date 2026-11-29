@@ -118,15 +118,14 @@ owner retry and abandonment as acceptance controls. The
 [conformance catalog](conformance.md#coverage-and-evidence-navigation) records which
 imported callback, replacement, supplier and owned-cursor routes already run.
 
-Bytes and TextBuilder growth report typed allocation refusal before changing the
-buffer. The builder can duplicate an already generated range by byte offset
-without rerunning its formatter. Immutable Text supports recoverable freeze,
+TextBuilder growth and freeze have hosted and recoverable forms. The builder
+can duplicate a generated range by byte offset without rerunning its formatter.
+Immutable Text provides view copy and compaction with either failure policy,
 static-backed construction, owning ranges and explicit sharing. Only a unique
 full-span managed owner recovers the original buffer. Bytes remains distinct
-from List[u8]. `Text.from_view` now provides the hosted fatal convenience over
-`Text.try_from_view`. List reservation, insertion, and bulk append likewise have
-hosted and recoverable forms. Bytes, TextBuilder and interpolation remain
-separate allocation-policy work.
+from List[u8]. List reservation, insertion, and bulk append also have hosted
+and recoverable forms. Bytes growth, trait-based `Clone`, and interpolation
+remain separate work.
 
 The [parsed reload reduction](conformance.md#coverage-and-evidence-navigation)
 qualifies staged publication, syntax refusal and retry, and immediate recovery

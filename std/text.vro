@@ -58,6 +58,13 @@ pub enum AppendWithinError {
     Allocation(AllocationError)
 }
 
+fn allocation_failure(error: AllocationError) -> never {
+    match error {
+        .OutOfMemory => _allocation_oom(),
+        .CapacityOverflow => _allocation_overflow(),
+    }
+}
+
 impl Text {
     pub fn new() -> Text {
         Text {storage: .Managed(ManagedSpan {data: _text_empty(), start: 0, length: 0})}
@@ -71,20 +78,22 @@ impl Text {
         let builder = TextBuilder.from_bytes(bytes) catch invalid => {
             return Err(TextError {bytes: invalid.bytes, cause: .Utf8(invalid.error)})
         }
-        let text = builder.freeze() catch refused => {
+        let text = builder.try_freeze() catch refused => {
             return Err(TextError {bytes: refused.builder.into_bytes(), cause: .Allocation(refused.error)})
         }
         Ok(text)
     }
 
     pub fn from_view(part: TextView) -> Text {
-        Text.try_from_view(part).unwrap()
+        var builder = TextBuilder.new()
+        builder.append(part)
+        builder.freeze()
     }
 
     pub fn try_from_view(part: TextView) -> Result[Text, AllocationError] {
         var builder = TextBuilder.new()
-        builder.append(part)?
-        let text = builder.freeze() catch refused => {
+        builder.try_append(part)?
+        let text = builder.try_freeze() catch refused => {
             return Err(refused.error)
         }
         Ok(text)
@@ -95,6 +104,14 @@ impl Text {
             .Managed(span) => span.retain_range(0, span.length),
             .Static(part) => Text.from_static(deref part),
         }
+    }
+
+    pub fn compact(self: ref Text) -> Text {
+        Text.from_view(self.view())
+    }
+
+    pub fn try_compact(self: ref Text) -> Result[Text, AllocationError] {
+        Text.try_from_view(self.view())
     }
 
     pub fn try_into_bytes(self: Text) -> Result[Bytes, Text] {
@@ -191,27 +208,54 @@ impl TextBuilder {
         self.data.view()
     }
 
-    pub fn reserve(self: mut TextBuilder, additional: int) -> Result[void, AllocationError] {
+    pub fn reserve(self: mut TextBuilder, additional: int) {
+        self.try_reserve(additional) catch error => {
+            allocation_failure(error)
+        }
+    }
+
+    pub fn try_reserve(self: mut TextBuilder, additional: int) -> Result[void, AllocationError] {
         self.data.reserve(additional)
     }
 
-    pub fn append(self: mut TextBuilder, part: TextView) -> Result[void, AllocationError] {
+    pub fn append(self: mut TextBuilder, part: TextView) {
+        self.try_append(part) catch error => {
+            allocation_failure(error)
+        }
+    }
+
+    pub fn try_append(self: mut TextBuilder, part: TextView) -> Result[void, AllocationError] {
         self.data.extend_from_slice(part.as_bytes())
     }
 
-    pub fn append_within(self: mut TextBuilder, start: int, end: int) -> Result[void, AppendWithinError] {
+    pub fn append_within(self: mut TextBuilder, start: int, end: int) {
+        let _ = self.view().slice(start, end)
+        self.append_checked_range(start, end) catch error => {
+            allocation_failure(error)
+        }
+    }
+
+    pub fn try_append_within(self: mut TextBuilder, start: int, end: int) -> Result[void, AppendWithinError] {
         # Validate the entry range and end the borrowed view before any growth.
         let _ = self.view().try_slice(start, end) catch error => {
             return Err(.Range(error))
         }
+        self.append_checked_range(start, end) catch error => {
+            return Err(.Allocation(error))
+        }
+        Ok(())
+    }
+
+    # The callers validate entry offsets before borrowing the buffer for growth.
+    fn append_checked_range(self: mut TextBuilder, start: int, end: int) -> Result[void, AllocationError] {
         let status = _text_try_append_within(mut self.data, start, end)
         if status == 0 {
             Ok(())
         } else {
             if status == 1 {
-                Err(.Allocation(.OutOfMemory))
+                Err(.OutOfMemory)
             } else {
-                Err(.Allocation(.CapacityOverflow))
+                Err(.CapacityOverflow)
             }
         }
     }
@@ -221,7 +265,13 @@ impl TextBuilder {
         data
     }
 
-    pub fn freeze(self: TextBuilder) -> Result[Text, FreezeError] {
+    pub fn freeze(self: TextBuilder) -> Text {
+        self.try_freeze() catch refused => {
+            allocation_failure(refused.error)
+        }
+    }
+
+    pub fn try_freeze(self: TextBuilder) -> Result[Text, FreezeError] {
         let length = self.data.len()
         let TextBuilder {data} = self
         let backing = _text_freeze(data) catch bytes => {

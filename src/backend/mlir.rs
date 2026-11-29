@@ -1730,8 +1730,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
         });
         let args = swap.as_deref().unwrap_or(args);
         Some(match builtin {
-            Builtin::Trap => {
-                self.trap(12);
+            Builtin::Trap(kind) => {
+                self.trap(match kind {
+                    crate::ir::TrapKind::Precondition => 12,
+                    crate::ir::TrapKind::OutOfMemory => 13,
+                    crate::ir::TrapKind::CapacityOverflow => 14,
+                });
                 return None;
             }
             Builtin::Replace => {

@@ -19,10 +19,10 @@ fn reject() -> Result[i64, text.TextError] {
 }
 fn snapshot_and_repeat(value: mut text.TextBuilder) -> Result[Text, AllocationError] {
     let start = value.view().len()
-    value.append("🌍\0é")?
+    value.try_append("🌍\0é")?
     let part = value.view()
     let copy = Text.try_from_view(part.slice(start, part.len()))?
-    value.append(copy.view())?
+    value.try_append(copy.view())?
     Ok(move copy)
 }
 
