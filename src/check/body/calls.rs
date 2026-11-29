@@ -427,17 +427,7 @@ impl FunctionChecker<'_> {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), args.len()));
             }
-            let value = if let ast::ExprKind::Borrow {
-                exclusive: true,
-                place,
-            } = &syntax.kind
-                && self.typing.view(syntax.span).is_none()
-            {
-                let address = self.expr_access(place, None, false)?;
-                self.reserve_call_address(address, syntax.span, false)?
-            } else {
-                super::preparation::CallOperand::Value(Box::new(self.expr(syntax, None)?))
-            };
+            let value = self.prepare_call_argument(syntax)?;
             let (actual, source) = self.call_operand_type(&value);
             if self.program.inhabited(&actual)
                 && !self.compatible_contents(&actual, &Default::default(), ty, false)

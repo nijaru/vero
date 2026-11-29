@@ -977,8 +977,15 @@ input, then replays the frozen safe dereferences and shared borrow. An explicit
 Move still acquires its original source while evaluating that producer. Fresh owners
 retain normal temporary cleanup and cannot gain a longer life.
 An explicit exclusive source feeding a shared view is checked before weakening; it
-is not an inspectable pending reservation. Ordinary owning inputs preserve descriptor
-shells, and exclusive inputs still require explicit reborrows.
+is not an inspectable pending reservation. For a call, the lexical pass also freezes
+whether the input has an independently known exclusive reference shell before the
+operand contributes type evidence. Only descriptor places on that route receive a
+reborrow recipe. An unfixed generic input remains owning even after inference
+substitutes a descriptor type; explicit moves and computed references remain owning.
+`body/preparation.rs` uses the recipe to capture one referent address without
+acquiring the descriptor. At activation, ordinary argument graphs also contribute
+reachable referent places (not just their directly held addresses), so a shared
+borrow of a descriptor slot cannot smuggle access to the reserved target.
 
 Dot receiver adjustment remains separate and retains read-only clamps and original
 descriptor-slot identity. Source borrows and implicit adjustments have distinct loan,

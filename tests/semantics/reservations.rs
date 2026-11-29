@@ -181,6 +181,7 @@ fn wrapped(target: mut i64, reader: Read) { deref target = deref deref reader.sl
 "#;
     for (call, operand) in [
         ("direct(mut deref p, ref p)", "ref p"),
+        ("direct(p, ref p)", "ref p"),
         ("reversed(ref p, mut deref p)", "ref p"),
         (
             "wrapped(mut deref p, Read{slot: ref p})",
@@ -222,7 +223,7 @@ fn main() -> i64 {
 }
 
 #[test]
-fn native_exclusive_list_projection_reserves_the_selected_list_and_transfers_descriptors() {
+fn native_exclusive_list_projection_reserves_direct_and_implicit_reborrows() {
     let directory = Directory::new();
     let binary = directory.build(
         r#"
@@ -242,13 +243,13 @@ fn main() -> i64 {
     var other: List[int] = List[_].new()
     other.push(3).unwrap()
     var parent = mut rows
-    fill(mut deref parent, { parent = mut other; 5 })
+    fill(parent, { parent = mut other; 5 })
     assert(rows[0] == 5 and parent[0] == 3)
-    fill(parent, 7)
-    assert(other[0] == 7)
+    fill(parent, parent[0] + 4)
+    assert(parent[0] == 7)
     let slice: mut Slice[int] = mut other
     fill(slice, 9)
-    assert(other[0] == 9)
+    assert(slice[0] == 9)
     assert(abandon(rows) == 1)
     0
 }
@@ -262,7 +263,7 @@ fn main() -> i64 {
 fn exclusive_list_projection_does_not_add_readonly_or_late_reservations() {
     for (body, code, reason, operation) in [
         (
-            "let parent=mut rows;fill(parent,1);let _=parent.len()",
+            "let parent=mut rows;fill(move parent,1);let _=parent.len()",
             "B001",
             "moved",
             "parent.len()",
@@ -301,6 +302,7 @@ fn only_immediate_addresses_defer_exclusive_activation() {
         "set_to((mut n),n+1);n",
         "let view=ref n;set_to(mut n,deref view+1);n",
         "let p=mut n;set_to(mut deref p,deref p+1);deref p",
+        "let p=mut n;set_to(p,deref p+1);deref p",
         "var p=mut n;set_to(mut deref p,{p=mut m;deref p});n+m",
         "var p=mut n;let outer=mut p;set_to(mut deref deref outer,deref deref outer+1);n",
         "var p=mut n;let outer=mut p;pair(mut deref deref outer,mut m);n+m",
@@ -312,7 +314,7 @@ fn only_immediate_addresses_defer_exclusive_activation() {
         vero::check_source(&source).unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for body in [
-        "let p=mut n;set_to(p,n+1);n",
+        "let p=mut n;set_to(move p,n+1);n",
         "let p=mut n;set_to(mut n,deref p+1);n",
         "set_to(mut n,{n=3;4});n",
         "set_to(mut n,{set_to(mut n,3);4});n",
@@ -340,6 +342,69 @@ fn only_immediate_addresses_defer_exclusive_activation() {
             .code,
         "B002"
     );
+}
+
+#[test]
+fn implicit_reborrowing_preserves_a_place_but_not_an_unfixed_generic_argument() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Holder[origin a] { data: mut[a] i64 }
+fn relay[T](p: mut T) -> mut T { p }
+fn identity[T](x: T) -> T { x }
+fn set(slot: mut i64, value: i64) { deref slot = value }
+fn fallible(fail: bool) -> Result[i64, i64] {
+    if fail { Err(61) } else { Ok(9) }
+}
+fn checked(fail: bool) -> Result[i64, i64] {
+    var n = 5
+    let p = mut n
+    set(p, fallible(fail)?)
+    Ok(deref p)
+}
+fn main() -> i64 {
+    var n = 1
+    var m = 2
+    let pair = (mut n, mut m)
+    let call: fnptr(mut i64, i64) -> void = set
+    call(pair.0, deref pair.0 + 6)
+    set(value: 8, slot: pair.1)
+    swap(pair.0, pair.1)
+    assert(deref pair.0 == 8 and deref pair.1 == 7)
+    let old = replace(pair.0, 12)
+    assert(old == 8)
+    let held = Holder {data: move pair.0}
+    let child = relay(held.data)
+    deref child = 33
+    assert(deref held.data == 33)
+    let saved = identity(move held.data)
+    assert(deref saved == 33)
+    assert(checked(false).unwrap() == 9)
+    match checked(true) { Err(error) => assert(error == 61), Ok(_) => assert(false) }
+    0
+}
+"#,
+        "implicit-reborrow",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    const DECLS: &str =
+        "fn identity[T](x:T)->T{x}\nfn relay(x:mut i64)->mut i64{x}\nfn set(x:mut i64){deref x=0}";
+    for (body, code, reason, operation) in [
+        ("let _=identity(p);deref p", "B001", "moved", "deref p"),
+        ("let _=relay(move p);deref p", "B001", "moved", "deref p"),
+        ("let q:mut i64=p;deref p", "B001", "moved", "deref p"),
+        (
+            "let child=relay(p);set(p);deref child",
+            "B002",
+            "live loan",
+            "set(p)",
+        ),
+        ("set(n);0", "T001", "expected", "set(n)"),
+    ] {
+        let source = format!("{DECLS}\nfn main()->i64{{var n=1;let p=mut n;{body}}}");
+        crate::rejected_at(&source, code, reason, operation);
+    }
 }
 
 #[test]

@@ -552,8 +552,8 @@ fn standard_list_reservation_cannot_claim_effects_for_a_different_body() {
         .unwrap();
     let source = module.source();
     let modified = source.text().replace(
-        "_reserve_list(self, additional)",
-        "deref self = List[T].new()\n        _reserve_list(self, additional)",
+        "_reserve_list(move self, additional)",
+        "deref self = List[T].new()\n        _reserve_list(move self, additional)",
     );
     assert_ne!(source.text(), modified);
     input.syntax = crate::parser::parse(&modified, id).unwrap();

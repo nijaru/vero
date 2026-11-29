@@ -801,20 +801,7 @@ impl FunctionChecker<'_> {
                 self.prepare_receiver(value, &contextual, receiver_span)?
             } else {
                 let syntax = operand.ok().expect("written operand");
-                if let ast::ExprKind::Borrow {
-                    exclusive: true,
-                    place,
-                } = &syntax.kind
-                    && matches!(
-                        self.typing.view(syntax.span),
-                        None | Some(crate::check::typing::View::ExclusiveListSlice)
-                    )
-                {
-                    let address = self.expr_access(place, None, false)?;
-                    self.reserve_call_address(address, syntax.span, false)?
-                } else {
-                    CallOperand::Value(Box::new(self.expr(syntax, None)?))
-                }
+                self.prepare_call_argument(syntax)?
             };
             let (ty, value_span) = self.call_operand_type(&value);
             let ty = ty.clone();

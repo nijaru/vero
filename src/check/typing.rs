@@ -129,6 +129,7 @@ pub(super) struct Typing {
     pub(super) local_places: BTreeMap<Span, super::flow::LocalPlace>,
     closed_pointers: Vec<(Ty, Ty)>,
     views: BTreeMap<Span, inputs::View>,
+    call_reborrows: std::collections::BTreeSet<Span>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,
     uses: BTreeMap<Span, TypeUse>,
@@ -261,6 +262,10 @@ impl Typing {
 
     pub fn view(&self, span: Span) -> Option<inputs::View> {
         self.views.get(&span).copied()
+    }
+
+    pub fn reborrows_at_call(&self, span: Span) -> bool {
+        self.call_reborrows.contains(&span)
     }
 
     pub fn ty(&self, span: Span) -> &Ty {

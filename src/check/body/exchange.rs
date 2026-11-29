@@ -265,16 +265,7 @@ impl FunctionChecker<'_> {
     }
 
     fn exchange_call_operand(&mut self, syntax: &ast::Expr) -> Result<CallOperand> {
-        if let ast::ExprKind::Borrow {
-            place,
-            exclusive: true,
-        } = &syntax.kind
-        {
-            let address = self.expr_access(place, None, false)?;
-            self.reserve_call_address(address, syntax.span, false)
-        } else {
-            Ok(CallOperand::Value(Box::new(self.expr(syntax, None)?)))
-        }
+        self.prepare_call_argument(syntax)
     }
 
     fn exchange_referent(&self, ty: &Ty, span: Span) -> Result<Ty> {

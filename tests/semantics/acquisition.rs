@@ -371,7 +371,7 @@ fn main() -> Result[i64, IoError] {
 }
 
 #[test]
-fn shared_inputs_borrow_without_implicit_exclusive_or_owning_adjustment() {
+fn shared_inputs_borrow_without_borrowing_owned_storage_exclusively() {
     let declarations = r#"
 fn read(value:ref i64)->i64{deref value}
 fn nested(value:ref ref i64)->i64{deref deref value}
@@ -384,7 +384,7 @@ impl Counter{fn peek(self:ref Counter)->ref i64{ref self.n}}
         "let n=7;let p=ref n;read(reference(p))",
         "let n=7;let p=ref n;nested(ref p)",
         "var n=7;let parent=mut n;let child=relay(mut deref parent);deref child=8;read(ref deref parent)",
-        "var n=7;let parent=mut n;let transferred=relay(parent);deref transferred=8;deref transferred",
+        "var n=7;let parent=mut n;let transferred=relay(move parent);deref transferred=8;deref transferred",
         "let c=Counter{n:7};deref c.peek()+deref Counter.peek(ref c)",
         "let n=7;read(n)",
         "let n=7;read(ref (ref n))",
@@ -400,7 +400,7 @@ impl Counter{fn peek(self:ref Counter)->ref i64{ref self.n}}
         ("let n=7;i64.from(ref n)", "T001"),
         ("var n=7;let _=relay(n);0", "T001"),
         (
-            "var n=7;let parent=mut n;let child=relay(parent);deref child=8;deref parent",
+            "var n=7;let parent=mut n;let child=relay(move parent);deref child=8;deref parent",
             "B001",
         ),
     ] {

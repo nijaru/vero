@@ -849,13 +849,16 @@ order; `observe[i64]` permits both views. Fresh owners use ordinary temporaries 
 lifetime extension. Explicit `move` acquires the original operand before viewing it.
 
 Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
-for that acquisition. An `mut T` input transfers an existing descriptor unless the
-caller explicitly creates a child with `mut deref parent`; it never requests an automatic
-exclusive reborrow. Borrowed parameters, local target bindings, and
+for that acquisition. At an independently known `mut T` input, an existing exclusive
+descriptor place `p` lends a child for the call; `move p` transfers it. An already
+computed descriptor transfers normally. Borrowing owned storage exclusively still
+requires `mut place` (except for dot-receiver adjustment). Local initialization,
+assignment, returns and bare generic `T` inputs do not implicitly reborrow.
+Borrowed parameters, local target bindings, and
 [borrowed pattern leaves](#patterns-and-partial-ownership) expose one reference
 target rather than a replaceable descriptor slot.
 Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
-argument (including parentheses) feeding an exclusive input, and for an exclusive
+argument (including parentheses), an implicit exclusive reborrow, and an exclusive
 dot-receiver adjustment. Record and tuple literals also reserve a direct
 `mut place` initializer for an exclusive field. They prepare fields in written
 order and activate the reservations together after the last field. A nested
@@ -864,9 +867,9 @@ already formed that borrow. Early exits cancel pending addresses before cleanup.
 that actual exclusive request before weakening it.
 An independently known `mut Slice[T]` input also accepts `mut list_place` or
 an existing `mut List[T]` descriptor. A direct `mut list_place` at a call
-reserves the selected list before later arguments; an existing descriptor
-is transferred, and a computed borrow remains active during later arguments.
-Use `mut deref parent` to lend from a descriptor without transferring it;
+reserves the selected list before later arguments. An existing descriptor place
+implicitly reborrows the selected list or slice; a computed borrow remains active
+during later arguments. Outside a call, use `mut deref parent` to lend its target;
 `mut parent` borrows the descriptor slot and does not project the list.
 `set_to(mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
@@ -1265,8 +1268,9 @@ as the prefix of a variant or qualified member (`Self.Name`). Usual access and
 member bounds still apply.
 
 Dot receiver adjustment is separate from shared-input borrowing. Qualified calls
-such as `Counter.peek(counter)` use the ordinary shared-input rule; exclusive
-receivers still require an explicit argument such as `Counter.edit(mut counter)`.
+such as `Counter.peek(counter)` use the ordinary shared-input rule; qualified
+exclusive calls borrow owned storage with `Counter.edit(mut counter)` or lend an
+existing descriptor with `Counter.edit(parent)`.
 
 | Receiver shape | Current dot adjustment |
 |---|---|
@@ -2503,7 +2507,7 @@ remain plain.
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Erased trait objects and explicit-slot pipes are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
 | Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |

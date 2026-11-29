@@ -31,6 +31,7 @@ struct Input {
     done: bool,
     view: Option<View>,
     data: bool,
+    exclusive_call: bool,
 }
 
 #[derive(Default)]
@@ -39,6 +40,7 @@ pub(super) struct Inputs(BTreeMap<Span, Input>);
 impl Elaborator<'_> {
     pub(super) fn begin_inputs(&mut self) {
         self.facts.views.clear();
+        self.facts.call_reborrows.clear();
         for input in self.inputs.0.values_mut() {
             input.actual = None;
         }
@@ -46,6 +48,28 @@ impl Elaborator<'_> {
 
     pub(super) fn prepare_input(&mut self, span: Span, expected: &Ty) {
         self.register_input(span, expected, true);
+    }
+
+    pub(super) fn prepare_call_input(&mut self, span: Span, expected: &Ty) {
+        if self.inputs.0.contains_key(&span) {
+            return;
+        }
+        // Freeze the receiving shell, not the type inferred later from the
+        // argument. An unspecified T slot is ordinary acquisition even when
+        // inference eventually substitutes an exclusive reference.
+        let exclusive = matches!(
+            expected,
+            Ty::Reference {
+                access: Access::Exclusive,
+                ..
+            }
+        );
+        self.prepare_input(span, expected);
+        self.inputs
+            .0
+            .get_mut(&span)
+            .expect("registered input")
+            .exclusive_call = exclusive;
     }
 
     pub(super) fn prepare_context_input(&mut self, span: Span, expected: &Ty) {
@@ -65,6 +89,7 @@ impl Elaborator<'_> {
                 done: false,
                 view: None,
                 data,
+                exclusive_call: false,
             },
         );
     }
@@ -94,10 +119,34 @@ impl Elaborator<'_> {
         expected: &Ty,
         admitted: bool,
     ) -> Result<Ty> {
-        self.prepare_input(syntax.span, expected);
+        self.prepare_call_input(syntax.span, expected);
         let actual = self.expr(syntax, Some(expected), false, admitted)?;
+        if self.inputs.0[&syntax.span].exclusive_call {
+            self.select_call_reborrow(syntax, &actual);
+        }
         self.input_equation(&actual, expected, syntax.span)?;
         Ok(actual)
+    }
+
+    pub(super) fn select_call_reborrow(&mut self, syntax: &ast::Expr, actual: &Ty) {
+        let place = matches!(syntax.kind, ast::ExprKind::Deref(_))
+            || matches!(syntax.kind, ast::ExprKind::Name(_)) && self.flow.local(syntax).is_some()
+            || matches!(
+                self.facts.fields.get(&syntax.span),
+                Some(super::Field::Record(_))
+            )
+            || self.facts.indices.contains(&syntax.span);
+        if place
+            && matches!(
+                self.resolved(actual),
+                Ty::Reference {
+                    access: Access::Exclusive,
+                    ..
+                }
+            )
+        {
+            self.facts.call_reborrows.insert(syntax.span);
+        }
     }
 
     pub(super) fn target_binding(

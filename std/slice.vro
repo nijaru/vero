@@ -2,11 +2,11 @@ import std.alloc.{AllocationError, PushError}
 
 impl [T] List[T] {
     pub fn reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
-        _reserve_list(self, additional)
+        _reserve_list(move self, additional)
     }
 
     pub fn push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
-        _push_list(self, value)
+        _push_list(move self, value)
     }
 
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])

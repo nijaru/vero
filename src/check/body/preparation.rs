@@ -111,6 +111,35 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
+    pub(super) fn prepare_call_argument(
+        &mut self,
+        syntax: &crate::ast::Expr,
+    ) -> Result<CallOperand> {
+        let view = self.typing.view(syntax.span);
+        if self.typing.reborrows_at_call(syntax.span) {
+            // The lexical pass selected this descriptor place before access
+            // checking. Resolve it once and capture the referent, not the slot.
+            self.capabilities.forget_expression(syntax.span);
+            let raw = self.typing.ty(syntax.span).clone();
+            let descriptor = self.raw_expression(syntax, Some(&raw), false, true)?;
+            if !self.program.inhabited(&descriptor.ty) {
+                return Ok(CallOperand::Value(Box::new(descriptor)));
+            }
+            let address = self.dereference(descriptor, syntax.span, false)?;
+            return self.reserve_call_address(address, syntax.span, true);
+        }
+        if let crate::ast::ExprKind::Borrow {
+            exclusive: true,
+            place,
+        } = &syntax.kind
+            && matches!(view, None | Some(super::typing::View::ExclusiveListSlice))
+        {
+            let address = self.expr_access(place, None, false)?;
+            return self.reserve_call_address(address, syntax.span, false);
+        }
+        Ok(CallOperand::Value(Box::new(self.expr(syntax, None)?)))
+    }
+
     pub(super) fn prepare_product_field(
         &mut self,
         syntax: &crate::ast::Expr,

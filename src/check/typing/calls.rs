@@ -28,7 +28,7 @@ impl Elaborator<'_> {
                 unreachable!("pending pointer")
             };
             for (arg, expected) in args.iter().zip(&contract.params) {
-                self.prepare_input(arg.span, expected);
+                self.prepare_call_input(arg.span, expected);
             }
             for (index, arg) in args.iter().enumerate() {
                 if let Some(expected) = contract.params.get(index) {
@@ -100,7 +100,7 @@ impl Elaborator<'_> {
             ));
         }
         for (arg, expected) in args.iter().zip(&params) {
-            self.prepare_input(arg.span, expected);
+            self.prepare_call_input(arg.span, expected);
         }
         let mut unknown = false;
         for (index, arg) in args.iter().enumerate() {
@@ -205,6 +205,7 @@ impl Elaborator<'_> {
                     referent: Box::new(referent.clone()),
                 };
                 let left = self.expr(&args[0], Some(&target), true, admitted)?;
+                self.select_call_reborrow(&args[0], &left);
                 let continuing = self.inhabited(&left) != Some(false);
                 if continuing {
                     self.constrain_shape(&left, &target, args[0].span)?;
@@ -224,6 +225,9 @@ impl Elaborator<'_> {
                 };
                 let right =
                     self.expr(&args[1], Some(&right_context), true, admitted && continuing)?;
+                if matches!(builtin, Builtin::Swap) {
+                    self.select_call_reborrow(&args[1], &right);
+                }
                 let output = if matches!(builtin, Builtin::Replace) {
                     self.resolved(&referent)
                 } else {
@@ -616,7 +620,7 @@ impl Elaborator<'_> {
         // constructors resolve after independent contexts, before operand votes.
         for (index, syntax) in args.iter().enumerate() {
             let slot = slots.get(index).copied().unwrap_or(first + index);
-            self.prepare_input(syntax.span, &header.ty(&header.signature.params[slot].ty));
+            self.prepare_call_input(syntax.span, &header.ty(&header.signature.params[slot].ty));
         }
         let mut continuing = true;
         let mut unknown = false;
@@ -701,7 +705,7 @@ impl Elaborator<'_> {
             .as_ref()
             .is_some_and(|ty| self.inhabited(ty).is_none());
         for (syntax, expected) in args.iter().zip(&header.parameters) {
-            self.prepare_input(syntax.span, expected);
+            self.prepare_call_input(syntax.span, expected);
         }
         for (syntax, expected) in args.iter().zip(&header.parameters) {
             let ty = self.call_input(syntax, expected, admitted && continuing)?;
