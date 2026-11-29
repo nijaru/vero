@@ -713,6 +713,17 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `3f6ce61`, macOS arm64 passed all 1,171 workspace tests in both debug and
+release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy, local docs checks, and the records CLI
+passed. Both profiles checked and ran the migrated [exclusive borrowed-buffer caller](../examples/resources/borrowed_leases.vro)
+with unchanged output, along with the other lease collection callers. The suite
+tested repeated imported execution and an alternative whole-owner helper.
+Separate staged-runtime probes denied the first list payload allocation and
+forced refusal before the second push could modify the list; both reached the
+caller's status-5 path. The latter is not evidence of second-push allocation.
+Linux and Miri were not rerun.
+
 At `4e58c1a`, macOS arm64 passed all 1,170 workspace tests in both debug and
 release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records CLI
