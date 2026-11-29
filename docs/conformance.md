@@ -715,6 +715,17 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `1399e3e`, macOS arm64 passed all 1,175 locked workspace tests in both
+debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
+standalone runtime formatting and strict Clippy, local docs checks, and the
+records and lease collection CLIs passed. Both profiles checked and ran the
+[initialized exchange fixture](../tests/fixtures/drop/initialized_exchange.vro):
+reference exchange in dying fields and locals, scalar exchange in surviving
+storage, and ordinary loan transport. The migrated external-slot clear ran as
+an explicit operation with unchanged output. Five publishing exchange probes
+rejected with `B005` in checker-only runs. General assignment and transitive
+calls are not qualified by this checkpoint. Linux and Miri were not rerun.
+
 At `c385e5c`, macOS arm64 passed all 1,173 workspace tests in both debug and
 release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records and
