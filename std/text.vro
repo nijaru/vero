@@ -77,7 +77,11 @@ impl Text {
         Ok(text)
     }
 
-    pub fn from_view(part: TextView) -> Result[Text, AllocationError] {
+    pub fn from_view(part: TextView) -> Text {
+        Text.try_from_view(part).unwrap()
+    }
+
+    pub fn try_from_view(part: TextView) -> Result[Text, AllocationError] {
         var builder = TextBuilder.new()
         builder.append(part)?
         let text = builder.freeze() catch refused => {

@@ -57,7 +57,7 @@ fn verify_recovery(bytes: Bytes, current: ref document.Document, cache: ref text
 
 fn direct() {
     var current = original()
-    let cache = text.Text.from_view(current.find("a").unwrap()).unwrap()
+    let cache = text.Text.from_view(current.find("a").unwrap())
     let previous = current.find("a").unwrap()
     let next = document.Document.from_bytes(malformed(current)) catch rejected => {
         document.Document.from_bytes(repair(rejected, current, cache)).unwrap()
@@ -85,7 +85,7 @@ fn reload_for_app(active: mut document.Document, incoming: Bytes)
 
 fn extracted() {
     var current = original()
-    let cache = text.Text.from_view(current.find("a").unwrap()).unwrap()
+    let cache = text.Text.from_view(current.find("a").unwrap())
     # The exclusive operand is prepared first; the second operand reads the old document.
     let Err(ReloadError.Rejected(rejected)) = reload_for_app(mut current, malformed(current)) else {
         assert(false)

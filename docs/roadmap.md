@@ -123,7 +123,9 @@ buffer. The builder can duplicate an already generated range by byte offset
 without rerunning its formatter. Immutable Text supports recoverable freeze,
 static-backed construction, owning ranges and explicit sharing. Only a unique
 full-span managed owner recovers the original buffer. Bytes remains distinct
-from List[u8].
+from List[u8]. `Text.from_view` now provides the hosted fatal convenience over
+`Text.try_from_view`. The rest of the allocation-policy migration, including
+List growth, TextBuilder and interpolation, remains separate.
 
 The [parsed reload reduction](conformance.md#coverage-and-evidence-navigation)
 qualifies staged publication, syntax refusal and retry, and immediate recovery

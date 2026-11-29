@@ -2258,7 +2258,8 @@ writable raw bytes. Both `new()` constructors allocate nothing.
 | builder.freeze() | Consume and publish immutable Text without a byte copy; `Result[Text, FreezeError]` |
 | Text.from_bytes(bytes) | Validate and freeze without copying; `Result[Text, TextError]` |
 | Text.from_static(part) | Wrap a `TextView[origin static]` as Text without copying, allocation or a reference count |
-| Text.from_view(part) | Copy the selected bytes into independent backing; `Result[Text, AllocationError]` |
+| Text.from_view(part) | Copy into independent backing; `Text`, or trap without unwinding on allocation failure |
+| Text.try_from_view(part) | Same copy, with typed refusal; `Result[Text, AllocationError]` |
 | text.share() | Retain the same span and backing without copying or allocating; this is not Copy |
 | text.try_into_bytes() | Return the original buffer for a unique owner of the full managed backing, or return the unchanged Text; no allocation or copy |
 | view() / as_bytes() | On either owner, borrow a TextView / ByteView; the view does not retain the owner |
@@ -2272,6 +2273,12 @@ capacity does not reserve this backing metadata. `TextError` returns the origina
 `bytes` on either `.Utf8` or `.Allocation` in its `cause` field. Refusal leaves the
 buffer's contents and capacity intact. Builders without allocated storage freeze
 without allocating.
+
+Both view-copy constructors retain no loan on `part` and allocate nothing for
+an empty view. `Text.try_from_view` reports `.OutOfMemory` or `.CapacityOverflow`
+without allocating the error. `Text.from_view` traps on either using the
+ordinary `Result.unwrap` trap (`precondition failed`, exit 70). Use
+`Text.try_from_view` to propagate or recover from allocation refusal.
 
 Use `Text.from_static` when a known static view needs to occupy an owning Text
 slot. A literal is still a TextView; no implicit owning conversion occurs.
@@ -2482,11 +2489,12 @@ separate from the implemented text-specific backing. Runtime callable erasure
 remains an unselected interface question, not an accepted standard owner or an
 implemented target storage/dispatch route.
 
-The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) now makes ordinary
-allocating APIs typed-refusal by default, including constructor-owner return,
-List growth, compact Text copies, freeze and interpolation. List growth and Bytes
-growth (`reserve`, `push`, and `extend_from_slice`), text constructors, builder
-growth, and freeze report typed refusal. Empty allocation-free constructors
+The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) pairs
+hosted conveniences that terminate on failure with recoverable `try_*` APIs.
+The two Text view-copy constructors implement that split. List and Bytes growth
+(`reserve`, `push`, and `extend_from_slice`), TextBuilder growth and freeze still
+report typed refusal under their current names. `Text.from_bytes` also reports
+typed refusal and returns its actual input. Empty allocation-free constructors
 remain plain.
 
 | Area | Accepted replacement / unfinished work |

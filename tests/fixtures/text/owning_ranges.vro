@@ -21,7 +21,7 @@ fn reload_with_cache() -> bool {
     let nested = cached.range(2, 5)
     let duplicate = cached.share()
     let _ = cached
-    let next = text.Text.from_view("a=fresh\n").unwrap()
+    let next = text.Text.from_view("a=fresh\n")
     let old = replace(mut current, next)
     let Err(retained) = old.try_into_bytes() else {
         return false
@@ -49,7 +49,7 @@ fn reload_with_cache() -> bool {
 }
 
 fn last_range_is_not_the_full_buffer() -> bool {
-    let original = text.Text.from_view("[é]").unwrap()
+    let original = text.Text.from_view("[é]")
     let middle = original.range(1, 3)
     let _ = original
     let Err(middle) = middle.try_into_bytes() else {
@@ -65,7 +65,7 @@ fn last_range_is_not_the_full_buffer() -> bool {
     if inner_full.len() != 2 {
         return false
     }
-    let original = text.Text.from_view("[é]").unwrap()
+    let original = text.Text.from_view("[é]")
     let prefix = original.range(0, 1)
     let _ = original
     let Err(prefix) = prefix.try_into_bytes() else {
@@ -75,7 +75,7 @@ fn last_range_is_not_the_full_buffer() -> bool {
 }
 
 fn ranges_check_relative_coordinates() -> bool {
-    let original = text.Text.from_view("[éé]").unwrap()
+    let original = text.Text.from_view("[éé]")
     let selected = original.range(1, 5)
     let Err(SliceError.Bounds) = selected.try_range(1, 5) else {
         return false

@@ -18,8 +18,8 @@ fn initial_label(part: TextView[origin static]) -> text.Text {
 }
 
 fn replace_label() -> Result[bool, alloc.AllocationError] {
-    let document = text.Text.from_view("min=new threshold\n")?
-    let next = text.Text.from_view(document.slice(4, document.len()))?
+    let document = text.Text.try_from_view("min=new threshold\n")?
+    let next = text.Text.try_from_view(document.slice(4, document.len()))?
     let _ = document
     var old_drops = 0
     var new_drops = 0

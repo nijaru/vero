@@ -12,9 +12,9 @@ fn main()->i64{var value=text.TextBuilder.new();value.append("é").unwrap();let 
 fn main()->Result[i64,words.TextError]{var raw=Bytes.new();raw.push(195).unwrap();raw.push(169).unwrap();let value=words.Text.from_bytes(move raw)?;Ok(i64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row[origin a]{part:TextView[origin a]}
-fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé").unwrap();let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
+fn main()->Result[i64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=List[_].new();saved.push(row.part).unwrap();Ok(i64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
-fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let copy=text.Text.from_view(value.view()).unwrap();value.append(copy.view()).unwrap();let raw=value.into_bytes();i64.from(raw.len())}"#,
+fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let copy=text.Text.from_view(value.view());value.append(copy.view()).unwrap();let raw=value.into_bytes();i64.from(raw.len())}"#,
         r#"import std.text
 fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=value.try_into_bytes().unwrap();i64.from(raw.len())},Err(error)=>{let text.TextError{bytes,cause}=error;let _=cause;i64.from(bytes.len())}}}"#,
     ] {
@@ -24,15 +24,15 @@ fn main()->i64{match text.Text.from_bytes(Bytes.new()){Ok(value)=>{let raw=value
         r#"import std.text
 fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();let part=value.view();value.append("é").unwrap();i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{let value=text.Text.from_view("A").unwrap();let part=value.view();let raw=value.try_into_bytes().unwrap();let _=raw;i64.from(part.len())}"#,
+fn main()->i64{let value=text.Text.from_view("A");let part=value.view();let raw=value.try_into_bytes().unwrap();let _=raw;i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{let part={let value=text.Text.from_view("A").unwrap();value.view()};i64.from(part.len())}"#,
+fn main()->i64{let part={let value=text.Text.from_view("A");value.view()};i64.from(part.len())}"#,
         r#"import std.text
-fn main()->i64{let part=text.Text.from_view("A").unwrap().view();i64.from(part.len())}"#,
+fn main()->i64{let part=text.Text.from_view("A").view();i64.from(part.len())}"#,
         r#"import std.text
 fn main()->i64{var value=text.TextBuilder.new();value.append("A").unwrap();value.append(value.view()).unwrap();0}"#,
         r#"import std.text
-fn main()->i64{let value=text.Text.from_view("A").unwrap();let again=value;i64.from(value.len()+again.len())}"#,
+fn main()->i64{let value=text.Text.from_view("A");let again=value;i64.from(value.len()+again.len())}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -63,6 +63,13 @@ fn main()->i64{let _=text._text_view(ref Bytes.new());0}"#,
     ] {
         assert!(vero::check_source(source).is_err(), "{source}");
     }
+    crate::rejected_at(
+        r#"import std.text
+fn main()->i64{let _=text.Text.from_view("é").unwrap();0}"#,
+        "N002",
+        "unknown method unwrap",
+        "text.Text.from_view(\"é\").unwrap()",
+    );
 }
 
 #[test]
@@ -148,7 +155,7 @@ fn native_owning_ranges_retain_old_text_without_borrowing_the_replaced_owner() {
 
     let conflict = r#"import std.text
 fn main()->i64 {
-    let original = text.Text.from_view("[é]").unwrap()
+    let original = text.Text.from_view("[é]")
     let range = original.range(1, 3)
     let _ = original
     let held = range.view()
@@ -160,7 +167,7 @@ fn main()->i64 {
     let trap = directory.build(
         r#"import std.text
 fn main()->i64 {
-    let original = text.Text.from_view("[é]").unwrap()
+    let original = text.Text.from_view("[é]")
     let selected = original.range(1, 3)
     let _ = selected.range(1, 1)
     0
@@ -304,7 +311,7 @@ fn native_static_text_can_share_and_replace_but_never_yields_writable_backing() 
     );
 
     // Text.view lends from the receiver, even if that Text happens to be static-backed.
-    for constructor in ["from_view(\"é\").unwrap()", "from_static(\"é\")"] {
+    for constructor in ["from_view(\"é\")", "from_static(\"é\")"] {
         let source = format!(
             r#"import std.text
 fn main()->i64 {{
@@ -323,7 +330,7 @@ fn standard_text_identity_is_shared_across_files_and_cannot_be_forged() {
     directory.write(
         "nested/writer.vro",
         r#"import std.text as words
-pub fn make()->words.Text{words.Text.from_view("é").unwrap()}"#,
+pub fn make()->words.Text{words.Text.from_view("é")}"#,
     );
     let binary = directory.build(
         r#"import std.text
