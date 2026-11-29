@@ -2239,6 +2239,17 @@ stay in place, or `Text.from_view` for an independent compact copy when the old
 allocation must be released or reused. Even a unique partial range cannot
 recover the original Bytes.
 
+The [parsed reload fixture](../tests/fixtures/text/parsed_reload/main.vro)
+combines these operations in an ordinary library record. It validates and
+parses incoming `Bytes` into a `TextBuilder` and a `List` of offsets before
+`replace` publishes the document. The old view can stay usable through
+preparation, but its last use must precede publication or a call to a helper
+that takes exclusive access to the document. On syntax refusal the caller can
+edit and retry the returned `Bytes` without changing the active document. After
+replacement the independent `Text.from_view` cache stays live through recovery
+and reuse of the old buffer. This uses indexed metadata lookup, not the
+iterator, observer, or writer routes in the full text-records specimen.
+
 Both append operations preflight the whole addition and do not allocate when
 existing capacity covers the new bytes. `append(part)` takes an independent
 validated view. `append_within(start, end)` takes byte offsets instead: it checks

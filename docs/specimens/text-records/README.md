@@ -70,8 +70,8 @@ Those setup choices are not credited with recoverable OOM or allocation invarian
 The render path uses a static key, TextBuilder.append's fallible growth and
 recoverable freezing into immutable Text. Its private freeze helper deliberately
 discards the returned builder on refusal and reports the allocation cause; it does
-not promise partial-report recovery. Native allocator failure injection and all
-Vero execution remain unqualified.
+not promise partial-report recovery. Native allocator failure injection and
+execution of the full driver remain unqualified.
 
 ## Document reload and retained copies
 
@@ -98,8 +98,11 @@ backing, but no claim retains the old 8192-byte input. A shared range of that in
 would not meet the immediate recovery requirement. A separate
 [native reload fixture](../../../tests/fixtures/text/owning_ranges.vro) shows when
 a range is useful: the cache survives replacement without a copy, and recovery
-can wait until the caches are released. The full specimen remains design-only;
-the Rust/Swift controls in the comparison have their own recorded native routes.
+can wait until the caches are released. The [parsed single-cache reduction](../../../tests/fixtures/text/parsed_reload/main.vro)
+qualifies preparation, refusal, retry and immediate buffer recovery with the
+current compiler. It uses indexed lookup rather than iteration. The full specimen
+remains design-only; the Rust/Swift controls in the comparison have their own
+recorded native routes.
 
 ## Stable metadata index
 

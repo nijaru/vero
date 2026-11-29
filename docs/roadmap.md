@@ -125,6 +125,14 @@ static-backed construction, owning ranges and explicit sharing. Only a unique
 full-span managed owner recovers the original buffer. Bytes remains distinct
 from List[u8].
 
+The [parsed reload reduction](conformance.md#coverage-and-evidence-navigation)
+qualifies staged publication, syntax refusal and retry, and immediate recovery
+with one compact cache. The next document-level step is the row cursor and
+ordinary iteration. The specimen's `for line in ref self.lines` and
+`impl Iterator for Rows` do not parse; the reduction uses indexed lookup
+instead. The full driver also needs declaration-owned type defaults, observer
+callables and resumable output; qualifying reload does not qualify those routes.
+
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
 from the caller’s error type. The concrete Err projection retains its storage
@@ -626,9 +634,9 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
   [owner recovery controls](design-witnesses.md#fallible-collection-ownership).
   Prefer inline metadata and measure allocation and Result ABI costs.
 - **Managed storage:** qualify the full [text reload](specimens/text-records/README.md)
-  separately from the narrower native fixtures. It distinguishes compaction
-  from range retention when the caller needs to reuse old storage. The
-  text-specific backing does not cover general root, claim and lease transitions;
+  beyond the staged single-cache reduction. Compaction and range retention are
+  already distinguished when the caller needs immediate reuse of old storage.
+  The text-specific backing does not cover general root, claim and lease transitions;
   keep those distinct in checked IR. Structural Copy is not retain/release.
 - **Interior storage:** use the [guard and registry controls](design-witnesses.md#checked-interior-storage)
   to qualify Busy with an active writer child, actual owner extraction and

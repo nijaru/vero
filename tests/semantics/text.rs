@@ -177,6 +177,61 @@ fn main()->i64 {
     );
 }
 
+const PARSED_RELOAD: &str = include_str!("../fixtures/text/parsed_reload/main.vro");
+
+fn parsed_reload_directory() -> Directory {
+    let directory = Directory::new();
+    directory.write(
+        "document.vro",
+        include_str!("../fixtures/text/parsed_reload/document.vro"),
+    );
+    directory
+}
+
+#[test]
+fn native_parsed_reload_repairs_actual_bytes_and_keeps_a_compact_cache() {
+    let directory = parsed_reload_directory();
+    let binary = directory.build(PARSED_RELOAD, "parsed-reload");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn parsed_reload_cannot_publish_with_a_live_view() {
+    // Keep the staged parse; move only the last old-view use past publication.
+    let last_read = "    assert(byte_ops.equal(previous.as_bytes(), b\"old\"))";
+    let publish = "    let old = replace(mut current, next)";
+    let staged = PARSED_RELOAD.replace(
+        &format!("{last_read}\n{publish}"),
+        &format!("{publish}\n{last_read}"),
+    );
+    // Even a candidate that will fail parsing requires exclusive call entry.
+    let extracted = format!(
+        "{PARSED_RELOAD}\n{}",
+        r#"fn helper_with_live_view() {
+    var current = original()
+    let previous = current.find("a").unwrap()
+    let _ = reload(mut current, malformed(current))
+    assert(previous.len() == 3)
+}"#
+    );
+    let directory = parsed_reload_directory();
+    for (source, operation) in [
+        (staged, "replace(mut current, next)"),
+        (extracted, "reload(mut current, malformed(current))"),
+    ] {
+        let path = directory.write("conflict.vro", source);
+        let error = vero::compile(&path)
+            .err()
+            .expect("live old view must block exclusive acquisition");
+        assert!(error.contains("B002: live loan"), "{error}");
+        assert!(error.contains(operation), "{error}");
+        assert!(
+            error.contains("this use keeps the conflicting loan live"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn native_static_text_can_share_and_replace_but_never_yields_writable_backing() {
     let directory = Directory::new();
