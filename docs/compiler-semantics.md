@@ -430,6 +430,13 @@ Readiness decodes the inference-resolved actual type in every supported acquisit
 even when a call's formal declaration has an opaque T leaf. Known embedded
 descriptors must provide their full coexistent envelope; local relocation and
 initialized exchange have no transport-only exemption. Shared exposure remains shared.
+In a custom Drop body, `replace` and `swap` check the activated destination
+addresses with the same rule as direct List insertion. Both operands of
+`swap` are destinations. This check uses the resolved slot type; replacing
+a borrow-bearing slot with an empty variant is not exempt. The original
+receiver's owned fields are dying; reaching a place through an embedded
+reference does not give it that status. The check runs before either store and does not
+change ordinary exchange or operand cancellation.
 Preparation skips purely Shared referent type
 paths, checks their concrete Shared descendants within the current operand, and
 retains them through prepared roots during later operands. Frontier occurrence

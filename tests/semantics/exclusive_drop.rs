@@ -311,6 +311,52 @@ fn drop_cannot_append_a_loan_to_a_surviving_list() {
 }
 
 #[test]
+fn drop_cannot_exchange_loan_bearing_surviving_slots() {
+    for (body, destination) in [
+        ("drop(replace(self.target, self.source))", "self.target"),
+        (
+            "drop(replace[ref[data] i64](self.target, self.source))",
+            "self.target",
+        ),
+        ("swap(self.target, mut self.source)", "self.target"),
+        ("swap(mut self.source, self.target)", "self.target"),
+        (
+            "let slot = mut deref self.target; drop(replace(slot, self.source))",
+            "slot, self.source",
+        ),
+    ] {
+        let source = format!(
+            r#"
+struct Publish[origin slot, origin data] {{
+    source: ref[data] i64,
+    target: mut[slot] ref[data] i64,
+}}
+impl[origin slot, origin data] Drop for Publish[origin slot, origin data] {{
+    fn drop(self: mut Self) {{ {body} }}
+}}
+fn main() {{}}
+"#,
+        );
+        crate::rejected_at(
+            &source,
+            "B005",
+            "loan-bearing value in surviving storage",
+            destination,
+        );
+    }
+}
+
+#[test]
+fn drop_can_exchange_dying_and_borrow_free_storage() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/drop/initialized_exchange.vro"),
+        "drop-exchange",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn drop_can_append_inside_its_owner_and_to_a_borrow_free_external_list() {
     let directory = Directory::new();
     let binary = directory.build(

@@ -1,0 +1,42 @@
+struct Exchange[origin data, origin output] {
+    left: ref[data] i64,
+    right: ref[data] i64,
+    incoming: ref[data] i64,
+    output: mut[output] i64,
+}
+
+impl[origin data, origin output] Drop for Exchange[origin data, origin output] {
+    fn drop(self: mut Self) {
+        let old = replace(mut self.left, self.incoming)
+        assert(deref old == 1)
+        swap(mut self.left, mut self.right)
+        assert(deref self.left == 2 and deref self.right == 3)
+        var local = old
+        swap(mut local, mut self.right)
+        assert(deref local == 3 and deref self.right == 1)
+
+        let prior = replace(self.output, 17)
+        assert(prior == 7)
+        var next: i64 = 21
+        swap(mut next, self.output)
+        assert(next == 17)
+    }
+}
+
+fn main() {
+    let first: i64 = 1
+    let second: i64 = 2
+    let third: i64 = 3
+    var output: i64 = 7
+    {
+        let exchange = Exchange {left: ref first, right: ref second, incoming: ref third, output: mut output}
+    }
+    assert(output == 21)
+
+    # Exchange still transports loans in ordinary code.
+    var left = ref first
+    var right = ref second
+    let old = replace(mut left, ref third)
+    swap(mut left, mut right)
+    assert(deref old == 1 and deref left == 2 and deref right == 3)
+}

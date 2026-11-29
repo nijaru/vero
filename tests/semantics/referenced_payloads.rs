@@ -488,8 +488,6 @@ fn selected_reference_calls_preserve_aliases_and_backing_retention() {
 const CLEANUP: &str = r#"
 struct Watch[origin slot,origin data]{target:mut[slot] Pick[origin data]}
 impl[origin slot,origin data] Drop for Watch[origin slot,origin data]{fn drop(self:mut Watch[origin slot,origin data])->void{match mut deref self.target{Pick.Empty=>{},Pick.Full(p)=>{deref deref p=deref deref p+1}}}}
-struct Clear[origin slot,origin data]{target:mut[slot] Pick[origin data]}
-impl[origin slot,origin data] Drop for Clear[origin slot,origin data]{fn drop(self:mut Clear[origin slot,origin data])->void{let old=replace(mut deref self.target,Pick.Empty);let _=move old}}
 struct Observe[origin slot,origin data]{value:ref[slot] Pick[origin data]}
 impl[origin slot,origin data] Drop for Observe[origin slot,origin data]{fn drop(self:mut Observe[origin slot,origin data])->void{}}
 "#;
@@ -527,6 +525,9 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
             r#"
 {TYPES}
 {CLEANUP}
+fn clear_pick[origin slot,origin data](target:mut[slot] Pick[origin data])->void{{
+    drop(replace(target,Pick.Empty))
+}}
 fn main()->i64{{
     var empty:Pick[origin static]=Pick.Empty
     {{let watch=Watch{{target:mut empty}}}}
@@ -534,7 +535,7 @@ fn main()->i64{{
     var value=Pick.Full(mut n)
     {{let watch=Watch{{target:mut value}}}}
     let _=print_i64(inspect(ref value))
-    {{let clear=Clear{{target:mut value}}}}
+    clear_pick(mut value)
     let _=print_i64(inspect(ref value))
     let _=print_i64(n)
     0

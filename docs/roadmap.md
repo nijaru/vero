@@ -565,10 +565,10 @@ projections remain outside the baseline.
    appends and forwarding the list through a single whole-owner `T -> T`
    interface. General List-to-List interfaces do not promise membership or
    order. Larger inventories and custom cleanup effects need further proof.
-   Direct List insertion in a destructor now rejects possible loan publication
-   into a surviving list. The independent Option pool controls also release
-   explicitly. Migrate the remaining publishing fixtures as direct store,
-   exchange, and transitive call enforcement is added.
+   Direct List insertion and initialized exchange in a destructor now reject
+   possible loan publication into surviving storage. The independent Option
+   pool controls also release explicitly. Migrate the remaining publishing
+   fixtures as general store and transitive call enforcement is added.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

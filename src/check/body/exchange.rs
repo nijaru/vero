@@ -119,21 +119,21 @@ impl FunctionChecker<'_> {
         let ExprKind::Call { args, .. } = &value.kind else {
             return Ok(value);
         };
-        let mut left_place = self.referent_place(&args[0].value);
-        self.freeze_place_address(&mut left_place, args[0].value.span);
+        let left = &args[0].value;
+        let ty = output_for_target(&left.ty);
+        let mut left_place = self.referent_place(left);
+        self.freeze_place_address(&mut left_place, left.span);
+        self.check_drop_write(&left_place, &ty, left.span)?;
         let right = &args[1].value;
         let mut right_place = matches!(builtin, Builtin::Swap).then(|| self.referent_place(right));
         if let Some(place) = &mut right_place {
             self.freeze_place_address(place, right.span);
+            // Both sides of swap receive a value; the right operand is not
+            // just a supplier as it is for replace.
+            self.check_drop_write(place, &ty, right.span)?;
         }
-        value.borrowing = self.exchange_contents(
-            builtin,
-            &output_for_target(&args[0].value.ty),
-            &left_place,
-            right,
-            right_place.as_ref(),
-            span,
-        )?;
+        value.borrowing =
+            self.exchange_contents(builtin, &ty, &left_place, right, right_place.as_ref(), span)?;
         Ok(value)
     }
 

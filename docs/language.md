@@ -2439,12 +2439,13 @@ Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is partly enforced. Direct standard `List.push` and `List.try_push` reject in
-a hook when elements can carry loans and the destination is not proved local
-to cleanup. A list inside the dying owner or a local variable can still hold
-borrowing elements, and an external list of borrow-free elements can still
-grow. General stores, exchange, and transitive call checks remain to be
-migrated. Use explicit release to return a borrowing resource to surviving storage.
+is partly enforced. Direct `List.push`, `List.try_push`, `replace`, and
+`swap` reject in a hook when they could install loan-bearing values in
+surviving storage. Exchange checks both destinations of `swap`. Local
+storage and fields of the dying owner can still hold borrowing values;
+external borrow-free slots can still be modified. General stores and
+transitive call checks remain to be migrated. Use explicit release to return
+a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending
