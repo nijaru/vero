@@ -141,10 +141,6 @@ fn lease_library(directory: &Directory) {
         include_str!("../../examples/resources/explicit_pool.vro"),
     );
     directory.write(
-        "drain.vro",
-        include_str!("../../examples/resources/explicit_list.vro"),
-    );
-    directory.write(
         "early.vro",
         include_str!("../fixtures/member_cleanup/generic_lease_early_exit.vro"),
     );
@@ -156,7 +152,6 @@ fn imported_generic_drain_handles_empty_full_and_early_exits() {
     lease_library(&directory);
     let binary = directory.build(
         r#"
-import "drain.vro" as drain
 import "early.vro" as early
 import "explicit_pool.vro" as loans
 
@@ -166,14 +161,14 @@ impl Drop for Stamp {
 }
 
 fn main() {
-    drain.release_all(List[loans.Lease[origin static, int]].new())
+    loans.release_all(List[loans.Lease[origin static, int]].new())
 
     var p = loans.Pool.new(7)
     var q = loans.Pool.new(9)
     var queue = List[_].new()
     queue.push(p.checkout().unwrap())
     queue.push(q.checkout().unwrap())
-    drain.release_all(queue)
+    loans.release_all(queue)
     let p = p.checkout().unwrap()
     let q = q.checkout().unwrap()
     assert(deref p.get() == 7 and deref q.get() == 9)
@@ -212,7 +207,6 @@ fn a_generic_drain_retains_backing_loans_published_in_the_pool() {
     let directory = Directory::new();
     lease_library(&directory);
     let source = r#"
-import "drain.vro" as drain
 import "explicit_pool.vro" as loans
 
 fn main() {
@@ -220,7 +214,7 @@ fn main() {
     var pool = loans.Pool.new(mut backing)
     var queue = List[_].new()
     queue.push(pool.checkout().unwrap())
-    drain.release_all(queue)
+    loans.release_all(queue)
     let held = pool.checkout().unwrap().detach()
     assert(deref held == 7)
     deref held = 8
@@ -263,7 +257,6 @@ fn an_affine_slot_image_does_not_preserve_the_original_backing_mapping() {
     let file = directory.write(
         "mapping.vro",
         r#"
-import "drain.vro" as drain
 import "explicit_pool.vro" as loans
 
 fn main() {
@@ -274,7 +267,7 @@ fn main() {
     var work = List[_].new()
     work.push(p.checkout().unwrap())
     work.push(q.checkout().unwrap())
-    drain.release_all(work)
+    loans.release_all(work)
     drop(p.checkout().unwrap().detach())
     # The interface doesn't promise which backing the other slot retains.
     a = 0

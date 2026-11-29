@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 
 fn forward[origin pool, origin data](items: List[pool.Lease[origin pool, ByteView[origin data]]]) -> List[pool.Lease[origin pool, ByteView[origin data]]] {
     items
@@ -36,22 +36,29 @@ pub fn run() -> Result[i64, IoError] {
                     lease
                 },
                 Err(_) => {
+                    left.release()
                     return Ok(2)
                 }
             }
-            leases.try_push(left) catch _ => {
+            leases.try_push(left) catch refusal => {
+                refusal.item.release()
+                right.release()
                 return Ok(5)
             }
-            leases.try_push(right) catch _ => {
+            leases.try_push(right) catch refusal => {
+                refusal.item.release()
+                pool.release_all(leases)
                 return Ok(5)
             }
             let forwarded = forward(leases)
             # Copy the shared descriptor, not the buffer or the lease.
             let saved = deref forwarded[0].get()
-            print_line(saved)?
+            let shown = print_line(saved)
+            pool.release_all(forwarded)
+            shown?
             saved
         }
-        # Both pools retain their borrowed views after collection cleanup.
+        # Both pools retain their borrowed views after the explicit drain.
         {
             let left = match first.checkout() {
                 Ok(lease) => {
@@ -61,7 +68,9 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(3)
                 }
             }
-            print_line(deref left.get())?
+            let shown = print_line(deref left.get())
+            left.release()
+            shown?
         }
         {
             let right = match second.checkout() {
@@ -72,7 +81,9 @@ pub fn run() -> Result[i64, IoError] {
                     return Ok(4)
                 }
             }
-            print_line(deref right.get())?
+            let shown = print_line(deref right.get())
+            right.release()
+            shown?
         }
         saved
     }

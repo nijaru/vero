@@ -45,3 +45,11 @@ impl [origin pool, T] Lease[origin pool, T] {
         item
     }
 }
+
+pub fn release_all[origin a, T](items: List[Lease[origin a, T]]) {
+    var queue = items
+    loop {
+        let Some(lease) = queue.pop() else { break }
+        lease.release()
+    }
+}

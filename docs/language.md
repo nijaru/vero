@@ -2481,8 +2481,9 @@ recovery remain restricted.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
 uses borrow-free `Pool[Bytes]` referents.
 The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
-instead uses `Pool[ByteView]`: its Shared data may alias, and retained views or
-observing cleanup still prevent conflicting backing mutation. The
+instead uses `Pool[ByteView]`. Both examples forward the collection before
+calling the pool module's generic `release_all`. Shared data may alias, and a
+retained view still prevents conflicting backing mutation. The
 [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
 uses `Pool[mut Bytes]`. Cleanup follows each actual member's current metadata
 pointer, keeping selected target effects and current pointee populations correlated.

@@ -5,6 +5,8 @@ use support::{Directory, expect};
 
 const OUTPUT: &[u8] = b"refused\nAB\nABC\nABCD\nABCD\n";
 const APPEND_CALLER: &str = include_str!("../../examples/resources/main.vro");
+const OWNED_COLLECTION: &str = include_str!("../../examples/resources/leases.vro");
+const SHARED_COLLECTION: &str = include_str!("../../examples/resources/views.vro");
 
 fn explicit_pool(directory: &Directory) {
     directory.write(
@@ -123,15 +125,15 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
         ),
         (
             "leases.vro",
-            include_str!("../../examples/resources/leases.vro"),
+            OWNED_COLLECTION,
             &b"A\nA\nB\n"[..],
-            libraries,
+            explicit_pool,
         ),
         (
             "views.vro",
-            include_str!("../../examples/resources/views.vro"),
+            SHARED_COLLECTION,
             &b"A\nA\nB\nA\nAC\nBD\n"[..],
-            libraries,
+            explicit_pool,
         ),
     ] {
         let directory = Directory::new();
@@ -192,13 +194,12 @@ fn explicit_append_protocol_retains_the_actual_backing_and_lease_loans() {
 #[test]
 fn owned_buffer_refusal_follows_the_saved_outcome_and_keeps_other_loans() {
     let directory = Directory::new();
-    libraries(&directory);
-    let source = include_str!("../../examples/resources/leases.vro");
-    let moved = source.replace(
+    explicit_pool(&directory);
+    let moved = OWNED_COLLECTION.replace(
         "match inserted {",
         "let saved = move inserted\n        match saved {",
     );
-    assert_ne!(source, moved);
+    assert_ne!(OWNED_COLLECTION, moved);
     vero::compile(&directory.write("moved.vro", &moved)).unwrap_or_else(|error| panic!("{error}"));
     let checkout = "let Ok(again) = second.checkout()";
     for (name, invalid, conflict) in [
@@ -209,10 +210,15 @@ fn owned_buffer_refusal_follows_the_saved_outcome_and_keeps_other_loans() {
         ),
         (
             "refused-still-live",
-            moved.replace("let _ = refusal\n                ", "").replace(
-                "return Ok(5)\n            },",
-                "assert(refusal.item.get().at(0) == 66)\n                return Ok(5)\n            },",
-            ),
+            moved
+                .replace(
+                    "                refusal.item.release()\n                let Ok(again)",
+                    "                let Ok(again)",
+                )
+                .replace(
+                    "                again.release()",
+                    "                again.release()\n                refusal.item.release()",
+                ),
             checkout,
         ),
     ] {
@@ -220,7 +226,40 @@ fn owned_buffer_refusal_follows_the_saved_outcome_and_keeps_other_loans() {
         let error = vero::compile(&directory.write(&format!("{name}.vro"), invalid))
             .err()
             .expect("the live loan must block checkout");
-        assert!(error.contains(": B002:") && error.contains(conflict), "{error}");
+        assert!(
+            error.contains(": B002:") && error.contains(conflict),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn explicit_collection_drain_checks_getters_and_surviving_shared_copies() {
+    let directory = Directory::new();
+    explicit_pool(&directory);
+    let drain = "pool.release_all(forwarded)";
+    for (name, source, operation) in [
+        (
+            "held-getter",
+            OWNED_COLLECTION.replace(
+                drain,
+                "let held = forwarded[0].get().view()\n        pool.release_all(forwarded)\n        print_view(held)?",
+            ),
+            drain,
+        ),
+        (
+            "held-copy",
+            SHARED_COLLECTION.replace(
+                "    # This copy remains valid",
+                "    a.push(67).unwrap()\n    # This copy remains valid",
+            ),
+            "a.push(67).unwrap()",
+        ),
+    ] {
+        let error = vero::compile(&directory.write(&format!("{name}.vro"), source))
+            .err()
+            .expect("the retained loan must block the operation");
+        assert!(error.contains(": B002:") && error.contains(operation), "{error}");
     }
 }
 

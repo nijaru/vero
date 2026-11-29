@@ -552,11 +552,14 @@ projections remain outside the baseline.
    transitively via public writable reach, retiring the complex correlated
    Drop-publication routing in the checker. Migrate `Pool`/`Lease` witnesses to
    explicit `release()` / `with_lease` + `@must_use`. The bounded buffer caller
-   and [explicit List caller](../examples/resources/explicit_list.vro) now
+   and the [List](../examples/resources/explicit_list.vro),
+   [owned-buffer](../examples/resources/leases.vro), and
+   [shared-view](../examples/resources/views.vro) collection callers now
    release explicitly. `List.pop` transfers an actual owner and separates its
    loans from the list's peers; when order is unknown it cannot narrow which
-   backing left. Migrate the legacy collection routes without assuming that a
-   plain helper signature preserves tail identity or emptiness. A generic
+   backing left. Migrate the remaining exclusive borrowed-buffer collection
+   without assuming that a plain helper signature preserves tail identity
+   or emptiness. A generic
    drain of `List[Lease[T]]` now checks cleanup of opaque payloads on early
    exits. Ordinary calls now preserve disjoint exclusive payloads across
    recheckout for two known members with closed optional slots and no hooks,

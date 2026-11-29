@@ -96,9 +96,10 @@ lending, fallible List growth, or the design-only pipeline.
 
 [resources/explicit_list.vro](resources/explicit_list.vro) pops a lease from a
 `List` and releases it before the list is empty. Its pool can lend again while
-another pool's lease remains in the list. A generic `release_all` helper drains
-a second batch. The borrowed batch uses the same helper, then checks out two
-exclusive payloads and writes through both. The example exits zero without
+another pool's lease remains in the list. The [pool module](resources/explicit_pool.vro)
+exports a generic `release_all` helper. The example uses it to drain both a
+second batch and a batch of borrowed payloads, then checks out two exclusive
+payloads and writes through both. The example exits zero without
 printing.
 
 ```sh
@@ -106,10 +107,6 @@ cargo run --locked -- run examples/resources/explicit_list.vro
 ```
 
 ### Checked-out buffers in a collection
-
-The next three collection examples still use the compiler's legacy
-[destructor-based return path](resources/pool.vro). Use explicit release for new
-code that returns an item to a surviving pool.
 
 [resources/leases.vro](resources/leases.vro) moves two Bytes owners into separate
 pools, collects their leases in a `List[pool.Lease[Bytes]]`, and forwards the list
@@ -121,13 +118,12 @@ cargo run --locked -- run examples/resources/leases.vro
 ```
 
 It prints `A`, `A`, `B` on separate lines and exits zero. The first line reads
-through a short getter. Collection cleanup returns each buffer to its original
-pool; the last two lines check those buffers out again. On allocation refusal the
-example exits with status 5. If the second `try_push` fails, it drops the refused lease,
-then checks out that buffer again while the first lease is still in the list.
-A live getter still prevents consuming the collection. Tests also use owned
-payloads with Drop hooks: returning them to their pools does not destroy them
-early or run their hooks twice.
+through a short getter. An explicit drain returns each buffer to its pool,
+even if printing fails. The last two lines check those buffers out again.
+On allocation refusal the example exits with status 5. If the second
+`try_push` fails, it releases the returned lease, then checks out that buffer
+again while the first lease is still in the list. A live getter prevents
+consuming the collection.
 
 These pools own their buffers. For pools that borrow buffers stored elsewhere,
 use the next example.
@@ -136,7 +132,9 @@ use the next example.
 
 [resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
 owners outside their pools, forwards a `List[pool.Lease[mut Bytes]]`, and disposes
-it through a generic `List[T] -> void` helper:
+it through a generic `List[T] -> void` helper. This example still uses the
+legacy [destructor-based return path](resources/pool.vro); use explicit release
+for new code that returns an item to a surviving pool.
 
 ```sh
 cargo run --locked -- check examples/resources/borrowed_leases.vro
@@ -166,15 +164,14 @@ cargo run --locked -- run examples/resources/views.vro
 ```
 
 It prints `A`, `A`, `B`, `A`, `AC`, `BD` on separate lines and exits zero.
-Collection cleanup returns the actual views to their pools for another checkout.
+The explicit drain returns the actual views to their pools for another checkout.
 Copying a ByteView through `deref forwarded[0].get()` copies only the shared descriptor,
 not a lease or buffer. That copy remains valid after both the collection and pools
 end. Only after its last use can the original buffers grow.
 
 Shared borrowing is not a promise of independent storage: a retained pool, copied
-view, or observing payload destructor still protects its backing data. Tests also
-forward leases of non-Copy payloads containing shared views; their observing Drop
-hooks run once, when the pools end, not when the lease collection ends.
+view, or observing payload destructor still protects its backing data. Legacy
+fixtures separately check observing payload hooks that run once when the pools end.
 Unlike Exclusive descriptors in the preceding example, a copied shared view may
 remain usable after its carriers end.
 
