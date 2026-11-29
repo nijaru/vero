@@ -68,7 +68,7 @@ fn shared_graphs_do_not_expand_preparation_or_result_authority_paths() {
         ),
         (
             "struct Mixed[origin a]{direct:mut[a] i64,values:List[ref[a] mut[a] i64]}\nfn main()->i64{0}",
-            "exclusive borrowed components through collection elements with unknown referent contents or shared shells are not supported yet",
+            "exclusive borrowed components through shared collection member shells are not supported yet",
         ),
     ] {
         let error = check_source(source)

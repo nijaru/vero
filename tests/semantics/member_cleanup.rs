@@ -135,20 +135,173 @@ fn terminal_hooks_use_post_hook_children_and_dying_full_expression_storage() {
     );
 }
 
+fn lease_library(directory: &Directory) {
+    directory.write(
+        "explicit_pool.vro",
+        include_str!("../../examples/resources/explicit_pool.vro"),
+    );
+    directory.write(
+        "drain.vro",
+        include_str!("../../examples/resources/explicit_list.vro"),
+    );
+    directory.write(
+        "early.vro",
+        include_str!("../fixtures/member_cleanup/generic_lease_early_exit.vro"),
+    );
+}
+
 #[test]
-fn unknown_owned_payloads_with_known_exclusive_frontiers_remain_staged() {
+fn imported_generic_drain_handles_empty_full_and_early_exits() {
     let directory = Directory::new();
+    lease_library(&directory);
+    let binary = directory.build(
+        r#"
+import "drain.vro" as drain
+import "early.vro" as early
+import "explicit_pool.vro" as loans
+
+struct Stamp { id: int }
+impl Drop for Stamp {
+    fn drop(self: mut Self) { print_i64(i64.from(self.id)).unwrap() }
+}
+
+fn main() {
+    drain.release_all(List[loans.Lease[origin static, int]].new())
+
+    var p = loans.Pool.new(7)
+    var q = loans.Pool.new(9)
+    var queue = List[_].new()
+    queue.push(p.checkout().unwrap())
+    queue.push(q.checkout().unwrap())
+    drain.release_all(queue)
+    let p = p.checkout().unwrap()
+    let q = q.checkout().unwrap()
+    assert(deref p.get() == 7 and deref q.get() == 9)
+    p.release()
+    q.release()
+
+    var first = loans.Pool.new(Stamp {id: 1})
+    var second = loans.Pool.new(Stamp {id: 2})
+    var queue = List[_].new()
+    queue.push(first.checkout().unwrap())
+    queue.push(second.checkout().unwrap())
+    early.release_first(queue)
+    print_i64(10).unwrap()
+    assert(match first.checkout() {
+        Err(_) => true,
+        Ok(_) => false,
+    })
+    let item = second.checkout().unwrap().detach()
+    assert(item.id == 2)
+    drop(item)
+    print_i64(20).unwrap()
+}
+"#,
+        "generic-drain",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n10\n2\n20\n",
+        b"",
+    );
+}
+
+#[test]
+fn a_generic_drain_retains_backing_loans_published_in_the_pool() {
+    let directory = Directory::new();
+    lease_library(&directory);
+    let source = r#"
+import "drain.vro" as drain
+import "explicit_pool.vro" as loans
+
+fn main() {
+    var backing: int = 7
+    var pool = loans.Pool.new(mut backing)
+    var queue = List[_].new()
+    queue.push(pool.checkout().unwrap())
+    drain.release_all(queue)
+    let held = pool.checkout().unwrap().detach()
+    assert(deref held == 7)
+    deref held = 8
+    assert(backing == 8)
+}
+"#;
+    let binary = directory.build(source, "drain-backing");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let invalid = source.replace("    let held", "    backing = 0\n    let held");
+    let file = directory.write("backing-conflict.vro", invalid);
+    let error = vero::compile(&file)
+        .err()
+        .expect("lost published backing loan");
+    assert!(
+        error.contains(": B002: live loan") && error.contains("backing = 0"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_opaque_getter_still_prevents_releasing_the_extracted_lease() {
+    let directory = Directory::new();
+    lease_library(&directory);
     let file = directory.write(
-        "unknown.vro",
-        "struct Mixed[origin a,T]{output:mut[a] i64,item:T}\nfn consume[origin a,T](xs:List[Mixed[origin a,T]])->void{}\nfn main()->i64{0}",
+        "held-getter.vro",
+        r#"
+import "explicit_pool.vro" as loans
+fn read[T](value: ref T) {}
+fn invalid[origin a, T](items: List[loans.Lease[origin a, T]]) {
+    var queue = items
+    let Some(lease) = queue.pop() else { return }
+    let held = lease.get()
+    lease.release()
+    read(held)
+}
+"#,
     );
     let error = vero::compile(&file)
         .err()
-        .expect("accepted unknown owned member");
+        .expect("released a leased payload");
     assert!(
-        error.contains(": T010: exclusive collection member cleanup with unknown owned payloads"),
+        error.contains(": B002: live loan") && error.contains("lease.release()"),
         "{error}"
     );
+}
+
+#[test]
+fn mixed_member_cleanup_checks_known_hooks_and_destroys_the_actual_opaque_fields() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Mixed[origin a, T] { output: mut[a] int, item: T }
+impl [origin a, T] Drop for Mixed[origin a, T] {
+    fn drop(self: mut Self) {
+        deref self.output = deref self.output + 1
+    }
+}
+
+struct Stamp[origin a] { count: mut[a] int }
+impl [origin a] Drop for Stamp[origin a] {
+    fn drop(self: mut Self) { deref self.count = deref self.count + 10 }
+}
+
+fn consume[origin a, T](xs: List[Mixed[origin a, T]]) { drop(xs) }
+
+fn main() {
+    var x: int = 0
+    var y: int = 1
+    var c: int = 2
+    var d: int = 3
+    var xs = List[_].new()
+    xs.push(Mixed {output: mut x, item: Stamp {count: mut c}})
+    xs.push(Mixed {output: mut y, item: Stamp {count: mut d}})
+    consume(xs)
+    assert(x == 1 and y == 2 and c == 12 and d == 13)
+}
+"#,
+        "mixed-member",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
 }
 
 #[test]

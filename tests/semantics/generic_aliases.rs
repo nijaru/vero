@@ -119,13 +119,17 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
         ),
         "B003",
     );
-    vero::check_source("type Elements[origin a]=List[mut[a] ref[a] i64]\nfn f[origin a](xs:Elements[origin a])->Elements[origin a]{xs}\nfn main()->i64{0}").unwrap();
+    for source in [
+        "type Elements[origin a]=List[mut[a] ref[a] i64]\nfn f[origin a](xs:Elements[origin a])->Elements[origin a]{xs}\nfn main()->i64{0}",
+        "type Elements[T,origin a]=List[mut[a] T]\nfn forward[origin a,T](xs:Elements[T,origin a])->Elements[T,origin a]{xs}\nfn main()->i64{0}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
     for source in [
         "type Hidden[T]=bool\ntype Bad=Hidden[List[ref[static] mut[static] i64]]\nfn main()->i64{0}",
         "type Hidden[T]=bool\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nstruct Bad{v:Hidden[List[Ex[origin static]]]}\nfn main()->i64{0}",
         "type Hidden[T]=bool\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nfn f(x:Hidden[List[Ex[origin static]]])->void{}\nfn main()->i64{0}",
         "type Elements[T]=List[T]\nfn f(x:Elements[ref[static] mut[static] i64])->void{}\nfn main()->i64{0}",
-        "type Bad[T,origin a]=List[mut[a] T]\nfn main()->i64{0}",
         "type Erase[T]=S\nstruct S{}\nstruct Ex[origin a]{p:ref[a] mut[a] i64}\nimpl Erase[List[Ex[origin static]]]{fn make()->S{S{}}}\nfn main()->i64{0}",
     ] {
         rejects(source, "T010");

@@ -163,38 +163,28 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 
 #[test]
 fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
-    // Closed pointees admit Shared or Exclusive contents; shared shells and
-    // unknown owned referents still lack a supported member interpretation.
-    for referent in ["ref[a] i64", "mut[a] i64"] {
-        check_source(&format!(
-            "struct R[origin a]{{items:List[mut[a] {referent}]}}\nfn main()->i64{{0}}"
-        ))
-        .unwrap();
+    // Shape admission does not grant exact access to an arbitrary member.
+    for declarations in [
+        "struct R[origin a]{items:List[mut[a] ref[a] i64]}",
+        "struct R[origin a]{items:List[mut[a] mut[a] i64]}",
+        "struct R[origin a,T]{items:List[mut[a] T]}",
+        "struct Mixed[origin a,T]{value:mut[a] i64,item:T}\nstruct R[origin a,T]{items:List[Mixed[origin a,T]]}",
+    ] {
+        check_source(&format!("{declarations}\nfn main()->i64{{0}}")).unwrap();
     }
-    for (declarations, message) in [
-        (
-            "struct R[origin a]{items:List[ref[a] mut[a] i64]}",
-            "through collection elements",
-        ),
-        (
-            "struct R[origin a,T]{items:List[mut[a] T]}",
-            "through collection elements",
-        ),
-        (
-            "struct Hidden[origin a]{p:mut[a] i64}\nstruct R[origin a,origin b]{items:List[ref[a] Hidden[origin b]]}",
-            "through collection elements",
-        ),
-        (
-            "struct Mixed[origin a,T]{value:mut[a] i64,item:T}\nstruct R[origin a,T]{items:List[Mixed[origin a,T]]}",
-            "unknown owned payloads needs general recovery",
-        ),
+    for declarations in [
+        "struct R[origin a]{items:List[ref[a] mut[a] i64]}",
+        "struct Hidden[origin a]{p:mut[a] i64}\nstruct R[origin a,origin b]{items:List[ref[a] Hidden[origin b]]}",
     ] {
         let source = format!("{declarations}\nfn main()->i64{{0}}");
         let error = check_source(&source)
             .err()
             .expect("exclusive Element dependency admitted");
         assert_eq!(error.code, "T010", "{error:?}");
-        assert!(error.message.contains(message), "{error:?}");
+        assert!(
+            error.message.contains("shared collection member shells"),
+            "{error:?}"
+        );
         assert_eq!(
             error.span.start,
             source.rfind("struct R").unwrap(),

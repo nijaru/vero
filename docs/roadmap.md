@@ -557,9 +557,10 @@ projections remain outside the baseline.
    loans from the list's peers; when order is unknown it cannot narrow which
    backing left. Migrate the legacy collection routes without assuming that a
    plain helper signature preserves tail identity or emptiness. A generic
-   drain of `List[Lease[T]]` must also check cleanup on early exits with opaque
-   payloads beside exclusive members; direct extraction alone does not qualify
-   that cleanup. Generic disposal is not a substitute for release.
+   drain of `List[Lease[T]]` now checks cleanup of opaque payloads on early
+   exits. Recheckout across several pools with exclusive borrowed payloads
+   still needs a coupled publication proof at ordinary call boundaries.
+   Generic disposal is not a substitute for release.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

@@ -440,118 +440,35 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
     supported_context(program, ty, span, MemberContext::default())
 }
 
+// Only the declaration-visible exclusive frontier needs a member binder.
+// Unknown owned leaves are checked by whole-family destruction, not treated
+// as borrow-free. References stop the owned walk, including recursive shapes.
 pub(super) fn member_has_exclusive(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
-    member_shape(program, ty).exclusive
-}
-
-pub(super) fn member_cleanup_supported(
-    program: &crate::ir::CheckedProgram,
-    ty: &Ty,
-    span: Span,
-) -> Result<()> {
-    let shape = member_shape(program, ty);
-    if shape.exclusive && shape.open_owned {
-        return Err(Diagnostic::new(
-            span,
-            "T010",
-            "exclusive collection member cleanup with unknown owned payloads needs general recovery; not supported yet",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn member_reference_supported(
-    program: &crate::ir::CheckedProgram,
-    access: Access,
-    referent: &Ty,
-    context: MemberContext,
-    span: Span,
-) -> Result<()> {
-    if access == Access::Exclusive {
-        let shape = member_shape(program, referent);
-        // Whole typed pointee populations can carry closed nested Exclusive
-        // contents. Opaque payloads and readonly member shells still lack the
-        // necessary storage/cleanup interpretation.
-        if context.shared || shape.open_owned {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "exclusive borrowed components through collection elements with unknown referent contents or shared shells are not supported yet",
-            ));
-        }
-    }
-    Ok(())
-}
-
-// Header templates precede installation of their function's Copy/Drop facts.
-// Inspect immediate owned structure instead. An unknown owned payload still
-// needs general member cleanup when mixed with a concrete Ex frontier.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct MemberShape {
-    exclusive: bool,
-    open_owned: bool,
-}
-
-fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
-    use std::collections::BTreeMap;
-    let mut nodes = BTreeMap::new();
-    let mut order = vec![];
-    let mut pending = vec![root.clone()];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending = vec![ty.clone()];
     while let Some(ty) = pending.pop() {
-        if nodes.contains_key(&ty) {
+        if !seen.insert(ty.clone()) {
             continue;
         }
-        let mut shape = MemberShape::default();
-        let children = if let Some((_, access)) = ty.borrow() {
-            shape.exclusive = access == Access::Exclusive;
-            vec![]
-        } else if matches!(ty, Ty::Parameter(_)) {
-            shape.open_owned = true;
-            vec![]
+        if let Some((_, access)) = ty.borrow() {
+            if access == Access::Exclusive {
+                return true;
+            }
         } else {
-            program
-                .storage_shape(&ty)
-                .components()
-                .map(|(_, child)| child)
-                .collect::<Vec<_>>()
-        };
-        pending.extend(children.iter().cloned());
-        nodes.insert(ty.clone(), (shape, children));
-        order.push(ty);
-    }
-    let mut shapes = nodes
-        .iter()
-        .map(|(ty, (shape, _))| (ty.clone(), *shape))
-        .collect::<BTreeMap<_, _>>();
-    // Monotone structural facts also cover borrow-free owned cycles. References
-    // stop the walk; changing recursive parameterized schemas are rejected by
-    // nominal classification, before admission. No current-function bounds are
-    // queried while a header template is still being installed.
-    loop {
-        let mut changed = false;
-        for ty in order.iter().rev() {
-            let (mut shape, ref children) = nodes[ty];
-            for child in children {
-                let child = shapes[child];
-                shape.exclusive |= child.exclusive;
-                shape.open_owned |= child.open_owned;
-            }
-            if shapes[ty] != shape {
-                shapes.insert(ty.clone(), shape);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
+            pending.extend(
+                program
+                    .storage_shape(&ty)
+                    .components()
+                    .map(|(_, child)| child),
+            );
         }
     }
-    shapes[root]
+    false
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct MemberContext {
-    pub element: bool,
-    pub borrowed: bool,
+    element: bool,
     shared: bool,
 }
 
@@ -563,12 +480,18 @@ impl MemberContext {
         }
     }
 
-    pub fn referent(self, access: Access) -> Self {
-        Self {
-            borrowed: self.borrowed || self.element,
+    pub fn referent(self, access: Access, span: Span) -> Result<Self> {
+        if access == Access::Exclusive && self.shared {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "exclusive borrowed components through shared collection member shells are not supported yet",
+            ));
+        }
+        Ok(Self {
             shared: self.shared || (self.element && access == Access::Shared),
             ..self
-        }
+        })
     }
 }
 
@@ -600,28 +523,18 @@ pub(super) fn supported_context(
         if checked.contains(&(ty.clone(), context)) {
             return Ok(());
         }
-        if let Ty::List(item) = ty
-            && !context.borrowed
-        {
-            member_cleanup_supported(program, item, span)?;
-        }
         active.push(ty.clone());
         match ty {
             Ty::Reference {
                 access, referent, ..
-            } => {
-                if context.element {
-                    member_reference_supported(program, *access, referent, context, span)?;
-                }
-                visit(
-                    program,
-                    referent,
-                    span,
-                    context.referent(*access),
-                    active,
-                    checked,
-                )?;
-            }
+            } => visit(
+                program,
+                referent,
+                span,
+                context.referent(*access, span)?,
+                active,
+                checked,
+            )?,
             _ => {
                 for (component, child) in program.storage_shape(ty).components() {
                     let context = if component == crate::ir::borrowing::Component::Element {

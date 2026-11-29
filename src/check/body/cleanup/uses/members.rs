@@ -99,11 +99,6 @@ impl FunctionChecker<'_> {
         }
         let scope: Shared<_> = MemberScope::new(site, population.clone()).into();
         let mut member = contents.project(Component::Element);
-        // Admission keeps opaque owned payloads outside this concrete binder.
-        assert!(
-            member.families().next().is_none(),
-            "concrete member cleanup schema"
-        );
         let sources = member
             .components()
             .map(|(path, _)| {
@@ -115,6 +110,12 @@ impl FunctionChecker<'_> {
         self.capabilities.partition_member(&sources);
         for (path, _) in member.clone().components() {
             member.locate(path, [Position::Member(scope.clone(), path.to_vec())]);
+        }
+        // An opaque leaf keeps its whole-value lineage. The member scope
+        // binds the occurrence without claiming authority for its hidden
+        // descriptors or granting rights through a different member.
+        for (path, _) in member.clone().families() {
+            member.locate_family(path, [Position::Member(scope.clone(), path.to_vec())]);
         }
         self.members.push(crate::check::body::memory::Member {
             scope: scope.clone(),

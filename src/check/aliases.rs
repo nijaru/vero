@@ -385,23 +385,17 @@ fn template_visit(
     if !seen.insert((ty.clone(), context)) {
         return Ok(());
     }
-    if let Ty::List(item) = ty
-        && !context.borrowed
-    {
-        super::types::member_cleanup_supported(program, item, span)?;
-    }
     match ty {
         Ty::Parameter(_) | Ty::TypeVariable(_) | Ty::NumericVariable(_) => Ok(()),
         Ty::Reference {
             access, referent, ..
-        } => {
-            if context.element {
-                super::types::member_reference_supported(
-                    program, *access, referent, context, span,
-                )?;
-            }
-            template_visit(program, referent, span, context.referent(*access), seen)
-        }
+        } => template_visit(
+            program,
+            referent,
+            span,
+            context.referent(*access, span)?,
+            seen,
+        ),
         Ty::List(item) | Ty::Slice(item) => {
             template_visit(program, item, span, context.element(), seen)
         }

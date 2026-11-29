@@ -96,8 +96,9 @@ lending, fallible List growth, or the design-only pipeline.
 
 [resources/explicit_list.vro](resources/explicit_list.vro) pops a lease from a
 `List` and releases it before the list is empty. Its pool can lend again while
-another pool's lease remains in the list. The example also drains a second batch
-with a loop. It exits zero without printing.
+another pool's lease remains in the list. A generic `release_all` helper drains
+a second batch without requiring a Copy payload. The example exits zero without
+printing.
 
 ```sh
 cargo run --locked -- run examples/resources/explicit_list.vro

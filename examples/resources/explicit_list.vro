@@ -1,5 +1,13 @@
 import "explicit_pool.vro" as loans
 
+pub fn release_all[origin a, T](items: List[loans.Lease[origin a, T]]) {
+    var queue = items
+    loop {
+        let Some(lease) = queue.pop() else { break }
+        lease.release()
+    }
+}
+
 fn main() {
     var first = loans.Pool.new(17)
     var second = loans.Pool.new(29)
@@ -20,13 +28,10 @@ fn main() {
 
     let .None = pending.pop() else { assert(false); return }
 
-    # Drain a new batch even after the loop loses the exact member order.
+    # Drain a new batch through an ordinary generic helper.
     pending.push(first.checkout().unwrap())
     pending.push(second.checkout().unwrap())
-    loop {
-        let Some(lease) = pending.pop() else { break }
-        lease.release()
-    }
+    release_all(pending)
     first.checkout().unwrap().release()
     second.checkout().unwrap().release()
 }

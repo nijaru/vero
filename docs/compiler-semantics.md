@@ -2593,8 +2593,8 @@ existing conservative effects.
 
 ### Cleanup-only member scopes
 
-For a concrete Exclusive member schema, cleanup captures one canonical finite
-whole collection base in its current address world. A private member binder
+When a member has a declaration-visible Exclusive frontier, cleanup captures one
+canonical finite whole collection base in its current address world. A private member binder
 represents one arbitrary actual owned occurrence; the original coordinates now
 represent the residual other members. Projection transports existing DATA, guards,
 lineage and shape, not a new typed-entry premise. Cross-member Q comes only from
@@ -2608,10 +2608,14 @@ through the destruction site. Ordinary hook preparation and interface effects
 acquire the real typed receiver; a hook-free enclosing wrapper does not acquire
 all its plain fields. Post-hook cleanup reads the current shape and fields.
 
-Admission permits closed Exclusive referents, including nested Ex descriptors.
-Ex beneath member Shared shells and unknown owned payloads within or beside a known
-Ex frontier remain restricted. Borrowing parent and child hooks compose through ordinary typed acquisition of the actual post-parent
-fields and tags; hook order alone is not an admission restriction.
+Opaque owned fields beside the frontier keep their lineage in member-scoped
+family positions. Their destruction uses the ordinary whole-family proof; the
+binder does not promote hidden descriptors to known members or grant per-member
+authority for them. Callers still account for the actual payload's cleanup
+effects. Exclusive referents may contain opaque fields; writes and publication
+through them still require the ordinary checked address and family effects.
+Exclusive descriptors beneath Shared member shells remain restricted. Borrowing
+parent and child hooks acquire the actual post-parent fields and tags.
 
 The metadata selection above, combined with the checked long-result/current-frontier
 minimum, supports concrete borrowed-buffer lease

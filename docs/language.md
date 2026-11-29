@@ -2463,10 +2463,16 @@ an enclosing hook changes or swaps their values. The
 the underlying concrete-helper path. Cleanup supplies no public
 member mutation, index identity, or unconditional loan release.
 
-Unknown owned payloads mixed with known Exclusive members or stored inside Exclusive
-referents, and Shared member shells exposing Exclusive descriptors remain restricted.
-Closed nested descriptor lists can pass through the concrete helpers described
-above; that does not qualify general nested resource recovery.
+Collection members may own opaque payloads alongside known Exclusive
+descriptors. Their cleanup checks the owned payload's lineage separately from
+any known hooks. In the [explicit List caller](../examples/resources/explicit_list.vro),
+a generic helper drains `List[Lease[T]]` with `pop` and `release`, and early
+exits still destroy the actual remaining owners. Releasing a borrowed payload
+retains its backing loan in the pool. Across several pools with exclusive
+borrowed payloads, a generic call can leave the checker unable to establish
+that the returned payloads are disjoint. The call's signature does not
+guarantee a particular payload-to-pool mapping. Shared member shells exposing
+Exclusive descriptors and general nested resource recovery remain restricted.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
 uses borrow-free `Pool[Bytes]` referents.
 The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
