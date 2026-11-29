@@ -217,12 +217,12 @@ fn main()->Result[i64,IoError]{
     var a=mut x;var b=mut y
     {
         let Pair{left:left,right:right}=pair(mut a,mut b)
-        swap(left,right)
+        swap(move left,move right)
     }
     print_i64(deref a*10+deref b)?
     {
         let Parts{left:left,right:right}=parts(mut a,mut b)
-        swap(left,right)
+        swap(move left,move right)
     }
     print_i64(deref a*10+deref b)?
     Ok(0)

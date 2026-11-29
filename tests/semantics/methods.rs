@@ -72,7 +72,7 @@ impl Counter {
         ),
         ("var c=Counter.new(1);let r=ref c;r.bump(1);0", "B004"),
         (
-            "var c=Counter.new(1);var r=mut c;let p=mut r;Counter.slot(p);p.inspect()",
+            "var c=Counter.new(1);var r=mut c;let p=mut r;Counter.slot(move p);p.inspect()",
             "B001",
         ),
         (

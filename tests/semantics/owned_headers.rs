@@ -21,7 +21,7 @@ fn redirect[origin a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
         "let n=7;identity(n)+n+local(n)",
         "let token=Token{n:7};inspect(ref token);consume(token)",
         "var n=7;let parent=mut n;let child=relay(mut deref parent);deref child=8;deref parent",
-        "var n=7;let parent=mut n;let moved=relay(parent);deref moved",
+        "var n=7;let parent=mut n;let moved=relay(move parent);deref moved",
         "var n=1;var m=2;let result=redirect(mut n,mut m);deref result=30;n+m",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
@@ -33,7 +33,7 @@ fn redirect[origin a](var value:mut[a] i64,next:mut[a] i64)->mut[a] i64{
             "B001",
         ),
         (
-            "fn main()->i64{var n=7;let p=mut n;let q=relay(p);deref p}",
+            "fn main()->i64{var n=7;let p=mut n;let q=relay(move p);deref p}",
             "B001",
         ),
         (

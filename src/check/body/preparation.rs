@@ -376,6 +376,23 @@ impl FunctionChecker<'_> {
         &mut self,
         values: &mut [crate::ir::PreparedOperand],
     ) -> Result<()> {
+        self.activate_operands(values, true)
+    }
+
+    pub(super) fn activate_product_operands(
+        &mut self,
+        values: &mut [crate::ir::PreparedOperand],
+    ) -> Result<()> {
+        // The completed product checks its whole acquisition envelope and
+        // reports its conflicting fields together, before any projection.
+        self.activate_operands(values, false)
+    }
+
+    fn activate_operands(
+        &mut self,
+        values: &mut [crate::ir::PreparedOperand],
+        call: bool,
+    ) -> Result<()> {
         let base = self.active_arguments.len();
         let addresses = values
             .iter()
@@ -400,7 +417,7 @@ impl FunctionChecker<'_> {
                 self.check_reservation_pair(address, other, *span)?;
             }
         }
-        if !addresses.is_empty() {
+        if call && !addresses.is_empty() {
             for operand in values
                 .iter()
                 .filter(|operand| matches!(operand.storage, crate::ir::OperandStorage::Owned))

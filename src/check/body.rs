@@ -1279,7 +1279,7 @@ impl<'a> FunctionChecker<'a> {
                         span,
                     )
                 } else {
-                    self.activate_call_operands(&mut values)?;
+                    self.activate_product_operands(&mut values)?;
                     self.active_arguments.truncate(base);
                     self.active_values.truncate(live_values);
                     let mut borrowing = Borrowing::default();

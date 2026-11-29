@@ -73,6 +73,10 @@ impl Elaborator<'_> {
         self.register_input(span, expected, false, None);
     }
 
+    pub(super) fn prepare_value_input(&mut self, span: Span, expected: &Ty) {
+        self.register_input(span, expected, false, Some(Kind::Value));
+    }
+
     fn register_input(&mut self, span: Span, expected: &Ty, data: bool, kind: Option<Kind>) {
         if self.inputs.0.contains_key(&span) {
             return;
@@ -479,10 +483,6 @@ impl Elaborator<'_> {
             }
         }
         Ok(())
-    }
-
-    pub(super) fn prepare_value_input(&mut self, span: Span, expected: &Ty) {
-        self.register_input(span, expected, false, Some(Kind::Value));
     }
 }
 

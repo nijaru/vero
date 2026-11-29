@@ -453,6 +453,9 @@ impl Typing {
     }
 }
 
+// A receiving context may guide inference without authorizing a borrow.
+// Keep that distinction through block, branch, and loop results.
+#[derive(Clone, Copy)]
 struct InputMode {
     required: bool,
     adapt: bool,
@@ -476,6 +479,7 @@ impl InputMode {
         self.with_required(self.required && admitted)
     }
 }
+
 struct Loop {
     constraint_scope: usize,
     expected: Option<Ty>,

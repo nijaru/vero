@@ -227,6 +227,7 @@ fn native_compound_assignment_traps_at_the_place_before_rhs_and_checks_overflow(
     }
 }
 
+#[test]
 fn native_reference_locals_select_once_and_keep_real_loans() {
     let directory = Directory::new();
     let binary = directory.build(
@@ -236,6 +237,7 @@ fn native_reference_locals_select_once_and_keep_real_loans() {
     expect(&Command::new(binary).output().unwrap(), 0, b"10\n", b"");
 }
 
+#[test]
 fn reference_locals_do_not_implicitly_borrow_or_reborrow() {
     for (source, code, message, operation) in [
         (
@@ -351,6 +353,7 @@ fn reference_locals_do_not_implicitly_borrow_or_reborrow() {
     }
 }
 
+#[test]
 fn formatter_keeps_reference_bindings_and_compound_operators() {
     let formatted =
         vero::format_source("fn half(x:mut i64){let target:mut i64=mut deref x;deref target>>=1}")

@@ -109,7 +109,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
     }
     rejected_at(
         &format!(
-            "{PREFIX}fn main()->i64{{{ITEMS}let parent=items.view_mut();let (a,b)=split(parent,2);let _=a[0]+b[0];let _=parent.len();0}}"
+            "{PREFIX}fn main()->i64{{{ITEMS}let parent=items.view_mut();let (a,b)=split(move parent,2);let _=a[0]+b[0];let _=parent.len();0}}"
         ),
         "B001",
         "moved",

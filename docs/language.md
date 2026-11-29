@@ -2494,7 +2494,9 @@ checked BorrowCell storage plus stable API artifacts/build-input contracts. Rest
 export boundaries are also design-only; no evaluator or root/export checker is
 claimed here. The accepted acquisition correction retains ordinary
 Copy-or-Move descriptor acquisition in value positions and call-only reborrowing at
-known exclusive inputs. Erased-object and pipe calls are not yet implemented. The CheckedAdd capability/generic totals are also design-only;
+known exclusive inputs. Some correlated returned descriptor pairs still require explicit transfer for
+joint exchange; independent exclusive operands can reborrow. Erased-object and
+pipe calls are not yet implemented. The CheckedAdd capability/generic totals are also design-only;
 none is qualified merely by those design edits.
 
 The accepted migration replaces, rather than completes, the prior nonowning read-mode
