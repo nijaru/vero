@@ -2250,6 +2250,14 @@ replacement the independent `Text.from_view` cache stays live through recovery
 and reuse of the old buffer. This uses indexed metadata lookup, not the
 iterator, observer, or writer routes in the full text-records specimen.
 
+The same module's [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro)
+uses an inherent `Rows.next` method with an exclusive receiver and a separate
+`origin doc` for its result. Successive calls return key/value views in input
+order, followed by `None` at exhaustion. Both rows can outlive the cursor block
+or the helper that owns the cursor: they borrow the document, not the cursor's
+storage. A later use of either row still prevents exclusive access to the
+document. This uses ordinary calls and `Option`, not `Iterator` or `for ... in`.
+
 Both append operations preflight the whole addition and do not allocate when
 existing capacity covers the new bytes. `append(part)` takes an independent
 validated view. `append_within(start, end)` takes byte offsets instead: it checks

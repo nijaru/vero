@@ -134,7 +134,36 @@ impl Document {
         None
     }
 
+    pub fn rows[origin doc](self: ref[doc] Document) -> Rows[origin doc] {
+        Rows {source: self.source.view(), lines: self.lines.view(), cursor: 0}
+    }
+
     pub fn into_bytes(self: Document) -> Bytes {
         self.source.into_bytes()
+    }
+}
+
+@derive(Copy)
+pub struct RowView[origin doc] {
+    pub key: TextView[origin doc],
+    pub value: TextView[origin doc]
+}
+
+pub struct Rows[origin doc] {
+    source: TextView[origin doc],
+    lines: ref[doc] Slice[Line],
+    cursor: int
+}
+
+impl [origin doc] Rows[origin doc] {
+    pub fn next(self: mut Rows[origin doc]) -> Option[RowView[origin doc]] {
+        if self.cursor == self.lines.len() {
+            return None
+        }
+        let line = ref self.lines[self.cursor]
+        let row = RowView {key: self.source.slice(line.start, line.key_end),
+            value: self.source.slice(line.value_start, line.end)}
+        self.cursor = self.cursor + 1
+        Some(row)
     }
 }

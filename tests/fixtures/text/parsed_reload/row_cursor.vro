@@ -1,0 +1,88 @@
+import "document.vro" as document
+import std.bytes as byte_ops
+
+fn parse(input: ByteView) -> document.Document {
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(input).unwrap()
+    document.Document.from_bytes(bytes).unwrap()
+}
+
+fn assert_empty(step: Option[document.RowView]) {
+    match step {
+        .None => {
+        },
+        .Some(_) => {
+            assert(false)
+        }
+    }
+}
+
+fn pull_pair[origin doc](cursor: mut document.Rows[origin doc])
+-> (document.RowView[origin doc], document.RowView[origin doc]) {
+    let first = cursor.next().unwrap()
+    let second = cursor.next().unwrap()
+    assert_empty(cursor.next())
+    assert_empty(cursor.next())
+    (first, second)
+}
+
+fn select_pair[origin doc](doc: ref[doc] document.Document)
+-> (document.RowView[origin doc], document.RowView[origin doc]) {
+    var cursor = doc.rows()
+    pull_pair(mut cursor)
+}
+
+fn verify(first: document.RowView, second: document.RowView) {
+    assert(byte_ops.equal(first.key.as_bytes(), b"a"))
+    assert(byte_ops.equal(first.value.as_bytes(), b"\xc3\xa9"))
+    assert(first.value.count_scalars() == 1)
+    assert(byte_ops.equal(second.key.as_bytes(), b"a"))
+    assert(second.value.len() == 0)
+}
+
+fn replacement(current: ref document.Document) -> document.Document {
+    # Read the old Document during preparation of the second operand of replace.
+    assert(byte_ops.equal(current.find("a").unwrap().as_bytes(), b"\xc3\xa9"))
+    parse(b"a=new\n")
+}
+
+fn verify_reuse(old: document.Document, current: ref document.Document) {
+    var recovered = old.into_bytes()
+    assert(byte_ops.equal(recovered.view(), b"a=\xc3\xa9\na=\n"))
+    recovered.set(0, b'X')
+    assert(recovered.at(0) == b'X')
+    let _ = recovered
+    assert(byte_ops.equal(current.find("a").unwrap().as_bytes(), b"new"))
+}
+
+fn direct() {
+    var current = parse(b"a=\xc3\xa9\na=\n")
+    {
+        let (first, second) = {
+            var cursor = current.rows()
+            let first = cursor.next().unwrap()
+            let second = cursor.next().unwrap()
+            assert_empty(cursor.next())
+            assert_empty(cursor.next())
+            (first, second)
+        }
+        verify(first, second)
+    }
+    let old = replace(mut current, replacement(current))
+    verify_reuse(old, current)
+}
+
+fn extracted() {
+    var current = parse(b"a=\xc3\xa9\na=\n")
+    {
+        let (first, second) = select_pair(current)
+        verify(first, second)
+    }
+    let old = replace(mut current, replacement(current))
+    verify_reuse(old, current)
+}
+
+fn main() {
+    direct()
+    extracted()
+}

@@ -127,11 +127,18 @@ from List[u8].
 
 The [parsed reload reduction](conformance.md#coverage-and-evidence-navigation)
 qualifies staged publication, syntax refusal and retry, and immediate recovery
-with one compact cache. The next document-level step is the row cursor and
-ordinary iteration. The specimen's `for line in ref self.lines` and
-`impl Iterator for Rows` do not parse; the reduction uses indexed lookup
-instead. The full driver also needs declaration-owned type defaults, observer
-callables and resumable output; qualifying reload does not qualify those routes.
+with one compact cache. Its indexed lookup remains in place. The same module's
+[inherent row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) qualifies
+retaining two document-backed rows after cursor cleanup, both inline and through
+an ordinary helper. Either retained row still blocks document replacement.
+
+For ordinary iteration, start with checked trait declarations and coherent
+implementations with ordinary associated types and method selection, using
+explicit `next` calls before loop syntax. Neither the `Iterator` declaration nor
+`impl Iterator for Rows` parses. The specimen's `for line in ref self.lines` also
+does not parse and needs the checked `IntoIterator`/`Iterator` protocol, not a
+special case for List. The full driver still needs declaration-owned type defaults,
+observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

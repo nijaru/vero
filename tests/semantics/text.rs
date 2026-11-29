@@ -232,6 +232,58 @@ fn parsed_reload_cannot_publish_with_a_live_view() {
     }
 }
 
+const ROW_CURSOR: &str = include_str!("../fixtures/text/parsed_reload/row_cursor.vro");
+
+#[test]
+fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
+    let directory = parsed_reload_directory();
+    let binary = directory.build(ROW_CURSOR, "row-cursor");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn either_row_blocks_document_replacement_after_cursor_cleanup() {
+    let operation = "let old = replace(mut current, replacement(current))";
+    let after_rows = format!(
+        "        verify(first, second)\n    }}\n    {operation}\n    verify_reuse(old, current)"
+    );
+    let (direct, extracted) = ROW_CURSOR.split_once("fn extracted()").unwrap();
+    let directory = parsed_reload_directory();
+    for route in ["direct", "extracted"] {
+        for held in ["first", "second"] {
+            // Move replace inside the row scope (not the cursor scope), with
+            // exactly one row used after it. Check both result positions separately.
+            let early = format!(
+                "        verify(first, second)\n        {operation}\n        assert({held}.key.len() == 1)\n        verify_reuse(old, current)\n    }}"
+            );
+            let source = if route == "direct" {
+                assert!(direct.contains(&after_rows));
+                format!(
+                    "{}fn extracted(){extracted}",
+                    direct.replacen(&after_rows, &early, 1)
+                )
+            } else {
+                assert!(extracted.contains(&after_rows));
+                format!(
+                    "{direct}fn extracted(){}",
+                    extracted.replacen(&after_rows, &early, 1)
+                )
+            };
+            let case = format!("{route}-{held}.vro");
+            let path = directory.write(&case, source);
+            let error = vero::compile(&path)
+                .err()
+                .unwrap_or_else(|| panic!("{case}: either retained row must block replacement"));
+            assert!(error.contains("B002: live loan"), "{case}: {error}");
+            assert!(error.contains(operation), "{case}: {error}");
+            assert!(
+                error.contains("this use keeps the conflicting loan live"),
+                "{case}: {error}"
+            );
+        }
+    }
+}
+
 #[test]
 fn native_static_text_can_share_and_replace_but_never_yields_writable_backing() {
     let directory = Directory::new();

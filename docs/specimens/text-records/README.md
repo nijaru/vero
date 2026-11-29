@@ -100,9 +100,13 @@ would not meet the immediate recovery requirement. A separate
 a range is useful: the cache survives replacement without a copy, and recovery
 can wait until the caches are released. The [parsed single-cache reduction](../../../tests/fixtures/text/parsed_reload/main.vro)
 qualifies preparation, refusal, retry and immediate buffer recovery with the
-current compiler. It uses indexed lookup rather than iteration. The full specimen
-remains design-only; the Rust/Swift controls in the comparison have their own
-recorded native routes.
+current compiler and uses indexed lookup. A separate
+[inherent cursor caller](../../../tests/fixtures/text/parsed_reload/row_cursor.vro)
+qualifies `Rows.next` on that module. Inline calls and an extracted helper both
+keep two rows after the cursor ends, with replacement blocked while either row
+is still needed. The fixture does not use traits or loop syntax. The full
+specimen remains design-only; the Rust/Swift controls in the comparison have
+their own recorded native routes.
 
 ## Stable metadata index
 
