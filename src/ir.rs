@@ -805,7 +805,7 @@ impl Expr {
             | ExprKind::Index { .. } => false,
             ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Call { target, .. } => match target {
-                Call::Function(_) | Call::Pointer(_) => true,
+                Call::Function(_) | Call::Pointer(_) | Call::Bound(_) => true,
                 Call::Builtin(builtin) => match builtin {
                     Builtin::Replace
                     | Builtin::Swap
@@ -968,6 +968,7 @@ pub(crate) enum ExprKind {
 pub(crate) enum Call {
     Pointer(Box<Expr>),
     Function(usize),
+    Bound(traits::BoundMethod),
     Builtin(Builtin),
 }
 

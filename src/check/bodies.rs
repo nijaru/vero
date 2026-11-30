@@ -23,7 +23,11 @@ pub(super) fn check(
             let syntax = definition.syntax;
             let prepared = Prepared::resolve(program, names, definition.module, id, syntax)?;
             let mut checker = FunctionChecker::new(&suppliers, &mut warnings, id, prepared);
-            let body = checker.block(&syntax.body, Some(&program.signatures[id].result))?;
+            let body = if let Some(&method) = program.traits.bound_relays.get(&id) {
+                checker.check_bound_relay(&syntax.body, method)?
+            } else {
+                checker.block(&syntax.body, Some(&program.signatures[id].result))?
+            };
             checker.finish(body, syntax.span)
         })
         .collect::<Result<Vec<_>>>()?;

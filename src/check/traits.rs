@@ -4,6 +4,9 @@
 //! Self and member slots are opaque until an implementation is selected. Once
 //! checked against that template, an override enters the ordinary call pipeline
 //! with its concrete types, origin contract, and function identity.
+mod relays;
+pub(super) use relays::relay_limit;
+
 use super::{FunctionDefinition, Names, Symbol, headers, parameters, types::Position, well_formed};
 use crate::ast::{self, TypeExprKind};
 use crate::ir::{
@@ -401,7 +404,7 @@ impl<'a> Names<'a> {
                         ));
                     }
                     let function = functions.len();
-                    if methods.insert(member.name.clone(), function).is_some() {
+                    if methods.insert(requirement, function).is_some() {
                         return Err(Diagnostic::new(
                             member.span,
                             "N001",
@@ -415,8 +418,8 @@ impl<'a> Names<'a> {
                         implementation: Some(id),
                     });
                 }
-                for name in declaration.methods.keys() {
-                    if !methods.contains_key(name) {
+                for (name, id) in &declaration.methods {
+                    if !methods.contains_key(id) {
                         return Err(Diagnostic::new(
                             *span,
                             "T001",
@@ -459,10 +462,14 @@ impl<'a> Names<'a> {
         let mut selected = None;
         let mut missing_import = None;
         for (&id, implementation) in candidates.into_iter().flatten() {
-            let Some(&function) = implementation.methods.get(name) else {
+            let declaration = &self.traits.declarations[id];
+            let Some(&function) = declaration
+                .methods
+                .get(name)
+                .and_then(|requirement| implementation.methods.get(requirement))
+            else {
                 continue;
             };
-            let declaration = &self.traits.declarations[id];
             if let Some(requested) = qualification {
                 if id != requested {
                     continue;

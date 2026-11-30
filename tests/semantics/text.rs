@@ -328,13 +328,28 @@ fn parsed_reload_cannot_publish_with_a_live_view() {
 
 const ROW_CURSOR: &str = include_str!("../fixtures/text/parsed_reload/row_cursor.vro");
 
+fn concrete_row_cursor() -> String {
+    let (head, helper) = ROW_CURSOR.split_once("fn pull[I: Iterator]").unwrap();
+    let (_, body) = helper.split_once("fn pull_pair").unwrap();
+    format!(
+        "{head}fn pull_pair{}",
+        body.replace("pull(cursor)", "cursor.next()")
+            .replace("pull(mut cursor)", "cursor.next()")
+    )
+}
+
 #[test]
 fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
     let directory = parsed_reload_directory();
-    let inherent = ROW_CURSOR
+    let concrete = concrete_row_cursor();
+    let inherent = concrete
         .replace("import document.Iterator\n", "")
         .replace("cursor.next()", "cursor.next_row()");
-    for (name, source) in [("trait", ROW_CURSOR), ("inherent", &inherent)] {
+    for (name, source) in [
+        ("bound", ROW_CURSOR),
+        ("concrete", &concrete),
+        ("inherent", &inherent),
+    ] {
         let binary = directory.build(source, name);
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     }
@@ -346,9 +361,14 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
     let after_rows = format!(
         "        verify(first, second)\n    }}\n    {operation}\n    verify_reuse(old, current)"
     );
-    let (direct, extracted) = ROW_CURSOR.split_once("fn extracted()").unwrap();
+    let concrete = concrete_row_cursor();
     let directory = parsed_reload_directory();
-    for route in ["direct", "extracted"] {
+    for (route, source) in [
+        ("direct", ROW_CURSOR),
+        ("concrete", concrete.as_str()),
+        ("bound", ROW_CURSOR),
+    ] {
+        let (direct, extracted) = source.split_once("fn extracted()").unwrap();
         for held in ["first", "second"] {
             // Move replace inside the row scope (not the cursor scope), with
             // exactly one row used after it. Check both result positions separately.
@@ -381,6 +401,21 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
             );
         }
     }
+}
+
+#[test]
+fn bound_row_backing_stays_live_for_drop_without_an_explicit_read() {
+    let operation = "let old = replace(mut current, replacement(current))";
+    let ready = format!("    let _ = observer\n    {operation}");
+    assert!(ROW_CURSOR.contains(&ready));
+    let early = ROW_CURSOR.replace(&ready, &format!("    {operation}\n    let _ = observer"));
+    let directory = parsed_reload_directory();
+    let path = directory.write("live-in-drop.vro", early);
+    let error = vero::compile(&path)
+        .err()
+        .expect("observer must keep its row live");
+    assert!(error.contains("B002: live loan"), "{error}");
+    assert!(error.contains(operation), "{error}");
 }
 
 #[test]

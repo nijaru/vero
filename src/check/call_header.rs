@@ -105,25 +105,7 @@ impl<'a> CallHeader<'a> {
             program, signature, &mut types, &scope, preview, span,
         )?;
         let header = Self::new(program, function, types, origins);
-        let substitution = header.substitution();
-        // Bound expansion and every retained erased term before substitution.
-        let mut nodes = 0usize;
-        for ty in signature
-            .params
-            .iter()
-            .map(|p| &p.ty)
-            .chain(std::iter::once(&signature.result))
-            .chain(signature.type_requirements.iter().map(|r| r.ty()))
-            .chain(&header.types)
-            .chain(&resolved.retained)
-            .chain(&scope.type_arguments)
-        {
-            nodes = substitution
-                .node_count(ty, super::aliases::MAX_EXPANDED_NODES)
-                .and_then(|count| nodes.checked_add(count))
-                .filter(|count| *count <= super::aliases::MAX_EXPANDED_NODES)
-                .ok_or_else(|| super::aliases::size_limit(span))?;
-        }
+        header.check_contract_size(resolved.retained.iter().chain(&scope.type_arguments), span)?;
         let mut obligations = Obligations::default();
         for (longer, shorter) in scope.requirements.iter() {
             obligations.requirements.require(longer, shorter);
@@ -214,6 +196,33 @@ impl<'a> CallHeader<'a> {
             origins,
             destruction: false,
         }
+    }
+
+    pub fn check_contract_size<'b>(
+        &'b self,
+        retained: impl IntoIterator<Item = &'b Ty>,
+        span: Span,
+    ) -> Result<()> {
+        let substitution = self.substitution();
+        // Bound expansion and every retained erased term before substitution.
+        let mut nodes = 0usize;
+        for ty in self
+            .signature
+            .params
+            .iter()
+            .map(|p| &p.ty)
+            .chain(std::iter::once(&self.signature.result))
+            .chain(self.signature.type_requirements.iter().map(|r| r.ty()))
+            .chain(&self.types)
+            .chain(retained)
+        {
+            nodes = substitution
+                .node_count(ty, super::aliases::MAX_EXPANDED_NODES)
+                .and_then(|count| nodes.checked_add(count))
+                .filter(|count| *count <= super::aliases::MAX_EXPANDED_NODES)
+                .ok_or_else(|| super::aliases::size_limit(span))?;
+        }
+        Ok(())
     }
 
     pub fn destructor(

@@ -510,6 +510,18 @@ impl FunctionChecker<'_> {
             .clone();
         let application = self.typing.type_use(span).clone();
         self.admit_type_use(&application)?;
+        if self
+            .program
+            .traits
+            .bound_relays
+            .contains_key(&facts.function)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "function values of bound method relays are not supported yet",
+            ));
+        }
         let header = CallHeader::new(
             self.program,
             facts.function,
@@ -910,7 +922,7 @@ impl FunctionChecker<'_> {
             // A terminal result can still perform writes before it stops.
             self.check_drop_call(&values, span)?;
         }
-        if !invoked || !self.program.inhabited(&output_ty) {
+        if matches!(target, Call::Bound(_)) || !invoked || !self.program.inhabited(&output_ty) {
             self.active_arguments.truncate(base);
             let mut invocation = self.invocation(target, values, output_ty, span);
             if let ExprKind::Call {
@@ -955,12 +967,12 @@ impl FunctionChecker<'_> {
                     })
                     .map(|relay| &values[argument_at(relay.parameter)].value),
             };
-            self.function_effects(
-                &header,
-                &operands,
-                &crate::ir::capabilities::CallSite::Source(span),
-                callable_operand,
-            )?
+            let site = crate::ir::capabilities::CallSite::Source(span);
+            if let Some(effect) = self.bound_effect_header(&header, span)? {
+                self.bound_effects(&effect, &operands, &site, &output_ty)?
+            } else {
+                self.function_effects(&header, &operands, &site, callable_operand)?
+            }
         };
         let mut invocation = self.invocation(target, values, output_ty, span);
         if let ExprKind::Call {

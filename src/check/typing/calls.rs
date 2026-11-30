@@ -449,6 +449,39 @@ impl Elaborator<'_> {
                 }
                 return Ok(self.deferred(span));
             }
+            if let Ty::Parameter(subject) = base_ty
+                && let Some(method) = self.values.names.bound_member(
+                    self.values.program,
+                    self.values.function,
+                    *subject,
+                    method,
+                    span,
+                )?
+            {
+                positional_only()?;
+                let signature = &self.values.program.signatures[self.values.function];
+                if explicit.is_some()
+                    || !args.is_empty()
+                    || self
+                        .values
+                        .program
+                        .traits
+                        .bound_relays
+                        .get(&self.values.function)
+                        != Some(&method)
+                {
+                    return Err(crate::check::traits::relay_limit(span));
+                }
+                self.receiver_type(&receiver_ty, &signature.params[0].ty, span)?;
+                self.facts.calls.insert(
+                    span,
+                    Call::Bound {
+                        method,
+                        receiver: method_callee.span,
+                    },
+                );
+                return Ok(signature.result.clone());
+            }
             if matches!(base_ty, Ty::Tuple(_)) && method.bytes().all(|byte| byte.is_ascii_digit()) {
                 positional_only()?;
                 return self.pointer_call(callee, args, span, expected, admitted);

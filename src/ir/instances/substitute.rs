@@ -18,6 +18,7 @@ pub(super) fn instance(
         "checked type argument arity"
     );
     let substitution = Substitute {
+        program,
         declaration,
         arguments: &arguments,
         builder,
@@ -51,6 +52,7 @@ pub(super) fn instance(
 }
 
 struct Substitute<'a> {
+    program: &'a CheckedProgram,
     declaration: usize,
     arguments: &'a [Ty],
     builder: &'a Builder,
@@ -179,9 +181,16 @@ impl Substitute<'_> {
                 args,
                 delivery,
             } => {
-                let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
+                let mut types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
                 let target = match target {
                     Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
+                    Call::Bound(method) => {
+                        let (id, applied, _) = method
+                            .select(self.program, &self.arguments[method.subject])
+                            .expect("selected bound dependency in native closure");
+                        types = applied;
+                        Call::Function(self.builder.id(id, &types))
+                    }
                     Call::Builtin(builtin) => Call::Builtin(*builtin),
                     Call::Pointer(callee) => Call::Pointer(Box::new(self.expr(callee))),
                 };

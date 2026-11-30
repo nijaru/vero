@@ -37,12 +37,17 @@ fn verify(extracted: bool) {
     var ticket = {
         var cursor = once.Once.new(Ticket {message: source.view(), payload: bytes(b"owner")})
         let item = if extracted {
-            once.pull(mut cursor)
+            once.pull_bound(mut cursor)
         } else {
             cursor.next()
         }.unwrap()
-        empty(cursor.next())
-        empty(cursor.next())
+        if extracted {
+            empty(once.pull_bound(mut cursor))
+            empty(once.pull_bound(mut cursor))
+        } else {
+            empty(cursor.next())
+            empty(cursor.next())
+        }
         item
     }
     assert(ticket.message.at(0) == b'r')

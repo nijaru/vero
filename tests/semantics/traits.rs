@@ -167,8 +167,13 @@ fn named_calls_and_function_values_require_the_declared_trait() {
         ),
         (
             "unproved-method",
-            "fn missing[I: once.Iterator](cursor: mut I) { let _ = cursor.next() }",
+            "fn missing[I](cursor: mut I) { let _ = cursor.next() }",
             "N002: unknown method next",
+        ),
+        (
+            "unsupported-bound-effect",
+            "fn discard[I: once.Iterator](cursor: mut I) { let _ = cursor.next() }",
+            "T010: bound method requires a single whole-result relay",
         ),
     ] {
         let source = format!(
@@ -426,12 +431,14 @@ const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
 #[test]
 fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
     let directory = Directory::new();
-    let inherent_cursor = ONCE_CURSOR.replace("    cursor.next()\n}", "    cursor.pop()\n}");
-    let inherent_caller = ONCE_CALLER
+    let inherent_cursor = ONCE_CURSOR.replacen("    cursor.next()\n}", "    cursor.pop()\n}", 1);
+    let concrete_caller = ONCE_CALLER.replace("once.pull_bound(", "once.pull(");
+    let inherent_caller = concrete_caller
         .replace("import once.Iterator\n", "")
         .replace("cursor.next()", "cursor.pop()");
     for (name, cursor, caller) in [
-        ("trait", ONCE_CURSOR, ONCE_CALLER),
+        ("bound", ONCE_CURSOR, ONCE_CALLER),
+        ("concrete", ONCE_CURSOR, &concrete_caller),
         ("inherent", &inherent_cursor, &inherent_caller),
     ] {
         directory.write("cursor.vro", cursor);
@@ -446,19 +453,89 @@ fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
 }
 
 #[test]
+fn an_immediate_none_preserves_the_untouched_receivers_loans() {
+    let directory = Directory::new();
+    directory.write("cursor.vro", ONCE_CURSOR);
+    let main = r#"fn main() {
+    var source = bytes(b"idle: ")
+    var cursor = once.Once.new(Ticket {message: source.view(), payload: bytes(b"owner")})
+    empty(once.idle(mut cursor))
+    let _ = cursor
+    source.set(0, b'I')
+}
+"#;
+    let (shared, _) = ONCE_CALLER.split_once("fn main()").unwrap();
+    let binary = directory.build(&format!("{shared}{main}"), "idle-cursor");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"idle: owner\n",
+        b"",
+    );
+    let early = main.replace(
+        "    let _ = cursor\n    source.set(0, b'I')",
+        "    source.set(0, b'I')\n    let _ = cursor",
+    );
+    let path = directory.write("idle-early.vro", format!("{shared}{early}"));
+    let error = vero::compile(&path)
+        .err()
+        .expect("untouched cursor retains its ticket");
+    assert!(error.contains("B002: live loan"), "{error}");
+    assert!(error.contains("source.set(0, b'I')"), "{error}");
+}
+
+#[test]
+fn bound_relay_selects_the_exact_trait_and_inverts_implementation_binders() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/traits/bound/permutation.vro"),
+        "bound-permutation",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn bound_relay_checks_its_whole_effect_and_the_overrides_public_origins() {
+    let directory = Directory::new();
+    directory.write("cursor.vro", ONCE_CURSOR);
+    for (case, suffix, diagnostic) in [
+        (
+            "unused-two-calls",
+            "fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] { let _ = cursor.next(); cursor.next() }",
+            "T010: bound method requires a single whole-result relay",
+        ),
+        (
+            "pointer-loses-protocol",
+            "fn main() { let _ = once.pull_bound[once.Once[i64]] }",
+            "T010: function values of bound method relays are not supported yet",
+        ),
+    ] {
+        let source = format!("import \"cursor.vro\" as once\nimport once.Iterator\n{suffix}");
+        reject_file(&directory.write(&format!("{case}.vro"), source), diagnostic);
+    }
+    crate::rejected_at(
+        include_str!("../fixtures/traits/bound/slot_borrow.vro"),
+        "B003",
+        "borrow does not outlive the required origin",
+        "ref self.value",
+    );
+}
+
+#[test]
 fn associated_item_keeps_its_backing_live_through_drop() {
     let directory = Directory::new();
     directory.write("cursor.vro", ONCE_CURSOR);
     let after_drop = "    let _ = ticket\n    source.set(0, b'R')";
     let choice = r#"if extracted {
-            once.pull(mut cursor)
+            once.pull_bound(mut cursor)
         } else {
             cursor.next()
         }"#;
     assert!(ONCE_CALLER.contains(after_drop) && ONCE_CALLER.contains(choice));
     for (route, pull) in [
         ("direct", "cursor.next()"),
-        ("extracted", "once.pull(mut cursor)"),
+        ("concrete", "once.pull(mut cursor)"),
+        ("bound", "once.pull_bound(mut cursor)"),
     ] {
         let early_write = ONCE_CALLER
             .replace(choice, pull)

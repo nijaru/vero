@@ -27,6 +27,9 @@ impl FunctionChecker<'_> {
             self.admit_type_use(&application)?;
         }
         match facts {
+            // Only the dedicated whole-outcome checker may invoke a bound
+            // producer before its result and receiver effects can be opened.
+            typing::Call::Bound { .. } => Err(crate::check::traits::relay_limit(span)),
             typing::Call::Pointer { origins } => {
                 let callee = self.expr(callee, None)?;
                 let callee = self.own(callee)?;
@@ -239,7 +242,7 @@ impl FunctionChecker<'_> {
         Ok(result)
     }
 
-    fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
+    pub(super) fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
         let callee = match &callee.kind {
             ast::ExprKind::Bracket { base, .. } => base.as_ref(),
             _ => callee,

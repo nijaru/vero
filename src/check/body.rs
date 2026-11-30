@@ -28,6 +28,7 @@ mod reachability;
 mod receivers;
 mod references;
 mod selection;
+mod trait_relays;
 
 use super::{
     Names,
@@ -289,7 +290,19 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<authority::Draft> {
         self.verify_declared_builtin(&body, span)?;
         self.verify_policy_relay(&body, span)?;
-        if body.ty != Ty::Never {
+        // An exact bound relay has no local owners or intervening effects.
+        // Its whole outcome and continuing receiver are checked together at
+        // concrete calls; don't publish an ordinary opaque-family vacancy.
+        let deferred = body.tail.as_deref().is_some_and(|tail| {
+            matches!(
+                tail.kind,
+                ExprKind::Call {
+                    target: ir::Call::Bound(_),
+                    ..
+                }
+            )
+        });
+        if body.ty != Ty::Never && !deferred {
             let _ = self.consume_block_result(&body);
             let retained = body
                 .tail

@@ -1372,11 +1372,28 @@ with the matching projection in its signature.
 The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 
-Calls through a bound (such as `cursor.next()` on `I: Iterator`), qualified
-projection syntax, and projections in bounds or nested pointer types are not yet
-implemented. Trait bounds on data declarations and implementation heads, trait
-parameters, default methods, signature inheritance, associated families, and
-blanket implementations also remain unsupported.
+A narrow bound call is available for an iterator-style requirement:
+
+```vero
+fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    cursor.next()
+}
+```
+
+The signature must identify one matching requirement. The helper can make one
+dot call on the original receiver and return the whole outcome unchanged, or
+return `None` without touching the receiver. The same caller contract covers
+both bodies. A named call to the helper must fix a nominal implementation; it
+checks both the yielded item's loans and continuing cursor storage. The
+[owning cursor](../tests/fixtures/traits/once/main.vro) and
+[document cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) exercise
+these rules with separate traits.
+
+Other bound calls and function values of these helpers are not yet supported.
+Qualified projections, projections in bounds or nested pointers, trait bounds on
+data declarations and implementation heads, trait parameters, default methods,
+signature inheritance, associated families, and blanket implementations also
+remain unsupported.
 
 ### References and function origins
 
@@ -2401,8 +2418,9 @@ uses `Iterator.next` with an exclusive receiver and a separate `origin doc` for
 its result. Successive calls return key/value views in input order, followed by
 `None` at exhaustion. Both rows can outlive the cursor block or the helper that
 owns the cursor: they borrow the document, not the cursor's storage. A later use
-of either row still prevents exclusive access to the document. The helper names
-the concrete cursor type; it does not use a trait bound or `for ... in`.
+of either row still prevents exclusive access to the document, even if only a
+later destructor uses the row. The extracted helper calls a one-step
+`Iterator`-bounded function. It does not use `for ... in`.
 
 Both append operations preflight the whole addition and do not allocate when
 existing capacity covers the new bytes. `append(part)` takes an independent

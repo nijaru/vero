@@ -39,6 +39,10 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub(super) enum Call {
+    Bound {
+        method: ir::traits::BoundMethod,
+        receiver: Span,
+    },
     Pointer {
         origins: Vec<Origin>,
     },
@@ -280,6 +284,10 @@ impl Typing {
     pub fn optional_use(&self, span: Span) -> Option<&TypeUse> {
         self.uses.get(&span)
     }
+    pub fn optional_call(&self, span: Span) -> Option<&Call> {
+        self.calls.get(&span)
+    }
+
     pub fn call(&self, span: Span) -> &Call {
         &self.calls[&span]
     }
@@ -419,7 +427,7 @@ impl Typing {
                         *ty = resolve(ty);
                     }
                 }
-                Call::Constructor | Call::Pointer { .. } => {}
+                Call::Constructor | Call::Pointer { .. } | Call::Bound { .. } => {}
             }
         }
         for facts in self.destructures.values_mut() {

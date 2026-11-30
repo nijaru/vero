@@ -158,6 +158,10 @@ impl<'a> Substitution<'a> {
         }
     }
 
+    pub fn into_arguments(self) -> (Vec<Ty>, Vec<Origin>) {
+        (self.types.into_iter().cloned().collect(), self.origins)
+    }
+
     // Check the substituted tree before cloning any argument occurrences.
     // Arguments are simultaneous substitutions, not recursively substituted.
     pub fn node_count(&self, ty: &Ty, limit: usize) -> Option<usize> {

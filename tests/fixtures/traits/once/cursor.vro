@@ -28,3 +28,11 @@ impl [T] Iterator for Once[T] {
 pub fn pull[T](cursor: mut Once[T]) -> Option[T] {
     cursor.next()
 }
+
+pub fn pull_bound[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    cursor.next()
+}
+
+pub fn idle[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    None
+}

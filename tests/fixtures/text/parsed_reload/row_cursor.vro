@@ -18,12 +18,16 @@ fn assert_empty(step: Option[document.RowView]) {
     }
 }
 
+fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    cursor.next()
+}
+
 fn pull_pair[origin doc](cursor: mut document.Rows[origin doc])
 -> (document.RowView[origin doc], document.RowView[origin doc]) {
-    let first = cursor.next().unwrap()
-    let second = cursor.next().unwrap()
-    assert_empty(cursor.next())
-    assert_empty(cursor.next())
+    let first = pull(cursor).unwrap()
+    let second = pull(cursor).unwrap()
+    assert_empty(pull(cursor))
+    assert_empty(pull(cursor))
     (first, second)
 }
 
@@ -83,7 +87,29 @@ fn extracted() {
     verify_reuse(old, current)
 }
 
+struct Observe[origin doc] {
+    row: document.RowView[origin doc]
+}
+
+impl [origin doc] Drop for Observe[origin doc] {
+    fn drop(self: mut Observe[origin doc]) {
+        assert(self.row.key.len() == 1)
+    }
+}
+
+fn observed() {
+    var current = parse(b"a=\xc3\xa9\na=\n")
+    let observer = {
+        var cursor = current.rows()
+        Observe {row: pull(mut cursor).unwrap()}
+    }
+    let _ = observer
+    let old = replace(mut current, replacement(current))
+    verify_reuse(old, current)
+}
+
 fn main() {
     direct()
     extracted()
+    observed()
 }

@@ -141,15 +141,16 @@ comes from a slot and can outlive that cursor with its own loan and Drop.
 A bounded function can forward an `I` or a supplied [`I.Item` owner](../tests/fixtures/traits/projection/main.vro).
 The checked program retains the nominal implementation and method identities.
 An explicit type argument or a separate typed operand fixes `I` before checking
-its projected arguments. Next, check an extracted
-`pull[I: Iterator](cursor: mut I) -> Option[I.Item]`. Its call through the bound
-may produce an item that never existed as an incoming whole owner. Do not treat
-it as a forwarded input or an impossible output case. Start with one call that
-returns the entire outcome unchanged. Carry the checked trait evidence and
-account for both the produced item's loans and the updated receiver's public
-effects. Qualify the owned and document-backed cases through that bound before blanket
-`IntoIterator` implementations and `for ... in`. The specimen's loop needs
-the checked protocol, not a special case for List. The full driver still needs
+its projected arguments. The same two cursors now run through
+`pull[I: Iterator](cursor: mut I) -> Option[I.Item]`. A helper can return one
+whole bound outcome unchanged or return `None` without advancing. The caller
+accounts for both transitions; it does not treat a freshly yielded row as an
+incoming whole owner or assume that the cursor advanced.
+
+Next, carry the associated item relationship through checked `IntoIterator`
+conversion. Qualify the returned cursor's ownership and origins before adding
+blanket implementations and `for ... in`. The specimen's loop needs the
+checked protocol, not a special case for List. The full driver still needs
 declaration-owned type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function

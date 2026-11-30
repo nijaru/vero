@@ -75,9 +75,22 @@ impl Instances {
                 Ok(ty.physical())
             };
             let concrete = symbolic.iter().map(close).collect::<Result<_, _>>()?;
-            for (target, call_types, _) in calls(&template.body) {
-                let arguments = call_types.iter().map(close).collect::<Result<_, _>>()?;
-                builder.intern(target, arguments)?;
+            for (target, call_types, _) in edges(&template.body) {
+                let (target, actuals) = match target {
+                    Edge::Function(target) => (
+                        target,
+                        call_types.iter().map(close).collect::<Result<_, _>>()?,
+                    ),
+                    Edge::Bound(method) => {
+                        let (target, actuals, _) = method
+                            .select(program, &arguments[method.subject])
+                            .ok_or_else(|| {
+                                "missing trait implementation in a native instance".to_owned()
+                            })?;
+                        (target, actuals)
+                    }
+                };
+                builder.intern(target, actuals)?;
             }
             // Layout and cleanup share exactly this closure, including indirect
             // pointees and payloads. Unused nominal declarations are not roots.
@@ -379,7 +392,23 @@ impl Builder {
 
 // Iterative traversal includes impossible arms and structurally checked dead
 // code. An unused declaration cannot hide an invalid recursive type contract.
+enum Edge<'a> {
+    Function(usize),
+    Bound(&'a super::traits::BoundMethod),
+}
+
 fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
+    edges(block)
+        .into_iter()
+        .filter_map(|(edge, arguments, span)| match edge {
+            Edge::Function(target) => Some((target, arguments, span)),
+            // The native closure selects this edge after closing its subject.
+            Edge::Bound(_) => None,
+        })
+        .collect()
+}
+
+fn edges(block: &Block) -> Vec<(Edge<'_>, &[Ty], crate::source::Span)> {
     use super::{Call, Expr, ExprKind, Stmt};
     enum Node<'a> {
         Block(&'a Block),
@@ -436,7 +465,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 ExprKind::Function {
                     function, types, ..
                 } => {
-                    calls.push((*function, types.as_slice(), expr.span));
+                    calls.push((Edge::Function(*function), types.as_slice(), expr.span));
                 }
                 ExprKind::Call {
                     target,
@@ -445,7 +474,12 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                     ..
                 } => {
                     match target {
-                        Call::Function(id) => calls.push((*id, types.as_slice(), expr.span)),
+                        Call::Function(id) => {
+                            calls.push((Edge::Function(*id), types.as_slice(), expr.span))
+                        }
+                        Call::Bound(method) => {
+                            calls.push((Edge::Bound(method), types.as_slice(), expr.span))
+                        }
                         Call::Pointer(callee) => pending.push(Node::Expr(callee)),
                         Call::Builtin(_) => {}
                     }
