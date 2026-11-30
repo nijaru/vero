@@ -1,0 +1,43 @@
+struct Drain[origin s, origin d, origin c] {
+    items: mut[s] List[mut[d] i64],
+    visits: mut[c] i64,
+}
+
+impl[origin s, origin d, origin c] Drop for Drain[origin s, origin d, origin c] {
+    fn drop(self: mut Self) {
+        deref self.visits = deref self.visits + 1
+        let _ = self.items.pop()
+    }
+}
+
+fn selected(pick_left: bool) -> Result[void, IoError] {
+    var first = 7
+    var second = 9
+    var third = 11
+    var fourth = 13
+    var left: List[mut i64] = List[_].new()
+    var right: List[mut i64] = List[_].new()
+    left.try_push(mut first).unwrap()
+    left.try_push(mut second).unwrap()
+    right.try_push(mut third).unwrap()
+    right.try_push(mut fourth).unwrap()
+    var visits = 0
+    {
+        let items = if pick_left { mut left } else { mut right }
+        let owner = Drain {items: items, visits: mut visits}
+    }
+    print_i64(visits)?
+    print_i64(i64.from(left.len()))?
+    print_i64(i64.from(right.len()))?
+    let saved = left.pop().unwrap()
+    drop(left)
+    print_i64(deref saved)?
+    print_i64(deref right.pop().unwrap())?
+    Ok(())
+}
+
+fn main() -> Result[i64, IoError] {
+    selected(true)?
+    selected(false)?
+    Ok(0)
+}

@@ -527,6 +527,76 @@ fn pending_hidden_cleanup_and_ordinary_callback_publication_retain_loans() {
     }
 }
 
+const CLEANUP_SHAPES: &str = include_str!("../fixtures/drop/cleanup_address_shapes.vro");
+const CLEANUP_MEMBERS: &str = include_str!("../fixtures/drop/cleanup_absent_members.vro");
+
+#[test]
+fn empty_and_present_cleanup_members_have_distinct_native_effects() {
+    let directory = Directory::new();
+    let binary = directory.build(CLEANUP_MEMBERS, "cleanup-absent-members");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"0\n1\n1\n0\n",
+        b"",
+    );
+}
+
+#[test]
+fn selected_cleanup_addresses_still_change_shape_and_invalidate_old_order() {
+    let directory = Directory::new();
+    let binary = directory.build(CLEANUP_SHAPES, "cleanup-address-shapes");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n1\n2\n7\n13\n1\n2\n1\n9\n11\n",
+        b"",
+    );
+    let source = CLEANUP_SHAPES.replace("    drop(left)\n", "    drop(left)\n    first = 17\n");
+    let error = vero::check_source(&source)
+        .err()
+        .expect("the hook may already have popped the tail, leaving the first backing live");
+    assert_eq!(error.code, "B002", "{error:?}");
+    let start = source.find("first = 17").unwrap();
+    assert_eq!(
+        error.span.start..error.span.end,
+        start..start + "first".len()
+    );
+}
+
+#[test]
+fn cleanup_does_not_treat_a_suspended_receiver_or_possible_member_as_absent() {
+    let suspended = CLEANUP_SHAPES
+        .replacen("    {\n        let items =", "    let held = {\n        let items =", 1)
+        .replacen(
+            "visits: mut visits}\n    }\n    print_i64(visits)?",
+            "visits: mut visits}\n        ref deref owner.items\n    }\n    print_i64(i64.from(held.len()))?\n    print_i64(visits)?",
+            1,
+        );
+    let possible = CLEANUP_MEMBERS.replace(
+        "        let _ = forwarded",
+        "        let _ = items.len()\n        let _ = forwarded",
+    );
+    let held_start = suspended.find("let held = {").unwrap() + "let held = ".len();
+    let held_end = suspended
+        .find("\n    print_i64(i64.from(held.len()))?")
+        .unwrap();
+    let possible_start = possible.find("items.len()").unwrap();
+    for (source, span) in [
+        (suspended, held_start..held_end),
+        (
+            possible,
+            possible_start..possible_start + "items.len()".len(),
+        ),
+    ] {
+        let error = vero::check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted unready cleanup: {source}"));
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(error.span.start..error.span.end, span);
+    }
+}
+
 const DROP_CALL_HELPERS: &str = r#"
 struct Port[origin s,origin d]{slot:mut[s] ref[d] i64}
 fn assign[origin d](slot:mut ref[d] i64,data:ref[d] i64){deref slot=data}

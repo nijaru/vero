@@ -2451,9 +2451,9 @@ uses the acquired argument types and reachable storage, not the callee body.
 Implicit hooks still require their actual input loans to be ready, but no
 longer synthesize stores through an embedded reference into a surviving slot,
 even when that reference is hidden inside an opaque actual type. Stores in the
-dying owner may still affect field cleanup. Conservative shape effects and
-cleanup address selection remain. Interior-mutability and erased-callable
-routes are not yet implemented.
+dying owner may still affect field cleanup. Cleanup distinguishes absent members
+from suspended inputs and still accounts for possible shape changes to surviving
+storage. Interior-mutability and erased-callable routes are not yet implemented.
 Use explicit release to return a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the

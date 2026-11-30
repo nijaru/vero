@@ -1057,7 +1057,7 @@ impl Frame {
         position
     }
 
-    pub fn narrow_address(&mut self, position: &Position, target: &Place) {
+    fn narrow_address(&mut self, position: &Position, target: &Place) {
         self.values.transform(position, |value| {
             if value.supply.possible {
                 value.places = BTreeSet::from([target.clone()]);

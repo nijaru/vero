@@ -582,9 +582,11 @@ projections remain outside the baseline.
    tests use resident pools for opaque disposal and retry: ending a lease
    releases access to the pool, not an owned item. The shared publishing Pool
    has been removed. Implicit hooks no longer transport loans into surviving
-   slots, including slots hidden inside actual family arguments. Audit the
-   remaining metadata-address selection separately from real input demand,
-   dying-field effects, surviving shape changes, and ordinary call loan retention.
+   slots, including slots hidden inside actual family arguments. The old
+   destructor-specific address split is gone; genuine presence, readiness,
+   dying-field cleanup and possible surviving shape effects remain checked.
+   Ordinary calls still retain loans they can store. Apply the same rule to
+   interior mutation and erased callables when those paths are implemented.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

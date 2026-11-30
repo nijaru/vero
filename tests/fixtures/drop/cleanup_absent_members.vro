@@ -1,0 +1,35 @@
+struct Drain[origin s, origin d, origin c] {
+    items: mut[s] List[ref[d] i64],
+    visits: mut[c] i64,
+}
+
+impl[origin s, origin d, origin c] Drop for Drain[origin s, origin d, origin c] {
+    fn drop(self: mut Self) {
+        deref self.visits = deref self.visits + 1
+        let _ = self.items.pop()
+    }
+}
+
+fn forward[origin s, origin d, origin c](owners: List[Drain[origin s, origin d, origin c]]) -> List[Drain[origin s, origin d, origin c]] { owners }
+
+fn maybe(present: bool) -> Result[void, IoError] {
+    var value = 7
+    var items: List[ref i64] = List[_].new()
+    items.try_push(ref value).unwrap()
+    var visits = 0
+    {
+        var owners: List[Drain] = List[_].new()
+        if present { owners.try_push(Drain {items: mut items, visits: mut visits}).unwrap() }
+        let forwarded = forward(owners)
+        let _ = forwarded
+    }
+    print_i64(visits)?
+    print_i64(i64.from(items.len()))?
+    Ok(())
+}
+
+fn main() -> Result[i64, IoError] {
+    maybe(false)?
+    maybe(true)?
+    Ok(0)
+}

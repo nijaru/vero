@@ -2566,8 +2566,8 @@ and whole-family slot transport under the first dereference of `self`: following
 another descriptor does not enter the dying subtree. Hidden actual-family
 stores also require an extra dereference, so implicit hooks skip those stores.
 Ordinary calls retain both transport paths. Shape effects are separate; a hook
-may remove a caller's List member without publishing a loan. Metadata-address
-selection remains. Finite canonical enum/Result cleanup reads current shape
+may remove a caller's List member without publishing a loan.
+Finite canonical enum/Result cleanup reads current shape
 after the enclosing hook, checks each possible active payload in an isolated state,
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.
@@ -2645,19 +2645,14 @@ through the old hooks and installation. Cleanup may retire the displaced variant
 coordinates; installation completes the destination's typed canonical schema again
 after cleanup, before applying a selected store.
 
-For owned scalar roots and bound members, an Exclusive metadata pointer may select
-one of finitely many exact non-Element targets. Cleanup branches the complete hook
-invocation by that actual pointer, narrowing its current address and cached pointee
-roles without changing frozen DATA, ancestry or validity. Eligible routes are
-mandatory receiver-relative references visible in the checked Drop declaration,
-not references beneath Variant, Element or an opaque T field. Opaque values stay
-whole during that hook; their own field cleanup is checked later. Verified absence
-of a mandatory leaf means no such hook receiver exists; inactive payload and zero-member
-worlds remain unchanged. This does not infer whole-local ownership from payload
-absence. Each branch publishes into its selected target while unselected storage
-retains its old contents. The selection grants neither a public member address nor
-an original-payload/pool identity. Arbitrary borrowed-destination roots retain their
-existing conservative effects.
+Owner initialization, active variants, and member presence determine which hooks
+can run. A verified empty population skips member cleanup; missing DATA or a suspended
+reference does not prove absence. Cleanup checks the actual receiver through ordinary
+input preparation. An embedded exclusive reference no longer starts a separate
+destructor effect world for each candidate address. Instead, shape invalidation
+covers the reachable destinations conservatively without installing loans into
+surviving slots. Selection of an actual replacement destination, and ordinary
+source-call address partitioning, are unchanged.
 
 ### Cleanup-only member scopes
 
@@ -2685,15 +2680,12 @@ through them still require the ordinary checked address and family effects.
 Exclusive descriptors beneath Shared member shells remain restricted. Borrowing
 parent and child hooks acquire the actual post-parent fields and tags.
 
-The metadata selection above, combined with the checked long-result/current-frontier
-minimum, supports concrete borrowed-buffer lease
-collection cleanup and pool reuse. Within an abstract collection helper, its own
-bound member's metadata pointer can observe one current pointee among a canonical
-population using the population-holder check above. This does not identify a public
-Element or discard the other pointees. Inline partitioning alone does not supply
-that recovery. General nested opaque-family publication remains restricted. Shared
-candidates may conservatively alias across destinations, but their loans and guards
-survive publication and cleanup.
+A bound member's embedded reference can still observe one current pointee among
+a canonical population using the population-holder check above. That authority
+does not identify a public Element or discard the other pointees. Ordinary calls
+that transport borrowed payloads keep their current-frontier checks. General nested
+opaque-family publication in ordinary calls remains restricted; surviving loans and
+guards do not depend on a private body's storage choices.
 Borrow-containing actual families still require exact destination addresses;
 the borrow-free transport exception does not apply. These are implementation limits,
 not new core type restrictions or a void-return readiness promise.
