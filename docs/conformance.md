@@ -754,10 +754,25 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | b704a6d | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write` and shared bound calls |
-| Linux arm64 | b704a6d | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 0bb15ab | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, and shared bound calls with borrowed results |
+| Linux arm64 | 0bb15ab | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `0bb15ab`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,239
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the same project and call CLI checks. The new shared
+bound calls were rejected with `T010` before this change. The
+[borrowed error fixture](../tests/fixtures/traits/bound_shared/borrowed_error.vro)
+prints `one\ntwo\nok\nE\nA\none\nW\nA\nABC`: `?` skips the second call after
+the first refusal, and the final error allows growth of the request and receiver
+configuration after the receiver goes out of scope. The
+[direct text result](../tests/fixtures/traits/bound_shared/borrowed_text.vro)
+prints `é\néBC`, preserving a multibyte view through a bound call. Both results
+block growth of their actual backing until their last use (`B002`). Returning
+an unrelated view fails with `B003`; a requirement allowing a view from an opaque
+receiver is still outside the supported subset. Linux x86-64 and Miri were not
+rerun.
 
 At `b704a6d`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,237
 locked workspace tests per profile, workspace and standalone runtime formatting
