@@ -112,6 +112,10 @@ pub(crate) struct Traits {
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
     pub bound_relays: BTreeMap<usize, BoundRelay>,
+    // A scalar call interface can expose a single opaque mutable receiver.
+    // The slot is selected from the checked signature and applicable requirements,
+    // independent of the implementation path taken at runtime.
+    pub writable_receivers: BTreeMap<usize, super::parameters::TypeParameter>,
 }
 
 impl Traits {

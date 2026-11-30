@@ -528,7 +528,7 @@ impl Elaborator<'_> {
                 )?
             {
                 if let Some(contract) =
-                    crate::check::traits::shared_requirement(self.values.program, method, *subject)
+                    crate::check::traits::direct_requirement(self.values.program, method, *subject)
                 {
                     let slots = argument_slots(
                         &self.values.program.trait_signatures[method.requirement].params,
@@ -537,7 +537,7 @@ impl Elaborator<'_> {
                         labels,
                         span,
                     )?;
-                    return self.shared_bound_call(
+                    return self.direct_bound_call(
                         (method, contract),
                         (receiver_ty, method_callee.span),
                         (args, slots, explicit),
@@ -822,7 +822,7 @@ impl Elaborator<'_> {
         Ok(output)
     }
 
-    fn shared_bound_call(
+    fn direct_bound_call(
         &mut self,
         (method, contract): (crate::ir::traits::BoundMethod, crate::ir::PointerContract),
         (receiver, receiver_site): (Ty, Span),
@@ -875,7 +875,7 @@ impl Elaborator<'_> {
             for (parameter, argument) in declaration.order.iter().zip(resolved.values) {
                 let (Parameter::Origin(index), Argument::Origin(origin)) = (parameter, argument)
                 else {
-                    unreachable!("shared bound requirements only declare origins")
+                    unreachable!("trait methods only declare origin parameters")
                 };
                 if !matches!(origin, Origin::Inferred { .. }) {
                     origins[*index] = origin;
@@ -894,7 +894,7 @@ impl Elaborator<'_> {
             .iter()
             .filter_map(|parameter| {
                 let Parameter::Origin(index) = parameter else {
-                    unreachable!("shared bound requirements only declare origins")
+                    unreachable!("trait methods only declare origin parameters")
                 };
                 let origin = origins[*index];
                 (matches!(origin, Origin::Inferred { .. }) && !visible.contains(&origin))
@@ -938,7 +938,7 @@ impl Elaborator<'_> {
         }
         self.facts.calls.insert(
             span,
-            Call::SharedBound {
+            Call::DirectBound {
                 method,
                 receiver: receiver_site,
                 contract: Box::new(contract),

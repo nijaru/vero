@@ -221,6 +221,27 @@ impl FunctionChecker<'_> {
         Ok(CallOperand::Reserved(index))
     }
 
+    pub(super) fn admit_reserved_call_origin(&mut self, index: usize, expected: &Ty) {
+        let Preparation::Reservation(reservation) = &self.active_arguments[index] else {
+            unreachable!("pending call operand");
+        };
+        let Some((demanded, _)) = expected.borrow() else {
+            return;
+        };
+        let origin = reservation.ty.borrow().expect("reservation origin").0;
+        let place = reservation
+            .address
+            .place
+            .as_ref()
+            .expect("reserved address");
+        // Type requirements can depend on the address already prepared,
+        // including when a later argument exits. This is only prospective
+        // validity: it creates no activated loan or supplying payload.
+        let validity = self.place_validity(place);
+        self.inference.supply(origin, &validity, false);
+        self.inference.require(origin, demanded);
+    }
+
     pub(super) fn call_operand_type(&self, operand: &CallOperand) -> (Ty, Span) {
         match operand {
             CallOperand::Value(value) => (value.ty.clone(), value.span),

@@ -211,13 +211,16 @@ fn main() {}
 #[test]
 fn default_omission_does_not_enable_an_unsupported_generic_bound_call() {
     let source = r#"
-trait Tick { fn tick(self: mut Self, amount: int = 1) -> int }
-fn run[T: Tick](counter: mut T) -> int { counter.tick() }
+trait Tick {
+    type Output
+    fn tick(self: mut Self, amount: int = 1) -> Self.Output
+}
+fn run[T: Tick](counter: mut T) -> T.Output { counter.tick() }
 fn main() {}
 "#;
     let diagnostic = vero::check_source(source)
         .err()
-        .expect("unsupported generic call");
+        .expect("unsupported projected result");
     assert_eq!(diagnostic.code, "T010", "{diagnostic:?}");
     assert!(
         diagnostic

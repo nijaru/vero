@@ -49,7 +49,7 @@ pub(super) enum Call {
         method: ir::traits::BoundMethod,
         receiver: Span,
     },
-    SharedBound {
+    DirectBound {
         method: ir::traits::BoundMethod,
         receiver: Span,
         contract: Box<ir::PointerContract>,
@@ -446,7 +446,7 @@ impl Typing {
                 Call::Constructor
                 | Call::Pointer { .. }
                 | Call::Bound { .. }
-                | Call::SharedBound { .. } => {}
+                | Call::DirectBound { .. } => {}
             }
         }
         for facts in self.destructures.values_mut() {

@@ -479,6 +479,7 @@ pub(crate) fn check_modules(
         .check_implementations(&mut program, &functions)?;
     names.check_receivers(&program, &functions)?;
     names.register_bound_relays(&mut program);
+    names.register_writable_receivers(&mut program);
     program.entry = match names
         .namespace(0)
         .get("main")

@@ -1,5 +1,5 @@
-//! Applied requirement contracts for ordinary bound calls. The shared subset
-//! needs neither opaque publication nor a deferred receiver transition.
+//! Applied requirement contracts and signature-derived writable receiver ports.
+use crate::check::Names;
 use crate::ir::{
     CheckedProgram, PointerContract, Signature, Ty,
     loans::Access,
@@ -8,7 +8,7 @@ use crate::ir::{
     traits::BoundMethod,
 };
 
-pub(in crate::check) fn shared_requirement(
+pub(in crate::check) fn direct_requirement(
     program: &CheckedProgram,
     method: BoundMethod,
     subject: TypeParameter,
@@ -19,14 +19,15 @@ pub(in crate::check) fn shared_requirement(
     let self_ty = rigid(0);
     let (receiver, rest) = required.params.split_first()?;
     let Ty::Reference {
-        access: Access::Shared,
+        access,
         origin,
         referent,
     } = &receiver.ty
     else {
         return None;
     };
-    if **referent != self_ty
+    if (*access == Access::Exclusive && !scalar_receiver(required, owner))
+        || **referent != self_ty
         || !shared_result(required, &self_ty, *origin)
         || !rest.iter().all(|param| shared_input(&param.ty))
         || !required
@@ -95,6 +96,61 @@ fn shared_result(required: &Signature, self_ty: &Ty, receiver: Origin) -> bool {
     match &required.result {
         Ty::Result(success, error) => scalar(success) && finite(error),
         result => finite(result),
+    }
+}
+
+// Both a requirement and a scalar wrapper have one exclusive receiver, with
+// no result or other input that could carry the opaque owner's capabilities.
+fn scalar_receiver(signature: &Signature, owner: Owner) -> bool {
+    let Some((receiver, inputs)) = signature.params.split_first() else {
+        return false;
+    };
+    matches!(&receiver.ty, Ty::Reference {
+        access: Access::Exclusive,
+        referent,
+        ..
+    } if **referent == Ty::Parameter(TypeParameter { owner, index: 0 }))
+        && inputs.iter().all(|param| scalar(&param.ty))
+        && scalar(&signature.result)
+}
+
+impl Names<'_> {
+    pub(in crate::check) fn register_writable_receivers(&self, program: &mut CheckedProgram) {
+        program.traits.writable_receivers = program
+            .signatures
+            .iter()
+            .enumerate()
+            .filter_map(|(function, signature)| {
+                let owner = Owner::Function(function);
+                if signature.implementation.is_some()
+                    || signature.parameters.types.len() != 1
+                    || !scalar_receiver(signature, owner)
+                {
+                    return None;
+                }
+                let subject = TypeParameter { owner, index: 0 };
+                let exposed = signature.type_requirements.iter().any(|requirement| {
+                    let TypeRequirement::Trait {
+                        ty: Ty::Parameter(param),
+                        trait_id,
+                    } = requirement
+                    else {
+                        return false;
+                    };
+                    *param == subject
+                        && self.traits.declarations[*trait_id]
+                            .methods
+                            .values()
+                            .any(|&id| {
+                                scalar_receiver(
+                                    &program.trait_signatures[id],
+                                    Owner::TraitMethod(id),
+                                )
+                            })
+                });
+                exposed.then_some((function, subject))
+            })
+            .collect();
     }
 }
 

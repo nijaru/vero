@@ -888,6 +888,9 @@ impl FunctionChecker<'_> {
                     }
                 }
             }
+            if let CallOperand::Reserved(index) = &value {
+                self.admit_reserved_call_origin(*index, &contextual);
+            }
             self.validate_inference(value_span)?;
             let value = match value {
                 CallOperand::Value(value) if !staged => {

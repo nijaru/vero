@@ -27,6 +27,8 @@ mod traits;
 mod tuples;
 #[path = "semantics/void.rs"]
 mod void;
+#[path = "semantics/writable_bound.rs"]
+mod writable_bound;
 
 #[path = "semantics/nested_displacement.rs"]
 mod nested_displacement;

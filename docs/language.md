@@ -1488,6 +1488,23 @@ uses `?` between two bound calls. An application such as
 and other elided origins are still inferred. Exclusive inputs and associated
 results are outside this shared subset.
 
+A scalar helper such as `fn advance[C: Tick](counter: mut C, delta: int) -> int`
+can call a matching `mut Self` requirement on its original receiver. The helper
+has one type parameter, one opaque receiver in its first input, and only scalar
+inputs and a scalar or `void` result beyond that receiver. Calls can compose with
+other helpers of this shape on the same receiver. The prepared address still
+has to satisfy the input type if another argument exits, but the loan is not
+activated and the method does not run.
+
+At a concrete call, the checker uses the continuing slot's type and captured
+address. It does not assume each shared descriptor stays in the same field.
+Both swapping two views and leaving them untouched have the same public call
+effect; an extracted view may retain either compatible backing. This route
+requires an exact caller slot with a finite layout of shared descriptors. It
+does not open an exclusive-descriptor or repeated borrowed element layout,
+expose an owned opaque value to mutation before returning it, or admit
+associated results such as `W.Error`.
+
 A separate bound relay is available for an iterator-style requirement:
 
 ```vero

@@ -61,6 +61,76 @@ struct FamilyTransport {
 }
 
 impl FunctionChecker<'_> {
+    fn exposed_receiver<'a>(
+        &self,
+        subject: crate::ir::parameters::TypeParameter,
+        inputs: &'a [super::inputs::Input],
+        span: crate::source::Span,
+    ) -> Result<Option<&'a crate::ir::incoming::Incoming>> {
+        use crate::ir::{
+            borrowing::{Component, Leaf},
+            incoming::Incoming,
+        };
+        let input = inputs
+            .iter()
+            .find(|input| input.writable && input.ty == Ty::Parameter(subject))
+            .expect("checked receiver interface has one opaque slot");
+        let Some(storage) = &input.storage else {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "bound receiver requires exact caller storage",
+            ));
+        };
+        let place = storage.descriptor();
+        if let Ty::Parameter(actual) = input.actual {
+            let original = Place {
+                root: PlaceRoot::Incoming(Incoming::new(0, vec![])),
+                fields: vec![],
+            };
+            let covered = self.program.traits.writable_receivers.get(&self.function)
+                == Some(&actual)
+                && self.physical(&place) == BTreeSet::from([original])
+                && self.exact_address(&place);
+            if !covered {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "a writable bound call needs the original opaque receiver slot",
+                ));
+            }
+            // The caller-facing transition owns the effects of the unknown
+            // representation. No concrete loans can be installed on this
+            // symbolic type, and the interface does not return the owner.
+            return Ok(None);
+        }
+        if !self.exact_address(&place)
+            || input.actual.has_parameters()
+            || self
+                .program
+                .borrow_leaves(&input.actual)
+                .iter()
+                .any(|(path, leaf)| {
+                    path.contains(&Component::Element)
+                        || matches!(
+                            leaf,
+                            Leaf::Family(_)
+                                | Leaf::Descriptor(Ty::Reference {
+                                    access: Access::Exclusive,
+                                    ..
+                                })
+                        )
+                })
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "a writable bound call needs a finite shared-descriptor receiver layout",
+            ));
+        }
+        Ok(Some(&input.source))
+    }
+
     pub(super) fn function_effects(
         &mut self,
         header: &CallHeader<'_>,
@@ -343,6 +413,7 @@ impl FunctionChecker<'_> {
         }
         let transports = header
             .declaration
+            .filter(|_| header.writable_receiver.is_none())
             .map(|id| self.capture_transports(id, &mut inputs, site))
             .unwrap_or_default();
         let mut result = self.function_effects_inputs(header, &inputs, site, None, transports)?;
@@ -720,8 +791,14 @@ impl FunctionChecker<'_> {
         // writes through known references. Results AND continuing slots may
         // require every T. Neither that inventory nor hook-free T is purity.
         let program = self.program;
+        let open_slot = if let Some(subject) = header.writable_receiver {
+            self.exposed_receiver(subject, inputs, span)?
+        } else {
+            None
+        };
         let effect_inputs = inputs.iter().filter(|input| {
-            input.family_graph.is_none()
+            open_slot == Some(&input.source)
+                || input.family_graph.is_none()
                 || (opaque_effects != OpaqueEffects::Preserved
                     && program.has_drop_hook(&input.actual))
         });
@@ -731,6 +808,7 @@ impl FunctionChecker<'_> {
                 effect_inputs,
                 site,
                 opaque_effects == OpaqueEffects::Consumed,
+                open_slot,
             )?
         } else {
             reachable::ReachableEffects::default()
@@ -766,7 +844,10 @@ impl FunctionChecker<'_> {
             slot_images = planned.slots;
         }
         for input in inputs {
-            if !exact_families
+            // Writable trait receivers use their own caller-slot projection,
+            // not conservation of equal-coordinate opaque contents.
+            if header.writable_receiver.is_none()
+                && !exact_families
                 && input.writable
                 && header.permits_slot_transport(&input.source)
                 && !input.address_absent

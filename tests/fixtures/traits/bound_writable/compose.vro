@@ -1,0 +1,43 @@
+trait Tick {
+    fn tick(self: mut Self, delta: int = 1) -> int
+}
+
+struct Counter[origin data] {
+    left: ByteView[origin data],
+    right: ByteView[origin data],
+    total: int
+}
+
+impl [origin data] Tick for Counter[origin data] {
+    fn tick(self, delta) {
+        swap(mut self.left, mut self.right)
+        self.total += delta
+        self.total
+    }
+}
+
+fn advance[C: Tick](counter: mut C, delta: int) -> int {
+    counter.tick(delta)
+}
+
+fn composed[C: Tick](counter: mut C, delta: int) -> int {
+    let _ = counter.tick()
+    advance(counter, delta: delta)
+}
+
+fn main() -> Result[void, IoError] {
+    var first = Bytes.new()
+    first.push(65).unwrap()
+    var second = Bytes.new()
+    second.push(66).unwrap()
+    let selected = {
+        var counter = Counter {left: first.view(), right: second.view(), total: 9}
+        print_int(composed(mut counter, 3))?
+        counter.left
+    }
+    print_view(selected)?
+    first.push(97).unwrap()
+    second.push(98).unwrap()
+    print_view(first.view())?
+    print_view(second.view())
+}

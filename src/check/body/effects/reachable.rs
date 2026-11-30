@@ -67,10 +67,11 @@ impl FunctionChecker<'_> {
         inputs: impl IntoIterator<Item = &'a Input> + Clone,
         site: &CallSite,
         isolate_occurrences: bool,
+        open_slot: Option<&Incoming>,
     ) -> Result<ReachableEffects> {
         let span = site.span();
         let destinations = self
-            .reachable_descriptors(inputs.clone(), span, true)
+            .reachable_descriptors(inputs.clone(), span, true, open_slot)
             .into_iter()
             .filter(|d| d.writable && !d.readonly && d.storage.is_some())
             .collect::<Vec<_>>();
@@ -79,7 +80,7 @@ impl FunctionChecker<'_> {
         if destinations.is_empty() {
             return Ok(effects);
         }
-        let sources = self.reachable_descriptors(inputs, span, false);
+        let sources = self.reachable_descriptors(inputs, span, false, open_slot);
         let bounds = self.program.signatures[self.function].bounds.clone();
         for (index, destination) in destinations.into_iter().enumerate() {
             let storage = destination
@@ -390,6 +391,7 @@ impl FunctionChecker<'_> {
         inputs: impl IntoIterator<Item = &'a Input> + Clone,
         span: Span,
         writable_only: bool,
+        open_slot: Option<&Incoming>,
     ) -> Vec<Descriptor> {
         let mut descriptors = vec![];
         let mut pending = vec![];
@@ -424,7 +426,7 @@ impl FunctionChecker<'_> {
                     parent: None,
                     ancestor: input.supply.clone(),
                     slot_origin,
-                    writable: false,
+                    writable: open_slot == Some(&input.source),
                 });
             } else if !writable_only {
                 let (_, access) = input.actual.borrow().expect("ordinary descriptor input");

@@ -23,6 +23,7 @@ pub(super) struct CallHeader<'a> {
     pub signature: &'a Signature,
     pub types: Vec<Ty>,
     pub origins: Vec<Origin>,
+    pub writable_receiver: Option<crate::ir::parameters::TypeParameter>,
     destruction: bool,
 }
 
@@ -194,6 +195,7 @@ impl<'a> CallHeader<'a> {
             signature,
             types,
             origins,
+            writable_receiver: program.traits.writable_receivers.get(&function).copied(),
             destruction: false,
         }
     }
@@ -327,6 +329,7 @@ impl<'a> CallHeader<'a> {
             signature,
             types: vec![],
             origins,
+            writable_receiver: None,
             destruction: false,
         }
     }

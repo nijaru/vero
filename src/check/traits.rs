@@ -7,7 +7,7 @@
 mod associated_bounds;
 mod bound_calls;
 mod relays;
-pub(super) use bound_calls::shared_requirement;
+pub(super) use bound_calls::direct_requirement;
 pub(super) use relays::relay_limit;
 
 use super::{FunctionDefinition, Names, Symbol, headers, parameters, types::Position, well_formed};

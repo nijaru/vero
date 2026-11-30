@@ -685,6 +685,12 @@ parameter types, result types, and method origin binders from the checked
 requirement. Standard writers and the shared slice cursor use this shorthand
 without changing their caller contracts. Extend it to later trait features
 such as origin-indexed associated families when those routes are implemented.
+Scalar trait-bound calls now qualify mutation of an original opaque receiver
+through an exact concrete caller slot. Use the
+[swapping view witness](../tests/fixtures/traits/bound_writable/swap.vro) to keep
+both possible backings live without assuming unchanged fields. Extend this
+caller effect to independent projected results before qualifying generic
+`Write` with a retained error and a second call through `?`.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from

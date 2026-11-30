@@ -30,7 +30,7 @@ impl FunctionChecker<'_> {
             // Only the dedicated whole-outcome checker may invoke a bound
             // producer before its result and receiver effects can be opened.
             typing::Call::Bound { .. } => Err(crate::check::traits::relay_limit(span)),
-            typing::Call::SharedBound {
+            typing::Call::DirectBound {
                 method,
                 receiver: site,
                 contract,
@@ -43,7 +43,19 @@ impl FunctionChecker<'_> {
                 for (applied, published) in signature.params.iter_mut().zip(&requirement.params) {
                     applied.default.clone_from(&published.default);
                 }
-                let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+                let mut header =
+                    crate::check::call_header::CallHeader::pointer(&signature, origins);
+                if let Ty::Reference {
+                    access: Access::Exclusive,
+                    referent,
+                    ..
+                } = &signature.params[0].ty
+                {
+                    let Ty::Parameter(subject) = **referent else {
+                        unreachable!("opaque bound receiver");
+                    };
+                    header.writable_receiver = Some(subject);
+                }
                 self.admit_call_contract(&header, None, span)?;
                 self.prepared_call(
                     header,
