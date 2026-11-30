@@ -51,6 +51,7 @@ impl Ty {
             | Self::BuiltinEnum(_)
             | Self::FunctionPointer(_)
             | Self::List(_)
+            | Self::Array(..)
             | Self::Result(..)
             | Self::Tuple(_)
             | Self::Record(..)
@@ -89,7 +90,7 @@ impl CheckedProgram {
                         require_sized(item);
                     }
                 }
-                Ty::List(item) | Ty::Slice(item) => require_sized(item),
+                Ty::List(item) | Ty::Slice(item) | Ty::Array(item, _) => require_sized(item),
                 Ty::Result(ok, error) => {
                     require_sized(ok);
                     require_sized(error);
@@ -153,6 +154,11 @@ impl CheckedProgram {
                 }
                 Ty::Tuple(items) => {
                     for item in items {
+                        result.include(visit(program, item, memo));
+                    }
+                }
+                Ty::Array(item, length) => {
+                    if *length != 0 {
                         result.include(visit(program, item, memo));
                     }
                 }

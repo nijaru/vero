@@ -1181,6 +1181,53 @@ impl Elaborator<'_> {
                 args,
                 labels,
             } => self.call(callee, args, labels, span, expected, admitted)?,
+            ast::ExprKind::Array(items) => {
+                let mut element = match expected.map(|ty| self.resolved(ty)) {
+                    Some(Ty::Array(item, length)) if length == items.len() => Some(*item),
+                    Some(Ty::Array(..)) => {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "array literal length does not match its type",
+                        ));
+                    }
+                    _ => None,
+                };
+                let mut continuing = true;
+                let mut pending = false;
+                for item in items {
+                    if let Some(ty) = &element {
+                        self.prepare_input(item.span, ty);
+                    }
+                    let ty = self.expr(item, element.as_ref(), true, admitted && continuing)?;
+                    continuing &= self.inhabited(&ty) != Some(false);
+                    if matches!(ty, Ty::TypeVariable(_)) {
+                        pending = true;
+                    } else if !ty.array_scalar() {
+                        return Err(Diagnostic::new(
+                            item.span,
+                            "T010",
+                            "fixed arrays currently require a scalar element type",
+                        ));
+                    } else if element.is_none() && ty != Ty::Never {
+                        element = Some(ty);
+                    }
+                }
+                if !continuing {
+                    Ty::Never
+                } else if pending {
+                    self.deferred(span)
+                } else {
+                    let element = element.ok_or_else(|| {
+                        Diagnostic::new(
+                            span,
+                            "T001",
+                            "empty array literal needs an array type annotation",
+                        )
+                    })?;
+                    Ty::Array(Box::new(element), items.len())
+                }
+            }
             ast::ExprKind::Tuple(items) => {
                 if let Some(Ty::Tuple(types)) = expected
                     && types.len() == items.len()

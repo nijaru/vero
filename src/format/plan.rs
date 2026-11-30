@@ -319,7 +319,7 @@ impl Plan {
 
     fn expr(&mut self, expression: &Expr, tokens: &Tokens) {
         match &expression.kind {
-            ExprKind::Tuple(items) => {
+            ExprKind::Tuple(items) | ExprKind::Array(items) => {
                 for item in items {
                     self.expr(item, tokens);
                 }

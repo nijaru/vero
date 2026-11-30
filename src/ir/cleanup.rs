@@ -50,7 +50,7 @@ impl CheckedProgram {
     /// This is not a value layout or a destruction obligation.
     pub(crate) fn storage_shape(&self, ty: &Ty) -> Contents {
         match ty {
-            Ty::Slice(item) => Contents::Elements(*item.clone()),
+            Ty::Slice(item) | Ty::Array(item, _) => Contents::Elements(*item.clone()),
             _ => self.destruction(ty).contents,
         }
     }

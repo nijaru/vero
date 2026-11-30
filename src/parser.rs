@@ -1263,6 +1263,11 @@ impl<'a> Parser<'a> {
         }
         if self.at_origin_marker() {
             Ok(TypeArg::Origin(self.marked_origin()?))
+        } else if matches!(
+            self.peek().kind,
+            Kind::Int(_) | Kind::Minus | Kind::Suffixed(_, NumericType::Integer(_))
+        ) {
+            Ok(TypeArg::ConstInteger(self.integer_bound()?))
         } else {
             Ok(TypeArg::Type(self.ty(true)?))
         }
@@ -2057,6 +2062,24 @@ impl<'a> Parser<'a> {
     fn prefix(&mut self, records: bool, multiline: bool) -> Result<Expr> {
         let start = self.peek().span;
         let kind = match &self.peek().kind {
+            Kind::LBracket => {
+                self.bump();
+                self.newlines();
+                let mut elements = Vec::new();
+                while !self.at(&Kind::RBracket) {
+                    elements.push(self.expr(0, true, true)?);
+                    self.newlines();
+                    if self.eat(&Kind::Comma).is_none() {
+                        break;
+                    }
+                    self.newlines();
+                }
+                let end = self.expect(&Kind::RBracket, "']' after array elements")?;
+                return Ok(Expr {
+                    kind: ExprKind::Array(elements),
+                    span: start.join(end),
+                });
+            }
             Kind::Int(_) | Kind::Float(_) | Kind::Suffixed(..) => {
                 let token = self.bump();
                 let (digits, floating, suffix) = match token.kind {
@@ -2852,7 +2875,8 @@ mod tests {
                 .iter()
                 .map(|parameter| match parameter {
                     TypeArg::Origin(origin) => origin.name.as_str(),
-                    TypeArg::Type(_) => panic!("expected only origin binders"),
+                    TypeArg::Type(_) | TypeArg::ConstInteger(_) =>
+                        panic!("expected only origin binders"),
                 })
                 .collect::<Vec<_>>(),
             ["data", "short"]

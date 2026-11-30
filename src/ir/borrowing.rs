@@ -630,7 +630,9 @@ impl CheckedProgram {
                     .expect("checked component selects a payload"),
                 (Component::Variant(0), Ty::Result(ok, _)) => *ok.clone(),
                 (Component::Variant(1), Ty::Result(_, error)) => *error.clone(),
-                (Component::Element, Ty::List(item) | Ty::Slice(item)) => *item.clone(),
+                (Component::Element, Ty::List(item) | Ty::Slice(item) | Ty::Array(item, _)) => {
+                    *item.clone()
+                }
                 _ => panic!("component must follow its checked storage type"),
             };
         }

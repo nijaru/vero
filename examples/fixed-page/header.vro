@@ -1,0 +1,21 @@
+pub fn size() -> int {
+    3
+}
+
+pub enum Error {
+    ShortHeader,
+    BadTag {found: u8}
+}
+
+pub fn payload_size(page: ref Slice[u8]) -> Result[int, Error] {
+    if page.len() < size() {
+        return Err(.ShortHeader)
+    }
+    if page[0] != b'P' {
+        return Err(.BadTag {found: page[0]})
+    }
+
+    # Decode the big-endian length without interpreting the storage as a u16.
+    let length = (u16.from(page[1]) << 8) | u16.from(page[2])
+    Ok(int.from(length))
+}

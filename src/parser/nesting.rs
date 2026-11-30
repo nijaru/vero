@@ -81,7 +81,7 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                 }
             },
             Node::Expr(expr) => match &expr.kind {
-                ExprKind::Tuple(items) => {
+                ExprKind::Tuple(items) | ExprKind::Array(items) => {
                     for item in items {
                         push(Node::Expr(item));
                     }

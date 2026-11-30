@@ -88,6 +88,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
                 }
             }
             Ty::Tuple(items) => pending.extend(items.iter().cloned().map(|ty| (ty, owned))),
+            Ty::Array(item, _) if item.array_scalar() => {}
             Ty::Record(id, _) => {
                 pending.extend(
                     (0..program.records[*id].fields.len())
@@ -116,6 +117,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             | Ty::TextBacking
             | Ty::Reference { .. }
             | Ty::List(_)
+            | Ty::Array(..)
             | Ty::Slice(_) => return false,
         }
     }

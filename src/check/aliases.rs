@@ -261,6 +261,13 @@ impl Names<'_> {
         for bound in bounds {
             let shorter = match &bound.requirement {
                 ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
+                ast::TypeArg::ConstInteger(value) => {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "T001",
+                        "a requirement needs a type or origin, not an integer",
+                    ));
+                }
                 ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if (path == &["Copy"] || path == &["Sized"]) && args.is_none()) => {
                     None
                 }
@@ -299,6 +306,13 @@ impl Names<'_> {
                 }
             };
             match &bound.subject {
+                ast::TypeArg::ConstInteger(value) => {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "T001",
+                        "a requirement subject needs a type or origin, not an integer",
+                    ));
+                }
                 ast::TypeArg::Origin(longer) => {
                     let longer = scope.named(longer)?;
                     let shorter = shorter.ok_or_else(|| {

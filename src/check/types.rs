@@ -90,6 +90,11 @@ impl Names<'_> {
                         None
                     };
                     match (argument, parameter) {
+                        (Some(TypeArg::ConstInteger(value)), _) => Err(Diagnostic::new(
+                            value.span,
+                            "T001",
+                            "this declaration takes no constant argument here",
+                        )),
                         (None, Parameter::Type(index)) => {
                             Ok(Argument::Type(type_hole(scope, slot, *index, span)))
                         }
@@ -255,6 +260,11 @@ impl Names<'_> {
                                 self.type_in(program, module, ty, origins, position)
                             }
                         }
+                        Some(TypeArg::ConstInteger(value)) => Err(Diagnostic::new(
+                            value.span,
+                            "T001",
+                            "expected a type argument, not an integer",
+                        )),
                         Some(TypeArg::Origin(name)) => Err(Diagnostic::new(
                             name.span,
                             "T001",
@@ -302,6 +312,44 @@ impl Names<'_> {
                     ));
                 }
                 match path.as_slice() {
+                    [name] if name == "Array" => {
+                        let [TypeArg::Type(element), TypeArg::ConstInteger(length)] = args else {
+                            return Err(Diagnostic::new(
+                                syntax.span,
+                                "T001",
+                                "Array requires an element type and an integer literal length",
+                            ));
+                        };
+                        let digits = length.literal.digits.replace('_', "");
+                        let count = i64::from_str_radix(&digits, length.literal.radix)
+                            .ok()
+                            .filter(|&count| !length.negative || count == 0)
+                            .filter(|_| {
+                                length.literal.suffix.is_none_or(|suffix| {
+                                    suffix
+                                        == crate::ir::NumericType::Integer(
+                                            crate::ir::IntegerType::Int,
+                                        )
+                                })
+                            })
+                            .and_then(|count| usize::try_from(count).ok())
+                            .ok_or_else(|| {
+                                Diagnostic::new(
+                                    length.span,
+                                    "T001",
+                                    "array length must be a nonnegative int",
+                                )
+                            })?;
+                        let item = self.type_in(program, module, element, origins, position)?;
+                        if !item.array_scalar() {
+                            return Err(Diagnostic::new(
+                                element.span,
+                                "T010",
+                                "fixed arrays currently require a scalar element type",
+                            ));
+                        }
+                        Ty::Array(Box::new(item), count)
+                    }
                     [name]
                         if matches!(name.as_str(), "ByteView" | "TextView") && args.len() <= 1 =>
                     {
@@ -310,6 +358,13 @@ impl Names<'_> {
                             Some(TypeArg::Type(ty)) => {
                                 return Err(Diagnostic::new(
                                     ty.span,
+                                    "T001",
+                                    format!("{name} requires an origin argument"),
+                                ));
+                            }
+                            Some(TypeArg::ConstInteger(value)) => {
+                                return Err(Diagnostic::new(
+                                    value.span,
                                     "T001",
                                     format!("{name} requires an origin argument"),
                                 ));

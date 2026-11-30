@@ -94,7 +94,14 @@ fn inventory(
                 maximum: Some(counts),
             })
         }
-        Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_) | Ty::Never | Ty::Slice(_) => None,
+        Ty::Array(_, 0) => Some(Inventory::empty()),
+        Ty::Array(item, _) if item.array_scalar() => inventory(program, item, memo, color),
+        Ty::Reference { .. }
+        | Ty::ByteView(_)
+        | Ty::TextView(_)
+        | Ty::Never
+        | Ty::Slice(_)
+        | Ty::Array(..) => None,
         Ty::Tuple(items) => items.iter().try_fold(Inventory::empty(), |result, item| {
             result.product(inventory(program, item, memo, color)?)
         }),

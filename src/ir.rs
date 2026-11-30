@@ -83,6 +83,7 @@ pub(crate) enum Ty {
     FunctionPointer(Box<PointerContract>),
     List(Box<Ty>),
     Slice(Box<Ty>),
+    Array(Box<Ty>, usize),
     Result(Box<Ty>, Box<Ty>),
     Tuple(Vec<Ty>),
     Record(usize, Vec<parameters::Argument>),
@@ -328,6 +329,7 @@ impl CheckedProgram {
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().all(|item| self.copyable(item)),
+            Ty::Array(item, count) => *count == 0 || self.copyable(item),
             Ty::Bytes | Ty::TextBacking | Ty::List(_) | Ty::Slice(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
             Ty::Parameter(parameter) => self.parameter_copyable(*parameter),
@@ -351,6 +353,7 @@ impl CheckedProgram {
     pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().any(|item| self.contains_borrow(item)),
+            Ty::Array(item, count) => *count != 0 && self.contains_borrow(item),
             Ty::Parameter(_) => true,
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) | Ty::Slice(item) => self.contains_borrow(item),
@@ -363,6 +366,7 @@ impl CheckedProgram {
     pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().any(|item| self.needs_drop(item)),
+            Ty::Array(item, count) => *count != 0 && self.needs_drop(item),
             Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Bytes | Ty::TextBacking | Ty::List(_) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).needs_drop,
@@ -375,6 +379,7 @@ impl CheckedProgram {
     pub(crate) fn has_drop_hook(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().any(|item| self.has_drop_hook(item)),
+            Ty::Array(item, count) => *count != 0 && self.has_drop_hook(item),
             Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).has_drop_hook,
             Ty::List(item) => self.has_drop_hook(item),
@@ -422,6 +427,10 @@ impl CheckedProgram {
     }
 
     pub(crate) fn field_type(&self, ty: &Ty, field: usize) -> Ty {
+        if let Ty::Array(item, len) = ty {
+            assert!(field < *len);
+            return *item.clone();
+        }
         if let Ty::Tuple(items) = ty {
             return items[field].clone();
         }
@@ -562,9 +571,10 @@ impl Ty {
                 &[][..],
                 contract.params.as_slice(),
             ),
-            Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
-                (Some(referent.as_ref()), None, &[][..], &[][..])
-            }
+            Ty::Reference { referent, .. }
+            | Ty::List(referent)
+            | Ty::Slice(referent)
+            | Ty::Array(referent, _) => (Some(referent.as_ref()), None, &[][..], &[][..]),
             Ty::Result(ok, error) => (Some(ok.as_ref()), Some(error.as_ref()), &[][..], &[][..]),
             Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
                 (None, None, arguments.as_slice(), &[][..])
@@ -629,6 +639,18 @@ impl Ty {
         }
     }
 
+    pub fn array_scalar(&self) -> bool {
+        matches!(
+            self,
+            Self::Unit
+                | Self::Never
+                | Self::Bool
+                | Self::Integer(_)
+                | Self::Float(_)
+                | Self::NumericVariable(_)
+        )
+    }
+
     pub fn borrow(&self) -> Option<(Origin, Access)> {
         match self {
             Self::ByteView(origin) | Self::TextView(origin) => Some((*origin, Access::Shared)),
@@ -660,6 +682,9 @@ impl Ty {
             ),
             Self::List(item) => Self::List(Box::new(item.substitute_embedded_origins(origins))),
             Self::Slice(item) => Self::Slice(Box::new(item.substitute_embedded_origins(origins))),
+            Self::Array(item, len) => {
+                Self::Array(Box::new(item.substitute_embedded_origins(origins)), *len)
+            }
             Self::Result(ok, error) => Self::Result(
                 Box::new(ok.substitute_embedded_origins(origins)),
                 Box::new(error.substitute_embedded_origins(origins)),

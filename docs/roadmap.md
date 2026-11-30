@@ -698,9 +698,13 @@ receiver/error layouts without losing the existing borrow and cleanup controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from
-the error contract. Add Array[T,N], bounded const expressions, fixed operator
-traits, the remaining indexing APIs, and library-based for loops in dependency
-order.
+the error contract. The [fixed-page example](../examples/fixed-page/main.vro)
+uses an inline scalar `Array[u8, 6]` and explicit slice views. It keeps the
+borrowed payload across the header module boundary and reuses the original
+page after the last use of that payload. Extend arrays to non-scalar elements,
+repeat and factory initialization, and bounded const expressions. Qualify fixed
+operator traits, the remaining indexing APIs, and library-based for loops in
+dependency order.
 `@derive(Equal)` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.

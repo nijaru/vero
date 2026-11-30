@@ -157,6 +157,7 @@ impl<'a> TypeNames<'a> {
                     .join(", ");
                 format!("({contents}{})", if items.len() == 1 { "," } else { "" })
             }
+            Ty::Array(item, length) => format!("Array[{}, {length}]", self.ty(item)),
             Ty::Unit => "void".into(),
             Ty::Never => "never".into(),
             Ty::Integer(kind) => kind.name().into(),

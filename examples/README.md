@@ -48,7 +48,24 @@ serves the [native fixture](../tests/fixtures/shared_search/main.vro) with
 affine rows; search needs neither element Copy nor a sized key. Sort refuses
 after one exchange, then retries the retained permutation. Its last four
 lines show actual token cleanup in stable sorted order. It uses a function
-pointer with a concrete error type, not a capturing or generic-error callback.
+pointer with a concrete error type. The generic sorting helper preserves that
+type; it does not require a capturing callback.
+
+## Fixed-buffer decoding
+
+[fixed-page/main.vro](fixed-page/main.vro) decodes a caller-owned six-byte array
+without heap storage or host I/O. The [header module](fixed-page/header.vro)
+returns the big-endian length, and the decoder returns a view of the payload
+and a padding count. The driver checks failure priority and reuses the page
+after the previous payload's last use.
+
+```sh
+cargo run --locked -- run examples/fixed-page/main.vro
+```
+
+The driver exits zero with no output. It qualifies the fixed-buffer part of the
+[page-parser design specimen](../docs/specimens/fixed-page/README.md), not the
+specimen's capturing search predicates.
 
 ## Borrowed resources and owned recovery
 

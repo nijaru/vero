@@ -249,14 +249,14 @@ impl Elaborator<'_> {
             ty = *referent;
         }
         let item = match ty {
-            Ty::List(item) | Ty::Slice(item) => *item,
+            Ty::List(item) | Ty::Slice(item) | Ty::Array(item, _) => *item,
             Ty::Never => Ty::Never,
             Ty::TypeVariable(_) => return Ok(self.deferred(span)),
             _ => {
                 return Err(Diagnostic::new(
                     base.span,
                     "T001",
-                    "indexing requires a List or Slice place",
+                    "indexing requires an Array, List, or Slice place",
                 ));
             }
         };

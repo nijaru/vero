@@ -5,6 +5,7 @@ impl CheckedProgram {
     pub(crate) fn inhabited(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Tuple(items) => items.iter().all(|item| self.inhabited(item)),
+            Ty::Array(item, count) => *count == 0 || self.inhabited(item),
             Ty::Never => false,
             Ty::Parameter(_) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).inhabited,
@@ -44,6 +45,8 @@ impl CheckedProgram {
                         }
                         result
                     }
+                    Ty::Array(_, 0) => Some(true),
+                    Ty::Array(item, _) => visit(program, item, memo),
                     Ty::TypeVariable(_) => None,
                     Ty::List(_) | Ty::Slice(_) | Ty::FunctionPointer(..) => Some(true),
                     Ty::Reference { referent, .. } => visit(program, referent, memo),

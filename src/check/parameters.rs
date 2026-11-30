@@ -545,6 +545,13 @@ impl Scope {
         let mut parameters = Parameters::default();
         for argument in declared {
             match argument {
+                TypeArg::ConstInteger(value) => {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "N001",
+                        "a binder needs a declared parameter, not an integer",
+                    ));
+                }
                 TypeArg::Origin(origin) => {
                     let index = scope.labels.len();
                     scope.extend(std::slice::from_ref(origin))?;

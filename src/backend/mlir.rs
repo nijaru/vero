@@ -572,7 +572,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn field(&mut self, value: &Value, field: usize) -> Value {
         let ty = self.module.program.field_type(&value.ty, field);
         let layout = self.module.ty(&value.ty);
-        let offset = self.module.types.entries[layout].offsets[field];
+        let offset = if matches!(&value.ty, Ty::Array(..)) {
+            self.module.types.entries[self.module.ty(&ty)].size * field as u64
+        } else {
+            self.module.types.entries[layout].offsets[field]
+        };
         Value {
             ptr: self.offset(&value.ptr, offset),
             ty,
@@ -1573,6 +1577,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return descriptor.clone();
         }
         match value.ty {
+            Ty::Array(_, count) => (value.ptr.clone(), self.constant(count as i64)),
             Ty::List(ref item) => {
                 let alignment = self.module.types.entries[self.module.ty(item)].align;
                 let alignment = self.constant(alignment as i64);
@@ -1961,20 +1966,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.runtime_result(&status, None, ty)
             }
             Builtin::Len => {
-                let length =
-                    if matches!(args[0].ty, Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_)) {
-                        self.descriptor(&args[0]).1
-                    } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
-                        length.clone()
+                let length = if matches!(
+                    args[0].ty,
+                    Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_) | Ty::Array(..)
+                ) {
+                    self.descriptor(&args[0]).1
+                } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
+                    length.clone()
+                } else {
+                    let handle = self.load(&args[0]);
+                    let name = if args[0].ty == Ty::Bytes {
+                        "k_rt_bytes_len"
                     } else {
-                        let handle = self.load(&args[0]);
-                        let name = if args[0].ty == Ty::Bytes {
-                            "k_rt_bytes_len"
-                        } else {
-                            "k_rt_list_len"
-                        };
-                        self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
+                        "k_rt_list_len"
                     };
+                    self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
+                };
                 self.materialize(ty, &length)
             }
             Builtin::ByteAt => {

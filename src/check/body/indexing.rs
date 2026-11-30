@@ -111,7 +111,7 @@ impl FunctionChecker<'_> {
             base = self.dereference(base, span, false)?;
         }
         let item = match &base.ty {
-            Ty::List(item) | Ty::Slice(item) => *item.clone(),
+            Ty::List(item) | Ty::Slice(item) | Ty::Array(item, _) => *item.clone(),
             _ => unreachable!("typed sequence base"),
         };
         let mut place = base

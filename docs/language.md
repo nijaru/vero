@@ -744,14 +744,20 @@ Scalar type names are lowercase: `bool`, `int`, `uint`, `i8`, `i16`, `i32`, `i64
 are not aliases. The lowercase names also qualify scalar conversions and constants,
 as in `i64.from(n)` and `u8.MAX`.
 
-Other types include `void`, `never`, Bytes, List[T], Slice[T], Result[T,E],
+Other types include `void`, `never`, Bytes, List[T], Array[T,N], Slice[T], Result[T,E],
 structural tuples, nominal records and enums, ByteView, TextView, shared and exclusive
 references, and the builtin errors below. Text is an ordinary library record,
 not a primitive. Slice[T] has no owned value layout: use `ref Slice[T]`
 or `mut Slice[T]`, whose inline descriptors carry a data address and int length.
 Even an empty slice is unsized; an empty Slice[never] is valid despite never having
-no values. Box, arrays, and full-domain callable contracts are not
-implemented. Finite borrowing `fnptr` value types are supported.
+no values. Box and full-domain callable contracts are not implemented. Finite
+borrowing `fnptr` value types are supported.
+
+Fixed arrays own inline scalar elements. `Array[u8, 3]` takes a nonnegative
+`int` literal length. `[a, b, c]` initializes elements from left to right, once
+each, with a common element type. An empty literal needs an array type annotation.
+Arrays of non-scalar elements, repeat and factory initialization, computed lengths,
+and generic constant parameters are not implemented.
 
 Option[T] is an ordinary shipped nominal enum from `std.option`, with None and
 Some(T) variants. Option, Some and None are shadowable prelude names, not keywords;
@@ -2358,12 +2364,12 @@ original input may duplicate it. Structured native causes/writers are not delive
 
 | Method | Current receiver/result |
 |---|---|
-| len() | Bytes/ByteView/TextView/List and shared/exclusive Slice references -> int |
+| len() | Bytes/ByteView/TextView/List/Array and shared/exclusive Slice references -> int |
 | as_bytes() | TextView -> same-origin ByteView |
 | count_scalars() | TextView -> scanned int count |
 | at(index) | Bytes/ByteView, int index -> u8 |
-| view() | Bytes -> borrowed ByteView; shared List -> ref Slice[T] |
-| view_mut() | Exclusive List -> mut Slice[T] |
+| view() | Bytes -> borrowed ByteView; shared List/Array -> ref Slice[T] |
+| view_mut() | Exclusive List/Array -> mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
@@ -2377,7 +2383,8 @@ original input may duplicate it. Structured native causes/writers are not delive
 | extend_from_slice(source) / try_extend_from_slice(source) | Mutable `List[T]` with `T: Copy`, `ref Slice[T]` source -> void (hosted) / `Result[void, alloc.AllocationError]` |
 | extend_from_slice(source) | Mutable Bytes, ByteView source -> Result[void,alloc.AllocationError] |
 
-List views borrow the owning sequence storage. Slice `.len()` reborrows through
+List and Array views borrow the original sequence storage. To slice an array,
+first call `.view()`. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
 `mut Slice[T]` can therefore call it and be explicitly reborrowed with `ref deref view`.
 Copies, helper results, and stored slice references retain the actual owner loans.
@@ -2503,9 +2510,9 @@ bound or a consuming-split requirement.
 
 Bytes still has a dedicated representation, not List[u8] alias semantics; ByteView
 is not an alias for ref Slice[u8]. `at` remains a Bytes/ByteView operation and `set`
-remains Bytes-only; List.at is removed. Array slicing is not delivered.
+remains Bytes-only; List.at is removed.
 
-`sequence[index]` is a checked List/Slice element place. Reading an element by value
+`sequence[index]` is a checked Array/List/Slice element place. Reading an element by value
 requires Copy; `ref sequence[index]` and `mut sequence[index]` do not. Exclusive borrowing
 and initialized indexed assignment require writable access, and assignment destroys
 the displaced element. Affine elements cannot move out, even through an exclusive

@@ -71,15 +71,24 @@ impl BuiltinHeader {
         Some(Builtin::Integer { operation, policy })
     }
 
-    pub fn list_view(function: usize, span: Span, item: &Ty, access: ir::loans::Access) -> Self {
+    pub fn sequence_view(
+        function: usize,
+        span: Span,
+        owner: Ty,
+        access: ir::loans::Access,
+    ) -> Self {
+        let item = match &owner {
+            Ty::List(item) | Ty::Array(item, _) => item.clone(),
+            _ => unreachable!("view receiver is a sequence owner"),
+        };
         let reference = |referent| Ty::Reference {
             origin: Origin::adjustment(function, span),
             access,
             referent: Box::new(referent),
         };
         Self {
-            output: reference(Ty::Slice(Box::new(item.clone()))),
-            receiver: Some(reference(Ty::List(Box::new(item.clone())))),
+            output: reference(Ty::Slice(item)),
+            receiver: Some(reference(owner)),
             parameters: vec![],
         }
     }
@@ -266,7 +275,12 @@ impl BuiltinHeader {
                 let receiver = receiver.expect("method receiver");
                 let collection = matches!(
                     *receiver,
-                    Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_) | Ty::List(_) | Ty::Slice(_)
+                    Ty::Bytes
+                        | Ty::ByteView(_)
+                        | Ty::TextView(_)
+                        | Ty::List(_)
+                        | Ty::Slice(_)
+                        | Ty::Array(..)
                 );
                 match builtin {
                     Builtin::MulAdd
@@ -366,16 +380,20 @@ impl BuiltinHeader {
                     Builtin::View if *receiver == Ty::Bytes => {
                         (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }
-                    Builtin::View | Builtin::ViewMut if matches!(receiver, Ty::List(_)) => {
-                        let Ty::List(item) = receiver else {
-                            unreachable!()
-                        };
+                    Builtin::View | Builtin::ViewMut
+                        if matches!(receiver, Ty::List(_) | Ty::Array(..)) =>
+                    {
                         let access = if matches!(builtin, Builtin::ViewMut) {
                             ir::loans::Access::Exclusive
                         } else {
                             ir::loans::Access::Shared
                         };
-                        return Ok(Self::list_view(function, span, item, access));
+                        return Ok(Self::sequence_view(
+                            function,
+                            span,
+                            receiver.clone(),
+                            access,
+                        ));
                     }
                     Builtin::SplitAtMut if matches!(receiver, Ty::Slice(_)) => {
                         let child = Ty::Reference {
@@ -411,7 +429,7 @@ impl BuiltinHeader {
                 Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
             ) {
                 ir::loans::Access::Exclusive
-            } else if program.copyable(ty) {
+            } else if !matches!(ty, Ty::Array(..)) && program.copyable(ty) {
                 return ty.clone();
             } else {
                 ir::loans::Access::Shared

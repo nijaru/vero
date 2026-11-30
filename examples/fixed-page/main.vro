@@ -1,0 +1,69 @@
+import "header.vro" as header
+
+enum Error {
+    Header(header.Error),
+    ShortPayload {length: int}
+}
+
+struct Page[origin data] {
+    contents: ref[data] Slice[u8],
+    padding: int,
+}
+
+fn decode(page: ref Slice[u8]) -> Result[Page, Error] {
+    let length = match header.payload_size(page) {
+        Ok(length) => length,
+        Err(error) => {
+            return Err(.Header(error))
+        },
+    }
+    let start = header.size()
+    let available = page.len() - start
+    if length > available {
+        return Err(.ShortPayload {length})
+    }
+    Ok(Page {contents: page.slice(start, start + length), padding: available - length})
+}
+
+fn inspect[origin data](page: ref[data] Slice[u8], padding: mut int) -> Result[ref[data] Slice[u8], Error] {
+    let Page {contents, padding: count} = decode(page)?
+    deref padding = count
+    Ok(contents)
+}
+
+fn main() {
+    let short_header: Array[u8, 1] = [b'X']
+    let Err(Error.Header(header.Error.ShortHeader)) = decode(short_header.view()) else {
+        assert(false);
+        return
+    }
+
+    let bad_tag: Array[u8, 3] = [b'X', 0, 255]
+    let Err(Error.Header(header.Error.BadTag {found})) = decode(bad_tag.view()) else {
+        assert(false);
+        return
+    }
+    assert(found == b'X')
+
+    var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
+    var padding = 0
+    let contents = inspect(page.view(), mut padding).unwrap()
+    assert(padding == 1 and contents.len() == 2)
+    assert(contents[0] == b'a' and contents[1] == b'b')
+
+    # Reuse the same storage after the previous payload's last use.
+    page[3] = b'c'
+    let next = decode(page.view()).unwrap()
+    assert(next.contents[0] == b'c' and next.padding == 1)
+
+    let short_payload: Array[u8, 4] = [b'P', 0, 2, b'a']
+    let Err(Error.ShortPayload {length}) = inspect(short_payload.view(), mut padding) else {
+        assert(false);
+        return
+    }
+    assert(length == 2 and padding == 1)
+
+    let empty_payload: Array[u8, 3] = [b'P', 0, 0]
+    let last = decode(empty_payload.view()).unwrap()
+    assert(last.contents.len() == 0 and last.padding == 0)
+}

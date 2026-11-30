@@ -340,7 +340,7 @@ fn generic_brackets_and_runtime_indices_choose_one_head_category() {
         (
             "struct T{};fn probe()->int{let T=1;T[0]}",
             "T001",
-            "List or Slice",
+            "indexing requires an Array, List, or Slice place",
         ),
         (
             "struct T{};fn f[U]()->int{0};fn probe()->int{let T=1;f[for[where T:Copy]fnptr()->bool]()}",
@@ -350,7 +350,7 @@ fn generic_brackets_and_runtime_indices_choose_one_head_category() {
         (
             "struct Holder{f:fnptr(int)->int};fn f[T]()->int{0};fn number(n:int)->int{n};fn probe()->int{let holder=Holder{f:number};holder.f[0]}",
             "T001",
-            "List or Slice",
+            "indexing requires an Array, List, or Slice place",
         ),
         (
             "fn f[T]()->int{0};fn probe()->int{f[int][int]()}",

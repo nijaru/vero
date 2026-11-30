@@ -270,6 +270,9 @@ impl Ty {
             ),
             Self::List(item) => Self::List(Box::new(item.rewrite(depth, origins, types))),
             Self::Slice(item) => Self::Slice(Box::new(item.rewrite(depth, origins, types))),
+            Self::Array(item, count) => {
+                Self::Array(Box::new(item.rewrite(depth, origins, types)), *count)
+            }
             Self::Result(ok, error) => Self::Result(
                 Box::new(ok.rewrite(depth, origins, types)),
                 Box::new(error.rewrite(depth, origins, types)),

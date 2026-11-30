@@ -475,13 +475,10 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn shared_list_view(&mut self, value: Expr, span: Span) -> Result<Expr> {
-        let Ty::List(item) = &value.ty else {
-            unreachable!("selected List input projection");
-        };
-        let header = crate::check::builtin_header::BuiltinHeader::list_view(
+        let header = crate::check::builtin_header::BuiltinHeader::sequence_view(
             self.function,
             span,
-            item,
+            value.ty.clone(),
             Access::Shared,
         );
         self.builtin(Builtin::View, header, Some(value), &[], span)
@@ -494,13 +491,10 @@ impl FunctionChecker<'_> {
         let Ty::Reference { referent, .. } = &value.ty else {
             unreachable!("selected exclusive List descriptor");
         };
-        let Ty::List(item) = referent.as_ref() else {
-            unreachable!("selected exclusive List projection");
-        };
-        let header = crate::check::builtin_header::BuiltinHeader::list_view(
+        let header = crate::check::builtin_header::BuiltinHeader::sequence_view(
             self.function,
             span,
-            item,
+            *referent.clone(),
             Access::Exclusive,
         );
         self.builtin(Builtin::ViewMut, header, Some(value), &[], span)
@@ -641,19 +635,19 @@ impl FunctionChecker<'_> {
                     vec![]
                 };
                 let owner = &mut args[0].value;
-                let list_view = matches!(builtin, Builtin::View | Builtin::ViewMut)
-                    && matches!(&owner.ty, Ty::Reference { referent, .. } if matches!(referent.as_ref(), Ty::List(_)));
+                let owned_view = matches!(builtin, Builtin::View | Builtin::ViewMut)
+                    && matches!(&owner.ty, Ty::Reference { referent, .. } if matches!(referent.as_ref(), Ty::List(_) | Ty::Array(..)));
                 let access = if matches!(builtin, Builtin::ViewMut) {
                     Access::Exclusive
                 } else {
                     Access::Shared
                 };
-                let descriptor = !list_view
+                let descriptor = !owned_view
                     && matches!(
                         owner.ty,
                         Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. }
                     );
-                let owner_place = if list_view {
+                let owner_place = if owned_view {
                     Some(self.referent_place(owner))
                 } else if descriptor {
                     None

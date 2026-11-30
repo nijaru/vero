@@ -1,3 +1,5 @@
+#[path = "semantics/fixed_arrays.rs"]
+mod fixed_arrays;
 #[path = "semantics/indexed_refusal.rs"]
 mod indexed_refusal;
 #[path = "semantics/indexing.rs"]

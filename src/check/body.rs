@@ -1255,7 +1255,7 @@ impl<'a> FunctionChecker<'a> {
                     "application needs a call or constructor",
                 ));
             }
-            ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) => {
+            ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) | ast::ExprKind::Array(_) => {
                 let mut variant = None;
                 let (ty, fields): (Ty, Vec<(usize, &ast::Expr)>) = match &syntax.kind {
                     ast::ExprKind::Record { fields, .. } => {
@@ -1278,7 +1278,7 @@ impl<'a> FunctionChecker<'a> {
                                 .collect(),
                         )
                     }
-                    ast::ExprKind::Tuple(items) => (
+                    ast::ExprKind::Tuple(items) | ast::ExprKind::Array(items) => (
                         self.inference.ty(self.typing.ty(span)),
                         items.iter().enumerate().collect(),
                     ),

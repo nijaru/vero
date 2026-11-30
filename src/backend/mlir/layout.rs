@@ -76,6 +76,7 @@ impl Types {
             // type term. Traverse it child-first without using the host stack.
             let children: Vec<_> = match &ty {
                 Ty::Tuple(items) => items.iter().map(Ty::physical).collect(),
+                Ty::Array(item, _) => vec![item.physical()],
                 Ty::Record(id, _) => (0..program.records[*id].fields.len())
                     .map(|field| program.field_type(&ty, field).physical())
                     .collect(),
@@ -114,6 +115,20 @@ impl Types {
         let (llvm, size, align, body) = match &ty {
             Ty::Unit | Ty::Never => ("!llvm.struct<()>".into(), 0, 1, None),
             Ty::Bool => ("i1".into(), 1, 1, None),
+            Ty::Array(_, count) => {
+                let element = &self.entries[children[0]];
+                let size = element
+                    .size
+                    .checked_mul(*count as u64)
+                    .filter(|size| *size <= i64::MAX as u64)
+                    .ok_or_else(limit)?;
+                (
+                    format!("!llvm.array<{count} x {}>", element.llvm),
+                    size,
+                    element.align,
+                    None,
+                )
+            }
             Ty::Integer(kind) => {
                 let size = u64::from(kind.width() / 8);
                 (format!("i{}", kind.width()), size, size, None)

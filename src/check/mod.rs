@@ -533,6 +533,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "TextView"
                 | "List"
                 | "Slice"
+                | "Array"
                 | "Result"
                 | "Ok"
                 | "Err"

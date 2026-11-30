@@ -48,6 +48,7 @@ pub enum TypeExprKind {
 pub enum TypeArg {
     Type(TypeExpr),
     Origin(OriginExpr),
+    ConstInteger(IntegerBound),
 }
 
 impl TypeArg {
@@ -55,6 +56,7 @@ impl TypeArg {
         match self {
             Self::Type(ty) => ty.span,
             Self::Origin(origin) => origin.span,
+            Self::ConstInteger(integer) => integer.span,
         }
     }
 
@@ -64,6 +66,11 @@ impl TypeArg {
             Self::Origin(origin) => Ok(origin),
             Self::Type(ty) => Err(crate::source::Diagnostic::new(
                 ty.span,
+                "T001",
+                "expected an origin argument",
+            )),
+            Self::ConstInteger(integer) => Err(crate::source::Diagnostic::new(
+                integer.span,
                 "T001",
                 "expected an origin argument",
             )),
@@ -430,6 +437,24 @@ impl Expr {
             ExprKind::Tuple(items) => {
                 TypeExprKind::Tuple(items.iter().map(Expr::type_form).collect::<Option<_>>()?)
             }
+            ExprKind::Bracket { base, arguments } if matches!(&base.kind, ExprKind::Name(name) if name == "Array") =>
+            {
+                let args = arguments
+                    .terms
+                    .iter()
+                    .map(|argument| match argument {
+                        BracketArg::Term(term) => term
+                            .integer_bound()
+                            .map(TypeArg::ConstInteger)
+                            .or_else(|| term.type_form().map(TypeArg::Type)),
+                        BracketArg::Origin(origin) => Some(TypeArg::Origin(origin.clone())),
+                    })
+                    .collect::<Option<_>>()?;
+                TypeExprKind::Named {
+                    path: vec!["Array".into()],
+                    args: Some(args),
+                }
+            }
             ExprKind::Borrow { exclusive, place } => TypeExprKind::Reference {
                 origin: None,
                 exclusive: *exclusive,
@@ -456,6 +481,21 @@ impl Expr {
         };
         Some(TypeExpr {
             kind,
+            span: self.span,
+        })
+    }
+
+    fn integer_bound(&self) -> Option<IntegerBound> {
+        let (value, negative) = match &self.kind {
+            ExprKind::Unary(Unary::Neg, value) => (value.as_ref(), true),
+            _ => (self, false),
+        };
+        let ExprKind::Number(literal) = &value.kind else {
+            return None;
+        };
+        (literal.kind == NumberKind::Integer).then(|| IntegerBound {
+            literal: literal.clone(),
+            negative,
             span: self.span,
         })
     }
@@ -509,6 +549,7 @@ pub struct NumberLiteral {
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     Tuple(Vec<Expr>),
+    Array(Vec<Expr>),
     Number(NumberLiteral),
     Bool(bool),
     Bytes(Vec<u8>),
