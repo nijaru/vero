@@ -726,11 +726,15 @@ impl FunctionChecker<'_> {
                     && program.has_drop_hook(&input.actual))
         });
         let shape_writes = self.mutation_shapes(effect_inputs.clone(), span);
-        let reachable = self.reachable_effects(
-            effect_inputs,
-            site,
-            opaque_effects == OpaqueEffects::Consumed,
-        )?;
+        let reachable = if header.permits_hidden_slot_transport() {
+            self.reachable_effects(
+                effect_inputs,
+                site,
+                opaque_effects == OpaqueEffects::Consumed,
+            )?
+        } else {
+            reachable::ReachableEffects::default()
+        };
 
         use super::capabilities::{Outgoing, Value};
         use crate::check::authority::proof::Proof;

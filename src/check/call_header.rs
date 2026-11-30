@@ -296,6 +296,12 @@ impl<'a> CallHeader<'a> {
                     if fields.iter().all(|step| matches!(step, Step::Component(_)))))
     }
 
+    // A hidden destination is reached through a reference inside an opaque
+    // actual, not directly through the original dying receiver.
+    pub fn permits_hidden_slot_transport(&self) -> bool {
+        !self.destruction
+    }
+
     pub fn pointer(signature: &'a Signature, origins: Vec<Origin>) -> Self {
         assert_eq!(
             origins.len(),

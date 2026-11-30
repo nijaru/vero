@@ -2449,10 +2449,11 @@ owned record or collection, can reach surviving writable storage that may
 hold loans. Shared access does not expose writable descendants. The check
 uses the acquired argument types and reachable storage, not the callee body.
 Implicit hooks still require their actual input loans to be ready, but no
-longer synthesize declared descriptor or whole-family stores through an
-embedded reference into a surviving slot. Stores in the dying owner may still
-affect field cleanup. Hidden-family hook routing and conservative shape effects
-remain. Interior-mutability and erased-callable routes are not yet implemented.
+longer synthesize stores through an embedded reference into a surviving slot,
+even when that reference is hidden inside an opaque actual type. Stores in the
+dying owner may still affect field cleanup. Conservative shape effects and
+cleanup address selection remain. Interior-mutability and erased-callable
+routes are not yet implemented.
 Use explicit release to return a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the

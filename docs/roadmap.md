@@ -581,10 +581,10 @@ projections remain outside the baseline.
    exclusive descriptors. The generic choice, collection, and lending
    tests use resident pools for opaque disposal and retry: ending a lease
    releases access to the pool, not an owned item. The shared publishing Pool
-   has been removed. Implicit hooks no longer transport loans into declared
-   surviving slots. Preserve their input demand, dying-field effects and
-   ordinary call loan retention while retiring the remaining hidden-family
-   and metadata-address routing.
+   has been removed. Implicit hooks no longer transport loans into surviving
+   slots, including slots hidden inside actual family arguments. Audit the
+   remaining metadata-address selection separately from real input demand,
+   dying-field effects, surviving shape changes, and ordinary call loan retention.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

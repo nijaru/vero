@@ -2563,9 +2563,11 @@ lifetime/static summaries; those do not assert physical payload presence or gran
 exclusive authority. Implicit hooks check their receiver with the same storage
 and input readiness machinery. Their call header only permits declared descriptor
 and whole-family slot transport under the first dereference of `self`: following
-another descriptor does not enter the dying subtree. The ordinary caller-slot
-planner has no such restriction. Shape effects, hidden-family effect routing,
-and metadata-address selection remain conservative. Finite canonical enum/Result cleanup reads current shape
+another descriptor does not enter the dying subtree. Hidden actual-family
+stores also require an extra dereference, so implicit hooks skip those stores.
+Ordinary calls retain both transport paths. Shape effects are separate; a hook
+may remove a caller's List member without publishing a loan. Metadata-address
+selection remains. Finite canonical enum/Result cleanup reads current shape
 after the enclosing hook, checks each possible active payload in an isolated state,
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.

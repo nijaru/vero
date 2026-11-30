@@ -486,6 +486,47 @@ fn scheduled_cleanup_and_real_caller_slot_writes_still_retain_loans() {
     }
 }
 
+const HIDDEN_CLEANUP: &str = include_str!("../fixtures/drop/cleanup_hidden_actuals.vro");
+
+#[test]
+fn hidden_actual_cleanup_does_not_publish_but_can_change_surviving_shape() {
+    let directory = Directory::new();
+    let binary = directory.build(HIDDEN_CLEANUP, "cleanup-hidden-actuals");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n5\n1\n2\n7\n19\n1\n8\n",
+        b"",
+    );
+}
+
+#[test]
+fn pending_hidden_cleanup_and_ordinary_callback_publication_retain_loans() {
+    for (before, after, assignment) in [
+        (
+            "    }\n    alternate = 7\n    print_i64(deref slot)?",
+            "        alternate = 7\n    }\n    print_i64(deref slot)?",
+            "alternate = 7",
+        ),
+        (
+            "    print_i64(deref history)?",
+            "    alternate = 11\n    print_i64(deref history)?",
+            "alternate = 11",
+        ),
+    ] {
+        let source = HIDDEN_CLEANUP.replacen(before, after, 1);
+        let error = vero::check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {assignment}"));
+        assert_eq!(error.code, "B002", "{error:?}");
+        let start = source.find(assignment).unwrap();
+        assert_eq!(
+            error.span.start..error.span.end,
+            start..start + "alternate".len()
+        );
+    }
+}
+
 const DROP_CALL_HELPERS: &str = r#"
 struct Port[origin s,origin d]{slot:mut[s] ref[d] i64}
 fn assign[origin d](slot:mut ref[d] i64,data:ref[d] i64){deref slot=data}
