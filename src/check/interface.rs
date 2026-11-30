@@ -14,7 +14,7 @@ use std::{
 };
 use view::{
     AssociatedBound, Binder, Callable, DeclarationView, Details, Header, NamedType, Properties,
-    View,
+    VariantPayload, View,
 };
 
 pub(super) struct AliasHeader {
@@ -196,7 +196,28 @@ impl Query<'_> {
                     variants: enumeration
                         .variants
                         .iter()
-                        .map(|(name, ty)| (name.clone(), ty.as_ref().map(|ty| context.ty(ty))))
+                        .enumerate()
+                        .map(|(variant, (name, ty))| {
+                            let payload = ty.as_ref().map(|ty| {
+                                if let Some(labels) = enumeration.named_fields.get(&variant) {
+                                    VariantPayload::Named {
+                                        fields: labels
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(index, name)| NamedType {
+                                                name: name.clone(),
+                                                ty: context.ty(&self.program.field_type(ty, index)),
+                                                modifier: None,
+                                                default: None,
+                                            })
+                                            .collect(),
+                                    }
+                                } else {
+                                    VariantPayload::Positional(context.ty(ty))
+                                }
+                            });
+                            (name.clone(), payload)
+                        })
                         .collect(),
                     members: self.members(name, methods::Owner::Enum(id), enumeration.destructor),
                 }

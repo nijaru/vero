@@ -1,0 +1,31 @@
+struct Mark {
+    code: int
+}
+
+impl Drop for Mark {
+    fn drop(self) {
+        let _ = print_int(self.code)
+    }
+}
+
+enum Pair[T] {
+    Both {left: T, right: T}
+}
+
+fn prepare(first: Result[Mark, int], second: Result[Mark, int]) -> Result[Pair[Mark], int] {
+    Ok(.Both {right: second?, left: first?})
+}
+
+fn main() -> Result[void, IoError] {
+    let refused = prepare(Err(7), Ok(Mark {code: 3}))
+    match refused {
+        Ok(pair) => {
+            drop(pair);
+            assert(false)
+        },
+        Err(code) => print_int(code)?,
+    }
+    let pair = prepare(Ok(Mark {code: 4}), Ok(Mark {code: 5})).unwrap()
+    drop(pair)
+    Ok(())
+}

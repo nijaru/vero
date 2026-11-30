@@ -142,10 +142,14 @@ exporting the type does not export its representation. Constructors supply all f
 once in any written order, which is also evaluation order. `Record { field }` is
 shorthand for `Record { field: field }`: ordinary local lookup and Copy-or-transfer
 acquisition apply, including in generic constructors. It introduces no implicit
-borrow or ownership repair. Formatting preserves the shorthand. Enum variants have
-zero or one payload; use records for multiple payload fields. Public signatures, fields,
-variant payloads, bounds, and aliases cannot expose inaccessible nominal identities.
-Private fields may contain private types. Declaration order does not affect visibility.
+borrow or ownership repair. Formatting preserves the shorthand. Enums may mix
+unit, positional, and named-field cases: `enum Event { Idle, Exit(int), Ready { row: int, count: int } }`.
+A named case uses braces, with the same initializer order and shorthand as a
+record: `Event.Ready { count: 1, row }`. Its fields inherit enum visibility.
+The active payload is destroyed in declaration order, not initializer order.
+Public signatures, fields, variant payloads, bounds, and aliases cannot expose
+inaccessible nominal identities. Private fields may contain private types.
+Declaration order does not affect visibility.
 
 `check`, `build`, and `run` look for the nearest `vero.toml` above the canonical
 source target, independent of the working directory. To omit the source target,
@@ -1276,8 +1280,10 @@ loans; this syntax neither extends a head-local owner nor grants recovery permis
 Use match when the rejected payload itself is needed for recovery. Guards remain
 match-only.
 
-Contextual `.Case` and `.Case(pattern)` work in match and declaration patterns,
-including recursive alternatives and guards. Ordinary reference adjustment first
+Contextual `.Case`, `.Case(pattern)`, and `.Case { field, .. }` work in match and
+declaration patterns, including nested patterns and guards. Named cases test the
+tag before projecting fields; `..` covers the fields not named in the pattern.
+Ordinary reference adjustment first
 finds the tested enum; the existing binding/access rules still apply. The enum
 identity must come independently from the scrutinee, annotation or ordinary public
 type constraints, including later uses and selected guard/body parameter contracts.
@@ -1287,15 +1293,15 @@ falls back to a prelude constructor, infers never or changes numeric defaults to
 obtain an identity. If identity remains unknown, qualify the enum or add type context.
 Bare identifiers still bind names.
 
-Contextual expressions `.Case` and `.Case(value)` construct cases under the same
-independently determined enum identity rule. Local annotations, selected public
+Contextual expressions `.Case`, `.Case(value)`, and `.Case { field: value }`
+construct cases under the same independently determined enum identity rule. Local annotations, selected public
 parameter/result contracts and later uses can supply it through nested constructors
 and generic calls. Selection retains the applied arguments and requested holes.
 Expressions do not implicitly borrow, dereference, lift a success or convert errors
 to fit the context. An unconstrained `.Ok(value)` does not fall back to `Ok(value)`;
 even `.Ok(value)?` cannot invent a missing error type. Payload evaluation,
 acquisition and cleanup are the same as for qualified constructors.
-A single-payload case also names a function pointer: `ParseError.Syntax`, or
+A positional case also names a function pointer: `ParseError.Syntax`, or
 `.Syntax` when the expected pointer's result determines `ParseError`. Later uses
 can supply that type. Calling the pointer transfers its argument into the case;
 empty cases are still values. The same rule covers `Some`, `Ok` and `Err` when

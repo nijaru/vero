@@ -179,6 +179,8 @@ mod member_cleanup;
 mod methods;
 #[path = "semantics/modular_calls.rs"]
 mod modular_calls;
+#[path = "semantics/named_variants.rs"]
+mod named_variants;
 #[path = "semantics/native_integers.rs"]
 mod native_integers;
 #[path = "semantics/nested_references.rs"]

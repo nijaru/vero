@@ -1,0 +1,8 @@
+pub enum Packet[T] {
+    Data {
+        primary: bool,
+        code: int,
+        item: T,
+    },
+    Empty {},
+}

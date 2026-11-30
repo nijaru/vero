@@ -208,8 +208,15 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: String,
-    pub payload: Option<TypeExpr>,
+    pub payload: VariantPayload,
     pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum VariantPayload {
+    Unit,
+    Positional(TypeExpr),
+    Named(Vec<Field>),
 }
 
 #[derive(Clone, Debug)]

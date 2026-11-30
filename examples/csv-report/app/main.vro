@@ -9,8 +9,8 @@ enum ReportError {
     Syntax(InvalidField),
     MissingColumn,
     DuplicateColumn,
-    WrongWidth(int),
-    InvalidNumber(int),
+    WrongWidth {row: int, expected: int, found: int},
+    InvalidNumber {row: int, column: int},
     SumOverflow(int),
     Allocation(AllocationError)
 }
@@ -80,13 +80,13 @@ fn summarize[origin a](input: ByteView[origin a], start: int, width: int, select
         }
         offset = fields.offset
         if index != width {
-            return Err(ReportError.WrongWidth(row))
+            return Err(.WrongWidth {row, expected: width, found: index})
         }
         let amount = if value_index < 0 {
             1
         } else {
             parse_int(number) catch _ => {
-                return Err(ReportError.InvalidNumber(row))
+                return Err(.InvalidNumber {column: value_index + 1, row})
             }
         }
         let total = groups.try_get_or_insert(key, 0) catch refusal => {
@@ -152,13 +152,13 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
                 ReportError.DuplicateColumn => {
                     output.write_all(b"duplicate column\n")?
                 },
-                ReportError.InvalidNumber(row) => {
+                .InvalidNumber {row, ..} => {
                     position_error(mut output, "invalid integer", row)?
                 },
                 ReportError.SumOverflow(row) => {
                     position_error(mut output, "sum overflow", row)?
                 },
-                ReportError.WrongWidth(row) => {
+                .WrongWidth {row, ..} => {
                     position_error(mut output, "wrong number of fields", row)?
                 }
             }

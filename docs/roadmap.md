@@ -685,9 +685,12 @@ parameter types, result types, and method origin binders from the checked
 requirement. Standard writers and the shared slice cursor use this shorthand
 without changing their caller contracts. Extend it to later trait features
 such as origin-indexed associated families when those routes are implemented.
-Add named variant payloads, Array[T,N], bounded const expressions,
-fixed operator traits, the remaining indexing APIs, and library-based for loops in
-their dependency order.
+Named variant fields now carry structured parse and shape errors in the
+[CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
+only the row without discarding the expected width, actual width, or column from
+the error contract. Add Array[T,N], bounded const expressions, fixed operator
+traits, the remaining indexing APIs, and library-based for loops in dependency
+order.
 `@derive(Equal)` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.

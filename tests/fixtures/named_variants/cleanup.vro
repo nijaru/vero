@@ -1,0 +1,43 @@
+struct Mark {
+    code: int
+}
+
+impl Drop for Mark {
+    fn drop(self) {
+        let _ = print_int(self.code)
+    }
+}
+
+enum Reply[origin input, T] {
+    Read {data: ByteView[origin input], first: T, second: T},
+    Empty
+}
+
+fn record(order: mut int, code: int) {
+    deref order = (deref order) * 10 + code
+}
+
+fn main() -> Result[void, IoError] {
+    var input = Bytes.new()
+    input.push(65).unwrap()
+    var order = 0
+    let reply: Reply[Mark] = .Read {
+        second: {
+            record(mut order, 2);
+            Mark {code: 2}
+        },
+        data: input.view(),
+        first: {
+            record(mut order, 1);
+            Mark {code: 1}
+        },
+    }
+    print_int(order)?
+    let .Read {data, ..} = move reply else {
+        assert(false);
+        return Ok(())
+    }
+    print_view(data)?
+    input.push(66).unwrap()
+    print_view(input.view())
+}

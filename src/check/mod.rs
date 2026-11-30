@@ -176,6 +176,7 @@ pub(crate) fn check_modules(
                         bounds: Default::default(),
                         type_requirements: vec![],
                         variants: vec![],
+                        named_fields: BTreeMap::new(),
                         marker: *must_use,
                         copy_marker: *copy,
                         must_use: *must_use,
@@ -308,15 +309,39 @@ pub(crate) fn check_modules(
     }
     for (id, (module, variants, _, origins, _)) in enum_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
-        for variant in *variants {
+        for (index, variant) in variants.iter().enumerate() {
             if !seen.insert(&variant.name) {
                 return Err(Diagnostic::new(variant.span, "N001", "duplicate variant"));
             }
-            let payload = variant
-                .payload
-                .as_ref()
-                .map(|ty| names.type_in(&program, *module, ty, origins, Position::Declaration))
-                .transpose()?;
+            let mut resolve =
+                |ty| names.type_in(&program, *module, ty, origins, Position::Declaration);
+            let payload = match &variant.payload {
+                ast::VariantPayload::Unit => None,
+                ast::VariantPayload::Positional(ty) => Some(resolve(ty)?),
+                ast::VariantPayload::Named(fields) => {
+                    let mut labels = BTreeSet::new();
+                    let mut items = Vec::with_capacity(fields.len());
+                    for field in fields {
+                        if !labels.insert(&field.name) {
+                            return Err(Diagnostic::new(
+                                field.span,
+                                "N001",
+                                "duplicate variant field",
+                            ));
+                        }
+                        items.push(resolve(&field.ty)?);
+                    }
+                    program.enums[id].named_fields.insert(
+                        index,
+                        fields.iter().map(|field| field.name.clone()).collect(),
+                    );
+                    Some(if items.is_empty() {
+                        Ty::Unit
+                    } else {
+                        Ty::Tuple(items)
+                    })
+                }
+            };
             if names.is_public(*module, &program.enums[id].name)
                 && let Some(ty) = &payload
             {

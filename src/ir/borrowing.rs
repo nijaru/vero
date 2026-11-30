@@ -981,6 +981,7 @@ mod tests {
                 marker: false,
                 copy_marker: true,
                 bounds: Bounds::default(),
+                named_fields: Default::default(),
                 variants: vec![
                     ("Some".into(), Some(Ty::ByteView(enum_origin))),
                     ("None".into(), None),

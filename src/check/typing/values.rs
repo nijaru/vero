@@ -28,6 +28,32 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        let context = self.contextual_case_identity(span, expected)?;
+        let owner = if args.is_none() {
+            variant_context(Some(&context)).expect("context term")
+        } else {
+            &context
+        };
+        if matches!(owner, Ty::TypeVariable(_)) {
+            self.contextual_cases.insert(span);
+            self.pending_initializers(args.unwrap_or_default().iter(), admitted)?;
+            return Ok(self.deferred_result(context, span));
+        }
+        let constructor = self.values.contextual_constructor(name, owner, span)?;
+        match args {
+            Some(args) => self.construct(constructor, args, span, admitted),
+            None if constructor.payload.is_some() && !matches!(context, Ty::FunctionPointer(_)) => {
+                Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "variant needs a payload in this value context",
+                ))
+            }
+            None => self.bare_variant(constructor, span, admitted),
+        }
+    }
+
+    fn contextual_case_identity(&mut self, span: Span, expected: Option<&Ty>) -> Result<Ty> {
         // Identity is a stable source hole, distinct from the computed result:
         // a payload may diverge, and pending calls cannot establish control flow.
         let identity = self.components.variable(TypeVariable::Case(span));
@@ -45,33 +71,20 @@ impl Elaborator<'_> {
                 self.defer_hint(identity.clone(), expected.clone(), span);
             }
         }
-        let context = self.resolved(&identity);
-        let owner = if args.is_none() {
-            variant_context(Some(&context)).expect("context term")
-        } else {
-            &context
-        };
-        if matches!(owner, Ty::TypeVariable(_)) {
-            self.contextual_cases.insert(span);
-            let mut continuing = true;
-            for argument in args.unwrap_or_default() {
-                let ty = self.expr(argument, None, true, admitted && continuing)?;
-                continuing &= self.inhabited(&ty) != Some(false);
-            }
-            return Ok(self.deferred_result(context, span));
+        Ok(self.resolved(&identity))
+    }
+
+    fn pending_initializers<'s>(
+        &mut self,
+        arguments: impl Iterator<Item = &'s ast::Expr>,
+        admitted: bool,
+    ) -> Result<()> {
+        let mut continuing = true;
+        for argument in arguments {
+            let ty = self.expr(argument, None, true, admitted && continuing)?;
+            continuing &= self.inhabited(&ty) != Some(false);
         }
-        let constructor = self.values.contextual_constructor(name, owner, span)?;
-        match args {
-            Some(args) => self.construct(constructor, args, span, admitted),
-            None if constructor.payload.is_some() && !matches!(context, Ty::FunctionPointer(_)) => {
-                Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "variant needs a payload in this value context",
-                ))
-            }
-            None => self.bare_variant(constructor, span, admitted),
-        }
+        Ok(())
     }
 
     pub(super) fn bare_variant(
@@ -83,6 +96,18 @@ impl Elaborator<'_> {
         let Some(payload) = &constructor.payload else {
             return self.construct(constructor, &[], span, admitted);
         };
+        if self
+            .values
+            .program
+            .variant_fields(constructor.tag)
+            .is_some()
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "named variant constructors need a field initializer",
+            ));
+        }
         self.values.variant_value_access(constructor.tag, span)?;
         // The applied constructor fixes its nominal arguments at formation.
         // A fresh origin bound by the expected pointer belongs to invocation,
@@ -107,6 +132,18 @@ impl Elaborator<'_> {
         span: Span,
         admitted: bool,
     ) -> Result<Ty> {
+        if self
+            .values
+            .program
+            .variant_fields(constructor.tag)
+            .is_some()
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "named variant requires brace-delimited fields",
+            ));
+        }
         self.prepare_use(&constructor.owner)?;
         let mut ty = self.resolved(&constructor.owner.application.ty);
         let payload = match (&constructor.payload, args) {
@@ -197,7 +234,22 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        if let ast::ExprKind::ContextualCase(name) = &path.kind {
+            let context = self.contextual_case_identity(span, expected)?;
+            if matches!(context, Ty::TypeVariable(_)) {
+                self.contextual_cases.insert(span);
+                self.pending_initializers(fields.iter().map(|(_, expr)| expr), admitted)?;
+                return Ok(self.deferred_result(context, span));
+            }
+            let constructor = self.values.contextual_constructor(name, &context, span)?;
+            return self.named_variant(constructor, fields, span, admitted);
+        }
         let resolved = self.declaration_path(path)?;
+        if resolved.names.len() > 1
+            && let Some(constructor) = self.values.constructor(&resolved, span, expected)?
+        {
+            return self.named_variant(constructor, fields, span, admitted);
+        }
         let ty = self.nominal(&resolved, expected, span)?;
         let Ty::Record(record, _) = &ty else {
             return Err(Diagnostic::new(
@@ -250,6 +302,75 @@ impl Elaborator<'_> {
             ));
         }
         self.facts.records.insert(span, selected);
+        Ok(if !continuing {
+            Ty::Never
+        } else if unknown {
+            self.deferred_result(ty, span)
+        } else {
+            ty
+        })
+    }
+
+    fn named_variant(
+        &mut self,
+        constructor: super::Constructor,
+        fields: &[(String, ast::Expr)],
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        let program = self.values.program;
+        let labels = program
+            .variant_fields(constructor.tag)
+            .ok_or_else(|| Diagnostic::new(span, "T001", "variant has no named fields"))?;
+        self.values.variant_value_access(constructor.tag, span)?;
+        self.prepare_use(&constructor.owner)?;
+        let ty = self.resolved(&constructor.owner.application.ty);
+        let payload = self.resolved(constructor.payload.as_ref().expect("named product"));
+        let mut selected = Vec::with_capacity(fields.len());
+        let mut seen = BTreeSet::new();
+        for (name, syntax) in fields {
+            let index = labels
+                .iter()
+                .position(|label| label == name)
+                .ok_or_else(|| {
+                    Diagnostic::new(syntax.span, "N002", format!("unknown variant field {name}"))
+                })?;
+            if !seen.insert(index) {
+                return Err(Diagnostic::new(
+                    syntax.span,
+                    "N001",
+                    "duplicate field initializer",
+                ));
+            }
+            let field = program.field_type(&payload, index);
+            self.prepare_input(syntax.span, &field);
+            selected.push((index, field));
+        }
+        if seen.len() != labels.len() {
+            let missing = labels
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !seen.contains(index))
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("variant initializer is missing fields: {missing}"),
+            ));
+        }
+        let mut continuing = true;
+        let mut unknown = false;
+        for ((_, syntax), (_, expected)) in fields.iter().zip(&selected) {
+            let value = self.expr(syntax, Some(expected), true, admitted && continuing)?;
+            unknown |= self.inhabited(&value).is_none();
+            continuing &= self.inhabited(&value) != Some(false);
+        }
+        self.facts
+            .records
+            .insert(span, selected.into_iter().map(|(index, _)| index).collect());
+        self.facts.constructors.insert(span, constructor);
         Ok(if !continuing {
             Ty::Never
         } else if unknown {

@@ -44,8 +44,14 @@ impl Plan {
                 self.data(*span, tokens);
                 for variant in variants {
                     self.before.insert(variant.span.start);
-                    if let Some(payload) = &variant.payload {
-                        self.ty(payload, tokens);
+                    match &variant.payload {
+                        crate::ast::VariantPayload::Unit => {}
+                        crate::ast::VariantPayload::Positional(payload) => self.ty(payload, tokens),
+                        crate::ast::VariantPayload::Named(fields) => {
+                            for field in fields {
+                                self.ty(&field.ty, tokens);
+                            }
+                        }
                     }
                 }
             }

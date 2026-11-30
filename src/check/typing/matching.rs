@@ -220,7 +220,14 @@ impl Elaborator<'_> {
                 } else if let ast::PatternKind::Tuple(items) = &pattern.kind {
                     self.tuple_shape(items.len(), pattern.span)
                 } else if let ast::PatternKind::Record(record) = &pattern.kind {
-                    self.nominal(&self.declaration_path(&record.path)?, None, pattern.span)?
+                    if let Some(constructor) =
+                        self.braced_constructor(&record.path, pattern.span, None)?
+                    {
+                        self.prepare_use(&constructor.owner)?;
+                        self.resolved(&constructor.owner.application.ty)
+                    } else {
+                        self.nominal(&self.declaration_path(&record.path)?, None, pattern.span)?
+                    }
                 } else if matches!(pattern.kind, ast::PatternKind::Integer(_)) {
                     self.numbers.integer_variable(span)
                 } else {
@@ -897,15 +904,45 @@ impl Elaborator<'_> {
                 )
             }
             ast::PatternKind::Record(record) => {
-                pattern = self.resolve_record_pattern(record, syntax.span, value_ty, context)?;
-                (
-                    MatchTest::Record,
-                    if unresolved {
+                if matches!(record.path.kind, ast::ExprKind::ContextualCase(_))
+                    && matches!(value_ty, Ty::TypeVariable(_))
+                {
+                    self.pending_braced_payload(
+                        record,
+                        syntax.span,
+                        context,
+                        &mut Vec::new(),
+                        &mut pattern,
+                    )?;
+                    return Ok(None);
+                }
+                if let Some(constructor) =
+                    self.braced_constructor(&record.path, syntax.span, Some(value_ty))?
+                {
+                    self.prepare_use(&constructor.owner)?;
+                    self.constrain_shape(value_ty, &constructor.owner.application.ty, syntax.span)?;
+                    pattern =
+                        self.resolve_named_pattern(record, &constructor, syntax.span, context)?;
+                    let readiness = if unresolved {
                         None
                     } else {
-                        self.inhabited(value_ty)
-                    },
-                )
+                        self.inhabited(constructor.payload.as_ref().expect("checked named product"))
+                    };
+                    let test = MatchTest::Variant(constructor.tag);
+                    self.facts.constructors.insert(syntax.span, constructor);
+                    (test, readiness)
+                } else {
+                    pattern =
+                        self.resolve_record_pattern(record, syntax.span, value_ty, context)?;
+                    (
+                        MatchTest::Record,
+                        if unresolved {
+                            None
+                        } else {
+                            self.inhabited(value_ty)
+                        },
+                    )
+                }
             }
             ast::PatternKind::Constructor { path, payload } => {
                 if matches!(path, ast::ConstructorPath::Contextual(_))
@@ -921,6 +958,7 @@ impl Elaborator<'_> {
                     return Ok(None);
                 }
                 let constructor = self.pattern_constructor(path, value_ty, syntax.span)?;
+                self.require_positional_pattern(&constructor, syntax.span)?;
                 self.resolve_pending_payload(syntax.span, constructor.payload.as_ref())?;
                 self.prepare_use(&constructor.owner)?;
                 self.constrain_shape(value_ty, &constructor.owner.application.ty, syntax.span)?;

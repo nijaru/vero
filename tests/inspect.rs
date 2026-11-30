@@ -68,6 +68,30 @@ fn captureless_literals_are_checked_but_not_interface_declarations() {
 }
 
 #[test]
+fn named_payloads_keep_checked_labels_types_and_order_in_both_views() {
+    let directory = Directory::new();
+    directory.write(
+        "library.vro",
+        "pub enum Reply[T] { Empty, Old(T), New { data: T, count: int }, Marker {} }",
+    );
+    let text = success(inspect(&directory).arg("library.vro"));
+    assert!(
+        text.contains("  .Empty\n  .Old(T)\n  .New { data: T, count: int }\n  .Marker {}\n"),
+        "{text}"
+    );
+    let view = json(inspect(&directory).arg("library.vro"));
+    assert_eq!(
+        declaration(&view, "Reply")["variants"],
+        serde_json::json!([
+            ["Empty", null],
+            ["Old", "T"],
+            ["New", {"fields": [{"name":"data","ty":"T"},{"name":"count","ty":"int"}]}],
+            ["Marker", {"fields": []}]
+        ])
+    );
+}
+
+#[test]
 fn symbolic_headers_and_properties_use_the_same_checked_facts_in_text_and_json() {
     let directory = Directory::new();
     directory.write(

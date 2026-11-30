@@ -48,7 +48,7 @@ pub(super) enum Details {
         #[serde(flatten)]
         header: Header,
         properties: Properties,
-        variants: Vec<(String, Option<String>)>,
+        variants: Vec<(String, Option<VariantPayload>)>,
         members: Vec<DeclarationView>,
     },
     Trait {
@@ -57,6 +57,13 @@ pub(super) enum Details {
         associated_bounds: Vec<AssociatedBound>,
         members: Vec<DeclarationView>,
     },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum VariantPayload {
+    Positional(String),
+    Named { fields: Vec<NamedType> },
 }
 
 #[derive(Serialize)]
@@ -178,10 +185,24 @@ impl DeclarationView {
                     header.bounds()
                 )?;
                 properties.write(out, indent)?;
-                for (name, ty) in variants {
+                for (name, payload) in variants {
                     write!(out, "{indent}  .{name}")?;
-                    if let Some(ty) = ty {
-                        write!(out, "({ty})")?;
+                    match payload {
+                        None => {}
+                        Some(VariantPayload::Positional(ty)) => write!(out, "({ty})")?,
+                        Some(VariantPayload::Named { fields }) if fields.is_empty() => {
+                            write!(out, " {{}}")?
+                        }
+                        Some(VariantPayload::Named { fields }) => {
+                            write!(out, " {{ ")?;
+                            for (index, field) in fields.iter().enumerate() {
+                                if index > 0 {
+                                    write!(out, ", ")?;
+                                }
+                                write!(out, "{field}")?;
+                            }
+                            write!(out, " }}")?;
+                        }
                     }
                     writeln!(out)?;
                 }

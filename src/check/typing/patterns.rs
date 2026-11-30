@@ -88,7 +88,41 @@ impl IntegerBinding {
     }
 }
 
-impl Elaborator<'_> {
+enum FieldLabels<'a> {
+    Record(usize),
+    Variant(&'a [String]),
+}
+
+impl FieldLabels<'_> {
+    fn len(&self, program: &crate::ir::CheckedProgram) -> usize {
+        match self {
+            Self::Record(record) => program.records[*record].fields.len(),
+            Self::Variant(fields) => fields.len(),
+        }
+    }
+
+    fn index(&self, typer: &Elaborator<'_>, name: &str, span: Span) -> Result<usize> {
+        match self {
+            Self::Record(record) => typer.field_index(*record, name, span),
+            Self::Variant(fields) => {
+                fields
+                    .iter()
+                    .position(|field| field == name)
+                    .ok_or_else(|| {
+                        Diagnostic::new(span, "N002", format!("unknown variant field {name}"))
+                    })
+            }
+        }
+    }
+}
+
+struct NamedPatternShape<'a> {
+    layout: &'a Ty,
+    labels: FieldLabels<'a>,
+    bottom: bool,
+}
+
+impl<'program> Elaborator<'program> {
     // These obligations do not control flow. Select widths through all ordinary
     // contexts and numeric defaults before proving that a range is irrefutable.
     pub(super) fn validate_declaration_patterns(&mut self) -> Result<()> {
@@ -472,20 +506,28 @@ impl Elaborator<'_> {
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let ast::RecordPattern { path, fields } = record;
+        if matches!(path.kind, ast::ExprKind::ContextualCase(_))
+            && matches!(ty, Ty::TypeVariable(_))
+        {
+            return self.pending_braced_payload(record, span, context, projection, resolved);
+        }
         let previous = self.pattern_shapes.get(&span).cloned();
-        let nominal = self.nominal(
-            &self.declaration_path(path)?,
-            (ty != &Ty::Never && !matches!(ty, Ty::TypeVariable(_))).then_some(ty),
-            span,
-        )?;
-        let Ty::Record(record, _) = &nominal else {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "destructuring needs a record type",
-            ));
+        let expected = (ty != &Ty::Never && !matches!(ty, Ty::TypeVariable(_))).then_some(ty);
+        let constructor = self.braced_constructor(path, span, expected.or(previous.as_ref()))?;
+        let nominal = if let Some(constructor) = &constructor {
+            self.prepare_use(&constructor.owner)?;
+            self.resolved(&constructor.owner.application.ty)
+        } else {
+            let nominal = self.nominal(&self.declaration_path(path)?, expected, span)?;
+            if !matches!(nominal, Ty::Record(..)) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "destructuring needs a record type",
+                ));
+            }
+            nominal
         };
-        let record = *record;
         if let Some(previous) = previous {
             self.constrain(&nominal, &previous, span)?;
         }
@@ -505,19 +547,61 @@ impl Elaborator<'_> {
             projection: projection.clone(),
             borrow: context.borrow,
         });
-        let count = self.values.program.records[record].fields.len();
+        if let Some(constructor) = constructor {
+            resolved.tests.push(crate::ir::PatternTest {
+                projection: projection.clone(),
+                ty: nominal,
+                borrow: context.borrow,
+                kind: crate::ir::MatchTest::Variant(constructor.tag),
+                span,
+            });
+            projection.push(PatternProjection::Variant(constructor.tag));
+            let payload = self.named_payload(&constructor, span, ty == &Ty::Never)?;
+            self.named_product_at(fields, span, payload, context, projection, resolved)?;
+            projection.pop();
+            self.facts.constructors.insert(span, constructor);
+            return Ok(());
+        }
+        let Ty::Record(record, _) = nominal else {
+            unreachable!("checked record pattern");
+        };
+        let labels = FieldLabels::Record(record);
         // A remainder still accesses the complete representation; it never
         // bypasses private omitted fields or creates an uninitialized hole.
-        for index in 0..count {
+        for index in 0..labels.len(self.values.program) {
             self.values.field_access(record, index, span)?;
         }
+        self.named_product_at(
+            fields,
+            span,
+            NamedPatternShape {
+                layout: &nominal,
+                labels,
+                bottom: ty == &Ty::Never,
+            },
+            context,
+            projection,
+            resolved,
+        )
+    }
+
+    fn named_product_at(
+        &mut self,
+        fields: &[RecordPatternField],
+        span: Span,
+        shape: NamedPatternShape<'_>,
+        context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        let count = shape.labels.len(self.values.program);
         let mut seen = BTreeSet::new();
         let mut selected = Vec::new();
         let mut remainder = false;
         for field in fields {
             match field {
                 RecordPatternField::Field { name, span, .. } => {
-                    let index = self.field_index(record, name, *span)?;
+                    let index = shape.labels.index(self, name, *span)?;
                     if !seen.insert(index) {
                         return Err(Diagnostic::new(
                             *span,
@@ -537,18 +621,28 @@ impl Elaborator<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "record pattern must list every field or use '..'",
+                match shape.labels {
+                    FieldLabels::Record(_) => "record pattern must list every field or use '..'",
+                    FieldLabels::Variant(_) => "variant pattern must list every field or use '..'",
+                },
             ));
         }
-        for (field, index) in fields.iter().zip(selected) {
+        let field_type = |index| {
+            if shape.bottom {
+                Ty::Never
+            } else {
+                self.values.program.field_type(shape.layout, index)
+            }
+        };
+        for (written, (field, index)) in fields.iter().zip(selected).enumerate() {
             match field {
                 RecordPatternField::Field { pattern, .. } => {
                     let index = index.expect("resolved named field");
-                    let field_ty = if ty == &Ty::Never {
-                        Ty::Never
-                    } else {
-                        self.values.program.field_type(&nominal, index)
-                    };
+                    let field_ty = field_type(index);
+                    let pending = TypeVariable::Pattern(span, written);
+                    if self.components.has(pending) {
+                        self.constrain_shape(&field_ty, &Ty::TypeVariable(pending), pattern.span)?;
+                    }
                     projection.push(PatternProjection::Field(index));
                     self.pattern_at(pattern, &field_ty, context, projection, resolved)?;
                     projection.pop();
@@ -556,17 +650,119 @@ impl Elaborator<'_> {
                 RecordPatternField::Remainder(span) => {
                     for index in (0..count).filter(|index| !seen.contains(index)) {
                         let local = self.flow.anonymous(*span, index);
-                        let field_ty = if ty == &Ty::Never {
-                            Ty::Never
-                        } else {
-                            self.values.program.field_type(&nominal, index)
-                        };
+                        let field_ty = field_type(index);
                         projection.push(PatternProjection::Field(index));
                         self.pattern_leaf(local, *span, &field_ty, context, projection, resolved)?;
                         projection.pop();
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    pub(super) fn braced_constructor(
+        &self,
+        path: &ast::Expr,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Option<super::Constructor>> {
+        if let ast::ExprKind::ContextualCase(name) = &path.kind {
+            let ty = expected.ok_or_else(|| {
+                Diagnostic::new(span, "T001", "a contextual case requires an enum type")
+            })?;
+            self.values.contextual_constructor(name, ty, span).map(Some)
+        } else {
+            let path = self.declaration_path(path)?;
+            if path.names.len() > 1 {
+                self.values.constructor(&path, span, expected)
+            } else {
+                Ok(None)
+            }
+        }
+    }
+
+    pub(super) fn pending_braced_payload(
+        &mut self,
+        record: &ast::RecordPattern,
+        span: Span,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        self.pending = true;
+        self.contextual_cases.insert(span);
+        resolved.pending = true;
+        context.uncertain = true;
+        for (written, field) in record.fields.iter().enumerate() {
+            if let RecordPatternField::Field { pattern, .. } = field {
+                let ty = self
+                    .components
+                    .variable(TypeVariable::Pattern(span, written));
+                self.pattern_at(pattern, &ty, context, projection, resolved)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn named_payload<'a>(
+        &self,
+        constructor: &'a super::Constructor,
+        span: Span,
+        bottom: bool,
+    ) -> Result<NamedPatternShape<'a>>
+    where
+        'program: 'a,
+    {
+        self.values.variant_value_access(constructor.tag, span)?;
+        let labels = self
+            .values
+            .program
+            .variant_fields(constructor.tag)
+            .ok_or_else(|| Diagnostic::new(span, "T001", "variant has no named fields"))?;
+        Ok(NamedPatternShape {
+            layout: constructor.payload.as_ref().expect("checked named product"),
+            labels: FieldLabels::Variant(labels),
+            bottom,
+        })
+    }
+
+    pub(super) fn resolve_named_pattern(
+        &mut self,
+        record: &ast::RecordPattern,
+        constructor: &super::Constructor,
+        span: Span,
+        context: PatternContext,
+    ) -> Result<ResolvedPattern> {
+        let mut resolved = ResolvedPattern::default();
+        let payload = self.named_payload(constructor, span, false)?;
+        self.named_product_at(
+            &record.fields,
+            span,
+            payload,
+            context,
+            &mut Vec::new(),
+            &mut resolved,
+        )?;
+        Ok(resolved)
+    }
+
+    pub(super) fn require_positional_pattern(
+        &self,
+        constructor: &super::Constructor,
+        span: Span,
+    ) -> Result<()> {
+        if self
+            .values
+            .program
+            .variant_fields(constructor.tag)
+            .is_some()
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "named variant requires brace-delimited fields",
+            ));
         }
         Ok(())
     }
@@ -611,6 +807,7 @@ impl Elaborator<'_> {
             ty.clone()
         };
         let constructor = self.pattern_constructor(path, &shape, span)?;
+        self.require_positional_pattern(&constructor, span)?;
         self.resolve_pending_payload(span, constructor.payload.as_ref())?;
         self.prepare_use(&constructor.owner)?;
         self.constrain_shape(&shape, &constructor.owner.application.ty, span)?;

@@ -29,6 +29,11 @@ pub(super) fn first_independent_shape(pattern: &ast::Pattern) -> Option<&ast::Pa
         }
         | ast::PatternKind::Binding { .. }
         | ast::PatternKind::Wildcard => None,
+        ast::PatternKind::Record(record)
+            if matches!(record.path.kind, ast::ExprKind::ContextualCase(_)) =>
+        {
+            None
+        }
         _ => Some(pattern),
     }
 }

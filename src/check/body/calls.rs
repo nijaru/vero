@@ -194,13 +194,23 @@ impl FunctionChecker<'_> {
             }
             (_, ty, _) => ty,
         };
+        Ok(self.wrap_variant(tag, ty, payload, span))
+    }
+
+    pub(super) fn wrap_variant(
+        &self,
+        tag: Tag,
+        ty: Ty,
+        payload: Option<Box<Expr>>,
+        span: Span,
+    ) -> Expr {
         let mut borrowing = crate::ir::borrowing::Borrowing::default();
         if let Some(payload) = &payload {
             borrowing.embed(tag.component(), &payload.borrowing);
         }
         let mut value = self.expression(ty, ExprKind::Construct { tag, payload }, span);
         value.borrowing = borrowing;
-        Ok(value)
+        value
     }
 
     pub(super) fn list_operation(

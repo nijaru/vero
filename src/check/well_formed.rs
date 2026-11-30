@@ -294,6 +294,7 @@ mod tests {
                 marker: false,
                 copy_marker: true,
                 bounds: Bounds::default(),
+                named_fields: Default::default(),
                 variants: vec![
                     ("Empty".into(), None),
                     (

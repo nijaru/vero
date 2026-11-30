@@ -1256,12 +1256,20 @@ impl<'a> FunctionChecker<'a> {
                 ));
             }
             ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) => {
+                let mut variant = None;
                 let (ty, fields): (Ty, Vec<(usize, &ast::Expr)>) = match &syntax.kind {
                     ast::ExprKind::Record { fields, .. } => {
-                        let facts = self.typing.type_use(span).clone();
-                        self.admit_type_use(&facts)?;
+                        let ty = if self.typing.is_constructor(span) {
+                            let (tag, owner, payload) = self.constructor(span)?;
+                            variant = Some((tag, owner));
+                            payload.expect("checked named payload")
+                        } else {
+                            let facts = self.typing.type_use(span).clone();
+                            self.admit_type_use(&facts)?;
+                            self.inference.ty(&facts.application.ty)
+                        };
                         (
-                            self.inference.ty(&facts.application.ty),
+                            ty,
                             self.typing
                                 .record_fields(span)
                                 .iter()
@@ -1335,9 +1343,18 @@ impl<'a> FunctionChecker<'a> {
                         borrowing.embed(Component::Field(field), &operand.value.borrowing);
                         fields.push((field, operand));
                     }
-                    let mut value = self.expression(ty, ExprKind::Record { fields }, span);
+                    let mut value = if ty == Ty::Unit {
+                        debug_assert!(fields.is_empty());
+                        self.expression(ty, ExprKind::Unit, span)
+                    } else {
+                        self.expression(ty, ExprKind::Record { fields }, span)
+                    };
                     value.borrowing = borrowing;
-                    value
+                    if let Some((tag, owner)) = variant {
+                        self.wrap_variant(tag, owner, Some(Box::new(value)), span)
+                    } else {
+                        value
+                    }
                 }
             }
             ast::ExprKind::Try(inner) => {

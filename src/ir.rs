@@ -123,6 +123,9 @@ pub(crate) struct Enum {
     pub bounds: origins::Bounds,
     pub type_requirements: Vec<parameters::TypeRequirement>,
     pub variants: Vec<(String, Option<Ty>)>,
+    // Named products share tuple layout, transfer and cleanup. Their labels
+    // are checked at the source boundary and do not add another runtime type.
+    pub named_fields: std::collections::BTreeMap<usize, Vec<String>>,
     pub marker: bool,
     pub copy_marker: bool,
     pub destructor: Option<usize>,
@@ -451,6 +454,13 @@ impl CheckedProgram {
             Ty::BuiltinEnum(kind) => kind.variants().iter().copied().map(Tag::Builtin).collect(),
             _ => unreachable!("checked sum type"),
         }
+    }
+
+    pub(crate) fn variant_fields(&self, tag: Tag) -> Option<&[String]> {
+        let Tag::Variant { id, variant } = tag else {
+            return None;
+        };
+        self.enums[id].named_fields.get(&variant).map(Vec::as_slice)
     }
 
     pub(crate) fn payload_type(&self, ty: &Ty, tag: Tag) -> Option<Ty> {

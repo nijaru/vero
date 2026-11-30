@@ -930,10 +930,24 @@ impl<'a> Parser<'a> {
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before fields")?;
         self.newlines();
+        let (fields, end) = self.fields(true)?;
+        Ok(Decl::Record {
+            name,
+            public,
+            must_use,
+            copy,
+            parameters,
+            bounds,
+            fields,
+            span: start.join(end),
+        })
+    }
+
+    fn fields(&mut self, visibility: bool) -> Result<(Vec<Field>, Span)> {
         let mut fields = Vec::new();
         while !self.at(&Kind::RBrace) {
             let start = self.peek().span;
-            let public = self.eat(&Kind::Pub).is_some();
+            let public = visibility && self.eat(&Kind::Pub).is_some();
             if public {
                 self.newlines();
             }
@@ -951,16 +965,7 @@ impl<'a> Parser<'a> {
             self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}'")?;
-        Ok(Decl::Record {
-            name,
-            public,
-            must_use,
-            copy,
-            parameters,
-            bounds,
-            fields,
-            span: start.join(end),
-        })
+        Ok((fields, end))
     }
 
     fn enum_decl(&mut self, start: Span, public: bool, must_use: bool, copy: bool) -> Result<Decl> {
@@ -981,9 +986,13 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 let end =
                     self.expect(&Kind::RParen, "')' after the single variant payload type")?;
-                (Some(ty), end)
+                (VariantPayload::Positional(ty), end)
+            } else if self.eat(&Kind::LBrace).is_some() {
+                self.newlines();
+                let (fields, end) = self.fields(false)?;
+                (VariantPayload::Named(fields), end)
             } else {
-                (None, start)
+                (VariantPayload::Unit, start)
             };
             variants.push(Variant {
                 name,
@@ -1337,14 +1346,7 @@ impl<'a> Parser<'a> {
 
     fn binding_pattern_inner(&mut self) -> Result<BindingPattern> {
         if self.at(&Kind::Dot) {
-            let (path, payload, span) = self.contextual_pattern()?;
-            return Ok(BindingPattern {
-                kind: BindingPatternKind::Constructor {
-                    path,
-                    payload: payload.map(Box::new),
-                },
-                span,
-            });
+            return self.contextual_pattern();
         }
         if let Some(start) = self.eat(&Kind::LParen) {
             self.newlines();
@@ -1913,7 +1915,10 @@ impl<'a> Parser<'a> {
                     };
                     continue;
                 }
-                if records && self.at(&Kind::LBrace) && is_path(&left) {
+                if records
+                    && self.at(&Kind::LBrace)
+                    && (is_path(&left) || matches!(left.kind, ExprKind::ContextualCase(_)))
+                {
                     left = self.record_expr(left)?;
                     continue;
                 }
@@ -2443,7 +2448,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn contextual_pattern(&mut self) -> Result<(ConstructorPath, Option<BindingPattern>, Span)> {
+    fn contextual_pattern(&mut self) -> Result<BindingPattern> {
         let start = self.bump().span; // dot
         let (name, end) = self.name()?;
         if name == "_" {
@@ -2453,21 +2458,34 @@ impl<'a> Parser<'a> {
                 "a contextual case needs a case name, not '_'",
             ));
         }
+        if self.eat(&Kind::LBrace).is_some() {
+            let path = Expr {
+                kind: ExprKind::ContextualCase(name),
+                span: start.join(end),
+            };
+            let (record, span) = self.record_pattern(path)?;
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Record(record),
+                span,
+            });
+        }
         let (payload, end) = if self.eat(&Kind::LParen).is_some() {
             self.pattern_payload()?
         } else {
             (None, end)
         };
-        Ok((ConstructorPath::Contextual(name), payload, start.join(end)))
+        Ok(BindingPattern {
+            kind: BindingPatternKind::Constructor {
+                path: ConstructorPath::Contextual(name),
+                payload: payload.map(Box::new),
+            },
+            span: start.join(end),
+        })
     }
 
     fn match_atom(&mut self) -> Result<Pattern> {
         if self.at(&Kind::Dot) {
-            let (path, payload, span) = self.contextual_pattern()?;
-            return Ok(Pattern {
-                kind: PatternKind::Constructor { path, payload },
-                span,
-            });
+            return Ok(match_binding(self.contextual_pattern()?));
         }
         if self.at(&Kind::LParen) {
             let binding = self.binding_pattern()?;
@@ -3308,8 +3326,11 @@ pub fn handle(var
         assert!(*public);
         assert!(origins.is_empty());
         assert!(bounds.is_empty());
-        assert!(variants[0].payload.is_none());
-        assert_eq!(named(variants[1].payload.as_ref().unwrap()).0, ["Entry"]);
+        assert!(matches!(variants[0].payload, VariantPayload::Unit));
+        let VariantPayload::Positional(payload) = &variants[1].payload else {
+            panic!("expected a positional variant");
+        };
+        assert_eq!(named(payload).0, ["Entry"]);
         let Decl::Function(function) = &module.declarations[2] else {
             panic!()
         };
@@ -3689,14 +3710,16 @@ pub fn handle(var
             check_origin(bounds[0].requirement.origin().unwrap(), "static", false);
             assert_eq!(variants.len(), 2);
             assert_eq!(variants[0].name, "Good");
-            let payload = variants[0].payload.as_ref().unwrap();
+            let VariantPayload::Positional(payload) = &variants[0].payload else {
+                panic!("expected a positional variant");
+            };
             assert_eq!(
                 &text[payload.span.start..payload.span.end],
                 "ByteView[origin a]"
             );
             assert!(matches!(&named(payload).1[0], TypeArg::Origin(o) if o.name == "a"));
             assert_eq!(variants[1].name, "Empty");
-            assert!(variants[1].payload.is_none());
+            assert!(matches!(variants[1].payload, VariantPayload::Unit));
             assert_eq!(span.source, 6);
             assert!(text[span.start..].starts_with("enum"));
             assert_eq!(span.end, text.len());
