@@ -754,10 +754,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 312206b | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound results and explicit method origins |
-| Linux arm64 | 312206b | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 312206b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 4f90157 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound origins, and captureless callbacks |
+| Linux arm64 | 4f90157 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 4f90157 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `4f90157`, all three routes passed 1,246 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI
+checks in the table. The [inline `map_err` fixture](../tests/fixtures/result_recovery/captureless_map_err.vro)
+prints `5\n21\n20\n5\n31\n30\n33\n32\n`: the success skips conversion and the
+refusal converts and drops the actual error once. On each route, replacing the
+named `before` comparator in the [sort example](../examples/basics/sort.vro)
+with `fn[]` and formatting the result preserves `4\n0\n2\n11\n12\n30\n40\n`.
+The native and checker controls cover independent literal identities, local
+`return` and `?`, lexical shadowing, and loan retention (`B002`). Inspection
+checks unused literal bodies without adding anonymous declarations to the API.
+Miri was not rerun.
 
 At `312206b`, all three native routes passed 1,240 locked workspace tests per
 profile, workspace and standalone runtime formatting and strict Clippy, and the
