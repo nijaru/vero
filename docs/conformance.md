@@ -763,14 +763,25 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 9b2265f | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, shared indexed comparator errors, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 9b2265f | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 9b2265f | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | b65c055 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | b65c055 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | b65c055 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At `9b2265f`, all three routes passed 1,304 locked workspace tests per profile,
+At `b65c055`, all three routes passed 1,306 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
-above. The [generic comparator fixture](../tests/fixtures/function_values/indexed_refusal/main.vro)
+above. The [mutable sort example](../examples/basics/sort.vro) uses a generic error
+and preserves its output. Generalizing only the borrowed-sort helper's signature
+gives the same `40\n30\n11\nC\nABC!` trace for partial permutation, retry, and
+cleanup. [Extraction after sorting](../tests/fixtures/function_values/indexed_refusal/retained_peer.vro)
+prints `BACBD` after returning the smallest row and destroying the other row.
+The checker keeps candidate backings until the extracted row's last use rather
+than trusting pre-sort index information; growth before that use rejects with
+B002. Runtime source did not change; Miri was not rerun.
+
+At `9b2265f`, all three routes passed 1,304 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the applicable
+CLI checks. The [generic comparator fixture](../tests/fixtures/function_values/indexed_refusal/main.vro)
 printed `XY\nB\n7\nABC` both through a single indexed call and through the
 shared sortedness loop. The unrelated buffer grows before the error's key is
 read; the actual error drops once after the rows are gone. Earlier key backing
