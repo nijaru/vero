@@ -754,10 +754,23 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1040e50 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, and borrowed sort |
-| Linux arm64 | 1040e50 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 1040e50 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 42870ac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, borrowed sort, and `List.clear` |
+| Linux arm64 | 42870ac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 42870ac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `42870ac`, all three routes passed 1,257 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [clear fixture](../tests/fixtures/list_clear.vro) prints
+`1\n2\n3\n4\n5\n`: three members drop in index order, the list is reused with a
+new owner, and that owner drops only after extraction and disposal. A live
+view or a still-held extracted owner blocks conflicting access (`B002`). A
+saved append result cannot restore cleared members or erase later members; on
+refusal it still owns its item. Allocation-refusal tests show that `clear`
+and refilling reserved storage need no allocator, including for aligned
+zero-sized items. The six focused standalone list runtime tests also passed
+Miri on macOS arm64 (`6c709eb428`, 2026-11-25); this is not a Miri run of
+generated programs.
 
 At `1040e50`, all three routes passed 1,254 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
