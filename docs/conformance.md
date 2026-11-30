@@ -763,10 +763,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1b3b13a | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, inline scalar arrays and fixed-page decoding, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 1b3b13a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 1b3b13a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 8d05e89 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, typed decimal output through generic `Write`, inline scalar arrays and fixed-page decoding, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 8d05e89 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 8d05e89 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `8d05e89`, all three routes passed 1,315 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [decimal sink fixture](../tests/fixtures/traits/projected_write/decimal.vro)
+prints `1\n2\nXYZ\nA\nAaBb`: one accepted write, one refusal, and the real borrowed
+sink error retained after the formatter and sink exit. Early growth of either
+candidate backing is B002. Exact decimal tests cover the signed extrema,
+unsigned maximum, and zero. The generic CSV diagnostic and its concrete `Stderr`
+refactor produce identical output and statuses for wrong width, invalid integer,
+and unexpected quote. Scalar array repetition is evaluated once even at length
+zero. Runtime source did not change; Miri was not rerun.
 
 At `1b3b13a`, all three routes passed 1,311 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
