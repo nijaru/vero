@@ -778,6 +778,9 @@ impl Traits {
             let actual = &mut program.signatures[function];
             actual.bounds = bounds;
             actual.type_requirements = types;
+            for (actual, required) in actual.params.iter_mut().zip(&required.params) {
+                actual.default.clone_from(&required.default);
+            }
         }
         Ok(())
     }

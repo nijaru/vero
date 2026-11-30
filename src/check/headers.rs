@@ -222,9 +222,15 @@ pub(super) fn check_header(
             bounds.require(substitution.origin(longer), substitution.origin(shorter));
         }
     }
-    let allows_defaults = matches!(owner, Owner::Function(_))
-        && function.name != "drop"
-        && implementation.is_none_or(|id| program.implementations[id].associated_types.is_none());
+    let allows_defaults = match owner {
+        Owner::TraitMethod(_) => true,
+        Owner::Function(_) => {
+            function.name != "drop"
+                && implementation
+                    .is_none_or(|id| program.implementations[id].associated_types.is_none())
+        }
+        _ => false,
+    };
     let mut params = Vec::new();
     let mut seen = BTreeSet::new();
     for parameter in &function.params {
@@ -253,7 +259,7 @@ pub(super) fn check_header(
                     return Err(Diagnostic::new(
                         expr.span,
                         "T010",
-                        "parameter defaults currently require a free or inherent function",
+                        "trait implementations and Drop hooks cannot declare parameter defaults",
                     ));
                 }
                 defaults::check(expr, &ty)

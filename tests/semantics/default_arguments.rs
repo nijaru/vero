@@ -165,22 +165,66 @@ fn inherent_omission_does_not_remove_activation_checks_or_change_pointer_arity()
 }
 
 #[test]
-fn trait_defaults_remain_unimplemented() {
-    for source in [
-        "trait Tick { fn tick(self: mut Self, amount: int = 1) }\nfn main() {}",
-        "struct Counter {}\ntrait Tick { fn tick(self: mut Self, amount: int) }\nimpl Tick for Counter { fn tick(self: mut Counter, amount: int = 1) {} }\nfn main() {}",
-    ] {
-        let diagnostic = vero::check_source(source)
-            .err()
-            .expect("staged trait defaults");
-        assert_eq!(diagnostic.code, "T010", "{diagnostic:?}");
-        assert!(
-            diagnostic
-                .message
-                .contains("parameter defaults currently require a free or inherent function"),
-            "{diagnostic:?}"
-        );
-    }
+fn concrete_trait_calls_use_the_imported_requirement_defaults() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/default_traits");
+    let directory = Directory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.as_ref())
+        .arg("run")
+        .arg(&fixture)
+        .arg("--source-root")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    expect(&output, 0, b"requirement: 2\n11\noverride: 14\n", b"");
+
+    let inspection = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .args(["inspect", "--decl", "Tick"])
+        .arg(fixture.join("api/lib.vro"))
+        .env("PATH", "/nonexistent")
+        .output()
+        .unwrap();
+    assert!(inspection.status.success(), "{inspection:?}");
+    let text = String::from_utf8(inspection.stdout).unwrap();
+    assert!(text.contains("amount: int = 2"), "{text}");
+    assert!(text.contains(r#"= "requirement: ""#), "{text}");
+}
+
+#[test]
+fn an_override_cannot_change_the_requirement_default() {
+    let source = r#"
+struct Counter {}
+trait Tick { fn tick(self: mut Self, amount: int = 1) }
+impl Tick for Counter { fn tick(self: mut Counter, delta: int = 2) {} }
+fn main() {}
+"#;
+    let diagnostic = vero::check_source(source).err().expect("competing default");
+    assert_eq!(diagnostic.code, "T010", "{diagnostic:?}");
+    assert!(
+        diagnostic
+            .message
+            .contains("trait implementations and Drop hooks cannot declare parameter defaults"),
+        "{diagnostic:?}"
+    );
+}
+
+#[test]
+fn default_omission_does_not_enable_an_unsupported_generic_bound_call() {
+    let source = r#"
+trait Tick { fn tick(self: mut Self, amount: int = 1) -> int }
+fn run[T: Tick](counter: mut T) -> int { counter.tick() }
+fn main() {}
+"#;
+    let diagnostic = vero::check_source(source)
+        .err()
+        .expect("unsupported generic call");
+    assert_eq!(diagnostic.code, "T010", "{diagnostic:?}");
+    assert!(
+        diagnostic
+            .message
+            .contains("bound method requires a single whole-result relay on its original receiver"),
+        "{diagnostic:?}"
+    );
 }
 
 #[test]
