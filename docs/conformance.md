@@ -763,10 +763,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 8d05e89 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, typed decimal output through generic `Write`, inline scalar arrays and fixed-page decoding, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 8d05e89 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 8d05e89 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | cad55e7 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, local closure snapshots and fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | cad55e7 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | cad55e7 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `cad55e7`, all three routes passed 1,321 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [page search](../examples/fixed-page/main.vro) and its nominal callable
+refactor exit silently with the same first match and late failure offsets.
+Changing the matching page before the last payload use rejects with B002.
+Snapshot initializers and array-copy independence give `12\n180\n190\n180\n`;
+construction and invocation interruption exit 7 with `1\n2\n` and `4\n5\n`,
+respectively. A view from a written input survives callback scope, but a borrow
+of the hidden environment cannot escape via that input's origin. Runtime source
+did not change; Miri was not rerun.
 
 At `8d05e89`, all three routes passed 1,315 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
