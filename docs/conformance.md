@@ -721,10 +721,20 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | da87f07 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and nominal iterator conversion |
-| Linux arm64 | da87f07 | Stable 1.100.1 / 23.1.2 | Required gates and the same records and conversion CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 228d02d | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and shared standard iterator conversion |
+| Linux arm64 | 228d02d | Stable 1.100.1 / 23.1.2 | Required gates and the same records and conversion CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `228d02d`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,214
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records project CLI checks. The paired CLI caller
+loaded one `<std/iter.vro>` and converted both cursor types through one shared
+helper. It printed exactly two `release: Owner` lines with no stderr.
+Tool-free inspection retained `Iter: std::iter::Iterator[Item = Self.Item]`.
+Checker-only CLI controls kept `B002` for early ticket and document backing
+writes, `B003` for a mismatched document item origin, and `T010` for an extra
+move and a nonstandard lookalike trait. Linux x86-64 and Miri were not rerun.
 
 At `da87f07`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,212
 locked workspace tests per profile, workspace and standalone runtime formatting
