@@ -763,14 +763,25 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | a426c70 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | a426c70 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | a426c70 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 9b2265f | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, shared indexed comparator errors, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 9b2265f | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 9b2265f | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At `a426c70`, all three routes passed 1,299 locked workspace tests per profile,
+At `9b2265f`, all three routes passed 1,304 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
-above. The generic CSV prefix receives text views with the writer in the second
+above. The [generic comparator fixture](../tests/fixtures/function_values/indexed_refusal/main.vro)
+printed `XY\nB\n7\nABC` both through a single indexed call and through the
+shared sortedness loop. The unrelated buffer grows before the error's key is
+read; the actual error drops once after the rows are gone. Earlier key backing
+growth rejects with B002. Other checker controls reject a second source pool,
+a fresh row address as an older error, and a concrete exclusive error layout.
+The sort example now checks sortedness with the generic comparator and preserves
+its prior output. Runtime source did not change; Miri was not rerun.
+
+At `a426c70`, all three routes passed 1,299 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the applicable
+CLI checks. The generic CSV prefix receives text views with the writer in the second
 slot and preserves exact diagnostics in both the generic and concrete versions.
 The named error fixture still prints `XYZ\n1\nAAB` through two helpers with
 reordered named arguments and keeps B002 for early backing growth. A scalar
