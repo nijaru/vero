@@ -754,10 +754,23 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | bcc3d2c | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and free, inherent and concrete trait defaults |
-| Linux arm64 | bcc3d2c | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | a384143 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, default arguments and concrete `Write` |
+| Linux arm64 | a384143 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `a384143`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,234
+locked workspace tests per profile, plus workspace and standalone runtime
+formatting and strict Clippy. `Stdout` and `Stderr` implement the minimal
+`std.io.Write` trait through their existing writes. The
+[native fixture](../tests/fixtures/traits/write/main.vro) checks exact bytes
+including NUL and `\xff` on both streams, empty writes, and `IoError.Write`
+on a read-only stderr descriptor. The same qualified call on a user-defined
+budget sink returns its own refusal type without losing the accepted count.
+The CSV diagnostic helper uses the trait, preserving the exact record and byte
+position errors and exit status 2 without partial stdout. Records, CSV count
+and sum, grayscale, and default argument CLI checks also passed. Generic bound
+`Write` calls are not yet supported. Linux x86-64 and Miri were not rerun.
 
 At `bcc3d2c`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,233
 locked workspace tests per profile, plus workspace and standalone runtime
