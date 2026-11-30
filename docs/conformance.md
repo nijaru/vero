@@ -723,10 +723,19 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 4bfba50 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and projected cursor step |
-| Linux arm64 | 4bfba50 | Stable 1.100.1 / 23.1.2 | Required gates and the same records and step CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 0f5a5ac | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and nominal for loops |
+| Linux arm64 | 0f5a5ac | Stable 1.100.1 / 23.1.2 | Required gates and the same records and loop CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `0f5a5ac`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,220
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records project CLI checks. The paired owning and
+borrowed loops loaded one embedded `std.iter`, passed tool-free inspection and
+a formatter round trip, and printed exactly two `release: Owner` lines with
+no stderr. Checker-only controls rejected early document replacement with
+`B002`, a value-bearing break with `T001`, and a partial item pattern with
+`T004`. Linux x86-64 and Miri were not rerun.
 
 At `4bfba50`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,216
 locked workspace tests per profile, workspace and standalone runtime formatting
