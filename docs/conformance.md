@@ -718,10 +718,25 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f3ce401 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and rigid associated projections in bounded calls and function values |
+| macOS arm64 | 1094478 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and associated projection inference from separate inputs |
 | Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `1094478`, macOS arm64 passed all 1,202 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the records
+project CLI checks. The [associated item relay](../tests/fixtures/traits/projection/main.vro)
+inferred the subject from a mutable cursor and printed `projected owner` once,
+with a trailing newline. Both CLIs also ran the implicit shared borrowing and
+exclusive reborrowing controls. Checker-only controls rejected early backing
+mutation (`B002`), an unrelated projected origin (`B003`), a wrong item type,
+and an item-only call without a known subject (both `T001`). The focused trait
+suite covers independent result context, operand evaluation order and divergence.
+
+Debian 13 Linux arm64 (OrbStack, Rust 1.100.1, LLVM 23.1.2) passed the 16 trait
+and six inspection tests per profile, plus the same records and projected-item
+CLI checks. Full Linux workspaces and Miri were not rerun. Calls through a bound
+are not exercised by this checkpoint.
 
 At `f3ce401`, macOS arm64 passed all 1,200 locked workspace tests in each
 profile with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
