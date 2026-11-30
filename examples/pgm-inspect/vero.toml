@@ -1,0 +1,5 @@
+entry = "cli"
+tests = ["tests/summary"]
+
+[dependencies]
+raster = "raster"

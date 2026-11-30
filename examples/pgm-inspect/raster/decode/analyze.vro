@@ -1,0 +1,90 @@
+import std.iter
+import std.alloc.AllocationError
+
+pub enum Error {
+    Magic
+    Number(int)
+    Dimensions
+    Depth(int)
+    Separator(int)
+    Size((int, int))
+    Sample(int)
+    Allocation(AllocationError)
+}
+
+pub struct Summary {
+    pub width: int
+    pub height: int
+    pub darkest: u8
+    pub brightest: u8
+    pub highlights: int
+    pub most_common: int
+}
+
+pub fn analyze(input: ByteView) -> Result[Summary, Error] {
+    if input.len() < 3 or input.at(0) != b'P' or input.at(1) != b'5' or not whitespace(input.at(2)) {
+        return Err(.Magic)
+    }
+    let (width, after_width) = number(input, 2)?
+    let (height, after_height) = number(input, after_width)?
+    let (depth, separator) = number(input, after_height)?
+    if width == 0 or height == 0 {
+        return Err(.Dimensions)
+    }
+    if depth < 1 or depth > 255 {
+        return Err(.Depth(depth))
+    }
+    if separator == input.len() or not whitespace(input.at(separator)) {
+        return Err(.Separator(separator))
+    }
+
+    # Only one separator byte precedes the raster. Both whitespace and '#' may be pixels.
+    let start = separator + 1
+    let count = width.try_mul(height) catch _ => {
+        return Err(.Dimensions)
+    }
+    let available = input.len() - start
+    if count != available {
+        return Err(.Size((count, available)))
+    }
+    let pixels = input.slice(start, input.len())
+    let threshold = depth / 2
+    var darkest: u8 = 255
+    var brightest: u8 = 0
+    var highlights = 0
+    var counts = List[int].new()
+    counts.try_reserve(depth + 1).map_err(.Allocation)?
+    while counts.len() <= depth {
+        counts.push(0)
+    }
+    var index = 0
+    while index < count {
+        let value = pixels.at(index)
+        let bin = int.from(value)
+        if bin > depth {
+            return Err(.Sample(index))
+        }
+        if value < darkest {
+            darkest = value
+        }
+        if value > brightest {
+            brightest = value
+        }
+        if bin > threshold {
+            highlights += 1
+        }
+        counts[bin] += 1
+        index += 1
+    }
+    var bin = 0
+    var most_common = 0
+    var largest_count = 0
+    for frequency in iter.elements(counts.view()) {
+        if deref frequency > largest_count {
+            most_common = bin
+            largest_count = deref frequency
+        }
+        bin += 1
+    }
+    Ok(Summary {width, height, darkest, brightest, highlights, most_common})
+}

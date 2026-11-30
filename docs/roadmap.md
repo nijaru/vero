@@ -155,11 +155,13 @@ helper, `adapt[I: IntoIterator](source: I) -> I.Iter`. The same cursors can
 pass through `step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item]`.
 The checked equality preserves the actual item type, including its origins.
 `for ... in` now uses those nominal conversions directly, including owned item
-cleanup and a row that can return while retaining its document loan. Next
-exercise collection iteration in a practical caller before widening implementation
-heads or checking loops over bound parameters. Keep the same checked protocol;
-a List-specific lowering would not qualify it. The full driver still needs
-declaration-owned type defaults, observer callables and resumable output.
+cleanup and a row that can return while retaining its document loan.
+`iter.elements` uses the same protocol to traverse shared slices, including
+lists of affine elements. The [grayscale analyzer](../examples/pgm-inspect/README.md)
+uses it on a histogram. Direct collection iteration needs reference and
+blanket implementation heads. Generic loops need effect checking beyond one
+bound call. The full driver still needs declaration-owned type defaults,
+observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected
@@ -364,9 +366,11 @@ narrowing its public contract or inferring private resource fates.
 
 Use the records project to walk first use from a clean source tree: format, check,
 build, run, and extract the parser into a reusable library without changing behavior.
-Check both the library by itself and its callers. Then use an independently authored
-project from another domain to challenge the baseline. Prefer real dependency and
-refactoring demands over another specimen assembled around the feature list.
+Check both the library by itself and its callers. The
+[grayscale analyzer](../examples/pgm-inspect/README.md) also exercises a named
+local dependency and typed errors, with binary input and an allocated histogram
+instead of text queries. Use both projects for clean authoring, refactoring
+and development-cost checks; their success does not establish general readiness.
 
 For the module migration, the records acceptance case is to move `rows.vro` into
 `parser/`, extract a private helper into another file in that directory, and use

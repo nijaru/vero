@@ -294,6 +294,13 @@ request. The library's private mask calculation lives in a
 [separate file](reservations/schedule/hours.vro) in the same module; extracting
 it needs no import or manifest change.
 
+## Inspect a grayscale image
+
+The [PGM inspector](pgm-inspect/README.md) reads a binary image and reports its
+dimensions, brightness range, highlight count, and most frequent pixel value.
+A separate raster library validates the header and uses `iter.elements` over
+a shared histogram. The project includes a test for the public library API.
+
 ## Records parser and queries
 
 The `list` module reads a bounded file and prints the count and borrowed keys.

@@ -1720,9 +1720,17 @@ the same rules as `while`.
 The applicable nominal implementations are selected statically. An inherent
 method or an unrelated trait with the same name does not change the protocol.
 No import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
-and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro). Direct
-iteration over a `List` or a reference, blanket conversion of cursors, and
-generic loops using only a trait bound are not yet supported.
+and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro).
+
+Import `std.iter` and use `for item in iter.elements(list.view())` to walk
+a shared slice in index order. `elements` takes a `ref[data] Slice[T]` and
+yields `ref[data] T` without copying or moving the elements. Each reference
+can outlive the cursor and retains the slice's backing loan until its last
+use. See the [affine-element example](../tests/fixtures/traits/shared_elements.vro)
+and the [histogram caller](../examples/pgm-inspect/README.md).
+The current `ByteView` type is distinct from `ref Slice[u8]`. Direct iteration
+over a `List` or a reference, blanket conversion of cursors, and generic
+loops using only a trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

@@ -518,6 +518,43 @@ fn main() {
     );
 }
 
+const SHARED_ELEMENTS: &str = include_str!("../fixtures/traits/shared_elements.vro");
+
+#[test]
+fn shared_slice_iteration_does_not_acquire_affine_elements() {
+    let directory = Directory::new();
+    let binary = directory.build(SHARED_ELEMENTS, "shared-elements");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n4\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn a_shared_element_returned_from_a_loop_still_protects_the_list() {
+    let directory = Directory::new();
+    let source = SHARED_ELEMENTS.replace(
+        "    assert(held.value == 2)\n    list.push(Cell {value: 7})",
+        "    list.push(Cell {value: 7})\n    assert(held.value == 2)",
+    );
+    let site = source
+        .lines()
+        .position(|line| line.contains("value: 7"))
+        .unwrap()
+        + 1;
+    assert_ne!(source, SHARED_ELEMENTS);
+    let path = directory.write("held.vro", source);
+    let error = vero::compile(&path)
+        .err()
+        .expect("growth conflicts with held element");
+    assert!(
+        error.contains(&format!(":{site}:5: B002: live loan")),
+        "{error}"
+    );
+}
+
 const ONCE_FOR: &str = include_str!("../fixtures/traits/once/for_loop.vro");
 
 #[test]

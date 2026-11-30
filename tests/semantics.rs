@@ -189,6 +189,8 @@ mod pattern_writability;
 mod patterns;
 #[path = "semantics/payload_patterns.rs"]
 mod payload_patterns;
+#[path = "semantics/pgm.rs"]
+mod pgm;
 #[path = "semantics/range_bindings.rs"]
 mod range_bindings;
 #[path = "semantics/readiness.rs"]

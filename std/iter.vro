@@ -8,3 +8,39 @@ pub trait IntoIterator {
     type Iter: Iterator[Item = Self.Item]
     fn into_iter(self: Self) -> Self.Iter
 }
+
+pub struct Elements[origin data, T] where T: origin data {
+    view: ref[data] Slice[T]
+}
+
+pub struct ElementCursor[origin data, T] where T: origin data {
+    view: ref[data] Slice[T]
+    index: int
+}
+
+pub fn elements[origin data, T](view: ref[data] Slice[T]) -> Elements[origin data, T]
+where T: origin data {
+    Elements {view}
+}
+
+impl [origin data, T] IntoIterator for Elements[origin data, T] {
+    type Item = ref[data] T
+    type Iter = ElementCursor[origin data, T]
+
+    fn into_iter(self: Self) -> Self.Iter {
+        ElementCursor {view: self.view, index: 0}
+    }
+}
+
+impl [origin data, T] Iterator for ElementCursor[origin data, T] {
+    type Item = ref[data] T
+
+    fn next(self: mut Self) -> Option[Self.Item] {
+        let index = self.index
+        if index >= self.view.len() {
+            return None
+        }
+        self.index += 1
+        Some(ref self.view[index])
+    }
+}

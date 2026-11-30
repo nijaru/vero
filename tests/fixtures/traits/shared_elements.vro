@@ -1,0 +1,45 @@
+import std.iter
+
+struct Cell {
+    value: int
+}
+impl Drop for Cell {
+    fn drop(self: mut Cell) {
+        print_int(self.value).unwrap()
+    }
+}
+
+fn first[origin data, T](list: ref[data] List[T]) -> Option[ref[data] T]
+where T: origin data {
+    for element in iter.elements(list.view()) {
+        return Some(element)
+    }
+    None
+}
+
+fn main() {
+    var list = List[Cell].new()
+    assert(match first(list) {
+            .None => true,
+            .Some(_) => false
+        })
+    list.push(Cell {value: 2})
+    list.push(Cell {value: 4})
+    var seen = 0
+    for element in iter.elements(list.view()) {
+        seen = seen * 10 + element.value
+    }
+    assert(seen == 24)
+    var cursor = iter.IntoIterator.into_iter(iter.elements(list.view()))
+    let left = iter.Iterator.next(mut cursor).unwrap()
+    let right = iter.Iterator.next(mut cursor).unwrap()
+    assert(match iter.Iterator.next(mut cursor) {
+            .None => true,
+            .Some(_) => false
+        })
+    assert(left.value == 2 and right.value == 4)
+    let held = first(list).unwrap()
+    assert(held.value == 2)
+    list.push(Cell {value: 7})
+    assert(list.len() == 3)
+}
