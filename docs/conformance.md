@@ -754,10 +754,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | cfd1e50 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound origins, and lexical parameters in captureless callbacks |
-| Linux arm64 | cfd1e50 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | cfd1e50 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 82b32ac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, and direct nominal invocation |
+| Linux arm64 | 82b32ac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 82b32ac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `82b32ac`, all three routes passed 1,251 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above, including shared bound call origins. The [budget fixture](../tests/fixtures/nominal_callables/budget.vro)
+and its explicit `.call` refactor have the same output:
+`10\n20\n31\n41\n1\n10\n20\n52\n51\n1\n61\n64\n5\n6\n71\n70\n8\n`.
+The last five lines show the receiver and refusing operand evaluated in order,
+then the two acquired owners dropped in reverse order without invoking the method.
+The checker rejects direct invocation through a private method (`T001`) and an
+exclusive invocation while a shared state loan is live (`B002`). Native controls
+also invoke enum values projected from a tuple, a record and a list. Miri was not rerun.
 
 At `cfd1e50`, all three routes passed 1,248 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI
