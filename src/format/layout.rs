@@ -343,10 +343,8 @@ impl Writer {
                 Class::Open('[') if matches!(previous, Class::Access | Class::Fn) => false,
                 Class::Open('(') if previous == Class::Access => true,
                 Class::Open('(' | '[') => {
-                    matches!(
-                        previous,
-                        Class::Keyword | Class::Fn | Class::Comma | Class::Colon
-                    ) || (previous == Class::Operator && !previous_prefix)
+                    matches!(previous, Class::Keyword | Class::Comma | Class::Colon)
+                        || (previous == Class::Operator && !previous_prefix)
                 }
                 _ if matches!(previous, Class::Open(_)) => false,
                 _ if previous == Class::Dot => false,

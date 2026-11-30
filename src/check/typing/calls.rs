@@ -1,7 +1,7 @@
 use super::{BuiltinHeader, Call, CallHeader, Elaborator, Receiver, Symbol};
 use crate::{
     ast,
-    ir::{Builtin, Ty, TypeVariable},
+    ir::{Builtin, Ty, TypeVariable, origins::Origin, parameters::TypeRequirement},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
@@ -112,6 +112,42 @@ impl Elaborator<'_> {
             );
         }
         require_positional(labels)?;
+        let mut candidate = &ty;
+        while let Ty::Reference { referent, .. } = candidate {
+            candidate = referent;
+        }
+        if let Ty::Parameter(subject) = candidate {
+            let requirements =
+                &self.values.program.signatures[self.values.function].type_requirements;
+            let mut domains = requirements
+                .iter()
+                .filter_map(|requirement| match requirement {
+                    TypeRequirement::SharedCallable { ty, contract } if ty == candidate => {
+                        let Ty::FunctionPointer(contract) = contract.as_ref() else {
+                            unreachable!("checked shared callable contract");
+                        };
+                        Some(contract.as_ref())
+                    }
+                    _ => None,
+                });
+            if let Some(domain) = domains.next() {
+                if domains.any(|other| other != domain) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "a call needs one shared callable contract",
+                    ));
+                }
+                return self.shared_callable_call(
+                    *subject,
+                    &ty,
+                    domain.clone(),
+                    args,
+                    span,
+                    admitted,
+                );
+            }
+        }
         if crate::check::invocation::pending(&ty) {
             let Ty::FunctionPointer(contract) = &ty else {
                 unreachable!("pending pointer")
@@ -212,6 +248,100 @@ impl Elaborator<'_> {
             Ok(self.deferred_result(result, span))
         } else {
             Ok(result)
+        }
+    }
+
+    fn shared_callable_call(
+        &mut self,
+        subject: crate::ir::parameters::TypeParameter,
+        receiver: &Ty,
+        mut contract: crate::ir::PointerContract,
+        args: &[ast::Expr],
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        if contract.params.len() != args.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "wrong number of shared callable arguments",
+            ));
+        }
+        let Ty::Reference {
+            access: crate::ir::loans::Access::Shared,
+            referent,
+            ..
+        } = receiver
+        else {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "a shared bounded call currently requires a ref F receiver",
+            ));
+        };
+        if **referent != Ty::Parameter(subject) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "a shared bounded call currently requires a ref F receiver",
+            ));
+        }
+        // Use the existing descriptor's validity, including if a later
+        // argument exits. Only the contract's written inputs open fresh origins.
+        contract.params.insert(0, receiver.shift_bound_origins(1));
+        let origins = (0..contract.origin_count)
+            .map(|index| {
+                let binder = Origin::Bound { depth: 0, index };
+                if contract.bounds.outlives(binder, Origin::Static) {
+                    Origin::Static
+                } else {
+                    Origin::inferred(self.values.function, span, index)
+                }
+            })
+            .collect::<Vec<_>>();
+        let opened = contract.open(&origins);
+        let application = crate::check::value_types::TypeUse {
+            span,
+            application: crate::check::type_application::TypeApplication {
+                ty: opened.result.clone(),
+                arguments: opened.params.clone(),
+                type_requirements: opened.type_requirements,
+                obligations: crate::check::type_application::Obligations {
+                    requirements: opened.bounds,
+                    ..Default::default()
+                },
+            },
+            context: None,
+        };
+        self.prepare_use(&application)?;
+        self.facts.uses.insert(span, application);
+        let target = &opened.params[0];
+        let receiver = self.receiver_type(receiver, target, span)?;
+        self.constrain(&receiver, target, span)?;
+        let mut continuing = self.inhabited(&receiver) != Some(false);
+        let mut unknown = self.inhabited(&receiver).is_none();
+        for (arg, ty) in args.iter().zip(&opened.params[1..]) {
+            self.prepare_call_input(arg.span, ty);
+        }
+        for (arg, ty) in args.iter().zip(&opened.params[1..]) {
+            let actual = self.call_input(arg, ty, admitted && continuing)?;
+            unknown |= self.inhabited(&actual).is_none();
+            continuing &= self.inhabited(&actual) != Some(false);
+        }
+        self.facts.calls.insert(
+            span,
+            Call::SharedCallable {
+                subject: subject.index,
+                contract: Box::new(contract),
+                origins,
+            },
+        );
+        if !continuing {
+            Ok(Ty::Never)
+        } else if unknown {
+            Ok(self.deferred_result(opened.result, span))
+        } else {
+            Ok(opened.result)
         }
     }
 
@@ -714,7 +844,8 @@ impl Elaborator<'_> {
                     .application
                     .type_requirements
                     .iter()
-                    .map(|r| r.ty().clone()),
+                    .flat_map(TypeRequirement::terms)
+                    .cloned(),
             )
             .collect();
         self.components.application(span, terms)?;

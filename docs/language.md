@@ -1267,6 +1267,31 @@ remain fresh. Capturing an opaque type parameter by value, inferred captures,
 exclusive or affine value captures, and general callable bounds are not
 implemented.
 
+### Shared callable bounds
+
+A generic helper can invoke a shared callback through its declared contract:
+
+```vero
+fn accepts[F: fn(ref Slice[u8]) -> bool](test: ref F, input: ref Slice[u8]) -> bool {
+    test(input)
+}
+```
+
+The same bound can appear in a `where` clause. Omitted input origins are fresh
+per invocation; `for[origin a] fn(ref[a] Slice[u8]) -> bool` writes that domain
+explicitly. The compiler checks the supplied callback against the whole domain,
+not the particular input used in one helper. A callback pinned to an enclosing
+origin does not satisfy a fresh input origin.
+
+This route calls through `ref F`. A capturing closure, public nominal `call`
+with a shared receiver, or compatible `fnptr` can supply the callback. Nominal
+witnesses cannot introduce extra type parameters, public argument or result
+layouts must match, and the selected route supports closed shared or scalar
+inputs and scalar or `void` results. The [page scan](../examples/fixed-page/main.vro)
+uses one traversal for different predicates without boxing. Mutable and
+consuming callable bounds, opaque inputs, and borrowed or structured callback
+results are not yet supported by this route.
+
 ### Patterns and partial ownership
 
 Owned record and tuple patterns acquire their head, install named bindings, and

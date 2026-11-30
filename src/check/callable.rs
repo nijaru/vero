@@ -25,6 +25,146 @@ pub(super) fn adapts(
     )
 }
 
+pub(super) fn nominal_shared_contract(
+    program: &CheckedProgram,
+    ty: &Ty,
+) -> Option<PointerContract> {
+    use crate::ir::{loans::Access, origins::Owner, traits::Head};
+
+    let target = *program.traits.shared_callables.get(&Head::of(ty)?)?;
+    let signature = &program.signatures[target];
+    let owner = Owner::Function(target);
+    let (receiver, visible) = signature.params.split_first()?;
+    let Ty::Reference {
+        origin: receiver_origin,
+        access: Access::Shared,
+        referent,
+    } = &receiver.ty
+    else {
+        return None;
+    };
+    let (application, actual) = match (referent.as_ref(), ty) {
+        (Ty::Record(_, application), Ty::Record(_, actual))
+        | (Ty::Enum(_, application), Ty::Enum(_, actual)) => (application, actual),
+        _ => return None,
+    };
+    if application.len() != actual.len() {
+        return None;
+    }
+    let mut fixed = vec![None; signature.parameters.origins.len()];
+    for (formal, actual) in application.iter().zip(actual) {
+        match (formal, actual) {
+            (
+                Argument::Origin(Origin::Parameter {
+                    owner: binder,
+                    index,
+                }),
+                Argument::Origin(actual),
+            ) if *binder == owner => {
+                if fixed[*index]
+                    .replace(*actual)
+                    .is_some_and(|old| old != *actual)
+                {
+                    return None;
+                }
+            }
+            (formal, actual) if formal == actual => {}
+            _ => return None,
+        }
+    }
+    // This route does not lend from the environment. Remove only the
+    // receiver's formation edges; the ordinary shared input proves those.
+    if visible
+        .iter()
+        .map(|param| &param.ty)
+        .chain([&signature.result])
+        .any(|ty| any_free_origin(ty, |origin| origin == *receiver_origin))
+    {
+        return None;
+    }
+    let captured = super::types::embedded_origins(referent);
+    let mut bounds = Bounds::default();
+    for (longer, shorter) in signature.bounds.iter() {
+        if shorter == *receiver_origin
+            && (captured.contains(&longer) || longer == Origin::Static || longer == shorter)
+        {
+            continue;
+        }
+        if longer == *receiver_origin || shorter == *receiver_origin {
+            return None;
+        }
+        bounds.require(longer, shorter);
+    }
+    let mut requirements = vec![];
+    for required in &signature.type_requirements {
+        if let TypeRequirement::Outlives { ty, origin } = required
+            && *origin == *receiver_origin
+            && ty == referent.as_ref()
+        {
+            continue;
+        }
+        if required
+            .terms()
+            .any(|ty| any_free_origin(ty, |origin| origin == *receiver_origin))
+            || matches!(required, TypeRequirement::Outlives { origin, .. } if origin == receiver_origin)
+        {
+            return None;
+        }
+        requirements.push(required.clone());
+    }
+    let template = PointerContract::bind(
+        owner,
+        fixed.len(),
+        bounds,
+        requirements,
+        visible.iter().map(|param| param.ty.clone()).collect(),
+        signature.result.clone(),
+    );
+    let mut count = 0;
+    let origins = fixed
+        .into_iter()
+        .map(|origin| {
+            origin.unwrap_or_else(|| {
+                let index = count;
+                count += 1;
+                Origin::Bound { depth: 0, index }
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut applied = template.open(&origins);
+    applied.origin_count = count;
+    Some(applied)
+}
+
+pub(super) fn adapts_shared_callable(
+    program: &CheckedProgram,
+    ty: &Ty,
+    expected: &PointerContract,
+    bounds: &Bounds,
+    assumptions: &[TypeRequirement],
+) -> bool {
+    let nominal;
+    let actual = if let Ty::FunctionPointer(contract) = ty {
+        contract.as_ref()
+    } else {
+        nominal = nominal_shared_contract(program, ty);
+        let Some(contract) = nominal.as_ref() else {
+            return false;
+        };
+        contract
+    };
+    // No unchecked ABI adapter: this route executes a checked function or
+    // an existing code pointer with exactly the opened argument layouts.
+    actual.result.physical() == expected.result.physical()
+        && actual.params.len() == expected.params.len()
+        && actual
+            .params
+            .iter()
+            .zip(&expected.params)
+            .all(|(a, b)| a.physical() == b.physical())
+        && prove(program, actual, expected, bounds, assumptions, 0)
+}
+
 fn prove(
     program: &CheckedProgram,
     source: &PointerContract,

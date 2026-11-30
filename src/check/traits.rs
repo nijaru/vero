@@ -893,7 +893,12 @@ fn check_override_size(
         .iter()
         .map(|param| &param.ty)
         .chain(std::iter::once(&required.result))
-        .chain(required.type_requirements.iter().map(TypeRequirement::ty))
+        .chain(
+            required
+                .type_requirements
+                .iter()
+                .flat_map(TypeRequirement::terms),
+        )
     {
         remaining -= contract
             .node_count(ty, remaining)

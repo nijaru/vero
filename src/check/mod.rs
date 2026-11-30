@@ -505,6 +505,7 @@ pub(crate) fn check_modules(
         None => None,
     };
     let flows = closures::resolve(&mut program, &mut names, &mut functions)?;
+    names.register_shared_callables(&mut program);
     let (function_drafts, warnings) = bodies::check(&mut program, &names, &functions, flows)?;
     program.functions = function_drafts;
     program.warnings = warnings;

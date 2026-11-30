@@ -595,7 +595,7 @@ impl Ty {
                     _ => &[],
                 }
                 .iter()
-                .map(parameters::TypeRequirement::ty),
+                .flat_map(parameters::TypeRequirement::terms),
             )
     }
 
@@ -874,7 +874,9 @@ impl Expr {
             ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Pipe { stage, .. } => stage.is_value(),
             ExprKind::Call { target, .. } => match target {
-                Call::Function(_) | Call::Pointer(_) | Call::Bound(_) => true,
+                Call::Function(_) | Call::Pointer(_) | Call::Bound(_) | Call::SharedCallable(_) => {
+                    true
+                }
                 Call::Builtin(builtin) => match builtin {
                     Builtin::Replace
                     | Builtin::Swap
@@ -1050,6 +1052,7 @@ pub(crate) enum Call {
     Pointer(Box<Expr>),
     Function(usize),
     Bound(traits::BoundMethod),
+    SharedCallable(usize),
     Builtin(Builtin),
 }
 

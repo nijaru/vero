@@ -489,6 +489,10 @@ impl Context<'_> {
                     TypeRequirement::Trait { ty, trait_id } => {
                         format!("{}: {}", self.ty(ty), self.trait_name(*trait_id))
                     }
+                    TypeRequirement::SharedCallable { ty, contract } => {
+                        let contract = self.query.program.interface_callable_name(contract, self);
+                        format!("{}: {contract}", self.ty(ty))
+                    }
                     TypeRequirement::Outlives { ty, origin } => {
                         format!("{}: origin {}", self.ty(ty), self.origin_name(*origin))
                     }
@@ -680,7 +684,7 @@ impl TypeSpelling for Context<'_> {
     }
 
     fn show_requirement(&self, requirement: &TypeRequirement) -> bool {
-        let mut pending = vec![requirement.ty()];
+        let mut pending = requirement.terms().collect::<Vec<_>>();
         while let Some(ty) = pending.pop() {
             if matches!(ty, Ty::Record(..) | Ty::Enum(..)) {
                 let (file, name, _) = self.nominal(ty);

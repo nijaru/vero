@@ -1532,7 +1532,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let target = match target {
                     Call::Function(id) => format!("@k_fn_{id}"),
                     Call::Pointer(_) => pointer.expect("evaluated indirect callee"),
-                    Call::Builtin(_) | Call::Bound(_) => unreachable!(),
+                    Call::Builtin(_) | Call::Bound(_) | Call::SharedCallable(_) => unreachable!(),
                 };
                 assert!(
                     prepared.iter().all(Value::owned),
@@ -1564,7 +1564,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     None
                 }
             }
-            Call::Bound(_) => unreachable!("resolved bound method in native instance"),
+            Call::Bound(_) | Call::SharedCallable(_) => {
+                unreachable!("resolved bound method in native instance")
+            }
             Call::Builtin(builtin) => {
                 let value = self.builtin(*builtin, &prepared, ty)?;
                 if self.module.program.inhabited(ty) {

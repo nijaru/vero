@@ -48,12 +48,12 @@ impl PointerWf {
             .chain(
                 self.domain_type_requirements
                     .iter()
-                    .map(TypeRequirement::ty),
+                    .flat_map(TypeRequirement::terms),
             )
             .chain(
                 self.output_type_requirements
                     .iter()
-                    .map(TypeRequirement::ty),
+                    .flat_map(TypeRequirement::terms),
             )
             .chain(self.nested.iter().flat_map(Self::terms_flat))
     }

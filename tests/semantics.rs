@@ -30,6 +30,8 @@ mod option_resources;
 mod preconditions;
 #[path = "semantics/projected_write.rs"]
 mod projected_write;
+#[path = "semantics/shared_callable_bounds.rs"]
+mod shared_callable_bounds;
 #[path = "semantics/shared_search.rs"]
 mod shared_search;
 mod support;

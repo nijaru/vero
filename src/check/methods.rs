@@ -331,6 +331,37 @@ impl<'a> Names<'a> {
         Ok(())
     }
 
+    pub(super) fn register_shared_callables(&self, program: &mut CheckedProgram) {
+        use crate::ir::{loans::Access, traits::Head};
+        for (&owner, members) in &self.methods {
+            let head = match owner {
+                Owner::Record(id) => Head::Record(id),
+                Owner::Enum(id) => Head::Enum(id),
+                _ => continue,
+            };
+            let Some(member) = members.get("$closure_call").or_else(|| members.get("call")) else {
+                continue;
+            };
+            let signature = &program.signatures[member.function];
+            if member.public
+                && member.receiver
+                && signature.parameters.types.is_empty()
+                && matches!(
+                    &signature.params[0].ty,
+                    Ty::Reference {
+                        access: Access::Shared,
+                        ..
+                    }
+                )
+            {
+                program
+                    .traits
+                    .shared_callables
+                    .insert(head, member.function);
+            }
+        }
+    }
+
     pub(super) fn register_environment_call(
         &mut self,
         record: usize,

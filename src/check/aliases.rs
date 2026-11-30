@@ -76,7 +76,11 @@ impl Expansion {
         let mut remaining = MAX_EXPANDED_NODES;
         for ty in std::iter::once(&self.ty)
             .chain(&self.type_arguments)
-            .chain(self.type_requirements.iter().map(TypeRequirement::ty))
+            .chain(
+                self.type_requirements
+                    .iter()
+                    .flat_map(TypeRequirement::terms),
+            )
             .chain(
                 self.pointer_wf
                     .iter()
@@ -225,7 +229,12 @@ impl Names<'_> {
         let mut nodes = 0;
         let mut pending = std::iter::once(&ty)
             .chain(&scope.type_arguments)
-            .chain(scope.type_requirements.iter().map(TypeRequirement::ty))
+            .chain(
+                scope
+                    .type_requirements
+                    .iter()
+                    .flat_map(TypeRequirement::terms),
+            )
             .chain(
                 scope
                     .pointer_wf
@@ -259,6 +268,48 @@ impl Names<'_> {
         scope: &mut Scope,
     ) -> Result<()> {
         for bound in bounds {
+            if bound.shared_callable {
+                let (ast::TypeArg::Type(subject), ast::TypeArg::Type(required)) =
+                    (&bound.subject, &bound.requirement)
+                else {
+                    return Err(Diagnostic::new(
+                        bound.subject.span(),
+                        "T001",
+                        "shared callable bounds require a type parameter",
+                    ));
+                };
+                let ty = self.type_in(program, module, subject, scope, Position::Declaration)?;
+                if !scope.is_function_parameter(&ty) {
+                    return Err(Diagnostic::new(
+                        subject.span,
+                        "T010",
+                        "shared callable bounds currently require a function type parameter",
+                    ));
+                }
+                let ty_contract =
+                    self.type_in(program, module, required, scope, Position::Declaration)?;
+                let Ty::FunctionPointer(contract) = &ty_contract else {
+                    unreachable!("callable bound syntax");
+                };
+                let supported = |ty: &Ty| {
+                    ty.array_scalar()
+                        || matches!(ty, Ty::ByteView(_) | Ty::TextView(_))
+                        || matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
+                            if !referent.has_parameters() && !program.contains_borrow(referent))
+                };
+                if !contract.result.array_scalar() || !contract.params.iter().all(supported) {
+                    return Err(Diagnostic::new(
+                        required.span,
+                        "T010",
+                        "shared callable bounds currently need shared or scalar inputs and a scalar result",
+                    ));
+                }
+                scope.require(TypeRequirement::SharedCallable {
+                    ty,
+                    contract: Box::new(ty_contract),
+                });
+                continue;
+            }
             let shorter = match &bound.requirement {
                 ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
                 ast::TypeArg::ConstInteger(value) => {

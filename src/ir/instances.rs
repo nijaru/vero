@@ -89,6 +89,14 @@ impl Instances {
                             })?;
                         (target, actuals)
                     }
+                    Edge::SharedCallable(subject) => {
+                        if matches!(&arguments[subject], Ty::FunctionPointer(_)) {
+                            continue;
+                        }
+                        let head = super::traits::Head::of(&arguments[subject])
+                            .expect("checked callable head");
+                        (program.traits.shared_callables[&head], vec![])
+                    }
                 };
                 builder.intern(target, actuals)?;
             }
@@ -401,6 +409,7 @@ impl Builder {
 enum Edge<'a> {
     Function(usize),
     Bound(&'a super::traits::BoundMethod),
+    SharedCallable(usize),
 }
 
 fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
@@ -409,7 +418,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
         .filter_map(|(edge, arguments, span)| match edge {
             Edge::Function(target) => Some((target, arguments, span)),
             // The native closure selects this edge after closing its subject.
-            Edge::Bound(_) => None,
+            Edge::Bound(_) | Edge::SharedCallable(_) => None,
         })
         .collect()
 }
@@ -491,6 +500,11 @@ fn edges(block: &Block) -> Vec<(Edge<'_>, &[Ty], crate::source::Span)> {
                         Call::Bound(method) => {
                             calls.push((Edge::Bound(method), types.as_slice(), expr.span))
                         }
+                        Call::SharedCallable(subject) => calls.push((
+                            Edge::SharedCallable(*subject),
+                            types.as_slice(),
+                            expr.span,
+                        )),
                         Call::Pointer(callee) => pending.push(Node::Expr(callee)),
                         Call::Builtin(_) => {}
                     }

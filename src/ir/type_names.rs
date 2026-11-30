@@ -18,6 +18,13 @@ impl CheckedProgram {
     pub(crate) fn interface_type_name(&self, ty: &Ty, spelling: &dyn TypeSpelling) -> String {
         TypeNames::new(self, ty, Some(spelling)).ty(ty)
     }
+
+    pub(crate) fn interface_callable_name(&self, ty: &Ty, spelling: &dyn TypeSpelling) -> String {
+        let Ty::FunctionPointer(contract) = ty else {
+            unreachable!("checked callable domain");
+        };
+        TypeNames::new(self, ty, Some(spelling)).pointer(contract, "fn")
+    }
 }
 
 pub(crate) trait TypeSpelling {
@@ -187,7 +194,7 @@ impl<'a> TypeNames<'a> {
                 self.ty(referent)
             ),
             Ty::BuiltinEnum(kind) => kind.name().into(),
-            Ty::FunctionPointer(contract) => self.pointer(contract),
+            Ty::FunctionPointer(contract) => self.pointer(contract, "fnptr"),
             Ty::List(item) => format!("List[{}]", self.ty(item)),
             Ty::Slice(item) => format!("Slice[{}]", self.ty(item)),
             Ty::Result(ok, error) => {
@@ -198,7 +205,7 @@ impl<'a> TypeNames<'a> {
         }
     }
 
-    fn pointer(&mut self, contract: &PointerContract) -> String {
+    fn pointer(&mut self, contract: &PointerContract, keyword: &str) -> String {
         let labels: Vec<_> = (0..contract.origin_count)
             .map(|_| self.fresh_origin())
             .collect();
@@ -236,6 +243,13 @@ impl<'a> TypeNames<'a> {
                         );
                         format!("{}: {name}", self.ty(ty))
                     }
+                    TypeRequirement::SharedCallable { ty, contract } => {
+                        let Ty::FunctionPointer(contract) = contract.as_ref() else {
+                            unreachable!("checked callable domain");
+                        };
+                        let contract = self.pointer(contract, "fn");
+                        format!("{}: {contract}", self.ty(ty))
+                    }
                     TypeRequirement::Outlives { ty, origin } => {
                         format!("{}: origin {}", self.ty(ty), self.origin(*origin))
                     }
@@ -259,7 +273,7 @@ impl<'a> TypeNames<'a> {
             .join(", ");
         let result = self.ty(&contract.result);
         self.scopes.pop();
-        format!("{prefix}fnptr({params}) -> {result}")
+        format!("{prefix}{keyword}({params}) -> {result}")
     }
 
     fn nominal(&mut self, ty: &Ty, name: &str, args: &[Argument]) -> String {

@@ -195,6 +195,13 @@ impl Substitute<'_> {
                 delivery,
             } => {
                 let mut types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
+                let mut args = args
+                    .iter()
+                    .map(|operand| super::super::PreparedOperand {
+                        value: self.expr(&operand.value),
+                        storage: operand.storage,
+                    })
+                    .collect::<Vec<_>>();
                 let target = match target {
                     Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
                     Call::Bound(method) => {
@@ -204,6 +211,29 @@ impl Substitute<'_> {
                         types = applied;
                         Call::Function(self.builder.id(id, &types))
                     }
+                    Call::SharedCallable(subject)
+                        if matches!(&self.arguments[*subject], Ty::FunctionPointer(_)) =>
+                    {
+                        assert!(delivery.is_empty(), "structural calls are positional");
+                        let receiver = args.remove(0);
+                        assert_eq!(receiver.storage, super::super::OperandStorage::Owned);
+                        let site = receiver.value.span;
+                        Call::Pointer(Box::new(Expr {
+                            ty: self.arguments[*subject].clone(),
+                            kind: ExprKind::Deref(Box::new(receiver.value)),
+                            span: site,
+                            place: None,
+                            temporary: None,
+                            borrowing: Default::default(),
+                            case_targets: None,
+                        }))
+                    }
+                    Call::SharedCallable(subject) => {
+                        let head = super::super::traits::Head::of(&self.arguments[*subject])
+                            .expect("checked callable head");
+                        let target = self.program.traits.shared_callables[&head];
+                        Call::Function(self.builder.id(target, &[]))
+                    }
                     Call::Builtin(builtin) => Call::Builtin(*builtin),
                     Call::Pointer(callee) => Call::Pointer(Box::new(self.expr(callee))),
                 };
@@ -212,13 +242,7 @@ impl Substitute<'_> {
                     types,
                     origins: origins.clone(),
                     delivery: delivery.clone(),
-                    args: args
-                        .iter()
-                        .map(|operand| super::super::PreparedOperand {
-                            value: self.expr(&operand.value),
-                            storage: operand.storage,
-                        })
-                        .collect(),
+                    args,
                 }
             }
             ExprKind::Record { fields } => ExprKind::Record {

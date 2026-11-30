@@ -59,6 +59,11 @@ pub(super) enum Call {
     Pointer {
         origins: Vec<Origin>,
     },
+    SharedCallable {
+        subject: usize,
+        contract: Box<ir::PointerContract>,
+        origins: Vec<Origin>,
+    },
     Function {
         function: usize,
         types: Vec<Ty>,
@@ -446,6 +451,7 @@ impl Typing {
                 }
                 Call::Constructor
                 | Call::Pointer { .. }
+                | Call::SharedCallable { .. }
                 | Call::Bound { .. }
                 | Call::DirectBound { .. } => {}
             }
@@ -589,7 +595,7 @@ impl Elaborator<'_> {
                 application
                     .type_requirements
                     .iter()
-                    .map(crate::ir::parameters::TypeRequirement::ty),
+                    .flat_map(crate::ir::parameters::TypeRequirement::terms),
             )
             .chain(
                 application
@@ -632,7 +638,7 @@ impl Elaborator<'_> {
                             application
                                 .type_requirements
                                 .iter()
-                                .map(crate::ir::parameters::TypeRequirement::ty),
+                                .flat_map(crate::ir::parameters::TypeRequirement::terms),
                         )
                         .chain(
                             application

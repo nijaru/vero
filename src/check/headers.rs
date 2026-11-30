@@ -10,7 +10,7 @@ use crate::{
     ir::{
         self, CheckedProgram,
         origins::Owner,
-        parameters::{Parameters, Substitution},
+        parameters::{Parameters, Substitution, TypeRequirement},
     },
     source::{Diagnostic, Result},
 };
@@ -245,6 +245,17 @@ pub(super) fn check_header(
         names
             .traits
             .check_public_bounds(program, &scope.type_requirements, function.span)?;
+        for requirement in &scope.type_requirements {
+            if let TypeRequirement::SharedCallable { contract, .. } = requirement {
+                let mut pending = vec![contract.as_ref()];
+                while let Some(ty) = pending.pop() {
+                    if matches!(ty, ir::Ty::Record(..) | ir::Ty::Enum(..)) {
+                        names.public_type(program, ty, function.span)?;
+                    }
+                    pending.extend(ty.terms());
+                }
+            }
+        }
     }
     let mut bounds = std::mem::take(&mut scope.requirements);
     if let Some(id) = implementation {

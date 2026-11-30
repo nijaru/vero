@@ -214,7 +214,12 @@ impl<'a> CallHeader<'a> {
             .iter()
             .map(|p| &p.ty)
             .chain(std::iter::once(&self.signature.result))
-            .chain(self.signature.type_requirements.iter().map(|r| r.ty()))
+            .chain(
+                self.signature
+                    .type_requirements
+                    .iter()
+                    .flat_map(crate::ir::parameters::TypeRequirement::terms),
+            )
             .chain(&self.types)
             .chain(retained)
         {

@@ -80,6 +80,11 @@ impl FunctionChecker<'_> {
                     span,
                 )
             }
+            typing::Call::SharedCallable {
+                subject,
+                contract,
+                origins,
+            } => self.shared_callable_call(subject, &contract, origins, callee, args, span),
             typing::Call::Pointer { origins } => {
                 let callee = self.expr(callee, None)?;
                 let callee = self.own(callee)?;
@@ -343,6 +348,29 @@ impl FunctionChecker<'_> {
             self.record_conditional_append(base, order, &witness);
         }
         Ok(result)
+    }
+
+    fn shared_callable_call(
+        &mut self,
+        subject: usize,
+        contract: &crate::ir::PointerContract,
+        origins: Vec<crate::ir::origins::Origin>,
+        callee: &ast::Expr,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Expr> {
+        let receiver = self.expr_access(callee, None, false)?;
+        let signature = crate::ir::Signature::pointer(contract);
+        let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+        self.admit_call_contract(&header, None, span)?;
+        self.prepared_call(
+            header,
+            Call::SharedCallable(subject),
+            Some((receiver, callee.span)),
+            args,
+            vec![],
+            span,
+        )
     }
 
     pub(super) fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {

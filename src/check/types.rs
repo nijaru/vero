@@ -177,8 +177,11 @@ impl Names<'_> {
                 Owner::Enum(id) => &program.enums[id].type_requirements,
                 _ => unreachable!(),
             };
-            for required in requirements {
-                charge(substitution.node_count(required.ty(), super::aliases::MAX_EXPANDED_NODES))?;
+            for term in requirements
+                .iter()
+                .flat_map(crate::ir::parameters::TypeRequirement::terms)
+            {
+                charge(substitution.node_count(term, super::aliases::MAX_EXPANDED_NODES))?;
             }
         }
         Ok(super::aliases::Arguments { values, retained })

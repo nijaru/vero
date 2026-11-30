@@ -511,7 +511,7 @@ fn contract_supported(
                 contract
                     .type_requirements
                     .iter()
-                    .map(|required| required.ty()),
+                    .flat_map(crate::ir::parameters::TypeRequirement::terms),
             )
             .collect::<Vec<_>>();
         while let Some(ty) = types.pop() {

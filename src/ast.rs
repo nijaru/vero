@@ -11,6 +11,7 @@ pub struct OriginExpr {
 pub struct GenericBound {
     pub subject: TypeArg,
     pub requirement: TypeArg,
+    pub shared_callable: bool,
 }
 
 #[derive(Clone, Debug)]

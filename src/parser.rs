@@ -225,10 +225,11 @@ impl<'a> Parser<'a> {
             self.newlines();
             self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
-            let requirement = self.requirement(&longer, false)?;
+            let (requirement, shared_callable) = self.requirement(&longer, false)?;
             bounds.push(GenericBound {
                 subject: longer,
                 requirement,
+                shared_callable,
             });
             if !self
                 .tokens
@@ -769,9 +770,11 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 if self.eat(&Kind::Colon).is_some() {
                     self.newlines();
+                    let (requirement, shared_callable) = self.requirement(&parameter, true)?;
                     bounds.push(GenericBound {
                         subject: parameter.clone(),
-                        requirement: self.requirement(&parameter, true)?,
+                        requirement,
+                        shared_callable,
                     });
                     self.newlines();
                 }
@@ -1148,31 +1151,7 @@ impl<'a> Parser<'a> {
                 .as_ref()
                 .map_or(self.peek().span, |(start, _)| *start);
             self.expect(&Kind::Ident("fnptr"), "fnptr after an invocation for-list")?;
-            self.newlines();
-            self.expect(&Kind::LParen, "'(' after fnptr")?;
-            self.newlines();
-            let mut params = Vec::new();
-            while !self.at(&Kind::RParen) {
-                params.push(self.ty(true)?);
-                self.newlines();
-                if self.at(&Kind::RParen) {
-                    break;
-                }
-                self.expect(&Kind::Comma, "',' between function-pointer parameter types")?;
-                self.newlines();
-            }
-            self.expect(&Kind::RParen, "')' after function-pointer parameter types")?;
-            self.newlines();
-            self.expect(&Kind::Arrow, "'->' and a function-pointer result type")?;
-            let result = self.ty(true)?;
-            return Ok(TypeExpr {
-                span: start.join(result.span),
-                kind: TypeExprKind::FunctionPointer {
-                    invocation: invocation.map(|(_, invocation)| invocation),
-                    params,
-                    result: Box::new(result),
-                },
-            });
+            return self.invocation_type(start, invocation.map(|(_, invocation)| invocation));
         }
         let (path, mut span) = self.path(multiline)?;
         if multiline && self.at_after_newlines(&Kind::LBracket) {
@@ -1188,6 +1167,34 @@ impl<'a> Parser<'a> {
         Ok(TypeExpr {
             kind: TypeExprKind::Named { path, args },
             span,
+        })
+    }
+
+    fn invocation_type(&mut self, start: Span, invocation: Option<Invocation>) -> Result<TypeExpr> {
+        self.newlines();
+        self.expect(&Kind::LParen, "'(' before callable parameter types")?;
+        self.newlines();
+        let mut params = Vec::new();
+        while !self.at(&Kind::RParen) {
+            params.push(self.ty(true)?);
+            self.newlines();
+            if self.at(&Kind::RParen) {
+                break;
+            }
+            self.expect(&Kind::Comma, "',' between callable parameter types")?;
+            self.newlines();
+        }
+        self.expect(&Kind::RParen, "')' after callable parameter types")?;
+        self.newlines();
+        self.expect(&Kind::Arrow, "'->' and a callable result type")?;
+        let result = self.ty(true)?;
+        Ok(TypeExpr {
+            span: start.join(result.span),
+            kind: TypeExprKind::FunctionPointer {
+                invocation,
+                params,
+                result: Box::new(result),
+            },
         })
     }
 
@@ -1213,10 +1220,11 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 self.expect(&Kind::Colon, "':' in an invocation requirement")?;
                 self.newlines();
-                let requirement = self.requirement(&subject, true)?;
+                let (requirement, shared_callable) = self.requirement(&subject, true)?;
                 bounds.push(GenericBound {
                     subject,
                     requirement,
+                    shared_callable,
                 });
                 self.newlines();
                 if self.eat(&Kind::Comma).is_none() {
@@ -1241,7 +1249,7 @@ impl<'a> Parser<'a> {
         Ok((start, Invocation { origins, bounds }))
     }
 
-    fn requirement(&mut self, subject: &TypeArg, multiline: bool) -> Result<TypeArg> {
+    fn requirement(&mut self, subject: &TypeArg, multiline: bool) -> Result<(TypeArg, bool)> {
         if matches!(self.peek().kind, Kind::Label(_)) {
             return Err(self.retired_origin());
         }
@@ -1249,11 +1257,26 @@ impl<'a> Parser<'a> {
             if self.at_origin_marker() {
                 return Err(self.error("an origin outlives bound writes origin longer: shorter"));
             }
-            Ok(TypeArg::Origin(self.named_origin()?))
+            Ok((TypeArg::Origin(self.named_origin()?), false))
         } else if self.at_origin_marker() {
-            Ok(TypeArg::Origin(self.marked_origin()?))
+            Ok((TypeArg::Origin(self.marked_origin()?), false))
+        } else if let Some(start) = self.eat(&Kind::Fn) {
+            Ok((TypeArg::Type(self.invocation_type(start, None)?), true))
+        } else if self.at(&Kind::For) {
+            let (start, invocation) = self.invocation()?;
+            let shared = self.eat(&Kind::Fn).is_some();
+            if !shared {
+                self.expect(
+                    &Kind::Ident("fnptr"),
+                    "fn or fnptr after invocation binders",
+                )?;
+            }
+            Ok((
+                TypeArg::Type(self.invocation_type(start, Some(invocation))?),
+                shared,
+            ))
         } else {
-            Ok(TypeArg::Type(self.ty(multiline)?))
+            Ok((TypeArg::Type(self.ty(multiline)?), false))
         }
     }
 

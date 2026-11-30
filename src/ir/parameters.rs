@@ -210,6 +210,7 @@ pub(crate) enum TypeRequirement {
     Copy(Ty),
     Sized(Ty),
     Trait { ty: Ty, trait_id: usize },
+    SharedCallable { ty: Ty, contract: Box<Ty> },
 }
 
 impl TypeRequirement {
@@ -217,9 +218,17 @@ impl TypeRequirement {
         match self {
             Self::Outlives { ty, .. }
             | Self::Trait { ty, .. }
+            | Self::SharedCallable { ty, .. }
             | Self::Copy(ty)
             | Self::Sized(ty) => ty,
         }
+    }
+
+    pub fn terms(&self) -> impl Iterator<Item = &Ty> {
+        std::iter::once(self.ty()).chain(match self {
+            Self::SharedCallable { contract, .. } => Some(contract.as_ref()),
+            _ => None,
+        })
     }
 
     pub fn substitute(&self, substitution: &Substitution<'_>) -> Self {
@@ -231,7 +240,7 @@ impl TypeRequirement {
 
     pub fn map(
         &self,
-        types: impl FnOnce(&Ty) -> Ty,
+        mut types: impl FnMut(&Ty) -> Ty,
         origins: impl FnOnce(Origin) -> Origin,
     ) -> Self {
         match self {
@@ -244,6 +253,10 @@ impl TypeRequirement {
             Self::Trait { ty, trait_id } => Self::Trait {
                 ty: types(ty),
                 trait_id: *trait_id,
+            },
+            Self::SharedCallable { ty, contract } => Self::SharedCallable {
+                ty: types(ty),
+                contract: Box::new(types(contract)),
             },
         }
     }
