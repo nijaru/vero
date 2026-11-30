@@ -105,12 +105,12 @@ failure-only checkpoint cleanup. The connected witnesses and specimens own exact
 outcomes. Container conveniences compose existing split/exchange/extraction rules;
 this design reconciliation itself advances no implementation or platform checkpoint.
 
-Direct free-function calls can omit checked scalar and static-view literals; a
-pointer to the same function still requires every argument. The CSV report uses a
-scalar default for count mode and an explicit column for sum mode. Its diagnostics
-default to record positions and supply a text override for byte offsets. Inherent
-and trait methods and exact-item transport still need default preparation before
-the full report specimen runs. Its named stdout, explicit-writer and policy entry
+Direct free-function and inherent calls can omit checked scalar and static-view
+literals; a pointer still requires every argument. The CSV report uses a scalar
+default for count mode and an explicit column for sum mode. Its diagnostics default
+to record positions and supply a text override for byte offsets. Inherent dot
+calls keep normal receiver preparation. Trait methods and exact-item transport
+still need default preparation before the full report specimen runs. Its named stdout, explicit-writer and policy entry
 points must preserve Write-only sinks, actual errors and refusal cleanup without
 evaluating defaults at runtime.
 

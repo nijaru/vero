@@ -1,0 +1,39 @@
+struct Counter {
+    total: int
+}
+
+impl Counter {
+    fn start(total: int = 1) -> Counter {
+        Counter {total}
+    }
+
+    fn add(self: mut Counter, amount: int, times: int = 1, note: TextView = "dot: ") -> Result[int, IoError] {
+        self.total = self.total + amount * times
+        print_view(note.as_bytes())?
+        Ok(self.total)
+    }
+}
+
+fn marked(trace: TextView, value: int) -> int {
+    print_view(trace.as_bytes()).unwrap()
+    value
+}
+
+fn declined(counter: mut Counter, stop: bool) -> Result[int, IoError] {
+    counter.add(if stop {
+            return Ok(-1)
+        } else {
+            10
+        })
+}
+
+fn main() -> Result[void, IoError] {
+    var count = Counter.start()
+    print_int(count.add(2)?)?
+    print_int(Counter.add(mut count, 3, note: "qualified: ")?)?
+    print_int(count.add(times: marked("T", 2), amount: marked("A", 4), note: ": ")?)?
+    let call: fnptr(mut Counter, int, int, TextView) -> Result[int, IoError] = Counter.add
+    print_int(call(mut count, 1, 3, "pointer: ")?)?
+    print_int(declined(mut count, true)?)?
+    print_int(count.add(count.total)?)
+}

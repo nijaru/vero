@@ -222,6 +222,9 @@ pub(super) fn check_header(
             bounds.require(substitution.origin(longer), substitution.origin(shorter));
         }
     }
+    let allows_defaults = matches!(owner, Owner::Function(_))
+        && function.name != "drop"
+        && implementation.is_none_or(|id| program.implementations[id].associated_types.is_none());
     let mut params = Vec::new();
     let mut seen = BTreeSet::new();
     for parameter in &function.params {
@@ -246,11 +249,11 @@ pub(super) fn check_header(
             .default
             .as_ref()
             .map(|expr| {
-                if implementation.is_some() || !matches!(owner, Owner::Function(_)) {
+                if !allows_defaults {
                     return Err(Diagnostic::new(
                         expr.span,
                         "T010",
-                        "parameter defaults are currently supported only on free functions",
+                        "parameter defaults currently require a free or inherent function",
                     ));
                 }
                 defaults::check(expr, &ty)

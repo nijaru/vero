@@ -114,6 +114,76 @@ fn omitted_static_view_does_not_discharge_the_other_possible_supplier() {
 }
 
 #[test]
+fn inherent_defaults_keep_receiver_preparation_and_full_arity() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/default_members/main.vro");
+    let directory = Directory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.as_ref())
+        .arg("run")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    expect(
+        &output,
+        0,
+        b"dot: 3\nqualified: 6\nTA: 14\npointer: 17\n-1\ndot: 34\n",
+        b"",
+    );
+}
+
+#[test]
+fn inherent_omission_does_not_remove_activation_checks_or_change_pointer_arity() {
+    let fixture = include_str!("../fixtures/default_members/main.vro");
+    let conflict = fixture.replace(
+        "    print_int(count.add(count.total)?)",
+        "    let loan = ref count.total\n    print_int(count.add(count.total)?)?\n    print_int(deref loan)",
+    );
+    let diagnostic = vero::check_source(&conflict)
+        .err()
+        .expect("receiver conflict");
+    assert_eq!(diagnostic.code, "B002", "{diagnostic:?}");
+    assert!(
+        diagnostic
+            .message
+            .contains("live loan prevents conflicting storage access"),
+        "{diagnostic:?}"
+    );
+
+    let missing = fixture.replace(
+        "call(mut count, 1, 3, \"pointer: \")",
+        "call(mut count, 1, 3)",
+    );
+    let diagnostic = vero::check_source(&missing).err().expect("full arity");
+    assert_eq!(diagnostic.code, "T001", "{diagnostic:?}");
+    assert!(
+        diagnostic
+            .message
+            .contains("function pointer expects 4 argument(s), found 3"),
+        "{diagnostic:?}"
+    );
+}
+
+#[test]
+fn trait_defaults_remain_unimplemented() {
+    for source in [
+        "trait Tick { fn tick(self: mut Self, amount: int = 1) }\nfn main() {}",
+        "struct Counter {}\ntrait Tick { fn tick(self: mut Self, amount: int) }\nimpl Tick for Counter { fn tick(self: mut Counter, amount: int = 1) {} }\nfn main() {}",
+    ] {
+        let diagnostic = vero::check_source(source)
+            .err()
+            .expect("staged trait defaults");
+        assert_eq!(diagnostic.code, "T010", "{diagnostic:?}");
+        assert!(
+            diagnostic
+                .message
+                .contains("parameter defaults currently require a free or inherent function"),
+            "{diagnostic:?}"
+        );
+    }
+}
+
+#[test]
 fn omission_fills_only_declared_defaults_on_resolved_calls() {
     for (body, reason) in [
         ("echo()", "missing argument `value`"),
