@@ -109,13 +109,6 @@ fn append_libraries(directory: &Directory) {
     );
 }
 
-fn libraries(directory: &Directory) {
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
-}
-
 #[test]
 fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
     for (file, source, output, install) in [
@@ -334,7 +327,7 @@ fn explicit_collection_drain_checks_getters_and_surviving_shared_copies() {
 #[test]
 fn returned_borrow_free_payloads_keep_their_own_drop_hooks() {
     let directory = Directory::new();
-    libraries(&directory);
+    explicit_pool(&directory);
     let binary = directory.build(
         include_str!("../fixtures/resources_example/returned_borrow_free_payloads_keep_their_own_drop_hooks.vro"),
         "payload-hooks",
@@ -350,7 +343,7 @@ fn returned_borrow_free_payloads_keep_their_own_drop_hooks() {
 #[test]
 fn returned_shared_borrowing_payloads_keep_their_observing_drop_hooks() {
     let directory = Directory::new();
-    libraries(&directory);
+    explicit_pool(&directory);
     let binary = directory.build(
         include_str!("../fixtures/resources_example/returned_shared_borrowing_payloads_keep_their_observing_drop_hooks.vro"),
         "shared-payload-hooks",
@@ -366,12 +359,12 @@ fn returned_shared_borrowing_payloads_keep_their_observing_drop_hooks() {
 #[test]
 fn shared_member_referents_preserve_cleanup_and_transitive_loans() {
     let directory = Directory::new();
-    libraries(&directory);
+    explicit_pool(&directory);
     for (name, source, conflicting_use) in [
         (
             "cleanup-retention",
             r#"
-import "pool.vro"
+import "explicit_pool.vro" as pool
 struct Watch[origin a]{view:ByteView[origin a]}
 impl[origin a] Drop for Watch[origin a]{
  fn drop(self:mut Watch[origin a])->void{let _=print_view(self.view)}
@@ -385,6 +378,7 @@ fn main()->i64{
   let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}
   leases.try_push(lease).unwrap()
   let forwarded=relay(leases)
+  pool.release_all(forwarded)
  }
  backing.push(65).unwrap()
  0
@@ -452,63 +446,78 @@ fn main()->i64{
 }
 
 #[test]
-fn legacy_resource_api_retains_affinity_and_readonly_access() {
+fn explicit_resource_api_retains_affinity_and_readonly_access() {
     let directory = Directory::new();
-    libraries(&directory);
-    for (name, body, code) in [
+    explicit_pool(&directory);
+    for (name, body, code, conflicting_use) in [
         (
             "shared-pool-retention",
-            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases)};backing.push(65).unwrap();let again=available.checkout();0",
+            "var backing=Bytes.new();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);pool.release_all(forwarded)};backing.push(65).unwrap();let again=available.checkout();0",
             "B002",
+            "backing.push",
         ),
         (
             "shared-copy-retention",
-            "var backing=Bytes.new();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65).unwrap();i64.from(saved.len())",
+            "var backing=Bytes.new();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let view=deref forwarded[0].get();pool.release_all(forwarded);view};backing.push(65).unwrap();i64.from(saved.len())",
             "B002",
+            "backing.push",
         ),
         (
             "shared-readonly",
             "var backing=Bytes.new();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
             "B004",
+            "deref forwarded[0].get()",
         ),
         (
             "collection-held",
             "var bytes=Bytes.new();bytes.push(65).unwrap();var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;i64.from(held.len())",
             "B002",
+            "forwarded",
         ),
         (
             "collection-pool",
-            "var available=pool.Pool.new(Bytes.new());var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let again=available.checkout();let _=forwarded;0",
+            "var available=pool.Pool.new(Bytes.new());var leases:List[pool.Lease[Bytes]]=List[_].new();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.try_push(lease).unwrap();let forwarded=relay(leases);let again=available.checkout();pool.release_all(forwarded);0",
             "B002",
+            "available.checkout",
         ),
         (
             "moved",
             "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let moved=lease;deref lease.get()",
             "B001",
+            "lease.get",
         ),
         (
             "shared",
             "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};deref lease.get()=9;0",
             "B004",
+            "deref lease.get()",
         ),
         (
             "held",
             "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let held=lease.get();let detached=lease.detach();deref held",
             "B002",
+            "lease",
         ),
         (
             "backing",
-            "var backing=Bytes.new();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65).unwrap();match available.checkout(){Ok(lease)=>{i64.from(lease.get().len())},Err(_)=>{1}}",
+            "var backing=Bytes.new();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};lease.release()};backing.push(65).unwrap();match available.checkout(){Ok(lease)=>{let size=i64.from(lease.get().len());lease.release();size},Err(_)=>{1}}",
             "B002",
+            "backing.push",
         ),
     ] {
-        let file = directory.write(
-            &format!("{name}.vro"),
-            format!("import \"pool.vro\"\nfn relay[T](items:List[T])->List[T]{{items}}\nfn main()->i64{{{body}}}"),
-        );
+        let main = "fn main()->i64{";
+        let file = directory
+            .write(
+                &format!("{name}.vro"),
+                format!("import \"explicit_pool.vro\" as pool\nfn relay[T](items:List[T])->List[T]{{items}}\n{main}{body}}}"),
+            )
+            .canonicalize()
+            .unwrap();
         let error = vero::compile(&file)
             .err()
             .unwrap_or_else(|| panic!("accepted {name}"));
-        assert!(error.contains(&format!(": {code}:")), "{name}: {error}");
+        let column = main.len() + body.rfind(conflicting_use).unwrap() + 1;
+        let location = format!("{}:3:{column}: {code}:", file.display());
+        assert!(error.starts_with(&location), "{name}: {error}");
     }
 }
