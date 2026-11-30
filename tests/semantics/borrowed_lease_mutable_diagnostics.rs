@@ -1,16 +1,19 @@
 use crate::support::{Directory, expect};
 use std::process::Command;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../../examples/resources/explicit_pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_mutable_diagnostics/recovery.vro");
 const MAIN: &str = include_str!("../fixtures/borrowed_lease_mutable_diagnostics/main.vro");
 
 fn program(main: &str) -> String {
     format!(
         "{POOL}\n{RECOVERY}\n{}",
-        main.replace("import \"pool.vro\"\nimport \"recovery.vro\"\n", "")
-            .replace("pool.", "")
-            .replace("recovery.", "")
+        main.replace(
+            "import \"explicit_pool.vro\" as pool\nimport \"recovery.vro\"\n",
+            ""
+        )
+        .replace("pool.", "")
+        .replace("recovery.", "")
     )
 }
 
@@ -38,7 +41,7 @@ fn reject_at(source: &str, code: &str, operation: &str, access: &str) {
 fn imported_mutable_diagnostics_preserve_writes_and_resource_recovery() {
     for (name, main) in [("direct", MAIN.to_owned()), ("owned-shell", staged(MAIN))] {
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("recovery.vro", RECOVERY);
         let file = directory.write("main.vro", main);
         let binary = directory.build_file(&file, name);
@@ -52,7 +55,7 @@ fn imported_mutable_diagnostics_preserve_writes_and_resource_recovery() {
 }
 
 #[test]
-fn mutable_metadata_does_not_release_outcomes_pools_or_republished_backing() {
+fn mutable_metadata_cannot_free_held_pools_or_backing_returned_by_release() {
     let original = program(MAIN);
     vero::check_source(&original).unwrap();
     for (operation, access, before) in [
@@ -63,7 +66,7 @@ fn mutable_metadata_does_not_release_outcomes_pools_or_republished_backing() {
         ("let _ = b.checkout()", "b.checkout", false),
     ] {
         let needle = if before {
-            "            let actual = recover(outcome)"
+            "            let (actual, state) = recover(outcome)"
         } else {
             "            diagnostic.code = diagnostic.code + 100"
         };
@@ -115,7 +118,7 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
         )
         .replace("match ref diagnostic.phase", "match ref parent.phase");
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("recovery.vro", RECOVERY);
     let file = directory.write("main.vro", &parent);
     let binary = directory.build_file(&file, "explicit-child");
