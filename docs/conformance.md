@@ -754,10 +754,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 4f90157 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound origins, and captureless callbacks |
-| Linux arm64 | 4f90157 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 4f90157 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | cfd1e50 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound origins, and lexical parameters in captureless callbacks |
+| Linux arm64 | cfd1e50 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | cfd1e50 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `cfd1e50`, all three routes passed 1,248 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI
+checks in the table. The [lexical types fixture](../tests/fixtures/function_values/lexical_types.vro)
+prints `41\n42\n42\n39\n42\n` through two trait implementations, a body-only type
+argument, and a callback that drops its actual affine input. Removing the
+public trait, `Copy`, or `Sized` premise rejects the corresponding operation.
+The [lexical origins fixture](../tests/fixtures/function_values/lexical_origins.vro)
+prints `AAB`: the literal uses a declared outlives bound and the result retains
+the actual backing until its last use. The missing bound and premature growth
+are checker-only `B003` and `B002` controls. Miri was not rerun.
 
 At `4f90157`, all three routes passed 1,246 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI
