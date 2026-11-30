@@ -716,6 +716,15 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `8eb8d3a`, macOS arm64 passed all 1,178 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
+workspace and standalone runtime Clippy, local docs checks, and the records
+CLI passed. Both profiles checked and ran the staged field cleanup and
+explicit publication programs with identical output. Checker-only controls
+still reject temporary-source escape (`B003`) and growing a backing owner
+while a published field view is live (`B002`). No compiler or runtime change.
+Linux and Miri were not rerun.
+
 At `11876b5`, macOS arm64 passed all 1,178 locked workspace tests in both
 debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
 standalone runtime formatting and strict Clippy, local docs checks, and the
