@@ -718,6 +718,17 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `076f696`, macOS arm64 passed all 1,183 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
+workspace and standalone runtime Clippy, local docs checks, and the records
+CLI passed. Both profiles ran the old and migrated payload-hook fixtures
+with identical output and matched ten checker-only diagnostics by code,
+message, and highlighted operation. Removing only the observing hook also
+makes the cleanup-retention control check. All 11 `resources_example`
+tests passed in a scratch checkout with the aggregate-assignment guard;
+the shared legacy Pool still rejects there. No production checker or
+runtime change. Linux and Miri were not rerun.
+
 At `d5bfd12`, macOS arm64 passed all 1,183 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
 workspace and standalone runtime Clippy, local docs checks, and the records
