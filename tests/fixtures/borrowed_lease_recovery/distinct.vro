@@ -1,8 +1,5 @@
-import "pool.vro"
-pub struct Refused[T, U] { pub item: T, pub state: U }
-fn recover[T, U](input: Result[T, Refused[T, U]]) -> T {
-    input catch Refused { item, state } => { let _ = state; item }
-}
+import "explicit_pool.vro" as pool
+import "recovery.vro"
 fn main() -> Result[i64, IoError] {
     var x = 7; var y = 9
     {
@@ -10,11 +7,13 @@ fn main() -> Result[i64, IoError] {
         {
             let left = a.checkout() catch _ => { return Ok(1) }
             let right = b.checkout() catch _ => { return Ok(2) }
-            let actual = recover(Err(Refused { item: left, state: right }))
-            { let lease = b.checkout() catch _ => { return Ok(3) }; print_i64(deref deref lease.get())? }
+            let (actual, state) = recovery.recover(Err(recovery.Rejected { item: left, state: right }))
+            state.release()
+            { let lease = b.checkout() catch _ => { return Ok(3) }; print_i64(deref deref lease.get())?; lease.release() }
             print_i64(deref deref actual.get())?
+            actual.release()
         }
-        { let lease = a.checkout() catch _ => { return Ok(4) }; print_i64(deref deref lease.get())? }
+        { let lease = a.checkout() catch _ => { return Ok(4) }; print_i64(deref deref lease.get())?; lease.release() }
     }
     x = 11; y = 13
     Ok(0)

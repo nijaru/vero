@@ -1,22 +1,21 @@
-pub struct Rejected[T] { pub item: T, pub state: T }
-pub fn attempt[T](good: bool, item: T, state: T) -> Result[T, Rejected[T]] {
+pub struct Rejected[T, U] { pub item: T, pub state: U }
+pub fn attempt[T, U](good: bool, item: T, state: U) -> Result[(T, U), Rejected[T, U]] {
     let current = (if good { Ok(item) } else { Err(item) }) catch item => {
         return Err(Rejected { item, state })
     }
-    let _ = state
-    Ok(current)
+    Ok((current, state))
 }
-pub fn recover[T](input: Result[T, Rejected[T]]) -> T {
-    input catch Rejected { item, state } => { let _ = state; item }
+pub fn recover[T, U](input: Result[(T, U), Rejected[T, U]]) -> (T, U) {
+    input catch Rejected { item, state } => { (item, state) }
 }
-pub fn package[T](keep: bool, item: T, state: T) -> Result[Rejected[T], i64] {
-    if keep { Ok(Rejected { item, state }) } else { let _ = item; let _ = state; Err(0) }
+pub fn package[T, U](keep: bool, item: T, state: U) -> Result[Rejected[T, U], (T, U)] {
+    if keep { Ok(Rejected { item, state }) } else { Err((item, state)) }
 }
-pub struct Envelope[T] { pub value: Result[T, Rejected[T]], pub marker: i64 }
-pub fn stage[T](good: bool, item: T, state: T) -> Envelope[T] {
+pub struct Envelope[T, U] { pub value: Result[(T, U), Rejected[T, U]], pub marker: i64 }
+pub fn stage[T, U](good: bool, item: T, state: U) -> Envelope[T, U] {
     Envelope { value: attempt(good, item, state), marker: 1 }
 }
-pub fn finish[T](envelope: Envelope[T]) -> T {
+pub fn finish[T, U](envelope: Envelope[T, U]) -> (T, U) {
     let Envelope { value, marker: _ } = envelope
     recover(value)
 }

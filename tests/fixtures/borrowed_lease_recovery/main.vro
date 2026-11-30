@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 import "recovery.vro"
 fn exercise(good: bool) -> Result[i64, IoError] {
     var x = 7; var y = 9
@@ -8,12 +8,13 @@ fn exercise(good: bool) -> Result[i64, IoError] {
             let left = a.checkout() catch _ => { return Ok(1) }
             let right = b.checkout() catch _ => { return Ok(2) }
             let outcome = recovery.attempt(good, left, right)
-            let actual = recovery.recover(outcome)
+            let (actual, state) = recovery.recover(outcome)
+            state.release()
             print_i64(deref deref actual.get())?
-            let _ = actual
+            actual.release()
         }
-        { let lease = a.checkout() catch _ => { return Ok(3) }; print_i64(deref deref lease.get())? }
-        { let lease = b.checkout() catch _ => { return Ok(4) }; print_i64(deref deref lease.get())? }
+        { let lease = a.checkout() catch _ => { return Ok(3) }; print_i64(deref deref lease.get())?; lease.release() }
+        { let lease = b.checkout() catch _ => { return Ok(4) }; print_i64(deref deref lease.get())?; lease.release() }
     }
     x = 11; y = 13; print_i64(x+y)?
     Ok(0)

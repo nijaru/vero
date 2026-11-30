@@ -1,25 +1,25 @@
 use crate::support::{Directory, expect};
 use std::process::Command;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../../examples/resources/explicit_pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_recovery/recovery.vro");
 const CONTROLS: &str = r#"
 pub struct Decision { pub allow: bool }
-pub fn scalar_control[T](good: ref bool, item: T, state: T) -> Result[T, Rejected[T]] {
+pub fn scalar_control[T, U](good: ref bool, item: T, state: U) -> Result[(T, U), Rejected[T, U]] {
     attempt(deref good, item, state)
 }
-pub fn record_control[T](good: ref Decision, item: T, state: T) -> Result[T, Rejected[T]] {
+pub fn record_control[T, U](good: ref Decision, item: T, state: U) -> Result[(T, U), Rejected[T, U]] {
     attempt(good.allow, item, state)
 }
-pub fn discard_control[T](good: ref Decision, item: T, state: T) -> void {
-    if good.allow { let _=item; let _=state } else { let _=state; let _=item }
+pub fn package_control[T, U](good: ref Decision, item: T, state: U) -> Result[Rejected[T, U], (T, U)] {
+    package(good.allow, item, state)
 }
 "#;
 
 #[test]
 fn imported_shared_controls_preserve_recovery_and_release_argument_loans() {
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("recovery.vro", format!("{RECOVERY}\n{CONTROLS}"));
     let original = include_str!("../fixtures/borrowed_lease_recovery/main.vro");
     for (name, helper, setup, argument, change) in [
@@ -68,13 +68,20 @@ fn imported_shared_controls_preserve_recovery_and_release_argument_loans() {
     let main = original
         .replace("var x = 7; var y = 9", "var x = 7; var y = 9; var control=recovery.Decision{allow:good}")
         .replace(
-            "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(deref deref actual.get())?\n            let _ = actual",
-            "recovery.discard_control(ref control, left, right); control.allow=false",
+            "let outcome = recovery.attempt(good, left, right)\n            let (actual, state) = recovery.recover(outcome)\n            state.release()\n            print_i64(deref deref actual.get())?\n            actual.release()",
+            r#"let outcome = recovery.package_control(ref control, left, right)
+            control.allow=false
+            let (item, state) = match outcome {
+                Ok(value) => { (value.item, value.state) }
+                Err(value) => { value }
+            }
+            item.release()
+            state.release()"#,
         );
-    assert!(main.contains("recovery.discard_control(ref control, left, right)"));
+    assert!(main.contains("recovery.package_control(ref control, left, right)"));
     assert!(!main.contains("recovery.recover(outcome)"));
     let file = directory.write("main.vro", main);
-    let binary = directory.build_file(&file, "discard-control");
+    let binary = directory.build_file(&file, "package-control");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -99,13 +106,15 @@ fn main()->Result[i64,IoError]{{
             let right=b.checkout() catch _=>{{return Ok(2)}}
             let outcome=scalar_control({argument},left,right)
             {between}
-            let actual=recover(outcome)
+            let (actual,state)=recover(outcome)
             {retained}
+            state.release()
             print_i64(deref deref actual.get())?
+            actual.release()
         }}
         {after}
-        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(deref deref lease.get())?}}
-        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(deref deref lease.get())?}}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(deref deref lease.get())?;lease.release()}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(deref deref lease.get())?;lease.release()}}
     }}
     x=11;y=13
     Ok(0)
@@ -196,7 +205,9 @@ fn main()->Result[i64,IoError]{{
     let right=b.checkout() catch _=>{{return Ok(2)}}
     let observer=ref deref deref left.get()
     let outcome=record_control(observer,left,right)
-    let _=recover(outcome)
+    let (item,state)=recover(outcome)
+    item.release()
+    state.release()
     Ok(0)
 }}
 "#
