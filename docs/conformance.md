@@ -715,6 +715,18 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `98693b4`, macOS arm64 passed all 1,176 locked workspace tests in both
+debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
+standalone runtime formatting and strict Clippy, local docs checks, and the
+records CLI passed. Both profiles ran the migrated boolean-region,
+`let`-`else`, and match-guard cleanup controls with unchanged output. The
+[boolean cleanup fixture](../tests/fixtures/bool_regions/cleanup_releases_backing_without_retargeting_frozen_bits.vro)
+also passed CLI check and run. A separate explicit publication test reads the
+reference installed by an ordinary call and checks that a conflicting write
+before the read rejects with `B002`. The compiler and runtime are unchanged;
+general assignment and transitive calls in `Drop` are still open. Linux and
+Miri were not rerun.
+
 At `1399e3e`, macOS arm64 passed all 1,175 locked workspace tests in both
 debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
 standalone runtime formatting and strict Clippy, local docs checks, and the
