@@ -29,6 +29,7 @@ pub(crate) enum Target {
 pub(crate) enum Site {
     Incoming(Incoming),
     Literal(Span),
+    DefaultArgument(Span, usize),
     Descriptor(Span),
     Partition(Span, usize),
     Lifetime(Span, Vec<Component>, Origin),
@@ -67,6 +68,7 @@ impl Site {
         match self {
             Site::Incoming(_) => None,
             Site::Literal(span)
+            | Site::DefaultArgument(span, _)
             | Site::Descriptor(span)
             | Site::Borrow(span)
             | Site::Adjustment(span) => Some(*span),

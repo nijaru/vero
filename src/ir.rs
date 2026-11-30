@@ -183,11 +183,17 @@ impl ScalarDefault {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) enum ParameterDefault {
+    Scalar(ScalarDefault),
+    View(Vec<u8>),
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
     pub mutable: bool,
     pub ty: Ty,
-    pub default: Option<ScalarDefault>,
+    pub default: Option<ParameterDefault>,
 }
 
 #[derive(Clone, Debug)]

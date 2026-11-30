@@ -369,6 +369,37 @@ impl<'a> FunctionChecker<'a> {
         }
     }
 
+    fn static_view(&mut self, ty: Ty, bytes: Vec<u8>, span: Span, slot: Option<usize>) -> Expr {
+        use ir::capabilities::Position;
+        let (site, position) = match slot {
+            Some(slot) => (
+                Site::DefaultArgument(span, slot),
+                Position::DefaultArgument(span, slot),
+            ),
+            None => (Site::Literal(span), Position::Expression(span, vec![])),
+        };
+        let loan = self
+            .loans
+            .issue(site, Access::Shared, Some(Target::Static), []);
+        let mut value = self.expression(ty, ExprKind::Bytes(bytes), span);
+        self.capabilities.seed(
+            position.clone(),
+            capabilities::Value {
+                supply: capabilities::Supply::real(),
+                access: Access::Shared,
+                places: BTreeSet::new(),
+                address: capabilities::Address::Exact,
+                opaque: capabilities::Opaque::None,
+                loans: [loan].into(),
+                validity: crate::check::validity::Validity::target(Target::Static),
+                derived: authority::proof::Proof::no(),
+            },
+        );
+        value.borrowing.insert(vec![], [loan]);
+        value.borrowing.locate(&[], [position]);
+        value
+    }
+
     fn mismatch(&self, span: Span, actual: &Ty, expected: &Ty) -> Diagnostic {
         Diagnostic::new(
             span,
@@ -1149,34 +1180,7 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Number(_) => self.numeric_literal(span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
             ast::ExprKind::Bytes(value) | ast::ExprKind::Text(value) => {
-                let loan = self.loans.issue(
-                    Site::Literal(span),
-                    Access::Shared,
-                    Some(Target::Static),
-                    [],
-                );
-                let mut value = self.expression(
-                    self.typing.ty(span).clone(),
-                    ExprKind::Bytes(value.clone()),
-                    span,
-                );
-                let position = ir::capabilities::Position::Expression(span, vec![]);
-                self.capabilities.seed(
-                    position.clone(),
-                    capabilities::Value {
-                        supply: capabilities::Supply::real(),
-                        access: Access::Shared,
-                        places: BTreeSet::new(),
-                        address: capabilities::Address::Exact,
-                        opaque: capabilities::Opaque::None,
-                        loans: [loan].into(),
-                        validity: crate::check::validity::Validity::target(Target::Static),
-                        derived: authority::proof::Proof::no(),
-                    },
-                );
-                value.borrowing.insert(vec![], [loan]);
-                value.borrowing.locate(&[], [position]);
-                value
+                self.static_view(self.typing.ty(span).clone(), value.clone(), span, None)
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::ContextualCase(_) => self.construct(&[], span)?,

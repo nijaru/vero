@@ -1021,17 +1021,19 @@ If evaluation exits before the call, prepared owners clean up in reverse
 completion order. After invocation, parameters clean up in reverse parameter
 order. Labels do not change borrowing or reservation eligibility.
 
-Free functions can declare boolean, integer and floating-point literal defaults,
-as in `fn scale(value: int, factor: int = 2) -> int`. The checker checks each
-literal against its declared type even if the function is never called. A
-direct named call can omit that argument or supply an override. To skip a slot
-before another supplied argument, name the later argument. A default cannot
-determine a generic argument, hold a loan, or run code.
+Free functions can declare boolean, integer, floating-point, `ByteView` and
+`TextView` literal defaults, as in `fn report(limit: int = 100, sep: TextView = ",")`.
+The checker checks each literal against its declared type even if the function is
+never called. A direct named call can omit that argument or supply an override.
+To skip a slot before another supplied argument, name the later argument. A
+default cannot determine a generic argument or run code. A view default borrows
+from static data, not from caller storage. It does not end a loan supplied by
+another argument.
 
 `vero inspect` shows the checked default on the declaration. A pointer to that
 function still has full arity: calls through pointers must supply every argument.
-Pointers, intrinsics and variant constructors remain positional. Method and trait
-defaults, static-view defaults, and computed constant defaults are not supported.
+Pointers, intrinsics and variant constructors remain positional. Method, trait
+and computed constant defaults are not supported.
 
 ### Function values
 

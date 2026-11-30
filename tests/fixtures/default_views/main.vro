@@ -1,0 +1,33 @@
+pub fn frame(label: TextView, separator: ByteView = b":\xff", ending: TextView = " ×\n") -> Result[void, IoError] {
+    print_view(label.as_bytes())?
+    print_view(separator)?
+    print_view(ending.as_bytes())
+}
+
+fn heading(label: TextView = "é") -> TextView {
+    label
+}
+
+fn static_heading() -> TextView[origin static] {
+    heading()
+}
+
+fn select[origin a](name: ByteView[origin a], fallback: ByteView[origin a] = b"fallback", use_name: bool) -> ByteView[origin a] {
+    if use_name {
+        name
+    } else {
+        fallback
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    frame(static_heading())?
+    frame("other", ending: "!\n")?
+    frame("last", separator: b"\0", ending: "\n")?
+    var bytes = Bytes.new()
+    bytes.push(65).unwrap()
+    let name = select(bytes.view(), use_name: true)
+    print_view(name)?
+    bytes.push(66).unwrap()
+    print_view(bytes.view())
+}

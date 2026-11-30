@@ -37,19 +37,16 @@ fn named_defaults_across_modules_preserve_full_arity_and_written_order() {
 
 #[test]
 fn invalid_defaults_fail_in_unused_declarations() {
+    let literal_required = "requires a literal of the declared scalar or static-view type";
     for (signature, reason) in [
-        (
-            "[T](value: T = 7u8)",
-            "requires a literal of the declared fixed scalar type",
-        ),
-        (
-            "(left: int, right: int = left)",
-            "requires a literal of the declared fixed scalar type",
-        ),
-        (
-            "(value: int = runtime())",
-            "requires a literal of the declared fixed scalar type",
-        ),
+        ("[T](value: T = 7u8)", literal_required),
+        ("(left: int, right: int = left)", literal_required),
+        ("(value: int = runtime())", literal_required),
+        (r#"(value: ByteView = "text")"#, literal_required),
+        (r#"(value: TextView = b"bytes")"#, literal_required),
+        (r#"(value: Bytes = b"owned")"#, literal_required),
+        ("(left: TextView, right: TextView = left)", literal_required),
+        ("(value: ref int = ref 1)", literal_required),
         ("(value: u8 = 256)", "outside the u8 range"),
         (
             "(value: u8 = 1i8)",
@@ -66,6 +63,54 @@ fn invalid_defaults_fail_in_unused_declarations() {
         assert_eq!(diagnostic.code, "T001", "{diagnostic:?}");
         assert!(diagnostic.message.contains(reason), "{diagnostic:?}");
     }
+}
+
+#[test]
+fn static_view_defaults_preserve_exact_bytes_and_elided_origins() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/default_views/main.vro");
+    let directory = Directory::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.as_ref())
+        .arg("run")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    expect(
+        &output,
+        0,
+        b"\xc3\xa9:\xff \xc3\x97\nother:\xff!\nlast\0\nAAB",
+        b"",
+    );
+
+    let inspection = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .args(["inspect", "--decl", "frame"])
+        .arg(&fixture)
+        .env("PATH", "/nonexistent")
+        .output()
+        .unwrap();
+    assert!(inspection.status.success(), "{inspection:?}");
+    let text = String::from_utf8(inspection.stdout).unwrap();
+    assert!(text.contains(r#" = b":\xff""#), "{text}");
+    assert!(text.contains(r#" = " \xc3\x97\n""#), "{text}");
+}
+
+#[test]
+fn omitted_static_view_does_not_discharge_the_other_possible_supplier() {
+    let source = include_str!("../fixtures/default_views/main.vro").replace(
+        "    print_view(name)?\n    bytes.push(66).unwrap()",
+        "    bytes.push(66).unwrap()\n    print_view(name)?",
+    );
+    let diagnostic = vero::check_source(&source)
+        .err()
+        .expect("conflicting append");
+    assert_eq!(diagnostic.code, "B002", "{diagnostic:?}");
+    assert!(
+        diagnostic
+            .message
+            .contains("live loan prevents conflicting storage access"),
+        "{diagnostic:?}"
+    );
 }
 
 #[test]

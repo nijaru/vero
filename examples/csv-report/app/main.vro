@@ -100,8 +100,9 @@ fn summarize[origin a](input: ByteView[origin a], start: int, width: int, select
     Ok(groups)
 }
 
-fn position_error(output: mut Stderr, label: ByteView, position: int) -> Result[void, IoError] {
-    output.write_all(label)?
+fn position_error(output: mut Stderr, label: TextView, position: int, location: TextView = " on record ") -> Result[void, IoError] {
+    output.write_all(label.as_bytes())?
+    output.write_all(location.as_bytes())?
     output.write_int(position)?
     output.write_all(b"\n")
 }
@@ -132,13 +133,13 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
                 ReportError.Syntax(syntax) => {
                     match syntax {
                         InvalidField.UnexpectedQuote(offset) => {
-                            position_error(mut output, b"unexpected quote at byte ", offset)?
+                            position_error(mut output, "unexpected quote", offset, location: " at byte ")?
                         },
                         InvalidField.UnclosedQuote(offset) => {
-                            position_error(mut output, b"unclosed quote at byte ", offset)?
+                            position_error(mut output, "unclosed quote", offset, location: " at byte ")?
                         },
                         InvalidField.ExpectedSeparator(offset) => {
-                            position_error(mut output, b"expected separator at byte ", offset)?
+                            position_error(mut output, "expected separator", offset, location: " at byte ")?
                         }
                     }
                 },
@@ -152,13 +153,13 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
                     output.write_all(b"duplicate column\n")?
                 },
                 ReportError.InvalidNumber(row) => {
-                    position_error(mut output, b"invalid integer on record ", row)?
+                    position_error(mut output, "invalid integer", row)?
                 },
                 ReportError.SumOverflow(row) => {
-                    position_error(mut output, b"sum overflow on record ", row)?
+                    position_error(mut output, "sum overflow", row)?
                 },
                 ReportError.WrongWidth(row) => {
-                    position_error(mut output, b"wrong number of fields on record ", row)?
+                    position_error(mut output, "wrong number of fields", row)?
                 }
             }
             Ok(2)

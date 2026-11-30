@@ -2,7 +2,9 @@ use super::FunctionChecker;
 use super::preparation::CallOperand;
 use crate::ast;
 use crate::check::call_header::CallHeader;
-use crate::ir::{Call, Expr, ExprKind, Passing, PreparedOperand, Ty, origins::Origin};
+use crate::ir::{
+    Call, Expr, ExprKind, ParameterDefault, Passing, PreparedOperand, Ty, origins::Origin,
+};
 use crate::source::{Diagnostic, Result, Span};
 
 fn forwarded_local(mut value: &Expr) -> Option<usize> {
@@ -891,10 +893,19 @@ impl FunctionChecker<'_> {
         }
         for &slot in slots.iter().skip(args.len()) {
             let param = &signature.params[slot];
-            let default = param.default.expect("checked omitted argument");
+            let default = param.default.as_ref().expect("checked omitted argument");
+            let ty = header.ty(&param.ty);
+            let value = match default {
+                ParameterDefault::Scalar(value) => {
+                    self.expression(ty, value.expression_kind(), span)
+                }
+                ParameterDefault::View(bytes) => {
+                    self.static_view(ty, bytes.clone(), span, Some(slot))
+                }
+            };
             delivery[slot] = values.len();
             values.push(PreparedOperand {
-                value: self.expression(param.ty.clone(), default.expression_kind(), span),
+                value,
                 storage: crate::ir::OperandStorage::Owned,
             });
         }

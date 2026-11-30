@@ -4,11 +4,14 @@ mod view;
 
 use super::{Declaration, FunctionDefinition, Names, Symbol, methods, traits};
 use crate::ir::{
-    CheckedProgram, FloatType, Param, ScalarDefault, Signature, Ty, TypeSpelling,
+    CheckedProgram, FloatType, Param, ParameterDefault, ScalarDefault, Signature, Ty, TypeSpelling,
     origins::{Bounds, Origin, Owner},
     parameters::{Parameter, Parameters, TypeRequirement},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
 use view::{
     AssociatedBound, Binder, Callable, DeclarationView, Details, Header, NamedType, Properties,
     View,
@@ -479,7 +482,31 @@ impl Context<'_> {
     }
 
     fn default_value(param: &Param) -> Option<String> {
-        Some(match (param.default?, &param.ty) {
+        let default = match param.default.as_ref()? {
+            ParameterDefault::Scalar(value) => *value,
+            ParameterDefault::View(bytes) => {
+                let mut literal = if matches!(param.ty, Ty::ByteView(_)) {
+                    String::from("b\"")
+                } else {
+                    String::from("\"")
+                };
+                for &byte in bytes {
+                    match byte {
+                        b'\n' => literal.push_str("\\n"),
+                        b'\r' => literal.push_str("\\r"),
+                        b'\t' => literal.push_str("\\t"),
+                        b'\0' => literal.push_str("\\0"),
+                        b'\\' => literal.push_str("\\\\"),
+                        b'"' => literal.push_str("\\\""),
+                        b' '..=b'~' => literal.push(char::from(byte)),
+                        _ => write!(literal, "\\x{byte:02x}").expect("write to String"),
+                    }
+                }
+                literal.push('"');
+                return Some(literal);
+            }
+        };
+        Some(match (default, &param.ty) {
             (ScalarDefault::Bool(value), Ty::Bool) => value.to_string(),
             (ScalarDefault::Int(bits), Ty::Integer(kind)) => {
                 if kind.signed() {

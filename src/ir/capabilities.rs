@@ -217,6 +217,8 @@ pub enum Position {
     // Ephemeral substitutions must not share span-only names across binders.
     Scoped(Shared<MemberScope>, Shared<Position>),
     Expression(Span, Vec<Component>),
+    // Static descriptor prepared for an omitted argument, per formal slot.
+    DefaultArgument(Span, usize),
     // Captured slot DATA must not alias either evaluated getter descriptor.
     Exchange(Span, ExchangeSide, Vec<Component>),
     // A signature-directed borrow, distinct from source operations at this span.
@@ -318,7 +320,10 @@ impl Position {
             Self::Destruction(site, target) => {
                 return site.is_repeated() || Self::repeated_storage(target);
             }
-            Self::Initialization(_) | Self::Guard(..) | Self::Address(_) => return false,
+            Self::Initialization(_)
+            | Self::Guard(..)
+            | Self::Address(_)
+            | Self::DefaultArgument(..) => return false,
         };
         path.contains(&Component::Element)
     }
