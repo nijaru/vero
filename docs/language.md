@@ -1407,13 +1407,16 @@ transfers a cursor with its document origin. Both implement the traits from
 not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
-nominal type. Aliases do not change that owner or permit another implementation.
-Targets are records or enums. Each type or origin slot must use a distinct
-implementation binder, and every binder must occur in the head. Binder order
-can differ from the nominal declaration's order. Equations and bounds must be
-valid throughout the nominal's domain; specialized heads and extra restrictions
-on that domain are not yet supported. Two implementations of the same trait
-for that nominal type overlap, regardless of binder names or order.
+nominal type. Targets are records, enums, or `ref[data] Slice[T]`. A shared
+slice has no nominal owner, so its implementation must belong to the trait's
+defining module. Aliases do not change that owner or permit another
+implementation. Each type or origin slot must use a distinct implementation
+binder, and every binder must occur in the head. Binder order can differ from
+the target's slot order. Equations and bounds must hold throughout the target's
+domain, including the shared slice's existing `T: origin data` requirement.
+Specialized heads and extra restrictions are not yet supported. Two
+implementations of the same trait for that head overlap, regardless of binder
+names or order.
 
 Dot calls prefer an inherent method, then a callable field, then an in-scope
 trait method. A trait is in scope in its defining module or when its name is
@@ -1500,8 +1503,8 @@ fn adapt[I: IntoIterator](source: I) -> I.Iter {
 
 The body moves the original parameter and returns the whole cursor. It cannot
 add another step, use a bound that makes `I` Copy, or substitute a different
-trait named `IntoIterator`. A named call fixes the nominal implementation and
-retains the selected conversion's loans.
+trait named `IntoIterator`. A named call fixes the implementation from the actual
+source type and retains the selected conversion's loans.
 
 A projection carries the trait bound declared on its associated member. With
 `type Iter: Iterator[Item = Self.Item]`, a helper can step the projected cursor:
@@ -1800,19 +1803,19 @@ leaves the loop, after cleaning up the current item. A yielded row can retain
 its document loan after the cursor is gone. The body and labeled jumps follow
 the same rules as `while`.
 
-The applicable nominal implementations are selected statically. An inherent
-method or an unrelated trait with the same name does not change the protocol.
-No import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
+The applicable implementations are selected statically. An inherent method
+or an unrelated trait with the same name does not change the protocol. No
+import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
 and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro).
 
-Import `std.iter` and use `for item in iter.elements(list.view())` to walk
-a shared slice in index order. `elements` takes a `ref[data] Slice[T]` and
-yields `ref[data] T` without copying or moving the elements. Each reference
-can outlive the cursor and retains the slice's backing loan until its last
-use. See the [affine-element example](../tests/fixtures/traits/shared_elements.vro)
-and the [histogram caller](../examples/pgm-inspect/README.md).
-The current `ByteView` type is distinct from `ref Slice[u8]`. Direct iteration
-over a `List` or a reference, blanket conversion of cursors, and generic
+Use `for item in list.view()` to walk a shared slice in index order.
+`ref[data] Slice[T]` yields `ref[data] T` without copying or moving elements.
+Each reference can outlive the cursor and retains the slice's backing loan
+until its last use. The [histogram caller](../examples/pgm-inspect/README.md)
+uses this directly. The [affine-element example](../tests/fixtures/traits/shared_elements.vro)
+shows the equivalent explicit `iter.elements` adapter.
+The current `ByteView` type is distinct from `ref Slice[u8]`. Iteration over
+`List` itself, exclusive slices, blanket conversion of cursors, and generic
 loops using only a trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression

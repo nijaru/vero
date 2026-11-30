@@ -36,5 +36,5 @@ The [CLI](cli/main.vro) reads the file; the local [raster library](raster/api.vr
 works directly on a `ByteView`. Its [header helpers](raster/decode/header.vro)
 are private to the decoding module. The [analysis](raster/decode/analyze.vro)
 checks dimensions and sample count before scanning the pixels. It allocates at
-most 256 histogram bins, then walks a shared view of those bins with
-`iter.elements(counts.view())`. The loop doesn't move the bins or copy the list.
+most 256 histogram bins, then walks a shared view with
+`for frequency in counts.view()`. The loop doesn't move the bins or copy the list.

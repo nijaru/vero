@@ -1,4 +1,3 @@
-import std.iter
 import std.alloc.AllocationError
 
 pub enum Error {
@@ -79,7 +78,7 @@ pub fn analyze(input: ByteView) -> Result[Summary, Error] {
     var bin = 0
     var most_common = 0
     var largest_count = 0
-    for frequency in iter.elements(counts.view()) {
+    for frequency in counts.view() {
         if deref frequency > largest_count {
             most_common = bin
             largest_count = deref frequency

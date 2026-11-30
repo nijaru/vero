@@ -164,12 +164,12 @@ pass through `step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item]`.
 The checked equality preserves the actual item type, including its origins.
 `for ... in` now uses those nominal conversions directly, including owned item
 cleanup and a row that can return while retaining its document loan.
-`iter.elements` uses the same protocol to traverse shared slices, including
-lists of affine elements. The [grayscale analyzer](../examples/pgm-inspect/README.md)
-uses it on a histogram. Direct collection iteration needs reference and
-blanket implementation heads. Generic loops need effect checking beyond one
-bound call. The full driver still needs declaration-owned type defaults,
-observer callables and resumable output.
+A shared slice uses the same protocol directly, including for lists of affine
+elements viewed through `list.view()`. The [grayscale analyzer](../examples/pgm-inspect/README.md)
+uses that loop on its histogram. Owned and exclusive collection iteration
+and blanket cursor conversion are separate routes. Generic loops need effect
+checking beyond one bound call. The full driver still needs declaration-owned
+type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

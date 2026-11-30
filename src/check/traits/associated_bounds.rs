@@ -131,7 +131,7 @@ impl Traits {
     }
 
     pub(super) fn check_associated_bounds(&self, program: &CheckedProgram) -> Result<()> {
-        for witnesses in program.traits.by_nominal.values() {
+        for witnesses in program.traits.by_head.values() {
             for (&trait_id, witness) in witnesses {
                 let declaration = &self.declarations[trait_id];
                 if declaration.associated_bounds.is_empty() {
@@ -160,7 +160,7 @@ impl Traits {
                         continue;
                     }
                     let supplying = &program.implementations[id];
-                    let substitution = Substitution::nominal_implementation(id, supplying, subject);
+                    let substitution = Substitution::trait_implementation(id, supplying, subject);
                     for (&member, &sibling) in &bound.equalities {
                         let member_name = &self.declarations[bound.trait_id].associated[member];
                         let sibling_name = &declaration.associated[sibling];

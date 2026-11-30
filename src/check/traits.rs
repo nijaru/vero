@@ -1,4 +1,4 @@
-//! Ordinary associated types on nominal-wide, statically selected implementations.
+//! Ordinary associated types on coherent, statically selected implementations.
 //!
 //! A trait signature is a declaration template, not an executable function. Its
 //! Self and member slots are opaque until an implementation is selected. Once
@@ -15,8 +15,8 @@ use crate::ast::{self, TypeExprKind};
 use crate::ir::{
     self, CheckedProgram, Ty,
     origins::{Bounds, Origin, Owner},
-    parameters::{Argument, Parameter, Parameters, Substitution, TypeParameter, TypeRequirement},
-    traits::{Nominal, TraitWitness},
+    parameters::{Parameter, Parameters, Substitution, TypeParameter, TypeRequirement},
+    traits::{ArgumentRef, Head, TraitWitness},
 };
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -261,23 +261,19 @@ impl<'a> Names<'a> {
                     &mut scope,
                     super::Position::Declaration,
                 )?;
-                let (nominal, type_module, type_name, args) = match &target {
-                    Ty::Record(i, args) => (
-                        Nominal::Record(*i),
-                        program.records[*i].module,
-                        &program.records[*i].name,
-                        args,
-                    ),
-                    Ty::Enum(i, args) => (
-                        Nominal::Enum(*i),
-                        program.enums[*i].module,
-                        &program.enums[*i].name,
-                        args,
-                    ),
-                    _ => return Err(limit(*span, "trait implementations on non-nominal targets")),
+                let head = Head::of(&target).ok_or_else(|| {
+                    limit(
+                        *span,
+                        "trait implementations on non-nominal targets other than shared slices",
+                    )
+                })?;
+                let type_declaration = match head {
+                    Head::Record(i) => Some((program.records[i].module, &program.records[i].name)),
+                    Head::Enum(i) => Some((program.enums[i].module, &program.enums[i].name)),
+                    Head::SharedSlice => None,
                 };
                 if !self.same_module(module, declaration.module)
-                    && !self.same_module(module, type_module)
+                    && !type_declaration.is_some_and(|(owner, _)| self.same_module(module, owner))
                 {
                     return Err(Diagnostic::new(
                         *span,
@@ -285,16 +281,16 @@ impl<'a> Names<'a> {
                         "implementation must be in the trait or type's defining module",
                     ));
                 }
-                // A nominal-wide head is a bijection of the implementation
-                // binders to the target slots, not a type or origin pattern.
+                // A head is a bijection of the implementation binders
+                // to the target slots, not a type or origin specialization.
                 let mut used = BTreeSet::new();
-                for argument in args {
+                for argument in Head::arguments(&target) {
                     let (binder, slot) = match argument {
-                        Argument::Type(Ty::Parameter(TypeParameter { owner, index })) => {
+                        ArgumentRef::Type(Ty::Parameter(TypeParameter { owner, index })) => {
                             (*owner, Parameter::Type(*index))
                         }
-                        Argument::Origin(Origin::Parameter { owner, index }) => {
-                            (*owner, Parameter::Origin(*index))
+                        ArgumentRef::Origin(Origin::Parameter { owner, index }) => {
+                            (owner, Parameter::Origin(index))
                         }
                         _ => return Err(limit(*span, "specialized trait implementation heads")),
                     };
@@ -311,8 +307,8 @@ impl<'a> Names<'a> {
                 }
                 if let Some(previous) = program
                     .traits
-                    .by_nominal
-                    .get(&nominal)
+                    .by_head
+                    .get(&head)
                     .and_then(|traits| traits.get(&trait_id))
                 {
                     return Err(
@@ -322,9 +318,24 @@ impl<'a> Names<'a> {
                 }
                 let mut bounds = Bounds::default();
                 well_formed::requirements(program, &target, &mut bounds);
-                let type_requirements =
-                    parameters::expand_requirements(program, &program.type_requirements(&target));
-                let public_equations = declaration.public && self.is_public(type_module, type_name);
+                let mut formation = program.type_requirements(&target);
+                if let Ty::Reference {
+                    origin, referent, ..
+                } = &target
+                {
+                    let Ty::Slice(item) = referent.as_ref() else {
+                        unreachable!("admitted shared sequence head");
+                    };
+                    // The actual shared slice was already formed. Its item
+                    // type-outlives requirement is not an extra impl bound.
+                    formation.push(TypeRequirement::Outlives {
+                        ty: (**item).clone(),
+                        origin: *origin,
+                    });
+                }
+                let type_requirements = parameters::expand_requirements(program, &formation);
+                let public_equations = declaration.public
+                    && type_declaration.is_none_or(|(module, name)| self.is_public(module, name));
                 scope.self_type = Some(target.clone());
                 // Register the rigid binder namespace before checking its
                 // equations, including diagnostics naming unmet obligations.
@@ -442,19 +453,14 @@ impl<'a> Names<'a> {
                         ));
                     }
                 }
-                program
-                    .traits
-                    .by_nominal
-                    .entry(nominal)
-                    .or_default()
-                    .insert(
-                        trait_id,
-                        TraitWitness {
-                            implementation: id,
-                            methods,
-                            span: *span,
-                        },
-                    );
+                program.traits.by_head.entry(head).or_default().insert(
+                    trait_id,
+                    TraitWitness {
+                        implementation: id,
+                        methods,
+                        span: *span,
+                    },
+                );
             }
         }
         self.traits.check_associated_bounds(program)
@@ -469,11 +475,16 @@ impl<'a> Names<'a> {
         qualification: Option<usize>,
         span: Span,
     ) -> Result<Option<usize>> {
-        let mut ty = ty;
-        while let Ty::Reference { referent, .. } = ty {
-            ty = referent;
+        // An actual shared slice can itself implement the trait. Keep
+        // existing dot-receiver lookup through references to nominal types.
+        let mut referred = ty;
+        while let Ty::Reference { referent, .. } = referred {
+            referred = referent;
         }
-        let candidates = program.traits.for_type(ty);
+        let candidates = program
+            .traits
+            .for_type(ty)
+            .or_else(|| program.traits.for_type(referred));
         let mut selected = None;
         let mut missing_import = None;
         for (&id, implementation) in candidates.into_iter().flatten() {
@@ -581,7 +592,7 @@ pub(super) fn instantiate_associated(
         }
         let ty = if let Some(id) = program.traits.implementation(subject, slot.trait_id) {
             let header = &program.implementations[id];
-            let substitution = Substitution::nominal_implementation(id, header, subject);
+            let substitution = Substitution::trait_implementation(id, header, subject);
             apply_associated_equation(&substitution, header, &slot.member, &mut budget, span)?
         } else {
             parameters::prove_requirements(
@@ -595,7 +606,7 @@ pub(super) fn instantiate_associated(
                 span,
             )?;
             let Ty::Parameter(subject) = subject else {
-                unreachable!("rigid witness without a nominal implementation")
+                unreachable!("rigid witness without a concrete implementation")
             };
             let source = program
                 .parameters(subject.owner)

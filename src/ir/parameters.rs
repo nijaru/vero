@@ -107,42 +107,36 @@ impl<'a> Substitution<'a> {
         }
     }
 
-    /// Invert a checked nominal-wide trait head's binder permutation.
-    pub fn nominal_implementation(
-        id: usize,
-        header: &super::Implementation,
-        actual: &'a Ty,
-    ) -> Self {
+    /// Invert a checked trait head's binder permutation.
+    pub fn trait_implementation(id: usize, header: &super::Implementation, actual: &'a Ty) -> Self {
+        use super::traits::{ArgumentRef, Head};
         let owner = Owner::Implementation(id);
-        let (formals, actuals) = match (&header.ty, actual) {
-            (Ty::Record(a, formals), Ty::Record(b, actuals))
-            | (Ty::Enum(a, formals), Ty::Enum(b, actuals))
-                if a == b =>
-            {
-                (formals, actuals)
-            }
-            _ => unreachable!("selected nominal trait head"),
-        };
-        assert_eq!(formals.len(), actuals.len(), "nominal argument arity");
+        assert_eq!(
+            Head::of(&header.ty),
+            Head::of(actual),
+            "selected trait head"
+        );
+        let formals = Head::arguments(&header.ty);
+        let actuals = Head::arguments(actual);
         let mut types = vec![None; header.parameters.types.len()];
         let mut origins = vec![None; header.parameters.origins.len()];
-        for (formal, actual) in formals.iter().zip(actuals) {
+        for (formal, actual) in formals.zip(actuals) {
             match (formal, actual) {
-                (Argument::Type(Ty::Parameter(parameter)), Argument::Type(ty))
+                (ArgumentRef::Type(Ty::Parameter(parameter)), ArgumentRef::Type(ty))
                     if parameter.owner == owner =>
                 {
                     types[parameter.index] = Some(ty);
                 }
                 (
-                    Argument::Origin(Origin::Parameter {
+                    ArgumentRef::Origin(Origin::Parameter {
                         owner: binder,
                         index,
                     }),
-                    Argument::Origin(origin),
-                ) if *binder == owner => {
-                    origins[*index] = Some(*origin);
+                    ArgumentRef::Origin(origin),
+                ) if binder == owner => {
+                    origins[index] = Some(origin);
                 }
-                _ => unreachable!("checked nominal-wide trait binder"),
+                _ => unreachable!("checked trait binder"),
             }
         }
         Self {

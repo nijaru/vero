@@ -187,11 +187,11 @@ impl<'a> FunctionChecker<'a> {
         };
         let method = relay.method;
         let subject = self.inference.ty(&wrapper.types[method.subject]);
-        if !matches!(subject, Ty::Record(..) | Ty::Enum(..)) {
+        if crate::ir::traits::Head::of(&subject).is_none() {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "a bound method relay needs a fixed nominal subject at the calling boundary",
+                "a bound method relay needs a fixed implementation head at the calling boundary",
             ));
         }
         let (selected, types, mut origins) =

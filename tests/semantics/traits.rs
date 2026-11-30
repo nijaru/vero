@@ -520,38 +520,127 @@ fn main() {
 
 const SHARED_ELEMENTS: &str = include_str!("../fixtures/traits/shared_elements.vro");
 
+fn shared_slice_sources() -> [(&'static str, String); 2] {
+    let direct = SHARED_ELEMENTS.replace("iter.elements(list.view())", "list.view()");
+    assert_ne!(direct, SHARED_ELEMENTS);
+    [("adapter", SHARED_ELEMENTS.into()), ("direct", direct)]
+}
+
 #[test]
 fn shared_slice_iteration_does_not_acquire_affine_elements() {
     let directory = Directory::new();
-    let binary = directory.build(SHARED_ELEMENTS, "shared-elements");
-    expect(
-        &Command::new(binary).output().unwrap(),
-        0,
-        b"2\n4\n7\n",
-        b"",
-    );
+    for (name, source) in shared_slice_sources() {
+        let binary = directory.build(&source, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"2\n4\n7\n",
+            b"",
+        );
+    }
 }
 
 #[test]
 fn a_shared_element_returned_from_a_loop_still_protects_the_list() {
     let directory = Directory::new();
-    let source = SHARED_ELEMENTS.replace(
-        "    assert(held.value == 2)\n    list.push(Cell {value: 7})",
-        "    list.push(Cell {value: 7})\n    assert(held.value == 2)",
+    for (name, original) in shared_slice_sources() {
+        let source = original.replace(
+            "    assert(held.value == 2)\n    list.push(Cell {value: 7})",
+            "    list.push(Cell {value: 7})\n    assert(held.value == 2)",
+        );
+        let site = source
+            .lines()
+            .position(|line| line.contains("value: 7"))
+            .unwrap()
+            + 1;
+        assert_ne!(source, original);
+        let path = directory.write(&format!("{name}.vro"), source);
+        reject_file(&path, &format!(":{site}:5: B002: live loan"));
+    }
+}
+
+#[test]
+fn shared_slice_witnesses_keep_the_actual_item_type_and_origin() {
+    let directory = Directory::new();
+    let source = r#"
+import std.iter
+import iter.IntoIterator
+
+type View[T, origin data] = ref[data] Slice[T]
+trait BorrowFirst {
+    type Item
+    fn first_item(self: Self) -> Self.Item
+}
+impl [T, origin data] BorrowFirst for View[T, origin data] {
+    type Item = ref[data] T
+    fn first_item(self: Self) -> Self.Item { ref self[0] }
+}
+
+fn adapt[I: IntoIterator](source: I) -> I.Iter { source.into_iter() }
+fn step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] { cursor.next() }
+
+fn first[origin data](view: View[int, origin data]) -> ref[data] int {
+    let from_dot = view.first_item()
+    let from_qualified = BorrowFirst.first_item(self: view)
+    var cursor = adapt(view)
+    let from_step = step[View[int, origin data]](mut cursor).unwrap()
+    assert(deref from_dot == deref from_qualified)
+    from_step
+}
+
+fn main() {
+    var values = List[int].new()
+    values.push(65)
+    let held = first(values.view())
+    assert(deref held == 65)
+    values.push(66)
+    assert(values.len() == 2)
+}
+"#;
+    let binary = directory.build(source, "shared-slice-witnesses");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let early = source.replace(
+        "    assert(deref held == 65)\n    values.push(66)",
+        "    values.push(66)\n    assert(deref held == 65)",
     );
-    let site = source
+    assert_ne!(early, source);
+    let site = early
         .lines()
-        .position(|line| line.contains("value: 7"))
+        .position(|line| line.contains("push(66)"))
         .unwrap()
         + 1;
-    assert_ne!(source, SHARED_ELEMENTS);
-    let path = directory.write("held.vro", source);
-    let error = vero::compile(&path)
-        .err()
-        .expect("growth conflicts with held element");
-    assert!(
-        error.contains(&format!(":{site}:5: B002: live loan")),
-        "{error}"
+    let path = directory.write("early-growth.vro", early);
+    reject_file(&path, &format!(":{site}:5: B002: live loan"));
+}
+
+#[test]
+fn shared_slice_heads_are_coherent_and_unspecialized() {
+    reject(
+        r#"
+trait T {}
+type View[Item, origin d] = ref[d] Slice[Item]
+impl[origin d, Item] T for ref[d] Slice[Item] {}
+impl[Item, origin d] T for View[Item, origin d] {}
+"#,
+        "T001: overlapping trait implementation",
+    );
+    reject(
+        "trait T {}\nimpl[origin d] T for ref[d] Slice[int] {}",
+        "T010: specialized trait implementation heads not supported yet",
+    );
+    reject(
+        "trait T {}\nimpl[A,B,origin d] T for ref[d] Slice[A] {}",
+        "T001: unconstrained trait implementation parameter",
+    );
+    let directory = Directory::new();
+    directory.write("source.vro", "pub trait T {}");
+    let path = directory.write(
+        "orphan.vro",
+        "import \"source.vro\" as source\nimpl[origin d,Item] source.T for ref[d] Slice[Item] {}",
+    );
+    reject_file(
+        &path,
+        "N003: implementation must be in the trait or type's defining module",
     );
 }
 

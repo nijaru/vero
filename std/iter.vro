@@ -32,6 +32,15 @@ impl [origin data, T] IntoIterator for Elements[origin data, T] {
     }
 }
 
+impl [origin data, T] IntoIterator for ref[data] Slice[T] {
+    type Item = ref[data] T
+    type Iter = ElementCursor[origin data, T]
+
+    fn into_iter(self: Self) -> Self.Iter {
+        ElementCursor {view: self, index: 0}
+    }
+}
+
 impl [origin data, T] Iterator for ElementCursor[origin data, T] {
     type Item = ref[data] T
 
