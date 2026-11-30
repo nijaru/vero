@@ -2,7 +2,7 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
-const CAPTURED: &str = r#"fn[ref key](bytes: ref Slice[u8]) -> bool {
+const CAPTURED: &str = r#"fn[ref key](bytes: ref[data] Slice[u8]) -> bool {
         bytes.len() != 0 and bytes[0] == key
     }"#;
 
@@ -21,18 +21,21 @@ fn snapshot_search_matches_a_named_callable_and_lends_from_the_image_only() {
         include_str!("../../examples/fixed-page/header.vro"),
     );
     let named = r#"
-pub struct MatchByte { key: u8 }
+pub struct MatchByte[origin data] { key: u8 }
 
-impl MatchByte {
-    pub fn call(self: ref Self, bytes: ref Slice[u8]) -> bool {
+impl[origin data] MatchByte[origin data] {
+    pub fn call(self: ref Self, bytes: ref[data] Slice[u8]) -> bool {
         bytes.len() != 0 and bytes[0] == self.key
     }
 }
 "#;
     assert_eq!(source.matches(CAPTURED).count(), 1);
     let nominal = source
-        .replace(CAPTURED, "MatchByte {key}")
-        .replace("fn find_first(", &format!("{named}\nfn find_first("));
+        .replace(
+            &format!("let accepts = {CAPTURED}"),
+            "let accepts: MatchByte[origin data] = MatchByte {key}",
+        )
+        .replace("fn find_first[", &format!("{named}\nfn find_first["));
     let snapshot = source.replace("fn[ref key]", "fn[key]");
     for (source, variant) in [
         (source, "shared"),
@@ -192,11 +195,6 @@ fn explicit_capture_list_does_not_grant_other_access_or_erase_the_environment() 
             "fn f() { let x = Bytes.new(); let _ = fn[x]() -> int { x.len() } }",
             "T010",
             "capture needs a closed Copy value or one shared descriptor",
-        ),
-        (
-            "fn f[origin a](input: ref[a] int) { let x = 1; let _ = fn[x]() -> int { x } }",
-            "T010",
-            "cannot fix enclosing type or origin binders",
         ),
     ] {
         let error = check_source(source).err().expect(source);

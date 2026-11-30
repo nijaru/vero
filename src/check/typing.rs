@@ -1116,7 +1116,9 @@ impl Elaborator<'_> {
                     self.deferred(span)
                 } else {
                     arguments.reverse();
-                    Ty::Record(record, arguments)
+                    let mut lexical = self.flow.environments[&span].lexical.clone();
+                    lexical.extend(arguments);
+                    Ty::Record(record, lexical)
                 }
             }
             ast::ExprKind::Closure(closure) => {

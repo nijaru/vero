@@ -46,6 +46,8 @@ pub(super) struct Flow {
 
 pub(super) struct EnvironmentSite {
     pub record: usize,
+    pub lexical: Vec<crate::ir::parameters::Argument>,
+    pub origin_prefix: usize,
     pub fields: Vec<Span>,
 }
 

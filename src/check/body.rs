@@ -107,7 +107,7 @@ impl Prepared {
                 .map(|(index, &site)| {
                     let origin = Origin::Parameter {
                         owner: crate::ir::origins::Owner::Record(environment.record),
-                        index,
+                        index: environment.origin_prefix + index,
                     };
                     let ty = match self.typing.ty(site).clone() {
                         Ty::Reference {

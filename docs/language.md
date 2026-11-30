@@ -1260,9 +1260,12 @@ Write the input and result types, without defaults. The environment is stored
 inline and supports direct calls. It can capture closed Copy values and
 individual shared descriptors, including byte or text views. The borrowed
 target of a captured reference can be affine, but must have no embedded loans
-or free non-static origins. It does not yet fix enclosing type or named origin
-binders, infer captures, permit exclusive or affine value captures, or satisfy
-general callable bounds.
+or free non-static origins. A literal can use enclosing type and origin binders;
+these arguments are fixed when the environment is built, not inferred fresh
+from a later call. Invocation origins elided in the literal's written inputs
+remain fresh. Capturing an opaque type parameter by value, inferred captures,
+exclusive or affine value captures, and general callable bounds are not
+implemented.
 
 ### Patterns and partial ownership
 

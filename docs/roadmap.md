@@ -668,9 +668,10 @@ uses a local comparator without capturing the receiver. The
 or an explicit shared capture to select the first matching payload. Both
 return the same range as the public nominal callable refactor and keep the
 original image borrowed until the last use. Capturing a shared descriptor by
-value preserves its target across source-slot reassignment. Extend this route
-to embedded loan graphs, mutable and affine value captures, and interoperable
-callable bounds. Preserve the declared call and cleanup
+value preserves its target across source-slot reassignment. The page predicate
+uses the enclosing image origin; a later call cannot substitute a shorter input
+for that origin. Extend this route to embedded loan graphs, mutable and affine
+value captures, and interoperable callable bounds. Preserve the declared call and cleanup
 contracts without private callee knowledge or heap promotion.
 
 Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)

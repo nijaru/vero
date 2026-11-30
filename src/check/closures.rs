@@ -10,7 +10,7 @@ use crate::{
         CheckedProgram, Param, Record, Ty,
         loans::Access,
         origins::{Origin, Owner},
-        parameters::{Argument, Parameter, Parameters},
+        parameters::{Argument, Parameter, Parameters, TypeParameter},
     },
     source::{Diagnostic, Result},
 };
@@ -62,25 +62,11 @@ pub(super) fn resolve<'a>(
             let syntax = &site.closure.function;
             let enclosing = &program.signatures[owner];
             let captures = &site.closure.captures;
-            if !captures.is_empty()
-                && (!enclosing.parameters.types.is_empty()
-                    || enclosing
-                        .parameters
-                        .origins
-                        .iter()
-                        .any(|name| !name.is_empty()))
-            {
-                return Err(Diagnostic::new(
-                    syntax.span,
-                    "T010",
-                    "capturing closures currently cannot fix enclosing type or origin binders",
-                ));
-            }
             if !enclosing.parameters.associated.is_empty() {
                 return Err(Diagnostic::new(
                     syntax.span,
                     "T010",
-                    "fn[] currently requires an enclosing signature without projected bound types",
+                    "closure literal currently requires an enclosing signature without projected bound types",
                 ));
             }
             if syntax.result.is_none() || syntax.params.iter().any(|p| p.default.is_some()) {
@@ -92,14 +78,9 @@ pub(super) fn resolve<'a>(
             }
             let id = definitions.len();
             let implementation = enclosing.implementation_scope();
-            let (mut scope, parameters) = if captures.is_empty() {
-                Scope::closure(id, owner, enclosing)?
-            } else {
-                // Do not turn creation-time origin binders into fresh
-                // invocation arguments. This first route cannot mention
-                // enclosing binders and needs no captured origin identity.
-                Scope::function(id, &Default::default(), &[])?
-            };
+            let lexical_types = enclosing.parameters.types.len();
+            let lexical_origins = enclosing.parameters.origins.len();
+            let (mut scope, parameters) = Scope::closure(id, owner, enclosing)?;
             if let Some(implementation) = implementation {
                 scope.implementation_types(program, implementation);
             }
@@ -116,7 +97,7 @@ pub(super) fn resolve<'a>(
             program.signatures[id].lexical_implementation = implementation;
             if !captures.is_empty() {
                 let record = program.records.len();
-                let origins = captures.len();
+                let origins = lexical_origins + captures.len();
                 let fields = captures
                     .iter()
                     .rev()
@@ -129,10 +110,16 @@ pub(super) fn resolve<'a>(
                     module,
                     name: format!("<closure {id}>"),
                     parameters: Parameters {
+                        types: (0..lexical_types)
+                            .map(|index| format!("$lexical{index}"))
+                            .collect(),
                         origins: (0..origins)
                             .map(|index| format!("$capture{index}"))
                             .collect(),
-                        order: (0..origins).map(Parameter::Origin).collect(),
+                        order: (0..lexical_types)
+                            .map(Parameter::Type)
+                            .chain((0..origins).map(Parameter::Origin))
+                            .collect(),
                         ..Default::default()
                     },
                     bounds: Default::default(),
@@ -149,21 +136,33 @@ pub(super) fn resolve<'a>(
                     must_use: false,
                 });
                 let signature = &mut program.signatures[id];
-                let owner = Owner::Function(id);
+                let method_owner = Owner::Function(id);
                 let index = signature.parameters.origins.len();
-                let receiver = Origin::Parameter { owner, index };
+                let receiver = Origin::Parameter {
+                    owner: method_owner,
+                    index,
+                };
                 signature.parameters.origins.push(String::new());
-                let arguments = (0..origins)
-                    .map(|offset| {
-                        let capture = Origin::Parameter {
-                            owner,
-                            index: index + 1 + offset,
-                        };
-                        signature.parameters.origins.push(String::new());
-                        signature.bounds.require(capture, receiver);
-                        Argument::Origin(capture)
-                    })
-                    .collect();
+                let mut arguments = lexical_arguments(id, lexical_types, lexical_origins);
+                arguments.extend((0..captures.len()).map(|offset| {
+                    let capture = Origin::Parameter {
+                        owner: method_owner,
+                        index: index + 1 + offset,
+                    };
+                    signature.parameters.origins.push(String::new());
+                    Argument::Origin(capture)
+                }));
+                let environment = Ty::Record(record, arguments);
+                // The synthetic shared receiver obeys ordinary reference
+                // formation, including phantom lexical type/origin slots.
+                let mut formation = Scope::body(id, &signature.parameters.origins);
+                formation.require_type_outlives(&environment, receiver);
+                for (longer, shorter) in formation.requirements.iter() {
+                    signature.bounds.require(longer, shorter);
+                }
+                signature
+                    .type_requirements
+                    .extend(formation.type_requirements);
                 signature.params.insert(
                     0,
                     Param {
@@ -172,14 +171,21 @@ pub(super) fn resolve<'a>(
                         ty: Ty::Reference {
                             origin: receiver,
                             access: Access::Shared,
-                            referent: Box::new(Ty::Record(record, arguments)),
+                            referent: Box::new(environment),
                         },
                         default: None,
                     },
                 );
                 names.register_environment_call(record, id, module);
-                flow.environments
-                    .insert(syntax.span, EnvironmentSite { record, fields });
+                flow.environments.insert(
+                    syntax.span,
+                    EnvironmentSite {
+                        record,
+                        lexical: lexical_arguments(owner, lexical_types, lexical_origins),
+                        origin_prefix: lexical_origins,
+                        fields,
+                    },
+                );
             }
             definitions.push(FunctionDefinition {
                 module,
@@ -192,4 +198,14 @@ pub(super) fn resolve<'a>(
         flows.push(flow);
     }
     Ok(flows)
+}
+
+// Fixed lexical arguments are part of the environment's checked identity.
+// Invocation only opens the remaining written/implicit input origins.
+fn lexical_arguments(function: usize, types: usize, origins: usize) -> Vec<Argument> {
+    let owner = Owner::Function(function);
+    (0..types)
+        .map(|index| Argument::Type(Ty::Parameter(TypeParameter { owner, index })))
+        .chain((0..origins).map(|index| Argument::Origin(Origin::Parameter { owner, index })))
+        .collect()
 }
