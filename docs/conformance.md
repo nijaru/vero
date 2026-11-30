@@ -763,14 +763,29 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f4ba60b | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | f4ba60b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | f4ba60b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 8b3fa4b | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 8b3fa4b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 8b3fa4b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At `f4ba60b`, all three routes passed 1,293 locked workspace tests per profile,
+At `8b3fa4b`, all three routes passed 1,298 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
-above. The [writable bound fixtures](../tests/fixtures/traits/bound_writable)
+above. The [generic byte writer fixtures](../tests/fixtures/traits/projected_write)
+print `XYZ\n1\nAAB` with a named refusal payload and `1\n2\nXYZ\nA\nAaBb`
+when the second write refuses after swapping two backing views. A first-write
+refusal instead prints `0\n1\nXYZ\nB\nAaBb`: the second write never runs.
+The independent request can grow while the error is live. Checker-only B002
+rejects growing an eligible error backing early; B003 rejects making the
+fresh request the older error view. The CSV diagnostic helper uses the same
+generic call sequence and keeps its exact stderr and status when refactored to
+concrete `Stderr`. A separate macOS CLI control in both profiles printed `AAB`
+when the first write populated an initially empty field from an existing shared
+referent and the second returned that view; earlier growth rejected with B002.
+Runtime source did not change; Miri was not rerun.
+
+At `f4ba60b`, all three routes passed 1,293 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the applicable
+CLI checks. The [writable bound fixtures](../tests/fixtures/traits/bound_writable)
 print `12\nBAaBb` when a trait method swaps the receiver's two shared views and
 `12\nAAaBb` when a helper with the same signature leaves them in place. Both
 keep both candidate backings borrowed until the extracted view's last use; an
