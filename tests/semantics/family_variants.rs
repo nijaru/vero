@@ -6,6 +6,7 @@ use vero::check_source;
 
 const POOL: &str = r#"
 pub struct Pool[T] { free: Result[T, i64] }
+@must_use
 pub struct Lease[origin p, T] { pool: mut[p] Pool[T], item: Result[T, i64] }
 impl[T] Pool[T] {
     pub fn new(item: T) -> Pool[T] { Pool[T] { free: Ok(item) } }
@@ -23,13 +24,13 @@ impl[origin p, T] Lease[origin p, T] {
     pub fn get_mut[origin s](self: mut[s] Lease[origin p, T]) -> mut[s] T {
         match mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
-    pub fn detach(var self: Lease[origin p, T]) -> Result[T, i64] {
-        replace(mut self.item, Err(0))
+    pub fn detach(self: Lease[origin p, T]) -> Result[T, i64] {
+        let Lease {pool: _, item} = self
+        item
     }
-}
-impl[origin p, T] Drop for Lease[origin p, T] {
-    fn drop(self: mut Lease[origin p, T]) -> void {
-        self.pool.free = replace(mut self.item, Err(0))
+    pub fn release(self: Lease[origin p, T]) {
+        let Lease {pool, item} = self
+        pool.free = item
     }
 }
 "#;
@@ -286,7 +287,7 @@ fn pool_getter_borrows_cannot_outlive_or_mutate_through_shared_carrier_storage()
 }
 
 #[test]
-fn known_pair_cleanup_keeps_each_selected_family_slot_conditional() {
+fn known_pair_release_preserves_each_selected_family_slot() {
     let directory = Directory::new();
     let source = format!(
         r#"{POOL}
@@ -304,17 +305,21 @@ fn main()->Result[i64,IoError] {{
         let right=match second.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(2)}} }}
         print_view(left.get().view())?
         print_view(b"\n")?
-        let pair=pair(left,right)
+        let Pair{{left,right}}=pair(left,right)
+        left.release()
+        right.release()
     }}
     {{
         let left=match first.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(3)}} }}
         print_view(left.get().view())?
         print_view(b"\n")?
+        left.release()
     }}
     {{
         let right=match second.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(4)}} }}
         print_view(right.get().view())?
         print_view(b"\n")?
+        right.release()
     }}
     Ok(0)
 }}
@@ -339,7 +344,7 @@ fn main()->Result[i64,IoError] {{
 }
 
 #[test]
-fn pool_lease_drop_returns_borrowed_resources_and_detach_destroys_once() {
+fn result_lease_release_detach_and_abandon_have_distinct_cleanup() {
     let source = format!(
         "{POOL}{}",
         r#"
@@ -354,6 +359,7 @@ fn main() -> i64 {
             var lease = item
             let _=print_i64(deref lease.get())
             deref lease.get_mut() = 5
+            lease.release()
         }, Err(error) => {}
     }
     let Pool { free: scalar } = move values
@@ -366,10 +372,11 @@ fn main() -> i64 {
             let _=print_i64(deref deref lease.get())
             deref deref lease.get_mut() = 8
             let _=print_i64(deref deref lease.get())
+            lease.release()
         }, Err(error) => {}
     }
     match pool.checkout() {
-        Ok(lease) => { let _=print_i64(deref deref lease.get()) }, Err(error) => { return 1 }
+        Ok(lease) => { let _=print_i64(deref deref lease.get()); lease.release() }, Err(error) => { return 1 }
     }
     let Pool { free: free } = move pool
     match free { Ok(value) => { deref value = 9 }, Err(error) => {} }
@@ -384,8 +391,8 @@ fn main() -> i64 {
     var drops = 0
     {
         var edits = Pool.new(Edit { count: mut drops })
-        { let lease = edits.checkout() }
-        { let lease = edits.checkout() }
+        match edits.checkout() { Ok(lease) => { lease.release() }, Err(_) => { return 2 } }
+        match edits.checkout() { Ok(lease) => { lease.release() }, Err(_) => { return 2 } }
     }
     let _=print_i64(drops)
     let detached = {
@@ -396,6 +403,12 @@ fn main() -> i64 {
     }
     match detached { Ok(value) => { deref value = 12 }, Err(error) => { return 1 } }
     let _=print_i64(n)
+    var abandoned=0
+    var edits=Pool.new(Edit{count:mut abandoned})
+    match edits.checkout() { Ok(lease) => { drop(lease) }, Err(_) => { return 3 } }
+    match edits.checkout() { Ok(lease) => { drop(lease); return 4 }, Err(_) => {} }
+    drop(edits)
+    if abandoned != 1 { return 5 }
     0
 }
 "#

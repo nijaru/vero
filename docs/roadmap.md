@@ -567,10 +567,10 @@ projections remain outside the baseline.
    order. Larger inventories and custom cleanup effects need further proof.
    Direct descriptor assignment, List insertion, and initialized exchange in
    a destructor now reject possible loan publication into surviving storage.
-   The independent Option
-   pool controls and record and tuple extraction tests release explicitly, as
-   do imported recovery, shared-control, and diagnostic tests for borrowed,
-   observing, mutable plain-data, and writable-message routes. Boolean, early-exit
+   The standalone Result and Option pool controls release explicitly. So
+   do record and tuple extraction, imported recovery, shared-control, and
+   diagnostic tests for borrowed, observing, mutable plain-data, and
+   writable-message routes. Boolean, early-exit
    declaration, and match-guard timing tests observe scalar writes rather
    than publishing loans from cleanup. Field and packed-collection
    publication tests use ordinary consuming calls alongside independent
