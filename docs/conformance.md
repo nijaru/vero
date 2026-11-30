@@ -754,10 +754,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1a1bf1f | Stable 1.100.1 / 23.1.6 | Required gates, records and grayscale project CLIs, and shared slice iteration |
-| Linux arm64 | 1a1bf1f | Stable 1.100.1 / 23.1.2 | Required gates and the same project and iterator checks in Debian 13 on OrbStack |
+| macOS arm64 | 7511e31 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and named scalar defaults |
+| Linux arm64 | 7511e31 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `7511e31`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,226
+locked workspace tests per profile, plus workspace and standalone runtime
+formatting and strict Clippy. The records CLI and project test passed, and the
+grayscale CLI retained its exact output. The CSV report printed `"a",2` in
+count mode with the omitted argument and `"a",5` when summing an explicitly
+selected column, with the corresponding CSV headers and no stderr. The
+[default argument fixture](../tests/fixtures/default_arguments/main.vro)
+checks signed, unsigned, floating-point and boolean defaults, written operand
+order, and cleanup of a prepared owner when a later argument returns. Changing
+the imported scale default from 2 to 5 changed only the omitted call; the
+full-arity pointer call was unchanged. Tool-free inspection showed the checked
+value in text and JSON; checker-only `T001` rejected omitting a pointer argument.
+Linux x86-64 and Miri were not rerun.
 
 At `1a1bf1f`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,223
 locked workspace tests per profile, workspace and standalone runtime formatting
