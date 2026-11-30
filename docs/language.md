@@ -367,8 +367,8 @@ can retain an affine opaque occurrence, including an unbounded input population.
 cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
-Occurrences with owned hooks still invalidate tags and writable contents; published
-children and backing loans survive when retained. There is no ready-on-void or
+Under the legacy hook effect model, occurrences with owned hooks still invalidate
+tags and writable contents. Loans in surviving slots remain. There is no ready-on-void or
 release-on-Drop promise. Unqualified reference inventories and possibly retained affine
 outputs do not qualify for this occurrence-isolation rule.
 
@@ -1503,7 +1503,7 @@ through Result and `?`, without Copy/static bounds or a ban on Drop. Every eligi
 supplier contributes its full graph, loans, guards, and call obligations.
 Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
 projecting T or rechecking its specialized body. Its outer call still checks the
-actual input envelope and retains any hidden Drop publication. Mutable generic helpers
+actual input envelope and applies legacy implicit hook effects. Mutable generic helpers
 may also forward, insert into, and exchange a whole `List[T]`, including supported
 known Exclusive member graphs and nested whole-T collections within the limits above.
 Complete population updates keep every eligible supplier, rather than a private
@@ -2437,8 +2437,7 @@ Drop implementations may bind nominal type and origin parameters and must cover
 all nominal instantiations under exactly the nominal requirements, with an independent
 elided receiver origin. Conditional/specialized implementations are unsupported.
 Closed generic hooks are instantiated for supported types and follow the same
-whole-value cleanup rules, including supplier-backed finite variant publication.
-Repeated/element and grounded-publication limits above also apply to hook interfaces.
+whole-value cleanup rules.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
 is partly enforced. Direct assignment (including aggregates and opaque
 parameters), `List.push`, `List.try_push`, `replace`, and `swap` reject in a hook when
@@ -2449,8 +2448,9 @@ modified. Named and `fnptr` calls also reject when an argument, including an
 owned record or collection, can reach surviving writable storage that may
 hold loans. Shared access does not expose writable descendants. The check
 uses the acquired argument types and reachable storage, not the callee body.
-The checker still tracks legacy implicit hook effects. Interior-mutability
-and erased-callable routes are not yet implemented. Use explicit release to return a borrowing resource to
+The checker still tracks legacy implicit hook effects, including supplier-backed
+finite variant publication. Interior-mutability and erased-callable routes are
+not yet implemented. Use explicit release to return a borrowing resource to
 surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
@@ -2595,7 +2595,7 @@ remain plain.
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts, related move/borrow locations, and declaration-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

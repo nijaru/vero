@@ -719,6 +719,27 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `1e67078`, macOS arm64 passed all 1,185 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting and strict
+Clippy for the workspace and standalone runtime, local docs checks, and the
+records CLI passed. Both profiles ran the [local and dying assignment control](../tests/fixtures/drop/aggregate_assignment.vro)
+and the resident-lending and explicit-release controls with exact output.
+Checker-only cases matched `B005` at the three aggregate or opaque assignment
+targets and at the retired Pool's write. The two held-checkout cases still
+reject with `B002`. Legacy implicit hook routing is unchanged. Linux and Miri
+were not rerun.
+
+At `1a97f3f`, macOS arm64 passed all 1,183 locked workspace tests in both
+profiles with the same toolchain. Formatting, strict Clippy, local docs checks,
+and the records CLI passed. All ten suites that used the shared publishing Pool
+now use the [resident pool fixture](../tests/fixtures/resident_pool.vro).
+Both profiles matched the affine constructor, four conditional List-forwarding
+cases, and nested lending traces; the live-recheckout negatives remain
+checker-only. A scratch debug workspace also passed all 1,183 tests with the
+whole-pool resident representation, explicit liveness controls and the
+aggregate assignment guard. This commit did not change the production checker
+or runtime. Linux and Miri were not rerun.
+
 At `076f696`, macOS arm64 passed all 1,183 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
 workspace and standalone runtime Clippy, local docs checks, and the records
