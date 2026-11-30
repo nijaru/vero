@@ -514,13 +514,6 @@ impl Elaborator<'_> {
                 if let Some(contract) =
                     crate::check::traits::shared_requirement(self.values.program, method, *subject)
                 {
-                    if explicit.is_some() {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T010",
-                            "explicit origins on shared bound calls are not supported yet",
-                        ));
-                    }
                     let slots = argument_slots(
                         &self.values.program.trait_signatures[method.requirement].params,
                         1,
@@ -531,7 +524,7 @@ impl Elaborator<'_> {
                     return self.shared_bound_call(
                         (method, contract),
                         (receiver_ty, method_callee.span),
-                        (args, slots),
+                        (args, slots, explicit),
                         span,
                         expected,
                         admitted,
@@ -820,12 +813,16 @@ impl Elaborator<'_> {
         &mut self,
         (method, contract): (crate::ir::traits::BoundMethod, crate::ir::PointerContract),
         (receiver, receiver_site): (Ty, Span),
-        (args, slots): (&[ast::Expr], Vec<usize>),
+        (args, slots, explicit): (&[ast::Expr], Vec<usize>, Option<&[ast::TypeArg]>),
         span: Span,
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        use crate::ir::origins::Origin;
+        use crate::check::{parameters::Scope, types::Position};
+        use crate::ir::{
+            origins::{Origin, Owner},
+            parameters::{Argument, Parameter},
+        };
         if slots.is_empty() && args.len() + 1 != contract.params.len() {
             return Err(Diagnostic::new(
                 span,
@@ -837,7 +834,7 @@ impl Elaborator<'_> {
                 ),
             ));
         }
-        let origins = (0..contract.origin_count)
+        let mut origins = (0..contract.origin_count)
             .map(|index| {
                 let binder = Origin::Bound { depth: 0, index };
                 if contract.bounds.outlives(binder, Origin::Static) {
@@ -847,7 +844,50 @@ impl Elaborator<'_> {
                 }
             })
             .collect::<Vec<_>>();
+        let owner = Owner::TraitMethod(method.requirement);
+        let declaration = self.values.program.parameters(owner);
+        // Only written method binders take explicit arguments. The structural
+        // contract also opens elided operands and the receiver's borrow.
+        if let Some(explicit) = explicit {
+            let mut scope = Scope::checked_body(self.values.program, self.values.function);
+            let resolved = self.values.names.type_arguments(
+                self.values.program,
+                self.values.module,
+                owner,
+                Some(explicit),
+                &mut scope,
+                Position::Local,
+                span,
+            )?;
+            for (parameter, argument) in declaration.order.iter().zip(resolved.values) {
+                let (Parameter::Origin(index), Argument::Origin(origin)) = (parameter, argument)
+                else {
+                    unreachable!("shared bound requirements only declare origins")
+                };
+                if !matches!(origin, Origin::Inferred { .. }) {
+                    origins[*index] = origin;
+                }
+            }
+        }
         let opened = contract.open(&origins);
+        let visible = opened
+            .params
+            .iter()
+            .chain([&opened.result])
+            .flat_map(crate::check::types::embedded_origins)
+            .collect::<BTreeSet<_>>();
+        let applications = declaration
+            .order
+            .iter()
+            .filter_map(|parameter| {
+                let Parameter::Origin(index) = parameter else {
+                    unreachable!("shared bound requirements only declare origins")
+                };
+                let origin = origins[*index];
+                (matches!(origin, Origin::Inferred { .. }) && !visible.contains(&origin))
+                    .then_some(origin)
+            })
+            .collect();
         let application = crate::check::value_types::TypeUse {
             span,
             application: crate::check::type_application::TypeApplication {
@@ -856,6 +896,7 @@ impl Elaborator<'_> {
                 type_requirements: opened.type_requirements,
                 obligations: crate::check::type_application::Obligations {
                     requirements: opened.bounds,
+                    applications,
                     ..Default::default()
                 },
             },

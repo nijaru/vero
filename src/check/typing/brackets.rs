@@ -42,6 +42,17 @@ impl Elaborator<'_> {
                         if self.values.program.records[*id].fields.iter().any(|field| field.name == *name))
                     {
                         false
+                    } else if let Ty::Parameter(subject) = head {
+                        self.values
+                            .names
+                            .bound_member(
+                                self.values.program,
+                                self.values.function,
+                                *subject,
+                                name,
+                                base.span,
+                            )?
+                            .is_some()
                     } else {
                         self.values
                             .names

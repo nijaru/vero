@@ -1416,8 +1416,10 @@ order, and an argument that exits cancels the call. The
 [weighting helper](../tests/fixtures/traits/bound_shared/measure.vro) composes
 calls and can itself be called from another generic function or through a fixed
 function pointer. The [borrowed error example](../tests/fixtures/traits/bound_shared/borrowed_error.vro)
-uses `?` between two bound calls. Explicit origin arguments, exclusive inputs
-and associated results are outside this shared subset.
+uses `?` between two bound calls. An application such as
+`rule.trim[origin data](input, hint)` supplies written method origins; receiver
+and other elided origins are still inferred. Exclusive inputs and associated
+results are outside this shared subset.
 
 A separate bound relay is available for an iterator-style requirement:
 

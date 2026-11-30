@@ -852,6 +852,47 @@ fn shared_bound_call_results_keep_the_declared_view_input() {
 }
 
 #[test]
+fn shared_bound_calls_apply_only_written_method_origin_slots() {
+    let text = include_str!("../fixtures/traits/bound_shared/borrowed_text.vro");
+    let call = "rule.trim(input, hint)";
+    assert_eq!(text.matches(call).count(), 1);
+    assert_eq!(text.matches("fn trim[origin data]").count(), 2);
+    let phantom = text.replace("fn trim[origin data]", "fn trim[origin mark, origin data]");
+    let fixed = phantom.replace(call, "rule.trim[origin static, origin data](input, hint)");
+    let directory = Directory::new();
+    let binary = directory.build(&fixed, "bound-explicit-origins");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        "é\néBC".as_bytes(),
+        b"",
+    );
+
+    for written in ["[]", "[origin _]"] {
+        let inferred = text.replace(call, &format!("rule.trim{written}(input, hint)"));
+        vero::check_source(&inferred).unwrap();
+    }
+    crate::rejected_at(
+        &phantom.replace(call, "rule.trim[origin _, origin data](input, hint)"),
+        "T001",
+        "ambiguous application origin argument",
+        "rule.trim[origin _, origin data](input, hint)",
+    );
+    crate::rejected_at(
+        &text.replace(call, "rule.trim[origin data, origin data](input, hint)"),
+        "T001",
+        "wrong number of declaration arguments",
+        "rule.trim[origin data, origin data](input, hint)",
+    );
+    crate::rejected_at(
+        &text.replace(call, "rule.trim[origin static](input, hint)"),
+        "B003",
+        "borrow does not outlive the required origin",
+        "rule.trim[origin static](input, hint)",
+    );
+}
+
+#[test]
 fn shared_bound_view_results_do_not_open_opaque_receiver_suppliers() {
     let concrete = r#"
 trait Rule {
