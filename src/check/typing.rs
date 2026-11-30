@@ -37,6 +37,12 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy)]
+pub(super) enum Receiver {
+    Member(Span),
+    Value(Span),
+}
+
 #[derive(Clone)]
 pub(super) enum Call {
     Bound {
@@ -58,7 +64,7 @@ pub(super) enum Call {
         types: Vec<Ty>,
         origins: Vec<Origin>,
         prefix: Option<Ty>,
-        receiver: Option<Span>,
+        receiver: Option<Receiver>,
         // Written argument slots, then declaration slots supplied by constants.
         // Empty means positional, full arity. The receiver is implicit here.
         slots: Vec<usize>,

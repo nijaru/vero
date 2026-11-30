@@ -3,6 +3,81 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn nominal_calls_preserve_method_preparation_refusal_and_cleanup() {
+    let source = include_str!("../fixtures/nominal_callables/budget.vro");
+    let explicit = source
+        .replace("budget(", "budget.call(")
+        .replace("receiver()(", "receiver().call(");
+    let directory = Directory::new();
+    for (name, program) in [("nominal-call", source), ("explicit-call", &explicit)] {
+        let binary = directory.build(program, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"10\n20\n31\n41\n1\n10\n20\n52\n51\n1\n61\n64\n5\n6\n71\n70\n8\n",
+            b"",
+        );
+    }
+}
+
+#[test]
+fn nominal_call_heads_can_be_projected_values() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+pub enum Offset { Add(i64) }
+impl Offset {
+    pub fn call(self: ref Offset, n: i64) -> i64 {
+        match ref self { Offset.Add(delta) => n + deref delta }
+    }
+}
+struct Plan { offset: Offset }
+fn main() {
+    let pair = (Offset.Add(1),)
+    let plan = Plan {offset: Offset.Add(2)}
+    var items = List[Offset].new()
+    items.push(Offset.Add(3))
+    let _ = print_i64(pair.0(40))
+    let _ = print_i64(plan.offset(n: 40))
+    let _ = print_i64(items[0](40))
+}
+"#,
+        "projected-call-heads",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"41\n42\n43\n",
+        b"",
+    );
+}
+
+#[test]
+fn nominal_calls_need_a_public_receiver_and_respect_live_loans() {
+    let source = include_str!("../fixtures/nominal_callables/budget.vro");
+    let private = source
+        .replace("pub fn call(self: mut Budget", "fn call(self: mut Budget")
+        .replace("budget(bonus:", "budget.call(bonus:");
+    check_source(&private.replace("budget(Work", "budget.call(Work")).unwrap();
+    crate::rejected_at(
+        &private,
+        "T001",
+        "value is not a function pointer",
+        "budget(Work {units: 1, ticket: 61})",
+    );
+    let held = source.replace(
+        "    let _ = print_i64(budget(Work {units: 1, ticket: 61}).unwrap())",
+        "    let held = ref budget.remaining\n    let _ = budget(Work {units: 1, ticket: 61})\n    let _ = print_i64(deref held)",
+    );
+    crate::rejected_at(
+        &held,
+        "B002",
+        "live loan prevents conflicting storage access",
+        "budget(Work {units: 1, ticket: 61})",
+    );
+}
+
+#[test]
 fn captureless_literals_keep_file_scope_and_independent_control_flow() {
     let directory = Directory::new();
     directory.write("plus.vro", "pub fn add(n: i64) -> i64 { n + 1 }");

@@ -1170,8 +1170,18 @@ owner still respects its live loans; a failed argument destroys acquired prefixe
 without invoking the target. An exiting callee does not evaluate arguments.
 See [callbacks.vro](../examples/basics/callbacks.vro) for owning callbacks and
 [borrowed_callbacks.vro](../examples/basics/borrowed_callbacks.vro) for reusable
-borrowed-record comparison. Captures, callable bounds, named pointer arguments,
-and general opaque/higher-ranked callable contracts remain unfinished.
+borrowed-record comparison.
+
+A record or enum with a public inherent receiver method named `call` can be
+invoked directly: `budget(work)` uses the same receiver acquisition, argument
+labels and defaults as `budget.call(work)`. It does not turn the receiver into
+a function pointer. A private method, trait method, or associated function
+without a receiver does not enable this syntax. The [budget fixture](../tests/fixtures/nominal_callables/budget.vro)
+shows an exclusive receiver, an error carrying the refused owner, and cleanup
+when a later argument exits with `?` before invocation.
+
+Captures, generic callable bounds, named pointer arguments, and general
+opaque/higher-ranked callable contracts remain unfinished.
 
 ### Patterns and partial ownership
 

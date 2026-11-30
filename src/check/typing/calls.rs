@@ -1,4 +1,4 @@
-use super::{BuiltinHeader, Call, CallHeader, Elaborator, Symbol};
+use super::{BuiltinHeader, Call, CallHeader, Elaborator, Receiver, Symbol};
 use crate::{
     ast,
     ir::{Builtin, Ty, TypeVariable},
@@ -67,11 +67,24 @@ fn argument_slots(
     Ok(slots)
 }
 
+fn require_positional(labels: &[(usize, String, Span)]) -> Result<()> {
+    if let Some((_, _, label)) = labels.first() {
+        Err(Diagnostic::new(
+            *label,
+            "T001",
+            "this callable does not publish argument labels",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 impl Elaborator<'_> {
-    fn pointer_call(
+    fn value_call(
         &mut self,
         callee: &ast::Expr,
         args: &[ast::Expr],
+        labels: &[(usize, String, Span)],
         span: Span,
         expected: Option<&Ty>,
         admitted: bool,
@@ -85,6 +98,20 @@ impl Elaborator<'_> {
             }
             return Ok(self.deferred(span));
         }
+        if let Some(member) = self.values.names.callable_member(&ty) {
+            return self.function_call(
+                member.function,
+                None,
+                None,
+                Some((ty, Receiver::Value(callee.span))),
+                args,
+                labels,
+                span,
+                expected,
+                admitted,
+            );
+        }
+        require_positional(labels)?;
         if crate::check::invocation::pending(&ty) {
             let Ty::FunctionPointer(contract) = &ty else {
                 unreachable!("pending pointer")
@@ -197,17 +224,7 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        let positional_only = || {
-            if let Some((_, _, label)) = labels.first() {
-                Err(Diagnostic::new(
-                    *label,
-                    "T001",
-                    "this callable does not publish argument labels",
-                ))
-            } else {
-                Ok(())
-            }
-        };
+        let positional_only = || require_positional(labels);
         if !self.classify_brackets(callee)? {
             for argument in args {
                 self.expr(argument, None, true, admitted)?;
@@ -215,8 +232,7 @@ impl Elaborator<'_> {
             return Ok(self.deferred(span));
         }
         if self.facts.indices.contains(&callee.span) {
-            positional_only()?;
-            return self.pointer_call(callee, args, span, expected, admitted);
+            return self.value_call(callee, args, labels, span, expected, admitted);
         }
         if let ast::ExprKind::ContextualCase(name) = &callee.kind {
             positional_only()?;
@@ -555,8 +571,7 @@ impl Elaborator<'_> {
                 return Ok(signature.result.clone());
             }
             if matches!(base_ty, Ty::Tuple(_)) && method.bytes().all(|byte| byte.is_ascii_digit()) {
-                positional_only()?;
-                return self.pointer_call(callee, args, span, expected, admitted);
+                return self.value_call(callee, args, labels, span, expected, admitted);
             }
             if explicit.is_none()
                 && let Ty::Record(id, _) = base_ty
@@ -565,8 +580,7 @@ impl Elaborator<'_> {
                     .iter()
                     .any(|field| field.name == *method)
             {
-                positional_only()?;
-                return self.pointer_call(callee, args, span, expected, admitted);
+                return self.value_call(callee, args, labels, span, expected, admitted);
             }
             let function = if let Some(member) = self.values.member(&receiver_ty, method, span)? {
                 Some(member.function)
@@ -585,7 +599,7 @@ impl Elaborator<'_> {
                     function,
                     explicit,
                     None,
-                    Some((receiver_ty, method_callee.span)),
+                    Some((receiver_ty, Receiver::Member(method_callee.span))),
                     args,
                     labels,
                     span,
@@ -621,8 +635,7 @@ impl Elaborator<'_> {
                 "explicit origin arguments require a resolved function or type",
             ));
         }
-        positional_only()?;
-        self.pointer_call(callee, args, span, expected, admitted)
+        self.value_call(callee, args, labels, span, expected, admitted)
     }
 
     #[expect(
@@ -634,7 +647,7 @@ impl Elaborator<'_> {
         function: usize,
         explicit: Option<&[ast::TypeArg]>,
         prefix: Option<Ty>,
-        receiver: Option<(Ty, Span)>,
+        receiver: Option<(Ty, Receiver)>,
         args: &[ast::Expr],
         labels: &[(usize, String, Span)],
         span: Span,
@@ -802,7 +815,7 @@ impl Elaborator<'_> {
                 types: header.types,
                 origins: header.origins,
                 prefix,
-                receiver: receiver.map(|(_, span)| span),
+                receiver: receiver.map(|(_, receiver)| receiver),
                 slots,
             },
         );

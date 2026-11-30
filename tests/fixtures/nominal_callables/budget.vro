@@ -1,0 +1,76 @@
+pub struct Budget {
+    remaining: i64
+}
+pub struct Work {
+    units: i64,
+    ticket: i64
+}
+impl Drop for Work {
+    fn drop(self: mut Work) {
+        let _ = print_i64(self.ticket)
+    }
+}
+impl Budget {
+    pub fn call(self: mut Budget, item: Work, bonus: i64 = 3) -> Result[i64, Work] {
+        if item.units > self.remaining {
+            Err(item)
+        } else {
+            self.remaining -= item.units
+            Ok(item.ticket + bonus)
+        }
+    }
+}
+fn note(value: i64) -> i64 {
+    let _ = print_i64(value);
+    value
+}
+fn attempt(budget: mut Budget, item: Work) {
+    let result = budget(bonus: note(10), item: {
+            let _ = note(20);
+            item
+        })
+    match result {
+        Ok(value) => {
+            let _ = print_i64(value)
+        },
+        Err(refused) => {
+            let _ = print_i64(refused.ticket + 1)
+        },
+    }
+    let _ = print_i64(budget.remaining)
+}
+pub struct OneShot {
+    token: Work
+}
+impl OneShot {
+    pub fn call(self: OneShot, item: Work, bonus: i64) -> i64 {
+        let _ = note(99)
+        self.token.ticket + item.ticket + bonus
+    }
+}
+fn receiver() -> OneShot {
+    let _ = note(5)
+    OneShot {token: Work {units: 1, ticket: 70}}
+}
+fn refuse() -> Result[i64, i64] {
+    let _ = note(6)
+    Err(8)
+}
+fn cancel() -> Result[void, i64] {
+    let _ = receiver()(Work {units: 1, ticket: 71}, refuse()?)
+    Ok(())
+}
+fn main() {
+    var budget = Budget {remaining: 2}
+    attempt(mut budget, Work {units: 1, ticket: 31})
+    attempt(mut budget, Work {units: 4, ticket: 51})
+    let _ = print_i64(budget(Work {units: 1, ticket: 61}).unwrap())
+    match cancel() {
+        Ok(_) => {
+            assert(false)
+        },
+        Err(error) => {
+            let _ = print_i64(error)
+        },
+    }
+}

@@ -331,6 +331,20 @@ impl<'a> Names<'a> {
         Ok(())
     }
 
+    pub(super) fn callable_member(&self, mut ty: &Ty) -> Option<Member> {
+        while let Ty::Reference { referent, .. } = ty {
+            ty = referent;
+        }
+        if !matches!(ty, Ty::Record(..) | Ty::Enum(..)) {
+            return None;
+        }
+        self.methods
+            .get(&owner(ty)?)?
+            .get("call")
+            .copied()
+            .filter(|member| member.public && member.receiver)
+    }
+
     pub(super) fn member(
         &self,
         owner: Owner,

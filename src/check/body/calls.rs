@@ -94,9 +94,15 @@ impl FunctionChecker<'_> {
                 receiver,
                 slots,
             } => {
-                let receiver = receiver
-                    .map(|site| self.call_receiver(callee).map(|value| (value, site)))
-                    .transpose()?;
+                let receiver = match receiver {
+                    Some(typing::Receiver::Member(site)) => {
+                        Some((self.call_receiver(callee)?, site))
+                    }
+                    Some(typing::Receiver::Value(site)) => {
+                        Some((self.expr_access(callee, None, false)?, site))
+                    }
+                    None => None,
+                };
                 self.function_call(
                     function, types, origins, prefix, receiver, args, slots, span,
                 )
