@@ -293,15 +293,20 @@ impl<'a> FunctionChecker<'a> {
         // An exact bound relay has no local owners or intervening effects.
         // Its whole outcome and continuing receiver are checked together at
         // concrete calls; don't publish an ordinary opaque-family vacancy.
-        let deferred = body.tail.as_deref().is_some_and(|tail| {
-            matches!(
-                tail.kind,
-                ExprKind::Call {
-                    target: ir::Call::Bound(_),
-                    ..
-                }
-            )
-        });
+        let deferred = self
+            .program
+            .traits
+            .bound_relays
+            .contains_key(&self.function)
+            && body.tail.as_deref().is_some_and(|tail| {
+                matches!(
+                    tail.kind,
+                    ExprKind::Call {
+                        target: ir::Call::Bound(_),
+                        ..
+                    }
+                )
+            });
         if body.ty != Ty::Never && !deferred {
             let _ = self.consume_block_result(&body);
             let retained = body

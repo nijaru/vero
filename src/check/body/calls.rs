@@ -30,6 +30,30 @@ impl FunctionChecker<'_> {
             // Only the dedicated whole-outcome checker may invoke a bound
             // producer before its result and receiver effects can be opened.
             typing::Call::Bound { .. } => Err(crate::check::traits::relay_limit(span)),
+            typing::Call::SharedBound {
+                method,
+                receiver: site,
+                contract,
+                origins,
+                slots,
+            } => {
+                let receiver = self.call_receiver(callee)?;
+                let mut signature = crate::ir::Signature::pointer(&contract);
+                let requirement = &self.program.trait_signatures[method.requirement];
+                for (applied, published) in signature.params.iter_mut().zip(&requirement.params) {
+                    applied.default.clone_from(&published.default);
+                }
+                let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+                self.admit_call_contract(&header, None, span)?;
+                self.prepared_call(
+                    header,
+                    Call::Bound(method),
+                    Some((receiver, site)),
+                    args,
+                    slots,
+                    span,
+                )
+            }
             typing::Call::Pointer { origins } => {
                 let callee = self.expr(callee, None)?;
                 let callee = self.own(callee)?;

@@ -14,6 +14,59 @@ fn uses_pending_projection(ty: &Ty, pending: &BTreeSet<TypeVariable>) -> bool {
                 .any(|term| uses_pending_projection(term, pending)))
 }
 
+fn argument_slots(
+    params: &[crate::ir::Param],
+    first: usize,
+    arity: usize,
+    labels: &[(usize, String, Span)],
+    span: Span,
+) -> Result<Vec<usize>> {
+    if labels.is_empty() && params.iter().all(|param| param.default.is_none()) {
+        return Ok(vec![]);
+    }
+    let positional = labels.first().map_or(arity, |(index, _, _)| *index);
+    if first + positional > params.len() {
+        return Err(Diagnostic::new(
+            span,
+            "T001",
+            format!("too many positional arguments: found {positional}"),
+        ));
+    }
+    let mut slots: Vec<_> = (first..first + arity).collect();
+    let mut seen = vec![false; params.len()];
+    seen[..first + positional].fill(true);
+    for (argument, label, site) in labels {
+        let slot = params
+            .iter()
+            .position(|param| param.name == *label)
+            .ok_or_else(|| {
+                Diagnostic::new(*site, "T001", format!("unknown argument label `{label}`"))
+            })?;
+        if std::mem::replace(&mut seen[slot], true) {
+            return Err(Diagnostic::new(
+                *site,
+                "T001",
+                format!("argument `{label}` is already supplied"),
+            ));
+        }
+        slots[*argument] = slot;
+    }
+    for (slot, (param, supplied)) in params.iter().zip(seen).enumerate() {
+        if !supplied {
+            if param.default.is_none() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("missing argument `{}`", param.name),
+                ));
+            }
+            // Append omitted constants after written operands, in slot order.
+            slots.push(slot);
+        }
+    }
+    Ok(slots)
+}
+
 impl Elaborator<'_> {
     fn pointer_call(
         &mut self,
@@ -458,6 +511,32 @@ impl Elaborator<'_> {
                     span,
                 )?
             {
+                if let Some(contract) =
+                    crate::check::traits::shared_requirement(self.values.program, method, *subject)
+                {
+                    if explicit.is_some() {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T010",
+                            "explicit origins on shared bound calls are not supported yet",
+                        ));
+                    }
+                    let slots = argument_slots(
+                        &self.values.program.trait_signatures[method.requirement].params,
+                        1,
+                        args.len(),
+                        labels,
+                        span,
+                    )?;
+                    return self.shared_bound_call(
+                        (method, contract),
+                        (receiver_ty, method_callee.span),
+                        (args, slots),
+                        span,
+                        expected,
+                        admitted,
+                    );
+                }
                 positional_only()?;
                 let signature = &self.values.program.signatures[self.values.function];
                 if explicit.is_some()
@@ -575,50 +654,7 @@ impl Elaborator<'_> {
         } else {
             &self.values.program.signatures[function].params
         };
-        let mut slots = vec![];
-        let positional = labels.first().map_or(args.len(), |(index, _, _)| *index);
-        if !labels.is_empty() || params.iter().any(|param| param.default.is_some()) {
-            if first + positional > params.len() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    format!("too many positional arguments: found {positional}"),
-                ));
-            }
-            slots = (first..first + args.len()).collect();
-            let mut seen = vec![false; params.len()];
-            seen[..first + positional].fill(true);
-            for (argument, label, site) in labels {
-                let slot = params
-                    .iter()
-                    .position(|param| param.name == *label)
-                    .ok_or_else(|| {
-                        Diagnostic::new(*site, "T001", format!("unknown argument label `{label}`"))
-                    })?;
-                if std::mem::replace(&mut seen[slot], true) {
-                    return Err(Diagnostic::new(
-                        *site,
-                        "T001",
-                        format!("argument `{label}` is already supplied"),
-                    ));
-                }
-                slots[*argument] = slot;
-            }
-            for (slot, (param, supplied)) in params.iter().zip(seen).enumerate() {
-                if !supplied {
-                    if param.default.is_none() {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            format!("missing argument `{}`", param.name),
-                        ));
-                    }
-                    // The slot plan records omitted constants after all written
-                    // operands. Only the written prefix participates in inference.
-                    slots.push(slot);
-                }
-            }
-        }
+        let slots = argument_slots(params, first, args.len(), labels, span)?;
         let (header, mut application) = CallHeader::source(
             self.values.program,
             self.values.names,
@@ -778,6 +814,94 @@ impl Elaborator<'_> {
             },
         );
         Ok(output)
+    }
+
+    fn shared_bound_call(
+        &mut self,
+        (method, contract): (crate::ir::traits::BoundMethod, crate::ir::PointerContract),
+        (receiver, receiver_site): (Ty, Span),
+        (args, slots): (&[ast::Expr], Vec<usize>),
+        span: Span,
+        expected: Option<&Ty>,
+        admitted: bool,
+    ) -> Result<Ty> {
+        use crate::ir::origins::Origin;
+        if slots.is_empty() && args.len() + 1 != contract.params.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!(
+                    "bound method expects {} argument(s), found {}",
+                    contract.params.len() - 1,
+                    args.len(),
+                ),
+            ));
+        }
+        let origins = (0..contract.origin_count)
+            .map(|index| {
+                let binder = Origin::Bound { depth: 0, index };
+                if contract.bounds.outlives(binder, Origin::Static) {
+                    Origin::Static
+                } else {
+                    Origin::inferred(self.values.function, span, index)
+                }
+            })
+            .collect::<Vec<_>>();
+        let opened = contract.open(&origins);
+        let application = crate::check::value_types::TypeUse {
+            span,
+            application: crate::check::type_application::TypeApplication {
+                ty: opened.result.clone(),
+                arguments: opened.params.clone(),
+                type_requirements: opened.type_requirements,
+                obligations: crate::check::type_application::Obligations {
+                    requirements: opened.bounds,
+                    ..Default::default()
+                },
+            },
+            context: None,
+        };
+        self.prepare_use(&application)?;
+        self.facts.uses.insert(span, application);
+        let wanted_receiver = &opened.params[0];
+        let actual = self.receiver_type(&receiver, wanted_receiver, span)?;
+        self.constrain(&actual, wanted_receiver, span)?;
+        let mut continuing = self.inhabited(&actual) != Some(false);
+        let mut unknown = self.inhabited(&actual).is_none();
+        let inputs = args.iter().enumerate().map(|(index, arg)| {
+            (
+                arg,
+                &opened.params[slots.get(index).copied().unwrap_or(index + 1)],
+            )
+        });
+        for (arg, ty) in inputs.clone() {
+            self.prepare_call_input(arg.span, ty);
+        }
+        for (arg, ty) in inputs {
+            let actual = self.call_input(arg, ty, admitted && continuing)?;
+            unknown |= self.inhabited(&actual).is_none();
+            continuing &= self.inhabited(&actual) != Some(false);
+        }
+        self.facts.calls.insert(
+            span,
+            Call::SharedBound {
+                method,
+                receiver: receiver_site,
+                contract: Box::new(contract),
+                origins,
+                slots,
+            },
+        );
+        if !continuing {
+            Ok(Ty::Never)
+        } else if unknown {
+            if let Some(expected) = expected {
+                self.defer_hint(opened.result.clone(), expected.clone(), span);
+            }
+            Ok(self.deferred_result(opened.result, span))
+        } else {
+            Ok(opened.result)
+        }
     }
 
     fn builtin(

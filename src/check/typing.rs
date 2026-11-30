@@ -43,6 +43,13 @@ pub(super) enum Call {
         method: ir::traits::BoundMethod,
         receiver: Span,
     },
+    SharedBound {
+        method: ir::traits::BoundMethod,
+        receiver: Span,
+        contract: Box<ir::PointerContract>,
+        origins: Vec<Origin>,
+        slots: Vec<usize>,
+    },
     Pointer {
         origins: Vec<Origin>,
     },
@@ -429,7 +436,10 @@ impl Typing {
                         *ty = resolve(ty);
                     }
                 }
-                Call::Constructor | Call::Pointer { .. } | Call::Bound { .. } => {}
+                Call::Constructor
+                | Call::Pointer { .. }
+                | Call::Bound { .. }
+                | Call::SharedBound { .. } => {}
             }
         }
         for facts in self.destructures.values_mut() {

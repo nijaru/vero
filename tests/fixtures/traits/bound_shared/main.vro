@@ -1,0 +1,40 @@
+import "measure.vro" as policy
+import policy.Weight
+
+struct Linear {
+    scale: int
+}
+
+impl Weight for Linear {
+    type Error = IoError
+    fn weight(self: ref Linear, bytes: ByteView, offset: ref int) -> int {
+        print_int(self.scale).unwrap()
+        self.scale * bytes.len() + deref offset
+    }
+}
+
+struct Flat {
+    score: int
+}
+
+impl Weight for Flat {
+    type Error = bool
+    fn weight(self: ref Flat, bytes: ByteView, offset: ref int) -> int {
+        print_int(self.score).unwrap()
+        self.score - bytes.len() + deref offset
+    }
+}
+
+fn main() {
+    var input = Bytes.new()
+    input.push(65).unwrap()
+    input.push(66).unwrap()
+    let bonus = 3
+    let linear = Linear {scale: 2}
+    let flat = Flat {score: 20}
+    print_int(policy.relay(ref linear, input.view(), ref bonus, true)).unwrap()
+    let apply: fnptr(ref Flat, ByteView, ref int, bool) -> int = policy.measure
+    print_int(apply(ref flat, input.view(), ref bonus, false)).unwrap()
+    input.push(67).unwrap()
+    print_view(input.view()).unwrap()
+}

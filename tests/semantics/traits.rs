@@ -761,6 +761,60 @@ fn an_immediate_none_preserves_the_untouched_receivers_loans() {
     assert!(error.contains("source.set(0, b'I')"), "{error}");
 }
 
+const SHARED_BOUND_HELPER: &str = include_str!("../fixtures/traits/bound_shared/measure.vro");
+
+#[test]
+fn shared_bound_calls_compose_with_names_defaults_and_argument_exit() {
+    let directory = Directory::new();
+    directory.write("measure.vro", SHARED_BOUND_HELPER);
+    let binary = directory.build(
+        include_str!("../fixtures/traits/bound_shared/main.vro"),
+        "shared-bound-calls",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n31\n32\n7\n20\n31\n32\n20\n20\n64\nABC",
+        b"",
+    );
+}
+
+#[test]
+fn shared_bound_calls_preserve_prepared_loans_and_requirement_origins() {
+    let competing = format!(
+        "{SHARED_BOUND_HELPER}\n{}",
+        r#"fn invalid[T: Weight](rule: ref T, bonus: ref int) -> int {
+    var input = Bytes.new()
+    rule.weight(input.view(), {
+        input.push(90).unwrap()
+        bonus
+    })
+}"#
+    );
+    crate::rejected_at(
+        &competing,
+        "B002",
+        "overlapping call arguments violate exclusive access",
+        "input.push(90)",
+    );
+    let static_input = r#"
+trait Pinned {
+    fn stable[origin data](self: ref Self, input: ByteView[origin data]) -> int where origin data:static
+}
+fn valid[T: Pinned](rule: ref T) -> int { rule.stable(b"static") }
+"#;
+    vero::check_source(static_input).unwrap();
+    let short = format!(
+        "{static_input}\nfn invalid[T: Pinned](rule: ref T, input: ByteView) -> int {{ rule.stable(input) }}"
+    );
+    crate::rejected_at(
+        &short,
+        "B003",
+        "borrow does not outlive the required origin",
+        "rule.stable(input)",
+    );
+}
+
 #[test]
 fn write_associated_error_retains_writer_backing_not_request() {
     let source = include_str!("../fixtures/traits/write/associated_error.vro");

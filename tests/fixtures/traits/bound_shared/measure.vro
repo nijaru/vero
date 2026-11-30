@@ -1,0 +1,23 @@
+pub trait Weight {
+    type Error
+    fn weight(self: ref Self, input: ByteView = b"x", bonus: ref int) -> int
+}
+
+pub fn measure[T: Weight](rule: ref T, input: ByteView, bonus: ref int, stop: bool) -> int {
+    let first = rule.weight(input, bonus)
+    let second = rule.weight(bonus: {
+            print_int(31).unwrap()
+            bonus
+        }, input: {
+            print_int(32).unwrap()
+            if stop {
+                return first
+            }
+            b"xy"
+        })
+    first + second + rule.weight(bonus: bonus)
+}
+
+pub fn relay[T: Weight](rule: ref T, input: ByteView, score: ref int, stop: bool) -> int {
+    measure(rule, input, score, stop)
+}

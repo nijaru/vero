@@ -5,7 +5,9 @@
 //! checked against that template, an override enters the ordinary call pipeline
 //! with its concrete types, origin contract, and function identity.
 mod associated_bounds;
+mod bound_calls;
 mod relays;
+pub(super) use bound_calls::shared_requirement;
 pub(super) use relays::relay_limit;
 
 use super::{FunctionDefinition, Names, Symbol, headers, parameters, types::Position, well_formed};

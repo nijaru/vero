@@ -1404,7 +1404,16 @@ with the matching projection in its signature.
 The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 
-A narrow bound call is available for an iterator-style requirement:
+A generic body can call a requirement with a shared `ref Self` receiver and a
+scalar or `void` result. Additional inputs can be scalars, shared references to
+scalars, `ByteView` or `TextView`. These are ordinary calls: names and defaults
+come from the requirement, arguments are prepared in written order, and an
+argument that exits cancels the call. The [weighting example](../tests/fixtures/traits/bound_shared/measure.vro)
+composes several such calls. Call the helper from another generic function or
+through a fixed function pointer. Explicit origin arguments, exclusive inputs and
+associated results are outside this shared subset.
+
+A separate bound relay is available for an iterator-style requirement:
 
 ```vero
 fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {

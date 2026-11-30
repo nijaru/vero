@@ -942,7 +942,8 @@ impl FunctionChecker<'_> {
             // A terminal result can still perform writes before it stops.
             self.check_drop_call(&values, span)?;
         }
-        if matches!(target, Call::Bound(_)) || !invoked || !self.program.inhabited(&output_ty) {
+        let deferred = matches!(target, Call::Bound(_)) && header.declaration.is_some();
+        if deferred || !invoked || !self.program.inhabited(&output_ty) {
             self.active_arguments.truncate(base);
             let mut invocation = self.invocation(target, values, output_ty, span);
             if let ExprKind::Call {
