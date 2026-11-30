@@ -206,15 +206,15 @@ fn increment(v:mut Result[i64,i64])->void{
 fn early(v:Result[Trace,Trace])->i64{
     match v{Ok(x)|Err(x) if {return 42}=>{0},_=>{1}}
 }
-struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
-impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}}
+struct Observe[origin s,origin d]{sink:mut[s] i64,value:ref[d] i64}
+impl[origin s,origin d] Drop for Observe[origin s,origin d]{fn drop(self:mut Self){deref self.sink=deref self.value}}
 struct Flip[origin a]{flag:mut[a] bool}
 impl[origin a] Drop for Flip[origin a]{fn drop(self:mut Flip[origin a])->void{deref self.flag=false}}
-fn saved[origin a](v:ref[a] Result[i64,i64])->i64{
-    var out:Result[ref[a] i64,void]=Err(())
+fn observed_before_fallthrough(v:ref Result[i64,i64])->i64{
+    var out:i64=-1
     match v{
-        Ok(item) if {let publish=Publish{sink:mut out,value:ref deref item};false}=>{deref item}
-        _=>{match out{Ok(n)=>{deref n},Err(_)=>{-1}}}
+        Ok(item) if {let observe=Observe{sink:mut out,value:ref deref item};false}=>{-2}
+        _=>{out}
     }
 }
 fn frozen()->i64{
@@ -263,7 +263,7 @@ fn main()->Result[i64,IoError]{
     print_i64(match v{Ok(x)|Err(x)=>{x}})?
     print_i64(early(Err(Trace{n:90})))?
     let source:Result[i64,i64]=Ok(7)
-    print_i64(saved(ref source))?
+    print_i64(observed_before_fallthrough(ref source))?
     print_i64(frozen())?
     print_i64(histories(true))?
     print_i64(histories(false))?

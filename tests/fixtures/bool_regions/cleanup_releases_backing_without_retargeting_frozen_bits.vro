@@ -6,9 +6,9 @@ impl[origin a] Drop for Counter[origin a] {
 impl[origin a] Counter[origin a] { fn choose(self: ref Counter[origin a], value: bool) -> bool { value } }
 struct Flip[origin a] { flag: mut[a] bool }
 impl[origin a] Drop for Flip[origin a] { fn drop(self: mut Flip[origin a]) -> void { deref self.flag = false } }
-struct Publish[origin s, origin d] { sink: mut[s] Result[ref[d] i64, void], value: ref[d] i64 }
-impl[origin s, origin d] Drop for Publish[origin s, origin d] {
-    fn drop(self: mut Publish[origin s, origin d]) -> void { deref self.sink = Ok(self.value) }
+struct Observe[origin s, origin d] { sink: mut[s] i64, value: ref[d] i64 }
+impl[origin s, origin d] Drop for Observe[origin s, origin d] {
+    fn drop(self: mut Self) { deref self.sink = deref self.value }
 }
 fn yes[T](value: ref T) -> bool { true }
 fn main() -> i64 {
@@ -25,14 +25,19 @@ fn main() -> i64 {
     let _ = deref (Flip { flag: mut flag }).flag and { let _ = print_i64(if flag { 101 } else { 201 }); false }
     flag = true
     while deref (Flip { flag: mut flag }).flag { let _ = print_i64(if flag { 102 } else { 202 }); break }
-    let n = 7
-    var out: Result[ref i64, void] = Err(())
-    if yes(ref Publish { sink: mut out, value: ref n }) {
-        let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
+    var n: i64 = 7
+    var out: i64 = 0
+    if yes(ref Observe { sink: mut out, value: ref n }) {
+        n = 8
+        assert(n == 8)
+        let _ = print_i64(out)
     } else {}
-    out = Err(())
-    let _ = yes(ref Publish { sink: mut out, value: ref n }) and {
-        let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
+    n = 7
+    out = 0
+    let _ = yes(ref Observe { sink: mut out, value: ref n }) and {
+        n = 9
+        assert(n == 9)
+        let _ = print_i64(out)
         true
     }
     0

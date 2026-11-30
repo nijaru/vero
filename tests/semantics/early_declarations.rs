@@ -197,12 +197,15 @@ fn auxiliary()->i64{
     let _=print_i64(901)
     n
 }
-struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64}
-impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}}
-fn published[origin a](n:ref[a] i64)->i64{
-    var out:Result[ref[a] i64,void]=Err(())
-    let Ok(_):Result[void,Publish]=Err(Publish{sink:mut out,value:n}) else{
-        return match out{Ok(value)=>{deref value},Err(_)=>{-3}}
+struct Observe[origin s,origin d]{sink:mut[s] i64,value:ref[d] i64}
+impl[origin s,origin d] Drop for Observe[origin s,origin d]{fn drop(self:mut Self){deref self.sink=deref self.value}}
+fn observed_before_else(input:i64)->i64{
+    var n=input
+    var out:i64=-3
+    let Ok(_):Result[void,Observe]=Err(Observe{sink:mut out,value:ref n}) else{
+        n=0
+        assert(n==0)
+        return out
     }
     0
 }
@@ -229,8 +232,7 @@ fn main()->Result[i64,IoError]{
     generic(Err(Trace{n:600}));generic(Ok(Trace{n:601}))
     print_i64(only_else(Err(Trace{n:800})))?
     print_i64(auxiliary())?
-    let n=999
-    print_i64(published(ref n))?
+    print_i64(observed_before_else(999))?
     let outer=77
     let Ok(outer):Result[i64,i64]=Err(0) else{return Ok(if outer==77{0}else{1})}
     Ok(outer)

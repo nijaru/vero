@@ -22,10 +22,12 @@ fn boolean_regions_finish_before_branches_and_later_operands() {
 }
 
 #[test]
-fn cleanup_releases_backing_without_retargeting_frozen_bits_or_losing_publication() {
+fn cleanup_releases_backing_without_retargeting_frozen_bits() {
     let directory = Directory::new();
     let binary = directory.build(
-        include_str!("../fixtures/bool_regions/cleanup_releases_backing_without_retargeting_frozen_bits_or_losing_publication.vro"),
+        include_str!(
+            "../fixtures/bool_regions/cleanup_releases_backing_without_retargeting_frozen_bits.vro"
+        ),
         "bool-cleanup-effects",
     );
     expect(
@@ -37,32 +39,59 @@ fn cleanup_releases_backing_without_retargeting_frozen_bits_or_losing_publicatio
 }
 
 #[test]
-fn ordinary_arguments_retain_their_owners_and_published_loans_stay_live() {
+fn ordinary_arguments_retain_their_owners() {
     let ordinary = "struct Counter[origin a]{count:mut[a] i64};impl[origin a] Drop for Counter[origin a]{fn drop(self:mut Counter[origin a])->void{deref self.count=deref self.count+1}};impl[origin a] Counter[origin a]{fn yes(self:ref Counter[origin a])->bool{true}};fn combine(flag:bool,n:i64)->i64{n};fn main()->i64{var n=0;combine((Counter{count:mut n}).yes(),n)}";
     let error = check_source(ordinary)
         .err()
         .expect("ordinary argument owner ended early");
     assert_eq!(error.code, "B002", "{error:?}");
+}
 
-    let declarations = "struct Publish[origin s,origin d]{sink:mut[s] Result[ref[d] i64,void],value:ref[d] i64};impl[origin s,origin d] Drop for Publish[origin s,origin d]{fn drop(self:mut Publish[origin s,origin d])->void{deref self.sink=Ok(self.value)}};fn yes[T](value:ref T)->bool{true}";
-    for body in [
-        "if yes(ref Publish{sink:mut out,value:ref n}){n=8}else{}",
-        "let _=yes(ref Publish{sink:mut out,value:ref n}) and {n=8;true}",
+#[test]
+fn explicit_publication_in_boolean_regions_keeps_the_loan_live() {
+    const PUBLISH: &str = r#"
+struct Publish[origin s, origin d] { sink: mut[s] Result[ref[d] i64, void], value: ref[d] i64 }
+fn publish[origin s, origin d](input: Publish[origin s, origin d]) -> bool {
+    deref input.sink = Ok(input.value)
+    true
+}
+"#;
+    let mut positive = PUBLISH.to_owned();
+    for (name, expr) in [
+        (
+            "branch",
+            "if publish(Publish {sink: mut out, value: ref n}) { BODY } else {return -2}",
+        ),
+        (
+            "conjunction",
+            "let continued=publish(Publish {sink: mut out, value: ref n}) and { BODY; true }; assert(continued)",
+        ),
     ] {
-        let source = format!(
-            r#"
-{declarations}
-fn main()->i64 {{
-    var n=7
-    var out:Result[ref i64,void]=Err(())
-    {body}
+        let function = |body: &str| {
+            let expr = expr.replace("BODY", body);
+            format!(
+                r#"
+fn {name}()->i64 {{
+    var n: i64 = 7
+    var out: Result[ref i64, void] = Err(())
+    {expr}
     match out {{Ok(p)=>{{deref p}},Err(_)=>{{-1}}}}
 }}
 "#
+            )
+        };
+        positive.push_str(&function("()"));
+        crate::rejected_at(
+            &format!("{PUBLISH}{}\nfn main()->i64{{{name}()}}", function("n = 8")),
+            "B002",
+            "live loan",
+            "n = 8",
         );
-        let error = check_source(&source)
-            .err()
-            .expect("Drop erased a published loan");
-        assert_eq!(error.code, "B002", "{error:?}");
     }
+    positive.push_str(
+        "fn main()->Result[i64,IoError]{print_i64(branch())?;print_i64(conjunction())?;Ok(0)}",
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&positive, "bool-explicit-publication");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n7\n", b"");
 }
