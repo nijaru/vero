@@ -504,8 +504,8 @@ pub(crate) fn check_modules(
         }
         None => None,
     };
-    let flows = closures::resolve(&mut program, &names, &mut functions)?;
-    let (function_drafts, warnings) = bodies::check(&program, &names, &functions, flows)?;
+    let flows = closures::resolve(&mut program, &mut names, &mut functions)?;
+    let (function_drafts, warnings) = bodies::check(&mut program, &names, &functions, flows)?;
     program.functions = function_drafts;
     program.warnings = warnings;
     ir::instances::validate_recursion(&program)?;

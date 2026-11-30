@@ -33,14 +33,13 @@ impl Elaborator<'_> {
         use crate::ir::borrowing::Component;
         match &syntax.kind {
             ast::ExprKind::Pipe { stage, .. } => self.direct_local_place(stage),
-            ast::ExprKind::Name(_) => {
-                self.flow
-                    .local(syntax)
-                    .map(|local| crate::check::flow::LocalPlace {
-                        local,
-                        fields: vec![],
-                    })
-            }
+            ast::ExprKind::Name(_) if !self.flow.capture_fields.contains_key(&syntax.span) => self
+                .flow
+                .local(syntax)
+                .map(|local| crate::check::flow::LocalPlace {
+                    local,
+                    fields: vec![],
+                }),
             ast::ExprKind::Field(base, _) | ast::ExprKind::Bracket { base, .. } => {
                 let mut place = self.direct_local_place(base)?;
                 let component = match &syntax.kind {

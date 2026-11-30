@@ -94,6 +94,33 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
+    pub fn close_environments(&self, program: &mut CheckedProgram) {
+        for environment in self.flow.environments.values() {
+            let fields: Vec<_> = environment
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(index, &span)| {
+                    let ty = self.typing.ty(span).clone();
+                    assert!(
+                        super::closures::closed_snapshot(program, &ty)
+                            && !matches!(ty, Ty::NumericVariable(_)),
+                        "checked capture storage"
+                    );
+                    ir::Field {
+                        name: format!("$capture{index}"),
+                        ty,
+                        public: false,
+                    }
+                })
+                .collect();
+            let inhabited = fields.iter().all(|field| program.inhabited(&field.ty));
+            let record = &mut program.records[environment.record];
+            record.inhabited = inhabited;
+            record.fields = fields;
+        }
+    }
+
     #[cfg(test)]
     pub fn resolve(
         program: &CheckedProgram,
@@ -1210,9 +1237,14 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::ContextualCase(_) => self.construct(&[], span)?,
-            ast::ExprKind::Closure(_) => unreachable!("checked function value"),
             ast::ExprKind::Pipe { input, stage, slot } => {
                 self.pipe(input, stage, *slot, expected, (reading, required), span)?
+            }
+            ast::ExprKind::Name(_) if self.flow.capture_fields.contains_key(&span) => {
+                let field = self.flow.capture_fields[&span];
+                let receiver = self.local_expression(0, span, false)?;
+                let owner = self.dereference(receiver, span, false)?;
+                self.project_field(owner, field, span, reading)?
             }
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {
@@ -1269,7 +1301,10 @@ impl<'a> FunctionChecker<'a> {
                 let value = self.own(value)?;
                 self.expression(ty, ExprKind::RepeatArray(Box::new(value)), span)
             }
-            ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) | ast::ExprKind::Array(_) => {
+            ast::ExprKind::Record { .. }
+            | ast::ExprKind::Tuple(_)
+            | ast::ExprKind::Array(_)
+            | ast::ExprKind::Closure(_) => {
                 let mut variant = None;
                 let (ty, fields): (Ty, Vec<(usize, &ast::Expr)>) = match &syntax.kind {
                     ast::ExprKind::Record { fields, .. } => {
@@ -1295,6 +1330,15 @@ impl<'a> FunctionChecker<'a> {
                     ast::ExprKind::Tuple(items) | ast::ExprKind::Array(items) => (
                         self.inference.ty(self.typing.ty(span)),
                         items.iter().enumerate().collect(),
+                    ),
+                    ast::ExprKind::Closure(closure) => (
+                        self.inference.ty(self.typing.ty(span)),
+                        closure
+                            .captures
+                            .iter()
+                            .zip((0..closure.captures.len()).rev())
+                            .map(|(capture, field)| (field, &capture.initializer))
+                            .collect(),
                     ),
                     _ => unreachable!("product construction"),
                 };

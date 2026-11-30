@@ -1,3 +1,5 @@
+#[path = "semantics/capture_snapshots.rs"]
+mod capture_snapshots;
 #[path = "semantics/decimal_write.rs"]
 mod decimal_write;
 #[path = "semantics/fixed_arrays.rs"]

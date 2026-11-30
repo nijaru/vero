@@ -331,6 +331,27 @@ impl<'a> Names<'a> {
         Ok(())
     }
 
+    pub(super) fn register_environment_call(
+        &mut self,
+        record: usize,
+        function: usize,
+        module: usize,
+    ) {
+        self.methods
+            .entry(Owner::Record(record))
+            .or_default()
+            .insert(
+                "$closure_call".into(),
+                Member {
+                    function,
+                    module,
+                    public: true,
+                    receiver: true,
+                    destructor: false,
+                },
+            );
+    }
+
     pub(super) fn callable_member(&self, mut ty: &Ty) -> Option<Member> {
         while let Ty::Reference { referent, .. } = ty {
             ty = referent;
@@ -338,9 +359,10 @@ impl<'a> Names<'a> {
         if !matches!(ty, Ty::Record(..) | Ty::Enum(..)) {
             return None;
         }
-        self.methods
-            .get(&owner(ty)?)?
-            .get("call")
+        let members = self.methods.get(&owner(ty)?)?;
+        members
+            .get("$closure_call")
+            .or_else(|| members.get("call"))
             .copied()
             .filter(|member| member.public && member.receiver)
     }

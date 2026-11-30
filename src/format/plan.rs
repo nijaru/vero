@@ -356,9 +356,12 @@ impl Plan {
                     }
                 }
             }
-            ExprKind::Closure(function) => {
-                self.callable_header(&function.header, tokens);
-                self.block(&function.body, tokens);
+            ExprKind::Closure(closure) => {
+                for capture in &closure.captures {
+                    self.expr(&capture.initializer, tokens);
+                }
+                self.callable_header(&closure.function.header, tokens);
+                self.block(&closure.function.body, tokens);
             }
             ExprKind::TypeForm(ty) => self.ty(ty, tokens),
             ExprKind::Binary(op, left, right) => {

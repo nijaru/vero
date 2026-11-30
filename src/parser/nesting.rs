@@ -116,10 +116,14 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     }
                     push(Node::Expr(base));
                 }
-                ExprKind::Closure(function) => {
+                ExprKind::Closure(closure) => {
+                    let function = &closure.function;
                     for bound in &function.bounds {
                         argument(&bound.subject);
                         argument(&bound.requirement);
+                    }
+                    for capture in &closure.captures {
+                        push(Node::Expr(&capture.initializer));
                     }
                     for param in &function.params {
                         if let Some(ty) = &param.ty {

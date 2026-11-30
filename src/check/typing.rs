@@ -210,7 +210,8 @@ impl Typing {
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             let ty = if parameter.mutable && parameter.ty.borrow().is_some() {
-                elaborator.open_descriptor(&parameter.ty, syntax.params[id].span, 0)
+                let written = id - usize::from(elaborator.flow.capture_receiver);
+                elaborator.open_descriptor(&parameter.ty, syntax.params[written].span, 0)
             } else {
                 parameter.ty.clone()
             };
@@ -1072,7 +1073,37 @@ impl Elaborator<'_> {
             ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,
-            ast::ExprKind::Closure(function) => self.closure_value(function, span, expected)?,
+            ast::ExprKind::Closure(closure) if !closure.captures.is_empty() => {
+                let record = self.flow.environments[&span].record;
+                let mut continuing = true;
+                let mut unresolved = false;
+                for capture in &closure.captures {
+                    let ty = self.expr(&capture.initializer, None, true, admitted && continuing)?;
+                    let ty = self.resolved(&ty);
+                    continuing &= self.inhabited(&ty) != Some(false);
+                    unresolved |= ty.has_variables();
+                    if !ty.has_variables()
+                        && !super::closures::closed_snapshot(self.values.program, &ty)
+                    {
+                        return Err(Diagnostic::new(
+                            capture.initializer.span,
+                            "T010",
+                            "closure environments currently require captures without loans or destruction",
+                        ));
+                    }
+                }
+                let ty = Ty::Record(record, vec![]);
+                if !continuing {
+                    Ty::Never
+                } else if unresolved {
+                    self.deferred_result(ty, span)
+                } else {
+                    ty
+                }
+            }
+            ast::ExprKind::Closure(closure) => {
+                self.closure_value(&closure.function, span, expected)?
+            }
             ast::ExprKind::Bytes(_) => match expected {
                 Some(Ty::ByteView(origin)) => Ty::ByteView(*origin),
                 _ => Ty::ByteView(Origin::Static),
@@ -1082,7 +1113,12 @@ impl Elaborator<'_> {
                 _ => Ty::TextView(Origin::Static),
             },
             ast::ExprKind::Name(name) => {
-                if let Some(id) = self.flow.local(syntax) {
+                if let Some(&field) = self.flow.capture_fields.get(&span) {
+                    let Ty::Reference { referent, .. } = &self.facts.locals[&0] else {
+                        unreachable!("checked closure receiver");
+                    };
+                    self.values.program.field_type(referent, field)
+                } else if let Some(id) = self.flow.local(syntax) {
                     self.facts.locals[&id].clone()
                 } else if let Some(constructor) = self.values.constructor(
                     &syntax.path().expect("name path"),

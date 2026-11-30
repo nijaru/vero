@@ -35,15 +35,31 @@ impl FunctionChecker<'_> {
         while matches!(base.ty, Ty::Reference { .. }) {
             base = self.dereference(base, span, false)?;
         }
+        if !self.program.inhabited(&base.ty) {
+            if let Some(place) = &base.place {
+                self.storage_available(place, span)?;
+            }
+            return Ok(base);
+        }
+        let Field::Record(field) = field else {
+            unreachable!("continuing resolved record field")
+        };
+        self.project_field(base, field, span, reading)
+    }
+
+    pub(super) fn project_field(
+        &mut self,
+        mut base: Expr,
+        field: usize,
+        span: crate::source::Span,
+        reading: bool,
+    ) -> Result<Expr> {
         if let Some(place) = &base.place {
             self.storage_available(place, span)?;
         }
         if !self.program.inhabited(&base.ty) {
             return Ok(base);
         }
-        let Field::Record(field) = field else {
-            unreachable!("continuing resolved record field")
-        };
         let ty = self.program.field_type(&base.ty, field);
         let storage = base.place.clone().or_else(|| {
             if base.is_value() || base.temporary.is_some() {

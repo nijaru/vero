@@ -11,11 +11,29 @@ use crate::{
 };
 
 pub(super) fn check(
-    program: &CheckedProgram,
+    program: &mut CheckedProgram,
     names: &Names<'_>,
     definitions: &[FunctionDefinition<'_>],
-    flows: Vec<Flow>,
+    mut flows: Vec<Flow>,
 ) -> Result<(Vec<Function>, Vec<Diagnostic>)> {
+    // Close lexical environment shapes before loan checking. Only enclosing
+    // declarations need early preparation; consume their facts in the
+    // ordinary checking pass rather than re-elaborating their source.
+    let mut enclosing = std::collections::BTreeMap::new();
+    for (id, (definition, flow)) in definitions.iter().zip(&mut flows).enumerate() {
+        if !flow.environments.is_empty() {
+            let prepared = Prepared::with_flow(
+                program,
+                names,
+                definition.module,
+                id,
+                definition.syntax,
+                std::mem::take(flow),
+            )?;
+            prepared.close_environments(program);
+            enclosing.insert(id, prepared);
+        }
+    }
     let suppliers = super::families::Suppliers::new(program);
     let mut warnings = Vec::new();
     let drafts = definitions
@@ -24,8 +42,10 @@ pub(super) fn check(
         .enumerate()
         .map(|(id, (definition, flow))| {
             let syntax = definition.syntax;
-            let prepared =
-                Prepared::with_flow(program, names, definition.module, id, syntax, flow)?;
+            let prepared = match enclosing.remove(&id) {
+                Some(prepared) => prepared,
+                None => Prepared::with_flow(program, names, definition.module, id, syntax, flow)?,
+            };
             let mut checker = FunctionChecker::new(&suppliers, &mut warnings, id, prepared);
             let body = if let Some(&relay) = program.traits.bound_relays.get(&id) {
                 checker.check_bound_relay(&syntax.body, relay)?

@@ -31,6 +31,9 @@ pub(super) struct Flow {
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
     pub closures: BTreeMap<Span, usize>,
+    pub environments: BTreeMap<Span, EnvironmentSite>,
+    pub capture_fields: BTreeMap<Span, usize>,
+    pub capture_receiver: bool,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
@@ -41,8 +44,13 @@ pub(super) struct Flow {
     pub exits: BTreeMap<Span, Live>,
 }
 
+pub(super) struct EnvironmentSite {
+    pub record: usize,
+    pub fields: Vec<Span>,
+}
+
 pub(super) struct ClosureSite<'s> {
-    pub syntax: &'s ast::Function,
+    pub closure: &'s ast::Closure,
     pub flow: Flow,
     pub sites: Vec<ClosureSite<'s>>,
 }
@@ -54,24 +62,35 @@ impl Flow {
     }
 
     pub fn with_closures(function: &ast::Function) -> Result<(Self, Vec<ClosureSite<'_>>)> {
-        Self::resolve_scope(function, &|_| false)
+        Self::resolve_scope(function, &[], &|_| false)
     }
 
     fn resolve_scope<'s>(
         function: &'s ast::Function,
+        captures: &'s [ast::Capture],
         is_outer: &dyn Fn(&str) -> bool,
     ) -> Result<(Self, Vec<ClosureSite<'s>>)> {
+        let hidden = usize::from(!captures.is_empty());
         let mut resolver = Resolver {
             is_outer,
+            captures: captures
+                .iter()
+                .rev()
+                .enumerate()
+                .map(|(field, capture)| (capture.name.as_str(), field))
+                .collect(),
             closures: Vec::new(),
-            flow: Self::default(),
+            flow: Self {
+                capture_receiver: hidden != 0,
+                ..Self::default()
+            },
             scopes: vec![BTreeMap::new()],
             loops: Vec::new(),
-            next: function.params.len(),
+            next: hidden + function.params.len(),
             pattern_bindings: BTreeMap::new(),
         };
         for (id, parameter) in function.params.iter().enumerate() {
-            resolver.scopes[0].insert(parameter.name.clone(), id);
+            resolver.scopes[0].insert(parameter.name.clone(), id + hidden);
         }
         resolver.block(&function.body)?;
         resolver.flow.next = resolver.next;
@@ -374,7 +393,13 @@ impl Flow {
                     self.expression(base, live)
                 }
             }
-            ExprKind::TypeForm(_) | ExprKind::Closure(_) => live,
+            ExprKind::TypeForm(_) => live,
+            ExprKind::Closure(closure) => {
+                for capture in closure.captures.iter().rev() {
+                    live = self.expression(&capture.initializer, live);
+                }
+                live
+            }
             ExprKind::Binary(_, left, right) => {
                 let before_right = self.expression(right, live.clone());
                 // Short-circuiting also has an edge that skips the right side.
@@ -456,6 +481,7 @@ impl Flow {
 struct Resolver<'s, 'scope> {
     flow: Flow,
     is_outer: &'scope dyn Fn(&str) -> bool,
+    captures: BTreeMap<&'s str, usize>,
     closures: Vec<ClosureSite<'s>>,
     scopes: Vec<BTreeMap<String, usize>>,
     loops: Vec<(Span, Option<String>, Option<ast::LoopStatement>)>,
@@ -752,11 +778,18 @@ impl<'s> Resolver<'s, '_> {
     fn use_root(&mut self, span: Span, name: &str) -> Result<()> {
         if let Some(id) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
             self.flow.uses.insert(span, *id);
+        } else if let Some(&field) = self.captures.get(name) {
+            self.flow.uses.insert(span, 0);
+            self.flow.capture_fields.insert(span, field);
         } else if (self.is_outer)(name) {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                format!("fn[] cannot capture outer local {name}"),
+                if self.captures.is_empty() {
+                    format!("fn[] cannot capture outer local {name}")
+                } else {
+                    format!("capture list does not include outer local {name}")
+                },
             ));
         }
         Ok(())
@@ -802,7 +835,20 @@ impl<'s> Resolver<'s, '_> {
     fn expression(&mut self, expression: &'s ast::Expr) -> Result<()> {
         match &expression.kind {
             ExprKind::Name(name) => self.use_root(expression.span, name)?,
-            ExprKind::Closure(syntax) => {
+            ExprKind::Closure(closure) => {
+                // Every initializer resolves in the caller, not in a scope
+                // extended by the earlier captures.
+                let mut names = BTreeSet::new();
+                for capture in &closure.captures {
+                    if capture.name == "_" || !names.insert(capture.name.as_str()) {
+                        return Err(Diagnostic::new(
+                            capture.name_span,
+                            "N001",
+                            "duplicate or anonymous capture binding",
+                        ));
+                    }
+                    self.expression(&capture.initializer)?;
+                }
                 // The child has fresh bindings and loop targets. Detect outer
                 // roots without snapshotting every binding at each literal.
                 let is_outer = |name: &str| {
@@ -810,11 +856,13 @@ impl<'s> Resolver<'s, '_> {
                         .iter()
                         .rev()
                         .any(|scope| scope.contains_key(name))
+                        || self.captures.contains_key(name)
                         || (self.is_outer)(name)
                 };
-                let (flow, sites) = Flow::resolve_scope(syntax, &is_outer)?;
+                let (flow, sites) =
+                    Flow::resolve_scope(&closure.function, &closure.captures, &is_outer)?;
                 self.closures.push(ClosureSite {
-                    syntax,
+                    closure,
                     flow,
                     sites,
                 });

@@ -1,15 +1,27 @@
-//! Discover empty environments during lexical resolution. Each literal gets a
-//! checked function template in its defining file, but no source declaration.
-use super::{FunctionDefinition, Names, Scope, flow::Flow, headers};
+//! Register literal templates and unnameable environments in lexical order.
+//! The enclosing type pass closes capture layouts before bodies issue loans.
+use super::{
+    FunctionDefinition, Names, Scope,
+    flow::{EnvironmentSite, Flow},
+    headers,
+};
 use crate::{
-    ir::{CheckedProgram, origins::Owner},
+    ir::{
+        CheckedProgram, Param, Record, Ty,
+        loans::Access,
+        origins::{Origin, Owner},
+    },
     source::{Diagnostic, Result},
 };
 use std::collections::VecDeque;
 
+pub(super) fn closed_snapshot(program: &CheckedProgram, ty: &Ty) -> bool {
+    program.copyable(ty) && !program.contains_borrow(ty) && !program.needs_drop(ty)
+}
+
 pub(super) fn resolve<'a>(
     program: &mut CheckedProgram,
-    names: &Names<'_>,
+    names: &mut Names<'_>,
     definitions: &mut Vec<FunctionDefinition<'a>>,
 ) -> Result<Vec<Flow>> {
     let mut pending = VecDeque::new();
@@ -25,8 +37,23 @@ pub(super) fn resolve<'a>(
             pending.pop_front().expect("resolved literal scope")
         };
         for site in sites {
-            let syntax = site.syntax;
+            let syntax = &site.closure.function;
             let enclosing = &program.signatures[owner];
+            let captures = &site.closure.captures;
+            if !captures.is_empty()
+                && (!enclosing.parameters.types.is_empty()
+                    || enclosing
+                        .parameters
+                        .origins
+                        .iter()
+                        .any(|name| !name.is_empty()))
+            {
+                return Err(Diagnostic::new(
+                    syntax.span,
+                    "T010",
+                    "capturing closures currently cannot fix enclosing type or origin binders",
+                ));
+            }
             if !enclosing.parameters.associated.is_empty() {
                 return Err(Diagnostic::new(
                     syntax.span,
@@ -38,12 +65,19 @@ pub(super) fn resolve<'a>(
                 return Err(Diagnostic::new(
                     syntax.span,
                     "T010",
-                    "fn[] currently requires a written result type and no parameter defaults",
+                    "closure literals currently require a written result type and no parameter defaults",
                 ));
             }
             let id = definitions.len();
             let implementation = enclosing.implementation_scope();
-            let (mut scope, parameters) = Scope::closure(id, owner, enclosing)?;
+            let (mut scope, parameters) = if captures.is_empty() {
+                Scope::closure(id, owner, enclosing)?
+            } else {
+                // Do not turn creation-time origin binders into fresh
+                // invocation arguments. This first route cannot mention
+                // enclosing binders and needs no captured origin identity.
+                Scope::function(id, &Default::default(), &[])?
+            };
             if let Some(implementation) = implementation {
                 scope.implementation_types(program, implementation);
             }
@@ -58,6 +92,59 @@ pub(super) fn resolve<'a>(
                 parameters,
             )?;
             program.signatures[id].lexical_implementation = implementation;
+            if !captures.is_empty() {
+                let record = program.records.len();
+                // This route uses only closed Copy capture slots, so
+                // ownership is known before lexical inference fixes layout.
+                program.records.push(Record {
+                    module,
+                    name: format!("<closure {id}>"),
+                    parameters: Default::default(),
+                    bounds: Default::default(),
+                    type_requirements: vec![],
+                    fields: vec![],
+                    marker: false,
+                    copy_marker: true,
+                    destructor: None,
+                    inhabited: true,
+                    copyable: true,
+                    needs_drop: false,
+                    has_drop_hook: false,
+                    contains_borrow: false,
+                    must_use: false,
+                });
+                let signature = &mut program.signatures[id];
+                let index = signature.parameters.origins.len();
+                signature.parameters.origins.push(String::new());
+                signature.params.insert(
+                    0,
+                    Param {
+                        name: "$environment".into(),
+                        mutable: false,
+                        ty: Ty::Reference {
+                            origin: Origin::Parameter {
+                                owner: Owner::Function(id),
+                                index,
+                            },
+                            access: Access::Shared,
+                            referent: Box::new(Ty::Record(record, vec![])),
+                        },
+                        default: None,
+                    },
+                );
+                names.register_environment_call(record, id, module);
+                flow.environments.insert(
+                    syntax.span,
+                    EnvironmentSite {
+                        record,
+                        fields: captures
+                            .iter()
+                            .rev()
+                            .map(|capture| capture.initializer.span)
+                            .collect(),
+                    },
+                );
+            }
             definitions.push(FunctionDefinition {
                 module,
                 syntax,

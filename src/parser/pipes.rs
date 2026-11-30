@@ -44,6 +44,9 @@ pub(super) fn slot(stage: &Expr, operator: Span) -> Result<Span> {
             | ExprKind::Try(input) => pending.push(input),
             ExprKind::Tuple(parts) | ExprKind::Array(parts) => pending.extend(parts),
             ExprKind::RepeatArray { value, .. } => pending.push(value),
+            ExprKind::Closure(closure) => {
+                pending.extend(closure.captures.iter().map(|capture| &capture.initializer))
+            }
             ExprKind::Record { fields, .. } => {
                 pending.extend(fields.iter().map(|(_, field)| field))
             }
@@ -67,7 +70,6 @@ pub(super) fn slot(stage: &Expr, operator: Span) -> Result<Span> {
             | ExprKind::Name(_)
             | ExprKind::ContextualCase(_)
             | ExprKind::TypeForm(_)
-            | ExprKind::Closure(_)
             | ExprKind::Loop { .. }
             | ExprKind::For(_)
             | ExprKind::Block(_) => {}

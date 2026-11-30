@@ -386,6 +386,19 @@ pub struct Expr {
     pub span: Span,
 }
 
+#[derive(Clone, Debug)]
+pub struct Closure {
+    pub captures: Vec<Capture>,
+    pub function: Function,
+}
+
+#[derive(Clone, Debug)]
+pub struct Capture {
+    pub name: String,
+    pub name_span: Span,
+    pub initializer: Expr,
+}
+
 pub struct Application<'a> {
     pub prefix: usize,
     pub arguments: &'a [TypeArg],
@@ -579,8 +592,7 @@ pub enum ExprKind {
         base: Box<Expr>,
         arguments: BracketArgs,
     },
-    // Explicitly empty environment; the function span is the literal identity.
-    Closure(Box<Function>),
+    Closure(Box<Closure>),
     // Unambiguous reference-origin and function-pointer signature syntax only.
     TypeForm(TypeExpr),
     Call {

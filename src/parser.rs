@@ -2150,7 +2150,30 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 self.expect(&Kind::LBracket, "'[' for explicit closure captures")?;
                 self.newlines();
-                self.expect(&Kind::RBracket, "']' for an empty closure environment")?;
+                let mut captures = vec![];
+                while !self.at(&Kind::RBracket) {
+                    let (name, name_span) = self.name()?;
+                    let initializer = if self.eat(&Kind::Assign).is_some() {
+                        self.newlines();
+                        self.expr(0, true, true)?
+                    } else {
+                        Expr {
+                            kind: ExprKind::Name(name.clone()),
+                            span: name_span,
+                        }
+                    };
+                    captures.push(Capture {
+                        name,
+                        name_span,
+                        initializer,
+                    });
+                    self.newlines();
+                    if self.eat(&Kind::Comma).is_none() {
+                        break;
+                    }
+                    self.newlines();
+                }
+                self.expect(&Kind::RBracket, "']' after closure captures")?;
                 let mut header =
                     self.callable_header(start, "<closure>".into(), false, vec![], vec![], false)?;
                 self.newlines();
@@ -2158,7 +2181,10 @@ impl<'a> Parser<'a> {
                 header.span = start.join(body.span);
                 return Ok(Expr {
                     span: header.span,
-                    kind: ExprKind::Closure(Box::new(Function { header, body })),
+                    kind: ExprKind::Closure(Box::new(Closure {
+                        captures,
+                        function: Function { header, body },
+                    })),
                 });
             }
             Kind::For => {

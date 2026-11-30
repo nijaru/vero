@@ -729,7 +729,7 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, capturing closures, and general callable bounds
+Recursively parameterized data, borrowing or affine closure captures, and general callable bounds
 remain unsupported. [Trait bounds](#trait-methods-and-associated-types) can constrain
 function type parameters. Trait method calls still need a known nominal receiver,
 even if its arguments are rigid parameters. Finite borrowing function-pointer values
@@ -1100,8 +1100,8 @@ Enclosing arguments stay fixed when the pointer is formed, unlike origins
 elided in the literal's own inputs. The literal's `return`, `?`, and loops
 belong to its own body. It adds no environment or source declaration. A known
 `fnptr` destination is required. Enclosing signatures with unresolved
-projections such as `I.Item`, nonempty captures, and bound method values
-remain unsupported.
+projections such as `I.Item` and bound method values remain unsupported.
+A closure with captures does not convert to `fnptr`.
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
@@ -1233,6 +1233,28 @@ when a later argument exits with `?` before invocation.
 
 Captures, generic callable bounds, named pointer arguments, and general
 opaque/higher-ranked callable contracts remain unfinished.
+
+### Local capture snapshots
+
+```vero
+fn score(key: int) -> int {
+    let weight = fn[key](value: int) -> int { value * key }
+    weight(3)
+}
+```
+
+`fn[name]` copies a value from the enclosing scope; `fn[name = expression]`
+evaluates the initializer there and stores its value under that name. Capture
+initializers run from left to right. They cannot see the new capture bindings,
+and later changes to the original storage do not change the snapshot. The body
+runs when called, with shared access to the captured fields. The
+[page search](../examples/fixed-page/main.vro) uses a captured byte as its predicate.
+
+Write the input and result types, without defaults. This route accepts Copy
+captures without loans or destruction, including scalar arrays. It does not yet
+fix enclosing type or named origin binders. The environment is stored inline
+and supports direct calls, but not general callable bounds, inferred captures,
+borrowing or affine captures, or writing to capture slots.
 
 ### Patterns and partial ownership
 
