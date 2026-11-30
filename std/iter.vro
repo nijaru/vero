@@ -36,7 +36,7 @@ impl [origin data, T] IntoIterator for ref[data] Slice[T] {
     type Item = ref[data] T
     type Iter = ElementCursor[origin data, T]
 
-    fn into_iter(self: Self) -> Self.Iter {
+    fn into_iter(self) {
         ElementCursor {view: self, index: 0}
     }
 }
@@ -44,7 +44,7 @@ impl [origin data, T] IntoIterator for ref[data] Slice[T] {
 impl [origin data, T] Iterator for ElementCursor[origin data, T] {
     type Item = ref[data] T
 
-    fn next(self: mut Self) -> Option[Self.Item] {
+    fn next(self) {
         let index = self.index
         if index >= self.view.len() {
             return None

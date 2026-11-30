@@ -36,7 +36,7 @@ impl Stdout {
 impl Write for Stdout {
     type Error = IoError
 
-    fn write_all(self: mut Stdout, input: ByteView) -> Result[void, IoError] {
+    fn write_all(self, input) {
         Stdout.write_all(self, input)
     }
 }
@@ -54,7 +54,7 @@ impl Stderr {
 impl Write for Stderr {
     type Error = IoError
 
-    fn write_all(self: mut Stderr, input: ByteView) -> Result[void, IoError] {
+    fn write_all(self, input) {
         Stderr.write_all(self, input)
     }
 }

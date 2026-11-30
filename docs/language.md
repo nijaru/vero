@@ -115,11 +115,14 @@ fn main() -> Result[i64, IoError] {
 }
 ```
 
-Named functions have explicit parameter types. An omitted result annotation fixes
-the result to `void` before body checking, rather than inferring it from the body or
-callers. Written `-> void` and `-> ()` have the same contract; function-pointer types
-still require their result annotation. The supported Drop hook has this same void
-result when omitted; general trait signature inheritance is not implemented.
+Free functions and inherent methods require parameter types and default an
+omitted result to `void`. Trait implementations can omit parameter types, a
+result type, or the method's origin binders. The checked requirement supplies
+the omitted parts, with `Self`, associated types, and origins substituted for
+the implementation. A bare `self` in a Drop hook inherits `mut Self` and its
+usual fresh origin; the result is still `void`. None of these rules infer the
+interface from the body or its callers. Written `-> void` and `-> ()` always
+declare a void result; function-pointer types require a result annotation.
 
 `let` defaults named bindings to immutable storage; `var` defaults them to writable storage. A `var name` pattern
 leaf makes that local writable even in a `let` or match arm. Local type/component/
@@ -1523,12 +1526,20 @@ source type produced it.
 
 Calling both `into_iter` and `next` through bounds in one generic body is not
 yet supported. Neither are blanket conversion, other bound calls, or function
-values of these helpers. A [for loop](#expressions-control-flow-and-errors) can use explicit nominal
-implementations without either helper.
-Qualified projections, projections in generic bounds or nested pointers, trait bounds on
-data declarations and implementation heads, trait parameters, default methods,
-signature inheritance, associated families, and blanket implementations also
-remain unsupported.
+values of these helpers. A [for loop](#expressions-control-flow-and-errors) can
+select a concrete conversion without either helper.
+Implementation parameters are matched by position. Names and `var` on an
+override bind locals; callers use the requirement's parameter names and
+defaults. Written types must still match the requirement, and an override
+cannot strengthen its input bounds. If an inherited method origin has the same
+name as an impl origin, the impl name remains in lexical scope. Write the
+method binder with a distinct name to refer to that independent origin
+explicitly.
+
+Qualified projections, projections in generic bounds or nested pointers,
+trait bounds on data declarations and implementation heads, trait parameters,
+default methods, associated families, and blanket implementations remain
+unsupported.
 
 ### References and function origins
 

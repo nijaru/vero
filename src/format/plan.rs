@@ -119,7 +119,9 @@ impl Plan {
 
     fn callable_header(&mut self, function: &crate::ast::FunctionHeader, tokens: &Tokens) {
         for param in &function.params {
-            self.ty(&param.ty, tokens);
+            if let Some(ty) = &param.ty {
+                self.ty(ty, tokens);
+            }
             if let Some(default) = &param.default {
                 self.expr(default, tokens);
             }

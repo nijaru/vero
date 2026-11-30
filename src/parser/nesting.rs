@@ -121,7 +121,9 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                         argument(&bound.requirement);
                     }
                     for param in &function.params {
-                        push(Node::Type(&param.ty));
+                        if let Some(ty) = &param.ty {
+                            push(Node::Type(ty));
+                        }
                         if let Some(default) = &param.default {
                             push(Node::Expr(default));
                         }

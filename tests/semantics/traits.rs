@@ -1344,6 +1344,146 @@ fn main() {
     vero::compile(&path).unwrap_or_else(|error| panic!("{error}"));
 }
 
+const INHERITED_RESULT: &str = r#"
+type Phantom[origin unused] = int
+trait Pick {
+    fn pick[origin chosen](self: ref Self, ghost: Phantom[origin _], selected: ref[chosen] int, other: ref int, offset: int = 2) -> ref[chosen] int
+}
+struct Selector { value: int }
+impl Pick for Selector {
+    fn pick[origin held](self: ref Self, ghost: Phantom[origin _], chosen: ref[held] int, ignored: ref int, extra: int) {
+        assert(self.value + deref ignored + extra + ghost == 10)
+        chosen
+    }
+}
+fn main() {
+    let selector = Selector {value: 3}
+    var chosen = 17
+    var spare = 4
+    let held = selector.pick(other: spare, ghost: 1, selected: chosen)
+    spare = 7
+    assert(deref held == 17 and spare == 7)
+    chosen = 8
+    assert(chosen == 8)
+}
+"#;
+
+#[test]
+fn inherited_trait_signatures_keep_named_and_fresh_origins_and_defaults() {
+    let directory = Directory::new();
+    let explicit = "fn pick[origin held](self: ref Self, ghost: Phantom[origin _], chosen: ref[held] int, ignored: ref int, extra: int)";
+    assert!(INHERITED_RESULT.contains(explicit));
+    for (name, header) in [
+        ("typed", explicit),
+        ("bare", "fn pick(self, ghost, chosen, ignored, extra)"),
+        // The omitted alias argument introduces a fresh origin even though
+        // its expanded type is just int. The written input after it still
+        // gets its own origin. The result names the inherited method binder.
+        (
+            "mixed",
+            "fn pick(self, ghost, chosen: ref[chosen] int, ignored: ref int, extra) -> ref[chosen] int",
+        ),
+    ] {
+        let source = INHERITED_RESULT.replace(explicit, header);
+        let binary = directory.build(&source, name);
+        expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+        let early = source.replace(
+            "    assert(deref held == 17 and spare == 7)\n    chosen = 8",
+            "    chosen = 8\n    assert(deref held == 17 and spare == 7)",
+        );
+        assert_ne!(early, source);
+        let line = early
+            .lines()
+            .position(|line| line == "    chosen = 8")
+            .unwrap()
+            + 1;
+        let path = directory.write(&format!("{name}-early.vro"), early);
+        reject_file(&path, &format!(":{line}:5: B002: live loan"));
+    }
+}
+
+#[test]
+fn a_bare_receiver_inherits_reference_access_but_plain_functions_still_require_types() {
+    let source = include_str!("../fixtures/traits/inherited_signature.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "bare");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let wrong = source.replace("fn step(self) {", "fn step(self) -> void {");
+    assert_ne!(wrong, source);
+    reject(
+        &wrong,
+        "T001: method step does not match the trait signature",
+    );
+    reject("fn action(input) {}", "expected ':' after parameter name");
+    reject(
+        "trait Source { fn next(self) }",
+        "expected ':' after parameter name",
+    );
+    reject(
+        "struct A {}\nimpl A { fn next(self) {} }",
+        "expected ':' after parameter name",
+    );
+}
+
+#[test]
+fn inherited_method_origin_does_not_capture_an_implementation_origin_of_the_same_name() {
+    let directory = Directory::new();
+    let source = r#"
+trait Pick {
+    fn pick[origin data](self: ref Self, selected: ref[data] int) -> ref[data] int
+}
+struct Selector[origin data] { limit: ref[data] int }
+impl[origin data] Pick for Selector[origin data] {
+    fn pick(self, chosen) {
+        let limit: ref[data] int = self.limit
+        assert(deref chosen > deref limit)
+        chosen
+    }
+}
+fn main() {
+    let chosen = 17
+    let held = {
+        let limit = 3
+        let selector = Selector {limit: ref limit}
+        selector.pick(selected: chosen)
+    }
+    assert(deref held == 17)
+}
+"#;
+    let binary = directory.build(source, "independent-origins");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn inherited_results_do_not_relax_override_contracts() {
+    let written = "extra: int) {";
+    for (replacement, expected) in [
+        (
+            "extra: int) -> void {",
+            "T001: method pick does not match the trait signature",
+        ),
+        (
+            "extra: int) where origin held: static {",
+            "T001: trait method implementation adds an input requirement",
+        ),
+        (
+            "extra: int, unexpected: int) {",
+            "T001: method pick does not match the trait signature",
+        ),
+        (
+            "extra = 2) {",
+            "T010: trait implementations and Drop hooks cannot declare parameter defaults",
+        ),
+    ] {
+        let source = INHERITED_RESULT.replace(written, replacement);
+        assert_ne!(source, INHERITED_RESULT);
+        reject(&source, expected);
+    }
+    let wrong_body = INHERITED_RESULT.replace("        chosen\n", "        ignored\n");
+    assert_ne!(wrong_body, INHERITED_RESULT);
+    reject(&wrong_body, "B003:");
+}
+
 #[test]
 fn trait_method_origin_arguments_use_the_ordinary_receiver_contract() {
     let directory = Directory::new();

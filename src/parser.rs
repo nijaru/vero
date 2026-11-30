@@ -524,7 +524,7 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let declaration = match self.peek().kind {
-                    Kind::Fn => Decl::Function(self.function(start, public)?),
+                    Kind::Fn => Decl::Function(self.function(start, public, false)?),
                     Kind::Struct => self.record_decl(start, public, must_use, copy)?,
                     Kind::Enum => self.enum_decl(start, public, must_use, copy)?,
                     Kind::Type => self.alias_decl(start, public)?,
@@ -625,7 +625,7 @@ impl<'a> Parser<'a> {
         while !self.at(&Kind::RBrace) {
             match self.peek().kind {
                 Kind::Type => associated.push(self.associated_type(false)?),
-                Kind::Fn => methods.push(self.function_header(self.peek().span, public)?),
+                Kind::Fn => methods.push(self.function_header(self.peek().span, public, false)?),
                 _ => return Err(self.error("expected a type or method requirement")),
             }
             self.statement_end(&Kind::RBrace)?;
@@ -739,7 +739,11 @@ impl<'a> Parser<'a> {
                 if !self.at(&Kind::Fn) {
                     return Err(self.error("expected fn in implementation"));
                 }
-                functions.push(self.function(start, public)?);
+                let override_header = matches!(
+                    kind,
+                    ImplementationKind::Trait { .. } | ImplementationKind::Drop
+                );
+                functions.push(self.function(start, public, override_header)?);
             }
             self.statement_end(&Kind::RBrace)?;
         }
@@ -807,20 +811,25 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn function(&mut self, start: Span, public: bool) -> Result<Function> {
-        let mut header = self.function_header(start, public)?;
+    fn function(&mut self, start: Span, public: bool, override_header: bool) -> Result<Function> {
+        let mut header = self.function_header(start, public, override_header)?;
         self.newlines();
         let body = self.block()?;
         header.span = start.join(body.span);
         Ok(Function { header, body })
     }
 
-    fn function_header(&mut self, start: Span, public: bool) -> Result<FunctionHeader> {
+    fn function_header(
+        &mut self,
+        start: Span,
+        public: bool,
+        override_header: bool,
+    ) -> Result<FunctionHeader> {
         self.bump(); // fn
         self.newlines();
         let (name, _) = self.name()?;
         let (parameters, bounds) = self.generic_binders()?;
-        self.callable_header(start, name, public, parameters, bounds)
+        self.callable_header(start, name, public, parameters, bounds, override_header)
     }
 
     fn callable_header(
@@ -830,6 +839,7 @@ impl<'a> Parser<'a> {
         public: bool,
         parameters: Vec<TypeArg>,
         mut bounds: Vec<GenericBound>,
+        override_header: bool,
     ) -> Result<FunctionHeader> {
         self.newlines();
         self.expect(&Kind::LParen, "'(' before parameters")?;
@@ -847,11 +857,16 @@ impl<'a> Parser<'a> {
                     "borrowed parameter prefixes are retired; write name: ref T or name: mut T",
                 ));
             }
-            let (name, _) = self.name()?;
+            let (name, name_span) = self.name()?;
             self.newlines();
-            self.expect(&Kind::Colon, "':' after parameter name")?;
-            self.newlines();
-            let ty = self.ty(true)?;
+            let ty = if self.eat(&Kind::Colon).is_some() {
+                self.newlines();
+                Some(self.ty(true)?)
+            } else if override_header {
+                None
+            } else {
+                return Err(self.error("expected ':' after parameter name"));
+            };
             let default = if self.at_after_newlines(&Kind::Assign) {
                 self.newlines();
                 self.bump();
@@ -859,7 +874,8 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
-            let span = param_start.join(default.as_ref().map_or(ty.span, |expr| expr.span));
+            let type_end = ty.as_ref().map_or(name_span, |ty| ty.span);
+            let span = param_start.join(default.as_ref().map_or(type_end, |expr| expr.span));
             params.push(Param {
                 name,
                 mutable,
@@ -2094,7 +2110,7 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 self.expect(&Kind::RBracket, "']' for an empty closure environment")?;
                 let mut header =
-                    self.callable_header(start, "<closure>".into(), false, vec![], vec![])?;
+                    self.callable_header(start, "<closure>".into(), false, vec![], vec![], false)?;
                 self.newlines();
                 let body = self.block()?;
                 header.span = start.join(body.span);
@@ -3463,7 +3479,7 @@ pub fn handle(var
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
         };
-        let ty = &function.params[0].ty;
+        let ty = function.params[0].ty.as_ref().unwrap();
         assert_eq!(
             &text[ty.span.start..ty.span.end],
             "mut[a] ref mut rows.Item"
@@ -3496,7 +3512,7 @@ pub fn handle(var
             panic!()
         };
         assert_eq!(named(referent).0, ["rows", "Item"]);
-        let (path, args) = named(&function.params[1].ty);
+        let (path, args) = named(function.params[1].ty.as_ref().unwrap());
         assert_eq!(path, ["Slice"]);
         assert!(matches!(&args[0], TypeArg::Origin(origin) if origin.name == "a"));
         let (path, args) = named(type_arg(&args[1]));
@@ -4080,10 +4096,10 @@ pub fn handle(var
             panic!("function")
         };
         assert!(matches!(
-            &function.params[0].ty.kind,
+            &function.params[0].ty.as_ref().unwrap().kind,
             TypeExprKind::Named { args: None, .. }
         ));
-        assert!(matches!(&function.params[1].ty.kind,
+        assert!(matches!(&function.params[1].ty.as_ref().unwrap().kind,
             TypeExprKind::Named { args: Some(args), .. } if args.is_empty()));
         let ExprKind::Call { callee, .. } = &function.body.tail.as_ref().unwrap().kind else {
             panic!("call")

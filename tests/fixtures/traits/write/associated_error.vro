@@ -6,7 +6,7 @@ struct Refuser[origin data] {
 
 impl [origin data] Write for Refuser[origin data] {
     type Error = ByteView[origin data]
-    fn write_all(self: mut Refuser[origin data], input: ByteView) -> Result[void, Self.Error] {
+    fn write_all(self, input) {
         assert(input.len() > 0)
         Err(self.message)
     }

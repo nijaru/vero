@@ -14,6 +14,40 @@ fn publish[origin slot,origin data](input:Publish[origin slot,origin data]){
 "#;
 
 #[test]
+fn bare_drop_receiver_uses_the_same_cleanup_and_nonpublication_contract() {
+    let directory = Directory::new();
+    let hook = EDIT.replace("self:mut Edit[origin a])->void", "self)");
+    assert_ne!(hook, EDIT);
+    let binary = directory.build(
+        &format!("{hook}\nfn main() {{ var value: i64 = 0; drop(Edit {{value: mut value}}); print_i64(value).unwrap() }}"),
+        "bare-drop",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"1\n", b"");
+    let publishing = r#"
+struct Guard[origin s, origin d] { out: mut[s] ref[d] i64, data: ref[d] i64 }
+impl[origin s, origin d] Drop for Guard[origin s, origin d] {
+    fn drop(self) { deref self.out = self.data }
+}
+"#;
+    crate::rejected_at(
+        publishing,
+        "B005",
+        "loan-bearing value in surviving storage",
+        "deref self.out",
+    );
+    let invalid = hook.replace("drop(self)", "drop(self, extra)");
+    assert_ne!(invalid, hook);
+    let error = vero::check_source(&invalid)
+        .err()
+        .expect("Drop takes one receiver");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(
+        error.message.contains("Drop requires drop(self: mut Type)"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn native_field_cleanup_and_explicit_publication_preserve_results_across_exits() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"

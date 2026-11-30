@@ -101,7 +101,13 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
     names.generic_bounds(&program, 0, &function.bounds, &mut scope)?;
     let mut inputs = Vec::new();
     for param in &function.params {
-        let ty = names.type_in(&program, 0, &param.ty, &mut scope, Position::Input)?;
+        let ty = names.type_in(
+            &program,
+            0,
+            param.ty.as_ref().expect("written parameter type"),
+            &mut scope,
+            Position::Input,
+        )?;
         well_formed::requirements(&program, &ty, &mut scope.requirements);
         inputs.push(ty);
     }

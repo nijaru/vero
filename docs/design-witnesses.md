@@ -2170,7 +2170,8 @@ Results. A `fnptr(void) -> void` still takes exactly one argument, not zero, and
 void cannot satisfy never. The runnable imported
 [void fixture](../tests/fixtures/void/main.vro) combines the supported function,
 method, Drop, pointer, generic-container and interrupted-preparation cases.
-It does not qualify general trait signature inheritance in the program above.
+The separate [inherited signature fixture](../tests/fixtures/traits/inherited_signature.vro)
+exercises the counter program above.
 
 ## Generic inference and declared defaults
 

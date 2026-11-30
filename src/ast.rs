@@ -266,7 +266,8 @@ pub struct FunctionHeader {
 pub struct Param {
     pub name: String,
     pub mutable: bool,
-    pub ty: TypeExpr,
+    /// Absent only when the parameter type is inherited in an implementation.
+    pub ty: Option<TypeExpr>,
     pub default: Option<Expr>,
     pub span: Span,
 }

@@ -675,10 +675,11 @@ trait-bound iteration, for-loop syntax or general opaque-family lending/publicat
 belong to the [current reference](language.md), with source-specific routes in
 [conformance](conformance.md#coverage-and-evidence-navigation). Preserve actual
 slot leases, suspended parents, backing owners and eager argument cleanup while
-adding adapters and consuming callbacks. Complete general trait implementation
-signature inheritance separately: an omitted result inherits the requirement,
-not declaration-fixed void, and bare untyped parameters inherit its binding forms
-without changing the normalized caller contract.
+adding adapters and consuming callbacks. Trait implementations inherit omitted
+parameter types, result types, and method origin binders from the checked
+requirement. Standard writers and the shared slice cursor use this shorthand
+without changing their caller contracts. Extend it to later trait features
+such as origin-indexed associated families when those routes are implemented.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

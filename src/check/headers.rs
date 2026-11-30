@@ -217,10 +217,29 @@ pub(super) fn check_header(
     owner: Owner,
     mut scope: Scope,
     mut parameters: Parameters,
-) -> Result<()> {
+) -> Result<Vec<usize>> {
     if let Some(id) = implementation {
         scope.implementation_types(program, id);
     }
+    let drop_function = match (owner, implementation) {
+        (Owner::Function(id), Some(site))
+            if program.destructor(&program.implementations[site].ty) == Some(id) =>
+        {
+            Some(id)
+        }
+        _ => None,
+    };
+    let mut inherited = match (owner, implementation) {
+        (Owner::Function(id), Some(implementation)) => names.traits.inherited_header(
+            program,
+            id,
+            implementation,
+            &mut parameters,
+            &mut scope,
+            function,
+        )?,
+        _ => None,
+    };
     names.generic_bounds(program, module, &function.bounds, &mut scope)?;
     if function.public {
         names
@@ -251,7 +270,9 @@ pub(super) fn check_header(
     };
     let mut params = Vec::new();
     let mut seen = BTreeSet::new();
-    for parameter in &function.params {
+    let mut implicit_origins = Vec::new();
+    let mut expected_start = inherited.as_ref().map_or(0, |header| header.explicit_end);
+    for (index, parameter) in function.params.iter().enumerate() {
         if parameter.name == "_" || !seen.insert(&parameter.name) {
             return Err(Diagnostic::new(
                 parameter.span,
@@ -259,11 +280,49 @@ pub(super) fn check_header(
                 "duplicate or unnamed parameter",
             ));
         }
-        let ty = names.type_in(program, module, &parameter.ty, &mut scope, Position::Input)?;
+        let start = scope.labels.len();
+        let type_span = parameter.ty.as_ref().map_or(parameter.span, |ty| ty.span);
+        let ty = if let Some(ty) = &parameter.ty {
+            names.type_in(program, module, ty, &mut scope, Position::Input)?
+        } else if drop_function.is_some() {
+            if parameter.name != "self" || function.params.len() != 1 {
+                return Err(super::drop::invalid_signature(function.span));
+            }
+            let target = scope.self_type.clone().expect("checked Drop target");
+            let origin = scope.resolve(None, type_span, Position::Input)?;
+            scope.require_type_outlives(&target, origin);
+            ir::Ty::Reference {
+                origin,
+                access: ir::loans::Access::Exclusive,
+                referent: Box::new(target),
+            }
+        } else {
+            let header = inherited
+                .as_mut()
+                .expect("parameter omitted in an override");
+            if start != expected_start {
+                return Err(super::traits::override_mismatch(&function.name, type_span));
+            }
+            // Give this input the same fresh identity range as the requirement.
+            // A later written input still introduces its own implicit binders.
+            scope.labels.extend(std::iter::repeat_n(
+                String::new(),
+                header.implicit_origins[index],
+            ));
+            header.params[index]
+                .take()
+                .expect("inherited parameter type")
+        };
+        if matches!(owner, Owner::TraitMethod(_)) {
+            implicit_origins.push(scope.labels.len() - start);
+        }
+        if let Some(header) = &inherited {
+            expected_start += header.implicit_origins[index];
+        }
         if function.public {
-            names.public_type(program, &ty, parameter.ty.span)?;
+            names.public_type(program, &ty, type_span)?;
             for argument in &scope.type_arguments {
-                names.public_type(program, argument, parameter.ty.span)?;
+                names.public_type(program, argument, type_span)?;
             }
         }
         well_formed::check_bounds(&scope.requirements, &mut bounds, true, parameter.span)?;
@@ -290,6 +349,22 @@ pub(super) fn check_header(
             default,
         });
     }
+    let mut inherited_result = None;
+    if let Some(header) = inherited {
+        if scope.labels.len() != expected_start {
+            return Err(super::traits::override_mismatch(
+                &function.name,
+                function.span,
+            ));
+        }
+        for (a, b) in header.bounds.iter() {
+            bounds.require(a, b);
+        }
+        for required in header.requirements {
+            scope.require(required);
+        }
+        inherited_result = header.result;
+    }
     let expanded = parameters::expand_requirements(program, &scope.type_requirements);
     scope.type_requirements.clear();
     for required in expanded {
@@ -304,7 +379,7 @@ pub(super) fn check_header(
     let result_span = function.result.as_ref().map_or(function.span, |ty| ty.span);
     let result = match &function.result {
         Some(ty) => names.type_in(program, module, ty, &mut scope, Position::Output)?,
-        None => ir::Ty::Unit,
+        None => inherited_result.unwrap_or(ir::Ty::Unit),
     };
     let result = elision::resolve(result, &params, &bounds, &mut scope)?;
     // Layout kinds belong to the whole written interface, including its
@@ -419,13 +494,10 @@ pub(super) fn check_header(
         result_span,
     )?;
     parameters::validate_requirements(program, &signature.type_requirements, function.span)?;
-    if let Owner::Function(id) = owner
-        && implementation
-            .is_some_and(|site| program.destructor(&program.implementations[site].ty) == Some(id))
-    {
+    if let Some(id) = drop_function {
         super::drop::signature(program, id, function, &scope.type_arguments)?;
     }
-    Ok(())
+    Ok(implicit_origins)
 }
 
 fn signature_storage(program: &mut CheckedProgram, owner: Owner) -> &mut Vec<ir::Signature> {

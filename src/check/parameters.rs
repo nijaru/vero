@@ -768,21 +768,42 @@ impl Scope {
 
     fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {
         for name in declared {
-            if name.name == "_" || name.name == "static" || self.named.contains_key(&name.name) {
-                return Err(Diagnostic::new(
-                    name.span,
-                    "N001",
-                    "duplicate or reserved origin parameter",
-                ));
-            }
-            let origin = Origin::Parameter {
-                owner: self.owner,
-                index: self.labels.len(),
-            };
-            self.labels.push(name.name.clone());
-            self.named.insert(name.name.clone(), origin);
+            self.declare_origin(&name.name, name.span)?;
         }
         Ok(())
+    }
+
+    fn declare_origin(&mut self, name: &str, span: Span) -> Result<usize> {
+        if name == "_" || name == "static" || self.named.contains_key(name) {
+            return Err(Diagnostic::new(
+                span,
+                "N001",
+                "duplicate or reserved origin parameter",
+            ));
+        }
+        let index = self.labels.len();
+        self.labels.push(name.into());
+        self.named.insert(
+            name.into(),
+            Origin::Parameter {
+                owner: self.owner,
+                index,
+            },
+        );
+        Ok(index)
+    }
+
+    pub(super) fn inherit_origin(&mut self, name: &str, span: Span) -> Result<usize> {
+        if self.named.contains_key(name) {
+            // Keep the surrounding lexical name. The inherited method slot
+            // is still independent; an override can name it by writing its
+            // own origin binder with a different name.
+            let index = self.labels.len();
+            self.labels.push(String::new());
+            Ok(index)
+        } else {
+            self.declare_origin(name, span)
+        }
     }
 
     pub fn body(function: usize, labels: &[String]) -> Self {

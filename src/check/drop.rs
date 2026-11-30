@@ -185,6 +185,14 @@ fn requirements(
     Ok(required)
 }
 
+pub(super) fn invalid_signature(span: Span) -> Diagnostic {
+    Diagnostic::new(
+        span,
+        "T001",
+        "Drop requires drop(self: mut Type) -> void without additional origins or bounds",
+    )
+}
+
 pub(super) fn signature(
     program: &CheckedProgram,
     function: usize,
@@ -214,11 +222,7 @@ pub(super) fn signature(
         || !syntax.parameters.is_empty()
         || !syntax.bounds.is_empty()
     {
-        return Err(Diagnostic::new(
-            syntax.span,
-            "T001",
-            "Drop requires drop(self: mut Type) -> void without additional origins or bounds",
-        ));
+        return Err(invalid_signature(syntax.span));
     }
     let Ty::Reference { origin, .. } = signature.params[0].ty else {
         unreachable!("checked Drop receiver");

@@ -25,6 +25,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Traits {
     declarations: Vec<Trait>,
     overrides: BTreeMap<usize, usize>,
+    // Input-origin binders introduced by each parameter of the requirement,
+    // including those from aliases that disappear in the expanded type.
+    implicit_origins: Vec<Vec<usize>>,
+}
+
+pub(super) struct InheritedHeader<'a> {
+    pub params: Vec<Option<Ty>>,
+    pub result: Option<Ty>,
+    pub bounds: Bounds,
+    pub requirements: Vec<TypeRequirement>,
+    pub implicit_origins: &'a [usize],
+    pub explicit_end: usize,
 }
 
 pub(super) struct Trait {
@@ -109,9 +121,9 @@ pub(super) fn declare(
                 .enumerate()
                 .map(|(index, name)| (name.clone(), rigid(index + 1)))
                 .collect();
-            headers::check_header(
+            traits.implicit_origins.push(headers::check_header(
                 program, names, module, method, None, owner, scope, parameters,
-            )?;
+            )?);
             let signature = &program.trait_signatures[id];
             if !signature.params.first().is_some_and(|param| {
                 param.name == "self"
@@ -669,6 +681,79 @@ impl Traits {
         self.overrides.get(&function).copied()
     }
 
+    /// Open only the omitted parts of a checked requirement in the
+    /// override's binder namespace. Written types still check normally.
+    pub(super) fn inherited_header(
+        &self,
+        program: &CheckedProgram,
+        function: usize,
+        implementation: usize,
+        parameters: &mut Parameters,
+        scope: &mut parameters::Scope,
+        syntax: &ast::FunctionHeader,
+    ) -> Result<Option<InheritedHeader<'_>>> {
+        let Some(method) = self.requirement(function) else {
+            return Ok(None);
+        };
+        let required = &program.trait_signatures[method];
+        let inherit_binders = syntax.parameters.is_empty() && !required.parameters.order.is_empty();
+        if !inherit_binders
+            && syntax.result.is_some()
+            && syntax.params.iter().all(|param| param.ty.is_some())
+        {
+            return Ok(None);
+        }
+        let header = &program.implementations[implementation];
+        let owner = Owner::Function(function);
+        let inherited = header.parameters.origins.len();
+        if inherit_binders {
+            for binder in &required.parameters.order {
+                let Parameter::Origin(index) = *binder else {
+                    unreachable!("checked trait method origin binder");
+                };
+                let name = &required.parameters.origins[index];
+                let index = scope.inherit_origin(name, syntax.span)?;
+                parameters.order.push(Parameter::Origin(index));
+            }
+        }
+        if syntax.params.len() != required.params.len()
+            || !override_explicit_binders_match(parameters, required, header)
+        {
+            return Err(override_mismatch(&required.name, syntax.span));
+        }
+
+        let types = override_types(scope, required);
+        let origins = (inherited..inherited + required.parameters.origins.len())
+            .map(|index| Origin::Parameter { owner, index })
+            .collect::<Vec<_>>();
+        let contract = Substitution::for_owner(Owner::TraitMethod(method), &types, &origins);
+        check_override_size(required, &contract, syntax.span)?;
+        let mut bounds = Bounds::default();
+        for (a, b) in required.bounds.iter() {
+            bounds.require(contract.origin(a), contract.origin(b));
+        }
+        Ok(Some(InheritedHeader {
+            params: syntax
+                .params
+                .iter()
+                .zip(&required.params)
+                .map(|(actual, required)| actual.ty.is_none().then(|| contract.ty(&required.ty)))
+                .collect(),
+            result: syntax
+                .result
+                .is_none()
+                .then(|| contract.ty(&required.result)),
+            requirements: required
+                .type_requirements
+                .iter()
+                .map(|requirement| requirement.substitute(&contract))
+                .collect(),
+            bounds,
+            implicit_origins: &self.implicit_origins[method],
+            explicit_end: scope.labels.len(),
+        }))
+    }
+
     pub(super) fn check_implementations(
         &self,
         program: &mut CheckedProgram,
@@ -684,53 +769,21 @@ impl Traits {
             let header = &program.implementations[id];
             let inherited = header.parameters.origins.len();
             let site = functions[function].syntax.span;
-            let mismatch = || {
-                Diagnostic::new(
-                    site,
-                    "T001",
-                    format!("method {} does not match the trait signature", actual.name),
-                )
-            };
-            if actual.parameters.types.len() != header.parameters.types.len()
-                || actual.params.len() != required.params.len()
+            let mismatch = || override_mismatch(&required.name, site);
+            if actual.params.len() != required.params.len()
                 || actual.parameters.origins.len() != inherited + required.parameters.origins.len()
-                || actual.parameters.order.len() != required.parameters.order.len()
-                || actual.parameters.order.iter().zip(&required.parameters.order).any(|(actual, required)| {
-                    !matches!((actual, required), (Parameter::Origin(a), Parameter::Origin(b)) if *a == inherited + *b)
-                })
+                || !override_explicit_binders_match(&actual.parameters, required, header)
             {
                 return Err(mismatch());
             }
             let mut scope = parameters::Scope::body(function, &actual.parameters.origins);
             scope.implementation_types(program, id);
-            let types = std::iter::once(scope.self_type.clone().expect("trait Self"))
-                .chain(required.parameters.types.iter().skip(1).map(|name| {
-                    scope.associated_types
-                        [name.strip_prefix("Self.").expect("trait member parameter")]
-                    .clone()
-                }))
-                .collect::<Vec<_>>();
+            let types = override_types(&scope, required);
             let origins = (inherited..actual.parameters.origins.len())
                 .map(|index| Origin::Parameter { owner, index })
                 .collect::<Vec<_>>();
             let contract = Substitution::for_owner(Owner::TraitMethod(method), &types, &origins);
-            let mut remaining = super::aliases::MAX_EXPANDED_NODES;
-            for ty in required
-                .params
-                .iter()
-                .map(|param| &param.ty)
-                .chain(std::iter::once(&required.result))
-                .chain(
-                    required
-                        .type_requirements
-                        .iter()
-                        .map(|requirement| requirement.ty()),
-                )
-            {
-                remaining -= contract
-                    .node_count(ty, remaining)
-                    .ok_or_else(|| super::aliases::size_limit(site))?;
-            }
+            check_override_size(required, &contract, site)?;
             if actual
                 .params
                 .iter()
@@ -797,4 +850,54 @@ impl Traits {
         }
         Ok(())
     }
+}
+
+pub(super) fn override_mismatch(method: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        span,
+        "T001",
+        format!("method {method} does not match the trait signature"),
+    )
+}
+
+fn override_explicit_binders_match(
+    actual: &Parameters,
+    required: &ir::Signature,
+    header: &ir::Implementation,
+) -> bool {
+    let inherited = header.parameters.origins.len();
+    actual.types.len() == header.parameters.types.len()
+        && actual.order.len() == required.parameters.order.len()
+        && actual.order.iter().zip(&required.parameters.order).all(|(actual, required)| {
+            matches!((actual, required), (Parameter::Origin(a), Parameter::Origin(b)) if *a == inherited + *b)
+        })
+}
+
+fn override_types(scope: &parameters::Scope, required: &ir::Signature) -> Vec<Ty> {
+    std::iter::once(scope.self_type.clone().expect("trait Self"))
+        .chain(required.parameters.types.iter().skip(1).map(|name| {
+            scope.associated_types[name.strip_prefix("Self.").expect("trait member parameter")]
+                .clone()
+        }))
+        .collect()
+}
+
+fn check_override_size(
+    required: &ir::Signature,
+    contract: &Substitution<'_>,
+    span: Span,
+) -> Result<()> {
+    let mut remaining = super::aliases::MAX_EXPANDED_NODES;
+    for ty in required
+        .params
+        .iter()
+        .map(|param| &param.ty)
+        .chain(std::iter::once(&required.result))
+        .chain(required.type_requirements.iter().map(TypeRequirement::ty))
+    {
+        remaining -= contract
+            .node_count(ty, remaining)
+            .ok_or_else(|| super::aliases::size_limit(span))?;
+    }
+    Ok(())
 }

@@ -1,0 +1,34 @@
+trait Step {
+    fn step(self: ref Self) -> i64
+    fn reset(self: mut Self)
+}
+
+struct Counter {
+    count: i64
+}
+
+impl Step for Counter {
+    fn step(self) {
+        self.count
+    }
+
+    fn reset(self) {
+        self.count = 0
+    }
+}
+
+fn action() {
+}
+
+fn main() -> i64 {
+    let run: fnptr() -> void = action
+    run()
+    var counter = Counter {count: 7}
+    let first = counter.step()
+    counter.reset()
+    if first == 7 and counter.step() == 0 {
+        0
+    } else {
+        1
+    }
+}
