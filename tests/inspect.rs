@@ -172,6 +172,47 @@ fn trait_bounds_preserve_imported_names_in_the_checked_interface() {
 }
 
 #[test]
+fn associated_equalities_are_retained_and_respelled_in_the_checked_interface() {
+    let directory = Directory::new();
+    directory.write(
+        "once/cursor.vro",
+        include_str!("fixtures/traits/once/cursor.vro"),
+    );
+    directory.write(
+        "once/conversion.vro",
+        include_str!("fixtures/traits/once/conversion.vro"),
+    );
+    directory.write(
+        "export.vro",
+        r#"import "once/conversion.vro" as conversion
+import "once/cursor.vro" as cursor
+pub import conversion.IntoIterator as Convert
+pub import cursor.Iterator as Step
+"#,
+    );
+    for (file, name, requirement) in [
+        ("once/conversion.vro", "IntoIterator", "Iterator"),
+        ("export.vro", "Convert", "Step"),
+    ] {
+        let text = success(inspect(&directory).args([file, "--decl", name]));
+        assert!(
+            text.contains(&format!("type Iter: {requirement}[Item = Self.Item]")),
+            "{text}"
+        );
+        let view = json(inspect(&directory).args([file, "--decl", name]));
+        let contract = declaration(&view, name);
+        assert_eq!(
+            contract["associated_types"],
+            serde_json::json!(["Item", "Iter"])
+        );
+        assert_eq!(
+            contract["associated_bounds"],
+            serde_json::json!([{"member": "Iter", "trait": requirement, "equalities": {"Item": "Self.Item"}}])
+        );
+    }
+}
+
+#[test]
 fn associated_projection_is_spelled_as_a_type_not_an_explicit_binder() {
     let directory = Directory::new();
     directory.write(

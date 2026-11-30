@@ -1,6 +1,9 @@
 //! One projected set of facts for both CLI presentations. Not an API artifact.
 use serde::Serialize;
-use std::fmt::{self, Write};
+use std::{
+    collections::BTreeMap,
+    fmt::{self, Write},
+};
 
 #[derive(Serialize)]
 pub(super) struct View<'a> {
@@ -50,8 +53,18 @@ pub(super) enum Details {
     },
     Trait {
         associated_types: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        associated_bounds: Vec<AssociatedBound>,
         members: Vec<DeclarationView>,
     },
+}
+
+#[derive(Serialize)]
+pub(super) struct AssociatedBound {
+    pub member: String,
+    #[serde(rename = "trait")]
+    pub trait_name: String,
+    pub equalities: BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -174,11 +187,27 @@ impl DeclarationView {
             }
             Details::Trait {
                 associated_types,
+                associated_bounds,
                 members,
             } => {
                 writeln!(out, "trait {}", self.name)?;
+                let mut bounds = associated_bounds.iter().peekable();
                 for name in associated_types {
-                    writeln!(out, "{indent}  type {name}")?;
+                    write!(out, "{indent}  type {name}")?;
+                    if let Some(bound) = bounds.next_if(|bound| &bound.member == name) {
+                        write!(out, ": {}", bound.trait_name)?;
+                        if !bound.equalities.is_empty() {
+                            write!(out, "[")?;
+                            for (index, (member, expected)) in bound.equalities.iter().enumerate() {
+                                if index > 0 {
+                                    write!(out, ", ")?;
+                                }
+                                write!(out, "{member} = {expected}")?;
+                            }
+                            write!(out, "]")?;
+                        }
+                    }
+                    writeln!(out)?;
                 }
                 Self::members(out, indent, members)?;
             }

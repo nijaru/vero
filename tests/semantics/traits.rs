@@ -427,10 +427,18 @@ fn main() {
 
 const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");
 const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
+const ONCE_CONVERSION: &str = include_str!("../fixtures/traits/once/conversion.vro");
+
+fn once_directory() -> Directory {
+    let directory = Directory::new();
+    directory.write("cursor.vro", ONCE_CURSOR);
+    directory.write("conversion.vro", ONCE_CONVERSION);
+    directory
+}
 
 #[test]
 fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
-    let directory = Directory::new();
+    let directory = once_directory();
     let inherent_cursor = ONCE_CURSOR.replacen("    cursor.next()\n}", "    cursor.pop()\n}", 1);
     let concrete_caller = ONCE_CALLER.replace("once.pull_bound(", "once.pull(");
     let inherent_caller = concrete_caller
@@ -454,8 +462,7 @@ fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
 
 #[test]
 fn an_immediate_none_preserves_the_untouched_receivers_loans() {
-    let directory = Directory::new();
-    directory.write("cursor.vro", ONCE_CURSOR);
+    let directory = once_directory();
     let main = r#"fn main() {
     var source = bytes(b"idle: ")
     var cursor = once.Once.new(Ticket {message: source.view(), payload: bytes(b"owner")})
@@ -523,8 +530,7 @@ fn bound_relay_checks_its_whole_effect_and_the_overrides_public_origins() {
 
 #[test]
 fn associated_item_keeps_its_backing_live_through_drop() {
-    let directory = Directory::new();
-    directory.write("cursor.vro", ONCE_CURSOR);
+    let directory = once_directory();
     let after_drop = "    let _ = ticket\n    source.set(0, b'R')";
     let choice = r#"if extracted {
             once.pull_bound(mut cursor)
@@ -546,6 +552,102 @@ fn associated_item_keeps_its_backing_live_through_drop() {
             .expect("expected checker rejection");
         assert!(error.contains("B002: live loan"), "{error}");
         assert!(error.contains("source.set(0, b'R')"), "{error}");
+    }
+}
+
+#[test]
+fn associated_bounds_require_the_right_trait_and_equation_even_when_unused() {
+    let directory = once_directory();
+    let wrong_trait = ONCE_CONVERSION.replace(
+        "import once.Iterator",
+        "pub trait Iterator { type Item; fn next(self: mut Self) -> Option[Self.Item] }",
+    );
+    reject_file(
+        &directory.write("wrong-trait.vro", wrong_trait),
+        "T001: associated type Iter does not implement Iterator",
+    );
+    let wrong_item = ONCE_CONVERSION.replace("type Item = T", "type Item = bool");
+    // The cursor implements Iterator. The associated equality, not the
+    // nominal trait bound alone, rules out a different Item.
+    vero::compile(&directory.write(
+        "no-equality.vro",
+        wrong_item.replace("Iterator[Item = Self.Item]", "Iterator"),
+    ))
+    .unwrap();
+    reject_file(
+        &directory.write("wrong-item.vro", wrong_item),
+        "T001: associated type Iter.Item does not match Self.Item",
+    );
+}
+
+#[test]
+fn associated_bounds_resolve_forward_witnesses_and_substitute_aliases_and_binders() {
+    let source = r#"
+trait Convert { type Iter: Step[Item = Self.Item]; type Item }
+struct Source[origin a, origin b, X, Y] {
+    first: (ByteView[origin a], X),
+    second: (ByteView[origin b], Y),
+}
+impl[origin a, origin b, X, Y] Convert for Source[origin a, origin b, X, Y] {
+    type Iter = CursorAlias[origin a, origin b, X, Y]
+    type Item = (Y, ByteView[origin a])
+}
+type CursorAlias[origin a, origin b, X, Y] = Cursor[origin b, origin a, Y, X]
+trait Step { type Item }
+struct Cursor[origin a, origin b, V, W] {
+    first: (ByteView[origin a], V),
+    second: (ByteView[origin b], W),
+}
+impl[origin p, origin q, G, H] Step for Cursor[origin q, origin p, H, G] {
+    type Item = (H, ByteView[origin p])
+}
+"#;
+    vero::check_source(source).unwrap();
+    reject(
+        &source.replace(
+            "type Item = (Y, ByteView[origin a])",
+            "type Item = (Y, ByteView[origin b])",
+        ),
+        "B003: associated type Iter.Item does not match Self.Item",
+    );
+    reject(
+        &source.replace(
+            "type Item = (Y, ByteView[origin a])",
+            "type Item = (X, ByteView[origin a])",
+        ),
+        "T001: associated type Iter.Item does not match Self.Item",
+    );
+}
+
+#[test]
+fn associated_bound_names_are_checked_at_the_trait_declaration() {
+    for (source, expected) in [
+        (
+            "trait Step { type Item }\ntrait Convert { type Iter: Step[Missing = Self.Item]; type Item }",
+            "N002: unknown associated type Missing in bound",
+        ),
+        (
+            "trait Step { type Item }\ntrait Convert { type Iter: Step[Item = Self.Missing] }",
+            "N002: unknown associated type Missing",
+        ),
+        (
+            "trait Step { type Item }\ntrait Convert { type Iter: Step[Item = Self.Item, Item = Self.Item]; type Item }",
+            "N001: duplicate associated equality in bound",
+        ),
+        (
+            "trait Step { type Item }\ntrait Convert { type Iter: Step[Item = int] }",
+            "T010: only Self member projections are supported in associated equalities",
+        ),
+        (
+            "trait Step {}\npub trait Convert { type Iter: Step }",
+            "N003: public associated bound names a private trait",
+        ),
+        (
+            "struct Step {}\ntrait Convert { type Iter: Step }",
+            "T001: associated bound must name a trait",
+        ),
+    ] {
+        reject(source, expected);
     }
 }
 

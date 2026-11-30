@@ -89,6 +89,11 @@ impl Plan {
             if let Some(value) = &ty.value {
                 self.ty(value, tokens);
             }
+            if let Some(bound) = &ty.bound {
+                for (_, value, _) in &bound.equalities {
+                    self.ty(value, tokens);
+                }
+            }
         }
     }
 

@@ -1326,6 +1326,22 @@ or change the parameter and result types. Argument labels come from the trait,
 not the override's local binding names. Use `pub trait` to export the trait;
 its implementation methods do not repeat `pub`.
 
+A declaration such as `type Iter: Iterator[Item = Self.Item]` requires the
+implementation's `Iter` type to have an implementation of that exact
+`Iterator` trait. Its `Item` equation must equal the enclosing implementation's
+`Item`, including any origins. Omitting the brackets requires only the trait.
+An equality can currently name a sibling `Self` member on the right; its
+subject must resolve to a nominal implementation. The checker checks the
+relationship even if no code calls the implementation. Text and JSON
+declaration inspection include the bound.
+
+[An owning seed](../tests/fixtures/traits/once/conversion.vro) converts an
+affine item into a cursor. [A document selection](../tests/fixtures/text/parsed_reload/conversion.vro)
+transfers a cursor with its document origin. Their explicit `into_iter` calls
+are ordinary consuming trait methods, not implicit conversions. Generic use
+of the associated bound on a projected type, blanket conversion, and
+`for ... in` are not yet supported.
+
 The implementation must belong to the defining module of the trait or the
 nominal type. Aliases do not change that owner or permit another implementation.
 Targets are records or enums. Each type or origin slot must use a distinct
@@ -1390,7 +1406,7 @@ checks both the yielded item's loans and continuing cursor storage. The
 these rules with separate traits.
 
 Other bound calls and function values of these helpers are not yet supported.
-Qualified projections, projections in bounds or nested pointers, trait bounds on
+Qualified projections, projections in generic bounds or nested pointers, trait bounds on
 data declarations and implementation heads, trait parameters, default methods,
 signature inheritance, associated families, and blanket implementations also
 remain unsupported.

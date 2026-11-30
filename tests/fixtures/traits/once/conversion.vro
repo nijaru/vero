@@ -1,0 +1,27 @@
+import "cursor.vro" as once
+import once.Iterator
+
+pub trait IntoIterator {
+    type Item
+    type Iter: Iterator[Item = Self.Item]
+    fn into_iter(self: Self) -> Self.Iter
+}
+
+pub struct Seed[T] {
+    item: T
+}
+
+impl [T] Seed[T] {
+    pub fn new(item: T) -> Seed[T] {
+        Seed {item}
+    }
+}
+
+impl [T] IntoIterator for Seed[T] {
+    type Item = T
+    type Iter = once.Once[T]
+
+    fn into_iter(self: Self) -> Self.Iter {
+        once.Once.new(self.item)
+    }
+}

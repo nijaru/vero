@@ -975,8 +975,13 @@ reads its template without creating an application or new inference variables.
 `check/traits.rs` registers ordinary trait declarations and checks nominal-wide
 implementation heads. Each head maps distinct type and origin binders to all
 nominal slots. Associated equations must prove formation under the target's
-domain; acquiring a new obligation does not narrow the head. Trait requirement
-signatures share the header pipeline, but their rigid Self and associated slots
+domain; acquiring a new obligation does not narrow the head. Bounds on
+associated members name a trait identity and checked member indexes. After
+registration finishes, each affected witness proves those bounds against the
+complete nominal registry. Equality uses the same budgeted substitution as a
+caller's associated projection, including the implementation head's type and
+origin permutations. The interface view retains the constraint; emission
+needs neither the syntax nor a second proof. Trait requirement signatures share the header pipeline, but their rigid Self and associated slots
 live in a namespace separate from executable functions. Conformance substitutes
 the implementation's checked types, aligns method origin binders, and proves that
 the override adds no preconditions.

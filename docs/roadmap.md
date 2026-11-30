@@ -147,10 +147,13 @@ whole bound outcome unchanged or return `None` without advancing. The caller
 accounts for both transitions; it does not treat a freshly yielded row as an
 incoming whole owner or assume that the cursor advanced.
 
-Next, carry the associated item relationship through checked `IntoIterator`
-conversion. Qualify the returned cursor's ownership and origins before adding
-blanket implementations and `for ... in`. The specimen's loop needs the
-checked protocol, not a special case for List. The full driver still needs
+Explicit nominal `IntoIterator` implementations now check
+`type Iter: Iterator[Item = Self.Item]`. An owning seed and a borrowed
+document selection both convert to cursors without erasing the item's
+ownership or origin. They currently use separate trait declarations. Next,
+share the standard protocol identities and make the associated relationship
+usable from a generic signature. Blanket conversion and `for ... in` need
+that checked protocol, not a List-specific loop. The full driver still needs
 declaration-owned type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function

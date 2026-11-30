@@ -641,10 +641,51 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        let bound = if !equation && self.eat(&Kind::Colon).is_some() {
+            self.newlines();
+            Some(self.associated_bound()?)
+        } else {
+            None
+        };
+        let end = value
+            .as_ref()
+            .map(|ty| ty.span)
+            .or_else(|| bound.as_ref().map(|bound| bound.span))
+            .unwrap_or(end);
         Ok(AssociatedType {
             name,
-            span: start.join(value.as_ref().map_or(end, |ty| ty.span)),
+            span: start.join(end),
             value,
+            bound,
+        })
+    }
+
+    fn associated_bound(&mut self) -> Result<AssociatedBound> {
+        let (trait_path, mut span) = self.path(true)?;
+        let mut equalities = Vec::new();
+        if self.eat(&Kind::LBracket).is_some() {
+            self.newlines();
+            loop {
+                let (member, site) = self.name()?;
+                self.newlines();
+                self.expect(&Kind::Assign, "'=' after associated member in trait bound")?;
+                let ty = self.ty(true)?;
+                equalities.push((member, ty, site));
+                self.newlines();
+                if self.eat(&Kind::Comma).is_none() {
+                    break;
+                }
+                self.newlines();
+                if self.at(&Kind::RBracket) {
+                    break;
+                }
+            }
+            span = span.join(self.expect(&Kind::RBracket, "']' after associated equalities")?);
+        }
+        Ok(AssociatedBound {
+            trait_path,
+            equalities,
+            span,
         })
     }
 

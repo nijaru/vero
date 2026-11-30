@@ -1,5 +1,7 @@
 import "cursor.vro" as once
 import once.Iterator
+import "conversion.vro" as conversion
+import conversion.IntoIterator
 import std.io
 
 struct Ticket[origin data] {
@@ -35,7 +37,8 @@ fn empty[T](step: Option[T]) {
 fn verify(extracted: bool) {
     var source = bytes(b"release: ")
     var ticket = {
-        var cursor = once.Once.new(Ticket {message: source.view(), payload: bytes(b"owner")})
+        let seed = conversion.Seed.new(Ticket {message: source.view(), payload: bytes(b"owner")})
+        var cursor = seed.into_iter()
         let item = if extracted {
             once.pull_bound(mut cursor)
         } else {

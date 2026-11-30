@@ -9,7 +9,10 @@ use crate::ir::{
     parameters::{Parameter, Parameters, TypeRequirement},
 };
 use std::collections::{BTreeMap, BTreeSet};
-use view::{Binder, Callable, DeclarationView, Details, Header, NamedType, Properties, View};
+use view::{
+    AssociatedBound, Binder, Callable, DeclarationView, Details, Header, NamedType, Properties,
+    View,
+};
 
 pub(super) struct AliasHeader {
     pub file: usize,
@@ -194,6 +197,34 @@ impl Query<'_> {
                 let definition = &self.interface.traits[id];
                 Details::Trait {
                     associated_types: definition.associated.clone(),
+                    associated_bounds: definition
+                        .associated_bounds
+                        .iter()
+                        .map(|(&member, bound)| {
+                            let required = &self.interface.traits[bound.trait_id];
+                            let trait_name = self.symbol_name(
+                                definition.module,
+                                required.module,
+                                &self.program.traits.names[bound.trait_id],
+                                Symbol::Trait(bound.trait_id),
+                                |_| true,
+                            );
+                            AssociatedBound {
+                                member: definition.associated[member].clone(),
+                                trait_name,
+                                equalities: bound
+                                    .equalities
+                                    .iter()
+                                    .map(|(&left, &right)| {
+                                        (
+                                            required.associated[left].clone(),
+                                            format!("Self.{}", definition.associated[right]),
+                                        )
+                                    })
+                                    .collect(),
+                            }
+                        })
+                        .collect(),
                     members: definition
                         .methods
                         .iter()
@@ -464,37 +495,35 @@ impl Context<'_> {
     }
 }
 
-impl Context<'_> {
-    fn symbol_name(&self, file: usize, name: &str, symbol: Symbol) -> String {
-        let interface = self.query.interface;
-        let scope = &interface.scopes[self.file];
-        let unshadowed = |name: &str| {
-            !self
-                .query
-                .program
-                .parameters(self.owner)
-                .types
-                .iter()
-                .any(|label| label == name)
-        };
+impl Query<'_> {
+    fn symbol_name(
+        &self,
+        from: usize,
+        file: usize,
+        name: &str,
+        symbol: Symbol,
+        unshadowed: impl Fn(&str) -> bool,
+    ) -> String {
+        let interface = self.interface;
+        let scope = &interface.scopes[from];
         let canonical = || {
             format!(
                 "{}::{name}",
                 interface.scopes[interface.scopes[file].module].name
             )
         };
-        if scope.module != self.query.target {
+        if scope.module != self.target {
             // A re-export's original lexical imports aren't bound in the
             // target. Prefer its target binding or the canonical identity.
             return interface
-                .namespace(self.query.target)
+                .namespace(self.target)
                 .iter()
                 .find(|(name, decl)| decl.symbol == symbol && decl.public && unshadowed(name))
                 .map_or_else(canonical, |(name, _)| name.clone());
         }
         let local = |name: &str| {
             unshadowed(name)
-                && interface.local_symbol(self.file, name) == Some(symbol)
+                && interface.local_symbol(from, name) == Some(symbol)
                 && interface.scopes.iter().enumerate().all(|(file, sibling)| {
                     sibling.module != scope.module
                         || interface
@@ -508,7 +537,7 @@ impl Context<'_> {
         if let Some(alias) = scope
             .members
             .keys()
-            .chain(interface.namespace(self.file).keys())
+            .chain(interface.namespace(from).keys())
             .find(|name| local(name))
         {
             return alias.clone();
@@ -537,6 +566,16 @@ impl Context<'_> {
         // Alias expansion can retain types not directly named in this file.
         // Use their module identity rather than an ambiguous bare name.
         canonical()
+    }
+}
+
+impl Context<'_> {
+    fn symbol_name(&self, file: usize, name: &str, symbol: Symbol) -> String {
+        let binders = &self.query.program.parameters(self.owner).types;
+        self.query
+            .symbol_name(self.file, file, name, symbol, |name| {
+                !binders.iter().any(|label| label == name)
+            })
     }
 }
 

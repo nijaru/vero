@@ -279,6 +279,10 @@ fn parsed_reload_directory() -> Directory {
         "document.vro",
         include_str!("../fixtures/text/parsed_reload/document.vro"),
     );
+    directory.write(
+        "conversion.vro",
+        include_str!("../fixtures/text/parsed_reload/conversion.vro"),
+    );
     directory
 }
 
@@ -401,6 +405,22 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
             );
         }
     }
+}
+
+#[test]
+fn document_conversion_cannot_claim_a_different_item_origin() {
+    let directory = parsed_reload_directory();
+    let source = directory.write(
+        "wrong-origin.vro",
+        include_str!("../fixtures/text/parsed_reload/conversion_wrong_origin.vro"),
+    );
+    let error = vero::compile(&source)
+        .err()
+        .expect("different embedded origin");
+    assert!(
+        error.contains("B003: associated type Iter.Item does not match Self.Item"),
+        "{error}"
+    );
 }
 
 #[test]

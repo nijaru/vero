@@ -1,0 +1,22 @@
+import "document.vro" as document
+import document.Iterator
+
+trait IntoIterator {
+    type Item
+    type Iter: Iterator[Item = Self.Item]
+    fn into_iter(self: Self) -> Self.Iter
+}
+
+struct Selection[origin doc, origin other] {
+    rows: document.Rows[origin doc],
+    unrelated: TextView[origin other]
+}
+
+impl [origin doc, origin other] IntoIterator for Selection[origin doc, origin other] {
+    type Item = document.RowView[origin other]
+    type Iter = document.Rows[origin doc]
+
+    fn into_iter(self: Self) -> Self.Iter {
+        self.rows
+    }
+}

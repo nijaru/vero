@@ -37,6 +37,17 @@ mod tests {
     }
 
     #[test]
+    fn associated_bound_equalities_round_trip() {
+        let source = "pub trait Convert{type Iter:protocol.Iterator[Item=Self.Item];type Item}";
+        let formatted = format(source).unwrap();
+        assert!(
+            formatted.contains("type Iter: protocol.Iterator[Item = Self.Item];"),
+            "{formatted}"
+        );
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn negation_layout_preserves_comparison_scope() {
         let formatted = format("fn f(a:i64,b:i64,c:bool)->bool{not a<b and c}").unwrap();
         assert!(formatted.contains("not a < b and c"));

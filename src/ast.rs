@@ -223,6 +223,14 @@ pub enum ImplementationKind {
 pub struct AssociatedType {
     pub name: String,
     pub value: Option<TypeExpr>,
+    pub bound: Option<AssociatedBound>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct AssociatedBound {
+    pub trait_path: Vec<String>,
+    pub equalities: Vec<(String, TypeExpr, Span)>,
     pub span: Span,
 }
 

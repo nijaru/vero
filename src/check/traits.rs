@@ -4,6 +4,7 @@
 //! Self and member slots are opaque until an implementation is selected. Once
 //! checked against that template, an override enters the ordinary call pipeline
 //! with its concrete types, origin contract, and function identity.
+mod associated_bounds;
 mod relays;
 pub(super) use relays::relay_limit;
 
@@ -28,6 +29,7 @@ pub(super) struct Trait {
     pub(super) module: usize,
     pub(super) public: bool,
     pub(super) associated: Vec<String>,
+    pub(super) associated_bounds: BTreeMap<usize, associated_bounds::Bound>,
     pub(super) methods: BTreeMap<String, usize>,
 }
 
@@ -43,6 +45,7 @@ pub(super) fn declare(
     definitions: Vec<(usize, &ast::Decl)>,
 ) -> Result<Traits> {
     let mut traits = Traits::default();
+    let mut bounded = Vec::new();
     for (module, syntax) in definitions {
         let ast::Decl::Trait {
             name,
@@ -63,13 +66,17 @@ pub(super) fn declare(
             ));
         }
         let mut members = BTreeSet::new();
-        for item in associated {
+        for (subject, item) in associated.iter().enumerate() {
             member_name(&mut members, &item.name, item.span)?;
+            if let Some(bound) = &item.bound {
+                bounded.push((traits.declarations.len(), subject, bound));
+            }
         }
         let mut declaration = Trait {
             module,
             public: *public,
             associated: associated.iter().map(|item| item.name.clone()).collect(),
+            associated_bounds: BTreeMap::new(),
             methods: BTreeMap::new(),
         };
         let inherited = Parameters {
@@ -132,6 +139,12 @@ pub(super) fn declare(
         }
         program.traits.names.push(name.clone());
         traits.declarations.push(declaration);
+    }
+    for (trait_id, subject, source) in bounded {
+        let bound = traits.resolve_associated_bound(names, trait_id, source)?;
+        traits.declarations[trait_id]
+            .associated_bounds
+            .insert(subject, bound);
     }
     Ok(traits)
 }
@@ -442,7 +455,7 @@ impl<'a> Names<'a> {
                     );
             }
         }
-        Ok(())
+        self.traits.check_associated_bounds(program)
     }
 
     pub(super) fn trait_member(
@@ -516,6 +529,23 @@ impl<'a> Names<'a> {
     }
 }
 
+fn apply_associated_equation(
+    substitution: &Substitution<'_>,
+    header: &ir::Implementation,
+    member: &str,
+    budget: &mut usize,
+    span: Span,
+) -> Result<Ty> {
+    let equation = &header
+        .associated_types
+        .as_ref()
+        .expect("checked associated equations")[member];
+    *budget -= substitution
+        .node_count(equation, *budget)
+        .ok_or_else(|| super::aliases::size_limit(span))?;
+    Ok(substitution.ty(equation))
+}
+
 pub(super) fn instantiate_associated(
     program: &CheckedProgram,
     signature: &ir::Signature,
@@ -549,15 +579,8 @@ pub(super) fn instantiate_associated(
         }
         let ty = if let Some(id) = program.traits.implementation(subject, slot.trait_id) {
             let header = &program.implementations[id];
-            let equation = &header
-                .associated_types
-                .as_ref()
-                .expect("checked associated equations")[&slot.member];
             let substitution = Substitution::nominal_implementation(id, header, subject);
-            budget -= substitution
-                .node_count(equation, budget)
-                .ok_or_else(|| super::aliases::size_limit(span))?;
-            substitution.ty(equation)
+            apply_associated_equation(&substitution, header, &slot.member, &mut budget, span)?
         } else {
             parameters::prove_requirements(
                 program,
