@@ -719,10 +719,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1094478 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and associated projection inference from separate inputs |
-| Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
+| macOS arm64 | 1212eda | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and bound iterator step |
+| Linux arm64 | 1212eda | Stable 1.100.1 / 23.1.2 | Required gates and the same records and iterator CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `1212eda`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,206
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records project CLI checks. Both CLI profiles on each
+platform also checked, built, and ran the owning cursor, document cursor, and
+permuted-override fixtures. The owning cursor printed `release: Owner` twice,
+each with a trailing newline. The document and permutation controls completed
+silently. Inspection kept `I.Item` in the bound relay's public result.
+Checker-only CLI controls kept `B002` for the early ticket-backing write and the
+early document replacement, `B003` for the wrong item origin, and `T010` for an
+unused two-call relay. The workspace also covers the untouched cursor's cleanup
+after an immediate `None`. Linux x86-64 and Miri were not rerun.
 
 At `1094478`, macOS arm64 passed all 1,202 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the records
