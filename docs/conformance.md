@@ -724,10 +724,23 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 0f5a5ac | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and nominal for loops |
-| Linux arm64 | 0f5a5ac | Stable 1.100.1 / 23.1.2 | Required gates and the same records and loop CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 1a1bf1f | Stable 1.100.1 / 23.1.6 | Required gates, records and grayscale project CLIs, and shared slice iteration |
+| Linux arm64 | 1a1bf1f | Stable 1.100.1 / 23.1.2 | Required gates and the same project and iterator checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `1a1bf1f`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,223
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and both records CLI checks and the project test. The
+[grayscale project](../examples/pgm-inspect/README.md) passed format, library
+and application checks, tool-free inspection, build, run, and project test
+from an unrelated working directory. Moving its private header helpers into
+the analysis file left the inspected API, native output, and test unchanged.
+The whitespace-pixel sample printed `3x2`, `min 10`, `max 121`, `highlights 3`,
+and `mode 10` with no stderr. Trailing data produced status 2 and a typed
+size-error message on stderr with no stdout. The affine slice traversal printed
+`2`, `4`, and `7` once each; checker-only `B002` rejected growth before the last
+use of the returned element. Linux x86-64 and Miri were not rerun.
 
 At `0f5a5ac`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,220
 locked workspace tests per profile, workspace and standalone runtime formatting
