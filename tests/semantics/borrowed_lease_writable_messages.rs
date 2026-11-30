@@ -1,7 +1,7 @@
 use crate::support::{Directory, expect};
 use std::process::Command;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../../examples/resources/explicit_pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_writable_messages/recovery.vro");
 const MAIN: &str = include_str!("../fixtures/borrowed_lease_writable_messages/main.vro");
 
@@ -34,7 +34,7 @@ fn sources(text: bool) -> (String, String) {
 fn program(helper: &str, main: &str) -> String {
     format!(
         "{POOL}\n{helper}\n{}",
-        main.replace("import \"pool.vro\"\n", "")
+        main.replace("import \"explicit_pool.vro\" as pool\n", "")
             .replace("import \"recovery.vro\"\n", "")
             .replace("import \"optional_recovery.vro\"\n", "")
             .replace("pool.", "")
@@ -61,7 +61,7 @@ fn imported_writable_messages_preserve_writes_and_whole_owner_recovery() {
     for text in [false, true] {
         let (helper, main) = sources(text);
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("recovery.vro", helper);
         let file = directory.write("main.vro", main);
         let binary = directory.build_file(&file, "writable-message");
@@ -75,7 +75,7 @@ fn imported_writable_messages_preserve_writes_and_whole_owner_recovery() {
 }
 
 #[test]
-fn writable_messages_retain_both_sources_outcomes_and_republished_resources() {
+fn writable_messages_retain_both_sources_outcomes_and_released_resource_backings() {
     for text in [false, true] {
         let (helper, main) = sources(text);
         let original = program(&helper, &main);
@@ -86,7 +86,7 @@ fn writable_messages_retain_both_sources_outcomes_and_republished_resources() {
                 (
                     "diagnostic.code=43",
                     "diagnostic.code",
-                    "            let actual=recover(outcome)",
+                    "            let (actual,state)=recover(outcome)",
                 ),
                 (
                     "let _=a.checkout()",
@@ -129,7 +129,7 @@ fn initially_absent_message_slots_do_not_invent_opaque_suppliers() {
     let helper = include_str!("../fixtures/borrowed_lease_writable_messages/optional_recovery.vro");
     let main = include_str!("../fixtures/borrowed_lease_writable_messages/optional_main.vro");
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("optional_recovery.vro", helper);
     let file = directory.write("main.vro", main);
     let binary = directory.build_file(&file, "absent-slot");
@@ -148,7 +148,7 @@ fn initially_absent_message_slots_do_not_invent_opaque_suppliers() {
 }
 
 #[test]
-fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
+fn releasing_opaque_views_returns_them_to_the_pool_not_the_message_slot() {
     let helper = include_str!("../fixtures/borrowed_lease_writable_messages/optional_recovery.vro");
     let main = include_str!("../fixtures/borrowed_lease_writable_messages/optional_main.vro")
         .replace("var x=7;var y=9", "var x=Bytes.new();x.push(65).unwrap();var y=Bytes.new();y.push(66).unwrap()")
@@ -158,10 +158,10 @@ fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
         .replace("print_i64(deref deref lease.get())?", "print_view(deref lease.get())?;print_view(b\"\\n\")?")
         .replace("x=11;y=13;print_i64(x+y)?", "x.push(33).unwrap();y.push(33).unwrap();print_view(x.view())?;print_view(b\"\\n\")?;print_view(y.view())?;print_view(b\"\\n\")?");
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("optional_recovery.vro", helper);
     let file = directory.write("main.vro", &main);
-    let binary = directory.build_file(&file, "published-views");
+    let binary = directory.build_file(&file, "released-views");
     expect(
         &Command::new(binary).output().unwrap(),
         0,

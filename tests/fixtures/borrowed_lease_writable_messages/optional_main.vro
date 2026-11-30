@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 import "optional_recovery.vro"
 fn exercise[origin data](seed:ByteView[origin data])->Result[i64,IoError] {
     let _=seed.len()
@@ -9,12 +9,14 @@ fn exercise[origin data](seed:ByteView[origin data])->Result[i64,IoError] {
         {
             let left=a.checkout() catch _=>{return Ok(1)}
             let right=b.checkout() catch _=>{return Ok(2)}
-            let actual=optional_recovery.finish(mut diagnostic,left,right)
+            let (actual,state)=optional_recovery.finish(mut diagnostic,left,right)
             diagnostic.code=diagnostic.code+100
             print_i64(deref deref actual.get())?
+            actual.release()
+            state.release()
         }
-        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}
-        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?}
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?;lease.release()}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?;lease.release()}
     }
     x=11;y=13;print_i64(x+y)?
     let saved=match ref diagnostic.message{Ok(view)=>{deref view},Err(_)=>{b"?"}}
