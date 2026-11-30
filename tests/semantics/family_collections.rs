@@ -28,8 +28,10 @@ fn native_collection_transport_preserves_affine_values_borrows_and_cleanup() {
 fn relay[T](values:List[T])->Result[List[T],i64]{{Ok(pass(values))}}
 fn through[T](values:List[T])->Result[List[T],i64]{{let items=relay(values)?;Ok(pass(items))}}
 fn different[T,U](left:List[T],right:List[U])->List[T]{{left}}
-struct Edit[origin a]{{counter:mut[a] i64}}
-impl[origin a] Drop for Edit[origin a]{{fn drop(self:mut Edit[origin a])->void{{deref self.counter=deref self.counter+1}}}}
+struct Edit[origin a,origin b]{{counter:mut[a] i64,step:ref[b] i64}}
+impl[origin a,origin b] Drop for Edit[origin a,origin b]{{
+    fn drop(self:mut Edit[origin a,origin b])->void{{deref self.counter=deref self.counter+deref self.step}}
+}}
 fn main()->i64{{
     let left=7
     let right=9
@@ -54,7 +56,9 @@ fn main()->i64{{
         let returned=pass(values)
     }}
     var count=0
-    discard_packed(Edit{{counter:mut count}})
+    var step=1
+    discard_packed(Edit{{counter:mut count,step:ref step}})
+    step=2
     let _=print_i64(count)
     {{
         var other=9
@@ -225,13 +229,18 @@ fn main()->i64{{
 
 const PUBLISH: &str = r#"
 struct Publish[origin slot,origin data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
-impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
-    fn drop(self:mut Publish[origin slot,origin data])->void{deref self.slot=self.item}
+fn recover_packed[T](value:T)->T{
+    var values=pack(value)
+    values.pop().unwrap()
+}
+fn publish_packed[origin slot,origin data](input:Publish[origin slot,origin data]){
+    let owner=recover_packed(input)
+    deref owner.slot=owner.item
 }
 "#;
 
 #[test]
-fn publication_survives_opaque_collection_wrapping_and_destruction() {
+fn explicit_publication_survives_an_opaque_collection_round_trip() {
     let directory = Directory::new();
     let binary = directory.build(
         &format!(
@@ -243,7 +252,7 @@ fn main()->i64{{
     var item=9
     var slot=ref initial
     let before=slot
-    discard_packed(Publish{{slot:mut slot,item:ref item}})
+    publish_packed(Publish{{slot:mut slot,item:ref item}})
     let _=print_i64(deref before)
     let _=print_i64(deref slot)
     item=10
@@ -263,15 +272,15 @@ fn main()->i64{{
     for (code, body) in [
         (
             "B002",
-            "let initial=7;var item=9;var slot=ref initial;discard_packed(Publish{slot:mut slot,item:ref item});item=10;deref slot",
+            "let initial=7;var item=9;var slot=ref initial;publish_packed(Publish{slot:mut slot,item:ref item});item=10;deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=ref initial;{let item=9;discard_packed(Publish{slot:mut slot,item:ref item})};deref slot",
+            "let initial=7;var slot=ref initial;{let item=9;publish_packed(Publish{slot:mut slot,item:ref item})};deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=ref initial;discard_packed(Publish{slot:mut slot,item:ref 9});deref slot",
+            "let initial=7;var slot=ref initial;publish_packed(Publish{slot:mut slot,item:ref 9});deref slot",
         ),
     ] {
         let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->i64{{{body}}}");
@@ -279,6 +288,9 @@ fn main()->i64{{
             .err()
             .expect("published borrowing must outlive its continuing uses");
         assert_eq!(error.code, code, "{source}\n{error:?}");
+        if code == "B002" {
+            assert_eq!(&source[error.span.start..error.span.end], "item");
+        }
     }
 }
 
