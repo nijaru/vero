@@ -754,10 +754,23 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 256aff5 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and free and inherent defaults |
-| Linux arm64 | 256aff5 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | bcc3d2c | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and free, inherent and concrete trait defaults |
+| Linux arm64 | bcc3d2c | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `bcc3d2c`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,233
+locked workspace tests per profile, plus workspace and standalone runtime
+formatting and strict Clippy. The records, CSV and grayscale CLIs and the free
+and inherent default fixtures retained their exact results. The
+[concrete trait fixture](../tests/fixtures/default_traits/main.vro) omits two
+arguments at a qualified call and uses the requirement's labels for overrides,
+even though the implementation uses different names and the receiver has an
+inherent method of the same name. Editing the imported requirement's amount
+from 2 to 4 changes the omitted increment, not the inherent or explicit
+increments. Tool-free inspection shows the requirement's scalar and text
+literals. Checker-only `T010` still rejects a default declared on an override
+or an unsupported generic bound call. Linux x86-64 and Miri were not rerun.
 
 At `256aff5`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,231
 locked workspace tests per profile, plus workspace and standalone runtime
