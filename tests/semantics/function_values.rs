@@ -51,6 +51,37 @@ fn main() {
 }
 
 #[test]
+fn captureless_literals_bind_lexical_types_even_when_only_the_body_uses_them() {
+    let source = include_str!("../fixtures/function_values/lexical_types.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "lexical-types");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"41\n42\n42\n39\n42\n",
+        b"",
+    );
+    crate::rejected_at(
+        &source.replace("score[T: Ranked]", "score[T]"),
+        "N002",
+        "unknown method rank",
+        "item.rank()",
+    );
+    crate::rejected_at(
+        &source.replace("make[T: Copy]", "make[T]"),
+        "T001",
+        "does not satisfy the declaration's Copy requirement",
+        "needs_copy[T]()",
+    );
+    crate::rejected_at(
+        &source.replace("discard[T: Sized]", "discard[T]"),
+        "T001",
+        "does not satisfy the declaration's Sized requirement",
+        "fn[](value: T) -> i64 {\n        let _ = value\n        42\n    }",
+    );
+}
+
+#[test]
 fn captureless_literals_cannot_capture_or_jump_to_the_enclosing_scope() {
     crate::rejected_at(
         "fn helper(n: i64) -> i64 { n }
@@ -74,9 +105,12 @@ fn take() -> fnptr() -> i64 {
         "break }",
     );
     crate::rejected_at(
-        "fn bad[T](value: T) -> fnptr() -> i64 { fn[]() -> i64 { 41 } }",
+        "struct Table {}
+impl Table {
+    fn bad() -> fnptr() -> i64 { fn[]() -> i64 { 41 } }
+}",
         "T010",
-        "requires a non-generic free function",
+        "requires a free function",
         "fn[]() -> i64 { 41 }",
     );
     crate::rejected_at(

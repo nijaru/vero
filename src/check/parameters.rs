@@ -688,6 +688,41 @@ impl Scope {
         Ok((scope, parameters))
     }
 
+    // A literal inherits public declaration facts, not the enclosing frame.
+    // Give those facts the child template's rigid binder identities.
+    pub fn closure(
+        function: usize,
+        enclosing: usize,
+        signature: &crate::ir::Signature,
+    ) -> Result<(Self, Parameters)> {
+        let (mut scope, parameters) = Self::function(function, &signature.parameters, &[])?;
+        let types = (0..parameters.types.len())
+            .map(|index| {
+                Ty::Parameter(TypeParameter {
+                    owner: scope.owner,
+                    index,
+                })
+            })
+            .collect::<Vec<_>>();
+        let origins = (0..parameters.origins.len())
+            .map(|index| Origin::Parameter {
+                owner: scope.owner,
+                index,
+            })
+            .collect::<Vec<_>>();
+        let substitution =
+            crate::ir::parameters::Substitution::function(enclosing, &types, &origins);
+        for (longer, shorter) in signature.bounds.iter() {
+            scope
+                .requirements
+                .require(substitution.origin(longer), substitution.origin(shorter));
+        }
+        for required in &signature.type_requirements {
+            scope.require(required.substitute(&substitution));
+        }
+        Ok((scope, parameters))
+    }
+
     pub fn checked_body(program: &crate::ir::CheckedProgram, function: usize) -> Self {
         let signature = &program.signatures[function];
         let mut scope = Self::body(function, &signature.parameters.origins);

@@ -1,11 +1,13 @@
 use super::{CallHeader, Elaborator, Symbol};
 use crate::{
     ast,
-    check::{call_header::ApplicationKind, value_types::TypeUse},
+    check::{
+        call_header::ApplicationKind, type_application::TypeApplication, value_types::TypeUse,
+    },
     ir::{
         PointerContract, Ty,
         origins::{Bounds, Origin, Owner},
-        parameters::{Argument, TypeRequirement},
+        parameters::{Argument, TypeParameter, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -26,7 +28,33 @@ impl Elaborator<'_> {
             ));
         }
         let function = self.flow.closures[&syntax.span];
-        self.declared_function_value(function, None, None, span, expected.as_ref())
+        let program = self.values.program;
+        let enclosing = self.values.function;
+        let parameters = &program.signatures[enclosing].parameters;
+        let owner = Owner::Function(enclosing);
+        // Lexical arguments are fixed even if only the literal body uses
+        // them. Only the literal's newly elided origins are invocation binders.
+        let types = (0..parameters.types.len())
+            .map(|index| Ty::Parameter(TypeParameter { owner, index }))
+            .collect();
+        let origins = (0..program.signatures[function].parameters.origins.len())
+            .map(|index| {
+                if index < parameters.origins.len() {
+                    Origin::Parameter { owner, index }
+                } else {
+                    Origin::inferred(enclosing, span, index)
+                }
+            })
+            .collect();
+        let header = CallHeader::new(program, function, types, origins);
+        header.check_contract_size(&header.types, span)?;
+        let application = TypeApplication {
+            ty: header.ty(&header.signature.result),
+            arguments: header.types.clone(),
+            type_requirements: vec![],
+            obligations: Default::default(),
+        };
+        self.pointer_value(header, application, None, span, expected.as_ref())
     }
 
     pub(super) fn function_value(
@@ -82,7 +110,7 @@ impl Elaborator<'_> {
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Ty> {
-        let (header, mut application) = CallHeader::source(
+        let (header, application) = CallHeader::source(
             self.values.program,
             self.values.names,
             self.values.module,
@@ -94,6 +122,18 @@ impl Elaborator<'_> {
             ApplicationKind::Value,
             span,
         )?;
+        self.pointer_value(header, application, prefix, span, expected)
+    }
+
+    fn pointer_value(
+        &mut self,
+        header: CallHeader<'_>,
+        mut application: TypeApplication,
+        prefix: Option<TypeUse>,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Ty> {
+        let function = header.function();
         self.components.application(span, header.types.clone())?;
         let mut types = header.types;
         let mut origins = header.origins;

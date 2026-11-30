@@ -1,0 +1,21 @@
+fn choose[origin long, origin short](hint: ByteView[origin short])
+-> fnptr(ByteView[origin long]) -> ByteView[origin short] where origin long: short {
+    assert(hint.len() > 0)
+    fn[](input: ByteView[origin long]) -> ByteView[origin short] {
+        input
+    }
+}
+fn apply[origin long, origin short](data: ByteView[origin long], hint: ByteView[origin short])
+-> ByteView[origin short] where origin long: short {
+    let operation = choose[origin long, origin short](hint)
+    operation(data)
+}
+fn main() -> Result[i64, IoError] {
+    var data = Bytes.new()
+    data.push(65).unwrap()
+    let result = apply(data.view(), b"w")
+    print_view(result)?
+    data.push(66).unwrap()
+    print_view(data.view())?
+    Ok(0)
+}

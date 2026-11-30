@@ -243,6 +243,12 @@ No unresolved component or numeric variable enters the executable checked progra
 Function values keep their structural pointer type separate from the selected
 source declaration and its type/origin arguments. Lexical inference fixes one
 instantiation per binding; native instances do not recheck that source body.
+A typed `fn[]` registers a checked anonymous template in its defining file, not a
+module declaration. Lexical resolution rejects outer value capture before checking
+that template with its own locals, control targets and rigid binders. In a free
+function, enclosing declaration bounds are remapped into the child binder space.
+Formation applies the fixed lexical arguments, including body-only dependencies;
+only the child's newly elided input origins become invocation binders.
 `ir/function_pointers.rs` represents invocation binders with depth/index slots.
 `check/invocation.rs` retains scoped input-domain and output-goal records through
 alias substitution and type inference, including erased arguments. It closes each

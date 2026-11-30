@@ -1058,11 +1058,14 @@ fn answer() -> i64 { apply(fn[](n: i64) -> i64 { n + 1 }, 41) }
 ```
 
 Write the parameter and result types, with no parameter defaults, inside a free
-function with no type or origin parameters. The literal can use declarations and
-imports from its defining file but cannot capture enclosing locals. Its `return`,
-`?`, and loops belong to the literal, not to the enclosing function. The literal
-adds no environment or source declaration. An unannotated local with no `fnptr`
-context, nonempty captures, and bound method values remain unsupported.
+function. The literal can use declarations and imports from its defining file
+but cannot capture enclosing locals. It can use the free function's type and
+origin parameters and declared bounds. These arguments stay fixed when the
+pointer is formed, unlike origins elided in the literal's own inputs. Its
+`return`, `?`, and loops belong to the literal, not to the enclosing function.
+The literal adds no environment or source declaration. A known `fnptr`
+destination is required. Enclosing associated type slots and method scopes,
+nonempty captures, and bound method values remain unsupported.
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the

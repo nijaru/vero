@@ -25,6 +25,29 @@ fn pointer_inputs_bind_fresh_origins_and_outputs_preserve_their_relations() {
 }
 
 #[test]
+fn captureless_literals_keep_fixed_lexical_origins_and_use_their_bounds() {
+    let source = include_str!("../fixtures/function_values/lexical_origins.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "lexical-origins");
+    expect(&Command::new(binary).output().unwrap(), 0, b"AAB", b"");
+    crate::rejected_at(
+        &source.replacen(" where origin long: short", "", 1),
+        "B003",
+        "borrow does not outlive",
+        "        input\n",
+    );
+    crate::rejected_at(
+        &source.replace(
+            "    print_view(result)?\n    data.push(66).unwrap()",
+            "    data.push(66).unwrap()\n    print_view(result)?",
+        ),
+        "B002",
+        "live loan",
+        "data.push(66)",
+    );
+}
+
+#[test]
 fn captureless_literals_lend_through_the_same_pointer_contract() {
     let source = r#"
 fn callback() -> fnptr(ref i64) -> ref i64 {

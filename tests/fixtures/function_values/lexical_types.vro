@@ -1,0 +1,57 @@
+trait Ranked {
+    fn rank(self: ref Self) -> i64
+}
+struct Odd {
+    key: i64
+}
+struct Even {
+    key: i64
+}
+impl Ranked for Odd {
+    fn rank(self: ref Odd) -> i64 {
+        self.key + 1
+    }
+}
+impl Ranked for Even {
+    fn rank(self: ref Even) -> i64 {
+        self.key + 2
+    }
+}
+fn score[T: Ranked](value: ref T) -> i64 {
+    let read: fnptr(ref T) -> i64 = fn[](item: ref T) -> i64 {
+        item.rank()
+    }
+    read(value)
+}
+fn needs_copy[T: Copy]() -> i64 {
+    42
+}
+fn make[T: Copy]() -> fnptr() -> i64 {
+    fn[]() -> i64 {
+        needs_copy[T]()
+    }
+}
+struct Ticket {
+    id: i64
+}
+impl Drop for Ticket {
+    fn drop(self: mut Ticket) {
+        let _ = print_i64(self.id)
+    }
+}
+fn discard[T: Sized]() -> fnptr(T) -> i64 {
+    fn[](value: T) -> i64 {
+        let _ = value
+        42
+    }
+}
+fn main() {
+    let odd = Odd {key: 40}
+    let even = Even {key: 40}
+    let _ = print_i64(score(ref odd))
+    let _ = print_i64(score(ref even))
+    let calculate = make[i64]()
+    let _ = print_i64(calculate())
+    let consume = discard[Ticket]()
+    let _ = print_i64(consume(Ticket {id: 39}))
+}

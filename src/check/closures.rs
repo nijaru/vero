@@ -2,7 +2,7 @@
 //! checked function template in its defining file, but no source declaration.
 use super::{FunctionDefinition, Names, Scope, flow::Flow, headers};
 use crate::{
-    ir::{CheckedProgram, origins::Owner, parameters::Parameters},
+    ir::{CheckedProgram, origins::Owner},
     source::{Diagnostic, Result},
 };
 use std::collections::VecDeque;
@@ -24,17 +24,14 @@ pub(super) fn resolve<'a>(
         } else {
             pending.pop_front().expect("resolved literal scope")
         };
-        let enclosing = &program.signatures[owner];
-        let closed = enclosing.implementation.is_none()
-            && enclosing.parameters.types.is_empty()
-            && enclosing.parameters.origins.is_empty();
         for site in sites {
             let syntax = site.syntax;
-            if !closed {
+            let enclosing = &program.signatures[owner];
+            if enclosing.implementation.is_some() || !enclosing.parameters.associated.is_empty() {
                 return Err(Diagnostic::new(
                     syntax.span,
                     "T010",
-                    "fn[] currently requires a non-generic free function with no origin parameters",
+                    "fn[] currently requires a free function without associated type slots",
                 ));
             }
             if syntax.result.is_none() || syntax.params.iter().any(|p| p.default.is_some()) {
@@ -45,8 +42,7 @@ pub(super) fn resolve<'a>(
                 ));
             }
             let id = definitions.len();
-            let (scope, parameters) =
-                Scope::function(id, &Parameters::default(), &syntax.parameters)?;
+            let (scope, parameters) = Scope::closure(id, owner, enclosing)?;
             headers::check_header(
                 program,
                 names,
