@@ -9,7 +9,7 @@ pub fn relay[T](first:bool,left:T,right:T)->T{choose(first,left,right)}
 "#;
 
 #[test]
-fn choices_keep_survivor_receiver_loans_and_disposed_payload_backings() {
+fn choices_keep_survivor_receiver_loans_and_resident_backings() {
     let program = |inside, after| {
         format!(
             r#"{}
@@ -23,6 +23,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{{
             let right=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
             let selected=relay(keep,left,right)
             {inside}
+            drop(selected)
         }}
         {after}
         {{let lease=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -32,7 +33,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{{
 }}
 fn main()->Result[i64,IoError]{{exercise(false)}}
 "#,
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         )
     };
     vero::check_source(&program("", "")).expect("the complete choice and cleanup prefix is valid");
@@ -47,7 +48,7 @@ fn main()->Result[i64,IoError]{{exercise(false)}}
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("a choice cannot end a survivor's loan or a published backing loan");
+            .expect("a choice cannot end a survivor's loan or a resident backing loan");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");
@@ -57,10 +58,7 @@ fn main()->Result[i64,IoError]{{exercise(false)}}
 #[test]
 fn generic_choices_preserve_survivors_and_dispose_complements_through_repeated_calls() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("chooser.vro", CHOOSER);
     let binary = directory.build(
         include_str!("../fixtures/borrowed_lease_choices/generic_choices_preserve_survivors_and_dispose_complements_through_repeated_calls.vro"),
@@ -77,10 +75,7 @@ fn generic_choices_preserve_survivors_and_dispose_complements_through_repeated_c
 #[test]
 fn whole_value_choice_can_dispose_one_owned_collection_and_return_the_other() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("chooser.vro", CHOOSER);
     let binary = directory.build(
         include_str!("../fixtures/borrowed_lease_choices/whole_value_choice_can_dispose_one_owned_collection_and_return_the_other.vro"),

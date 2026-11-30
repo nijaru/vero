@@ -4,14 +4,11 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
-fn legacy_collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools() {
+fn resident_collection_cleanup_leaves_exclusive_borrowed_buffers_in_usable_pools() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     let binary = directory.build(
-        include_str!("../fixtures/borrowed_lease_collections/legacy_borrowed_buffers.vro"),
+        include_str!("../fixtures/borrowed_lease_collections/resident_borrowed_buffers.vro"),
         "borrowed-lease-collection",
     );
     expect(
@@ -23,12 +20,9 @@ fn legacy_collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools(
 }
 
 #[test]
-fn generic_disposal_preserves_conditional_scalar_and_member_publication() {
+fn generic_disposal_preserves_conditional_scalar_and_member_loans() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write(
         "dispose.vro",
         r#"
@@ -37,7 +31,7 @@ pub fn finish[T](items:List[T])->void{clear(items)}
 "#,
     );
     let binary = directory.build(
-        include_str!("../fixtures/borrowed_lease_collections/generic_disposal_preserves_conditional_scalar_and_member_publication.vro"),
+        include_str!("../fixtures/borrowed_lease_collections/generic_disposal_preserves_conditional_scalar_and_member_loans.vro"),
         "generic-lease-disposal",
     );
     expect(
@@ -49,14 +43,11 @@ pub fn finish[T](items:List[T])->void{clear(items)}
 }
 
 #[test]
-fn replacement_after_conditional_collection_cleanup_returns_each_old_owner_once() {
+fn replacement_after_conditional_collection_cleanup_keeps_pool_identity() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     let binary = directory.build(
-        include_str!("../fixtures/borrowed_lease_collections/replacement_after_conditional_collection_cleanup_returns_each_old_owner_once.vro"),
+        include_str!("../fixtures/borrowed_lease_collections/replacement_after_conditional_collection_cleanup_keeps_pool_identity.vro"),
         "conditional-lease-replacement",
     );
     expect(
@@ -69,19 +60,19 @@ fn replacement_after_conditional_collection_cleanup_returns_each_old_owner_once(
 
 #[test]
 fn conditional_collection_cleanup_preserves_unmoved_scalar_loans() {
-    let declarations = include_str!("../../examples/resources/pool.vro");
+    let declarations = include_str!("../fixtures/resident_pool.vro");
     let setup = r#"
 var x=7;var y=9
 var first=Pool.new(mut x);var second=Pool.new(mut y)
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 var items:List[Lease[mut i64]]=List[_].new()
-if keep{items.try_push(right).unwrap();items.try_push(left).unwrap()}
-let _=items
+let pending=if keep{items.try_push(right).unwrap();items.try_push(left).unwrap();None}else{Some((left,right))}
+drop(items)
 "#;
     let program = |operation| {
         format!(
-            "{declarations}\nfn exercise(keep:bool)->Result[i64,IoError]{{\n{setup}\n{operation}\nOk(0)\n}}\nfn main()->Result[i64,IoError]{{exercise(false)}}"
+            "{declarations}\nfn exercise(keep:bool)->Result[i64,IoError]{{\n{setup}\n{operation}\ndrop(pending)\nOk(0)\n}}\nfn main()->Result[i64,IoError]{{exercise(false)}}"
         )
     };
     vero::check_source(&program("")).expect("the complete cleanup prefix is valid");
@@ -92,7 +83,7 @@ let _=items
         let source = program(operation);
         let error = vero::check_source(&source)
             .err()
-            .expect("empty-member worlds still own their scalar leases until scope cleanup");
+            .expect("empty-member worlds still hold their scalar leases in pending");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(
             &source[error.span.start..error.span.end],
@@ -103,10 +94,10 @@ let _=items
 }
 
 #[test]
-fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
+fn generic_disposal_retains_resident_backing_and_requires_ready_owners() {
     let declarations = format!(
         "{}\nfn dispose[T](items:List[T])->void{{}}",
-        include_str!("../../examples/resources/pool.vro")
+        include_str!("../fixtures/resident_pool.vro")
     );
     let setup = r#"
 var a=Bytes.new();a.push(65).unwrap();var b=Bytes.new();b.push(66).unwrap()
@@ -129,7 +120,7 @@ items.try_push(left).unwrap();items.try_push(right).unwrap()
         let source =
             format!("{declarations}\nfn main()->Result[i64,IoError]{{\n{setup}\n{operation}\n}}");
         let error = vero::check_source(&source).err().expect(
-            "complete disposal cannot release published backing or acquire a suspended owner",
+            "complete disposal cannot release resident backing or acquire a suspended owner",
         );
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(
@@ -143,10 +134,7 @@ items.try_push(left).unwrap();items.try_push(right).unwrap()
 #[test]
 fn imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write(
         "helpers.vro",
         include_str!("../fixtures/borrowed_lease_collections/imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members.vro"),
@@ -208,10 +196,10 @@ fn main()->Result[i64,IoError]{
 }
 
 #[test]
-fn collection_publication_and_long_results_preserve_real_retention() {
+fn resident_collection_cleanup_and_long_results_preserve_real_retention() {
     let declarations = format!(
         "{}\n{}",
-        include_str!("../../examples/resources/pool.vro"),
+        include_str!("../fixtures/resident_pool.vro"),
         "fn forward[origin p,origin d](items:List[Lease[origin p,mut[d] Bytes]])->List[Lease[origin p,mut[d] Bytes]]{items}"
     );
     let checkout = r#"
@@ -271,7 +259,7 @@ fn main()->i64{exercise(true)}
     ] {
         let error = vero::check_source(source)
             .err()
-            .expect("publication cannot erase a surviving backing or storage loan");
+            .expect("disposal cannot erase a surviving backing or storage loan");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(
             &source[error.span.start..error.span.end],

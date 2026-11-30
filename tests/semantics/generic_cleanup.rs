@@ -90,18 +90,15 @@ fn main()->i64{{
 }
 
 #[test]
-fn finite_opaque_disposal_keeps_each_publishing_lease_graph_intact() {
+fn finite_opaque_disposal_keeps_each_resident_lease_graph_intact() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write(
         "ops.vro",
-        include_str!("../fixtures/generic_cleanup/finite_opaque_disposal_keeps_each_publishing_lease_graph_intact.vro"),
+        include_str!("../fixtures/generic_cleanup/finite_opaque_disposal_keeps_each_resident_lease_graph_intact.vro"),
     );
     let binary = directory.build(
-        include_str!("../fixtures/generic_cleanup/finite_opaque_disposal_keeps_each_publishing_lease_graph_intact-2.vro"),
+        include_str!("../fixtures/generic_cleanup/finite_opaque_disposal_keeps_each_resident_lease_graph_intact-2.vro"),
         "finite-opaque-disposal",
     );
     expect(
@@ -113,10 +110,10 @@ fn finite_opaque_disposal_keeps_each_publishing_lease_graph_intact() {
 }
 
 #[test]
-fn opaque_hook_publication_releases_only_the_ended_destination_backing() {
+fn opaque_lease_disposal_preserves_the_surviving_resident_backing() {
     let source = format!(
         "{}\n{}",
-        include_str!("../../examples/resources/pool.vro"),
+        include_str!("../fixtures/resident_pool.vro"),
         r#"
 struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
@@ -144,7 +141,7 @@ fn main()->Result[i64,IoError]{
 "#,
     );
     let directory = Directory::new();
-    let binary = directory.build(&source, "conditional-hook-publication");
+    let binary = directory.build(&source, "continuing-resident-backing");
     expect(&Command::new(binary).output().unwrap(), 0, b"AC\nB\n", b"");
     let retained = source.replace("a.push(67)", "b.push(67)");
     let error = check_source(&retained)
@@ -224,7 +221,7 @@ fn main()->i64{
 }
 
 #[test]
-fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inputs() {
+fn finite_opaque_disposal_does_not_release_residents_or_acquire_suspended_inputs() {
     let setup = r#"
 fn consume[T](left:T,right:T)->void{}
 fn main()->i64 {
@@ -245,7 +242,7 @@ fn main()->i64 {
     ] {
         let source = format!(
             "{}\n{setup}\n{operation}\n}}",
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         );
         let error = check_source(&source)
             .err()

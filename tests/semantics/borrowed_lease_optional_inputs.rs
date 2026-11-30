@@ -29,16 +29,13 @@ pub fn nominal[T](swap_payloads:bool,keep:bool,var left:Maybe[T],first:bool,var 
 
 fn resources() -> Directory {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("chooser.vro", CHOOSER);
     directory
 }
 
 #[test]
-fn optional_inputs_retain_possible_receivers_and_published_backings() {
+fn optional_inputs_retain_possible_receivers_and_resident_backings() {
     let program = |inside, after| {
         format!(
             r#"{}
@@ -52,6 +49,7 @@ fn main()->Result[i64,IoError]{{
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
             let result=relay(false,Ok(left),true,Ok(right),true)
             {inside}
+            drop(result)
         }}
         {after}
         {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -60,7 +58,7 @@ fn main()->Result[i64,IoError]{{
     Ok(0)
 }}
 "#,
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         )
     };
     vero::check_source(&program("", "")).expect("both optional originals receive complete cleanup");
@@ -75,7 +73,7 @@ fn main()->Result[i64,IoError]{{
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("a literal false cannot choose an absent fate or release a published backing");
+            .expect("a literal false cannot choose an absent fate or release a resident backing");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");

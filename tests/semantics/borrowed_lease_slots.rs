@@ -15,16 +15,13 @@ pub fn nominal[T](keep:bool,slot:mut Maybe[T])->void{if not keep{deref slot=Mayb
 
 fn resources() -> Directory {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("retainer.vro", RETAINER);
     directory
 }
 
 #[test]
-fn optional_slots_keep_receiver_loans_and_republished_backings() {
+fn optional_slots_keep_receiver_loans_and_resident_backings() {
     let program = |inside, after| {
         format!(
             r#"{}
@@ -40,6 +37,7 @@ fn exercise()->Result[i64,IoError]{{
             var slot:Result[Pair[Lease[mut i64]],i64]=Ok(Pair{{left:left,right:right}})
             ignore(mut slot);relay(false,mut slot)
             {inside}
+            drop(slot)
         }}
         {after}
         {{let lease=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -49,7 +47,7 @@ fn exercise()->Result[i64,IoError]{{
 }}
 fn main()->Result[i64,IoError]{{exercise()}}
 "#,
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         )
     };
     vero::check_source(&program("", "")).expect("the complete slot and cleanup prefix is valid");
@@ -64,7 +62,7 @@ fn main()->Result[i64,IoError]{{exercise()}}
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("void cannot release a possibly retained lease or a published backing");
+            .expect("void cannot release a possibly retained lease or a resident backing");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");

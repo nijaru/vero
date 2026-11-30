@@ -578,9 +578,11 @@ projections remain outside the baseline.
    scalar cleanup controls. Generic and hidden-descriptor tests likewise
    separate direct publication from cleanup. Named and `fnptr` calls now
    check writable reach through prepared arguments, including embedded
-   exclusive descriptors. Migrate the remaining publishing fixtures as
-   aggregate and opaque assignment enforcement is added. Keep legacy
-   implicit hook routing until the replacement gates are qualified.
+   exclusive descriptors. The generic choice, collection, and lending
+   tests use resident pools for opaque disposal and retry: ending a lease
+   releases access to the pool, not an owned item. The old publishing Pool
+   is no longer needed. Qualify aggregate and opaque assignment enforcement
+   before retiring legacy implicit hook routing.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

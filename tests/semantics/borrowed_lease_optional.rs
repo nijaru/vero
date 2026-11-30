@@ -13,16 +13,13 @@ pub fn nominal[T](keep:bool,value:T)->Maybe[T]{if keep{Maybe.Kept(value)}else{Ma
 
 fn resources() -> Directory {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("keeper.vro", KEEPER);
     directory
 }
 
 #[test]
-fn optional_choices_keep_retained_leases_and_republished_backings() {
+fn optional_choices_keep_retained_leases_and_resident_backings() {
     let program = |inside, after| {
         format!(
             r#"{}
@@ -37,6 +34,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{{
             let right=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
             let result=relay(keep,Pair{{left:left,right:right}})
             {inside}
+            drop(result)
         }}
         {after}
         {{let lease=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -46,7 +44,7 @@ fn exercise(keep:bool)->Result[i64,IoError]{{
 }}
 fn main()->Result[i64,IoError]{{exercise(false)}}
 "#,
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         )
     };
     vero::check_source(&program("", ""))
@@ -62,7 +60,7 @@ fn main()->Result[i64,IoError]{{exercise(false)}}
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("an optional result cannot release a retained lease or republished backing");
+            .expect("an optional result cannot release a retained lease or resident backing");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");

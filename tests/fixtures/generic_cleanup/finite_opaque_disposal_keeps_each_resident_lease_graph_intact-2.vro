@@ -36,7 +36,7 @@ pub fn run(mode: i64) -> Result[i64, IoError] {
                 ops.consume_pair(ops.Pair {left: left, right: right})
             }
         }
-        # Both current pools remain usable; their runtime hooks publish the buffers.
+        # Disposing the leases ends access; the buffers never left their pools.
         {
             let left = match first.checkout() {
                 Ok(lease) => {

@@ -31,7 +31,7 @@ pub fn reverse[T](keep:bool,value:T)->Reversed[T]{
 }
 "#;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../fixtures/resident_pool.vro");
 
 fn program(construction: &str, inside: &str, after: &str) -> String {
     format!(
@@ -52,6 +52,7 @@ fn exercise(name: &str, construction: &str, inside: &str, after: &str) -> String
             var items:List[Lease[mut i64]]=List[_].new();items.try_push(left).unwrap();items.try_push(right).unwrap()
             let result={construction}
             {inside}
+            drop(result)
         }}
         {after}
         {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -104,9 +105,9 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
             let source = program(construction, inside, after);
             let operation = if inside.is_empty() { after } else { inside };
             let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
-            let error = vero::check_source(&source).err().expect(
-                "retained wrappers and published backings still prevent conflicting access",
-            );
+            let error = vero::check_source(&source)
+                .err()
+                .expect("retained wrappers and resident backings still prevent conflicting access");
             assert_eq!(error.code, "B002", "{error:?}");
             assert_eq!(error.span.start, start, "{error:?}");
             assert_eq!(error.span.end, start + access.len(), "{error:?}");
@@ -117,10 +118,7 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
 #[test]
 fn imported_wrappers_retain_or_dispose_hooked_whole_lists_exactly_once() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("wrapper.vro", WRAPPER);
     let source = r#"
 import "pool.vro"

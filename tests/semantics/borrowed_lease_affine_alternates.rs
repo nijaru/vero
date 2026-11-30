@@ -6,10 +6,7 @@ use support::{Directory, expect};
 #[test]
 fn affine_alternates_preserve_constructor_and_optional_cleanup() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write(
         "flow.vro",
         include_str!("../fixtures/borrowed_lease_affine_alternates/affine_alternates_preserve_constructor_and_optional_cleanup.vro"),
@@ -30,10 +27,10 @@ fn affine_alternates_preserve_constructor_and_optional_cleanup() {
 fn maybe_empty_pool_frontiers_survive_concrete_collection_forwarding() {
     let source = format!(
         "{}\n{}",
-        include_str!("../../examples/resources/pool.vro"),
+        include_str!("../fixtures/resident_pool.vro"),
         r#"
 fn make_pool[T](keep:bool,item:T)->Pool[T]{
-    if keep{Pool{free:Ok(item)}}else{let _=item;Pool{free:Err(Unavailable.Empty)}}
+    if keep{Pool{resident:Ok(item)}}else{let _=item;Pool{resident:Err(Unavailable.Empty)}}
 }
 fn forward[origin p,origin d](items:List[Lease[origin p,mut[d] i64]])->List[Lease[origin p,mut[d] i64]]{items}
 fn exercise(first_present:bool,second_present:bool)->Result[i64,IoError]{

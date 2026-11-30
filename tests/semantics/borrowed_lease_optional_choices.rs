@@ -23,16 +23,13 @@ pub fn nominal[T](keep:bool,left:T,first:bool,right:T,left_first:bool)->Maybe[T]
 
 fn resources() -> Directory {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("chooser.vro", CHOOSER);
     directory
 }
 
 #[test]
-fn optional_two_input_choices_retain_receiver_loans_and_published_backings() {
+fn optional_two_input_choices_retain_receiver_loans_and_resident_backings() {
     let program = |inside, after| {
         format!(
             r#"{}
@@ -46,6 +43,7 @@ fn exercise(first:bool)->Result[i64,IoError]{{
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
             let result=relay(false,left,first,right,true)
             {inside}
+            drop(result)
         }}
         {after}
         {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
@@ -55,7 +53,7 @@ fn exercise(first:bool)->Result[i64,IoError]{{
 }}
 fn main()->Result[i64,IoError]{{exercise(true)}}
 "#,
-            include_str!("../../examples/resources/pool.vro")
+            include_str!("../fixtures/resident_pool.vro")
         )
     };
     vero::check_source(&program("", "")).expect("the complete two-input optional cleanup is valid");
@@ -70,7 +68,7 @@ fn main()->Result[i64,IoError]{{exercise(true)}}
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("literal false cannot select a fate or release a published backing");
+            .expect("literal false cannot select a fate or release a resident backing");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");

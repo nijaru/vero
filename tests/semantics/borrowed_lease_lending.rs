@@ -9,10 +9,7 @@ const LENDING: &str = include_str!("../fixtures/borrowed_lease_lending/lending.v
 
 fn lending_directory() -> Directory {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     directory.write("source.vro", SOURCE);
     directory
 }
@@ -30,7 +27,7 @@ fn generic_filter_retry_returns_hooked_lists_before_final_payload_cleanup() {
 }
 
 #[test]
-fn returning_frames_keep_receivers_and_possible_republished_backings_suspended() {
+fn returning_frames_keep_receivers_and_resident_backings_suspended() {
     let directory = lending_directory();
     let program = |inside: &str, after: &str| {
         format!(
@@ -82,7 +79,7 @@ fn main()->Result[i64,IoError]{{
         let column = start - source[..start].rfind('\n').map_or(0, |index| index + 1) + 1;
         directory.write("retained.vro", source);
         let error = vero::compile(&path).err().unwrap_or_else(|| {
-            panic!("a retained frame or possibly republished backing must block {operation}")
+            panic!("a retained frame or resident backing must block {operation}")
         });
         let location = format!("{}:{line}:{column}: B002:", path.display());
         assert!(error.starts_with(&location), "{error}");
@@ -119,12 +116,9 @@ fn nested_generic_hooks_keep_outer_captures_and_survivor_images() {
 }
 
 #[test]
-fn nested_checkout_and_result_cleanup_preserve_inner_pool_publication() {
+fn nested_checkout_and_result_cleanup_preserve_inner_residents() {
     let directory = Directory::new();
-    directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
-    );
+    directory.write("pool.vro", include_str!("../fixtures/resident_pool.vro"));
     let binary = directory.build(
         include_str!("../fixtures/borrowed_lease_lending/nested_checkout_and_result_cleanup_preserve_inner_pool_publication.vro"),
         "nested-checkout",

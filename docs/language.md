@@ -669,16 +669,17 @@ The [bounded buffer caller](../examples/resources/main.vro) uses a hook-free
 item, leaving the pool empty. An explicit release of a borrowed buffer ends the
 lease on the pool, but the pool still retains the backing loan. Dropping the
 lease without release destroys the item and leaves the pool empty.
-The legacy Result-based Pool/Lease implementation has native coverage for
-checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
-resource without releasing its backing loan. Finite generic pair forwarding now
-composes with both opaque consumption and direct field cleanup of borrowed-buffer
-leases. Partial disposal releases only the ended pool's backing; publication and
-later pool use still retain the other backing. Collections of leases whose pools own
-borrow-free payloads also forward through helpers and return those owners to their
-original pools on cleanup. Leases of Shared-only borrowing payloads, including
-ByteView and records with observing Drop hooks, also compose in collections.
-Copied shared views retain their backing loans independently of the leases and pools.
+The standalone Result-based control covers checkout, shared and exclusive
+getters, explicit release, and detachment. The [resident-lending fixture](../tests/fixtures/resident_pool.vro)
+keeps each item in its pool throughout checkout. Its lease owns only an
+exclusive reference to that pool. Opaque choice or disposal can end the
+lease without returning an item or retargeting its backing loan. Finite
+generic pair, sum, and List forwarding preserve these leases and allow
+recheckout when access ends. If one pool dies, only its own backing becomes
+reusable; the other pool still retains its resident. Collections with
+borrow-free payloads, ByteView, and observing shared-borrow payloads also
+compose with explicit release. A copied shared view retains its backing
+independently of the lease and pool.
 The published exclusive-buffer collection instead forwards its entire
 `List[Lease[mut Bytes]]` through a single rigid `T -> T` call and releases
 the leases explicitly. A named call of that shape can preserve known List order
