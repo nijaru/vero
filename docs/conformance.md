@@ -763,10 +763,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | cad55e7 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, local closure snapshots and fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | cad55e7 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | cad55e7 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | f1a70c4 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, local closure snapshots and shared captures in fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | f1a70c4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | f1a70c4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `f1a70c4`, all three routes passed 1,325 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The page search exits silently with the same result and failure offsets
+using a shared capture, a scalar snapshot, or a nominal callable. An early image
+write rejects with B002. Mixed place and byte-view captures survive copying the
+environment and print `75\n75\n9\nAB`; early writes through either original owner
+reject. A descriptor snapshot still reads the original target after the source
+slot is rebound (`7\n11\n19\n`). Borrowing an affine owner neither moves nor
+prematurely destroys it (`8\n9\n99\n`). A capture cannot escape its backing
+scope. Runtime source did not change; Miri was not rerun.
 
 At `cad55e7`, all three routes passed 1,321 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
