@@ -194,7 +194,6 @@ impl<'a> FunctionChecker<'a> {
                 "a bound method relay needs a fixed nominal subject at the calling boundary",
             ));
         }
-        let receiver = wrapper.ty(&wrapper.signature.params[0].ty);
         let (selected, types, mut origins) =
             method.select(self.program, &subject).ok_or_else(|| {
                 Diagnostic::new(
@@ -203,19 +202,24 @@ impl<'a> FunctionChecker<'a> {
                     "bound method relay has no implementation for its subject",
                 )
             })?;
-        if relay.kind == RelayKind::Step {
-            let Ty::Reference { origin, .. } = receiver else {
-                unreachable!("checked relay receiver")
-            };
-            origins.push(origin);
-        }
+        // Registration matches the requirement's invocation binders to the
+        // wrapper in order. Selection only supplies the implementation's
+        // inherited origins; never infer missing invocation binders from a
+        // substituted receiver or a concrete associated type.
+        origins.extend(wrapper.origins.iter().copied());
         let effect = CallHeader::new(self.program, selected, types, origins);
         effect.check_contract_size([], span)?;
         let output = self.inference.ty(&wrapper.ty(&wrapper.signature.result));
-        if self
-            .inference
-            .ty(&effect.ty(&effect.signature.params[0].ty))
-            != self.inference.ty(&receiver)
+        if effect.signature.params.len() != wrapper.signature.params.len()
+            || effect
+                .signature
+                .params
+                .iter()
+                .zip(&wrapper.signature.params)
+                .any(|(actual, declared)| {
+                    self.inference.ty(&effect.ty(&actual.ty))
+                        != self.inference.ty(&wrapper.ty(&declared.ty))
+                })
             || self.inference.ty(&effect.ty(&effect.signature.result)) != output
         {
             return Err(Diagnostic::new(

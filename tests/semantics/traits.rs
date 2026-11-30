@@ -762,6 +762,26 @@ fn an_immediate_none_preserves_the_untouched_receivers_loans() {
 }
 
 #[test]
+fn write_associated_error_retains_writer_backing_not_request() {
+    let source = include_str!("../fixtures/traits/write/associated_error.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "write-associated-error");
+    expect(&Command::new(binary).output().unwrap(), 0, b"A\nAB", b"");
+
+    let early = source.replace(
+        "    print_view(message)?\n    print_view(b\"\\n\")?\n    source.push(66).unwrap()",
+        "    source.push(66).unwrap()\n    print_view(message)?\n    print_view(b\"\\n\")?",
+    );
+    assert_ne!(early, source);
+    crate::rejected_at(
+        &early,
+        "B002",
+        "live loan prevents conflicting storage access",
+        "source.push(66)",
+    );
+}
+
+#[test]
 fn bound_relay_selects_the_exact_trait_and_inverts_implementation_binders() {
     let directory = Directory::new();
     let binary = directory.build(
