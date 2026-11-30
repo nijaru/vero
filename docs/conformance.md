@@ -720,10 +720,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1212eda | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and bound iterator step |
-| Linux arm64 | 1212eda | Stable 1.100.1 / 23.1.2 | Required gates and the same records and iterator CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | da87f07 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and nominal iterator conversion |
+| Linux arm64 | da87f07 | Stable 1.100.1 / 23.1.2 | Required gates and the same records and conversion CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `da87f07`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,212
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records project CLI checks. Both CLI profiles on each
+platform checked, built, and ran the owning and document cursor fixtures with
+explicit `into_iter` conversion. The owning cursor still printed `release: Owner`
+twice, each with a newline, and the document cursor succeeded silently.
+Tool-free inspection showed `Iter: Iterator[Item = Self.Item]` in the checked
+interface. Checker-only CLI controls rejected early ticket and document
+backing writes (`B002`), a missing exact trait and a different item type
+(`T001`), and the same physical item type with a different origin (`B003`).
+Linux x86-64 and Miri were not rerun.
 
 At `1212eda`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,206
 locked workspace tests per profile, workspace and standalone runtime formatting
