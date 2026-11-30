@@ -1,9 +1,10 @@
 use crate::support::{Directory, expect};
 use std::process::Command;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../../examples/resources/explicit_pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_resource_diagnostics/recovery.vro");
 const MAIN: &str = include_str!("../fixtures/borrowed_lease_resource_diagnostics/main.vro");
+const CANCEL: &str = include_str!("../fixtures/borrowed_lease_resource_diagnostics/cancel.vro");
 
 fn sources(text: bool, reset: bool) -> (String, String) {
     let mut helper = RECOVERY.to_owned();
@@ -38,9 +39,12 @@ fn sources(text: bool, reset: bool) -> (String, String) {
 fn program(helper: &str, main: &str) -> String {
     format!(
         "{POOL}\n{helper}\n{}",
-        main.replace("import \"pool.vro\"\nimport \"recovery.vro\"\n", "")
-            .replace("pool.", "")
-            .replace("recovery.", "")
+        main.replace(
+            "import \"explicit_pool.vro\" as pool\nimport \"recovery.vro\"\n",
+            ""
+        )
+        .replace("pool.", "")
+        .replace("recovery.", "")
     )
 }
 
@@ -63,7 +67,7 @@ fn imported_borrowed_observers_preserve_recovery_replacement_and_actual_drop() {
         for reset in [false, true] {
             let (helper, main) = sources(text, reset);
             let directory = Directory::new();
-            directory.write("pool.vro", POOL);
+            directory.write("explicit_pool.vro", POOL);
             directory.write("recovery.vro", helper);
             let file = directory.write("main.vro", main);
             let binary = directory.build_file(&file, "observer");
@@ -118,12 +122,9 @@ fn recovery_does_not_release_outcomes_pools_or_independent_message_copies() {
                 ("let _=a.checkout()", "a.checkout"),
                 ("let _=b.checkout()", "b.checkout"),
             ] {
-                let conflict = original.replace(
-                    "                let actual=recover(outcome)",
-                    &format!(
-                        "                {operation}\n                let actual=recover(outcome)"
-                    ),
-                );
+                let site = "                let (actual,state)=recover(outcome)";
+                let conflict =
+                    original.replace(site, &format!("                {operation}\n{site}"));
                 reject_at(&conflict, operation, access);
             }
             for (operation, access) in [("x=21", "x"), ("y=23", "y")] {
@@ -163,41 +164,24 @@ fn recovery_does_not_release_outcomes_pools_or_independent_message_copies() {
 }
 
 #[test]
-fn abandoned_calls_return_acquired_leases_without_destroying_the_borrowed_observer() {
-    let mut main = MAIN
-        .replace("exercise(good:bool)", "exercise(good:bool,cancel:bool)")
-        .replace("exercise(true)", "exercise(true,true)")
-        .replace("exercise(false)", "exercise(false,true)")
-        .replace(
-            "            {\n                let left=",
-            "            loop {\n                let left=",
-        )
-        .replace(
-            "after.view(),left,right)",
-            "after.view(),left,{if cancel{break};right})",
-        )
-        .replace(
-            "                print_i64(deref deref actual.get())?",
-            "                print_i64(deref deref actual.get())?\n                break",
-        );
-    assert!(main.contains("if cancel{break}"));
+fn abandoned_calls_dispose_prepared_leases_without_destroying_the_borrowed_observer() {
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("recovery.vro", RECOVERY);
-    let file = directory.write("main.vro", &main);
+    let file = directory.write("main.vro", CANCEL);
     let binary = directory.build_file(&file, "abandoned");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"7\n9\n24\n0\nA\nACBD\n7\n9\n24\n0\nA\nACBD\n",
+        b"0\n9\n24\n0\nA\nACBD\n7\n7\n9\n24\n111\nB\nACBD\n",
         b"",
     );
-    main = main.replace(
+    let conflict = CANCEL.replace(
         "        print_i64(diagnostic.code)?",
         "        print_i64(diagnostic.code)?\n        before.push(90).unwrap()",
     );
     reject_at(
-        &program(RECOVERY, &main),
+        &program(RECOVERY, &conflict),
         "before.push(90).unwrap()",
         "before.push",
     );

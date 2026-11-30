@@ -567,10 +567,10 @@ projections remain outside the baseline.
    order. Larger inventories and custom cleanup effects need further proof.
    Direct List insertion and initialized exchange in a destructor now reject
    possible loan publication into surviving storage. The independent Option
-   pool controls, record and tuple extraction tests, and imported recovery
-   and shared-control tests release explicitly. Boolean, early-exit
-   declaration, and match-guard timing tests now observe scalar writes rather
-   than publishing loans from cleanup.
+   pool controls, record and tuple extraction tests, and imported recovery,
+   shared-control, and observing-diagnostic tests release explicitly.
+   Boolean, early-exit declaration, and match-guard timing tests now observe
+   scalar writes rather than publishing loans from cleanup.
    Migrate the remaining publishing fixtures as general store and transitive
    call enforcement is added.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
