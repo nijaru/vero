@@ -1,0 +1,7 @@
+pub fn echo[T](value: T, scale: int = 2) -> (T, int) {
+    (value, scale)
+}
+
+pub fn numbers(small: i8 = -0x80, wide: u64 = 18446744073709551615, real: f32 = -1.25) -> bool {
+    small == -128 and wide == 18446744073709551615 and real == -1.25
+}

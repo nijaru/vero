@@ -875,6 +875,7 @@ mod tests {
         };
         let ty = Ty::Record(0, vec![Argument::Type(Ty::Parameter(parameter))]);
         program.signatures[0].params.push(Param {
+            default: None,
             name: "value".into(),
             mutable: false,
             ty: ty.clone(),

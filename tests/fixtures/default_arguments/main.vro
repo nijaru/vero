@@ -1,0 +1,50 @@
+import "./api"
+
+struct Token {
+    id: int
+}
+impl Drop for Token {
+    fn drop(self: mut Self) {
+        let _ = print_int(self.id)
+    }
+}
+
+fn mark(value: int) -> int {
+    let _ = print_int(value)
+    value
+}
+
+fn token(value: int) -> Token {
+    Token {id: mark(value) + 10}
+}
+
+fn mix(first: Token, scale: int = 2, second: int, enabled: bool = true) -> int {
+    let _ = print_int(scale)
+    if enabled {
+        first.id + second
+    } else {
+        second
+    }
+}
+
+fn return_in_argument() -> int {
+    mix(first: token(4), second: {
+            return 5
+        })
+}
+
+fn main() {
+    let (byte, scale) = api.echo(7u8)
+    let _ = print_int(int.from(byte))
+    let _ = print_int(scale)
+    let ptr: fnptr(u8, int) -> (u8, int) = api.echo
+    let (other, override) = ptr(8, 9)
+    let _ = print_int(int.from(other))
+    let _ = print_int(override)
+    let _ = print_int(mix(second: mark(3), first: token(1)))
+    let _ = print_int(mix(token(2), scale: 7, enabled: false, second: 9))
+    let _ = print_int(return_in_argument())
+    if api.numbers() {
+        let _ = print_int(99)
+    }
+}

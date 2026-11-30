@@ -16,6 +16,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+mod defaults;
 pub(super) mod elision;
 
 fn list_operation(
@@ -241,10 +242,25 @@ pub(super) fn check_header(
         well_formed::check_bounds(&scope.requirements, &mut bounds, true, parameter.span)?;
         scope.requirements = ir::origins::Bounds::default();
         well_formed::check(program, &ty, &mut bounds, true, parameter.span)?;
+        let default = parameter
+            .default
+            .as_ref()
+            .map(|expr| {
+                if implementation.is_some() || !matches!(owner, Owner::Function(_)) {
+                    return Err(Diagnostic::new(
+                        expr.span,
+                        "T010",
+                        "parameter defaults are currently supported only on free functions",
+                    ));
+                }
+                defaults::check(expr, &ty)
+            })
+            .transpose()?;
         params.push(ir::Param {
             name: parameter.name.clone(),
             mutable: parameter.mutable,
             ty,
+            default,
         });
     }
     let expanded = parameters::expand_requirements(program, &scope.type_requirements);

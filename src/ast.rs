@@ -267,6 +267,7 @@ pub struct Param {
     pub name: String,
     pub mutable: bool,
     pub ty: TypeExpr,
+    pub default: Option<Expr>,
     pub span: Span,
 }
 

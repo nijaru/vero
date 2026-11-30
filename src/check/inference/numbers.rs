@@ -121,6 +121,28 @@ impl Numbers {
         }
     }
 
+    pub(in crate::check) fn scalar_default(
+        expression: Span,
+        literal: &crate::ast::NumberLiteral,
+        negative: bool,
+        expected: &Ty,
+    ) -> Result<crate::ir::ScalarDefault> {
+        let mut numbers = Self::default();
+        let ty = numbers.literal_source(expression, literal, negative)?;
+        if !numbers.equate(&ty, expected) || (negative && !numbers.negatable(expected)) {
+            return Err(Diagnostic::new(
+                expression,
+                "T001",
+                "default literal does not match the declared scalar type",
+            ));
+        }
+        numbers.finalize()?;
+        Ok(match numbers.value(expression) {
+            Value::Integer(bits) => crate::ir::ScalarDefault::Int(bits),
+            Value::Float(bits) => crate::ir::ScalarDefault::Float(bits),
+        })
+    }
+
     pub fn integer_pattern(&mut self, bound: &crate::ast::IntegerBound) -> Result<(Ty, i128)> {
         let literal = Literal::new(&bound.literal, bound.negative);
         let value = literal.mathematical_integer().ok_or_else(|| {

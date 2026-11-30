@@ -576,9 +576,18 @@ impl Elaborator<'_> {
             &self.values.program.signatures[function].params
         };
         let mut slots = vec![];
-        if let Some(&(positional, _, _)) = labels.first() {
+        let positional = labels.first().map_or(args.len(), |(index, _, _)| *index);
+        if !labels.is_empty() || params.iter().any(|param| param.default.is_some()) {
+            if first + positional > params.len() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("too many positional arguments: found {positional}"),
+                ));
+            }
             slots = (first..first + args.len()).collect();
-            let mut seen = (0..first + positional).collect::<std::collections::BTreeSet<_>>();
+            let mut seen = vec![false; params.len()];
+            seen[..first + positional].fill(true);
             for (argument, label, site) in labels {
                 let slot = params
                     .iter()
@@ -586,7 +595,7 @@ impl Elaborator<'_> {
                     .ok_or_else(|| {
                         Diagnostic::new(*site, "T001", format!("unknown argument label `{label}`"))
                     })?;
-                if !seen.insert(slot) {
+                if std::mem::replace(&mut seen[slot], true) {
                     return Err(Diagnostic::new(
                         *site,
                         "T001",
@@ -595,16 +604,19 @@ impl Elaborator<'_> {
                 }
                 slots[*argument] = slot;
             }
-            if let Some((_, missing)) = params
-                .iter()
-                .enumerate()
-                .find(|(slot, _)| !seen.contains(slot))
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    format!("missing argument `{}`", missing.name),
-                ));
+            for (slot, (param, supplied)) in params.iter().zip(seen).enumerate() {
+                if !supplied {
+                    if param.default.is_none() {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            format!("missing argument `{}`", param.name),
+                        ));
+                    }
+                    // The slot plan records omitted constants after all written
+                    // operands. Only the written prefix participates in inference.
+                    slots.push(slot);
+                }
             }
         }
         let (header, mut application) = CallHeader::source(
@@ -614,7 +626,11 @@ impl Elaborator<'_> {
             self.values.function,
             function,
             explicit,
-            args.len(),
+            if slots.is_empty() {
+                args.len()
+            } else {
+                slots.len()
+            },
             receiver.is_some(),
             crate::check::call_header::ApplicationKind::Call(&|ty| self.components.preview(ty)),
             span,

@@ -223,6 +223,7 @@ impl PointerWf {
                 name: String::new(),
                 mutable: false,
                 ty,
+                default: None,
             })
             .collect::<Vec<_>>();
         let output = super::headers::elision::resolve(

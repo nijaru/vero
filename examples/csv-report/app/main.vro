@@ -60,7 +60,7 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
 }
 
 # A negative value index selects the row count instead of a sum.
-fn summarize[origin a](input: ByteView[origin a], start: int, width: int, selected: int, value_index: int) -> Result[ByteMap[origin a, int], ReportError] {
+fn summarize[origin a](input: ByteView[origin a], start: int, width: int, selected: int, value_index: int = -1) -> Result[ByteMap[origin a, int], ReportError] {
     var offset = start
     var row: int = 2
     var groups: ByteMap[origin a, int] = ByteMap.empty()
@@ -168,16 +168,13 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
 
 fn prepare[origin a](input: ByteView[origin a], column: ByteView, sum: Option[ByteView]) -> Result[ByteMap[origin a, int], ReportError] {
     let (start, width, selected) = header(input, column)?
-    let value_index = match sum {
+    match sum {
         Some(name) => {
             let (_, _, index) = header(input, name)?
-            index
+            summarize(input, start, width, selected, value_index: index)
         },
-        .None => {
-            -1
-        }
+        .None => summarize(input, start, width, selected),
     }
-    summarize(input, start, width, selected, value_index)
 }
 
 fn main() -> Result[i64, IoError] {

@@ -97,6 +97,8 @@ mod contextual_constructors;
 mod contextual_patterns;
 #[path = "semantics/declaration_alternatives.rs"]
 mod declaration_alternatives;
+#[path = "semantics/default_arguments.rs"]
+mod default_arguments;
 #[path = "semantics/diagnostics.rs"]
 mod diagnostics;
 #[path = "semantics/drop.rs"]

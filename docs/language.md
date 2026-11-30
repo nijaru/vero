@@ -1014,14 +1014,24 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 
 Calls to declared functions and methods may use `name: expression` after a
 positional prefix. The names come from the selected declaration; a dot call
-already supplies the receiver. Each parameter must be supplied once. Arguments
-are evaluated and prepared in written order, then delivered in parameter order.
+already supplies the receiver. Supply each required parameter once. Written
+arguments are evaluated and prepared in source order, then delivered in
+parameter order.
 If evaluation exits before the call, prepared owners clean up in reverse
 completion order. After invocation, parameters clean up in reverse parameter
 order. Labels do not change borrowing or reservation eligibility.
 
-Function pointers, intrinsic operations, and variant constructors remain
-positional. Parameter defaults are not implemented.
+Free functions can declare boolean, integer and floating-point literal defaults,
+as in `fn scale(value: int, factor: int = 2) -> int`. The checker checks each
+literal against its declared type even if the function is never called. A
+direct named call can omit that argument or supply an override. To skip a slot
+before another supplied argument, name the later argument. A default cannot
+determine a generic argument, hold a loan, or run code.
+
+`vero inspect` shows the checked default on the declaration. A pointer to that
+function still has full arity: calls through pointers must supply every argument.
+Pointers, intrinsics and variant constructors remain positional. Method and trait
+defaults, static-view defaults, and computed constant defaults are not supported.
 
 ### Function values
 
@@ -2712,7 +2722,7 @@ remain plain.
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
+| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; method, trait, static-view and computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, explicit-slot pipes, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts, related move/borrow locations, and declaration-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

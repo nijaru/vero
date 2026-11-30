@@ -80,6 +80,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             type_requirements: vec![],
             bounds,
             params: vec![Param {
+                default: None,
                 name: "r".into(),
                 mutable: false,
                 ty: outer.clone(),

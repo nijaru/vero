@@ -840,11 +840,19 @@ impl<'a> Parser<'a> {
             self.expect(&Kind::Colon, "':' after parameter name")?;
             self.newlines();
             let ty = self.ty(true)?;
-            let span = param_start.join(ty.span);
+            let default = if self.at_after_newlines(&Kind::Assign) {
+                self.newlines();
+                self.bump();
+                Some(self.expr(0, true, true)?)
+            } else {
+                None
+            };
+            let span = param_start.join(default.as_ref().map_or(ty.span, |expr| expr.span));
             params.push(Param {
                 name,
                 mutable,
                 ty,
+                default,
                 span,
             });
             self.newlines();

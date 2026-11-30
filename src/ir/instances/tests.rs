@@ -60,6 +60,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
     for (id, &arity) in arities.iter().enumerate() {
         let params: Vec<_> = (0..arity)
             .map(|index| Param {
+                default: None,
                 name: format!("p{index}"),
                 mutable: false,
                 ty: rigid(id, index),
@@ -342,6 +343,7 @@ fn origins_share_machine_instances_without_becoming_runtime_arguments() {
     program.signatures[0].parameters.origins = vec!["a".into(), "b".into()];
     for (index, origin) in [a, b].into_iter().enumerate() {
         program.signatures[0].params.push(Param {
+            default: None,
             name: format!("input{index}"),
             ty: reference(origin),
             mutable: false,

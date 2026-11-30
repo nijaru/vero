@@ -4,7 +4,7 @@ mod view;
 
 use super::{Declaration, FunctionDefinition, Names, Symbol, methods, traits};
 use crate::ir::{
-    CheckedProgram, Signature, Ty, TypeSpelling,
+    CheckedProgram, FloatType, Param, ScalarDefault, Signature, Ty, TypeSpelling,
     origins::{Bounds, Origin, Owner},
     parameters::{Parameter, Parameters, TypeRequirement},
 };
@@ -171,6 +171,7 @@ impl Query<'_> {
                             name: field.name.clone(),
                             ty: context.ty(&field.ty),
                             modifier: field.public.then_some("pub"),
+                            default: None,
                         })
                         .collect(),
                     members: self.members(name, methods::Owner::Record(id), record.destructor),
@@ -477,6 +478,27 @@ impl Context<'_> {
         }
     }
 
+    fn default_value(param: &Param) -> Option<String> {
+        Some(match (param.default?, &param.ty) {
+            (ScalarDefault::Bool(value), Ty::Bool) => value.to_string(),
+            (ScalarDefault::Int(bits), Ty::Integer(kind)) => {
+                if kind.signed() {
+                    let shift = 64 - kind.width();
+                    (((bits << shift) as i64) >> shift).to_string()
+                } else {
+                    bits.to_string()
+                }
+            }
+            (ScalarDefault::Float(bits), Ty::Float(FloatType::F32)) => {
+                format!("{:?}", f32::from_bits(bits as u32))
+            }
+            (ScalarDefault::Float(bits), Ty::Float(FloatType::F64)) => {
+                format!("{:?}", f64::from_bits(bits))
+            }
+            _ => unreachable!("checked default type"),
+        })
+    }
+
     fn callable(&self, signature: &Signature, inherited: Option<&Parameters>) -> Callable {
         Callable {
             header: self.header(
@@ -492,6 +514,7 @@ impl Context<'_> {
                     name: param.name.clone(),
                     ty: self.ty(&param.ty),
                     modifier: param.mutable.then_some("var"),
+                    default: Self::default_value(param),
                 })
                 .collect(),
             result: self.ty(&signature.result),

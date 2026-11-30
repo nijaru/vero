@@ -86,6 +86,8 @@ pub(super) struct NamedType {
     pub ty: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modifier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -300,7 +302,11 @@ impl fmt::Display for NamedType {
         if let Some(modifier) = self.modifier {
             write!(f, "{modifier} ")?;
         }
-        write!(f, "{}: {}", self.name, self.ty)
+        write!(f, "{}: {}", self.name, self.ty)?;
+        if let Some(default) = &self.default {
+            write!(f, " = {default}")?;
+        }
+        Ok(())
     }
 }
 

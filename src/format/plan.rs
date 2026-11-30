@@ -116,6 +116,9 @@ impl Plan {
         self.before.insert(function.span.start);
         for param in &function.params {
             self.ty(&param.ty, tokens);
+            if let Some(default) = &param.default {
+                self.expr(default, tokens);
+            }
         }
         if let Some(result) = &function.result {
             self.ty(result, tokens);

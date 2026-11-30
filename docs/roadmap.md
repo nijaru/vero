@@ -105,10 +105,13 @@ failure-only checkpoint cleanup. The connected witnesses and specimens own exact
 outcomes. Container conveniences compose existing split/exchange/extraction rules;
 this design reconciliation itself advances no implementation or platform checkpoint.
 
-Qualify constant parameter defaults with exact-item and full-arity calls. The
-report's named stdout, explicit-writer and policy entry points must preserve
-Write-only sinks, actual errors and refusal cleanup without runtime parameter-default
-work. The design specimens do not establish implementation support.
+Direct free-function calls can omit checked scalar literals; a pointer to the
+same function still requires every argument. The runnable CSV report uses a
+default for count mode and overrides it to sum a selected column. Extend this
+route to static views and exact-item transport before relying on the full report
+specimen. Its named stdout, explicit-writer and policy entry points must preserve
+Write-only sinks, actual errors and refusal cleanup without evaluating defaults
+at runtime. The design specimens do not establish implementation support.
 
 Extend [row-step forwarding](design-witnesses.md#fallible-collection-ownership)
 into the owned fold before qualifying lending collection. The owned fold needs

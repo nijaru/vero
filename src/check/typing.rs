@@ -52,6 +52,8 @@ pub(super) enum Call {
         origins: Vec<Origin>,
         prefix: Option<Ty>,
         receiver: Option<Span>,
+        // Written argument slots, then declaration slots supplied by constants.
+        // Empty means positional, full arity. The receiver is implicit here.
         slots: Vec<usize>,
     },
     Builtin {

@@ -701,6 +701,7 @@ mod tests {
             type_requirements: vec![],
             bounds,
             params: vec![Param {
+                default: None,
                 name: "row".into(),
                 mutable: false,
                 ty: Ty::Reference {

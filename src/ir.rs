@@ -165,11 +165,29 @@ pub(crate) struct PreparedOperand {
     pub storage: OperandStorage,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ScalarDefault {
+    Int(u64),
+    Float(u64),
+    Bool(bool),
+}
+
+impl ScalarDefault {
+    pub(crate) fn expression_kind(self) -> ExprKind {
+        match self {
+            Self::Int(bits) => ExprKind::Int(bits),
+            Self::Float(bits) => ExprKind::Float(bits),
+            Self::Bool(value) => ExprKind::Bool(value),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
     pub mutable: bool,
     pub ty: Ty,
+    pub default: Option<ScalarDefault>,
 }
 
 #[derive(Clone, Debug)]
@@ -206,6 +224,7 @@ impl Signature {
                     name: String::new(),
                     mutable: false,
                     ty: ty.clone(),
+                    default: None,
                 })
                 .collect(),
             result: contract.result.clone(),
