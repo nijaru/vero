@@ -763,14 +763,28 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | fc76124 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | fc76124 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | fc76124 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | e6b0569 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete `Write`, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | e6b0569 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | e6b0569 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At `fc76124`, all three routes passed 1,280 locked workspace tests per profile,
+At `e6b0569`, all three routes passed 1,286 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
-above. The [sort example](../examples/basics/sort.vro) prints
+above. The [CSV report](../examples/csv-report/app/main.vro) and a refactor back to
+positional error payloads produced the same count and sum output. Both refused
+wrong-width rows and invalid integers with status 2, empty stdout, and the same
+record-number messages on stderr. Tool-free inspection preserved the named field
+names, types and order; formatting preserved the braced syntax. The
+[named-payload fixtures](../tests/fixtures/named_variants) printed `21\n1\n2\nAAB`
+for written-order initialization, declaration-order disposal, and a retained
+view; `3\n7\n4\n5\n` for cancellation and complete disposal; and
+`12\n8\n2\n8\n0\n` for reference matching and guard retry through an imported
+case. Moving backing growth before the view's last use rejected with B002 under
+`vero check`. Runtime source did not change; Miri was not rerun.
+
+At `fc76124`, all three routes passed 1,280 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the applicable
+CLI checks. The [sort example](../examples/basics/sort.vro) prints
 `4\n0\n2\n11\n12\n30\n40\n` with either a method-local comparator using `Self`
 or the same comparison moved to a free function. Nested captureless callbacks
 in the [trait method fixture](../tests/fixtures/function_values/lexical_methods.vro)
