@@ -419,13 +419,11 @@ fn main()->i64{
             "publication-retention",
             r#"
 struct Publish[origin slot,origin data]{source:Result[mut[data] i64,void],destination:mut[slot] ref[data] i64}
-impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
- fn drop(self:mut Publish[origin slot,origin data])->void{
-  let source=replace(mut self.source,Err(()))
-  match source{
-   Ok(source)=>{deref self.destination=ref deref source},
-   Err(_)=>{}
-  }
+fn publish[origin slot,origin data](owner:Publish[origin slot,origin data]){
+ let Publish{source,destination}=owner
+ match source{
+  Ok(source)=>{deref destination=ref deref source},
+  Err(_)=>{}
  }
 }
 fn relay[T](items:List[T])->List[T]{items}
@@ -436,7 +434,8 @@ fn main()->i64{
  {
   var items:List[Publish]=List[_].new()
   items.try_push(Publish{source:Ok(mut a),destination:mut output}).unwrap()
-  let forwarded=relay(items)
+  var forwarded=relay(items)
+  publish(forwarded.pop().unwrap())
  }
  a=9
  deref output

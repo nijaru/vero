@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph[origin a]{parent:mut[a] i64,child:ref[a] i64}\nfn main()->i64{var x=1;0}\nfn abstract[T]()->i64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:mut T)->void{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle[origin a]{slot:mut[a] E}\nstruct SlotHandle[origin s,origin d]{slot:mut[s] ref[d] i64,backup:ref[d] i64}\nenum MaybeSlot[origin s,origin d]{Empty,Full(mut[s] ref[d] i64)}\nfn consume[T](value:T)->void{}\nimpl[origin s,origin d] Drop for SlotHandle[origin s,origin d]{fn drop(self:mut SlotHandle[origin s,origin d])->void{deref self.slot=self.backup}}";
+    let source = "struct Graph[origin a]{parent:mut[a] i64,child:ref[a] i64}\nfn main()->i64{var x=1;0}\nfn abstract[T]()->i64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:mut T)->void{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle[origin a]{slot:mut[a] E}\nstruct SlotHandle[origin s,origin d]{slot:mut[s] ref[d] i64,backup:ref[d] i64}\nenum MaybeSlot[origin s,origin d]{Empty,Full(mut[s] ref[d] i64)}\nfn consume[T](value:T)->void{}\nfn publish[origin s,origin d](handle:SlotHandle[origin s,origin d])->void{deref handle.slot=handle.backup}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -304,11 +304,17 @@ fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies()
         graph.embed(Component::Field(0), &slot);
         graph.embed(Component::Field(1), &backup);
         let actual = Ty::Record(2, vec![Argument::Origin(origin), Argument::Origin(origin)]);
-        // An activated owning operand occupies real temporary storage until
-        // the consuming interface runs its checked cleanup effects.
+        // An activated owning operand occupies real temporary storage during
+        // the ordinary consuming call through a record's embedded descriptor.
         checker.register_temporary(span, &actual, &graph);
         let graph = checker.temporary_contents[&span].borrowing.clone();
-        let header = CallHeader::new(checker.program, 5, vec![actual.clone()], vec![]);
+        let publish = checker
+            .program
+            .signatures
+            .iter()
+            .position(|signature| signature.name == "publish")
+            .unwrap();
+        let header = CallHeader::new(checker.program, publish, vec![], vec![origin, origin]);
         checker
             .function_effects(
                 &header,

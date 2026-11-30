@@ -2439,12 +2439,13 @@ Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is partly enforced. Direct `List.push`, `List.try_push`, `replace`, and
-`swap` reject in a hook when they could install loan-bearing values in
-surviving storage. Exchange checks both destinations of `swap`. Local
-storage and fields of the dying owner can still hold borrowing values;
-external borrow-free slots can still be modified. General stores and
-transitive call checks remain to be migrated. Use explicit release to return
+is partly enforced. Direct reference and view assignments, as well as direct
+`List.push`, `List.try_push`, `replace`, and `swap`, reject in a hook when
+there may be a loan-bearing write to surviving storage. Exchange checks
+both destinations of `swap`. Local storage and fields of the dying owner
+can still hold borrowing values; external borrow-free slots can still be
+modified. Aggregate and opaque assignments and transitive call checks
+remain to be migrated. Use explicit release to return
 a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
@@ -2583,7 +2584,7 @@ remain plain.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is partly enforced, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Erased trait objects and explicit-slot pipes are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
 | Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |

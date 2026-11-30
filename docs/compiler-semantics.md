@@ -2395,6 +2395,15 @@ once in the resulting state. A whole-local or owned-subtree assignment can
 reinitialize writable storage, including conditionally present contents. Every
 strict ancestor must still have storage at that late access; a missing ancestor
 cannot be rebuilt by writing its child.
+For a custom destructor, `assignment.rs` checks resolved reference and view
+slots at this prepared destination before installing the RHS.
+`publication.rs` shares the destination rule with initialized exchange and
+List append. Every possible address must be local to destruction: a local,
+a temporary, or a projection of the original dying receiver referent. A
+stored descriptor's referent is not part of that dying owner. Unknown or
+missing addresses cannot prove locality. This does not yet check aggregate
+or opaque assignment or transitive call reach.
+
 Type-informed liveness keeps target descriptors live across a returning RHS,
 but does not retain a skipped target's demand across a nonreturning one.
 

@@ -315,6 +315,70 @@ fn drop_cannot_append_a_loan_to_a_surviving_list() {
 }
 
 #[test]
+fn drop_cannot_assign_descriptors_to_surviving_slots() {
+    for (fields, body, target) in [
+        (
+            "out:mut[s] ref[d] i64,data:ref[d] i64",
+            "deref self.out=self.data",
+            "deref self.out",
+        ),
+        (
+            "out:mut[s] Slots[origin d],data:ref[d] i64",
+            "self.out.item=self.data",
+            "self.out.item",
+        ),
+        (
+            "out:mut[s] Slots[origin d],data:ref[d] i64",
+            "let alias=mut self.out.item;deref alias=self.data",
+            "deref alias",
+        ),
+        (
+            "out:mut[s] ref[d] i64,inner:ref[d] i64,data:ref[d] i64,external:bool",
+            "let chosen=if self.external{mut deref self.out}else{mut self.inner};deref chosen=self.data",
+            "deref chosen",
+        ),
+        (
+            "out:mut[s] mut[d] i64,source:Result[mut[d] i64,void]",
+            "match replace(mut self.source,Err(())){Ok(value)=>{deref self.out=value},Err(_)=>{}}",
+            "deref self.out",
+        ),
+        (
+            "out:mut[s] ByteView[origin d],data:ByteView[origin d]",
+            "deref self.out=self.data",
+            "deref self.out",
+        ),
+    ] {
+        let source = format!(
+            r#"
+struct Slots[origin d]{{item:ref[d] i64}}
+struct Guard[origin s,origin d]{{{fields}}}
+impl[origin s,origin d] Drop for Guard[origin s,origin d]{{fn drop(self:mut Self){{{body}}}}}
+fn main(){{}}
+"#
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, "B005", "{body}: {error:?}");
+        let start = source.rfind(target).unwrap();
+        assert_eq!(
+            error.span.start..error.span.end,
+            start..start + target.len()
+        );
+    }
+}
+
+#[test]
+fn drop_can_assign_descriptors_in_dying_and_local_storage() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/drop/descriptor_assignment.vro"),
+        "drop-local-assignment",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"14\n", b"");
+}
+
+#[test]
 fn drop_cannot_exchange_loan_bearing_surviving_slots() {
     for (body, destination) in [
         ("drop(replace(self.target, self.source))", "self.target"),

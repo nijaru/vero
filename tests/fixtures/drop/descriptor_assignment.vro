@@ -1,0 +1,26 @@
+struct Guard[origin d, origin c] {
+    slot: ref[d] i64,
+    backing: ref[d] i64,
+    count: mut[c] i64,
+}
+
+impl[origin d, origin c] Drop for Guard[origin d, origin c] {
+    fn drop(self: mut Self) {
+        var local = self.slot
+        self.slot = self.backing
+        let alias = mut local
+        deref alias = self.backing
+        deref self.count = deref self.slot + deref local
+    }
+}
+
+fn main() -> Result[i64, IoError] {
+    let original = 3
+    let backing = 7
+    var count = 0
+    {
+        let guard = Guard {slot: ref original, backing: ref backing, count: mut count}
+    }
+    print_i64(count)?
+    Ok(0)
+}

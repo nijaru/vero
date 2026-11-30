@@ -261,31 +261,31 @@ fn main()->i64 {
 
 const PUBLISH: &str = r#"
 struct Publish[origin slot,origin data]{slot:mut[slot] ref[data] i64,item:ref[data] i64}
-impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
-    fn drop(self:mut Publish[origin slot,origin data])->void{deref self.slot=self.item}
+fn publish[origin slot,origin data](input:Publish[origin slot,origin data]){
+    deref input.slot=input.item
 }
+fn forward[T](value:T)->T{value}
+struct Wrap[T]{value:T}
+fn unwrap_after_discard[T,U](plain:T,wrapped:Wrap[U])->U{wrapped.value}
 "#;
 
 #[test]
-fn generic_destruction_keeps_publication_and_historical_copies() {
+fn publication_after_generic_transport_preserves_historical_copies() {
     let directory = Directory::new();
     for (name, invocation) in [
         (
-            "generic-drop-publication",
-            "discard(Publish{slot:mut slot,item:ref item})",
+            "generic-forward-publication",
+            "publish(forward(Publish{slot:mut slot,item:ref item}))",
         ),
         (
-            "generic-drop-wrapped-publication",
-            "consume(mut untouched,Wrap{value:Publish{slot:mut slot,item:ref item}})",
+            "generic-wrapped-publication",
+            "publish(unwrap_after_discard(mut untouched,Wrap{value:Publish{slot:mut slot,item:ref item}}))",
         ),
     ] {
         let binary = directory.build(
             &format!(
                 r#"
-{HELPERS}
 {PUBLISH}
-struct Wrap[T]{{value:T}}
-fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->i64{{
     let initial=7
     var item=9
@@ -314,18 +314,18 @@ fn main()->i64{{
     for (code, body) in [
         (
             "B002",
-            "let initial=7;var item=9;var slot=ref initial;discard(Publish{slot:mut slot,item:ref item});item=10;deref slot",
+            "let initial=7;var item=9;var slot=ref initial;publish(forward(Publish{slot:mut slot,item:ref item}));item=10;deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=ref initial;{let item=9;discard(Publish{slot:mut slot,item:ref item})};deref slot",
+            "let initial=7;var slot=ref initial;{let item=9;publish(Publish{slot:mut slot,item:ref item})};deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=ref initial;discard(Publish{slot:mut slot,item:ref 9});deref slot",
+            "let initial=7;var slot=ref initial;publish(Publish{slot:mut slot,item:ref 9});deref slot",
         ),
     ] {
-        let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->i64{{{body}}}");
+        let source = format!("{PUBLISH}\nfn main()->i64{{{body}}}");
         let error = check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
@@ -334,18 +334,16 @@ fn main()->i64{{
 }
 
 #[test]
-fn hook_free_disposal_does_not_skip_an_independent_owned_publisher() {
+fn disposing_a_hook_free_family_does_not_release_an_independent_publication() {
     let source = format!(
         r#"
 {PUBLISH}
-struct Wrap[T]{{value:T}}
-fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->i64{{
     let initial=7
     var item=9
     var slot=ref initial
     var untouched=ref initial
-    consume(mut untouched,Wrap{{value:Publish{{slot:mut slot,item:ref item}}}})
+    publish(unwrap_after_discard(mut untouched,Wrap{{value:Publish{{slot:mut slot,item:ref item}}}}))
     item=10
     deref slot
 }}
@@ -353,7 +351,7 @@ fn main()->i64{{
     );
     let error = check_source(&source)
         .err()
-        .expect("a separate opaque family's owned hook still publishes and retains loans");
+        .expect("disposal of the independent family does not erase the retained loan");
     assert_eq!(error.code, "B002", "{error:?}");
     assert_eq!(
         &source[error.span.start..error.span.end],

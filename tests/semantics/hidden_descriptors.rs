@@ -11,8 +11,9 @@ struct Handle[origin slot,origin data] {
 fn id[T](value: T) -> T { value }
 fn inspect[T](value: mut T) -> void {}
 fn readonly[T](value: ref T) -> void {}
-fn empty[T](values:List[T])->List[T]{let _=values;List[_].new()}
+fn pop[T](var values:List[T])->T{values.pop().unwrap()}
 fn keep[T,U](value:T,_discarded:U)->T{value}
+fn publish[origin s,origin d](handle:Handle[origin s,origin d]){deref handle.slot=handle.backup}
 "#;
 
 const RETURNED: &str = r#"
@@ -23,13 +24,15 @@ struct Returned[origin s,origin d,origin c]{
 }
 impl[origin s,origin d,origin c] Drop for Returned[origin s,origin d,origin c]{
     fn drop(self:mut Returned[origin s,origin d,origin c])->void{
-        deref self.slot=self.backup
         deref self.count=deref self.count+1
     }
 }
+fn publish[origin s,origin d,origin c](owner:Returned[origin s,origin d,origin c]){
+    deref owner.slot=owner.backup
+}
 "#;
 
-fn body(operation: &str, observed: &str) -> String {
+fn body(operation: &str, finish: &str, observed: &str) -> String {
     format!(
         r#"
     var n = 1
@@ -37,7 +40,7 @@ fn body(operation: &str, observed: &str) -> String {
     var pointer = ref n
     let old = pointer
     {operation}
-    let _ = move handle
+    {finish}
     m = 3
     print_i64(deref {observed})?
     Ok(0)
@@ -46,22 +49,23 @@ fn body(operation: &str, observed: &str) -> String {
 }
 
 #[test]
-fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
+fn explicit_publication_keeps_suppliers_after_owning_and_borrowed_family_calls() {
     for operation in [
         "let handle = id(Handle { slot: mut pointer, backup: ref m })",
         "var handle = Handle { slot: mut pointer, backup: ref m }; inspect(mut handle)",
-        "let handle = keep(0,Handle{slot:mut pointer,backup:ref m})",
-        "var handles:List[Handle]=List[_].new();handles.try_push(Handle{slot:mut pointer,backup:ref m}).unwrap();let handle=empty(handles)",
+        "let handle = keep(Handle{slot:mut pointer,backup:ref m},0)",
+        "var handles:List[Handle]=List[_].new();handles.try_push(Handle{slot:mut pointer,backup:ref m}).unwrap();let handle=pop(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl[origin s,origin d] Drop for Handle[origin s,origin d]{{fn drop(self:mut Handle[origin s,origin d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[i64,IoError]{{{}}}",
-            body(operation, "pointer")
+            "{HEADER}\nfn main()->Result[i64,IoError]{{{}}}",
+            body(operation, "publish(handle)", "pointer")
         );
         let Err(error) = vero::check_source(&source) else {
             panic!("accepted mutation of a possible hidden supplier");
         };
         assert_eq!(error.code, "B002", "{error:?}");
-        assert_eq!(&source[error.span.start..error.span.end], "m");
+        let start = source.rfind("m = 3").unwrap();
+        assert_eq!(error.span.start..error.span.end, start..start + 1);
     }
 }
 
@@ -77,11 +81,20 @@ fn main()->Result[i64,IoError]{
         let owner=forward(Returned{slot:mut pointer,backup:ref m,count:mut count})
         print_i64(deref deref owner.slot)?
         print_i64(deref owner.count)?
+        publish(owner)
     }
     print_i64(deref pointer)?
     print_i64(count)?
     m=3
     print_i64(m)?
+    var untouched=ref n
+    {
+        let owner=forward(Returned{slot:mut untouched,backup:ref m,count:mut count})
+        if deref owner.count!=1{return Ok(1)}
+        drop(owner)
+    }
+    if count!=2 or deref untouched!=1{return Ok(2)}
+    m=4
     Ok(0)
 }
 "#,
@@ -101,10 +114,12 @@ fn main()->Result[i64,IoError]{
 fn historical_copies_and_shared_exposure_preserve_their_original_data() {
     let historical = body(
         "let handle = id(Handle { slot: mut pointer, backup: ref m })",
+        "publish(handle)",
         "old",
     );
     let readonly = body(
         "let handle = Handle { slot: mut pointer, backup: ref m }; readonly(ref handle)",
+        "drop(handle)",
         "pointer",
     );
     let source = format!(
@@ -149,6 +164,9 @@ fn main() -> Result[i64, IoError] {
         print_i64(deref deref carried.item.left.slot)?
         print_i64(deref deref carried.item.right.slot)?
         print_i64(deref carried.item.left.count + deref carried.item.right.count)?
+        let inventory.Pair {left, right}=move carried.item
+        publish(left)
+        publish(right)
     }
     print_i64(deref first)?
     print_i64(deref second)?
