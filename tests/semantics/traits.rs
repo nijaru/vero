@@ -816,6 +816,80 @@ fn valid[T: Pinned](rule: ref T) -> int { rule.stable(b"static") }
 }
 
 #[test]
+fn shared_bound_call_results_keep_the_declared_view_input() {
+    for (label, source, stdout, last_use, grow) in [
+        (
+            "borrowed-text",
+            include_str!("../fixtures/traits/bound_shared/borrowed_text.vro"),
+            "é\néBC".as_bytes(),
+            "    print_view(saved.as_bytes())?",
+            "    source.append(\"C\")",
+        ),
+        (
+            "borrowed-error",
+            include_str!("../fixtures/traits/bound_shared/borrowed_error.vro"),
+            &b"one\ntwo\nok\nE\nA\none\nW\nA\nABC"[..],
+            "    match refused {",
+            "    source.push(67).unwrap()",
+        ),
+    ] {
+        let directory = Directory::new();
+        let binary = directory.build(source, label);
+        expect(&Command::new(binary).output().unwrap(), 0, stdout, b"");
+
+        assert_eq!(source.matches(grow).count(), 1);
+        assert_eq!(source.matches(last_use).count(), 1);
+        let early = source
+            .replace(&format!("{grow}\n"), "")
+            .replace(last_use, &format!("{grow}\n{last_use}"));
+        crate::rejected_at(
+            &early,
+            "B002",
+            "live loan prevents conflicting storage access",
+            grow.trim(),
+        );
+    }
+}
+
+#[test]
+fn shared_bound_view_results_do_not_open_opaque_receiver_suppliers() {
+    let concrete = r#"
+trait Rule {
+    fn pick[origin data](self: ref Self, input: ByteView[origin data]) -> ByteView[origin data] where Self: origin data
+}
+struct Holds[origin config] { hidden: ByteView[origin config] }
+impl [origin config] Rule for Holds[origin config] {
+    fn pick[origin data](self: ref Holds[origin config], input: ByteView[origin data]) -> ByteView[origin data] where Holds[origin config]: origin data {
+        self.hidden
+    }
+}
+"#;
+    vero::check_source(concrete).unwrap();
+    let opaque = format!(
+        "{concrete}\n{}",
+        r#"fn pick[W: Rule, origin data](rule: ref W, input: ByteView[origin data]) -> ByteView[origin data] where W: origin data {
+    rule.pick(input)
+}"#,
+    );
+    crate::rejected_at(
+        &opaque,
+        "T010",
+        "bound method requires a single whole-result relay on its original receiver",
+        "rule.pick(input)",
+    );
+
+    let source = include_str!("../fixtures/traits/bound_shared/borrowed_text.vro");
+    let wrong = source.replace("input.slice(0, self.width)", "hint.slice(0, self.width)");
+    assert_ne!(wrong, source);
+    crate::rejected_at(
+        &wrong,
+        "B003",
+        "borrow does not outlive the required origin",
+        "hint.slice(0, self.width)",
+    );
+}
+
+#[test]
 fn write_associated_error_retains_writer_backing_not_request() {
     let source = include_str!("../fixtures/traits/write/associated_error.vro");
     let directory = Directory::new();

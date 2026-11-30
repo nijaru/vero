@@ -1404,14 +1404,20 @@ with the matching projection in its signature.
 The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 
-A generic body can call a requirement with a shared `ref Self` receiver and a
-scalar or `void` result. Additional inputs can be scalars, shared references to
-scalars, `ByteView` or `TextView`. These are ordinary calls: names and defaults
-come from the requirement, arguments are prepared in written order, and an
-argument that exits cancels the call. The [weighting example](../tests/fixtures/traits/bound_shared/measure.vro)
-composes several such calls. Call the helper from another generic function or
-through a fixed function pointer. Explicit origin arguments, exclusive inputs and
-associated results are outside this shared subset.
+A generic body can call a requirement with a shared `ref Self` receiver.
+Additional inputs can be scalars, shared references to scalars, `ByteView` or
+`TextView`. Results can be scalars, `void`, either view type, or `Result` with a
+scalar or `void` success and one of those error types. A returned view needs a
+same-type view input whose declared origin outlives the result. This subset does
+not cover requirements that could supply the view from the receiver.
+
+Names and defaults come from the requirement. Arguments are prepared in written
+order, and an argument that exits cancels the call. The
+[weighting helper](../tests/fixtures/traits/bound_shared/measure.vro) composes
+calls and can itself be called from another generic function or through a fixed
+function pointer. The [borrowed error example](../tests/fixtures/traits/bound_shared/borrowed_error.vro)
+uses `?` between two bound calls. Explicit origin arguments, exclusive inputs
+and associated results are outside this shared subset.
 
 A separate bound relay is available for an iterator-style requirement:
 
