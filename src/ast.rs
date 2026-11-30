@@ -397,6 +397,7 @@ pub struct Capture {
     pub name: String,
     pub name_span: Span,
     pub initializer: Expr,
+    pub by_ref: bool,
 }
 
 pub struct Application<'a> {

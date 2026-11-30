@@ -1,3 +1,5 @@
+#[path = "semantics/capture_borrowing.rs"]
+mod capture_borrowing;
 #[path = "semantics/capture_snapshots.rs"]
 mod capture_snapshots;
 #[path = "semantics/decimal_write.rs"]

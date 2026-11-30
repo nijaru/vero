@@ -1077,28 +1077,46 @@ impl Elaborator<'_> {
                 let record = self.flow.environments[&span].record;
                 let mut continuing = true;
                 let mut unresolved = false;
+                let mut arguments = vec![];
                 for capture in &closure.captures {
                     let ty = self.expr(&capture.initializer, None, true, admitted && continuing)?;
                     let ty = self.resolved(&ty);
                     continuing &= self.inhabited(&ty) != Some(false);
-                    unresolved |= ty.has_variables();
-                    if !ty.has_variables()
-                        && !super::closures::closed_snapshot(self.values.program, &ty)
-                    {
-                        return Err(Diagnostic::new(
-                            capture.initializer.span,
-                            "T010",
-                            "closure environments currently require captures without loans or destruction",
-                        ));
+                    if ty.has_variables() {
+                        unresolved = true;
+                        continue;
                     }
+                    let origin = if capture.by_ref && ty != Ty::Never {
+                        match &ty {
+                            Ty::Reference {
+                                origin, referent, ..
+                            } if super::closures::closed_capture_target(
+                                self.values.program,
+                                referent,
+                            ) =>
+                            {
+                                Some(*origin)
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        super::closures::snapshot_origin(self.values.program, &ty)
+                    };
+                    let origin = origin.ok_or_else(|| Diagnostic::new(
+                        capture.initializer.span,
+                        "T010",
+                        if capture.by_ref { "a shared capture currently needs a target without embedded loans or free origin parameters" }
+                        else { "capture needs a closed Copy value or one shared descriptor" },
+                    ))?;
+                    arguments.push(crate::ir::parameters::Argument::Origin(origin));
                 }
-                let ty = Ty::Record(record, vec![]);
                 if !continuing {
                     Ty::Never
                 } else if unresolved {
-                    self.deferred_result(ty, span)
+                    self.deferred(span)
                 } else {
-                    ty
+                    arguments.reverse();
+                    Ty::Record(record, arguments)
                 }
             }
             ast::ExprKind::Closure(closure) => {
@@ -1113,11 +1131,20 @@ impl Elaborator<'_> {
                 _ => Ty::TextView(Origin::Static),
             },
             ast::ExprKind::Name(name) => {
-                if let Some(&field) = self.flow.capture_fields.get(&span) {
+                if let Some(capture) = self.flow.capture_fields.get(&span) {
                     let Ty::Reference { referent, .. } = &self.facts.locals[&0] else {
                         unreachable!("checked closure receiver");
                     };
-                    self.values.program.field_type(referent, field)
+                    let ty = self.values.program.field_type(referent, capture.field);
+                    if capture.by_ref {
+                        match ty {
+                            Ty::Reference { referent, .. } => *referent,
+                            Ty::Never => Ty::Never,
+                            _ => unreachable!("checked shared capture"),
+                        }
+                    } else {
+                        ty
+                    }
                 } else if let Some(id) = self.flow.local(syntax) {
                     self.facts.locals[&id].clone()
                 } else if let Some(constructor) = self.values.constructor(

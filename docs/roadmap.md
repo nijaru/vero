@@ -665,10 +665,12 @@ before relying on closure adapters. Captureless literals can already use
 checked implementation types in method scope; the [sort example](../examples/basics/sort.vro)
 uses a local comparator without capturing the receiver. The
 [fixed-page search](../examples/fixed-page/main.vro) uses a local Copy snapshot
-to select the first matching payload. It returns the same range as the public
-nominal callable refactor and keeps the original image borrowed until the last
-use. Extend this route to reference-bearing, mutable and affine environments
-and interoperable callable bounds. Preserve the declared call and cleanup
+or an explicit shared capture to select the first matching payload. Both
+return the same range as the public nominal callable refactor and keep the
+original image borrowed until the last use. Capturing a shared descriptor by
+value preserves its target across source-slot reassignment. Extend this route
+to embedded loan graphs, mutable and affine value captures, and interoperable
+callable bounds. Preserve the declared call and cleanup
 contracts without private callee knowledge or heap promotion.
 
 Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)

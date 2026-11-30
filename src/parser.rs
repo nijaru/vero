@@ -2152,8 +2152,20 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 let mut captures = vec![];
                 while !self.at(&Kind::RBracket) {
+                    let borrow = self.eat(&Kind::Ref);
                     let (name, name_span) = self.name()?;
-                    let initializer = if self.eat(&Kind::Assign).is_some() {
+                    let initializer = if let Some(start) = borrow {
+                        Expr {
+                            kind: ExprKind::Borrow {
+                                exclusive: false,
+                                place: Box::new(Expr {
+                                    kind: ExprKind::Name(name.clone()),
+                                    span: name_span,
+                                }),
+                            },
+                            span: start.join(name_span),
+                        }
+                    } else if self.eat(&Kind::Assign).is_some() {
                         self.newlines();
                         self.expr(0, true, true)?
                     } else {
@@ -2166,6 +2178,7 @@ impl<'a> Parser<'a> {
                         name,
                         name_span,
                         initializer,
+                        by_ref: borrow.is_some(),
                     });
                     self.newlines();
                     if self.eat(&Kind::Comma).is_none() {

@@ -95,18 +95,32 @@ pub(super) struct Prepared {
 
 impl Prepared {
     pub fn close_environments(&self, program: &mut CheckedProgram) {
-        for environment in self.flow.environments.values() {
+        // An inner literal used as an initializer registers its environment
+        // before the enclosing environment. Close in that dependency order.
+        let mut environments = self.flow.environments.values().collect::<Vec<_>>();
+        environments.sort_unstable_by_key(|environment| environment.record);
+        for environment in environments {
             let fields: Vec<_> = environment
                 .fields
                 .iter()
                 .enumerate()
-                .map(|(index, &span)| {
-                    let ty = self.typing.ty(span).clone();
-                    assert!(
-                        super::closures::closed_snapshot(program, &ty)
-                            && !matches!(ty, Ty::NumericVariable(_)),
-                        "checked capture storage"
-                    );
+                .map(|(index, &site)| {
+                    let origin = Origin::Parameter {
+                        owner: crate::ir::origins::Owner::Record(environment.record),
+                        index,
+                    };
+                    let ty = match self.typing.ty(site).clone() {
+                        Ty::Reference {
+                            access, referent, ..
+                        } => Ty::Reference {
+                            origin,
+                            access,
+                            referent,
+                        },
+                        Ty::ByteView(_) => Ty::ByteView(origin),
+                        Ty::TextView(_) => Ty::TextView(origin),
+                        ty => ty,
+                    };
                     ir::Field {
                         name: format!("$capture{index}"),
                         ty,
@@ -115,8 +129,12 @@ impl Prepared {
                 })
                 .collect();
             let inhabited = fields.iter().all(|field| program.inhabited(&field.ty));
+            let contains_borrow = fields
+                .iter()
+                .any(|field| program.contains_borrow(&field.ty));
             let record = &mut program.records[environment.record];
             record.inhabited = inhabited;
+            record.contains_borrow = contains_borrow;
             record.fields = fields;
         }
     }
@@ -1241,10 +1259,16 @@ impl<'a> FunctionChecker<'a> {
                 self.pipe(input, stage, *slot, expected, (reading, required), span)?
             }
             ast::ExprKind::Name(_) if self.flow.capture_fields.contains_key(&span) => {
-                let field = self.flow.capture_fields[&span];
+                let capture = self.flow.capture_fields[&span];
                 let receiver = self.local_expression(0, span, false)?;
                 let owner = self.dereference(receiver, span, false)?;
-                self.project_field(owner, field, span, reading)?
+                let value =
+                    self.project_field(owner, capture.field, span, reading && !capture.by_ref)?;
+                if capture.by_ref && self.program.inhabited(&value.ty) {
+                    self.dereference(value, span, reading)?
+                } else {
+                    value
+                }
             }
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {

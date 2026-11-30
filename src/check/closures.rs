@@ -10,13 +10,35 @@ use crate::{
         CheckedProgram, Param, Record, Ty,
         loans::Access,
         origins::{Origin, Owner},
+        parameters::{Argument, Parameter, Parameters},
     },
     source::{Diagnostic, Result},
 };
 use std::collections::VecDeque;
 
-pub(super) fn closed_snapshot(program: &CheckedProgram, ty: &Ty) -> bool {
-    program.copyable(ty) && !program.contains_borrow(ty) && !program.needs_drop(ty)
+pub(super) fn snapshot_origin(program: &CheckedProgram, ty: &Ty) -> Option<Origin> {
+    match ty {
+        Ty::ByteView(origin) | Ty::TextView(origin) => Some(*origin),
+        Ty::Reference {
+            origin,
+            access: Access::Shared,
+            referent,
+        } if closed_capture_target(program, referent) => Some(*origin),
+        ty if program.copyable(ty)
+            && !program.needs_drop(ty)
+            && !ty.has_parameters()
+            && !super::callable::any_free_origin(ty, |origin| origin != Origin::Static) =>
+        {
+            Some(Origin::Static)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn closed_capture_target(program: &CheckedProgram, ty: &Ty) -> bool {
+    !program.contains_borrow(ty)
+        && !ty.has_parameters()
+        && !super::callable::any_free_origin(ty, |origin| origin != Origin::Static)
 }
 
 pub(super) fn resolve<'a>(
@@ -94,12 +116,25 @@ pub(super) fn resolve<'a>(
             program.signatures[id].lexical_implementation = implementation;
             if !captures.is_empty() {
                 let record = program.records.len();
-                // This route uses only closed Copy capture slots, so
-                // ownership is known before lexical inference fixes layout.
+                let origins = captures.len();
+                let fields = captures
+                    .iter()
+                    .rev()
+                    .map(|capture| capture.initializer.span)
+                    .collect();
+                // A slot may carry a shared descriptor, even when acquired
+                // by copying a value. An origin-free field fills its unused
+                // argument with static; no runtime descriptor is fabricated.
                 program.records.push(Record {
                     module,
                     name: format!("<closure {id}>"),
-                    parameters: Default::default(),
+                    parameters: Parameters {
+                        origins: (0..origins)
+                            .map(|index| format!("$capture{index}"))
+                            .collect(),
+                        order: (0..origins).map(Parameter::Origin).collect(),
+                        ..Default::default()
+                    },
                     bounds: Default::default(),
                     type_requirements: vec![],
                     fields: vec![],
@@ -110,40 +145,41 @@ pub(super) fn resolve<'a>(
                     copyable: true,
                     needs_drop: false,
                     has_drop_hook: false,
-                    contains_borrow: false,
+                    contains_borrow: true,
                     must_use: false,
                 });
                 let signature = &mut program.signatures[id];
+                let owner = Owner::Function(id);
                 let index = signature.parameters.origins.len();
+                let receiver = Origin::Parameter { owner, index };
                 signature.parameters.origins.push(String::new());
+                let arguments = (0..origins)
+                    .map(|offset| {
+                        let capture = Origin::Parameter {
+                            owner,
+                            index: index + 1 + offset,
+                        };
+                        signature.parameters.origins.push(String::new());
+                        signature.bounds.require(capture, receiver);
+                        Argument::Origin(capture)
+                    })
+                    .collect();
                 signature.params.insert(
                     0,
                     Param {
                         name: "$environment".into(),
                         mutable: false,
                         ty: Ty::Reference {
-                            origin: Origin::Parameter {
-                                owner: Owner::Function(id),
-                                index,
-                            },
+                            origin: receiver,
                             access: Access::Shared,
-                            referent: Box::new(Ty::Record(record, vec![])),
+                            referent: Box::new(Ty::Record(record, arguments)),
                         },
                         default: None,
                     },
                 );
                 names.register_environment_call(record, id, module);
-                flow.environments.insert(
-                    syntax.span,
-                    EnvironmentSite {
-                        record,
-                        fields: captures
-                            .iter()
-                            .rev()
-                            .map(|capture| capture.initializer.span)
-                            .collect(),
-                    },
-                );
+                flow.environments
+                    .insert(syntax.span, EnvironmentSite { record, fields });
             }
             definitions.push(FunctionDefinition {
                 module,

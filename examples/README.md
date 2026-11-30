@@ -58,14 +58,15 @@ without heap storage or host I/O. The [header module](fixed-page/header.vro)
 returns the big-endian length, and the decoder returns a view of the payload
 and a padding count. The driver checks failure priority and reuses the page
 after the previous payload's last use. It also searches a fixed-width image
-using an explicit captured byte. A match stops traversal before a later bad
+using a shared capture of the selector byte. A match stops traversal before a later bad
 page; a late search reports that error or an incomplete page with its offset.
 
 ```sh
 cargo run --locked -- run examples/fixed-page/main.vro
 ```
 
-The driver exits zero with no output. It demonstrates the fixed-buffer decoder and local snapshot search. The
+The driver exits zero with no output. It demonstrates the fixed-buffer decoder
+and a local capturing predicate. The
 [page-parser design specimen](../docs/specimens/fixed-page/README.md) also has
 generic, stateful predicates that are not part of this example.
 

@@ -2,7 +2,7 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
-const CAPTURED: &str = r#"fn[key](bytes: ref Slice[u8]) -> bool {
+const CAPTURED: &str = r#"fn[ref key](bytes: ref Slice[u8]) -> bool {
         bytes.len() != 0 and bytes[0] == key
     }"#;
 
@@ -33,7 +33,12 @@ impl MatchByte {
     let nominal = source
         .replace(CAPTURED, "MatchByte {key}")
         .replace("fn find_first(", &format!("{named}\nfn find_first("));
-    for (source, variant) in [(source, "captured"), (&nominal, "nominal")] {
+    let snapshot = source.replace("fn[ref key]", "fn[key]");
+    for (source, variant) in [
+        (source, "shared"),
+        (&snapshot, "snapshot"),
+        (&nominal, "nominal"),
+    ] {
         let file = directory.write("page.vro", source);
         let binary = directory.build_file(&file, variant);
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -184,9 +189,9 @@ fn explicit_capture_list_does_not_grant_other_access_or_erase_the_environment() 
             "expected fnptr() -> int, found <closure",
         ),
         (
-            "fn f() { let x = ref 1; let _ = fn[x]() -> int { deref x } }",
+            "fn f() { let x = Bytes.new(); let _ = fn[x]() -> int { x.len() } }",
             "T010",
-            "captures without loans or destruction",
+            "capture needs a closed Copy value or one shared descriptor",
         ),
         (
             "fn f[origin a](input: ref[a] int) { let x = 1; let _ = fn[x]() -> int { x } }",

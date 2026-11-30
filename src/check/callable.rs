@@ -104,13 +104,19 @@ fn prove(
 // A once-selected generic type may contain its own quantified pointers, but
 // cannot capture a region belonging to the surrounding pointer invocation.
 pub(super) fn free_invocation_origins(root: &Ty) -> bool {
+    any_free_origin(root, |origin| matches!(origin, Origin::Bound { .. }))
+}
+
+pub(super) fn any_free_origin(root: &Ty, predicate: impl Fn(Origin) -> bool) -> bool {
     let mut pending = vec![(root, 0)];
+    let free = |origin, depth| {
+        !matches!(origin, Origin::Bound { depth: bound, .. } if bound < depth) && predicate(origin)
+    };
     while let Some((ty, depth)) = pending.pop() {
-        let free = |origin| matches!(origin, Origin::Bound { depth: bound, .. } if bound >= depth);
         match ty {
             Ty::FunctionPointer(contract) => {
                 let nested = depth + 1;
-                let free = |origin| matches!(origin, Origin::Bound { depth: bound, .. } if bound >= nested);
+                let free = |origin| free(origin, nested);
                 if contract.bounds.iter().any(|(a, b)| free(a) || free(b))
                     || contract.type_requirements.iter().any(|required| matches!(required, crate::ir::parameters::TypeRequirement::Outlives { origin, .. } if free(*origin)))
                 {
@@ -119,15 +125,14 @@ pub(super) fn free_invocation_origins(root: &Ty) -> bool {
                 pending.extend(ty.terms().map(|ty| (ty, nested)));
             }
             Ty::ByteView(origin) | Ty::TextView(origin) | Ty::Reference { origin, .. }
-                if free(*origin) =>
+                if free(*origin, depth) =>
             {
                 return true;
             }
             Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                if arguments
-                    .iter()
-                    .any(|argument| matches!(argument, Argument::Origin(origin) if free(*origin)))
-                {
+                if arguments.iter().any(
+                    |argument| matches!(argument, Argument::Origin(origin) if free(*origin, depth)),
+                ) {
                     return true;
                 }
                 pending.extend(ty.terms().map(|ty| (ty, depth)));

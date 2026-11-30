@@ -32,7 +32,7 @@ pub(super) struct Flow {
     anonymous: BTreeMap<(Span, usize), usize>,
     pub closures: BTreeMap<Span, usize>,
     pub environments: BTreeMap<Span, EnvironmentSite>,
-    pub capture_fields: BTreeMap<Span, usize>,
+    pub capture_fields: BTreeMap<Span, CapturePlace>,
     pub capture_receiver: bool,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
@@ -47,6 +47,12 @@ pub(super) struct Flow {
 pub(super) struct EnvironmentSite {
     pub record: usize,
     pub fields: Vec<Span>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CapturePlace {
+    pub field: usize,
+    pub by_ref: bool,
 }
 
 pub(super) struct ClosureSite<'s> {
@@ -77,7 +83,15 @@ impl Flow {
                 .iter()
                 .rev()
                 .enumerate()
-                .map(|(field, capture)| (capture.name.as_str(), field))
+                .map(|(field, capture)| {
+                    (
+                        capture.name.as_str(),
+                        CapturePlace {
+                            field,
+                            by_ref: capture.by_ref,
+                        },
+                    )
+                })
                 .collect(),
             closures: Vec::new(),
             flow: Self {
@@ -481,7 +495,7 @@ impl Flow {
 struct Resolver<'s, 'scope> {
     flow: Flow,
     is_outer: &'scope dyn Fn(&str) -> bool,
-    captures: BTreeMap<&'s str, usize>,
+    captures: BTreeMap<&'s str, CapturePlace>,
     closures: Vec<ClosureSite<'s>>,
     scopes: Vec<BTreeMap<String, usize>>,
     loops: Vec<(Span, Option<String>, Option<ast::LoopStatement>)>,

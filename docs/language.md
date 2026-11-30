@@ -729,7 +729,7 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, borrowing or affine closure captures, and general callable bounds
+Recursively parameterized data, mutable or affine value captures, and general callable bounds
 remain unsupported. [Trait bounds](#trait-methods-and-associated-types) can constrain
 function type parameters. Trait method calls still need a known nominal receiver,
 even if its arguments are rigid parameters. Finite borrowing function-pointer values
@@ -1234,7 +1234,7 @@ when a later argument exits with `?` before invocation.
 Captures, generic callable bounds, named pointer arguments, and general
 opaque/higher-ranked callable contracts remain unfinished.
 
-### Local capture snapshots
+### Local snapshots and shared captures
 
 ```vero
 fn score(key: int) -> int {
@@ -1247,14 +1247,22 @@ fn score(key: int) -> int {
 evaluates the initializer there and stores its value under that name. Capture
 initializers run from left to right. They cannot see the new capture bindings,
 and later changes to the original storage do not change the snapshot. The body
-runs when called, with shared access to the captured fields. The
-[page search](../examples/fixed-page/main.vro) uses a captured byte as its predicate.
+runs when called, with shared access to the captured fields.
 
-Write the input and result types, without defaults. This route accepts Copy
-captures without loans or destruction, including scalar arrays. It does not yet
-fix enclosing type or named origin binders. The environment is stored inline
-and supports direct calls, but not general callable bounds, inferred captures,
-borrowing or affine captures, or writing to capture slots.
+`fn[ref name]` borrows the original place for shared access under that name.
+The [page search](../examples/fixed-page/main.vro) borrows a byte for its predicate.
+Borrowing a place does not copy or consume the owner. Writing `[name]` when
+`name` holds a shared reference instead copies the descriptor, not the referent.
+Reassigning the original descriptor slot cannot retarget that capture. A live
+environment or copy of it retains the captured loans until its last use.
+
+Write the input and result types, without defaults. The environment is stored
+inline and supports direct calls. It can capture closed Copy values and
+individual shared descriptors, including byte or text views. The borrowed
+target of a captured reference can be affine, but must have no embedded loans
+or free non-static origins. It does not yet fix enclosing type or named origin
+binders, infer captures, permit exclusive or affine value captures, or satisfy
+general callable bounds.
 
 ### Patterns and partial ownership
 
