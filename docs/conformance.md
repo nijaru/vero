@@ -763,10 +763,23 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f275062 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, closure snapshots and shared captures with fixed lexical binders, fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | f275062 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | f275062 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | da3c98d | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, generic shared callable bounds in fixed-page search, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `da3c98d`, all three routes passed 1,332 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [fixed-page traversal](../examples/fixed-page/main.vro) uses a shared
+callable bound. A shared capture, snapshot, or equivalent nominal callable
+preserves the same first match and late failure offsets. The
+[imported callback test](../tests/semantics/shared_callable_bounds.rs) also uses
+a function pointer. It prints `67\n66\n`: the threshold can change while the
+returned view still reads the original image. Writing the threshold before the
+call or the image before the view's last use rejects with B002. A fixed input
+origin cannot satisfy the fresh bound (T001). An argument that returns early
+exits 7 with `1\n2\n` and does not invoke the callback. Runtime source did not
+change; Miri was not rerun.
 
 At `f275062`, all three routes passed 1,327 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
