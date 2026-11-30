@@ -763,10 +763,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 0167534 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 0167534 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 0167534 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | fc76124 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | fc76124 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | fc76124 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `fc76124`, all three routes passed 1,280 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [sort example](../examples/basics/sort.vro) prints
+`4\n0\n2\n11\n12\n30\n40\n` with either a method-local comparator using `Self`
+or the same comparison moved to a free function. Nested captureless callbacks
+in the [trait method fixture](../tests/fixtures/function_values/lexical_methods.vro)
+use resolved `Self.Item` and print `AAB`; the returned view outlives the local
+receiver and keeps its actual backing borrowed. The checker rejects earlier
+backing growth with B002 and an attempt to capture `self` with T001. Runtime
+source did not change; Miri was not rerun.
 
 At `0167534`, all three routes passed 1,279 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
