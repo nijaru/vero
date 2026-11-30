@@ -1,11 +1,6 @@
 import "document.vro" as document
-import document.Iterator
-
-pub trait IntoIterator {
-    type Item
-    type Iter: Iterator[Item = Self.Item]
-    fn into_iter(self: Self) -> Self.Iter
-}
+import std.iter
+pub import iter.IntoIterator
 
 pub struct Selection[origin doc] {
     rows: document.Rows[origin doc]

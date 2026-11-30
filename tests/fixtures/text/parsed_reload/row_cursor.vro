@@ -1,7 +1,7 @@
 import "document.vro" as document
 import document.Iterator
 import "conversion.vro" as conversion
-import conversion.IntoIterator
+import "../../conversion_relay.vro" as relay
 import std.bytes as byte_ops
 
 fn parse(input: ByteView) -> document.Document {
@@ -36,7 +36,7 @@ fn pull_pair[origin doc](cursor: mut document.Rows[origin doc])
 fn select_pair[origin doc](doc: ref[doc] document.Document)
 -> (document.RowView[origin doc], document.RowView[origin doc]) {
     let selection = conversion.Selection.new(doc.rows())
-    var cursor = selection.into_iter()
+    var cursor = relay.adapt(selection)
     pull_pair(mut cursor)
 }
 
@@ -104,7 +104,7 @@ fn observed() {
     var current = parse(b"a=\xc3\xa9\na=\n")
     let observer = {
         let selection = conversion.Selection.new(current.rows())
-        var cursor = selection.into_iter()
+        var cursor = relay.adapt(selection)
         Observe {row: pull(mut cursor).unwrap()}
     }
     let _ = observer

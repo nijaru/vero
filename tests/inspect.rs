@@ -191,7 +191,7 @@ pub import cursor.Iterator as Step
 "#,
     );
     for (file, name, requirement) in [
-        ("once/conversion.vro", "IntoIterator", "Iterator"),
+        ("once/conversion.vro", "IntoIterator", "std::iter::Iterator"),
         ("export.vro", "Convert", "Step"),
     ] {
         let text = success(inspect(&directory).args([file, "--decl", name]));

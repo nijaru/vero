@@ -992,6 +992,15 @@ inference and ownership proofs remain ordinary generic checking. The call uses
 the substituted requirement and the existing preparation, effects, and native
 instance machinery. There is no trait-specific lowering or runtime dispatch table.
 
+A supported whole-outcome relay selects a checked requirement from its declared
+signature. The prepared call must use the original parameter. The step relay
+joins the selected override's public effects with the unchanged receiver and
+`None` transition. The standard `IntoIterator` relay moves the owned parameter
+and applies only the selected override's effects; it has no receiver loan or
+idle transition. Both validate the instantiated override domain at the caller.
+Native closure substitutes the same checked override identity; it does not
+inspect the relay body to choose an effect or recover a type.
+
 Associated-function type prefixes constrain the implementation target before
 argument preparation, independently of the function's result type. These
 constraints and inherited bounds enter the ordinary origin solver, not DATA or

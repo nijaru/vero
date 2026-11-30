@@ -227,8 +227,8 @@ to stderr.
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.core`, `std.alloc`, `std.bytes`, `std.io`, `std.num`, `std.option`,
-`std.process` and `std.slice` select keyed embedded source,
+`std.core`, `std.alloc`, `std.bytes`, `std.io`, `std.iter`, `std.num`,
+`std.option`, `std.process` and `std.slice` select keyed embedded source,
 not package search. The prelude loads core, alloc, option and slice once; explicit
 imports reuse those identities. Ordinary filenames or aliases cannot gain the
 standard module's trusted primitives. In-memory checking
@@ -1337,10 +1337,9 @@ declaration inspection include the bound.
 
 [An owning seed](../tests/fixtures/traits/once/conversion.vro) converts an
 affine item into a cursor. [A document selection](../tests/fixtures/text/parsed_reload/conversion.vro)
-transfers a cursor with its document origin. Their explicit `into_iter` calls
-are ordinary consuming trait methods, not implicit conversions. Generic use
-of the associated bound on a projected type, blanket conversion, and
-`for ... in` are not yet supported.
+transfers a cursor with its document origin. Both implement the traits from
+`std.iter`. An explicit `into_iter` call is an ordinary consuming trait call,
+not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
 nominal type. Aliases do not change that owner or permit another implementation.
@@ -1403,9 +1402,27 @@ both bodies. A named call to the helper must fix a nominal implementation; it
 checks both the yielded item's loans and continuing cursor storage. The
 [owning cursor](../tests/fixtures/traits/once/main.vro) and
 [document cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) exercise
-these rules with separate traits.
+these rules with the standard `Iterator`; the same step shape also works
+with a user-defined trait.
 
-Other bound calls and function values of these helpers are not yet supported.
+A consuming helper can relay the standard `IntoIterator` requirement:
+
+```vero
+import std.iter
+import iter.IntoIterator
+
+fn adapt[I: IntoIterator](source: I) -> I.Iter {
+    source.into_iter()
+}
+```
+
+The body moves the original parameter and returns the whole cursor. It cannot
+add another step, use a bound that makes `I` Copy, or substitute a different
+trait named `IntoIterator`. A named call fixes the nominal implementation and
+retains the selected conversion's loans. Calling `next` on a generic `I.Iter`
+through its associated bound, blanket conversion, and `for ... in` are not yet
+supported. Other bound calls and function values of these helpers are also
+unsupported.
 Qualified projections, projections in generic bounds or nested pointers, trait bounds on
 data declarations and implementation heads, trait parameters, default methods,
 signature inheritance, associated families, and blanket implementations also

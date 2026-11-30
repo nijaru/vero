@@ -23,8 +23,8 @@ pub(super) fn check(
             let syntax = definition.syntax;
             let prepared = Prepared::resolve(program, names, definition.module, id, syntax)?;
             let mut checker = FunctionChecker::new(&suppliers, &mut warnings, id, prepared);
-            let body = if let Some(&method) = program.traits.bound_relays.get(&id) {
-                checker.check_bound_relay(&syntax.body, method)?
+            let body = if let Some(&relay) = program.traits.bound_relays.get(&id) {
+                checker.check_bound_relay(&syntax.body, relay)?
             } else {
                 checker.block(&syntax.body, Some(&program.signatures[id].result))?
             };

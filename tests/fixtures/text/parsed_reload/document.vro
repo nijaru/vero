@@ -1,6 +1,8 @@
 import std.alloc
 import std.bytes as byte_ops
+import std.iter
 import std.text
+pub import iter.Iterator
 
 pub enum SyntaxError {
     EmptyKey(int),
@@ -153,11 +155,6 @@ pub struct Rows[origin doc] {
     source: TextView[origin doc],
     lines: ref[doc] Slice[Line],
     cursor: int
-}
-
-pub trait Iterator {
-    type Item
-    fn next(self: mut Self) -> Option[Self.Item]
 }
 
 impl [origin doc] Iterator for Rows[origin doc] {

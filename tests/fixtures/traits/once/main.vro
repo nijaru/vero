@@ -1,7 +1,7 @@
 import "cursor.vro" as once
 import once.Iterator
 import "conversion.vro" as conversion
-import conversion.IntoIterator
+import "../../conversion_relay.vro" as relay
 import std.io
 
 struct Ticket[origin data] {
@@ -38,7 +38,7 @@ fn verify(extracted: bool) {
     var source = bytes(b"release: ")
     var ticket = {
         let seed = conversion.Seed.new(Ticket {message: source.view(), payload: bytes(b"owner")})
-        var cursor = seed.into_iter()
+        var cursor = relay.adapt(seed)
         let item = if extracted {
             once.pull_bound(mut cursor)
         } else {

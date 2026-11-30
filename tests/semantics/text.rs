@@ -276,12 +276,16 @@ const PARSED_RELOAD: &str = include_str!("../fixtures/text/parsed_reload/main.vr
 fn parsed_reload_directory() -> Directory {
     let directory = Directory::new();
     directory.write(
-        "document.vro",
+        "text/parsed_reload/document.vro",
         include_str!("../fixtures/text/parsed_reload/document.vro"),
     );
     directory.write(
-        "conversion.vro",
+        "text/parsed_reload/conversion.vro",
         include_str!("../fixtures/text/parsed_reload/conversion.vro"),
+    );
+    directory.write(
+        "conversion_relay.vro",
+        include_str!("../fixtures/conversion_relay.vro"),
     );
     directory
 }
@@ -289,7 +293,7 @@ fn parsed_reload_directory() -> Directory {
 #[test]
 fn native_parsed_reload_repairs_actual_bytes_and_keeps_a_compact_cache() {
     let directory = parsed_reload_directory();
-    let binary = directory.build(PARSED_RELOAD, "parsed-reload");
+    let binary = directory.build(PARSED_RELOAD, "text/parsed_reload/reload");
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
 }
 
@@ -317,7 +321,7 @@ fn parsed_reload_cannot_publish_with_a_live_view() {
         (staged, "replace(mut current, next)"),
         (extracted, "reload(mut current, malformed(current))"),
     ] {
-        let path = directory.write("conflict.vro", source);
+        let path = directory.write("text/parsed_reload/conflict.vro", source);
         let error = vero::compile(&path)
             .err()
             .expect("live old view must block exclusive acquisition");
@@ -354,7 +358,7 @@ fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
         ("concrete", &concrete),
         ("inherent", &inherent),
     ] {
-        let binary = directory.build(source, name);
+        let binary = directory.build(source, &format!("text/parsed_reload/{name}"));
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     }
 }
@@ -392,7 +396,7 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
                     extracted.replacen(&after_rows, &early, 1)
                 )
             };
-            let case = format!("{route}-{held}.vro");
+            let case = format!("text/parsed_reload/{route}-{held}.vro");
             let path = directory.write(&case, source);
             let error = vero::compile(&path)
                 .err()
@@ -411,7 +415,7 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
 fn document_conversion_cannot_claim_a_different_item_origin() {
     let directory = parsed_reload_directory();
     let source = directory.write(
-        "wrong-origin.vro",
+        "text/parsed_reload/wrong-origin.vro",
         include_str!("../fixtures/text/parsed_reload/conversion_wrong_origin.vro"),
     );
     let error = vero::compile(&source)
@@ -430,7 +434,7 @@ fn bound_row_backing_stays_live_for_drop_without_an_explicit_read() {
     assert!(ROW_CURSOR.contains(&ready));
     let early = ROW_CURSOR.replace(&ready, &format!("    {operation}\n    let _ = observer"));
     let directory = parsed_reload_directory();
-    let path = directory.write("live-in-drop.vro", early);
+    let path = directory.write("text/parsed_reload/live-in-drop.vro", early);
     let error = vero::compile(&path)
         .err()
         .expect("observer must keep its row live");

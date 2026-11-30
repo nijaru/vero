@@ -53,13 +53,25 @@ impl BoundMethod {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RelayKind {
+    Step,
+    Consume,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct BoundRelay {
+    pub method: BoundMethod,
+    pub kind: RelayKind,
+}
+
 #[derive(Default)]
 pub(crate) struct Traits {
     pub names: Vec<String>,
     pub by_nominal: BTreeMap<Nominal, BTreeMap<usize, TraitWitness>>,
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
-    pub bound_relays: BTreeMap<usize, BoundMethod>,
+    pub bound_relays: BTreeMap<usize, BoundRelay>,
 }
 
 impl Traits {

@@ -1,7 +1,5 @@
-pub trait Iterator {
-    type Item
-    fn next(self: mut Self) -> Option[Self.Item]
-}
+import std.iter
+pub import iter.Iterator
 
 pub struct Once[T] {
     pending: Option[T]

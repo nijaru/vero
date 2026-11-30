@@ -1,0 +1,10 @@
+pub trait Iterator {
+    type Item
+    fn next(self: mut Self) -> Option[Self.Item]
+}
+
+pub trait IntoIterator {
+    type Item
+    type Iter: Iterator[Item = Self.Item]
+    fn into_iter(self: Self) -> Self.Iter
+}

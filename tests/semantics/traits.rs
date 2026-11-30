@@ -431,14 +431,24 @@ const ONCE_CONVERSION: &str = include_str!("../fixtures/traits/once/conversion.v
 
 fn once_directory() -> Directory {
     let directory = Directory::new();
-    directory.write("cursor.vro", ONCE_CURSOR);
-    directory.write("conversion.vro", ONCE_CONVERSION);
+    directory.write("traits/once/cursor.vro", ONCE_CURSOR);
+    directory.write("traits/once/conversion.vro", ONCE_CONVERSION);
+    directory.write(
+        "conversion_relay.vro",
+        include_str!("../fixtures/conversion_relay.vro"),
+    );
     directory
 }
 
 #[test]
 fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
     let directory = once_directory();
+    let nominal_caller = ONCE_CALLER
+        .replace(
+            "import \"../../conversion_relay.vro\" as relay",
+            "import conversion.IntoIterator",
+        )
+        .replace("relay.adapt(seed)", "seed.into_iter()");
     let inherent_cursor = ONCE_CURSOR.replacen("    cursor.next()\n}", "    cursor.pop()\n}", 1);
     let concrete_caller = ONCE_CALLER.replace("once.pull_bound(", "once.pull(");
     let inherent_caller = concrete_caller
@@ -446,17 +456,99 @@ fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
         .replace("cursor.next()", "cursor.pop()");
     for (name, cursor, caller) in [
         ("bound", ONCE_CURSOR, ONCE_CALLER),
+        ("nominal-conversion", ONCE_CURSOR, &nominal_caller),
         ("concrete", ONCE_CURSOR, &concrete_caller),
         ("inherent", &inherent_cursor, &inherent_caller),
     ] {
-        directory.write("cursor.vro", cursor);
-        let binary = directory.build(caller, name);
+        directory.write("traits/once/cursor.vro", cursor);
+        let binary = directory.build(caller, &format!("traits/once/{name}"));
         expect(
             &Command::new(binary).output().unwrap(),
             0,
             b"release: Owner\nrelease: Owner\n",
             b"",
         );
+    }
+}
+
+#[test]
+fn consuming_relay_dispatches_both_owning_and_borrowed_cursors_in_one_program() {
+    let directory = once_directory();
+    directory.write(
+        "traits/once/entry.vro",
+        ONCE_CALLER.replace("fn main()", "pub fn exercise()"),
+    );
+    for (path, source) in [
+        (
+            "document.vro",
+            include_str!("../fixtures/text/parsed_reload/document.vro"),
+        ),
+        (
+            "conversion.vro",
+            include_str!("../fixtures/text/parsed_reload/conversion.vro"),
+        ),
+    ] {
+        directory.write(&format!("text/parsed_reload/{path}"), source);
+    }
+    directory.write(
+        "text/parsed_reload/entry.vro",
+        include_str!("../fixtures/text/parsed_reload/row_cursor.vro")
+            .replace("fn main()", "pub fn exercise()"),
+    );
+    let binary = directory.build(
+        r#"import "traits/once/entry.vro" as owning
+import "text/parsed_reload/entry.vro" as document
+
+fn main() {
+    owning.exercise()
+    document.exercise()
+}
+"#,
+        "distinct-iterator-witnesses",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"release: Owner\nrelease: Owner\n",
+        b"",
+    );
+}
+
+#[test]
+fn consuming_relay_requires_the_standard_contract_and_original_move() {
+    let directory = once_directory();
+    let standard = "import std.iter\nimport iter.IntoIterator";
+    for (name, imports, body, reason) in [
+        (
+            "extra-move",
+            standard,
+            "fn adapt[I: IntoIterator](source: I) -> I.Iter { let other = source; other.into_iter() }",
+            "T010: bound method requires a single whole-result relay",
+        ),
+        (
+            "copy",
+            standard,
+            "fn adapt[I: IntoIterator](source: I) -> I.Iter where I: Copy { source.into_iter() }",
+            "T010: bound method requires a single whole-result relay",
+        ),
+        (
+            "lookalike",
+            "import std.iter\nimport iter.Iterator\ntrait IntoIterator { type Item; type Iter: Iterator[Item = Self.Item]; fn into_iter(self: Self) -> Self.Iter }",
+            "fn adapt[I: IntoIterator](source: I) -> I.Iter { source.into_iter() }",
+            "T010: bound method requires a single whole-result relay",
+        ),
+        (
+            "pointer",
+            "import \"../../conversion_relay.vro\" as relay\nimport \"conversion.vro\" as conversion",
+            "fn main() { let _ = relay.adapt[conversion.Seed[i64]] }",
+            "T010: function values of bound method relays are not supported yet",
+        ),
+    ] {
+        let path = directory.write(
+            &format!("traits/once/{name}.vro"),
+            format!("{imports}\n{body}"),
+        );
+        reject_file(&path, reason);
     }
 }
 
@@ -472,7 +564,7 @@ fn an_immediate_none_preserves_the_untouched_receivers_loans() {
 }
 "#;
     let (shared, _) = ONCE_CALLER.split_once("fn main()").unwrap();
-    let binary = directory.build(&format!("{shared}{main}"), "idle-cursor");
+    let binary = directory.build(&format!("{shared}{main}"), "traits/once/idle-cursor");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -483,7 +575,7 @@ fn an_immediate_none_preserves_the_untouched_receivers_loans() {
         "    let _ = cursor\n    source.set(0, b'I')",
         "    source.set(0, b'I')\n    let _ = cursor",
     );
-    let path = directory.write("idle-early.vro", format!("{shared}{early}"));
+    let path = directory.write("traits/once/idle-early.vro", format!("{shared}{early}"));
     let error = vero::compile(&path)
         .err()
         .expect("untouched cursor retains its ticket");
@@ -546,7 +638,7 @@ fn associated_item_keeps_its_backing_live_through_drop() {
         let early_write = ONCE_CALLER
             .replace(choice, pull)
             .replace(after_drop, "    source.set(0, b'R')\n    let _ = ticket");
-        let path = directory.write(&format!("live-{route}.vro"), early_write);
+        let path = directory.write(&format!("traits/once/live-{route}.vro"), early_write);
         let error = vero::compile(&path)
             .err()
             .expect("expected checker rejection");
@@ -558,24 +650,35 @@ fn associated_item_keeps_its_backing_live_through_drop() {
 #[test]
 fn associated_bounds_require_the_right_trait_and_equation_even_when_unused() {
     let directory = once_directory();
-    let wrong_trait = ONCE_CONVERSION.replace(
-        "import once.Iterator",
-        "pub trait Iterator { type Item; fn next(self: mut Self) -> Option[Self.Item] }",
+    // Replacing the canonical required trait with an equally spelled
+    // unrelated one must not recognize the cursor's standard Iterator impl.
+    let local_protocol = ONCE_CONVERSION.replace(
+        "pub import iter.IntoIterator",
+        "trait IntoIterator { type Item; type Iter: Iterator[Item = Self.Item]; fn into_iter(self: Self) -> Self.Iter }",
+    );
+    let wrong_trait = local_protocol.replace(
+        "import std.iter",
+        "trait Iterator { type Item; fn next(self: mut Self) -> Option[Self.Item] }",
     );
     reject_file(
-        &directory.write("wrong-trait.vro", wrong_trait),
+        &directory.write("traits/once/wrong-trait.vro", wrong_trait),
         "T001: associated type Iter does not implement Iterator",
     );
     let wrong_item = ONCE_CONVERSION.replace("type Item = T", "type Item = bool");
     // The cursor implements Iterator. The associated equality, not the
     // nominal trait bound alone, rules out a different Item.
-    vero::compile(&directory.write(
-        "no-equality.vro",
-        wrong_item.replace("Iterator[Item = Self.Item]", "Iterator"),
-    ))
+    vero::compile(
+        &directory.write(
+            "traits/once/no-equality.vro",
+            local_protocol
+                .replace("import std.iter", "import std.iter\nimport iter.Iterator")
+                .replace("type Item = T", "type Item = bool")
+                .replace("Iterator[Item = Self.Item]", "Iterator"),
+        ),
+    )
     .unwrap();
     reject_file(
-        &directory.write("wrong-item.vro", wrong_item),
+        &directory.write("traits/once/wrong-item.vro", wrong_item),
         "T001: associated type Iter.Item does not match Self.Item",
     );
 }

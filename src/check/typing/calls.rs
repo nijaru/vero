@@ -468,7 +468,7 @@ impl Elaborator<'_> {
                         .traits
                         .bound_relays
                         .get(&self.values.function)
-                        != Some(&method)
+                        .is_none_or(|relay| relay.method != method)
                 {
                     return Err(crate::check::traits::relay_limit(span));
                 }

@@ -11,7 +11,7 @@ use crate::{
         borrowing::Borrowing,
         capabilities::{CallSite, Position},
         origins::{Origin, Owner},
-        traits::BoundMethod,
+        traits::{BoundRelay, RelayKind},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -20,7 +20,7 @@ impl<'a> FunctionChecker<'a> {
     pub(in crate::check) fn check_bound_relay(
         &mut self,
         syntax: &ast::Block,
-        method: BoundMethod,
+        relay: BoundRelay,
     ) -> Result<ir::Block> {
         let call = match (syntax.statements.as_slice(), syntax.tail.as_deref()) {
             ([], Some(tail)) => tail,
@@ -41,6 +41,9 @@ impl<'a> FunctionChecker<'a> {
             receiver: site,
         }) = self.typing.optional_call(call.span)
         else {
+            if relay.kind != RelayKind::Step {
+                return Err(relay_limit(call.span));
+            }
             // An untouched cursor and immediate absence already work for this
             // signature. Keep that case without granting private-body purity
             // to callers: the public transition admits either path.
@@ -62,7 +65,7 @@ impl<'a> FunctionChecker<'a> {
         let ast::ExprKind::Field(receiver, _) = &callee.kind else {
             return Err(relay_limit(call.span));
         };
-        if selected != method || !args.is_empty() || self.flow.local(receiver) != Some(0) {
+        if selected != relay.method || !args.is_empty() || self.flow.local(receiver) != Some(0) {
             return Err(relay_limit(call.span));
         }
         let receiver = self.call_receiver(callee)?;
@@ -71,11 +74,13 @@ impl<'a> FunctionChecker<'a> {
         let types = (0..signature.parameters.types.len())
             .map(|index| Ty::Parameter(ir::parameters::TypeParameter { owner, index }))
             .collect();
-        let origins = vec![Origin::Parameter { owner, index: 0 }];
+        let origins = (0..signature.parameters.origins.len())
+            .map(|index| Origin::Parameter { owner, index })
+            .collect();
         let header = CallHeader::new(self.program, self.function, types, origins);
         let mut value = self.prepared_call(
             header,
-            Call::Bound(method),
+            Call::Bound(relay.method),
             Some((receiver, site)),
             &[],
             vec![],
@@ -91,10 +96,16 @@ impl<'a> FunctionChecker<'a> {
             unreachable!("checked bound invocation")
         };
         assert!(
-            matches!(args.as_slice(), [operand] if operand.storage == OperandStorage::ReservedReference { adjusted: true }
-            && matches!(&operand.value.kind, ExprKind::Borrow(address)
-                if matches!(&address.kind, ExprKind::Deref(original) if matches!(original.kind, ExprKind::Local(0))))),
-            "relay must reserve only the original receiver"
+            match relay.kind {
+                RelayKind::Step =>
+                    matches!(args.as_slice(), [operand] if operand.storage == OperandStorage::ReservedReference { adjusted: true }
+                    && matches!(&operand.value.kind, ExprKind::Borrow(address)
+                        if matches!(&address.kind, ExprKind::Deref(original) if matches!(original.kind, ExprKind::Local(0))))),
+                RelayKind::Consume =>
+                    matches!(args.as_slice(), [operand] if operand.storage == OperandStorage::Owned
+                    && matches!(&operand.value.kind, ExprKind::Move(original) if matches!(original.kind, ExprKind::Local(0)))),
+            },
+            "relay must acquire only the original receiver"
         );
         // The edge carries the rigid subject identity, not a second application
         // of the wrapper itself. Native closure supplies the override arguments.
@@ -167,13 +178,14 @@ impl<'a> FunctionChecker<'a> {
         &mut self,
         wrapper: &CallHeader<'_>,
         span: Span,
-    ) -> Result<Option<CallHeader<'a>>> {
-        let Some(method) = wrapper
+    ) -> Result<Option<(RelayKind, CallHeader<'a>)>> {
+        let Some(relay) = wrapper
             .declaration
             .and_then(|id| self.program.traits.bound_relays.get(&id))
         else {
             return Ok(None);
         };
+        let method = relay.method;
         let subject = self.inference.ty(&wrapper.types[method.subject]);
         if !matches!(subject, Ty::Record(..) | Ty::Enum(..)) {
             return Err(Diagnostic::new(
@@ -183,9 +195,6 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         let receiver = wrapper.ty(&wrapper.signature.params[0].ty);
-        let Ty::Reference { origin, .. } = receiver else {
-            unreachable!("checked relay receiver")
-        };
         let (selected, types, mut origins) =
             method.select(self.program, &subject).ok_or_else(|| {
                 Diagnostic::new(
@@ -194,7 +203,12 @@ impl<'a> FunctionChecker<'a> {
                     "bound method relay has no implementation for its subject",
                 )
             })?;
-        origins.push(origin);
+        if relay.kind == RelayKind::Step {
+            let Ty::Reference { origin, .. } = receiver else {
+                unreachable!("checked relay receiver")
+            };
+            origins.push(origin);
+        }
         let effect = CallHeader::new(self.program, selected, types, origins);
         effect.check_contract_size([], span)?;
         let output = self.inference.ty(&wrapper.ty(&wrapper.signature.result));
@@ -231,6 +245,6 @@ impl<'a> FunctionChecker<'a> {
             context: None,
         })?;
         self.validate_inference(span)?;
-        Ok(Some(effect))
+        Ok(Some((relay.kind, effect)))
     }
 }
