@@ -398,6 +398,7 @@ impl Flow {
                 }
                 self.expression(callee, live)
             }
+            ExprKind::RepeatArray { value, .. } => self.expression(value, live),
             ExprKind::Tuple(items) | ExprKind::Array(items) => {
                 for item in items.iter().rev() {
                     live = self.expression(item, live);
@@ -847,6 +848,7 @@ impl<'s> Resolver<'s, '_> {
                     self.expression(argument)?;
                 }
             }
+            ExprKind::RepeatArray { value, .. } => self.expression(value)?,
             ExprKind::Tuple(items) | ExprKind::Array(items) => {
                 for item in items {
                     self.expression(item)?;

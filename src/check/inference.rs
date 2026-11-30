@@ -454,6 +454,7 @@ impl Inference {
             | ir::ExprKind::Coerce(value)
             | ir::ExprKind::Borrow(value)
             | ir::ExprKind::Deref(value)
+            | ir::ExprKind::RepeatArray(value)
             | ir::ExprKind::Unary(_, value)
             | ir::ExprKind::Field(value, _)
             | ir::ExprKind::Try { operand: value, .. } => self.expression(value),

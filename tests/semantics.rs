@@ -1,3 +1,5 @@
+#[path = "semantics/decimal_write.rs"]
+mod decimal_write;
 #[path = "semantics/fixed_arrays.rs"]
 mod fixed_arrays;
 #[path = "semantics/indexed_refusal.rs"]

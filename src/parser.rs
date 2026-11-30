@@ -2069,6 +2069,20 @@ impl<'a> Parser<'a> {
                 while !self.at(&Kind::RBracket) {
                     elements.push(self.expr(0, true, true)?);
                     self.newlines();
+                    if elements.len() == 1 && self.eat(&Kind::Semi).is_some() {
+                        self.newlines();
+                        let length = self.integer_bound()?;
+                        self.newlines();
+                        let end =
+                            self.expect(&Kind::RBracket, "']' after repeated array length")?;
+                        return Ok(Expr {
+                            kind: ExprKind::RepeatArray {
+                                value: Box::new(elements.pop().expect("first array element")),
+                                length,
+                            },
+                            span: start.join(end),
+                        });
+                    }
                     if self.eat(&Kind::Comma).is_none() {
                         break;
                     }

@@ -134,6 +134,17 @@ impl BuiltinHeader {
                 };
                 (output, vec![source])
             }
+            Builtin::AsBytes if receiver.is_none() => {
+                let origin = Origin::inferred(function, span, 0);
+                (
+                    Ty::ByteView(origin),
+                    vec![Ty::Reference {
+                        origin,
+                        access: ir::loans::Access::Shared,
+                        referent: Box::new(Ty::Slice(Box::new(Ty::Integer(ir::IntegerType::U8)))),
+                    }],
+                )
+            }
             Builtin::ValidateText => {
                 let origin = Origin::inferred(function, span, 0);
                 (

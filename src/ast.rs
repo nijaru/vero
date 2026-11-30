@@ -550,6 +550,10 @@ pub struct NumberLiteral {
 pub enum ExprKind {
     Tuple(Vec<Expr>),
     Array(Vec<Expr>),
+    RepeatArray {
+        value: Box<Expr>,
+        length: IntegerBound,
+    },
     Number(NumberLiteral),
     Bool(bool),
     Bytes(Vec<u8>),

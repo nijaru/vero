@@ -693,16 +693,21 @@ both possible backings live without assuming unchanged fields. A bounded
 generic `Write` helper composes two calls through `?` and retains the actual
 associated error independently of the request. The CSV report's diagnostic
 prefix takes text views and converts them to bytes inside the generic helper;
-the writer need not be the first input. Qualify generic formatting and wider
-receiver/error layouts without losing the existing borrow and cleanup controls.
+the writer need not be the first input. The whole diagnostic now uses that
+generic sink, including its signed decimal position. Typed decimal writers
+work with only `Write` and no heap buffer or erased dispatch. Qualify generic
+formatting traits, packs and wider receiver/error layouts without losing the
+existing borrow and cleanup controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from
 the error contract. The [fixed-page example](../examples/fixed-page/main.vro)
 uses an inline scalar `Array[u8, 6]` and explicit slice views. It keeps the
 borrowed payload across the header module boundary and reuses the original
-page after the last use of that payload. Extend arrays to non-scalar elements,
-repeat and factory initialization, and bounded const expressions. Qualify fixed
+page after the last use of that payload. Repeating scalar values initializes
+inline storage from a single evaluation, including zero-length initialization.
+Extend arrays to non-scalar elements, factory initialization and bounded const
+expressions. Qualify fixed
 operator traits, the remaining indexing APIs, and library-based for loops in
 dependency order.
 `@derive(Equal)` joins the fixed equality surface with its closed structural

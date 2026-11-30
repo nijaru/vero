@@ -173,6 +173,7 @@ impl Substitute<'_> {
             ExprKind::Coerce(value) => ExprKind::Coerce(Box::new(self.expr(value))),
             ExprKind::Borrow(value) => ExprKind::Borrow(Box::new(self.expr(value))),
             ExprKind::Deref(value) => ExprKind::Deref(Box::new(self.expr(value))),
+            ExprKind::RepeatArray(value) => ExprKind::RepeatArray(Box::new(self.expr(value))),
             ExprKind::Unary(operation, value) => {
                 ExprKind::Unary(*operation, Box::new(self.expr(value)))
             }

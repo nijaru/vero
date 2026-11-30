@@ -1255,6 +1255,20 @@ impl<'a> FunctionChecker<'a> {
                     "application needs a call or constructor",
                 ));
             }
+            ast::ExprKind::RepeatArray { value, .. } => {
+                let ty = self.inference.ty(self.typing.ty(span));
+                let expected = match &ty {
+                    Ty::Array(item, _) => Some(item.as_ref()),
+                    Ty::Never => None,
+                    _ => unreachable!("checked array repetition"),
+                };
+                let value = self.expr(value, expected)?;
+                if !self.program.inhabited(&value.ty) {
+                    return Ok(value);
+                }
+                let value = self.own(value)?;
+                self.expression(ty, ExprKind::RepeatArray(Box::new(value)), span)
+            }
             ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) | ast::ExprKind::Array(_) => {
                 let mut variant = None;
                 let (ty, fields): (Ty, Vec<(usize, &ast::Expr)>) = match &syntax.kind {

@@ -755,9 +755,10 @@ borrowing `fnptr` value types are supported.
 
 Fixed arrays own inline scalar elements. `Array[u8, 3]` takes a nonnegative
 `int` literal length. `[a, b, c]` initializes elements from left to right, once
-each, with a common element type. An empty literal needs an array type annotation.
-Arrays of non-scalar elements, repeat and factory initialization, computed lengths,
-and generic constant parameters are not implemented.
+each, with a common element type. An empty list of elements needs an array type annotation. `[value; N]` evaluates
+`value` once and copies it into the array, even when `N` is zero.
+Arrays of non-scalar elements, factory initialization, computed lengths, and
+generic constant parameters are not implemented.
 
 Option[T] is an ordinary shipped nominal enum from `std.option`, with None and
 Some(T) variants. Option, Some and None are shadowable prelude names, not keywords;
@@ -2351,6 +2352,11 @@ wrap the builtin in an ordinary function. The old prelude `list()` and `bytes()`
 remain distinct in the current implementation; their alias unification is not yet
 delivered. The accepted prelude's unqualified `print` exact-byte convenience is not
 implemented; use `print_view` and the typed decimal printers listed above.
+`std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
+signed or unsigned decimal value for any qualifying `W: Write` sink.
+They send one byte view from a fixed inline buffer, without a trailing newline,
+allocating, flushing or retrying. `W.Error` is the sink's own error and does
+not borrow the formatting buffer.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Callers can use
 Argument when a required process argument is absent. Path bytes are preserved

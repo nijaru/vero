@@ -237,6 +237,7 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         | ExprKind::Coerce(value)
         | ExprKind::Borrow(value)
         | ExprKind::Deref(value)
+        | ExprKind::RepeatArray(value)
         | ExprKind::Try { operand: value, .. }
         | ExprKind::Field(value, _) => collect_expr_types(program, value, types),
         ExprKind::Unary(_, value) => collect_expr_types(program, value, types),
@@ -463,6 +464,7 @@ fn edges(block: &Block) -> Vec<(Edge<'_>, &[Ty], crate::source::Span)> {
                 | ExprKind::Coerce(value)
                 | ExprKind::Borrow(value)
                 | ExprKind::Deref(value)
+                | ExprKind::RepeatArray(value)
                 | ExprKind::Try { operand: value, .. }
                 | ExprKind::Unary(_, value)
                 | ExprKind::Field(value, _) => pending.push(Node::Expr(value)),

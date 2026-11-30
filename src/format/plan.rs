@@ -324,6 +324,10 @@ impl Plan {
                     self.expr(item, tokens);
                 }
             }
+            ExprKind::RepeatArray { value, length } => {
+                self.expr(value, tokens);
+                self.prefixes(length.span.start, length.span.end, tokens);
+            }
             ExprKind::Number(_) => {
                 self.prefixes(expression.span.start, expression.span.end, tokens)
             }

@@ -1181,6 +1181,37 @@ impl Elaborator<'_> {
                 args,
                 labels,
             } => self.call(callee, args, labels, span, expected, admitted)?,
+            ast::ExprKind::RepeatArray { value, length } => {
+                let count = super::types::array_count(length)?;
+                let element = match expected.map(|ty| self.resolved(ty)) {
+                    Some(Ty::Array(item, length)) if count == length => Some(*item),
+                    Some(Ty::Array(..)) => {
+                        return Err(Diagnostic::new(
+                            length.span,
+                            "T001",
+                            "repeated array length does not match its type",
+                        ));
+                    }
+                    _ => None,
+                };
+                if let Some(ty) = &element {
+                    self.prepare_input(value.span, ty);
+                }
+                let item = self.expr(value, element.as_ref(), true, admitted)?;
+                if self.inhabited(&item) == Some(false) {
+                    Ty::Never
+                } else if matches!(item, Ty::TypeVariable(_)) {
+                    self.deferred(span)
+                } else if !item.array_scalar() {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "T010",
+                        "fixed arrays currently require a scalar element type",
+                    ));
+                } else {
+                    Ty::Array(Box::new(item), count)
+                }
+            }
             ast::ExprKind::Array(items) => {
                 let mut element = match expected.map(|ty| self.resolved(ty)) {
                     Some(Ty::Array(item, length)) if length == items.len() => Some(*item),

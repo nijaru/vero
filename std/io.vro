@@ -3,6 +3,44 @@ pub trait Write {
     fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
 }
 
+# Both callers supply storage for the largest u64 decimal (20 bytes).
+fn decimal(value: u64, digits: mut Slice[u8]) -> int {
+    var index = digits.len()
+    var value = value
+    loop {
+        index -= 1
+        digits[index] = b'0' + u8.try_from(value % 10).unwrap()
+        value /= 10
+        if value == 0 {
+            break
+        }
+    }
+    index
+}
+
+pub fn write_u64[W: Write](sink: mut W, value: u64) -> Result[void, W.Error] {
+    var digits: Array[u8, 20] = [0; 20]
+    let start = decimal(value, digits.view_mut())
+    sink.write_all(_slice_bytes(digits.view().slice(start, digits.len())))
+}
+
+pub fn write_i64[W: Write](sink: mut W, value: i64) -> Result[void, W.Error] {
+    var digits: Array[u8, 20] = [0; 20]
+    # Compute the magnitude in the unsigned domain, including i64.MIN.
+    let bits = u64.wrapping_from(value)
+    let magnitude = if value < 0 {
+        0u64.wrapping_sub(bits)
+    } else {
+        bits
+    }
+    var start = decimal(magnitude, digits.view_mut())
+    if value < 0 {
+        start -= 1
+        digits[start] = b'-'
+    }
+    sink.write_all(_slice_bytes(digits.view().slice(start, digits.len())))
+}
+
 pub struct Stdout {
     token: void
 }

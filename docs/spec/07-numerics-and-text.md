@@ -46,6 +46,12 @@ Bytes are never silently treated as text, and byte offsets are never character i
   - `std.io.Output: Write`: adds explicit `fn flush(self: mut Self) -> Result[void, Self.Error]`.
   - `std.io.ProgressWrite`: reports exact accepted byte count on short/partial writes for resumable streaming.
 - **Formatting:**
+  - `std.io.write_i64` and `std.io.write_u64` render one ordinary base-ten integer
+    to a `mut W` for `W: Write`. They call `write_all` once with the decimal bytes
+    (no leading zeros except the value zero, no plus sign or newline). They
+    allocate no heap storage, do not flush or retry, and return the sink's actual
+    `W.Error` on failure. The request borrows the formatter's temporary storage
+    only for the call; the result does not retain that request.
   - `std.fmt.Display` writes validated text fragments to a `TextSink`.
   - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
 - **Everyday printing:** `print(...values)` (variadic shared pack writing to stdout, returning `Result[void, IoError]`), `print_to(writer, ...values)`, and `print_or_exit(...values)` (explicitly fatal stdout convenience).

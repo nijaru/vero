@@ -940,6 +940,7 @@ impl Expr {
             | ExprKind::Unary(..)
             | ExprKind::Binary(..)
             | ExprKind::Record { .. }
+            | ExprKind::RepeatArray(_)
             | ExprKind::Construct { .. }
             | ExprKind::Try { .. }
             | ExprKind::If { .. }
@@ -1007,6 +1008,7 @@ pub(crate) enum ExprKind {
     Record {
         fields: Vec<(usize, PreparedOperand)>,
     },
+    RepeatArray(Box<Expr>),
     Construct {
         tag: Tag,
         payload: Option<Box<Expr>>,

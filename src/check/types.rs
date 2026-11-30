@@ -16,6 +16,27 @@ pub(super) enum Position {
     Declaration,
 }
 
+pub(super) fn array_count(length: &ast::IntegerBound) -> Result<usize> {
+    let literal = &length.literal;
+    i64::from_str_radix(&literal.digits.replace('_', ""), literal.radix)
+        .ok()
+        .filter(|&count| !length.negative || count == 0)
+        .filter(|_| {
+            literal.kind == ast::NumberKind::Integer
+                && literal.suffix.is_none_or(|suffix| {
+                    suffix == crate::ir::NumericType::Integer(crate::ir::IntegerType::Int)
+                })
+        })
+        .and_then(|count| usize::try_from(count).ok())
+        .ok_or_else(|| {
+            Diagnostic::new(
+                length.span,
+                "T001",
+                "array length must be a nonnegative int",
+            )
+        })
+}
+
 impl Names<'_> {
     #[expect(
         clippy::too_many_arguments,
@@ -320,26 +341,7 @@ impl Names<'_> {
                                 "Array requires an element type and an integer literal length",
                             ));
                         };
-                        let digits = length.literal.digits.replace('_', "");
-                        let count = i64::from_str_radix(&digits, length.literal.radix)
-                            .ok()
-                            .filter(|&count| !length.negative || count == 0)
-                            .filter(|_| {
-                                length.literal.suffix.is_none_or(|suffix| {
-                                    suffix
-                                        == crate::ir::NumericType::Integer(
-                                            crate::ir::IntegerType::Int,
-                                        )
-                                })
-                            })
-                            .and_then(|count| usize::try_from(count).ok())
-                            .ok_or_else(|| {
-                                Diagnostic::new(
-                                    length.span,
-                                    "T001",
-                                    "array length must be a nonnegative int",
-                                )
-                            })?;
+                        let count = array_count(length)?;
                         let item = self.type_in(program, module, element, origins, position)?;
                         if !item.array_scalar() {
                             return Err(Diagnostic::new(

@@ -1,6 +1,6 @@
 import csv.{Field, InvalidField, Separator, field}
 import byte_map.ByteMap
-import std.io.{Stderr, Write, read_stdin, stderr, stdout}
+import std.io.{Write, read_stdin, stderr, stdout, write_i64}
 import std.alloc.AllocationError
 import std.num.parse_int
 import std.process
@@ -105,10 +105,10 @@ fn write_prefix[W: Write](label: TextView, output: mut W, location: TextView) ->
     output.write_all(location.as_bytes())
 }
 
-fn position_error(output: mut Stderr, label: TextView, position: int, location: TextView = " on record ") -> Result[void, IoError] {
+fn position_error[W: Write](output: mut W, label: TextView, position: int, location: TextView = " on record ") -> Result[void, W.Error] {
     write_prefix(label, output, location)?
-    output.write_int(position)?
-    Write.write_all(output, b"\n")
+    write_i64(output, i64.from(position))?
+    output.write_all(b"\n")
 }
 
 fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i64, IoError] {

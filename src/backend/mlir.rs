@@ -1114,6 +1114,43 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 types: _,
                 delivery,
             } => return self.invocation(target, args, delivery, &expr.ty),
+            ExprKind::RepeatArray(value) => {
+                // Take the value before forming the array, including the empty case.
+                let value = self.expr(value)?;
+                let Ty::Array(item, count) = &expr.ty else {
+                    unreachable!("checked array repetition");
+                };
+                let layout = &self.module.types.entries[self.module.ty(item)];
+                if *count == 0 || layout.size == 0 {
+                    let llvm = self.module.llvm(&expr.ty);
+                    let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+                    self.materialize(&expr.ty, &zero)
+                } else {
+                    let llvm = layout.llvm.clone();
+                    let bits = self.load(&value);
+                    let output = self.slot(&expr.ty, true);
+                    let head = self.label();
+                    let fill = self.label();
+                    let done = self.label();
+                    let start = self.constant(0);
+                    let step = self.constant(1);
+                    let count = self.constant(*count as i64);
+                    let index = self.fresh();
+                    self.line(format!("cf.br ^{head}({start} : i64)"));
+                    writeln!(self.code, "  ^{head}({index}: i64):").unwrap();
+                    let more = self.cmp("ult", &index, &count);
+                    self.cond(&more, &fill, &done);
+                    self.mark(&fill);
+                    let data = &output.ptr;
+                    let address = self.op(format!("llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, {llvm}"));
+                    self.store_raw(&address, &bits, &llvm);
+                    let next = self.op(format!("arith.addi {index}, {step} : i64"));
+                    self.line(format!("cf.br ^{head}({next} : i64)"));
+                    self.mark(&done);
+                    self.initialized(&output, true);
+                    output
+                }
+            }
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
                 // Capture addresses in written order; materialize descriptors

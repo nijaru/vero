@@ -43,6 +43,7 @@ pub(super) fn slot(stage: &Expr, operator: Span) -> Result<Span> {
             | ExprKind::Field(input, _)
             | ExprKind::Try(input) => pending.push(input),
             ExprKind::Tuple(parts) | ExprKind::Array(parts) => pending.extend(parts),
+            ExprKind::RepeatArray { value, .. } => pending.push(value),
             ExprKind::Record { fields, .. } => {
                 pending.extend(fields.iter().map(|(_, field)| field))
             }
