@@ -37,7 +37,11 @@ fn select_pair[origin doc](doc: ref[doc] document.Document)
 -> (document.RowView[origin doc], document.RowView[origin doc]) {
     let selection = conversion.Selection.new(doc.rows())
     var cursor = relay.adapt(selection)
-    pull_pair(mut cursor)
+    let first = relay.step[conversion.Selection[origin doc]](mut cursor).unwrap()
+    let second = relay.step[conversion.Selection[origin doc]](mut cursor).unwrap()
+    assert_empty(relay.step[conversion.Selection[origin doc]](mut cursor))
+    assert_empty(relay.step[conversion.Selection[origin doc]](mut cursor))
+    (first, second)
 }
 
 fn verify(first: document.RowView, second: document.RowView) {
@@ -105,7 +109,7 @@ fn observed() {
     let observer = {
         let selection = conversion.Selection.new(current.rows())
         var cursor = relay.adapt(selection)
-        Observe {row: pull(mut cursor).unwrap()}
+        Observe {row: relay.step[conversion.Selection[origin _]](mut cursor).unwrap()}
     }
     let _ = observer
     let old = replace(mut current, replacement(current))

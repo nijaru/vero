@@ -40,13 +40,13 @@ fn verify(extracted: bool) {
         let seed = conversion.Seed.new(Ticket {message: source.view(), payload: bytes(b"owner")})
         var cursor = relay.adapt(seed)
         let item = if extracted {
-            once.pull_bound(mut cursor)
+            relay.step[conversion.Seed[Ticket]](mut cursor)
         } else {
             cursor.next()
         }.unwrap()
         if extracted {
-            empty(once.pull_bound(mut cursor))
-            empty(once.pull_bound(mut cursor))
+            empty(relay.step[conversion.Seed[Ticket]](mut cursor))
+            empty(relay.step[conversion.Seed[Ticket]](mut cursor))
         } else {
             empty(cursor.next())
             empty(cursor.next())

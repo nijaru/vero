@@ -151,11 +151,13 @@ Explicit nominal `IntoIterator` implementations now check
 `type Iter: Iterator[Item = Self.Item]`. An owning seed and a borrowed
 document selection both convert to cursors without erasing the item's
 ownership or origin. Both use the `std.iter` protocol and the same consuming
-helper, `adapt[I: IntoIterator](source: I) -> I.Iter`. Next, make the associated
-bound and equality usable when stepping a projected `I.Iter`. Blanket
-conversion and `for ... in` need that checked protocol, not a List-specific
-loop. The full driver still needs declaration-owned type defaults, observer
-callables and resumable output.
+helper, `adapt[I: IntoIterator](source: I) -> I.Iter`. The same cursors can
+pass through `step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item]`.
+The checked equality preserves the actual item type, including its origins.
+Next qualify `for ... in` over those conversions before generalizing
+implementation heads. Loops should use the checked protocol, not a
+List-specific route. The full driver still needs declaration-owned type
+defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

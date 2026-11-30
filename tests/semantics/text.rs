@@ -336,8 +336,20 @@ fn parsed_reload_cannot_publish_with_a_live_view() {
 
 const ROW_CURSOR: &str = include_str!("../fixtures/text/parsed_reload/row_cursor.vro");
 
-fn concrete_row_cursor() -> String {
-    let (head, helper) = ROW_CURSOR.split_once("fn pull[I: Iterator]").unwrap();
+fn bound_row_cursor() -> String {
+    let (head, projected) = ROW_CURSOR
+        .split_once("    let first = relay.step[")
+        .unwrap();
+    let (_, tail) = projected.split_once("\n}\n\nfn verify(").unwrap();
+    let tail = tail.replace(
+        "relay.step[conversion.Selection[origin _]](mut cursor)",
+        "pull(mut cursor)",
+    );
+    format!("{head}    pull_pair(mut cursor)\n}}\n\nfn verify({tail}")
+}
+
+fn concrete_row_cursor(bound: &str) -> String {
+    let (head, helper) = bound.split_once("fn pull[I: Iterator]").unwrap();
     let (_, body) = helper.split_once("fn pull_pair").unwrap();
     format!(
         "{head}fn pull_pair{}",
@@ -349,12 +361,14 @@ fn concrete_row_cursor() -> String {
 #[test]
 fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
     let directory = parsed_reload_directory();
-    let concrete = concrete_row_cursor();
+    let bound = bound_row_cursor();
+    let concrete = concrete_row_cursor(&bound);
     let inherent = concrete
         .replace("import document.Iterator\n", "")
         .replace("cursor.next()", "cursor.next_row()");
     for (name, source) in [
-        ("bound", ROW_CURSOR),
+        ("projected", ROW_CURSOR),
+        ("bound", &bound),
         ("concrete", &concrete),
         ("inherent", &inherent),
     ] {
@@ -369,12 +383,14 @@ fn either_row_blocks_document_replacement_after_cursor_cleanup() {
     let after_rows = format!(
         "        verify(first, second)\n    }}\n    {operation}\n    verify_reuse(old, current)"
     );
-    let concrete = concrete_row_cursor();
+    let bound = bound_row_cursor();
+    let concrete = concrete_row_cursor(&bound);
     let directory = parsed_reload_directory();
     for (route, source) in [
         ("direct", ROW_CURSOR),
         ("concrete", concrete.as_str()),
-        ("bound", ROW_CURSOR),
+        ("bound", bound.as_str()),
+        ("projected", ROW_CURSOR),
     ] {
         let (direct, extracted) = source.split_once("fn extracted()").unwrap();
         for held in ["first", "second"] {
@@ -428,18 +444,24 @@ fn document_conversion_cannot_claim_a_different_item_origin() {
 }
 
 #[test]
-fn bound_row_backing_stays_live_for_drop_without_an_explicit_read() {
+fn relayed_row_backing_stays_live_for_drop_without_an_explicit_read() {
     let operation = "let old = replace(mut current, replacement(current))";
     let ready = format!("    let _ = observer\n    {operation}");
-    assert!(ROW_CURSOR.contains(&ready));
-    let early = ROW_CURSOR.replace(&ready, &format!("    {operation}\n    let _ = observer"));
     let directory = parsed_reload_directory();
-    let path = directory.write("text/parsed_reload/live-in-drop.vro", early);
-    let error = vero::compile(&path)
-        .err()
-        .expect("observer must keep its row live");
-    assert!(error.contains("B002: live loan"), "{error}");
-    assert!(error.contains(operation), "{error}");
+    let bound = bound_row_cursor();
+    for (route, source) in [("bound", bound.as_str()), ("projected", ROW_CURSOR)] {
+        assert!(source.contains(&ready));
+        let early = source.replace(&ready, &format!("    {operation}\n    let _ = observer"));
+        let path = directory.write(
+            &format!("text/parsed_reload/live-in-drop-{route}.vro"),
+            early,
+        );
+        let error = vero::compile(&path)
+            .err()
+            .expect("observer must keep its row live");
+        assert!(error.contains("B002: live loan"), "{error}");
+        assert!(error.contains(operation), "{error}");
+    }
 }
 
 #[test]

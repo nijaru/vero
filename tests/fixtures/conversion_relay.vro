@@ -4,3 +4,7 @@ import iter.IntoIterator
 pub fn adapt[I: IntoIterator](source: I) -> I.Iter {
     source.into_iter()
 }
+
+pub fn step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
+    cursor.next()
+}

@@ -993,8 +993,12 @@ the substituted requirement and the existing preparation, effects, and native
 instance machinery. There is no trait-specific lowering or runtime dispatch table.
 
 A supported whole-outcome relay selects a checked requirement from its declared
-signature. The prepared call must use the original parameter. The step relay
-joins the selected override's public effects with the unchanged receiver and
+signature. The prepared call must use the original parameter. Header checking
+adds the trait declared on an associated member as a requirement on its rigid
+projection slot. A projected step reads the member's checked equality to
+identify the result's sibling slot on the same subject. Its bound dispatch
+uses the cursor slot, not the original source's slot. Both step forms join
+the selected override's public effects with the unchanged receiver and
 `None` transition. The standard `IntoIterator` relay moves the owned parameter
 and applies only the selected override's effects; it has no receiver loan or
 idle transition. Both validate the instantiated override domain at the caller.

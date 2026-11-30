@@ -1419,10 +1419,26 @@ fn adapt[I: IntoIterator](source: I) -> I.Iter {
 The body moves the original parameter and returns the whole cursor. It cannot
 add another step, use a bound that makes `I` Copy, or substitute a different
 trait named `IntoIterator`. A named call fixes the nominal implementation and
-retains the selected conversion's loans. Calling `next` on a generic `I.Iter`
-through its associated bound, blanket conversion, and `for ... in` are not yet
-supported. Other bound calls and function values of these helpers are also
-unsupported.
+retains the selected conversion's loans.
+
+A projection carries the trait bound declared on its associated member. With
+`type Iter: Iterator[Item = Self.Item]`, a helper can step the projected cursor:
+
+```vero
+fn step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
+    cursor.next()
+}
+```
+
+The equality must identify the exact result member on the same `I`. A bare
+`Iter: Iterator` lets a generic caller use the trait bound, but does not relate
+the result to `I.Item`. The same single-step and untouched-`None` rules apply.
+Name `I` at a call to `step`: the argument's cursor type does not identify which
+source type produced it.
+
+Calling both `into_iter` and `next` in one generic body, blanket conversion,
+and `for ... in` are not yet supported. Other bound calls and function values
+of these helpers are also unsupported.
 Qualified projections, projections in generic bounds or nested pointers, trait bounds on
 data declarations and implementation heads, trait parameters, default methods,
 signature inheritance, associated families, and blanket implementations also

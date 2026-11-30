@@ -5,7 +5,11 @@ use super::{Traits, apply_associated_equation};
 use crate::{
     ast::{AssociatedBound, TypeExprKind},
     check::{Names, Symbol, aliases},
-    ir::{CheckedProgram, parameters::Substitution},
+    ir::{
+        CheckedProgram, Ty,
+        origins::Owner,
+        parameters::{Parameters, Substitution, TypeParameter, TypeRequirement},
+    },
     source::{Diagnostic, Result},
 };
 use std::collections::BTreeMap;
@@ -17,6 +21,39 @@ pub(in crate::check) struct Bound {
 }
 
 impl Traits {
+    pub(in crate::check) fn projected_requirements(
+        &self,
+        owner: Owner,
+        parameters: &Parameters,
+    ) -> Vec<TypeRequirement> {
+        parameters
+            .associated
+            .iter()
+            .filter_map(|slot| {
+                let trait_id = self.associated_bound(slot)?.trait_id;
+                Some(TypeRequirement::Trait {
+                    ty: Ty::Parameter(TypeParameter {
+                        owner,
+                        index: slot.index,
+                    }),
+                    trait_id,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn associated_bound(
+        &self,
+        slot: &crate::ir::parameters::AssociatedSlot,
+    ) -> Option<&Bound> {
+        let declaration = &self.declarations[slot.trait_id];
+        let member = declaration
+            .associated
+            .iter()
+            .position(|name| name == &slot.member)?;
+        declaration.associated_bounds.get(&member)
+    }
+
     pub(super) fn resolve_associated_bound(
         &self,
         names: &Names<'_>,

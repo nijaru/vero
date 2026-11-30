@@ -245,6 +245,26 @@ fn associated_projection_is_spelled_as_a_type_not_an_explicit_binder() {
 }
 
 #[test]
+fn projected_cursor_bound_is_visible_without_adding_an_explicit_binder() {
+    let directory = Directory::new();
+    directory.write("relay.vro", include_str!("fixtures/conversion_relay.vro"));
+    let text = success(inspect(&directory).args(["relay.vro", "--decl", "step"]));
+    assert!(
+        text.contains("fn step[I](cursor: mut[input0] I.Iter) -> std::option::Option[I.Item]"),
+        "{text}"
+    );
+    assert!(text.contains("I.Iter: iter.Iterator"), "{text}");
+    let view = json(inspect(&directory).args(["relay.vro", "--decl", "step"]));
+    assert_eq!(
+        declaration(&view, "step")["binders"],
+        serde_json::json!([
+            {"kind": "type", "name": "I", "role": "explicit"},
+            {"kind": "origin", "name": "input0", "role": "implicit"},
+        ])
+    );
+}
+
+#[test]
 fn directory_target_uses_the_module_namespace_but_types_use_the_defining_file_imports() {
     let directory = Directory::new();
     directory.write(

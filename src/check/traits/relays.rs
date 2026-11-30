@@ -41,38 +41,73 @@ impl Names<'_> {
     ) -> Option<BoundRelay> {
         let owner = Owner::Function(function);
         let signature = &program.signatures[function];
-        let [projection] = signature.parameters.associated.as_slice() else {
-            return None;
-        };
-        if signature.implementation.is_some() || signature.parameters.types.len() != 2 {
+        if signature.implementation.is_some() {
             return None;
         }
-        let trait_id = projection.trait_id;
-        let declaration = &self.traits.declarations[trait_id];
-        let member = declaration
+        let parameters = &signature.parameters;
+        let [receiver] = signature.params.as_slice() else {
+            return None;
+        };
+        let (subject, item, kind) = match (&receiver.ty, &signature.result) {
+            (Ty::Reference { referent, .. }, Ty::Enum(id, args))
+                if *id == option && parameters.origins.len() == 1 =>
+            {
+                let Ty::Parameter(subject) = &**referent else {
+                    return None;
+                };
+                let [Argument::Type(Ty::Parameter(item))] = args.as_slice() else {
+                    return None;
+                };
+                if !step_shape(signature, owner, subject.index, item.index, option) {
+                    return None;
+                }
+                (subject.index, item.index, RelayKind::Step)
+            }
+            (Ty::Parameter(subject), Ty::Parameter(item))
+                if parameters.origins.is_empty()
+                    && consume_shape(signature, owner, subject.index, item.index)
+                    && !program.copyable(&receiver.ty) =>
+            {
+                (subject.index, item.index, RelayKind::Consume)
+            }
+            _ => return None,
+        };
+        let projection = parameters
+            .associated
+            .iter()
+            .find(|slot| slot.index == item)?;
+        let enclosing = &self.traits.declarations[projection.trait_id];
+        let member = enclosing
             .associated
             .iter()
             .position(|name| name == &projection.member)?;
-        let kind = if signature.parameters.origins.len() == 1
-            && declaration.associated.len() == 1
-            && step_shape(
-                signature,
-                owner,
-                projection.subject,
-                projection.index,
-                option,
-            ) {
-            RelayKind::Step
-        } else if into_iterator == Some(trait_id)
-            && signature.parameters.origins.is_empty()
-            && declaration.associated_bounds.contains_key(&member)
-            && consume_shape(signature, owner, projection.subject, projection.index)
-            && !program.copyable(&signature.params[0].ty)
-        {
-            RelayKind::Consume
+        let (trait_id, member) = if subject == projection.subject && parameters.types.len() == 2 {
+            match kind {
+                RelayKind::Step if enclosing.associated.len() == 1 => {}
+                RelayKind::Consume
+                    if into_iterator == Some(projection.trait_id)
+                        && enclosing.associated_bounds.contains_key(&member) => {}
+                _ => return None,
+            }
+            (projection.trait_id, member)
+        } else if kind == RelayKind::Step && parameters.types.len() == 3 {
+            let cursor = parameters.associated.iter().find(|slot| {
+                slot.index == subject
+                    && slot.subject == projection.subject
+                    && slot.trait_id == projection.trait_id
+            })?;
+            let bound = self.traits.associated_bound(cursor)?;
+            let required = &self.traits.declarations[bound.trait_id];
+            // A step consumes only one associated equality. Its payload may
+            // use the sibling slot, never the receiver's fresh borrow.
+            if required.associated.len() != 1 || bound.equalities.get(&0) != Some(&member) {
+                return None;
+            }
+            (bound.trait_id, 0)
         } else {
             return None;
         };
+        let declaration = &self.traits.declarations[trait_id];
         let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
         let origins = (0..signature.parameters.origins.len())
             .map(|index| Origin::Parameter { owner, index })
@@ -93,8 +128,8 @@ impl Names<'_> {
             let mut types = (0..required.parameters.types.len())
                 .map(|index| Ty::Parameter(TypeParameter { owner, index }))
                 .collect::<Vec<_>>();
-            types[0] = rigid(projection.subject);
-            types[member + 1] = rigid(projection.index);
+            types[0] = rigid(subject);
+            types[member + 1] = rigid(item);
             let contract = Substitution::for_owner(owner, &types, &origins);
             let requirements = required
                 .type_requirements
@@ -117,7 +152,7 @@ impl Names<'_> {
             method: BoundMethod {
                 trait_id,
                 requirement,
-                subject: projection.subject,
+                subject,
             },
             kind,
         })

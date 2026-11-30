@@ -293,7 +293,7 @@ pub(super) fn check_header(
             .filter(|required| matches!(required, ir::parameters::TypeRequirement::Sized(_)))
             .cloned(),
     );
-    let assumptions = parameters::expand_requirements(program, &assumptions);
+    let mut assumptions = parameters::expand_requirements(program, &assumptions);
     if function.public {
         names.public_type(program, &result, result_span)?;
         for argument in &scope.type_arguments {
@@ -327,6 +327,9 @@ pub(super) fn check_header(
     };
     parameters.origins = scope.labels.clone();
     scope.finish_associated(&mut parameters);
+    // These witnesses follow from the declared projection, on either side
+    // of the signature. They are not extra bounds inferred from a body.
+    assumptions.extend(names.traits.projected_requirements(owner, &parameters));
     let signature = ir::Signature {
         implementation,
         list_operation,

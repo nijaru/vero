@@ -428,6 +428,7 @@ fn main() {
 const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");
 const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
 const ONCE_CONVERSION: &str = include_str!("../fixtures/traits/once/conversion.vro");
+const PROJECTED_STEP: &str = "relay.step[conversion.Seed[Ticket]](mut cursor)";
 
 fn once_directory() -> Directory {
     let directory = Directory::new();
@@ -443,19 +444,22 @@ fn once_directory() -> Directory {
 #[test]
 fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
     let directory = once_directory();
-    let nominal_caller = ONCE_CALLER
+    assert_eq!(ONCE_CALLER.matches(PROJECTED_STEP).count(), 3);
+    let bound_caller = ONCE_CALLER.replace(PROJECTED_STEP, "once.pull_bound(mut cursor)");
+    let nominal_caller = bound_caller
         .replace(
             "import \"../../conversion_relay.vro\" as relay",
             "import conversion.IntoIterator",
         )
         .replace("relay.adapt(seed)", "seed.into_iter()");
     let inherent_cursor = ONCE_CURSOR.replacen("    cursor.next()\n}", "    cursor.pop()\n}", 1);
-    let concrete_caller = ONCE_CALLER.replace("once.pull_bound(", "once.pull(");
+    let concrete_caller = ONCE_CALLER.replace(PROJECTED_STEP, "once.pull(mut cursor)");
     let inherent_caller = concrete_caller
         .replace("import once.Iterator\n", "")
         .replace("cursor.next()", "cursor.pop()");
     for (name, cursor, caller) in [
-        ("bound", ONCE_CURSOR, ONCE_CALLER),
+        ("projected", ONCE_CURSOR, ONCE_CALLER),
+        ("bound", ONCE_CURSOR, &bound_caller),
         ("nominal-conversion", ONCE_CURSOR, &nominal_caller),
         ("concrete", ONCE_CURSOR, &concrete_caller),
         ("inherent", &inherent_cursor, &inherent_caller),
@@ -553,6 +557,37 @@ fn consuming_relay_requires_the_standard_contract_and_original_move() {
 }
 
 #[test]
+fn projected_receiver_has_the_declared_trait_but_requires_the_exact_item_equation() {
+    let source = r#"
+import std.iter
+import iter.Iterator
+
+trait Convert {
+    type Item
+    type Other
+    type Cursor: Iterator[Item = Self.Item]
+}
+
+fn keep[J: Iterator](cursor: J) -> J { cursor }
+fn preserve[I: Convert](cursor: I.Cursor) -> I.Cursor { keep(cursor) }
+fn step[I: Convert](cursor: mut I.Cursor) -> Option[I.Item] { cursor.next() }
+"#;
+    vero::check_source(source).unwrap();
+
+    for wrong in [
+        source.replace("Option[I.Item]", "Option[I.Other]"),
+        source.replace("Iterator[Item = Self.Item]", "Iterator"),
+    ] {
+        crate::rejected_at(
+            &wrong,
+            "T010",
+            "bound method requires a single whole-result relay on its original receiver",
+            "cursor.next()",
+        );
+    }
+}
+
+#[test]
 fn an_immediate_none_preserves_the_untouched_receivers_loans() {
     let directory = once_directory();
     let main = r#"fn main() {
@@ -624,19 +659,18 @@ fn bound_relay_checks_its_whole_effect_and_the_overrides_public_origins() {
 fn associated_item_keeps_its_backing_live_through_drop() {
     let directory = once_directory();
     let after_drop = "    let _ = ticket\n    source.set(0, b'R')";
-    let choice = r#"if extracted {
-            once.pull_bound(mut cursor)
-        } else {
-            cursor.next()
-        }"#;
-    assert!(ONCE_CALLER.contains(after_drop) && ONCE_CALLER.contains(choice));
+    let choice = format!(
+        "if extracted {{\n            {PROJECTED_STEP}\n        }} else {{\n            cursor.next()\n        }}"
+    );
+    assert!(ONCE_CALLER.contains(after_drop) && ONCE_CALLER.contains(&choice));
     for (route, pull) in [
         ("direct", "cursor.next()"),
         ("concrete", "once.pull(mut cursor)"),
         ("bound", "once.pull_bound(mut cursor)"),
+        ("projected", PROJECTED_STEP),
     ] {
         let early_write = ONCE_CALLER
-            .replace(choice, pull)
+            .replace(&choice, pull)
             .replace(after_drop, "    source.set(0, b'R')\n    let _ = ticket");
         let path = directory.write(&format!("traits/once/live-{route}.vro"), early_write);
         let error = vero::compile(&path)
