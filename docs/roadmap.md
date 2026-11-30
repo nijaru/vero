@@ -164,11 +164,13 @@ pass through `step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item]`.
 The checked equality preserves the actual item type, including its origins.
 `for ... in` now uses those nominal conversions directly, including owned item
 cleanup and a row that can return while retaining its document loan.
-A shared slice uses the same protocol directly, including for lists of affine
-elements viewed through `list.view()`. The [grayscale analyzer](../examples/pgm-inspect/README.md)
-uses that loop on its histogram. Owned and exclusive collection iteration
-and blanket cursor conversion are separate routes. Generic loops need effect
-checking beyond one bound call. The full driver still needs declaration-owned
+Slice references use the same protocol directly. The [grayscale analyzer](../examples/pgm-inspect/README.md)
+walks its histogram through a shared slice. The [mutable row reduction](../tests/fixtures/traits/mutable_elements.vro)
+steps an exclusive slice, keeps disjoint writable references after cursor cleanup,
+and removes an actual row after its loans end. It uses ordinary split and
+replacement, not an iterator-specific effect. Owned collection iteration and
+blanket cursor conversion are separate routes. Generic loops need effect
+checking beyond the selected relay. The full driver still needs declaration-owned
 type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
@@ -647,11 +649,12 @@ Separate source validity from the finite native instance closure reachable from
 actual compilation roots. Diagnose proved unbounded expansion separately from an
 implementation resource budget; accept finite permutations and resets.
 
-Deliver ordinary mutable iteration and a buffer-reusing lender with a filtering
-adapter. Returning one candidate must retain its loan; rejecting it must end the
-candidate's actual cleanup before reborrowing. Trait syntax without these combined
-programs is not lending support. Related negatives must fail for their real reason,
-not merely because a construct is unimplemented.
+Ordinary mutable slice iteration keeps disjoint items across steps by retaining
+only the unvisited suffix. Deliver a buffer-reusing lender with a filtering
+adapter separately: returning a candidate must retain its loan, and rejecting
+it must finish its actual cleanup before reborrowing. Trait syntax without the
+combined program is not lending support. Related negatives must fail for their
+real reason, not merely because a construct is unimplemented.
 
 Use the same checked call boundary for named callable records, anonymous
 environments, pointers and opaque returns. Qualify capture acquisition, forwarding,

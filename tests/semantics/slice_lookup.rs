@@ -313,13 +313,27 @@ fn native_cursor_supports_affine_drop_borrowed_rows_zsts_empty_never_and_tuple_e
     let directory = Directory::new();
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/lookup/cursor-elements.vro");
+    let expected = b"333\n33\n163\n81\n82\n83\n50\n50\n1\n50\n50\n50\n0\n33\n";
     let binary = directory.build_file(&source, "cursor-elements");
-    expect(
-        &Command::new(binary).output().unwrap(),
-        0,
-        b"333\n33\n163\n81\n82\n83\n50\n50\n1\n50\n50\n50\n0\n33\n",
-        b"",
+    expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
+
+    // The standard trait cursor must agree with the independent inherent
+    // cursor, including nested descriptors and zero-sized Drop owners.
+    let original = std::fs::read_to_string(source).unwrap();
+    let mut standard = original.replace(
+        "import \"cursor.vro\" as lending",
+        "import std.iter\nimport iter.Iterator",
     );
+    for name in ["rows", "tokens", "empty", "pairs"] {
+        let updated = standard.replace(
+            &format!("lending.Cursor {{ remaining: Some({name}.view_mut()) }}"),
+            &format!("iter.IntoIterator.into_iter({name}.view_mut())"),
+        );
+        assert_ne!(updated, standard);
+        standard = updated;
+    }
+    let binary = directory.build(&standard, "std-cursor-elements");
+    expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
 }
 
 #[test]

@@ -644,6 +644,32 @@ impl[Item, origin d] T for View[Item, origin d] {}
     );
 }
 
+#[test]
+fn mutable_slice_iteration_keeps_disjoint_items_after_the_cursor_and_loop_end() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/traits/mutable_elements.vro");
+    let binary = directory.build(source, "mutable-elements");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"22\n21\n34\n",
+        b"",
+    );
+    for (before, edit) in [
+        ("    left.value += 1", "    drop(rows.remove(1))"),
+        ("    held.value += 6", "    rows.push(Row {value: 40})"),
+    ] {
+        let rejected = source.replace(before, &format!("{edit}\n{before}"));
+        assert_ne!(rejected, source);
+        crate::rejected_at(
+            &rejected,
+            "B002",
+            "live loan prevents conflicting storage access",
+            edit.trim(),
+        );
+    }
+}
+
 const ONCE_FOR: &str = include_str!("../fixtures/traits/once/for_loop.vro");
 
 #[test]

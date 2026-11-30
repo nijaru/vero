@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub(crate) enum Head {
     Record(usize),
     Enum(usize),
-    SharedSlice,
+    Slice(Access),
 }
 
 #[derive(Clone, Copy)]
@@ -28,24 +28,20 @@ impl Head {
             Ty::Record(id, _) => Some(Self::Record(*id)),
             Ty::Enum(id, _) => Some(Self::Enum(*id)),
             Ty::Reference {
-                access: Access::Shared,
-                referent,
-                ..
-            } if matches!(referent.as_ref(), Ty::Slice(_)) => Some(Self::SharedSlice),
+                access, referent, ..
+            } if matches!(referent.as_ref(), Ty::Slice(_)) => Some(Self::Slice(*access)),
             _ => None,
         }
     }
 
     pub fn arguments(ty: &Ty) -> impl Iterator<Item = ArgumentRef<'_>> {
-        let (nominal, shared) = match ty {
+        let (nominal, slice) = match ty {
             Ty::Record(_, arguments) | Ty::Enum(_, arguments) => (arguments.as_slice(), None),
             Ty::Reference {
-                access: Access::Shared,
-                referent,
-                origin,
+                referent, origin, ..
             } => {
                 let Ty::Slice(item) = referent.as_ref() else {
-                    unreachable!("checked shared slice trait head");
+                    unreachable!("checked slice trait head");
                 };
                 (
                     &[][..],
@@ -60,7 +56,7 @@ impl Head {
                 Argument::Type(ty) => ArgumentRef::Type(ty),
                 Argument::Origin(origin) => ArgumentRef::Origin(*origin),
             })
-            .chain(shared.into_iter().flatten())
+            .chain(slice.into_iter().flatten())
     }
 }
 

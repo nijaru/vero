@@ -53,3 +53,35 @@ impl [origin data, T] Iterator for ElementCursor[origin data, T] {
         Some(ref self.view[index])
     }
 }
+
+pub struct MutElementCursor[origin data, T] where T: origin data {
+    remaining: Option[mut[data] Slice[T]]
+}
+
+impl [origin data, T] IntoIterator for mut[data] Slice[T] {
+    type Item = mut[data] T
+    type Iter = MutElementCursor[origin data, T]
+
+    fn into_iter(self) {
+        MutElementCursor {remaining: Some(self)}
+    }
+}
+
+impl [origin data, T] Iterator for MutElementCursor[origin data, T] {
+    type Item = mut[data] T
+
+    fn next(self) {
+        match replace(mut self.remaining, None) {
+            .None => None,
+            Some(rest) => {
+                if rest.len() == 0 {
+                    None
+                } else {
+                    let (head, tail) = rest.split_at_mut(1)
+                    self.remaining = Some(tail)
+                    head.get_mut(0)
+                }
+            },
+        }
+    }
+}

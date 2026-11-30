@@ -1410,13 +1410,15 @@ transfers a cursor with its document origin. Both implement the traits from
 not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
-nominal type. Targets are records, enums, or `ref[data] Slice[T]`. A shared
-slice has no nominal owner, so its implementation must belong to the trait's
-defining module. Aliases do not change that owner or permit another
-implementation. Each type or origin slot must use a distinct implementation
-binder, and every binder must occur in the head. Binder order can differ from
-the target's slot order. Equations and bounds must hold throughout the target's
-domain, including the shared slice's existing `T: origin data` requirement.
+nominal type. Targets are records, enums, or shared and exclusive references
+to `Slice[T]`. Slice references have no nominal owner, so these implementations
+must belong to the trait's defining module. Shared and exclusive slice
+references are distinct heads. Aliases do not change the owner or permit
+another implementation. Each type or origin slot must use a distinct
+implementation binder, and every binder must occur in the head. Binder order
+can differ from the target's slot order. Equations and bounds must hold
+throughout the target's domain, including the slice reference's existing
+`T: origin data` requirement.
 Specialized heads and extra restrictions are not yet supported. Two
 implementations of the same trait for that head overlap, regardless of binder
 names or order.
@@ -1825,9 +1827,17 @@ Each reference can outlive the cursor and retains the slice's backing loan
 until its last use. The [histogram caller](../examples/pgm-inspect/README.md)
 uses this directly. The [affine-element example](../tests/fixtures/traits/shared_elements.vro)
 shows the equivalent explicit `iter.elements` adapter.
+
+Use `for item in list.view_mut()` to edit elements in order. A
+`mut[data] Slice[T]` yields disjoint `mut[data] T` items. The cursor retains
+only the unvisited suffix and does not own any elements. You can keep items
+across steps or return one from the loop. Ending the cursor does not end those
+loans: removing elements or growing the list still conflicts while a yielded
+reference is live. See the [mutable row example](../tests/fixtures/traits/mutable_elements.vro).
+
 The current `ByteView` type is distinct from `ref Slice[u8]`. Iteration over
-`List` itself, exclusive slices, blanket conversion of cursors, and generic
-loops using only a trait bound are not yet supported.
+`List` itself, blanket conversion of cursors, and generic loops using only a
+trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

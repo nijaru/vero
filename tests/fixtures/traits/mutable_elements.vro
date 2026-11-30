@@ -1,0 +1,65 @@
+import std.iter
+import iter.IntoIterator
+
+struct Row {
+    value: int
+}
+
+impl Drop for Row {
+    fn drop(self) {
+        print_int(self.value).unwrap()
+    }
+}
+
+fn adapt[I: IntoIterator](source: I) -> I.Iter {
+    source.into_iter()
+}
+
+fn step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
+    cursor.next()
+}
+
+fn two[origin data, T](rows: mut[data] Slice[T]) -> Option[(mut[data] T, mut[data] T)] {
+    var cursor = adapt(move rows)
+    let left = step[mut[data] Slice[T]](mut cursor)?
+    let right = step[mut[data] Slice[T]](mut cursor)?
+    Some((left, right))
+}
+
+fn first[origin data, T](rows: mut[data] Slice[T]) -> Option[mut[data] T] {
+    for item in move rows {
+        return Some(item)
+    }
+    None
+}
+
+fn main() {
+    var rows = List[Row].new()
+    assert(match first(rows.view_mut()) {
+            .None => true,
+            .Some(_) => false,
+        })
+    rows.push(Row {value: 10})
+    rows.push(Row {value: 20})
+    rows.push(Row {value: 30})
+    let (left, right) = two(rows.view_mut()).unwrap()
+    left.value += 1
+    right.value += 2
+    let held = first(rows.view_mut()).unwrap()
+    held.value += 6
+    var seen = 0
+    for row in rows.view_mut() {
+        seen += 1
+        if row.value == 22 {
+            continue
+        }
+        row.value += 4
+        if row.value == 34 {
+            break
+        }
+    }
+    assert(seen == 3)
+    let removed = rows.remove(1)
+    assert(removed.value == 22)
+    drop(removed)
+}

@@ -276,13 +276,13 @@ impl<'a> Names<'a> {
                 let head = Head::of(&target).ok_or_else(|| {
                     limit(
                         *span,
-                        "trait implementations on non-nominal targets other than shared slices",
+                        "trait implementations on non-nominal targets other than slice references",
                     )
                 })?;
                 let type_declaration = match head {
                     Head::Record(i) => Some((program.records[i].module, &program.records[i].name)),
                     Head::Enum(i) => Some((program.enums[i].module, &program.enums[i].name)),
-                    Head::SharedSlice => None,
+                    Head::Slice(_) => None,
                 };
                 if !self.same_module(module, declaration.module)
                     && !type_declaration.is_some_and(|(owner, _)| self.same_module(module, owner))
@@ -336,9 +336,9 @@ impl<'a> Names<'a> {
                 } = &target
                 {
                     let Ty::Slice(item) = referent.as_ref() else {
-                        unreachable!("admitted shared sequence head");
+                        unreachable!("admitted slice reference head");
                     };
-                    // The actual shared slice was already formed. Its item
+                    // The actual slice reference was already formed. Its item
                     // type-outlives requirement is not an extra impl bound.
                     formation.push(TypeRequirement::Outlives {
                         ty: (**item).clone(),
@@ -487,7 +487,7 @@ impl<'a> Names<'a> {
         qualification: Option<usize>,
         span: Span,
     ) -> Result<Option<usize>> {
-        // An actual shared slice can itself implement the trait. Keep
+        // A slice reference can itself implement the trait. Keep
         // existing dot-receiver lookup through references to nominal types.
         let mut referred = ty;
         while let Ty::Reference { referent, .. } = referred {

@@ -101,6 +101,12 @@ Item iterator's remainder can.
 
 ## Why the iterator owns a remainder
 
+The [runnable mutable-slice reduction](../../../tests/fixtures/traits/mutable_elements.vro)
+uses this approach via `std.iter`. It checks two retained mutable items, a
+loan returned from a direct loop, and removal of an actual row after those
+loans end. It does not implement the Array factory, Store abstraction, or
+fallible fold of the full specimen.
+
 Elements.next replaces its optional remainder with None, then reborrows the ready
 old sequence through split_at_mut(1). The head's get_mut(0) returns the element;
 only the disjoint tail is reinstalled. Both methods borrow sequence referents,
