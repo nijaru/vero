@@ -763,10 +763,20 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | b65c055 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | b65c055 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | b65c055 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 1b3b13a | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, inline scalar arrays and fixed-page decoding, named payloads, defaults, concrete and generic `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 1b3b13a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 1b3b13a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `1b3b13a`, all three routes passed 1,311 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [fixed-page example](../examples/fixed-page/main.vro) exits zero with
+empty stdout and stderr. It decodes the original array across a module boundary,
+reports malformed headers before short payloads, and reuses storage only after
+the payload's last use. Moving that write earlier rejects with B002. The array
+tests also cover writable views, initialization order, return during construction,
+negative and out-of-range indices, and an empty array of `never`. Runtime source
+did not change; Miri was not rerun.
 
 At `b65c055`, all three routes passed 1,306 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
