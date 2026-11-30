@@ -1081,6 +1081,9 @@ pub(crate) enum ListOperation {
         none: Tag,
     },
     Clear,
+    Remove {
+        swap: bool,
+    },
 }
 
 impl ListOperation {
@@ -1092,13 +1095,19 @@ impl ListOperation {
             Self::TryPush { .. } => "_try_push_list",
             Self::Pop { .. } => "_pop_list",
             Self::Clear => "_clear_list",
+            Self::Remove { swap: false } => "_remove_list",
+            Self::Remove { swap: true } => "_swap_remove_list",
         }
     }
 
     pub fn arity(self) -> usize {
         match self {
             Self::Pop { .. } | Self::Clear => 1,
-            Self::Reserve | Self::Push | Self::TryReserve(_) | Self::TryPush { .. } => 2,
+            Self::Reserve
+            | Self::Push
+            | Self::TryReserve(_)
+            | Self::TryPush { .. }
+            | Self::Remove { .. } => 2,
         }
     }
 }

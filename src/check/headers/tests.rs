@@ -558,10 +558,14 @@ fn standard_list_cannot_claim_effects_for_a_different_body() {
         "_try_push_list(move self,",
         "_pop_list(move self)",
         "_clear_list(move self)",
+        "_remove_list(move self,",
+        "_swap_remove_list(move self,",
     ] {
-        let modified = source
-            .text()
-            .replace(call, &format!("deref self = List[T].new()\n        {call}"));
+        let line = format!("\n        {call}");
+        let modified = source.text().replace(
+            &line,
+            &format!("\n        deref self = List[T].new(){line}"),
+        );
         assert_ne!(source.text(), modified);
         graph.inputs[id].syntax = crate::parser::parse(&modified, id).unwrap();
         let error = crate::check::check(&graph.inputs)

@@ -49,6 +49,17 @@ fn list_operation(
     let Ty::List(element) = referent.as_ref() else {
         return Err(invalid());
     };
+    if matches!(method, "remove" | "swap_remove") {
+        return if matches!(inputs, [index] if index.ty == Ty::Integer(ir::IntegerType::Int))
+            && *result == **element
+        {
+            Ok(ListOperation::Remove {
+                swap: method == "swap_remove",
+            })
+        } else {
+            Err(invalid())
+        };
+    }
     if method == "clear" {
         return if inputs.is_empty() && *result == Ty::Unit {
             Ok(ListOperation::Clear)
@@ -344,7 +355,14 @@ pub(super) fn check_header(
             .is_some_and(|id| matches!(program.implementations[id].ty, ir::Ty::List(_)))
         && matches!(
             function.name.as_str(),
-            "reserve" | "try_reserve" | "push" | "try_push" | "pop" | "clear"
+            "reserve"
+                | "try_reserve"
+                | "push"
+                | "try_push"
+                | "pop"
+                | "clear"
+                | "remove"
+                | "swap_remove"
         ) {
         Some(list_operation(
             program,

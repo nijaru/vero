@@ -25,6 +25,14 @@ impl [T] List[T] {
         _clear_list(move self)
     }
 
+    pub fn remove(self: mut List[T], index: int) -> T {
+        _remove_list(move self, index)
+    }
+
+    pub fn swap_remove(self: mut List[T], index: int) -> T {
+        _swap_remove_list(move self, index)
+    }
+
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
     where T: Copy {
         let length = source.len()

@@ -87,6 +87,18 @@ impl Inference {
         )
     }
 
+    pub fn known_integer_literal(&self, expression: &ir::Expr) -> Option<u64> {
+        match &expression.kind {
+            ir::ExprKind::Int(bits) => Some(*bits),
+            ir::ExprKind::NumericLiteral => match self.numbers.value(expression.span) {
+                literals::Value::Integer(bits) => Some(bits),
+                literals::Value::Float(_) => None,
+            },
+            ir::ExprKind::Coerce(inner) => self.known_integer_literal(inner),
+            _ => None,
+        }
+    }
+
     pub fn numeric_compatible(&self, left: &Ty, right: &Ty) -> bool {
         let left = self.numbers.ty(left);
         let right = self.numbers.ty(right);

@@ -186,6 +186,58 @@ impl FunctionChecker<'_> {
         Ok(Borrowing::default())
     }
 
+    pub(super) fn remove_list_member(
+        &mut self,
+        place: &Place,
+        list: &Ty,
+        index: &Expr,
+        swap: bool,
+        span: Span,
+    ) -> Result<Borrowing> {
+        if let Some(choices) = self.address_choices(place) {
+            return self.selected_address_effects(choices, span, |checker, selected| {
+                checker.remove_list_member(selected, list, index, swap, span)
+            });
+        }
+        let Some(base) = self.list_base(place) else {
+            if !self.program.contains_borrow(list) {
+                self.unknown_presence(place, list);
+                return Ok(Borrowing::default());
+            }
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "List removal needs an exact whole collection address for borrowed members",
+            ));
+        };
+        self.complete_storage_projection(&base, list, span);
+        if let Some(mut members) = self.known_list_members(&base) {
+            let ordinal = self
+                .inference
+                .known_integer_literal(index)
+                .and_then(|bits| usize::try_from(bits as i64).ok())
+                .or_else(|| (members.len() == 1).then_some(0));
+            if let Some(ordinal) = ordinal.filter(|&ordinal| ordinal < members.len()) {
+                let selected = if swap {
+                    members.swap_remove(ordinal)
+                } else {
+                    members.remove(ordinal)
+                };
+                let selected = self.freeze_value(&selected, span);
+                self.replace_list_members(place, &base, &members, span)?;
+                return Ok(selected);
+            }
+        }
+        let contents = self.contents(&base, list, span);
+        let retired = self
+            .storage_mut(&base.root)
+            .remove_member_order(&base.fields);
+        self.capabilities.forget(&retired);
+        // Bounds failure has no returning path. On success, bind one actual
+        // occurrence without claiming which candidate left the population.
+        Ok(self.partition_list_member(contents.project(Component::Element), span))
+    }
+
     pub(super) fn pop_list_member(
         &mut self,
         place: &Place,
@@ -297,7 +349,32 @@ impl FunctionChecker<'_> {
             self.member_position(Position::Expression(span, vec![]))
                 .into(),
         );
-        let mut selected = Self::pop_outcome(some, Some(&contents.project(Component::Element)));
+        let mut selected = self.partition_list_member(
+            Self::pop_outcome(some, Some(&contents.project(Component::Element))),
+            span,
+        );
+        self.capabilities
+            .set_discriminant(witness.clone(), some.number());
+        selected.locate_discriminant(vec![], witness.clone());
+        let nonempty = self.snapshot();
+
+        self.restore(before.clone());
+        self.replace_list_members(place, base, &[], span)?;
+        self.capabilities
+            .set_discriminant(witness.clone(), none.number());
+        let mut empty = Self::pop_outcome(none, None);
+        empty.locate_discriminant(vec![], witness);
+        let no_members = self.snapshot();
+        Ok(self.join(
+            &before,
+            &[nonempty, no_members],
+            span,
+            &[Some(&selected), Some(&empty)],
+            Some(output),
+        ))
+    }
+
+    fn partition_list_member(&mut self, mut selected: Borrowing, span: Span) -> Borrowing {
         let scope = self.members.last().map(|member| member.scope.clone());
         let position = |path| {
             let role = Position::Expression(span, path);
@@ -322,24 +399,6 @@ impl FunctionChecker<'_> {
         for (path, _) in selected.clone().families() {
             selected.locate_family(path, [position(path.to_vec())]);
         }
-        self.capabilities
-            .set_discriminant(witness.clone(), some.number());
-        selected.locate_discriminant(vec![], witness.clone());
-        let nonempty = self.snapshot();
-
-        self.restore(before.clone());
-        self.replace_list_members(place, base, &[], span)?;
-        self.capabilities
-            .set_discriminant(witness.clone(), none.number());
-        let mut empty = Self::pop_outcome(none, None);
-        empty.locate_discriminant(vec![], witness);
-        let no_members = self.snapshot();
-        Ok(self.join(
-            &before,
-            &[nonempty, no_members],
-            span,
-            &[Some(&selected), Some(&empty)],
-            Some(output),
-        ))
+        selected
     }
 }

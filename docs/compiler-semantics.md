@@ -139,6 +139,12 @@ activated receiver before installing the empty inventory. The native primitive
 reuses the list's element destruction callback in index order but does not
 consume the handle. Emptying a list invalidates its old ordinal and population
 observations without dropping an independent saved refusal.
+`List.remove` and `List.swap_remove` select a distinct owned occurrence under
+the same activated access. A selected literal index can refine an exact ordinal
+inventory using the prechecked numeric literal. Otherwise the checker partitions
+one owner from the repeated population and discards its old order. Direct
+calls encode the selected primitive and the original call span in the checked
+program; native lowering does not locate the method or parse the index expression.
 Overlapping an unresolved append with another append discards the ordinal
 refinement before updating the canonical Element inventory. When cleanup of an
 exact list finds a mandatory member

@@ -2066,6 +2066,27 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.rt("k_rt_list_clear", &[(&handle, PTR)], None);
                 self.unit()
             }
+            Builtin::ListOperation(crate::ir::ListOperation::Remove { swap }) => {
+                let (location, len) = self.location();
+                let handle = self.load(&args[0]);
+                let at = self.load(&args[1]);
+                let output = self.slot(ty, true);
+                let swap = self.constant(i64::from(swap));
+                self.rt(
+                    "k_rt_list_remove",
+                    &[
+                        (&handle, PTR),
+                        (&at, "i64"),
+                        (&output.ptr, PTR),
+                        (&swap, "i64"),
+                        (&location, PTR),
+                        (&len, "i64"),
+                    ],
+                    None,
+                );
+                self.initialized(&output, true);
+                output
+            }
             Builtin::ListOperation(operation) => {
                 use crate::ir::ListOperation;
                 let (site, length) = self.location();
@@ -2089,7 +2110,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     ListOperation::Push | ListOperation::TryPush { .. } => {
                         ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
                     }
-                    ListOperation::Pop { .. } | ListOperation::Clear => {
+                    ListOperation::Pop { .. }
+                    | ListOperation::Clear
+                    | ListOperation::Remove { .. } => {
                         unreachable!("extraction and clear lowered separately")
                     }
                 };
@@ -2110,7 +2133,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     )
                     .unwrap();
                 match operation {
-                    ListOperation::Pop { .. } | ListOperation::Clear => {
+                    ListOperation::Pop { .. }
+                    | ListOperation::Clear
+                    | ListOperation::Remove { .. } => {
                         unreachable!("extraction and clear lowered separately")
                     }
                     ListOperation::TryReserve(allocation) => {
@@ -2310,6 +2335,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_pop(!llvm.ptr, !llvm.ptr) -> i64
   llvm.func @k_rt_list_clear(!llvm.ptr)
+  llvm.func @k_rt_list_remove(!llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64)
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_data(!llvm.ptr, i64) -> !llvm.ptr

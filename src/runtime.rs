@@ -1083,6 +1083,47 @@ pub unsafe extern "C" fn k_rt_list_pop(handle: *mut c_void, out: *mut c_void) ->
 }
 
 /// # Safety
+/// `handle` lends exclusive access to a live list (or the null empty sentinel);
+/// no element loans remain. On success, `out` holds the transferred owner, so
+/// it must lend disjoint writable storage for one element (unused for ZSTs).
+/// `location` and `len` lend static diagnostic bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_remove(
+    handle: *mut c_void,
+    at: i64,
+    out: *mut c_void,
+    swap: i64,
+    location: *const c_void,
+    len: i64,
+) {
+    // SAFETY: validated diagnostic bytes, and shared inspection of a live list
+    // or its empty sentinel. Bounds failure traps without acquiring an element.
+    let location = unsafe { view(location, len) };
+    let at = index(unsafe { k_rt_list_len(handle) } as usize, at, location);
+    // SAFETY: a valid index proves a live list with initialized elements.
+    let list = unsafe { &mut *handle.cast::<RawList>() };
+    let last = list.len - 1;
+    let size = list.element.size();
+    if size != 0 {
+        // SAFETY: out is disjoint from the live initialized slot. Shift or
+        // replace that slot with live representation bytes, carrying padding
+        // without reading or dropping an element. Shrinking disarms the tail.
+        unsafe {
+            let selected = list.slot(at);
+            ptr::copy_nonoverlapping(selected, out.cast::<u8>(), size);
+            if at != last {
+                if swap != 0 {
+                    ptr::copy_nonoverlapping(list.slot(last), selected, size);
+                } else {
+                    ptr::copy(list.slot(at + 1), selected, (last - at) * size);
+                }
+            }
+        }
+    }
+    list.len = last;
+}
+
+/// # Safety
 /// handle is a live list shared-borrowed through this call. The returned slot is
 /// read-only and borrowed from that owner; it may not outlive it or remain live
 /// across push/pop/drop. Affine elements may not be moved out of this address.
@@ -1431,6 +1472,72 @@ mod tests {
             assert_eq!(count.get(), 2);
             dropped(context, ptr::without_provenance_mut(128));
             assert_eq!(count.get(), 3);
+        }
+    }
+
+    #[test]
+    fn list_removal_transfers_a_padded_owner_without_allocating() {
+        use std::mem::{ManuallyDrop, MaybeUninit};
+
+        #[repr(C, align(32))]
+        struct Item {
+            id: u8,
+            payload: Box<u64>,
+        }
+
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            // SAFETY: the test lends its trace and transfers one initialized Item.
+            let trace = unsafe { &*context.cast::<Cell<u32>>() };
+            let item = unsafe { slot.cast::<Item>().read() };
+            trace.set(trace.get() * 10 + u32::from(item.id));
+        }
+
+        for (swap, cleanup) in [(0, 2134), (1, 2143)] {
+            let trace = Cell::new(0_u32);
+            let context = (&raw const trace).cast_mut().cast();
+            let size = size_of::<Item>() as i64;
+            let align = align_of::<Item>() as i64;
+            let mut handle = k_rt_list_new();
+            let mut addresses = [ptr::null(); 4];
+            // SAFETY: the handle is unique, elements originate in disjoint
+            // storage and are transferred only once, and context outlives it.
+            unsafe {
+                for id in 1..=4 {
+                    let item = ManuallyDrop::new(Item {
+                        id,
+                        payload: Box::new(u64::from(id)),
+                    });
+                    addresses[usize::from(id - 1)] = ptr::from_ref(item.payload.as_ref());
+                    assert_eq!(
+                        k_rt_list_try_push(
+                            &mut handle,
+                            context,
+                            size,
+                            align,
+                            Some(dropped),
+                            (&raw const item).cast(),
+                            ptr::null(),
+                            0
+                        ),
+                        0
+                    );
+                }
+                let data = k_rt_list_data(handle, align);
+                let mut out = MaybeUninit::<Item>::uninit();
+                refuse_allocation(0, || {
+                    k_rt_list_remove(handle, 1, out.as_mut_ptr().cast(), swap, ptr::null(), 0);
+                });
+                assert_eq!(k_rt_list_data(handle, align), data);
+                assert_eq!(k_rt_list_len(handle), 3);
+                assert_eq!(trace.get(), 0);
+                assert_eq!(
+                    ptr::from_ref((*out.as_ptr()).payload.as_ref()),
+                    addresses[1]
+                );
+                dropped(context, out.as_mut_ptr().cast());
+                k_rt_list_drop(handle);
+                assert_eq!(trace.get(), cleanup);
+            }
         }
     }
 

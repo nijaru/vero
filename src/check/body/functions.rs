@@ -181,7 +181,9 @@ impl FunctionChecker<'_> {
                 .all(|(id, arg)| forwarded_local(&arg.value) == Some(id))
             && (!matches!(
                 declared,
-                crate::ir::ListOperation::Pop { .. } | crate::ir::ListOperation::Clear
+                crate::ir::ListOperation::Pop { .. }
+                    | crate::ir::ListOperation::Clear
+                    | crate::ir::ListOperation::Remove { .. }
             ) || (args[0].storage == crate::ir::OperandStorage::Owned
                 && matches!(&args[0].value.kind, ExprKind::Move(value)
                         if matches!(value.kind, ExprKind::Local(0)))))
@@ -783,6 +785,15 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let signature = header.signature;
+        // This primitive uses the user's operation span for bounds failures.
+        // Selection still comes from the checked standard declaration; a
+        // function pointer to the method enters its ordinary forwarding body.
+        let target = match (&target, signature.list_operation) {
+            (Call::Function(_), Some(operation @ crate::ir::ListOperation::Remove { .. })) => {
+                Call::Builtin(crate::ir::Builtin::ListOperation(operation))
+            }
+            _ => target,
+        };
         let base = self.active_arguments.len();
         let mut values = Vec::new();
         let mut stopped = false;

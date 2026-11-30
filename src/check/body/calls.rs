@@ -207,6 +207,15 @@ impl FunctionChecker<'_> {
             ListOperation::Pop { some, none } => {
                 return self.pop_list_member(&place, referent, (some, none), output, span);
             }
+            ListOperation::Remove { swap } => {
+                return self.remove_list_member(
+                    &place,
+                    referent,
+                    value.expect("checked index"),
+                    swap,
+                    span,
+                );
+            }
             ListOperation::Clear => {
                 return self.clear_list_members(&place, referent, span);
             }

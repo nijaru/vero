@@ -4,6 +4,8 @@ mod indexing;
 mod list_clear;
 #[path = "semantics/list_pop.rs"]
 mod list_pop;
+#[path = "semantics/list_remove.rs"]
+mod list_remove;
 #[path = "semantics/option.rs"]
 mod option;
 #[path = "semantics/option_ok_or.rs"]

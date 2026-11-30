@@ -585,7 +585,10 @@ projections remain outside the baseline.
    owner and separates its loans from the list's peers; when order is unknown
    it cannot narrow which backing left. Direct `List.clear` destroys the
    members in order while keeping the list's reservation; it does not reclaim
-   the backing loan of an owner already extracted or refused. A generic drain
+   the backing loan of an owner already extracted or refused. `remove` shifts
+   later slots left, while `swap_remove` fills the gap with the last member.
+   Both transfer the selected owner and check bounds before changing the list.
+   The row-store's full lending and Array routes are still separate. A generic drain
    of `List[Lease[T]]` checks opaque payload cleanup on early exits. Ordinary calls preserve
    disjoint exclusive payloads across recheckout for two known members with
    closed optional slots and no hooks, including after handled fallible

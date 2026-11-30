@@ -2300,6 +2300,18 @@ may stay live across it. A direct clear of an exact list retires that list's
 member loans, not loans in owners already extracted or returned on refusal.
 A plain wrapper signature does not expose this empty-list postcondition.
 
+`List.remove(index)` extracts the actual element and shifts later elements left
+in order. `List.swap_remove(index)` fills the hole with the former last element,
+unless the selected element was already last. Neither allocates, shrinks
+capacity, copies an element as a source-language value, or runs its destructor.
+Both trap on a negative or out-of-bounds index, after evaluating the index
+and before forming its element address. A live list view or element loan
+blocks both operations. Direct calls on an exact list with a known ordered
+population separate the selected member's loans from its peers for literal
+indices. For dynamic indices or unknown order, the checker can partition the
+actual owner from the remaining members without identifying a single backing
+to release. An ordinary wrapper need not expose that same postcondition.
+
 List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
 methods. The List methods forward through a view of the same storage. They
 return None for negative, high or empty-sequence indices before forming any
@@ -2767,8 +2779,7 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. `List.remove`, `List.swap_remove`, the
-[named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
+change it. The [named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
 [general affine managed handle APIs](spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability) are
 separate from the implemented text-specific backing. The specification selects
 `dyn` trait objects and erased callables; their storage and dispatch are not
