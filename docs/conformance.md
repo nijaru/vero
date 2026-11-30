@@ -715,6 +715,17 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `58e5ab0`, macOS arm64 passed all 1,177 locked workspace tests in both
+debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
+standalone runtime formatting and strict Clippy, local docs checks, and the
+records CLI passed. Both profiles checked and ran the staged
+[mutable diagnostic fixtures](../tests/fixtures/borrowed_lease_mutable_diagnostics/)
+with unchanged output for direct, owned-control, explicit-child, and joint-port
+routes. The first three now release both recovered owners explicitly. The
+checker-only probes still reject use of a moved parent (`B001`) and conflicting
+access to the retained diagnostic or pool backing (`B002`). No compiler or
+runtime change. Linux and Miri were not rerun.
+
 At `e0b4edd`, macOS arm64 passed all 1,177 locked workspace tests in both
 debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
 standalone runtime formatting and strict Clippy, local docs checks, and the
