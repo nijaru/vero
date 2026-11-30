@@ -721,6 +721,18 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `03fd7c8`, macOS arm64 passed all 1,189 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy, local docs checks, and the records CLI
+passed. Both baseline CLIs at `1c02485` rejected the nested opaque observer
+with `B002` and the opaque List-pop hook with `T010`. Both new profiles ran
+the isolated routes and the [combined fixture](../tests/fixtures/drop/cleanup_hidden_actuals.vro)
+with exact output, including actual callback publication and the surviving
+List member. Checker-only mutations still report `B002` at `alternate`
+before cleanup or while the callback's new backing is live. The explicit-release
+collection output is unchanged. Metadata-address routing is unchanged. No
+runtime or language-contract change. Linux and Miri were not rerun.
+
 At `e51b632`, macOS arm64 passed all 1,187 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records CLI
