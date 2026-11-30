@@ -715,6 +715,18 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `7d427c0`, macOS arm64 passed all 1,177 locked workspace tests in both
+debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
+standalone runtime formatting and strict Clippy, local docs checks, and the
+records CLI passed. Both profiles checked and ran the staged
+[imported recovery fixtures](../tests/fixtures/borrowed_lease_recovery/)
+with unchanged output, including direct, nested, packaged, and distinct-owner
+routes. The shared-control variants ran in the semantic suite. Checkout while a
+lease is retained and backing mutation after release still reject with `B002`
+in checker-only probes. A separate native control verifies same-type recovery
+with non-publishing disposal of the unused state. No compiler or runtime change.
+Linux and Miri were not rerun.
+
 At `69650cc`, macOS arm64 passed all 1,176 locked workspace tests in both
 debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
 standalone runtime formatting and strict Clippy, local docs checks, and the
