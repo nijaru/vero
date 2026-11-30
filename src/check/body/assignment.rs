@@ -87,7 +87,7 @@ impl FunctionChecker<'_> {
         })?;
         self.writable_storage(place, target.span)?;
         self.replacement_available(place, target.span)?;
-        self.check_drop_descriptor_write(place, &target.ty, target.span)?;
+        self.check_drop_write(place, &target.ty, target.span)?;
         // Reject self-retention at the store boundary before its held DATA
         // also manifests as a conflicting access to the displaced owner.
         self.check_storage_retention(

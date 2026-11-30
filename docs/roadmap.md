@@ -565,8 +565,8 @@ projections remain outside the baseline.
    appends and forwarding the list through a single whole-owner `T -> T`
    interface. General List-to-List interfaces do not promise membership or
    order. Larger inventories and custom cleanup effects need further proof.
-   Direct descriptor assignment, List insertion, and initialized exchange in
-   a destructor now reject possible loan publication into surviving storage.
+   Direct assignment, including aggregate and opaque slots, List insertion,
+   and initialized exchange reject possible loan publication into surviving storage.
    The standalone Result and Option pool controls release explicitly. So
    do record and tuple extraction, imported recovery, shared-control, and
    diagnostic tests for borrowed, observing, mutable plain-data, and
@@ -580,9 +580,9 @@ projections remain outside the baseline.
    check writable reach through prepared arguments, including embedded
    exclusive descriptors. The generic choice, collection, and lending
    tests use resident pools for opaque disposal and retry: ending a lease
-   releases access to the pool, not an owned item. The old publishing Pool
-   is no longer needed. Qualify aggregate and opaque assignment enforcement
-   before retiring legacy implicit hook routing.
+   releases access to the pool, not an owned item. The shared publishing Pool
+   has been removed. Audit the remaining cleanup controls and retire implicit
+   hook publication routing without weakening ordinary call loan retention.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 

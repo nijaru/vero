@@ -10,29 +10,8 @@ use std::{borrow::Cow, collections::BTreeSet};
 
 impl FunctionChecker<'_> {
     pub(super) fn check_drop_write(&self, place: &Place, ty: &Ty, span: Span) -> Result<()> {
-        self.check_drop_write_if(place, ty, span, |ty| self.program.contains_borrow(ty))
-    }
-
-    pub(super) fn check_drop_descriptor_write(
-        &self,
-        place: &Place,
-        ty: &Ty,
-        span: Span,
-    ) -> Result<()> {
-        // Assignment migration covers resolved reference/view slots first.
-        // Aggregate and opaque assignments still use the legacy rules.
-        self.check_drop_write_if(place, ty, span, |ty| ty.borrow().is_some())
-    }
-
-    fn check_drop_write_if(
-        &self,
-        place: &Place,
-        ty: &Ty,
-        span: Span,
-        loan_bearing: impl FnOnce(&Ty) -> bool,
-    ) -> Result<()> {
         if !self.in_drop_hook()
-            || !loan_bearing(&self.inference.ty(ty))
+            || !self.program.contains_borrow(&self.inference.ty(ty))
             || self.destruction_local(place)
         {
             return Ok(());

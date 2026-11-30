@@ -2440,8 +2440,8 @@ Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules, including supplier-backed finite variant publication.
 Repeated/element and grounded-publication limits above also apply to hook interfaces.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is partly enforced. Direct reference and view assignments, as well as direct
-`List.push`, `List.try_push`, `replace`, and `swap`, reject in a hook when
+is partly enforced. Direct assignment (including aggregates and opaque
+parameters), `List.push`, `List.try_push`, `replace`, and `swap` reject in a hook when
 there may be a loan-bearing write to surviving storage. Exchange checks
 both destinations of `swap`. Local storage and fields of the dying owner
 can still hold borrowing values; external borrow-free slots can still be
@@ -2449,9 +2449,8 @@ modified. Named and `fnptr` calls also reject when an argument, including an
 owned record or collection, can reach surviving writable storage that may
 hold loans. Shared access does not expose writable descendants. The check
 uses the acquired argument types and reachable storage, not the callee body.
-Aggregate and opaque assignments and legacy implicit hook effects remain to
-be migrated. Interior-mutability and erased-callable routes are not yet
-implemented. Use explicit release to return a borrowing resource to
+The checker still tracks legacy implicit hook effects. Interior-mutability
+and erased-callable routes are not yet implemented. Use explicit release to return a borrowing resource to
 surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the

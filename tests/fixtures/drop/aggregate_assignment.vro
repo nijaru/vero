@@ -1,0 +1,26 @@
+struct Edit[origin a] { count: mut[a] i64 }
+
+impl[origin a] Drop for Edit[origin a] {
+    fn drop(self: mut Self) { deref self.count = deref self.count + 1 }
+}
+
+struct Stats { visits: i64 }
+struct Guard[origin a, T] { item: Result[T, i64], stats: mut[a] Stats }
+
+impl[origin a, T] Drop for Guard[origin a, T] {
+    fn drop(self: mut Self) {
+        var saved: Result[T, i64] = Err(0)
+        saved = replace(mut self.item, Err(0))
+        self.item = saved
+        deref self.stats = Stats {visits: self.stats.visits + 1}
+    }
+}
+
+fn main() -> Result[i64, IoError] {
+    var count = 0
+    var stats = Stats {visits: 0}
+    { let guard = Guard {item: Ok(Edit {count: mut count}), stats: mut stats} }
+    print_i64(stats.visits)?
+    print_i64(count)?
+    Ok(0)
+}

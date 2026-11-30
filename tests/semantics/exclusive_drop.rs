@@ -378,6 +378,70 @@ fn drop_can_assign_descriptors_in_dying_and_local_storage() {
     expect(&Command::new(binary).output().unwrap(), 0, b"14\n", b"");
 }
 
+#[test]
+fn drop_cannot_assign_borrowing_aggregates_or_opaque_values_to_surviving_slots() {
+    for (source, target) in [
+        (
+            r#"
+struct Row[origin d]{item:ref[d] i64}
+struct Guard[origin s,origin d]{out:mut[s] Row[origin d],data:ref[d] i64}
+impl[origin s,origin d] Drop for Guard[origin s,origin d]{
+    fn drop(self:mut Self){deref self.out=Row{item:self.data}}
+}
+fn main(){}
+"#,
+            "deref self.out",
+        ),
+        (
+            r#"
+struct Pool[T]{free:Result[T,i64]}
+struct AutoReturn[origin s,T]{pool:mut[s] Pool[T],item:Result[T,i64]}
+impl[origin s,T] Drop for AutoReturn[origin s,T]{
+    fn drop(self:mut Self){self.pool.free=replace(mut self.item,Err(0))}
+}
+fn main(){}
+"#,
+            "self.pool.free",
+        ),
+        (
+            r#"
+struct Guard[origin s,T]{out:mut[s] T,item:Result[T,void]}
+impl[origin s,T] Drop for Guard[origin s,T]{
+    fn drop(self:mut Self){
+        match replace(mut self.item,Err(())){Ok(value)=>{deref self.out=value},Err(_)=>{}}
+    }
+}
+fn main(){}
+"#,
+            "deref self.out",
+        ),
+    ] {
+        let error = vero::check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "B005", "{error:?}");
+        assert_eq!(
+            error.message,
+            "Drop cannot install a loan-bearing value in surviving storage"
+        );
+        let start = source.rfind(target).unwrap();
+        assert_eq!(
+            error.span.start..error.span.end,
+            start..start + target.len()
+        );
+    }
+}
+
+#[test]
+fn drop_can_assign_aggregates_in_dying_local_and_borrow_free_storage() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/drop/aggregate_assignment.vro"),
+        "drop-aggregate-assignment",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"1\n1\n", b"");
+}
+
 const DROP_CALL_HELPERS: &str = r#"
 struct Port[origin s,origin d]{slot:mut[s] ref[d] i64}
 fn assign[origin d](slot:mut ref[d] i64,data:ref[d] i64){deref slot=data}
