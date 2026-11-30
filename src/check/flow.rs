@@ -30,6 +30,7 @@ pub(super) struct Flow {
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
+    pub closures: BTreeMap<Span, usize>,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
@@ -40,9 +41,29 @@ pub(super) struct Flow {
     pub exits: BTreeMap<Span, Live>,
 }
 
+pub(super) struct ClosureSite<'s> {
+    pub syntax: &'s ast::Function,
+    pub flow: Flow,
+    pub sites: Vec<ClosureSite<'s>>,
+}
+
 impl Flow {
+    #[cfg(test)]
     pub fn resolve(function: &ast::Function) -> Result<Self> {
+        Self::with_closures(function).map(|(flow, _)| flow)
+    }
+
+    pub fn with_closures(function: &ast::Function) -> Result<(Self, Vec<ClosureSite<'_>>)> {
+        Self::resolve_scope(function, &|_| false)
+    }
+
+    fn resolve_scope<'s>(
+        function: &'s ast::Function,
+        is_outer: &dyn Fn(&str) -> bool,
+    ) -> Result<(Self, Vec<ClosureSite<'s>>)> {
         let mut resolver = Resolver {
+            is_outer,
+            closures: Vec::new(),
             flow: Self::default(),
             scopes: vec![BTreeMap::new()],
             loops: Vec::new(),
@@ -54,7 +75,7 @@ impl Flow {
         }
         resolver.block(&function.body)?;
         resolver.flow.next = resolver.next;
-        Ok(resolver.flow)
+        Ok((resolver.flow, resolver.closures))
     }
 
     // Remainder arity is known only after nominal field resolution. These
@@ -349,7 +370,7 @@ impl Flow {
                     self.expression(base, live)
                 }
             }
-            ExprKind::TypeForm(_) => live,
+            ExprKind::TypeForm(_) | ExprKind::Closure(_) => live,
             ExprKind::Binary(_, left, right) => {
                 let before_right = self.expression(right, live.clone());
                 // Short-circuiting also has an edge that skips the right side.
@@ -423,15 +444,17 @@ impl Flow {
     }
 }
 
-struct Resolver {
+struct Resolver<'s, 'scope> {
     flow: Flow,
+    is_outer: &'scope dyn Fn(&str) -> bool,
+    closures: Vec<ClosureSite<'s>>,
     scopes: Vec<BTreeMap<String, usize>>,
     loops: Vec<(Span, Option<String>, Option<ast::LoopStatement>)>,
     next: usize,
     pattern_bindings: BTreeMap<String, usize>,
 }
 
-impl Resolver {
+impl<'s> Resolver<'s, '_> {
     fn bind(&mut self, name: &str, mutable: bool, span: Span) {
         let id = self.next;
         self.next += 1;
@@ -504,7 +527,7 @@ impl Resolver {
 
     fn match_pattern(
         &mut self,
-        pattern: &ast::Pattern,
+        pattern: &'s ast::Pattern,
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
         match &pattern.kind {
@@ -542,7 +565,7 @@ impl Resolver {
 
     fn pattern(
         &mut self,
-        pattern: &ast::BindingPattern,
+        pattern: &'s ast::BindingPattern,
         mutable: bool,
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -585,7 +608,7 @@ impl Resolver {
 
     fn record_pattern(
         &mut self,
-        record: &ast::RecordPattern,
+        record: &'s ast::RecordPattern,
         mutable: bool,
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -605,7 +628,7 @@ impl Resolver {
         Ok(())
     }
 
-    fn block(&mut self, block: &ast::Block) -> Result<()> {
+    fn block(&mut self, block: &'s ast::Block) -> Result<()> {
         self.scopes.push(BTreeMap::new());
         for statement in &block.statements {
             match &statement.kind {
@@ -717,29 +740,35 @@ impl Resolver {
         Ok(())
     }
 
-    fn type_form(&mut self, ty: &ast::TypeExpr) {
+    fn use_root(&mut self, span: Span, name: &str) -> Result<()> {
+        if let Some(id) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
+            self.flow.uses.insert(span, *id);
+        } else if (self.is_outer)(name) {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("fn[] cannot capture outer local {name}"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn type_form(&mut self, ty: &ast::TypeExpr) -> Result<()> {
         match &ty.kind {
             ast::TypeExprKind::Tuple(items) => {
                 for item in items {
-                    self.type_form(item);
+                    self.type_form(item)?;
                 }
             }
             ast::TypeExprKind::Named { path, args } => {
-                if let Some(id) = self
-                    .scopes
-                    .iter()
-                    .rev()
-                    .find_map(|scope| scope.get(&path[0]))
-                {
-                    self.flow.uses.insert(ty.span, *id);
-                }
+                self.use_root(ty.span, &path[0])?;
                 for arg in args.iter().flatten() {
                     if let ast::TypeArg::Type(ty) = arg {
-                        self.type_form(ty);
+                        self.type_form(ty)?;
                     }
                 }
             }
-            ast::TypeExprKind::Reference { referent, .. } => self.type_form(referent),
+            ast::TypeExprKind::Reference { referent, .. } => self.type_form(referent)?,
             ast::TypeExprKind::FunctionPointer {
                 invocation,
                 params,
@@ -748,24 +777,38 @@ impl Resolver {
                 for bound in invocation.iter().flat_map(|domain| &domain.bounds) {
                     for arg in [&bound.subject, &bound.requirement] {
                         if let ast::TypeArg::Type(ty) = arg {
-                            self.type_form(ty);
+                            self.type_form(ty)?;
                         }
                     }
                 }
                 for ty in params {
-                    self.type_form(ty);
+                    self.type_form(ty)?;
                 }
-                self.type_form(result);
+                self.type_form(result)?;
             }
         }
+        Ok(())
     }
 
-    fn expression(&mut self, expression: &ast::Expr) -> Result<()> {
+    fn expression(&mut self, expression: &'s ast::Expr) -> Result<()> {
         match &expression.kind {
-            ExprKind::Name(name) => {
-                if let Some(id) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
-                    self.flow.uses.insert(expression.span, *id);
-                }
+            ExprKind::Name(name) => self.use_root(expression.span, name)?,
+            ExprKind::Closure(syntax) => {
+                // The child has fresh bindings and loop targets. Detect outer
+                // roots without snapshotting every binding at each literal.
+                let is_outer = |name: &str| {
+                    self.scopes
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key(name))
+                        || (self.is_outer)(name)
+                };
+                let (flow, sites) = Flow::resolve_scope(syntax, &is_outer)?;
+                self.closures.push(ClosureSite {
+                    syntax,
+                    flow,
+                    sites,
+                });
             }
             ExprKind::Borrow { place: inner, .. }
             | ExprKind::Deref(inner)
@@ -781,7 +824,7 @@ impl Resolver {
                     }
                 }
             }
-            ExprKind::TypeForm(ty) => self.type_form(ty),
+            ExprKind::TypeForm(ty) => self.type_form(ty)?,
             ExprKind::Binary(_, left, right) => {
                 self.expression(left)?;
                 self.expression(right)?;

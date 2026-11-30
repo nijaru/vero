@@ -3,6 +3,91 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn captureless_literals_keep_file_scope_and_independent_control_flow() {
+    let directory = Directory::new();
+    directory.write("plus.vro", "pub fn add(n: i64) -> i64 { n + 1 }");
+    directory.write(
+        "pointers.vro",
+        r#"
+import "plus.vro" as ops
+fn helper(n: i64) -> Result[i64, i64] {
+    if n == 0 { Err(9) } else { Ok(ops.add(n)) }
+}
+pub fn select(first: bool) -> fnptr(i64) -> Result[i64, i64] {
+    let value: bool = false
+    if first {
+        (fn[](value: i64) -> Result[i64, i64] {
+            let result = helper(value)?
+            return Ok(result)
+        })
+    } else {
+        fn[](value: i64) -> Result[i64, i64] { Ok(ops.add(value) + 1) }
+    }
+}
+"#,
+    );
+    let binary = directory.build(
+        r#"
+import "pointers.vro" as pointers
+fn main() {
+    let first = pointers.select(true)
+    let second = pointers.select(false)
+    let _ = print_i64(first(40).unwrap())
+    let _ = print_i64(second(40).unwrap())
+    match first(0) {
+        Ok(v) => { let _ = print_i64(v) },
+        Err(e) => { let _ = print_i64(e) },
+    }
+}
+"#,
+        "empty-environment",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"41\n42\n9\n",
+        b"",
+    );
+}
+
+#[test]
+fn captureless_literals_cannot_capture_or_jump_to_the_enclosing_scope() {
+    crate::rejected_at(
+        "fn helper(n: i64) -> i64 { n }
+fn take() -> fnptr() -> i64 {
+    let helper = 8
+    fn[]() -> i64 { helper(41) }
+}",
+        "T001",
+        "fn[] cannot capture outer local helper",
+        "helper(41)",
+    );
+    crate::rejected_at(
+        "fn bad() {
+    loop {
+        let pointer: fnptr() -> void = fn[]() -> void { break }
+        break
+    }
+}",
+        "T005",
+        "jump needs an enclosing loop",
+        "break }",
+    );
+    crate::rejected_at(
+        "fn bad[T](value: T) -> fnptr() -> i64 { fn[]() -> i64 { 41 } }",
+        "T010",
+        "requires a non-generic free function",
+        "fn[]() -> i64 { 41 }",
+    );
+    crate::rejected_at(
+        "fn bad() { let pointer = fn[]() -> i64 { 41 } }",
+        "T010",
+        "requires a known fnptr destination",
+        "fn[]() -> i64 { 41 }",
+    );
+}
+
+#[test]
 fn conditional_policy_relay_checks_saved_values_and_rejects_extra_effects() {
     let adapter = r#"
 fn adapt[T,E,F](convert: fnptr(E) -> F, result: Result[T,E]) -> Result[T,F] {

@@ -223,6 +223,19 @@ fn main() { run(true); run(false) }
 }
 
 #[test]
+fn map_err_accepts_a_typed_captureless_callback_and_cleans_up_the_actual_owners() {
+    let source = include_str!("../fixtures/result_recovery/captureless_map_err.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "map-err-inline");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n21\n20\n5\n31\n30\n33\n32\n",
+        b"",
+    );
+}
+
+#[test]
 fn map_err_keeps_success_and_callback_result_loans_on_their_own_arms() {
     let source = r#"
 struct Failure[origin a] { target: mut[a] i64 }

@@ -51,6 +51,23 @@ fn declaration<'a>(view: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
+fn captureless_literals_are_checked_but_not_interface_declarations() {
+    let directory = Directory::new();
+    let source = "pub fn step() -> fnptr(i64) -> i64 { fn[](n: i64) -> i64 { n + 1 } }";
+    directory.write("library.vro", source);
+    let view = json(inspect(&directory).arg("library.vro"));
+    let declarations = view["declarations"].as_array().unwrap();
+    assert_eq!(declarations.len(), 1, "{view}");
+    assert_eq!(declarations[0]["name"], "step");
+
+    let bad =
+        format!("{source}\nfn unused() -> fnptr() -> i64 {{ fn[]() -> i64 {{ missing() }} }}");
+    directory.write("library.vro", bad);
+    let stderr = rejection(inspect(&directory).arg("library.vro"), "N002:");
+    assert!(stderr.contains("missing"), "{stderr}");
+}
+
+#[test]
 fn symbolic_headers_and_properties_use_the_same_checked_facts_in_text_and_json() {
     let directory = Directory::new();
     directory.write(

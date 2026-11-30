@@ -25,6 +25,35 @@ fn pointer_inputs_bind_fresh_origins_and_outputs_preserve_their_relations() {
 }
 
 #[test]
+fn captureless_literals_lend_through_the_same_pointer_contract() {
+    let source = r#"
+fn callback() -> fnptr(ref i64) -> ref i64 {
+    fn[](input: ref i64) -> ref i64 { input }
+}
+fn main() {
+    var value: i64 = 41
+    let apply = callback()
+    let returned = apply(ref value)
+    let _ = print_i64(deref returned)
+    value = 42
+    let _ = print_i64(value)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "empty-environment-lending");
+    expect(&Command::new(binary).output().unwrap(), 0, b"41\n42\n", b"");
+    crate::rejected_at(
+        &source.replace(
+            "    let _ = print_i64(deref returned)\n    value = 42",
+            "    value = 42\n    let _ = print_i64(deref returned)",
+        ),
+        "B002",
+        "live loan",
+        "value = 42",
+    );
+}
+
+#[test]
 fn indirect_borrowing_keeps_direct_call_retention_and_fixed_origins() {
     for (declarations, body) in [
         (

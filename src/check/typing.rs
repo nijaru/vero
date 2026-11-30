@@ -1029,6 +1029,7 @@ impl Elaborator<'_> {
             ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,
+            ast::ExprKind::Closure(function) => self.closure_value(function, span, expected)?,
             ast::ExprKind::Bytes(_) => match expected {
                 Some(Ty::ByteView(origin)) => Ty::ByteView(*origin),
                 _ => Ty::ByteView(Origin::Static),

@@ -10,6 +10,7 @@ use crate::{
 enum Class {
     Word,
     Keyword,
+    Fn,
     Access,
     Open(char),
     Close(char),
@@ -242,8 +243,8 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Shl
         | Kind::Shr => Class::Operator,
         Kind::Ref | Kind::Mut => Class::Access,
-        Kind::Fn
-        | Kind::Impl
+        Kind::Fn => Class::Fn,
+        Kind::Impl
         | Kind::Trait
         | Kind::Pub
         | Kind::Struct
@@ -338,11 +339,13 @@ impl Writer {
                     false
                 }
                 Class::Dot if !prefix => false,
-                Class::Open('[') if previous == Class::Access => false,
+                Class::Open('[') if matches!(previous, Class::Access | Class::Fn) => false,
                 Class::Open('(') if previous == Class::Access => true,
                 Class::Open('(' | '[') => {
-                    matches!(previous, Class::Keyword | Class::Comma | Class::Colon)
-                        || (previous == Class::Operator && !previous_prefix)
+                    matches!(
+                        previous,
+                        Class::Keyword | Class::Fn | Class::Comma | Class::Colon
+                    ) || (previous == Class::Operator && !previous_prefix)
                 }
                 _ if matches!(previous, Class::Open(_)) => false,
                 _ if previous == Class::Dot => false,

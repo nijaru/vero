@@ -59,6 +59,17 @@ fn cli_formats_directory_sources_in_order_without_following_symlinks() {
 }
 
 #[test]
+fn formatting_keeps_captureless_literals_and_body_boundaries() {
+    let source = "fn apply(f:fnptr(i64)->i64)->i64{f(41)}\nfn main()->i64{apply(fn [] (n:i64)->i64{# step\nlet _=n; n+1})}";
+    let formatted = vero::format_source(source).unwrap();
+    assert!(formatted.contains("apply(fn[](n: i64) -> i64 {\n"));
+    assert!(formatted.contains("# step\n"));
+    assert!(formatted.contains("let _ = n;"));
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    assert!(vero::check_source(&formatted).is_ok());
+}
+
+#[test]
 fn formatting_keeps_derive_lists_and_attribute_comments() {
     let source = "@derive (\nCopy, # property\n) # derive\n@must_use pub struct Row{}";
     let formatted = vero::format_source(source).unwrap();

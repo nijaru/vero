@@ -93,6 +93,7 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
+    #[cfg(test)]
     pub fn resolve(
         program: &CheckedProgram,
         names: &Names<'_>,
@@ -100,7 +101,24 @@ impl Prepared {
         function: usize,
         syntax: &ast::Function,
     ) -> Result<Self> {
-        let mut flow = Flow::resolve(syntax)?;
+        Self::with_flow(
+            program,
+            names,
+            module,
+            function,
+            syntax,
+            Flow::resolve(syntax)?,
+        )
+    }
+
+    pub fn with_flow(
+        program: &CheckedProgram,
+        names: &Names<'_>,
+        module: usize,
+        function: usize,
+        syntax: &ast::Function,
+        mut flow: Flow,
+    ) -> Result<Self> {
         let (typing, numbers) =
             Typing::resolve(program, names, module, function, syntax, &mut flow)?;
         flow.liveness(
@@ -1189,6 +1207,7 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::ContextualCase(_) => self.construct(&[], span)?,
+            ast::ExprKind::Closure(_) => unreachable!("checked function value"),
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))

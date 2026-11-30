@@ -6,6 +6,7 @@ mod builtin_header;
 mod call_header;
 mod callable;
 mod classify;
+mod closures;
 mod drop;
 mod entry;
 mod families;
@@ -477,7 +478,8 @@ pub(crate) fn check_modules(
         }
         None => None,
     };
-    let (function_drafts, warnings) = bodies::check(&program, &names, &functions)?;
+    let flows = closures::resolve(&mut program, &names, &mut functions)?;
+    let (function_drafts, warnings) = bodies::check(&program, &names, &functions, flows)?;
     program.functions = function_drafts;
     program.warnings = warnings;
     ir::instances::validate_recursion(&program)?;

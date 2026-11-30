@@ -111,6 +111,22 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     }
                     push(Node::Expr(base));
                 }
+                ExprKind::Closure(function) => {
+                    for bound in &function.bounds {
+                        argument(&bound.subject);
+                        argument(&bound.requirement);
+                    }
+                    for param in &function.params {
+                        push(Node::Type(&param.ty));
+                        if let Some(default) = &param.default {
+                            push(Node::Expr(default));
+                        }
+                    }
+                    if let Some(result) = &function.result {
+                        push(Node::Type(result));
+                    }
+                    push(Node::Block(&function.body));
+                }
                 ExprKind::TypeForm(ty) => push(Node::Type(ty)),
                 ExprKind::Call { callee, args, .. } => {
                     push(Node::Expr(callee));

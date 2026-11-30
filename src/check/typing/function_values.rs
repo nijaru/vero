@@ -7,10 +7,28 @@ use crate::{
         origins::{Bounds, Origin, Owner},
         parameters::{Argument, TypeRequirement},
     },
-    source::Result,
+    source::{Diagnostic, Result, Span},
 };
 
 impl Elaborator<'_> {
+    pub(super) fn closure_value(
+        &mut self,
+        syntax: &ast::Function,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Ty> {
+        let expected = expected.map(|ty| self.resolved(ty));
+        if !matches!(expected, Some(Ty::FunctionPointer(_))) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "fn[] currently requires a known fnptr destination",
+            ));
+        }
+        let function = self.flow.closures[&syntax.span];
+        self.declared_function_value(function, None, None, span, expected.as_ref())
+    }
+
     pub(super) fn function_value(
         &mut self,
         syntax: &ast::Expr,
@@ -47,17 +65,30 @@ impl Elaborator<'_> {
                     _ => return Ok(None),
                 }
             };
+        let arguments = if prefix.is_some() {
+            path.arguments_for(path.names.len())
+        } else {
+            path.arguments(path.names.len(), span)?
+        };
+        self.declared_function_value(function, arguments, prefix, span, expected)
+            .map(Some)
+    }
+
+    fn declared_function_value(
+        &mut self,
+        function: usize,
+        arguments: Option<&[ast::TypeArg]>,
+        prefix: Option<TypeUse>,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Ty> {
         let (header, mut application) = CallHeader::source(
             self.values.program,
             self.values.names,
             self.values.module,
             self.values.function,
             function,
-            if prefix.is_some() {
-                path.arguments_for(path.names.len())
-            } else {
-                path.arguments(path.names.len(), span)?
-            },
+            arguments,
             self.values.program.signatures[function].params.len(),
             false,
             ApplicationKind::Value,
@@ -218,6 +249,6 @@ impl Elaborator<'_> {
                 prefix,
             },
         );
-        Ok(Some(ty))
+        Ok(ty)
     }
 }

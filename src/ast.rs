@@ -521,6 +521,8 @@ pub enum ExprKind {
         base: Box<Expr>,
         arguments: BracketArgs,
     },
+    // Explicitly empty environment; the function span is the literal identity.
+    Closure(Box<Function>),
     // Unambiguous reference-origin and function-pointer signature syntax only.
     TypeForm(TypeExpr),
     Call {

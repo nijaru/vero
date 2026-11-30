@@ -722,8 +722,8 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, closures, and general callable bounds remain
-unsupported. [Trait bounds](#trait-methods-and-associated-types) can constrain
+Recursively parameterized data, capturing closures, and general callable bounds
+remain unsupported. [Trait bounds](#trait-methods-and-associated-types) can constrain
 function type parameters. Trait method calls still need a known nominal receiver,
 even if its arguments are rigid parameters. Finite borrowing function-pointer values
 are implemented as described [below](#function-values).
@@ -1049,7 +1049,20 @@ generic functions select one type instantiation per binding, inferred from conte
 or written explicitly, such as `let f: fnptr(i64) -> i64 = identity` or
 `let f = identity[i64]`. A later call does not reinstantiate that binding.
 Pointers can be stored in fields, passed through generic helpers, and returned.
-Taking a bound method still requires an explicit closure, which is not implemented.
+
+A typed `fn[]` literal converts to a known compatible `fnptr` where it is used:
+
+```vero
+fn apply(step: fnptr(i64) -> i64, value: i64) -> i64 { step(value) }
+fn answer() -> i64 { apply(fn[](n: i64) -> i64 { n + 1 }, 41) }
+```
+
+Write the parameter and result types, with no parameter defaults, inside a free
+function with no type or origin parameters. The literal can use declarations and
+imports from its defining file but cannot capture enclosing locals. Its `return`,
+`?`, and loops belong to the literal, not to the enclosing function. The literal
+adds no environment or source declaration. An unannotated local with no `fnptr`
+context, nonempty captures, and bound method values remain unsupported.
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
@@ -1328,7 +1341,7 @@ Excess receiver shells may dereference to the declared type under access checks.
 Readonly paths never grant exclusive authority; borrowed affine referents cannot be
 extracted. Returned loans follow the adjusted referent, not a temporary receiver slot.
 Taking an owned receiver acquires at `value.method()`; `(move value).method()` remains
-explicit syntax. A bound method value needs a closure, which is not implemented.
+explicit syntax. A bound method value needs a capturing closure, which is not implemented.
 
 ### Trait methods and associated types
 
@@ -1530,7 +1543,8 @@ nonstatic view: the result now follows the view. Name an explicit static result
 to preserve independence. A local reference to a descriptor containing static data
 still contributes its nonstatic storage origin; `T: origin static` does not make its slot
 static. These are the [accepted named-interface defaults](spec/02-ownership-and-borrowing.md#origins-elision-and-variance);
-closure/environment fallback remains unimplemented with closures themselves.
+closure/environment fallback is not needed by the supported empty environment and
+is not implemented for captures.
 Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Shared borrowing of a non-place value, such as `inspect(&1)`,
 materializes an owner for the current full expression. A view binding cannot retain
@@ -1994,8 +2008,8 @@ storage, pointer parameters, and results of other calls do not carry it.
 An origin-bearing result may need an explicit method type argument and a
 fixed-origin pointer. The concrete error can contain an owner with borrowed
 state and custom Drop; its loans and cleanup still follow the actual value.
-Use a consuming `match` when the handler needs other owners. Closures are
-not supported on this route.
+An inline [typed `fn[]`](#function-values) can map concrete errors through the same
+pointer contract. Use a consuming `match` when the handler needs other owners.
 
 ## Numbers and conversions
 

@@ -114,6 +114,10 @@ impl Plan {
 
     fn function_header(&mut self, function: &crate::ast::FunctionHeader, tokens: &Tokens) {
         self.before.insert(function.span.start);
+        self.callable_header(function, tokens);
+    }
+
+    fn callable_header(&mut self, function: &crate::ast::FunctionHeader, tokens: &Tokens) {
         for param in &function.params {
             self.ty(&param.ty, tokens);
             if let Some(default) = &param.default {
@@ -339,6 +343,10 @@ impl Plan {
                         self.expr(term, tokens);
                     }
                 }
+            }
+            ExprKind::Closure(function) => {
+                self.callable_header(&function.header, tokens);
+                self.block(&function.body, tokens);
             }
             ExprKind::TypeForm(ty) => self.ty(ty, tokens),
             ExprKind::Binary(op, left, right) => {

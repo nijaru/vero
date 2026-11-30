@@ -818,9 +818,20 @@ impl<'a> Parser<'a> {
         self.bump(); // fn
         self.newlines();
         let (name, _) = self.name()?;
-        let (parameters, mut bounds) = self.generic_binders()?;
+        let (parameters, bounds) = self.generic_binders()?;
+        self.callable_header(start, name, public, parameters, bounds)
+    }
+
+    fn callable_header(
+        &mut self,
+        start: Span,
+        name: String,
+        public: bool,
+        parameters: Vec<TypeArg>,
+        mut bounds: Vec<GenericBound>,
+    ) -> Result<FunctionHeader> {
         self.newlines();
-        self.expect(&Kind::LParen, "'(' after function name or parameters")?;
+        self.expect(&Kind::LParen, "'(' before parameters")?;
         self.newlines();
         let mut params = Vec::new();
         while !self.at(&Kind::RParen) {
@@ -2044,6 +2055,22 @@ impl<'a> Parser<'a> {
                 return Ok(Expr {
                     kind: ExprKind::ContextualCase(name),
                     span: start.join(end),
+                });
+            }
+            Kind::Fn => {
+                self.bump();
+                self.newlines();
+                self.expect(&Kind::LBracket, "'[' for explicit closure captures")?;
+                self.newlines();
+                self.expect(&Kind::RBracket, "']' for an empty closure environment")?;
+                let mut header =
+                    self.callable_header(start, "<closure>".into(), false, vec![], vec![])?;
+                self.newlines();
+                let body = self.block()?;
+                header.span = start.join(body.span);
+                return Ok(Expr {
+                    span: header.span,
+                    kind: ExprKind::Closure(Box::new(Function { header, body })),
                 });
             }
             Kind::For => {
