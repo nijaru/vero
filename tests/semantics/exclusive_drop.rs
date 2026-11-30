@@ -378,6 +378,111 @@ fn drop_can_assign_descriptors_in_dying_and_local_storage() {
     expect(&Command::new(binary).output().unwrap(), 0, b"14\n", b"");
 }
 
+const DROP_CALL_HELPERS: &str = r#"
+struct Port[origin s,origin d]{slot:mut[s] ref[d] i64}
+fn assign[origin d](slot:mut ref[d] i64,data:ref[d] i64){deref slot=data}
+fn install[origin s,origin d](port:Port[origin s,origin d],data:ref[d] i64){assign(port.slot,data)}
+fn observe[origin d](slot:mut ref[d] i64){}
+fn stop[origin d](slot:mut ref[d] i64)->never{loop{}}
+fn inspect[T](slot:mut T){}
+fn discard[T](owner:T){}
+"#;
+
+fn assert_drop_call_blocked(source: &str, call: &str) {
+    let error = vero::check_source(source)
+        .err()
+        .unwrap_or_else(|| panic!("accepted {call}"));
+    assert_eq!(error.code, "B005", "{call}: {error:?}");
+    assert_eq!(
+        error.message,
+        "Drop call cannot expose surviving writable storage that may hold loans"
+    );
+    let start = source.rfind(call).unwrap();
+    assert_eq!(error.span.start..error.span.end, start..start + call.len());
+}
+
+#[test]
+fn drop_calls_cannot_expose_surviving_writable_loan_slots() {
+    for (fields, setup, call) in [
+        (
+            "port:mut[s] ref[d] i64,data:ref[d] i64",
+            "",
+            "assign(mut deref self.port,self.data)",
+        ),
+        ("port:mut[s] ref[d] i64", "", "observe(mut deref self.port)"),
+        (
+            "port:mut[s] ref[d] i64",
+            "let callback:fnptr(mut ref[d] i64)->void=observe;",
+            "callback(mut deref self.port)",
+        ),
+        (
+            "port:mut[s] ref[d] i64,data:ref[d] i64",
+            "",
+            "install(Port{slot:mut deref self.port},self.data)",
+        ),
+        ("port:Port[origin s,origin d]", "", "inspect(mut self.port)"),
+        ("port:mut[s] ref[d] i64", "", "stop(mut deref self.port)"),
+    ] {
+        let source = format!(
+            r#"
+{DROP_CALL_HELPERS}
+struct Guard[origin s,origin d]{{{fields}}}
+impl[origin s,origin d] Drop for Guard[origin s,origin d]{{fn drop(self:mut Self){{{setup}{call}}}}}
+fn main(){{}}
+"#
+        );
+        assert_drop_call_blocked(&source, call);
+    }
+
+    // A terminal operand never invokes the enclosing call. Its own cleanup
+    // and effects are still checked normally.
+    vero::check_source(&format!(
+        r#"
+{DROP_CALL_HELPERS}
+struct Guard[origin s,origin d]{{port:mut[s] ref[d] i64}}
+impl[origin s,origin d] Drop for Guard[origin s,origin d]{{fn drop(self:mut Self){{assign(mut deref self.port,loop{{}})}}}}
+fn main(){{}}
+"#
+    ))
+    .unwrap();
+}
+
+#[test]
+fn drop_calls_require_a_bound_on_opaque_writable_reach() {
+    for (header, body, call) in [
+        (
+            "struct Guard[T]{value:T};impl[T] Drop for Guard[T]",
+            "inspect(mut self.value)",
+            "inspect(mut self.value)",
+        ),
+        (
+            "struct Guard[T]{value:Result[T,void]};impl[T] Drop for Guard[T]",
+            "match replace(mut self.value,Err(())){Ok(value)=>{discard(value)},Err(_)=>{}}",
+            "discard(value)",
+        ),
+        (
+            "struct Guard[T:Copy,origin s]{port:mut[s] T};impl[T:Copy,origin s] Drop for Guard[T,origin s]",
+            "inspect(mut deref self.port)",
+            "inspect(mut deref self.port)",
+        ),
+    ] {
+        let source = format!(
+            "{DROP_CALL_HELPERS}\n{header}{{fn drop(self:mut Self){{{body}}}}}\nfn main(){{}}"
+        );
+        assert_drop_call_blocked(&source, call);
+    }
+}
+
+#[test]
+fn drop_calls_can_use_dying_local_shared_and_borrow_free_storage() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/drop/transitive_calls.vro"),
+        "drop-safe-call-reach",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"17\n19\n", b"");
+}
+
 #[test]
 fn drop_cannot_exchange_loan_bearing_surviving_slots() {
     for (body, destination) in [

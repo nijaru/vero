@@ -2402,7 +2402,7 @@ List append. Every possible address must be local to destruction: a local,
 a temporary, or a projection of the original dying receiver referent. A
 stored descriptor's referent is not part of that dying owner. Unknown or
 missing addresses cannot prove locality. This does not yet check aggregate
-or opaque assignment or transitive call reach.
+or opaque assignment. Source calls check writable reach separately.
 
 Type-informed liveness keeps target descriptors live across a returning RHS,
 but does not retain a skipped target's demand across a nonreturning one.
@@ -2505,6 +2505,18 @@ including phantom/permuted binders. Preparation follows that descriptor into cur
 contents and still checks embedded referent authority. Before checked effects run,
 only this invocation's prepared receiver copy is retired, matching source-call
 activation; enclosing preparations and actual loans remain held.
+
+For named and `fnptr` source calls in a hook, `functions.rs` runs the
+publication guard after argument activation and coercion, including when
+the result type is uninhabited. The guard follows exclusive descriptors
+through the prepared value and through writable slots proved exact and
+local to destruction. Shared access stops the walk. Typed absence can
+exclude an embedded descriptor; it cannot make a surviving writable slot
+safe. An opaque family can hide exclusive descriptors unless its public
+bound rules them out. `Copy` excludes that hidden writable reach but does
+not make a surviving `mut T` slot borrow-free. This guard does not use the
+callee body, or replace the precise checks for direct List operations and
+initialized exchange. Implicit nested hooks still use legacy effect routing.
 
 A public hook on an eligible optional sum can itself have finite continuing-slot
 fates. Its `HookContents` destruction stage checks possible disposal of current

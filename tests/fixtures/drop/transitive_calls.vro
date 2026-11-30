@@ -1,0 +1,74 @@
+import std.option
+
+struct Port[origin s, origin d] {
+    slot: mut[s] ref[d] i64,
+}
+
+fn assign[origin d](slot: mut ref[d] i64, value: ref[d] i64) {
+    deref slot = value
+}
+
+fn install[origin s, origin d](port: Port[origin s, origin d], value: ref[d] i64) {
+    assign(port.slot, value)
+}
+
+fn add(slot: mut i64, value: i64) {
+    deref slot = deref slot + value
+}
+
+fn read[origin s, origin d](port: ref Port[origin s, origin d]) -> i64 {
+    deref deref port.slot
+}
+
+fn discard[T](value: T) {}
+fn inspect[T](slot: mut T) {}
+
+struct Guard[origin d, origin c, origin s] {
+    slot: ref[d] i64,
+    next: ref[d] i64,
+    count: mut[c] i64,
+    outside: Port[origin s, origin d],
+}
+
+impl[origin d, origin c, origin s] Drop for Guard[origin d, origin c, origin s] {
+    fn drop(self: mut Self) {
+        install(Port {slot: mut self.slot}, self.next)
+        var local = self.slot
+        let update: fnptr(mut ref[d] i64, ref[d] i64) -> void = assign
+        update(mut local, self.next)
+        let old = read(ref self.outside)
+        let callback: fnptr(mut i64, i64) -> void = add
+        callback(mut deref self.count, deref self.slot + deref local + old)
+        let absent: Option[Port[origin s, origin d]] = .None
+        discard(absent)
+    }
+}
+
+struct CopyGuard[T: Copy, origin c] {
+    item: T,
+    count: mut[c] i64,
+}
+
+impl[T: Copy, origin c] Drop for CopyGuard[T, origin c] {
+    fn drop(self: mut Self) {
+        discard(self.item)
+        inspect(mut self.item)
+        add(mut deref self.count, 2)
+    }
+}
+
+fn main() -> Result[i64, IoError] {
+    let original = 3
+    let next = 7
+    var count = 0
+    var outside = ref original
+    {
+        let guard = Guard {slot: ref original, next: ref next, count: mut count, outside: Port {slot: mut outside}}
+    }
+    print_i64(count)?
+    {
+        let guard = CopyGuard {item: ref original, count: mut count}
+    }
+    print_i64(count)?
+    Ok(0)
+}

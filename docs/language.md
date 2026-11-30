@@ -2444,9 +2444,14 @@ is partly enforced. Direct reference and view assignments, as well as direct
 there may be a loan-bearing write to surviving storage. Exchange checks
 both destinations of `swap`. Local storage and fields of the dying owner
 can still hold borrowing values; external borrow-free slots can still be
-modified. Aggregate and opaque assignments and transitive call checks
-remain to be migrated. Use explicit release to return
-a borrowing resource to surviving storage.
+modified. Named and `fnptr` calls also reject when an argument, including an
+owned record or collection, can reach surviving writable storage that may
+hold loans. Shared access does not expose writable descendants. The check
+uses the acquired argument types and reachable storage, not the callee body.
+Aggregate and opaque assignments and legacy implicit hook effects remain to
+be migrated. Interior-mutability and erased-callable routes are not yet
+implemented. Use explicit release to return a borrowing resource to
+surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending

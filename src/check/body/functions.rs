@@ -903,11 +903,14 @@ impl FunctionChecker<'_> {
             })
             .collect::<crate::source::Result<Vec<_>>>()?;
         let output_ty = header.ty(&signature.result);
-        if !values
+        let invoked = values
             .iter()
-            .all(|operand| self.program.inhabited(&operand.value.ty))
-            || !self.program.inhabited(&output_ty)
-        {
+            .all(|operand| self.program.inhabited(&operand.value.ty));
+        if invoked && signature.list_operation.is_none() {
+            // A terminal result can still perform writes before it stops.
+            self.check_drop_call(&values, span)?;
+        }
+        if !invoked || !self.program.inhabited(&output_ty) {
             self.active_arguments.truncate(base);
             let mut invocation = self.invocation(target, values, output_ty, span);
             if let ExprKind::Call {

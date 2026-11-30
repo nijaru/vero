@@ -575,9 +575,11 @@ projections remain outside the baseline.
    than publishing loans from cleanup. Field and packed-collection
    publication tests use ordinary consuming calls alongside independent
    scalar cleanup controls. Generic and hidden-descriptor tests likewise
-   separate direct publication from cleanup. Migrate the remaining publishing
-   fixtures as aggregate/opaque assignment and transitive call enforcement
-   are added.
+   separate direct publication from cleanup. Named and `fnptr` calls now
+   check writable reach through prepared arguments, including embedded
+   exclusive descriptors. Migrate the remaining publishing fixtures as
+   aggregate and opaque assignment enforcement is added. Keep legacy
+   implicit hook routing until the replacement gates are qualified.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
    family domains and rejected-candidate cleanup before retry.
 
