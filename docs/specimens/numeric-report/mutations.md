@@ -229,7 +229,8 @@ Use [the application loader and path control](application/README.md) with the
   user methods have their stated effects, not a synthesized transaction.
 - Keep an abandoned reservation through guard cleanup, invoke the operation after
   RHS try, or dispose the target/owned RHS twice. Cancel before crossed cleanup;
-  retain completed trace effects and actual borrowing, including Drop publication.
+  retain completed trace effects and loans kept by ordinary stores. Cleanup
+  remains non-publishing.
 - Force ShlAssign's Rhs default onto a typed u64 count for u8, permit floating
   remainder/bitwise assignment, or infer automatic forwarding through references.
   Primitive availability matches the binary operators; no extra operation is implied.

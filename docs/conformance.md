@@ -721,6 +721,18 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `e333686`, macOS arm64 passed all 1,192 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy, local docs checks, and the records CLI
+passed. Both profiles matched baseline output for selected List pops and
+absent/present member cleanup, kept all three exact `B002` diagnostics, and
+ran the hidden-actual and explicit-release controls unchanged. A scratch probe
+without the old hook selector passed all 1,189 prior tests. Separately disabling
+shape invalidation let the stale-order mutation check; it was not executed.
+The bounded model now distinguishes non-publishing disposal from retention
+after an ordinary consuming store. No runtime or language-contract change.
+Linux and Miri were not rerun.
+
 At `03fd7c8`, macOS arm64 passed all 1,189 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
 runtime formatting and strict Clippy, local docs checks, and the records CLI

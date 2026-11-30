@@ -367,8 +367,8 @@ can retain an affine opaque occurrence, including an unbounded input population.
 cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
-Under the legacy hook effect model, occurrences with owned hooks still invalidate
-tags and writable contents. Loans in surviving slots remain. There is no ready-on-void or
+Occurrences with owned hooks still need ready inputs. Possible writes can
+invalidate tags and container shape. Loans in surviving slots remain. There is no ready-on-void or
 release-on-Drop promise. Unqualified reference inventories and possibly retained affine
 outputs do not qualify for this occurrence-isolation rule.
 
@@ -1503,7 +1503,7 @@ through Result and `?`, without Copy/static bounds or a ban on Drop. Every eligi
 supplier contributes its full graph, loans, guards, and call obligations.
 Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
 projecting T or rechecking its specialized body. Its outer call still checks the
-actual input envelope and applies legacy implicit hook effects. Mutable generic helpers
+actual input envelope and accounts for cleanup and any ordinary caller-slot effects. Mutable generic helpers
 may also forward, insert into, and exchange a whole `List[T]`, including supported
 known Exclusive member graphs and nested whole-T collections within the limits above.
 Complete population updates keep every eligible supplier, rather than a private
@@ -2439,8 +2439,9 @@ elided receiver origin. Conditional/specialized implementations are unsupported.
 Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules.
 The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is partly enforced. Direct assignment (including aggregates and opaque
-parameters), `List.push`, `List.try_push`, `replace`, and `swap` reject in a hook when
+is enforced on the implemented store and call paths. Direct assignment
+(including aggregates and opaque parameters), `List.push`, `List.try_push`,
+`replace`, and `swap` reject in a hook when
 there may be a loan-bearing write to surviving storage. Exchange checks
 both destinations of `swap`. Local storage and fields of the dying owner
 can still hold borrowing values; external borrow-free slots can still be
@@ -2592,7 +2593,7 @@ remain plain.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is partly enforced, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is enforced on supported store and call paths, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Erased trait objects and explicit-slot pipes are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
 | Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
