@@ -754,10 +754,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 82b32ac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, and direct nominal invocation |
-| Linux arm64 | 82b32ac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 82b32ac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 6a8cdac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, and borrowed sort |
+| Linux arm64 | 6a8cdac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 6a8cdac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `6a8cdac`, all three routes passed 1,253 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [borrowed sort fixture](../tests/fixtures/function_values/borrowed_sort/main.vro)
+infers the sort's data origin from the typed comparator without fixing either
+invocation origin. Refusal leaves a partial permutation. The retry sorts in the
+opposite order while the refusal stays live, and the row list drops before the
+caller uses the retained key. Both profiles print `40\n30\n11\nC\nABC!`, with
+no final newline. Moving growth of the key's backing before its last use fails
+`vero check` with `B002`. A checker unit test verifies that a failed adaptation
+leaves no tentative origin link. The error is a concrete borrowing type, not
+an opaque `E`. Miri was not rerun.
 
 At `82b32ac`, all three routes passed 1,251 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
