@@ -78,6 +78,40 @@ fn nominal_calls_need_a_public_receiver_and_respect_live_loans() {
 }
 
 #[test]
+fn quantified_comparator_infers_the_older_error_origin_across_sort_and_retry() {
+    let algorithm = include_str!("../fixtures/function_values/borrowed_sort/algorithm.vro");
+    let source = include_str!("../fixtures/function_values/borrowed_sort/main.vro");
+    let directory = Directory::new();
+    directory.write("algorithm.vro", algorithm);
+    let binary = directory.build(source, "borrowed-sort");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"40\n30\n11\nC\nABC!",
+        b"",
+    );
+    let before_use = source.replace("    keys.push(33).unwrap()\n", "").replace(
+        "            let _ = print_view(error.key)",
+        "            keys.push(33).unwrap()\n            let _ = print_view(error.key)",
+    );
+    assert_ne!(source, before_use);
+    let bad = directory.write("early-growth.vro", before_use);
+    let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .arg("check")
+        .arg(bad)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("B002: live loan prevents conflicting storage access")
+            && error.contains("|             keys.push(33).unwrap()"),
+        "{error}"
+    );
+}
+
+#[test]
 fn captureless_literals_keep_file_scope_and_independent_control_flow() {
     let directory = Directory::new();
     directory.write("plus.vro", "pub fn add(n: i64) -> i64 { n + 1 }");

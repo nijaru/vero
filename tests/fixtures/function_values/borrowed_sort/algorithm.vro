@@ -1,0 +1,26 @@
+# Stable insertion sort over initialized elements. A refused comparison makes
+# no exchange; the caller retains the current permutation.
+pub struct Refusal[origin data] {
+    pub key: ByteView[origin data]
+}
+
+pub fn try_insertion_sort[origin data, T](
+    data: mut Slice[T],
+    before: fnptr(ref T, ref T) -> Result[bool, Refusal[origin data]],
+) -> Result[void, Refusal[origin data]] {
+    var index: int = 1
+    while index < data.len() {
+        var slot = index
+        while slot > 0 {
+            let left = slot - 1
+            let smaller = before(ref data[slot], ref data[left])?
+            if not smaller {
+                break
+            }
+            data.swap(left, slot)
+            slot = left
+        }
+        index = index + 1
+    }
+    Ok(())
+}

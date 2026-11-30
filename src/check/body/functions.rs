@@ -827,7 +827,7 @@ impl FunctionChecker<'_> {
                 return Err(self.mismatch(value_span, &self.inference.ty(&ty), &contextual));
             }
             if let CallOperand::Value(actual) = &value {
-                self.inference.bind_fixed_pointer_origins(
+                self.inference.infer_pointer_application_origins(
                     self.program,
                     &actual.ty,
                     &contextual,

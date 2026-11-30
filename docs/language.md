@@ -1069,10 +1069,12 @@ nonempty captures, and bound method values remain unsupported.
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
-pointer is formed. Explicit outer origins stay fixed. A fixed callback argument
-can constrain an inferred call origin in a nominal type in its signature; this
-cannot equate distinct named origins or create an invocation binder. Output elision uses the
-pointer's own inputs and never introduces an output binder. For example:
+pointer is formed. Explicit outer origins stay fixed. Fixed components of a
+callback's signature can constrain inferred origins in an enclosing call, even
+when the callback also has fresh invocation origins. The callback must still
+adapt to the expected signature; inference does not export an invocation origin
+or equate distinct named origins. Output elision uses the pointer's own inputs
+and never introduces an output binder. For example:
 
 ```vero
 struct Row[origin data] { key: ByteView[origin data], rank: i64 }

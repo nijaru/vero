@@ -274,9 +274,10 @@ owns exact source/route evidence.
    First qualify [generic error output](language.md#function-values) with the same
    pointer-based sort, without making stateful closures a prerequisite. Qualify
    [fresh shared preparation and retained error loans](compiler-semantics.md#local-typing-and-function-values)
-   before relying on the error projection in a loop. Reuse the affine-record
-   retry and cleanup controls. Track exclusive descriptor
-   storage at indexed places; do not expose the split or exchange inside `Slice.swap`.
+   before relying on the error projection in a loop. A concrete borrowed refusal
+   now survives retry and cleanup with inferred sort origins; reuse that control
+   when checking a generic error. Track exclusive descriptor storage at indexed
+   places; do not expose the split or exchange inside `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,
    reload and report. Compare borrowed results with retained snapshots through

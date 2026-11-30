@@ -333,19 +333,19 @@ edges separate. Protect any loans carried by E through propagation cleanup;
 on success, no E survives and the temporary comparison views can end before
 exchange. Derive the enclosing callable's result projection from the checked
 edges, not from a scan of callback source or from the runtime permutation.
-A disposable probe of the existing sort loop with a concrete `Refusal[origin data]`
-confirmed the instantiated route: explicitly fix the comparator's data origin
-while leaving both row-slot origins fresh. Refusal after one exchange leaves
-the partial permutation and carries a key loan past disposal of the row list;
-writing the key backing before the error's last use rejects with B002. Holding
-that same refusal across a retry exposed a false conflict at `rows.view_mut()`.
-The narrow fixed-data exchange route now distinguishes the unknown part of a
-shared result's footprint from local storage when the output origin is a rigid
-parameter of the current function. The result still retains all known suppliers
-and cannot be assumed disjoint from incoming data. The runnable sort still uses
-its scalar error: assembling and returning the borrowed refusal across that
-example's caller boundary remains unqualified. The probe used a typed pointer
-and explicit sort arguments. None of this qualifies generic E.
+The [borrowed sort fixture](../tests/fixtures/function_values/borrowed_sort/main.vro)
+uses the insertion loop with a concrete `Refusal[origin data]`. The typed
+comparator fixes its data origin and leaves both row-slot origins fresh. Call
+inference tentatively links free origins from invariant components, then commits
+those links only if the pointer adapts under its checked invocation domain.
+Refusal after one exchange leaves a partial permutation. The caller keeps that
+refusal across a descending retry and disposal of the row list; writing the key
+backing before the error's last use rejects with B002. The fixed-data exchange
+route distinguishes the unknown part of a shared result's footprint from local
+storage when the output origin is a rigid parameter of the current function. The
+result still retains all known suppliers and cannot be assumed disjoint from
+incoming data. The runnable basics example still uses a scalar error; the
+borrowed fixture does not qualify generic E.
 
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary

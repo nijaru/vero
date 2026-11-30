@@ -5,10 +5,10 @@ use crate::ir::parameters::Argument;
 use std::collections::BTreeMap;
 
 impl Inference {
-    /// A fixed callback can constrain origins in a call's nominal arguments.
-    /// Do not let a pointer's invocation binder escape, or treat a failed
-    /// adaptation as evidence for origin links.
-    pub fn bind_fixed_pointer_origins(
+    /// Fixed components of a callback can constrain a call's nominal arguments,
+    /// even under fresh invocation binders. Domain adaptation still proves the
+    /// opened contract independently; only links between free origins can escape.
+    pub fn infer_pointer_application_origins(
         &mut self,
         program: &crate::ir::CheckedProgram,
         actual: &Ty,
@@ -20,9 +20,7 @@ impl Inference {
         else {
             return;
         };
-        if actual.origin_count != 0
-            || expected.origin_count != 0
-            || actual.params.len() != expected.params.len()
+        if actual.params.len() != expected.params.len()
             || !program.inhabited(&actual.result)
             || self.pointer_adapts(program, &actual, &expected)
         {
@@ -37,10 +35,9 @@ impl Inference {
             .chain([(&actual.result, &expected.result)])
             .all(|(actual, expected)| {
                 compare(program, actual, expected, false, enclosing, &mut |a, b| {
-                    if matches!(a, Origin::Bound { .. }) || matches!(b, Origin::Bound { .. }) {
-                        return a == b;
-                    }
-                    self.equate(a, b, bounds)
+                    matches!(a, Origin::Bound { .. })
+                        || matches!(b, Origin::Bound { .. })
+                        || self.equate(a, b, bounds)
                 })
             });
         let Ty::FunctionPointer(actual) = self.ty(&Ty::FunctionPointer(actual)) else {
@@ -185,6 +182,64 @@ fn compare(
 mod tests {
     use super::*;
     use crate::{ir::origins::Owner, source::Span};
+
+    #[test]
+    fn quantified_adaptation_commits_only_proved_free_origin_links() {
+        use crate::ir::{PointerContract, loans::Access};
+
+        let program = crate::check_source("fn main()->i64{0}").unwrap();
+        let fixed = Origin::Parameter {
+            owner: Owner::Function(0),
+            index: 0,
+        };
+        let hole = Origin::inferred(
+            0,
+            Span {
+                source: 0,
+                start: 0,
+                end: 1,
+            },
+            0,
+        );
+        let invocation = Origin::Bound { depth: 0, index: 0 };
+        let policy = |environment, error| {
+            let mut bounds = Bounds::default();
+            bounds.require(environment, invocation);
+            Ty::FunctionPointer(Box::new(PointerContract {
+                origin_count: 1,
+                bounds,
+                type_requirements: vec![],
+                params: vec![Ty::Reference {
+                    origin: invocation,
+                    access: Access::Shared,
+                    referent: Box::new(Ty::ByteView(environment)),
+                }],
+                result: Ty::Result(Box::new(Ty::Bool), Box::new(Ty::ByteView(error))),
+            }))
+        };
+        let mut inference = Inference::default();
+        let expected = policy(hole, hole);
+        let before = inference.revision();
+        // The referent determines the outer argument, but the source's error
+        // would export the fresh invocation origin into that fixed region.
+        inference.infer_pointer_application_origins(
+            &program,
+            &policy(fixed, invocation),
+            &expected,
+            &Bounds::default(),
+        );
+        assert_eq!(inference.ty(&expected), expected);
+        assert_eq!(inference.revision(), before);
+
+        let source = policy(fixed, fixed);
+        inference.infer_pointer_application_origins(
+            &program,
+            &source,
+            &expected,
+            &Bounds::default(),
+        );
+        assert_eq!(inference.ty(&expected), source);
+    }
 
     #[test]
     fn potential_equalities_are_consistent_but_never_become_assumptions() {
