@@ -715,6 +715,19 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `e0b4edd`, macOS arm64 passed all 1,177 locked workspace tests in both
+debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
+standalone runtime formatting and strict Clippy, local docs checks, and the
+records CLI passed. Both profiles checked and ran the staged
+[observing diagnostic fixtures](../tests/fixtures/borrowed_lease_resource_diagnostics/).
+The ByteView and TextView runs with and without replacement matched their
+prior output byte for byte. The [cancellation fixture](../tests/fixtures/borrowed_lease_resource_diagnostics/cancel.vro)
+verified that the prepared lease's pool stays empty and the diagnostic still
+observes its original message. Its continuing path releases both recovered
+leases. Premature mutation of the observed backing was checker-only and
+rejected with `B002`. No compiler or runtime change. Linux and Miri were not
+rerun.
+
 At `7d427c0`, macOS arm64 passed all 1,177 locked workspace tests in both
 debug and release with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and
 standalone runtime formatting and strict Clippy, local docs checks, and the
