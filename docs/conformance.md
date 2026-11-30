@@ -763,14 +763,28 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | e6b0569 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete `Write`, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | e6b0569 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | e6b0569 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | f4ba60b | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, named payloads, defaults, concrete `Write`, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, borrowed sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | f4ba60b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | f4ba60b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At `e6b0569`, all three routes passed 1,286 locked workspace tests per profile,
+At `f4ba60b`, all three routes passed 1,293 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
-above. The [CSV report](../examples/csv-report/app/main.vro) and a refactor back to
+above. The [writable bound fixtures](../tests/fixtures/traits/bound_writable)
+print `12\nBAaBb` when a trait method swaps the receiver's two shared views and
+`12\nAAaBb` when a helper with the same signature leaves them in place. Both
+keep both candidate backings borrowed until the extracted view's last use; an
+attempted early growth rejects with B002. Composed calls with a default print
+`13\nAAaBb`; an argument that exits before activation prints `6\nAAaBb`.
+An initially absent view can become present (`12\nK`), and a view reached through
+another shared field can become the surviving value (`1\nAAB`). Checker-only
+controls reject opaque owned mutation, unsupported exclusive descriptor layouts,
+and a `Drop` call that exposes surviving loan-bearing storage. Runtime source
+did not change; Miri was not rerun.
+
+At `e6b0569`, all three routes passed 1,286 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the applicable
+CLI checks. The [CSV report](../examples/csv-report/app/main.vro) and a refactor back to
 positional error payloads produced the same count and sum output. Both refused
 wrong-width rows and invalid integers with status 2, empty stdout, and the same
 record-number messages on stderr. Tool-free inspection preserved the named field
