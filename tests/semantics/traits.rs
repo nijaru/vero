@@ -258,6 +258,7 @@ trait Other { type Item }
 struct Carrier[T] { value: T }
 impl[T] Source for Carrier[T] { type Item = T }
 fn preserve[I: Source](item: I.Item) -> I.Item { item }
+fn preserve_at[I: Source](carrier: ref I, item: I.Item) -> I.Item { item }
 "#;
     for (name, body, diagnostic) in [
         (
@@ -297,13 +298,28 @@ fn preserve[I: Source](item: I.Item) -> I.Item { item }
         ),
         (
             "missing-selection",
-            "fn wrong() { let _ = preserve(true) }",
-            "T010: associated projection requires an explicit type for I",
+            "fn wrong() -> bool { preserve(true) }",
+            "T001: cannot infer function type argument type",
         ),
         (
             "partial-selection",
             "fn wrong() { let _ = preserve[Carrier[_]](true) }",
+            "T001: cannot infer this type argument",
+        ),
+        (
+            "missing-pointer-selection",
+            "fn wrong() { let f: fnptr(bool) -> bool = preserve; let _ = f }",
             "T010: associated projection requires an explicit type for I",
+        ),
+        (
+            "inferred-wrong-equation",
+            "fn wrong(carrier: ref Carrier[int]) { let _ = preserve_at(carrier, false) }",
+            "T001: expected int, found bool",
+        ),
+        (
+            "inferred-wrong-origin",
+            "fn wrong[origin a, origin b](carrier: ref Carrier[ByteView[origin a]], item: ByteView[origin b]) -> ByteView[origin a] { preserve_at(carrier, item) }",
+            "B003: borrow does not outlive the required origin",
         ),
         (
             "extra-slot",
@@ -323,6 +339,85 @@ fn preserve[I: Source](item: I.Item) -> I.Item { item }
             diagnostic,
         );
     }
+}
+
+#[test]
+fn independently_inferred_subject_supplies_projected_context() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source { type Item }
+struct Carrier[T] { value: T }
+impl[T] Source for Carrier[T] { type Item = T }
+fn preserve_at[I: Source](carrier: ref I, item: I.Item) -> I.Item { item }
+fn main() {
+    let carrier: Carrier[Option[u8]] = Carrier {value: .None}
+    let item = preserve_at[Carrier[_]](carrier, .Some(17))
+    assert(item.unwrap() == 17u8)
+    let narrow = Carrier {value: 19u8}
+    assert(preserve_at(narrow, 42) == 42u8)
+
+    let value = 33
+    let shared = Carrier {value: ref value}
+    assert(deref preserve_at(shared, value) == 33)
+
+    var sample = 17
+    var count = 41
+    let exclusive = Carrier {value: mut sample}
+    let saved = mut count
+    let child = preserve_at(exclusive, saved)
+    deref child += 1
+    let _ = child
+    deref saved += 1
+    assert(count == 43)
+}
+"#,
+        "inferred-projection",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn pending_projection_preserves_context_and_operand_control_flow() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source { type Item }
+struct Carrier[T] { value: T }
+impl[T] Source for Carrier[T] { type Item = T }
+fn pair[I: Source, T](carrier: ref I, item: I.Item, other: T) -> (I.Item, T) {
+    (item, other)
+}
+fn consume[I: Source](carrier: ref I, item: I.Item, later: int) {}
+fn preserve[I: Source](carrier: ref I, item: I.Item) -> I.Item { item }
+fn stop() -> never { loop {} }
+fn unreachable_exit(carrier: ref Carrier[int]) -> int {
+    loop { consume(carrier, stop(), { break false }) }
+}
+fn reachable_exit(carrier: ref Carrier[int]) -> int {
+    loop { consume(carrier, 0, { break 7 }) }
+}
+fn unreachable_propagation(carrier: ref Carrier[Result[int, never]]) -> int {
+    preserve(carrier, stop())?
+}
+fn first[I: Source](item: I.Item, carrier: ref I) -> I.Item { item }
+fn main() {
+    let carrier = Carrier {value: 23}
+    let n = 42
+    let out: (int, ref int) = pair(carrier, 0, n)
+    assert(out.0 == 0)
+    assert(deref out.1 == n)
+    assert(reachable_exit(carrier) == 7)
+
+    var order = 0
+    let item = first({ order = 1; n }, { order = order * 10 + 2; carrier })
+    assert(item == n)
+    assert(order == 12)
+}
+"#,
+        "projection-context-and-exits",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
 }
 
 const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");

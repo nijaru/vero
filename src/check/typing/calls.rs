@@ -4,6 +4,15 @@ use crate::{
     ir::{Builtin, Ty, TypeVariable},
     source::{Diagnostic, Result, Span},
 };
+use std::collections::BTreeSet;
+
+fn uses_pending_projection(ty: &Ty, pending: &BTreeSet<TypeVariable>) -> bool {
+    !pending.is_empty()
+        && (matches!(ty, Ty::TypeVariable(variable) if pending.contains(variable))
+            || ty
+                .terms()
+                .any(|term| uses_pending_projection(term, pending)))
+}
 
 impl Elaborator<'_> {
     fn pointer_call(
@@ -574,7 +583,7 @@ impl Elaborator<'_> {
             explicit,
             args.len(),
             receiver.is_some(),
-            crate::check::call_header::ApplicationKind::Call,
+            crate::check::call_header::ApplicationKind::Call(&|ty| self.components.preview(ty)),
             span,
         )?;
         if prefix.is_some()
@@ -615,6 +624,25 @@ impl Elaborator<'_> {
             )
             .collect();
         self.components.application(span, terms)?;
+        let mut pending = BTreeSet::new();
+        for slot in &header.signature.parameters.associated {
+            let variable = TypeVariable::Call(span, slot.index);
+            let projection = &header.types[slot.index];
+            if *projection == Ty::TypeVariable(variable) {
+                self.components.register_projection(variable);
+                pending.insert(variable);
+            } else {
+                self.components.complete_projection(variable, projection)?;
+            }
+        }
+        self.pending |= !pending.is_empty();
+        let output = header.ty(&header.signature.result);
+        let waits_for_projection = uses_pending_projection(&output, &pending);
+        if waits_for_projection && let Some(context) = expected_result {
+            // For (I.Item, T), an annotation can still fix T before inputs
+            // vote for acquisition. It is not evidence for the equation.
+            self.infer_producer_arguments(output.clone(), context, span, false)?;
+        }
         self.facts.uses.insert(span, application);
         if let Some(prefix) = &prefix {
             let target = header.ty(&self
@@ -624,34 +652,56 @@ impl Elaborator<'_> {
                 .expect("associated implementation"));
             self.constrain(prefix, &target, span)?;
         }
-        // Register all receiving schemas before walking their producers. Their
-        // constructors resolve after independent contexts, before operand votes.
-        for (index, syntax) in args.iter().enumerate() {
-            let slot = slots.get(index).copied().unwrap_or(first + index);
-            self.prepare_call_input(syntax.span, &header.ty(&header.signature.params[slot].ty));
-        }
+        // Register receiving schemas before walking their producers, except
+        // where an unresolved equation would freeze the wrong acquisition
+        // (for example, by-value instead of a shared reference). Independent
+        // operands still contribute on this walk; runtime order is unchanged.
+        let expected_inputs = args
+            .iter()
+            .enumerate()
+            .map(|(index, syntax)| {
+                let slot = slots.get(index).copied().unwrap_or(first + index);
+                let ty = header.ty(&header.signature.params[slot].ty);
+                if uses_pending_projection(&ty, &pending) {
+                    None
+                } else {
+                    self.prepare_call_input(syntax.span, &ty);
+                    Some(ty)
+                }
+            })
+            .collect::<Vec<_>>();
         let mut continuing = true;
         let mut unknown = false;
+        let mut blocked = false;
         if let Some((ty, _)) = &receiver {
             let expected = header.ty(&header.signature.params[0].ty);
-            let actual = self.receiver_type(ty, &expected, span)?;
-            self.constrain(&actual, &expected, span)?;
+            if uses_pending_projection(&expected, &pending) {
+                unknown = true;
+                blocked = true;
+            } else {
+                let actual = self.receiver_type(ty, &expected, span)?;
+                self.constrain(&actual, &expected, span)?;
+                unknown = self.inhabited(&actual).is_none();
+                continuing = self.inhabited(&actual) != Some(false);
+            }
+        }
+        for (syntax, expected) in args.iter().zip(&expected_inputs) {
+            let Some(expected) = expected else {
+                unknown = true;
+                blocked = true;
+                continue;
+            };
+            let actual = self.call_input(syntax, expected, admitted && continuing && !blocked)?;
             unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
-        for (index, syntax) in args.iter().enumerate() {
-            let slot = slots.get(index).copied().unwrap_or(first + index);
-            let expected = header.ty(&header.signature.params[slot].ty);
-            let actual = self.call_input(syntax, &expected, admitted && continuing)?;
-            unknown |= self.inhabited(&actual).is_none();
-            continuing &= self.inhabited(&actual) != Some(false);
-        }
-        let output = header.ty(&header.signature.result);
         let output = if !continuing {
-            if let Some(expected) = expected_result {
+            if !waits_for_projection && let Some(expected) = expected_result {
                 self.defer_hint(output.clone(), expected.clone(), span);
             }
             Ty::Never
+        } else if waits_for_projection {
+            self.deferred_result(output, span)
         } else if unknown {
             // A pending argument may diverge. Its call's declared output is a
             // contextual hint, not yet a continuing result.

@@ -1362,11 +1362,13 @@ A named function can use `I.Item` in a parameter or result type when exactly
 one bound on `I` declares `Item`. For now, projection subjects must be declared
 on the function itself, not inherited from an `impl`. Local types may reuse a
 projection named in the signature. The function checks `I.Item` as an unknown
-type, distinct from `I` and from the same member on another parameter. Calls
-and function-pointer formation currently require an explicit type for `I`.
-The selected implementation's
-equation fixes `Item`; it is not a separate type argument. A generic caller may
-pass its own bounded parameter with the matching projection in its signature.
+type, distinct from `I` and from the same member on another parameter. At a call,
+write `I` explicitly or infer it from a separate, nonprojected input, such as
+`cursor: mut I`. The selected implementation's equation fixes `Item`; projected
+inputs wait for that equation before choosing how to borrow or acquire their
+arguments. The compiler does not infer `I` from `I.Item`. Function-pointer formation
+still requires an explicit `I`. A generic caller may pass its own bounded parameter
+with the matching projection in its signature.
 The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 

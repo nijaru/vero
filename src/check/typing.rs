@@ -1163,6 +1163,7 @@ impl Elaborator<'_> {
                 // Option the producer could also be an infallible Result.
                 let inner = if let Ty::TypeVariable(variable) = inner
                     && !option_destination
+                    && !self.components.awaits_projection(&inner)
                     && !(self.components.provisional_result(variable)
                         && self
                             .components

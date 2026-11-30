@@ -13,9 +13,8 @@ use crate::ir::{
 };
 use crate::source::{Diagnostic, Result, Span};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ApplicationKind {
-    Call,
+pub(super) enum ApplicationKind<'a> {
+    Call(&'a dyn Fn(&Ty) -> Ty),
     Value,
 }
 
@@ -41,9 +40,14 @@ impl<'a> CallHeader<'a> {
         explicit: Option<&[ast::TypeArg]>,
         arguments: usize,
         receiver: bool,
-        kind: ApplicationKind,
+        kind: ApplicationKind<'_>,
         span: Span,
     ) -> Result<(Self, TypeApplication)> {
+        let preview = match kind {
+            ApplicationKind::Call(preview) => Some(preview),
+            ApplicationKind::Value => None,
+        };
+        let is_call = preview.is_some();
         let signature = &program.signatures[function];
         if signature.params.len() != arguments + usize::from(receiver) {
             return Err(Diagnostic::new(
@@ -73,9 +77,7 @@ impl<'a> CallHeader<'a> {
                     owner: Owner::Function(function),
                     index,
                 };
-                if kind == ApplicationKind::Call
-                    && signature.bounds.outlives(parameter, Origin::Static)
-                {
+                if is_call && signature.bounds.outlives(parameter, Origin::Static) {
                     Origin::Static
                 } else {
                     Origin::inferred(caller, span, index)
@@ -99,7 +101,9 @@ impl<'a> CallHeader<'a> {
                 _ => unreachable!("checked function argument kind"),
             }
         }
-        super::traits::instantiate_associated(program, signature, &mut types, &scope, span)?;
+        super::traits::instantiate_associated(
+            program, signature, &mut types, &scope, preview, span,
+        )?;
         let header = Self::new(program, function, types, origins);
         let substitution = header.substitution();
         // Bound expansion and every retained erased term before substitution.
@@ -124,7 +128,7 @@ impl<'a> CallHeader<'a> {
         for (longer, shorter) in scope.requirements.iter() {
             obligations.requirements.require(longer, shorter);
         }
-        if kind == ApplicationKind::Call {
+        if is_call {
             for (longer, shorter) in header.requirements() {
                 obligations.requirements.require(longer, shorter);
             }
@@ -146,7 +150,7 @@ impl<'a> CallHeader<'a> {
                     owner: Owner::Function(function),
                     index: *index,
                 };
-                if kind == ApplicationKind::Call
+                if is_call
                     && !incoming.contains(&rigid)
                     && matches!(header.origins[*index], Origin::Inferred { .. })
                 {
@@ -174,7 +178,7 @@ impl<'a> CallHeader<'a> {
                 }),
         );
         let mut type_requirements = scope.type_requirements;
-        if kind == ApplicationKind::Call {
+        if is_call {
             type_requirements.extend(header.type_requirements());
         }
         let application = TypeApplication {

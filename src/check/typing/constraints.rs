@@ -373,6 +373,8 @@ impl Elaborator<'_> {
                 }
             }
             match (actual, expected) {
+                (Ty::TypeVariable(variable), _) if self.components.pending_projection(variable) => {
+                }
                 (Ty::TypeVariable(variable), expected)
                     if self.components.provisional_result(variable) =>
                 {

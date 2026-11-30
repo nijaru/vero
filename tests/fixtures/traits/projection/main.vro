@@ -26,8 +26,9 @@ fn main() {
             assert(false)
         }
     }
+    let inferred = forward.preserve_at(mut cursor, ticket)
     let _ = cursor
-    let returned = forward.relay[once.Once[Ticket[origin _]]](ticket)
+    let returned = forward.relay[once.Once[Ticket[origin _]]](inferred)
     let _ = returned
     source.set(0, b'P')
     assert(source.at(0) == b'P')

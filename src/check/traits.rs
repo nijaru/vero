@@ -514,12 +514,23 @@ pub(super) fn instantiate_associated(
     signature: &ir::Signature,
     types: &mut [Ty],
     scope: &parameters::Scope,
+    preview: Option<&dyn Fn(&Ty) -> Ty>,
     span: Span,
 ) -> Result<()> {
     let mut budget = super::aliases::MAX_EXPANDED_NODES;
     for slot in &signature.parameters.associated {
+        if types[slot.subject].has_variables()
+            && let Some(preview) = preview
+        {
+            types[slot.subject] = preview(&types[slot.subject]);
+        }
         let subject = &types[slot.subject];
         if subject.has_variables() {
+            if preview.is_some() {
+                // No inverse equation: the receiving shape may be provisional,
+                // but only independent constraints on the subject select a witness.
+                continue;
+            }
             return Err(Diagnostic::new(
                 span,
                 "T010",

@@ -9,3 +9,7 @@ pub fn relay[I: once.Iterator](item: I.Item) -> I.Item {
     let forwarded: I.Item = preserve[I](item)
     forwarded
 }
+
+pub fn preserve_at[I: Step](cursor: mut I, item: I.Item) -> I.Item {
+    preserve[I](item)
+}

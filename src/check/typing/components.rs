@@ -12,6 +12,7 @@ pub(super) struct Components {
     // Potential result types are hints, not evidence that an edge returns.
     producers: BTreeMap<TypeVariable, BTreeSet<Ty>>,
     applications: BTreeMap<crate::source::Span, Vec<Ty>>,
+    projections: BTreeSet<TypeVariable>,
     pub revision: usize,
 }
 
@@ -104,11 +105,73 @@ impl Components {
         })
     }
 
+    // Source calls consult earlier equations before registering their
+    // current templates. A component not yet seen is still unresolved.
+    pub fn preview(&self, ty: &Ty) -> Ty {
+        ty.substitute_type_variables(&|variable| match self.bindings.get(&variable) {
+            Some(Some(ty)) => self.ty(ty),
+            _ => Ty::TypeVariable(variable),
+        })
+    }
+
+    pub fn register_projection(&mut self, variable: TypeVariable) {
+        assert!(
+            self.has(variable),
+            "projection belongs to a prepared application"
+        );
+        self.projections.insert(variable);
+    }
+
+    pub fn pending_projection(&self, variable: TypeVariable) -> bool {
+        self.projections.contains(&variable) && self.bindings[&variable].is_none()
+    }
+
+    // A possible result whose equation is still open cannot vote for a
+    // propagation shell. It might not return at all after input preparation.
+    pub fn awaits_projection(&self, ty: &Ty) -> bool {
+        let mut pending = vec![ty];
+        let mut seen = BTreeSet::new();
+        while let Some(ty) = pending.pop() {
+            if let Ty::TypeVariable(variable) = ty {
+                if !seen.insert(*variable) {
+                    continue;
+                }
+                if self.pending_projection(*variable) {
+                    return true;
+                }
+                if let Some(bound) = &self.bindings[variable] {
+                    pending.push(bound);
+                } else if let Some(producers) = self.producers.get(variable) {
+                    pending.extend(producers);
+                }
+            } else {
+                pending.extend(ty.terms());
+            }
+        }
+        false
+    }
+
+    pub fn complete_projection(&mut self, variable: TypeVariable, ty: &Ty) -> Result<()> {
+        if self.pending_projection(variable) {
+            // Keep the origins from the selected equation, not a new template.
+            self.bind_component(variable, ty, None)?;
+        }
+        Ok(())
+    }
+
     pub fn bind(&mut self, variable: TypeVariable, ty: &Ty, function: usize) -> Result<()> {
+        assert!(
+            !self.pending_projection(variable),
+            "projection requires its checked equation"
+        );
         self.bind_component(variable, ty, Some(function))
     }
 
     pub fn bind_fixed(&mut self, variable: TypeVariable, ty: &Ty) -> Result<()> {
+        assert!(
+            !self.pending_projection(variable),
+            "projection requires its checked equation"
+        );
         self.bind_component(variable, ty, None)
     }
 
