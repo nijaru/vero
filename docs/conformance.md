@@ -754,10 +754,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 7511e31 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and named scalar defaults |
-| Linux arm64 | 7511e31 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 81ebc81 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, and named scalar and static-view defaults |
+| Linux arm64 | 81ebc81 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `81ebc81`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,228
+locked workspace tests per profile, plus workspace and standalone runtime
+formatting and strict Clippy. The records and grayscale CLIs and scalar-default
+checks retained their exact results. The CSV report's refusals kept status 2 and
+empty stdout, with the exact record or byte position on stderr. The
+[view defaults fixture](../tests/fixtures/default_views/main.vro) omitted a raw
+separator containing `\xff` and a validated UTF-8 suffix at the same call. It
+also returned an omitted view through an elided origin. Tool-free inspection
+reported the escaped literals. Changing the default separator changed only the
+calls that omitted it. The caller could grow a buffer after the last use of a
+returned view; moving growth before that use failed with checker-only `B002`,
+even though the other possible supplier was a static default. Linux x86-64 and
+Miri were not rerun.
 
 At `7511e31`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,226
 locked workspace tests per profile, plus workspace and standalone runtime
