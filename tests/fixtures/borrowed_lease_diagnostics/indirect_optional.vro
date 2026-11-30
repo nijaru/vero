@@ -1,12 +1,11 @@
 pub struct Diagnostic[origin view,origin data] { pub code:i64, pub message:Result[ref[view] ByteView[origin data],i64] }
-pub struct Rejected[origin slot,origin view,origin data,T] { pub item:T, pub state:T, pub diagnostic:ref[slot] Diagnostic[origin view,origin data] }
-pub fn attempt[origin slot,origin view,origin data,T](good:bool,diagnostic:ref[slot] Diagnostic[origin view,origin data],item:T,state:T)->Result[T,Rejected[origin slot,origin view,origin data,T]]{
-    if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
+pub struct Rejected[origin slot,origin view,origin data,T,U] { pub item:T, pub state:U, pub diagnostic:ref[slot] Diagnostic[origin view,origin data] }
+pub fn attempt[origin slot,origin view,origin data,T,U](good:bool,diagnostic:ref[slot] Diagnostic[origin view,origin data],item:T,state:U)->Result[(T,U),Rejected[origin slot,origin view,origin data,T,U]]{
+    if good{Ok((item,state))}else{Err(Rejected{item,state,diagnostic})}
 }
-pub fn recover[origin slot,origin view,origin data,T](input:Result[T,Rejected[origin slot,origin view,origin data,T]])->T{
+pub fn recover[origin slot,origin view,origin data,T,U](input:Result[(T,U),Rejected[origin slot,origin view,origin data,T,U]])->(T,U){
     input catch Rejected{item,state,diagnostic}=>{
-        let _=state
         match diagnostic.message{Ok(view)=>{let _=(deref view).at(0)},Err(_)=>{}}
-        item
+        (item,state)
     }
 }

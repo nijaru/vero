@@ -1,36 +1,32 @@
 use crate::support::{Directory, expect};
 use std::process::Command;
 
-const POOL: &str = include_str!("../../examples/resources/pool.vro");
+const POOL: &str = include_str!("../../examples/resources/explicit_pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_diagnostics/recovery.vro");
 const MAIN: &str = include_str!("../fixtures/borrowed_lease_diagnostics/main.vro");
 
 #[test]
-fn imported_borrowed_diagnostics_compose_with_recovery_and_complete_disposal() {
+fn imported_borrowed_diagnostics_compose_with_recovery_and_explicit_release() {
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     directory.write("recovery.vro", RECOVERY);
     for (name, attempt, recover) in [
         ("direct", "attempt", "recover"),
         ("nested", "stage", "finish"),
-        ("discard", "package", "abandon"),
+        ("packaged", "package", "unpack"),
     ] {
         let call = format!("recovery.{attempt}(good,ref diagnostic, left, right)");
-        let finish = if name == "discard" {
-            "recovery.abandon(outcome)".to_owned()
-        } else {
-            format!("let actual = recovery.{recover}(outcome)")
-        };
+        let finish = format!("let (actual, state) = recovery.{recover}(outcome)");
         let mut main = MAIN
             .replace("recovery.attempt(good, ref diagnostic, left, right)", &call)
-            .replace("let actual = recovery.recover(outcome)", &finish);
-        if name == "discard" {
+            .replace("let (actual, state) = recovery.recover(outcome)", &finish);
+        if name == "packaged" {
             main = main.replace("            print_i64(deref deref actual.get())?\n", "");
         }
         assert!(main.contains(&call) && main.contains(&finish));
         let file = directory.write("main.vro", main);
         let binary = directory.build_file(&file, name);
-        let output = if name == "discard" {
+        let output = if name == "packaged" {
             b"7\n9\n24\n42\n7\n9\n24\n42\n".as_slice()
         } else {
             b"7\n7\n9\n24\n42\n7\n7\n9\n24\n42\n".as_slice()
@@ -42,9 +38,12 @@ fn imported_borrowed_diagnostics_compose_with_recovery_and_complete_disposal() {
 fn program() -> String {
     format!(
         "{POOL}\n{RECOVERY}\n{}",
-        MAIN.replace("import \"pool.vro\"\nimport \"recovery.vro\"\n", "")
-            .replace("pool.", "")
-            .replace("recovery.", "")
+        MAIN.replace(
+            "import \"explicit_pool.vro\" as pool\nimport \"recovery.vro\"\n",
+            ""
+        )
+        .replace("pool.", "")
+        .replace("recovery.", "")
     )
 }
 
@@ -73,7 +72,7 @@ fn an_unrefined_outcome_retains_its_diagnostic_and_both_possible_pool_receivers(
         ("let _ = b.checkout()", "b.checkout", false),
     ] {
         let needle = if before {
-            "            let actual = recover(outcome)"
+            "            let (actual, state) = recover(outcome)"
         } else {
             "            diagnostic.code = 42"
         };
@@ -94,7 +93,7 @@ fn exercise(good:bool)->Result[i64,IoError]{
     var diagnostic=Diagnostic{code:41}
     var first=Diagnostic{code:7};var second=Diagnostic{code:9}
     let outcome=attempt(good,ref diagnostic,ref first,ref second)
-    let actual=recover(outcome)
+    let (actual,_)=recover(outcome)
     diagnostic.code=42
     print_i64(actual.code)?;print_i64(diagnostic.code)?
     Ok(0)
@@ -121,7 +120,7 @@ fn concrete_type_equality_does_not_make_diagnostics_opaque_owner_suppliers() {
 #[test]
 fn optional_metadata_relay_does_not_invent_hidden_sources_or_erase_real_ones() {
     let directory = Directory::new();
-    directory.write("pool.vro", POOL);
+    directory.write("explicit_pool.vro", POOL);
     let relay = include_str!("../fixtures/borrowed_lease_diagnostics/relay.vro");
     let file = directory.write("main.vro", relay);
     let binary = directory.build_file(&file, "relay");
@@ -134,7 +133,7 @@ fn optional_metadata_relay_does_not_invent_hidden_sources_or_erase_real_ones() {
     let source = format!(
         "{POOL}\n{}",
         relay
-            .replace("import \"pool.vro\"\n", "")
+            .replace("import \"explicit_pool.vro\" as pool\n", "")
             .replace("pool.", "")
     );
     for (operation, access) in [
@@ -150,10 +149,42 @@ fn optional_metadata_relay_does_not_invent_hidden_sources_or_erase_real_ones() {
 }
 
 #[test]
+fn absent_owner_relay_keeps_the_diagnostic_after_legal_disposal() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Diagnostic { code: i64 }
+struct Observe[origin a] { count: mut[a] i64 }
+impl[origin a] Drop for Observe[origin a] {
+    fn drop(self: mut Self) { deref self.count = deref self.count + 1 }
+}
+fn seed[origin a, T](good: bool, note: ref[a] Diagnostic, item: T) -> Result[T, ref[a] Diagnostic] {
+    if good { Ok(item) } else { drop(item); Err(note) }
+}
+fn relay[origin a, T](input: Result[T, ref[a] Diagnostic]) -> Result[T, ref[a] Diagnostic] { input }
+fn exercise(good: bool) {
+    var count = 0
+    var diagnostic = Diagnostic {code: 41}
+    let outcome = relay(seed(good, ref diagnostic, Observe {count: mut count}))
+    match outcome {
+        Ok(item) => { assert(good); assert(deref item.count == 0); drop(item) }
+        Err(note) => { assert(not good); assert(count == 1); assert(note.code == 41) }
+    }
+    assert(count == 1)
+    diagnostic.code = 42
+}
+fn main() { exercise(true); exercise(false) }
+"#,
+        "absent-owner-relay",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn retained_diagnostic_copies_outlive_recovery_without_retaining_the_carrier_slot() {
     let source = program().replace(
-        "            let actual = recover(outcome)",
-        "            let note = match ref outcome { Ok(_) => { ref diagnostic }, Err(rejected) => { rejected.diagnostic } }\n            let actual = recover(outcome)\n            print_i64(note.code)?",
+        "            let (actual, state) = recover(outcome)",
+        "            let note = match ref outcome { Ok(_) => { ref diagnostic }, Err(rejected) => { rejected.diagnostic } }\n            let (actual, state) = recover(outcome)\n            print_i64(note.code)?",
     );
     vero::check_source(&source).unwrap();
     let conflict = source.replace(
@@ -201,23 +232,26 @@ fn view_sources(text: bool, helper: &str, main: &str) -> (String, String) {
 fn message_program(helper: &str, main: &str) -> String {
     format!(
         "{POOL}\n{helper}\n{}",
-        main.replace("import \"pool.vro\"\nimport \"messages.vro\"\n", "")
-            .replace("pool.", "")
-            .replace("messages.", "")
+        main.replace(
+            "import \"explicit_pool.vro\" as pool\nimport \"messages.vro\"\n",
+            ""
+        )
+        .replace("pool.", "")
+        .replace("messages.", "")
     )
 }
 
 #[test]
-fn imported_message_views_compose_with_recovery_and_complete_disposal() {
+fn imported_message_views_compose_with_recovery_and_explicit_release() {
     for text in [false, true] {
         let (helper, main) = message_sources(text);
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("messages.vro", &helper);
         vero::check_source(&message_program(&helper, &main)).unwrap();
         let conflict = message_program(&helper, &main).replace(
-            "            let actual=recover(outcome)",
-            "            message.push(44).unwrap()\n            let actual=recover(outcome)",
+            "            let (actual,state)=recover(outcome)",
+            "            message.push(44).unwrap()\n            let (actual,state)=recover(outcome)",
         );
         reject_at(&conflict, "message.push(44).unwrap()", "message.push");
         let mut driver = String::new();
@@ -226,7 +260,7 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
         for (name, attempt, recover) in [
             ("direct", "attempt", "recover"),
             ("nested", "stage", "finish"),
-            ("discard", "package", "abandon"),
+            ("packaged", "package", "unpack"),
         ] {
             let mut main = main
                 .replace(
@@ -234,14 +268,10 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
                     &format!("messages.{attempt}(good,diagnostic,left,right)"),
                 )
                 .replace(
-                    "let actual=messages.recover(outcome)",
-                    &if name == "discard" {
-                        "messages.abandon(outcome)".to_owned()
-                    } else {
-                        format!("let actual=messages.{recover}(outcome)")
-                    },
+                    "let (actual,state)=messages.recover(outcome)",
+                    &format!("let (actual,state)=messages.{recover}(outcome)"),
                 );
-            if name == "discard" {
+            if name == "packaged" {
                 main = main.replace("            print_i64(deref deref actual.get())?\n", "");
             }
             assert!(
@@ -255,7 +285,7 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
             driver.push_str(&format!("import \"{name}.vro\"\n"));
             calls.push_str(&format!("    assert({name}.run()? == 0)\n"));
             for _ in 0..2 {
-                expected.extend_from_slice(if name == "discard" {
+                expected.extend_from_slice(if name == "packaged" {
                     b"7\n9\n24\nm"
                 } else {
                     b"7\n7\n9\n24\nm"
@@ -281,9 +311,9 @@ fn copied_message_views_outlive_carriers_and_retain_their_backing() {
             "message.view()"
         };
         let observed = if text { "saved.as_bytes()" } else { "saved" };
-        let main = main.replace("            let actual=messages.recover(outcome)", &format!("            let saved=match ref outcome{{Ok(_)=>{{{fallback}}},Err(rejected)=>{{rejected.diagnostic.message}}}}\n            let actual=messages.recover(outcome)\n            print_view({observed})?;print_view(b\"\\n\")?"));
+        let main = main.replace("            let (actual,state)=messages.recover(outcome)", &format!("            let saved=match ref outcome{{Ok(_)=>{{{fallback}}},Err(rejected)=>{{rejected.diagnostic.message}}}}\n            let (actual,state)=messages.recover(outcome)\n            print_view({observed})?;print_view(b\"\\n\")?"));
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("messages.vro", &helper);
         let file = directory.write("main.vro", &main);
         let binary = directory.build_file(&file, "copied");
@@ -327,7 +357,7 @@ fn exercise(good:bool)->Result[i64,IoError]{{
     let first_view={};let second_view={}
     let diagnostic=Diagnostic{{code:41,message:message_view}}
     let outcome=attempt(good,diagnostic,first_view,second_view)
-    let actual=recover(outcome)
+    let (actual,_)=recover(outcome)
     message.push(33).unwrap()
     print_view({observed})?;print_view(message.view())?;print_view(b"\n")?
     Ok(0)
@@ -374,7 +404,7 @@ fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
             include_str!("../fixtures/borrowed_lease_diagnostics/indirect_main.vro"),
         );
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("messages.vro", &helper);
         let file = directory.write("main.vro", &main);
         let binary = directory.build_file(&file, "indirect");
@@ -399,7 +429,7 @@ fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
         if !text {
             // This borrow is of the diagnostic slot, not of its view's backing.
             let retained = original
-                .replace("let actual=recover(outcome)", "let note=match ref outcome{Ok(_)=>{ref diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
+                .replace("let (actual,state)=recover(outcome)", "let note=match ref outcome{Ok(_)=>{ref diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let (actual,state)=recover(outcome)")
                 .replace("diagnostic.code=42", "diagnostic.code=42;print_i64(note.code)?");
             reject_at(&retained, "diagnostic.code=42", "diagnostic.code");
         }
@@ -445,7 +475,7 @@ fn exercise(good:bool)->Result[i64,IoError]{{
     let first=Diagnostic{{code:7,message:first_data.view()}}
     let second=Diagnostic{{code:9,message:second_data.view()}}
     let outcome=attempt(good,ref diagnostic,ref first,ref second)
-    let actual=recover(outcome)
+    let (actual,_)=recover(outcome)
     diagnostic.code=42
     message.push(33).unwrap()
     print_view(actual.message)?;print_view(message.view())?;print_view(b"\n")?
@@ -483,7 +513,7 @@ fn main()->Result[i64,IoError]{{
     var message=Bytes.new();message.push(109).unwrap()
     let view=message.view()
     var diagnostic=Diagnostic{{code:41,message:view}}
-    let actual=recover(attempt(false,ref diagnostic,view,view))
+    let (actual,_)=recover(attempt(false,ref diagnostic,view,view))
     diagnostic.code=42
     print_view(actual)?;message.push(33).unwrap()
     Ok(0)
@@ -506,7 +536,7 @@ fn indirect_optional_message_fields_preserve_present_and_absent_data() {
             include_str!("../fixtures/borrowed_lease_diagnostics/indirect_optional_main.vro"),
         );
         let directory = Directory::new();
-        directory.write("pool.vro", POOL);
+        directory.write("explicit_pool.vro", POOL);
         directory.write("messages.vro", &helper);
         let file = directory.write("main.vro", &main);
         let binary = directory.build_file(&file, "optional");
@@ -618,11 +648,17 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
 }
 
 #[test]
-fn collapsed_message_tags_preserve_independent_cleanup_publication() {
+fn collapsed_message_tags_preserve_independent_lease_release() {
     let helper = include_str!("../fixtures/borrowed_lease_diagnostics/joint.vro");
     let source = format!(
         r#"{POOL}
 {helper}
+struct Refused[origin data,T,U]{{item:T,state:U,metadata:Batch[origin data]}}
+fn route[origin data,T,U](good:bool,metadata:Batch[origin data],item:T,state:U)->Result[(T,U),Refused[origin data,T,U]]{{
+    let _=metadata
+    if good{{Ok((item,state))}}
+    else{{Err(Refused{{item,state,metadata:Batch{{first:Ok(b"N"),second:Ok(b"M")}}}})}}
+}}
 fn exercise(good:bool,present:bool)->Result[i64,IoError]{{
     var first=Bytes.new();first.push(97).unwrap()
     var second=Bytes.new();second.push(98).unwrap()
@@ -635,17 +671,20 @@ fn exercise(good:bool,present:bool)->Result[i64,IoError]{{
                 first:if present{{Ok(first.view())}}else{{Err(0)}},
                 second:if present{{Ok(second.view())}}else{{Err(0)}}
             }}
-            let outcome=attempt(good,metadata,left,right)
-            match outcome{{
-                Ok(item)=>{{print_view(deref item.get())?}},
-                Err(Rejected{{item,state,metadata}})=>{{
+            let outcome=route(good,metadata,left,right)
+            let (item,state)=match outcome{{
+                Ok((item,state))=>{{print_view(deref item.get())?;(item,state)}},
+                Err(Refused{{item,state,metadata}})=>{{
                     let _=metadata
                     print_view(deref item.get())?;print_view(deref state.get())?
+                    (item,state)
                 }}
             }}
+            item.release()
+            state.release()
         }}
-        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_view(deref lease.get())?}}
-        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_view(deref lease.get())?}}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_view(deref lease.get())?;lease.release()}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_view(deref lease.get())?;lease.release()}}
     }}
     first.push(33).unwrap();second.push(33).unwrap()
     print_view(first.view())?;print_view(second.view())?;print_view(b"\n")?
@@ -658,7 +697,7 @@ fn main()->Result[i64,IoError]{{
 "#
     );
     let directory = Directory::new();
-    let binary = directory.build(&source, "published-views");
+    let binary = directory.build(&source, "released-views");
     expect(
         &Command::new(binary).output().unwrap(),
         0,

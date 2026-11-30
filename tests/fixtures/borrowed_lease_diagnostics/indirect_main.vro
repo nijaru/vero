@@ -1,4 +1,4 @@
-import "pool.vro"
+import "explicit_pool.vro" as pool
 import "messages.vro"
 
 struct Held[origin data,T] { actual:T, message:ByteView[origin data] }
@@ -15,16 +15,18 @@ fn exercise(good:bool)->Result[i64,IoError]{
                 var diagnostic=messages.Diagnostic{code:41,message:message_view}
                 let outcome=messages.attempt(good,ref diagnostic,left,right)
                 let saved=match ref outcome{Ok(_)=>{message_view},Err(rejected)=>{rejected.diagnostic.message}}
-                let actual=messages.recover(outcome)
+                let (actual,state)=messages.recover(outcome)
+                state.release()
                 diagnostic.code=42
                 Held{actual,message:saved}
             }
             print_view(saved)?;print_view(b"\n")?
             message.push(33).unwrap()
             print_i64(deref deref actual.get())?
+            actual.release()
         }
-        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}
-        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?}
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?;lease.release()}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?;lease.release()}
     }
     x=11;y=13;print_i64(x+y)?;print_view(message.view())?;print_view(b"\n")?
     Ok(0)

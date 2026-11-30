@@ -568,8 +568,8 @@ projections remain outside the baseline.
    Direct List insertion and initialized exchange in a destructor now reject
    possible loan publication into surviving storage. The independent Option
    pool controls and record and tuple extraction tests release explicitly, as
-   do imported recovery, shared-control, and diagnostic tests for observing,
-   mutable plain-data, and writable-message routes. Boolean, early-exit
+   do imported recovery, shared-control, and diagnostic tests for borrowed,
+   observing, mutable plain-data, and writable-message routes. Boolean, early-exit
    declaration, and match-guard timing tests observe scalar writes rather
    than publishing loans from cleanup.
    Migrate the remaining publishing fixtures as general store and transitive
