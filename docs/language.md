@@ -722,10 +722,10 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, generic trait requirements, closures and
-general callable bounds remain unsupported. [Trait methods](#trait-methods-and-associated-types)
-can select an implementation when the receiver's nominal head is known, even
-if its arguments are rigid parameters. Finite borrowing function-pointer values
+Recursively parameterized data, closures, and general callable bounds remain
+unsupported. [Trait bounds](#trait-methods-and-associated-types) can constrain
+function type parameters. Trait method calls still need a known nominal receiver,
+even if its arguments are rigid parameters. Finite borrowing function-pointer values
 are implemented as described [below](#function-values).
 Borrow-free nominal trees may recurse through List when inline layout is finite;
 recursive borrowed schemas remain restricted.
@@ -1352,10 +1352,16 @@ exclusive receiver. The [owned cursor](../tests/fixtures/traits/once/main.vro) u
 `pull[T](cursor: mut Once[T])` can transfer an affine item carrying its own loan.
 The helper knows the nominal head `Once`; it does not need to know `T`.
 
-Generic trait requirements such as `I: Iterator` and projections such as
-`I.Item` are not yet implemented. Trait parameters, default
-methods, signature inheritance, associated families, and blanket implementations
-also remain unsupported.
+A named function can bound a type parameter with an unapplied trait. For
+example, `fn keep[I: Iterator](cursor: I) -> I { cursor }` accepts a nominal
+implementation or a caller's type parameter with the same bound. Applying this
+function as a pointer also requires the bound. Public functions cannot name
+private traits in their bounds.
+
+A bound does not yet let a generic body call `cursor.next()` or project `I.Item`.
+Trait bounds on data declarations and implementation heads, trait parameters,
+default methods, signature inheritance, associated families, and blanket
+implementations also remain unsupported.
 
 ### References and function origins
 

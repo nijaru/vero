@@ -314,7 +314,14 @@ impl Elaborator<'_> {
                 let function = self
                     .values
                     .names
-                    .trait_member(&ty, method, self.values.module, Some(trait_id), span)?
+                    .trait_member(
+                        self.values.program,
+                        &ty,
+                        method,
+                        self.values.module,
+                        Some(trait_id),
+                        span,
+                    )?
                     .expect("qualified lookup selects a method or reports why not");
                 return self.function_call(
                     function,
@@ -451,6 +458,7 @@ impl Elaborator<'_> {
                 Some(member.function)
             } else {
                 self.values.names.trait_member(
+                    self.values.program,
                     &receiver_ty,
                     method,
                     self.values.module,

@@ -7,7 +7,7 @@ use crate::{
     ir::{
         Param, Ty,
         origins::{Bounds, Origin},
-        parameters::{Argument, TypeRequirement},
+        parameters::Argument,
     },
     source::{Diagnostic, Result},
 };
@@ -113,14 +113,7 @@ pub(in crate::check) fn resolve(
     }
     scope.requirements = requirements;
     for required in &mut scope.type_requirements {
-        *required = match required {
-            TypeRequirement::Copy(ty) => TypeRequirement::Copy(ty.substitute(&replace)),
-            TypeRequirement::Sized(ty) => TypeRequirement::Sized(ty.substitute(&replace)),
-            TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                ty: ty.substitute(&replace),
-                origin: replace(*origin),
-            },
-        };
+        *required = required.map(|ty| ty.substitute(&replace), replace);
     }
     for argument in &mut scope.type_arguments {
         *argument = argument.substitute(&replace);

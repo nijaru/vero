@@ -45,7 +45,14 @@ impl Elaborator<'_> {
                     } else {
                         self.values
                             .names
-                            .trait_member(&ty, name, self.values.module, None, base.span)?
+                            .trait_member(
+                                self.values.program,
+                                &ty,
+                                name,
+                                self.values.module,
+                                None,
+                                base.span,
+                            )?
                             .is_some()
                     }
                 } else {

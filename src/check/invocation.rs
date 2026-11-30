@@ -82,14 +82,7 @@ impl PointerWf {
             .iter_mut()
             .chain(&mut self.output_type_requirements)
         {
-            *required = match required {
-                TypeRequirement::Copy(ty) => TypeRequirement::Copy(types(ty)),
-                TypeRequirement::Sized(ty) => TypeRequirement::Sized(types(ty)),
-                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                    ty: types(ty),
-                    origin: origins(*origin),
-                },
-            };
+            *required = required.map(types, origins);
         }
         self.output_origins = std::mem::take(&mut self.output_origins)
             .into_iter()
@@ -479,14 +472,7 @@ pub(super) fn replace_requirements(
     replacements: &[(Ty, Ty)],
 ) {
     for required in requirements {
-        *required = match required {
-            TypeRequirement::Copy(ty) => TypeRequirement::Copy(replace(ty, replacements)),
-            TypeRequirement::Sized(ty) => TypeRequirement::Sized(replace(ty, replacements)),
-            TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                ty: replace(ty, replacements),
-                origin: *origin,
-            },
-        };
+        *required = required.map(|ty| replace(ty, replacements), |origin| origin);
     }
 }
 

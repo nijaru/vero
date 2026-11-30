@@ -753,6 +753,7 @@ mod tests {
             enums: vec![],
             signatures: vec![],
             trait_signatures: vec![],
+            traits: Default::default(),
             functions: vec![],
             entry: None,
             warnings: vec![],

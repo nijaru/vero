@@ -112,17 +112,11 @@ impl PointerContract {
             type_requirements: self
                 .type_requirements
                 .iter()
-                .map(|required| match required {
-                    TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                        ty: ty.rewrite(depth, origins, types),
-                        origin: origins(*origin, depth),
-                    },
-                    TypeRequirement::Copy(ty) => {
-                        TypeRequirement::Copy(ty.rewrite(depth, origins, types))
-                    }
-                    TypeRequirement::Sized(ty) => {
-                        TypeRequirement::Sized(ty.rewrite(depth, origins, types))
-                    }
+                .map(|required| {
+                    required.map(
+                        |ty| ty.rewrite(depth, origins, types),
+                        |origin| origins(origin, depth),
+                    )
                 })
                 .collect(),
             params: self

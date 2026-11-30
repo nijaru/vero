@@ -149,23 +149,42 @@ pub(crate) enum TypeRequirement {
     Outlives { ty: Ty, origin: Origin },
     Copy(Ty),
     Sized(Ty),
+    Trait { ty: Ty, trait_id: usize },
 }
 
 impl TypeRequirement {
     pub fn ty(&self) -> &Ty {
         match self {
-            Self::Outlives { ty, .. } | Self::Copy(ty) | Self::Sized(ty) => ty,
+            Self::Outlives { ty, .. }
+            | Self::Trait { ty, .. }
+            | Self::Copy(ty)
+            | Self::Sized(ty) => ty,
         }
     }
 
     pub fn substitute(&self, substitution: &Substitution<'_>) -> Self {
+        self.map(
+            |ty| substitution.ty(ty),
+            |origin| substitution.origin(origin),
+        )
+    }
+
+    pub fn map(
+        &self,
+        types: impl FnOnce(&Ty) -> Ty,
+        origins: impl FnOnce(Origin) -> Origin,
+    ) -> Self {
         match self {
             Self::Outlives { ty, origin } => Self::Outlives {
-                ty: substitution.ty(ty),
-                origin: substitution.origin(*origin),
+                ty: types(ty),
+                origin: origins(*origin),
             },
-            Self::Copy(ty) => Self::Copy(substitution.ty(ty)),
-            Self::Sized(ty) => Self::Sized(substitution.ty(ty)),
+            Self::Copy(ty) => Self::Copy(types(ty)),
+            Self::Sized(ty) => Self::Sized(types(ty)),
+            Self::Trait { ty, trait_id } => Self::Trait {
+                ty: types(ty),
+                trait_id: *trait_id,
+            },
         }
     }
 }

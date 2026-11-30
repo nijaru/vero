@@ -4,12 +4,13 @@
 //! Self and member slots are opaque until an implementation is selected. Once
 //! checked against that template, an override enters the ordinary call pipeline
 //! with its concrete types, origin contract, and function identity.
-use super::{FunctionDefinition, Names, Symbol, headers, methods, parameters, well_formed};
+use super::{FunctionDefinition, Names, Symbol, headers, parameters, well_formed};
 use crate::ast::{self, TypeExprKind};
 use crate::ir::{
     self, CheckedProgram, Ty,
     origins::{Bounds, Origin, Owner},
-    parameters::{Argument, Parameter, Parameters, Substitution, TypeParameter},
+    parameters::{Argument, Parameter, Parameters, Substitution, TypeParameter, TypeRequirement},
+    traits::{Nominal, TraitWitness},
 };
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,13 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(super) struct Traits {
     declarations: Vec<Trait>,
-    by_nominal: BTreeMap<methods::Owner, BTreeMap<usize, Implementation>>,
     overrides: BTreeMap<usize, usize>,
 }
 
 pub(super) struct Trait {
     pub(super) module: usize,
-    name: String,
     pub(super) public: bool,
     pub(super) associated: Vec<String>,
     pub(super) methods: BTreeMap<String, usize>,
@@ -33,11 +32,6 @@ impl Traits {
     pub(super) fn into_declarations(self) -> Vec<Trait> {
         self.declarations
     }
-}
-
-struct Implementation {
-    methods: BTreeMap<String, usize>,
-    span: Span,
 }
 
 pub(super) fn declare(
@@ -71,7 +65,6 @@ pub(super) fn declare(
         }
         let mut declaration = Trait {
             module,
-            name: name.clone(),
             public: *public,
             associated: associated.iter().map(|item| item.name.clone()).collect(),
             methods: BTreeMap::new(),
@@ -134,6 +127,7 @@ pub(super) fn declare(
             }
             declaration.methods.insert(method.name.clone(), id);
         }
+        program.traits.names.push(name.clone());
         traits.declarations.push(declaration);
     }
     Ok(traits)
@@ -202,13 +196,13 @@ impl<'a> Names<'a> {
                 )?;
                 let (nominal, type_module, type_name, args) = match &target {
                     Ty::Record(i, args) => (
-                        methods::Owner::Record(*i),
+                        Nominal::Record(*i),
                         program.records[*i].module,
                         &program.records[*i].name,
                         args,
                     ),
                     Ty::Enum(i, args) => (
-                        methods::Owner::Enum(*i),
+                        Nominal::Enum(*i),
                         program.enums[*i].module,
                         &program.enums[*i].name,
                         args,
@@ -248,7 +242,7 @@ impl<'a> Names<'a> {
                         "unconstrained trait implementation parameter",
                     ));
                 }
-                if let Some(previous) = self
+                if let Some(previous) = program
                     .traits
                     .by_nominal
                     .get(&nominal)
@@ -381,13 +375,19 @@ impl<'a> Names<'a> {
                         ));
                     }
                 }
-                self.traits.by_nominal.entry(nominal).or_default().insert(
-                    trait_id,
-                    Implementation {
-                        methods,
-                        span: *span,
-                    },
-                );
+                program
+                    .traits
+                    .by_nominal
+                    .entry(nominal)
+                    .or_default()
+                    .insert(
+                        trait_id,
+                        TraitWitness {
+                            implementation: id,
+                            methods,
+                            span: *span,
+                        },
+                    );
             }
         }
         Ok(())
@@ -395,6 +395,7 @@ impl<'a> Names<'a> {
 
     pub(super) fn trait_member(
         &self,
+        program: &CheckedProgram,
         ty: &Ty,
         name: &str,
         module: usize,
@@ -405,7 +406,7 @@ impl<'a> Names<'a> {
         while let Ty::Reference { referent, .. } = ty {
             ty = referent;
         }
-        let candidates = methods::owner(ty).and_then(|owner| self.traits.by_nominal.get(&owner));
+        let candidates = program.traits.for_type(ty);
         let mut selected = None;
         let mut missing_import = None;
         for (&id, implementation) in candidates.into_iter().flatten() {
@@ -424,7 +425,7 @@ impl<'a> Names<'a> {
                     .any(|decl| decl.symbol == Symbol::Trait(id))
             {
                 if declaration.public {
-                    missing_import = Some(&declaration.name);
+                    missing_import = Some(&program.traits.names[id]);
                 }
                 continue;
             }
@@ -443,7 +444,7 @@ impl<'a> Names<'a> {
                     "T001",
                     format!(
                         "no applicable implementation of {}.{name}",
-                        self.traits.declarations[id].name
+                        program.traits.names[id]
                     ),
                 ));
             }
@@ -460,6 +461,29 @@ impl<'a> Names<'a> {
 }
 
 impl Traits {
+    pub(super) fn check_public_bounds(
+        &self,
+        program: &CheckedProgram,
+        requirements: &[TypeRequirement],
+        span: Span,
+    ) -> Result<()> {
+        for required in requirements {
+            if let TypeRequirement::Trait { trait_id, .. } = required
+                && !self.declarations[*trait_id].public
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "N003",
+                    format!(
+                        "public contract names private trait {}",
+                        program.traits.names[*trait_id]
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn requirement(&self, function: usize) -> Option<usize> {
         self.overrides.get(&function).copied()
     }

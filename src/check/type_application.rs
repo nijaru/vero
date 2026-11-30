@@ -138,9 +138,7 @@ impl TypeApplication {
                     ty: resolve(ty),
                     origin: *origin,
                 },
-                TypeRequirement::Copy(_) | TypeRequirement::Sized(_) => {
-                    unreachable!("only outlives is deferred")
-                }
+                _ => unreachable!("only outlives is deferred"),
             };
         }
         let mut obligations = Obligations::for_type(program, &self.ty, span)?;
@@ -156,23 +154,13 @@ impl TypeApplication {
                 .flat_map(|ty| program.type_requirements(ty)),
         );
         for required in std::mem::take(&mut self.type_requirements) {
-            requirements.push(match required {
-                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                    ty: resolve(&ty),
-                    origin,
-                },
-                TypeRequirement::Copy(ty) => TypeRequirement::Copy(resolve(&ty)),
-                TypeRequirement::Sized(ty) => TypeRequirement::Sized(resolve(&ty)),
-            });
+            requirements.push(required.map(resolve, |origin| origin));
         }
         for required in super::parameters::expand_requirements(program, &requirements) {
             scope.require(required);
         }
         for required in &scope.type_requirements {
-            if matches!(
-                required,
-                TypeRequirement::Copy(_) | TypeRequirement::Sized(_)
-            ) {
+            if !matches!(required, TypeRequirement::Outlives { .. }) {
                 super::parameters::prove_requirements(
                     program,
                     std::slice::from_ref(required),
@@ -182,7 +170,7 @@ impl TypeApplication {
                 )?;
             }
         }
-        // Copy and Sized are lexical declaration facts. Type-outlives needs the
+        // Copy, Sized, and trait bounds are lexical facts. Type-outlives needs the
         // operational source region, including checked local borrows, and is
         // retained independently of erased arguments until that phase.
         obligations.type_requirements.extend(

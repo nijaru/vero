@@ -90,7 +90,7 @@ pub(super) fn validate_requirements(
         let (ty, property, known) = match required {
             TypeRequirement::Copy(ty) => (ty, "Copy", known_copy(program, ty)),
             TypeRequirement::Sized(ty) => (ty, "Sized", ty.known_sized()),
-            TypeRequirement::Outlives { .. } => continue,
+            TypeRequirement::Outlives { .. } | TypeRequirement::Trait { .. } => continue,
         };
         if known == Some(false) {
             return Err(Diagnostic::new(
@@ -120,6 +120,10 @@ pub(super) fn expand_requirements(
         let (ty, origin) = match &required {
             TypeRequirement::Sized(ty) => {
                 sized.push(ty.clone());
+                continue;
+            }
+            TypeRequirement::Trait { .. } => {
+                result.push(required);
                 continue;
             }
             TypeRequirement::Copy(ty) => (ty, None),
@@ -310,6 +314,9 @@ pub(super) fn requirement_holds(
     bounds: &Bounds,
 ) -> bool {
     match required {
+        TypeRequirement::Trait { ty, trait_id } => {
+            assumptions.contains(required) || program.traits.implementation(ty, *trait_id).is_some()
+        }
         TypeRequirement::Copy(ty) => copy_under(program, ty, assumptions),
         TypeRequirement::Sized(ty) => ty.known_sized().unwrap_or_else(|| {
             assumptions.contains(&TypeRequirement::Sized(ty.clone()))
@@ -345,6 +352,8 @@ pub(super) fn prove_requirements(
                     match required {
                         TypeRequirement::Copy(_) => "Copy".into(),
                         TypeRequirement::Sized(_) => "Sized".into(),
+                        TypeRequirement::Trait { trait_id, .. } =>
+                            program.traits.names[*trait_id].clone(),
                         TypeRequirement::Outlives { origin, .. } => {
                             format!("origin {}", program.origin_name(*origin))
                         }
@@ -417,6 +426,11 @@ impl Scope {
             "local type inference"
         );
         Ty::TypeVariable(crate::ir::TypeVariable::TypeArgument(span, index))
+    }
+
+    pub fn is_function_parameter(&self, ty: &Ty) -> bool {
+        matches!(self.owner, Owner::Function(_))
+            && matches!(ty, Ty::Parameter(parameter) if parameter.owner == self.owner)
     }
 
     pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
@@ -526,7 +540,9 @@ impl Scope {
     pub fn require(&mut self, required: TypeRequirement) {
         match required {
             TypeRequirement::Outlives { ty, origin } => self.require_type_outlives(&ty, origin),
-            TypeRequirement::Copy(_) | TypeRequirement::Sized(_) => {
+            TypeRequirement::Copy(_)
+            | TypeRequirement::Sized(_)
+            | TypeRequirement::Trait { .. } => {
                 if !self.type_requirements.contains(&required) {
                     self.type_requirements.push(required);
                 }

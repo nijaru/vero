@@ -426,6 +426,9 @@ impl Context<'_> {
                 .map(|required| match required {
                     TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
                     TypeRequirement::Sized(ty) => format!("{}: Sized", self.ty(ty)),
+                    TypeRequirement::Trait { ty, trait_id } => {
+                        format!("{}: {}", self.ty(ty), self.trait_name(*trait_id))
+                    }
                     TypeRequirement::Outlives { ty, origin } => {
                         format!("{}: origin {}", self.ty(ty), self.origin_name(*origin))
                     }
@@ -461,12 +464,8 @@ impl Context<'_> {
     }
 }
 
-impl TypeSpelling for Context<'_> {
-    fn nominal_name(&self, ty: &Ty) -> String {
-        let (file, name, symbol) = self.nominal(ty);
-        if !self.visible_type(file, name) {
-            return "<private type>".into();
-        }
+impl Context<'_> {
+    fn symbol_name(&self, file: usize, name: &str, symbol: Symbol) -> String {
         let interface = self.query.interface;
         let scope = &interface.scopes[self.file];
         let unshadowed = |name: &str| {
@@ -538,6 +537,22 @@ impl TypeSpelling for Context<'_> {
         // Alias expansion can retain types not directly named in this file.
         // Use their module identity rather than an ambiguous bare name.
         canonical()
+    }
+}
+
+impl TypeSpelling for Context<'_> {
+    fn nominal_name(&self, ty: &Ty) -> String {
+        let (file, name, symbol) = self.nominal(ty);
+        if !self.visible_type(file, name) {
+            return "<private type>".into();
+        }
+        self.symbol_name(file, name, symbol)
+    }
+
+    fn trait_name(&self, id: usize) -> String {
+        let definition = &self.query.interface.traits[id];
+        let name = &self.query.program.traits.names[id];
+        self.symbol_name(definition.module, name, Symbol::Trait(id))
     }
 
     fn origin_name(&self, origin: Origin) -> String {

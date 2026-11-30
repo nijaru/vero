@@ -64,6 +64,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         records: vec![],
         enums: vec![],
         trait_signatures: vec![],
+        traits: Default::default(),
         signatures: vec![Signature {
             implementation: None,
             list_operation: None,

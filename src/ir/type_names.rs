@@ -22,6 +22,7 @@ impl CheckedProgram {
 
 pub(crate) trait TypeSpelling {
     fn nominal_name(&self, ty: &Ty) -> String;
+    fn trait_name(&self, id: usize) -> String;
     fn origin_name(&self, origin: Origin) -> String;
     fn show_requirement(&self, requirement: &TypeRequirement) -> bool;
 }
@@ -227,6 +228,13 @@ impl<'a> TypeNames<'a> {
                 .map(|required| match required {
                     TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
                     TypeRequirement::Sized(ty) => format!("{}: Sized", self.ty(ty)),
+                    TypeRequirement::Trait { ty, trait_id } => {
+                        let name = spelling.map_or_else(
+                            || self.program.traits.names[*trait_id].clone(),
+                            |spelling| spelling.trait_name(*trait_id),
+                        );
+                        format!("{}: {name}", self.ty(ty))
+                    }
                     TypeRequirement::Outlives { ty, origin } => {
                         format!("{}: origin {}", self.ty(ty), self.origin(*origin))
                     }

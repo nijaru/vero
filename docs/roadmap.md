@@ -138,8 +138,10 @@ helper. Either retained row still blocks document replacement. The
 implementation and a generic helper with a known nominal receiver. The item
 comes from a slot and can outlive that cursor with its own loan and Drop.
 
-Next, check an extracted `I: Iterator` helper with a rigid `I.Item`. Unlike the
-known-slot case, the method may produce an item that never existed as an incoming
+A function can now require `I: Iterator` and forward `I` to another bounded
+function. The checked program retains the nominal implementation and method
+identities. Next, use that evidence to check an extracted `I: Iterator` helper
+with a rigid `I.Item`. Unlike the known-slot case, the method may produce an item that never existed as an incoming
 whole owner. Do not treat it as a forwarded input or an impossible output case.
 Start with one call that returns the entire outcome unchanged. Carry the checked
 trait evidence and account for both the produced item's loans and the updated

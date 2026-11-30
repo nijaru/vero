@@ -991,6 +991,7 @@ mod tests {
                 must_use: false,
             }],
             trait_signatures: vec![],
+            traits: Default::default(),
             signatures: vec![Signature {
                 implementation: None,
                 list_operation: None,

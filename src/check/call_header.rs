@@ -414,18 +414,10 @@ impl<'a> CallHeader<'a> {
         }
     }
     pub fn type_requirements(&self) -> Vec<crate::ir::parameters::TypeRequirement> {
-        use crate::ir::parameters::TypeRequirement;
         self.signature
             .type_requirements
             .iter()
-            .map(|required| match required {
-                TypeRequirement::Copy(ty) => TypeRequirement::Copy(self.ty(ty)),
-                TypeRequirement::Sized(ty) => TypeRequirement::Sized(self.ty(ty)),
-                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                    ty: self.ty(ty),
-                    origin: self.origin(*origin),
-                },
-            })
+            .map(|required| required.map(|ty| self.ty(ty), |origin| self.origin(origin)))
             .collect()
     }
 

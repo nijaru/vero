@@ -1,8 +1,7 @@
 use super::{Builder, Instance};
 use crate::ir::{
-    Arm, Block, Call, CheckedProgram, Expr, ExprKind, Local, Stmt, Ty,
-    origins::Owner,
-    parameters::{TypeParameter, TypeRequirement},
+    Arm, Block, Call, CheckedProgram, Expr, ExprKind, Local, Stmt, Ty, origins::Owner,
+    parameters::TypeParameter,
 };
 
 pub(super) fn instance(
@@ -28,11 +27,7 @@ pub(super) fn instance(
     }
     signature.result = substitution.ty(&signature.result);
     for requirement in &mut signature.type_requirements {
-        match requirement {
-            TypeRequirement::Copy(ty)
-            | TypeRequirement::Sized(ty)
-            | TypeRequirement::Outlives { ty, .. } => *ty = substitution.ty(ty),
-        }
+        *requirement = requirement.map(|ty| substitution.ty(ty), |origin| origin);
     }
     let locals = template
         .locals

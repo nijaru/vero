@@ -118,6 +118,77 @@ fn main() {
     vero::compile(&path).unwrap_or_else(|error| panic!("{error}"));
 }
 
+const BOUND_HELPER: &str = include_str!("../fixtures/traits/requirements/forward.vro");
+const BOUND_CALLER: &str = include_str!("../fixtures/traits/requirements/main.vro");
+
+fn stage_requirements() -> Directory {
+    let directory = Directory::new();
+    directory.write("once/cursor.vro", ONCE_CURSOR);
+    directory.write("requirements/forward.vro", BOUND_HELPER);
+    directory
+}
+
+#[test]
+fn function_trait_bounds_forward_a_nominal_owner_and_preserve_its_cleanup() {
+    let directory = stage_requirements();
+    let caller = directory.write("requirements/main.vro", BOUND_CALLER);
+    let binary = directory.build_file(&caller, "run-requirements");
+    expect(&Command::new(binary).output().unwrap(), 0, b"owning\n", b"");
+
+    let early_write = BOUND_CALLER.replace(
+        "    let _ = cursor\n    source.set(0, b'O')",
+        "    source.set(0, b'O')\n    let _ = cursor",
+    );
+    assert_ne!(early_write, BOUND_CALLER);
+    reject_file(
+        &directory.write("requirements/live.vro", early_write),
+        "B002: live loan prevents conflicting storage access",
+    );
+}
+
+#[test]
+fn named_calls_and_function_values_require_the_declared_trait() {
+    let directory = stage_requirements();
+    for (name, body, diagnostic) in [
+        (
+            "nominal",
+            "struct Other {}\nfn main() { let _ = forward.relay(Other {}) }",
+            "T001: Other does not satisfy the declaration's Iterator requirement",
+        ),
+        (
+            "same-spelling",
+            "trait Iterator {}\nfn missing[T: Iterator](value: T) -> T { forward.relay(value) }",
+            "T001: T does not satisfy the declaration's Iterator requirement",
+        ),
+        (
+            "pointer",
+            "struct Other {}\nfn main() { let f: fnptr(Other) -> Other = forward.keep; let _ = f }",
+            "T001: Other does not satisfy the declaration's Iterator requirement",
+        ),
+        (
+            "unproved-method",
+            "fn missing[I: once.Iterator](cursor: mut I) { let _ = cursor.next() }",
+            "N002: unknown method next",
+        ),
+    ] {
+        let source = format!(
+            "import \"forward.vro\" as forward\nimport \"../once/cursor.vro\" as once\n{body}"
+        );
+        reject_file(
+            &directory.write(&format!("requirements/{name}.vro"), source),
+            diagnostic,
+        );
+    }
+}
+
+#[test]
+fn trait_requirements_are_public_only_when_the_trait_is_public() {
+    reject(
+        "trait Local {}\npub fn keep[T: Local](value: T) -> T { value }",
+        "N003: public contract names private trait Local",
+    );
+}
+
 const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");
 const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
 
@@ -231,8 +302,8 @@ impl[origin a] T for Alias[origin a] { type Item = bool }
             "T001: unconstrained trait implementation parameter",
         ),
         (
-            "trait T {}\nfn helper[A: T](input: A) -> A { input }",
-            "T010: generic trait requirements are not supported yet",
+            "trait T {}\nstruct Holder[A: T] { value: A }",
+            "T010: only unapplied trait requirements on function type parameters are supported yet",
         ),
         (
             r#"

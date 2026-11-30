@@ -91,6 +91,7 @@ pub(crate) fn check_modules(
         enums: vec![],
         signatures: vec![],
         trait_signatures: vec![],
+        traits: Default::default(),
         functions: vec![],
         entry: None,
         warnings: vec![],

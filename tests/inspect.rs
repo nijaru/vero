@@ -147,6 +147,31 @@ pub trait Reader { type Item; fn read(self: ref Self) -> Self.Item }
 }
 
 #[test]
+fn trait_bounds_preserve_imported_names_in_the_checked_interface() {
+    let directory = Directory::new();
+    directory.write(
+        "once/cursor.vro",
+        include_str!("fixtures/traits/once/cursor.vro"),
+    );
+    directory.write(
+        "requirements/forward.vro",
+        include_str!("fixtures/traits/requirements/forward.vro"),
+    );
+    let text = success(inspect(&directory).arg("requirements/forward.vro"));
+    assert!(
+        text.contains("pub fn keep[I](value: I) -> I where I: Sized, I: Step"),
+        "{text}"
+    );
+    let view = json(inspect(&directory).arg("requirements/forward.vro"));
+    for name in ["keep", "relay"] {
+        assert_eq!(
+            declaration(&view, name)["bounds"],
+            serde_json::json!(["I: Sized", "I: Step"])
+        );
+    }
+}
+
+#[test]
 fn directory_target_uses_the_module_namespace_but_types_use_the_defining_file_imports() {
     let directory = Directory::new();
     directory.write(

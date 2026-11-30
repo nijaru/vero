@@ -157,17 +157,7 @@ fn requirements(
     }
     let typed = typed
         .iter()
-        .map(|required| match required {
-            TypeRequirement::Copy(value) => TypeRequirement::Copy(ty(value)),
-            TypeRequirement::Sized(value) => TypeRequirement::Sized(ty(value)),
-            TypeRequirement::Outlives {
-                ty: value,
-                origin: shorter,
-            } => TypeRequirement::Outlives {
-                ty: ty(value),
-                origin: origin(*shorter),
-            },
-        })
+        .map(|required| required.map(ty, origin))
         .collect::<Vec<_>>();
     let mut typed = super::parameters::expand_requirements(program, &typed);
     // Copy expansion proves aggregates through their stored children. Check the

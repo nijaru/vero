@@ -265,19 +265,36 @@ impl Names<'_> {
                     None
                 }
                 ast::TypeArg::Type(ty) => {
-                    if let ast::TypeExprKind::Named { path, .. } = &ty.kind
-                        && let Ok(super::Symbol::Trait(_)) = self.symbol(module, path, ty.span)
+                    if let ast::TypeExprKind::Named { path, args } = &ty.kind
+                        && let Ok(super::Symbol::Trait(trait_id)) =
+                            self.symbol(module, path, ty.span)
                     {
-                        return Err(Diagnostic::new(
-                            ty.span,
-                            "T010",
-                            "generic trait requirements are not supported yet",
-                        ));
+                        let ast::TypeArg::Type(subject) = &bound.subject else {
+                            return Err(Diagnostic::new(
+                                bound.subject.span(),
+                                "T001",
+                                "type requirements require a type, not an origin",
+                            ));
+                        };
+                        let subject =
+                            self.type_in(program, module, subject, scope, Position::Declaration)?;
+                        if args.is_some() || !scope.is_function_parameter(&subject) {
+                            return Err(Diagnostic::new(
+                                ty.span,
+                                "T010",
+                                "only unapplied trait requirements on function type parameters are supported yet",
+                            ));
+                        }
+                        scope.require(TypeRequirement::Trait {
+                            ty: subject,
+                            trait_id,
+                        });
+                        continue;
                     }
                     return Err(Diagnostic::new(
                         ty.span,
                         "T010",
-                        "only Copy and Sized type requirements are supported yet",
+                        "expected Copy, Sized, or a trait requirement",
                     ));
                 }
             };

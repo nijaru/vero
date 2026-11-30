@@ -203,6 +203,11 @@ pub(super) fn check_header(
         scope.implementation_types(program, id);
     }
     names.generic_bounds(program, module, &function.bounds, &mut scope)?;
+    if function.public {
+        names
+            .traits
+            .check_public_bounds(program, &scope.type_requirements, function.span)?;
+    }
     let mut bounds = std::mem::take(&mut scope.requirements);
     if let Some(id) = implementation {
         let header = &program.implementations[id];

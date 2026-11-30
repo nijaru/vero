@@ -17,6 +17,7 @@ pub(crate) mod origins;
 pub(crate) mod parameters;
 mod presence;
 mod properties;
+pub(crate) mod traits;
 mod type_names;
 pub(crate) use type_names::TypeSpelling;
 
@@ -252,6 +253,7 @@ pub struct CheckedProgram {
     pub(crate) enums: Vec<Enum>,
     pub(crate) signatures: Vec<Signature>,
     pub(crate) trait_signatures: Vec<Signature>,
+    pub(crate) traits: traits::Traits,
     pub(crate) functions: Vec<Function>,
     pub(crate) entry: Option<Entry>,
     pub(crate) warnings: Vec<crate::source::Diagnostic>,

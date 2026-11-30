@@ -169,10 +169,10 @@ impl Elaborator<'_> {
             requirements
                 .iter()
                 .filter(|required| match required {
-                    TypeRequirement::Copy(_) | TypeRequirement::Sized(_) => true,
                     TypeRequirement::Outlives { origin, .. } => {
                         !matches!(origin, Origin::Parameter { owner: from, .. } if *from == owner)
                     }
+                    _ => true,
                 })
                 .cloned(),
         );
