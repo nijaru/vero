@@ -8,13 +8,13 @@ impl[origin a] Drop for Edit[origin a]{fn drop(self:mut Edit[origin a])->void{de
 "#;
 const PUBLISH: &str = r#"
 struct Publish[origin slot,origin data]{target:mut[slot] ByteView[origin data],source:ref[data] Bytes}
-impl[origin slot,origin data] Drop for Publish[origin slot,origin data]{
-    fn drop(self:mut Publish[origin slot,origin data])->void{deref self.target=self.source.view()}
+fn publish[origin slot,origin data](input:Publish[origin slot,origin data]){
+    deref input.target=input.source.view()
 }
 "#;
 
 #[test]
-fn native_field_hooks_mutate_referents_and_preserve_slot_results_across_exits() {
+fn native_field_cleanup_and_explicit_publication_preserve_results_across_exits() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"
 {EDIT}
@@ -27,10 +27,15 @@ fn fail[origin a](edit:Edit[origin a])->Result[void,IoError]{{error()?;Ok(())}}
 fn unfinished[origin a](edit:Edit[origin a],value:i64)->void{{let _=print_i64(99)}}
 fn number_error()->Result[i64,IoError]{{Err(IoError.Read)}}
 fn abandon[origin a](value:mut[a] i64)->Result[void,IoError]{{unfinished(Edit{{value:move value}},number_error()?);Ok(())}}
-fn publish_error[origin slot,origin data](publish:Publish[origin slot,origin data])->Result[void,IoError]{{error()?;Ok(())}}
+fn publish_error[origin slot,origin data](input:Publish[origin slot,origin data])->Result[void,IoError]{{
+    let result=error()
+    publish(input)
+    result?
+    Ok(())
+}}
 fn snapshot[origin a](view:mut ByteView[origin a],source:ref[a] Bytes)->ByteView[origin a]{{
     let before=deref view
-    let publish=Publish{{target:mut deref view,source:source}}
+    publish(Publish{{target:mut deref view,source:source}})
     before
 }}
 fn main()->i64{{
@@ -165,24 +170,23 @@ fn full_expression_cleanup_observes_newly_stored_child_demand() {
 }
 
 #[test]
-fn destructor_writes_keep_surviving_caller_slots_valid() {
-    vero::check_source(&format!("{PUBLISH}\nfn main()->i64{{let source=Bytes.new();var view:ByteView=b\"S\";{{let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}")).unwrap();
+fn explicit_publication_requires_valid_surviving_caller_slots() {
+    vero::check_source(&format!("{PUBLISH}\nfn main()->i64{{let source=Bytes.new();var view:ByteView=b\"S\";publish(Publish{{target:mut view,source:ref source}});i64.from(view.len())}}")).unwrap();
     let bad = format!(
-        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";{{let source=Bytes.new();let publish=Publish{{target:mut view,source:ref source}}}};i64.from(view.len())}}"
+        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";{{let source=Bytes.new();publish(Publish{{target:mut view,source:ref source}})}};i64.from(view.len())}}"
     );
     assert_eq!(vero::check_source(&bad).err().unwrap().code, "B003");
     let immutable = format!(
-        "{PUBLISH}\nfn main()->i64{{let source=Bytes.new();let view=b\"S\";let publish=Publish{{target:mut view,source:ref source}};0}}"
+        "{PUBLISH}\nfn main()->i64{{let source=Bytes.new();let view=b\"S\";publish(Publish{{target:mut view,source:ref source}});0}}"
     );
     assert_eq!(vero::check_source(&immutable).err().unwrap().code, "B004");
     let taken = format!(
-        "{PUBLISH}\nfn bad[origin a](view:mut ByteView[origin a],source:Bytes)->void{{let publish=Publish{{target:mut deref view,source:ref source}}}}\nfn main()->i64{{0}}"
+        "{PUBLISH}\nfn bad[origin a](view:mut ByteView[origin a],source:Bytes)->void{{publish(Publish{{target:mut deref view,source:ref source}})}}\nfn main()->i64{{0}}"
     );
     assert_eq!(vero::check_source(&taken).err().unwrap().code, "B003");
-    // Immediate disposal shortens the guard's storage, not the caller slot
-    // reached by its hook. A temporary supplier still cannot escape there.
+    // Consuming the carrier does not shorten the life of the destination slot.
     let temporary = format!(
-        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";let _=Publish{{target:mut view,source:ref Bytes.new()}};i64.from(view.len())}}"
+        "{PUBLISH}\nfn main()->i64{{var view:ByteView=b\"S\";publish(Publish{{target:mut view,source:ref Bytes.new()}});i64.from(view.len())}}"
     );
     let error = vero::check_source(&temporary).err().unwrap();
     assert_eq!(error.code, "B003");
@@ -419,10 +423,8 @@ struct Carrier[origin slot,origin data] {
     target:mut[slot] ByteView[origin data],
     item:ByteView[origin data],
 }
-impl[origin slot,origin data] Drop for Carrier[origin slot,origin data]{
-    fn drop(self:mut Carrier[origin slot,origin data])->void{
-        deref self.target=replace(mut self.item,b"")
-    }
+fn publish[origin slot,origin data](var carrier:Carrier[origin slot,origin data]){
+    deref carrier.target=replace(mut carrier.item,b"")
 }
 "#;
     let directory = Directory::new();
@@ -434,7 +436,7 @@ fn main()->Result[i64,IoError]{{
     var data=Bytes.new()
     data.push(65).unwrap()
     var target:ByteView=b"S"
-    {{let carrier=Carrier{{target:mut target,item:data.view()}}}}
+    publish(Carrier{{target:mut target,item:data.view()}})
     print_view(target)?
     Ok(0)
 }}
@@ -444,8 +446,8 @@ fn main()->Result[i64,IoError]{{
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"A", b"");
     for body in [
-        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};let moved=move data;i64.from(target.len())",
-        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";{let carrier=Carrier{target:mut target,item:data.view()}};data.push(66).unwrap();i64.from(target.len())",
+        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";publish(Carrier{target:mut target,item:data.view()});let moved=move data;i64.from(target.len())",
+        "var data=Bytes.new();data.push(65).unwrap();var target:ByteView=b\"S\";publish(Carrier{target:mut target,item:data.view()});data.push(66).unwrap();i64.from(target.len())",
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->i64{{{body}}}"))
             .err()

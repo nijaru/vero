@@ -571,7 +571,8 @@ projections remain outside the baseline.
    do imported recovery, shared-control, and diagnostic tests for borrowed,
    observing, mutable plain-data, and writable-message routes. Boolean, early-exit
    declaration, and match-guard timing tests observe scalar writes rather
-   than publishing loans from cleanup.
+   than publishing loans from cleanup. Field publication tests use ordinary
+   consuming calls alongside independent scalar cleanup controls.
    Migrate the remaining publishing fixtures as general store and transitive
    call enforcement is added.
 3. Qualify the abstract returning filter (`Lender.Item[origin a]`), preserving full
