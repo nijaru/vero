@@ -5,10 +5,11 @@ use crate::ir::{
     loans::Access,
     origins::{Origin, Owner},
     parameters::{Substitution, TypeParameter, TypeRequirement},
-    traits::BoundMethod,
+    traits::{BoundMethod, ProjectedReceiver, WritableReceiver},
 };
 
 pub(in crate::check) fn direct_requirement(
+    names: &Names<'_>,
     program: &CheckedProgram,
     method: BoundMethod,
     subject: TypeParameter,
@@ -26,24 +27,73 @@ pub(in crate::check) fn direct_requirement(
     else {
         return None;
     };
-    if (*access == Access::Exclusive && !scalar_receiver(required, owner))
-        || **referent != self_ty
-        || !shared_result(required, &self_ty, *origin)
-        || !rest.iter().all(|param| shared_input(&param.ty))
-        || !required
-            .type_requirements
+    // Match the checked associated member, not just its spelling. Keep
+    // receiver and request origins independent of the result equation.
+    let mut associated = None;
+    if *access == Access::Exclusive
+        && let [request] = rest
+        && let Ty::ByteView(request_origin) = request.ty
+        && request_origin != *origin
+        && matches!(origin, Origin::Parameter { owner: binder, .. } if *binder == owner)
+        && matches!(request_origin, Origin::Parameter { owner: binder, .. } if binder == owner)
+        && required.parameters.origins.len() == 2
+        && required.bounds.iter().next().is_none()
+        && let Ty::Result(success, error) = &required.result
+        && **success == Ty::Unit
+        && let Ty::Parameter(slot) = **error
+        && slot.owner == owner
+        && let Some(member) = slot.index.checked_sub(1).and_then(|index| {
+            names.traits.declarations[method.trait_id]
+                .associated
+                .get(index)
+        })
+        && let Owner::Function(function) = subject.owner
+        && let Some(local) = program.signatures[function]
+            .parameters
+            .associated
             .iter()
-            .all(|requirement| *requirement.ty() == self_ty || shared_input(requirement.ty()))
+            .find(|local| {
+                local.subject == subject.index
+                    && local.trait_id == method.trait_id
+                    && local.member == *member
+            })
+    {
+        associated = Some((
+            slot.index,
+            TypeParameter {
+                owner: subject.owner,
+                index: local.index,
+            },
+        ));
+    }
+    if (associated.is_none()
+        && ((*access == Access::Exclusive && !scalar_receiver(required, owner))
+            || !shared_result(required, &self_ty, *origin)))
+        || **referent != self_ty
+        || !rest.iter().all(|param| shared_input(&param.ty))
+        || !required.type_requirements.iter().all(|requirement| {
+            if let Some((index, _)) = associated {
+                matches!(requirement, TypeRequirement::Outlives { ty, origin: bound }
+                    if *ty == self_ty && *bound == *origin)
+                    || matches!(requirement, TypeRequirement::Sized(ty)
+                        if *ty == rigid(index) || *ty == self_ty)
+            } else {
+                *requirement.ty() == self_ty || shared_input(requirement.ty())
+            }
+        })
     {
         return None;
     }
 
-    // The admitted schema cannot name an associated slot. Keep all of the
-    // requirement's origin binders, even if empty payloads supply no loans.
+    // Keep the original invocation binders. Applying an associated equation
+    // supplies a type slot, not either new borrowing origin.
     let mut types = (0..required.parameters.types.len())
         .map(rigid)
         .collect::<Vec<_>>();
     types[0] = Ty::Parameter(subject);
+    if let Some((index, parameter)) = associated {
+        types[index] = Ty::Parameter(parameter);
+    }
     let count = required.parameters.origins.len();
     let origins = (0..count)
         .map(|index| Origin::Parameter { owner, index })
@@ -63,7 +113,7 @@ pub(in crate::check) fn direct_requirement(
             .iter()
             .map(|p| substitution.ty(&p.ty))
             .collect(),
-        required.result.clone(),
+        substitution.ty(&required.result),
     ))
 }
 
@@ -121,6 +171,9 @@ impl Names<'_> {
             .iter()
             .enumerate()
             .filter_map(|(function, signature)| {
+                if let Some(projected) = self.projected_receiver(program, function, signature) {
+                    return Some((function, WritableReceiver::Projected(projected)));
+                }
                 let owner = Owner::Function(function);
                 if signature.implementation.is_some()
                     || signature.parameters.types.len() != 1
@@ -148,9 +201,54 @@ impl Names<'_> {
                                 )
                             })
                 });
-                exposed.then_some((function, subject))
+                exposed.then_some((function, WritableReceiver::Scalar(subject)))
             })
             .collect();
+    }
+
+    fn projected_receiver(
+        &self,
+        program: &CheckedProgram,
+        function: usize,
+        signature: &Signature,
+    ) -> Option<ProjectedReceiver> {
+        let owner = Owner::Function(function);
+        let (receiver, inputs) = signature.params.split_first()?;
+        let subject = TypeParameter { owner, index: 0 };
+        let [slot] = signature.parameters.associated.as_slice() else {
+            return None;
+        };
+        let error = TypeParameter {
+            owner,
+            index: slot.index,
+        };
+        if signature.implementation.is_some()
+            || signature.parameters.types.len() != 2
+            || slot.subject != 0
+            || inputs.is_empty()
+            || !inputs.iter().all(|arg| matches!(arg.ty, Ty::ByteView(_)))
+            || !matches!(&receiver.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
+                if **referent == Ty::Parameter(subject))
+            || !matches!(&signature.result, Ty::Result(ok, err) if **ok == Ty::Unit && **err == Ty::Parameter(error))
+        {
+            return None;
+        }
+        let declaration = &self.traits.declarations[slot.trait_id];
+        let mut selected = declaration.methods.values().filter_map(|&id| {
+            let method = BoundMethod {
+                trait_id: slot.trait_id,
+                requirement: id,
+                subject: 0,
+            };
+            let contract = direct_requirement(self, program, method, subject)?;
+            (contract.result == signature.result).then_some(method)
+        });
+        let method = selected.next()?;
+        selected.next().is_none().then_some(ProjectedReceiver {
+            subject,
+            error,
+            method,
+        })
     }
 }
 

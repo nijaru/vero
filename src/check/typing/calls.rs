@@ -527,9 +527,12 @@ impl Elaborator<'_> {
                     span,
                 )?
             {
-                if let Some(contract) =
-                    crate::check::traits::direct_requirement(self.values.program, method, *subject)
-                {
+                if let Some(contract) = crate::check::traits::direct_requirement(
+                    self.values.names,
+                    self.values.program,
+                    method,
+                    *subject,
+                ) {
                     let slots = argument_slots(
                         &self.values.program.trait_signatures[method.requirement].params,
                         1,

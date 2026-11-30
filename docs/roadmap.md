@@ -688,9 +688,11 @@ such as origin-indexed associated families when those routes are implemented.
 Scalar trait-bound calls now qualify mutation of an original opaque receiver
 through an exact concrete caller slot. Use the
 [swapping view witness](../tests/fixtures/traits/bound_writable/swap.vro) to keep
-both possible backings live without assuming unchanged fields. Extend this
-caller effect to independent projected results before qualifying generic
-`Write` with a retained error and a second call through `?`.
+both possible backings live without assuming unchanged fields. A bounded
+generic `Write` helper composes two calls through `?` and retains the actual
+associated error independently of the request. The CSV report now uses this
+helper for diagnostic prefixes. Qualify generic formatting and wider
+receiver/error layouts without losing the existing borrow and cleanup controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from

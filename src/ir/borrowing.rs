@@ -65,6 +65,9 @@ pub(crate) struct Family {
     // An opaque result from a structural policy, not an incoming occurrence.
     // This evidence is local to a body checked as an exact policy relay.
     pub policy_result: bool,
+    // A result of an applied trait requirement, not the receiver's incoming
+    // graph. Its independent associated equation fixes this family's type.
+    pub bound_results: BTreeSet<super::traits::BoundMethod>,
     pub exposure: Exposure,
     pub positions: BTreeSet<Position>,
 }
@@ -83,6 +86,7 @@ impl Family {
                 calls: BTreeSet::new(),
             }]),
             policy_result: false,
+            bound_results: BTreeSet::new(),
             exposure,
             positions: BTreeSet::from([position]),
         }
@@ -92,6 +96,7 @@ impl Family {
         assert_eq!(self.parameter, other.parameter, "same occurrence type");
         self.alternatives.extend(other.alternatives.iter().cloned());
         self.policy_result |= other.policy_result;
+        self.bound_results.extend(&other.bound_results);
         self.positions.extend(other.positions.iter().cloned());
         self.exposure = self.exposure.max(other.exposure);
     }

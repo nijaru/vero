@@ -54,7 +54,20 @@ impl FunctionChecker<'_> {
                     let Ty::Parameter(subject) = **referent else {
                         unreachable!("opaque bound receiver");
                     };
-                    header.writable_receiver = Some(subject);
+                    use crate::ir::traits::{ProjectedReceiver, WritableReceiver};
+                    let effect = if let Ty::Result(ok, error) = &signature.result
+                        && **ok == Ty::Unit
+                        && let Ty::Parameter(error) = **error
+                    {
+                        WritableReceiver::Projected(ProjectedReceiver {
+                            subject,
+                            error,
+                            method,
+                        })
+                    } else {
+                        WritableReceiver::Scalar(subject)
+                    };
+                    header.writable_receiver = Some(effect);
                 }
                 self.admit_call_contract(&header, None, span)?;
                 self.prepared_call(

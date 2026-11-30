@@ -16,6 +16,8 @@ mod option_propagation;
 mod option_resources;
 #[path = "semantics/preconditions.rs"]
 mod preconditions;
+#[path = "semantics/projected_write.rs"]
+mod projected_write;
 #[path = "semantics/shared_search.rs"]
 mod shared_search;
 mod support;

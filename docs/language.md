@@ -1501,9 +1501,31 @@ address. It does not assume each shared descriptor stays in the same field.
 Both swapping two views and leaving them untouched have the same public call
 effect; an extracted view may retain either compatible backing. This route
 requires an exact caller slot with a finite layout of shared descriptors. It
-does not open an exclusive-descriptor or repeated borrowed element layout,
-expose an owned opaque value to mutation before returning it, or admit
-associated results such as `W.Error`.
+does not open an exclusive-descriptor or repeated borrowed element layout or
+expose an owned opaque value to mutation before returning it.
+
+A writer helper can also preserve a checked associated error:
+
+```vero
+import std.io.Write
+
+fn write_pair[W: Write](output: mut W, first: ByteView, second: ByteView) -> Result[void, W.Error] {
+    output.write_all(first)?
+    output.write_all(second)
+}
+```
+
+The helper's signature identifies one matching requirement on its original
+mutable receiver: one `ByteView` with an independent invocation origin and
+a `Result[void, Self.Error]` result. The helper takes one or more byte views
+after the receiver. It can compose calls or return success without invoking
+the requirement. At a concrete call the receiver and error need finite shared
+descriptor layouts. The error may retain compatible backing reached through
+the receiver, not the independent request's short loan. The compiler uses the
+checked implementation interface, without reading the implementation body to
+decide which calls or failures occur. The same subset works for user-defined
+traits with the matching shape. Other associated-result signatures and
+unresolved nested layouts remain unsupported.
 
 A separate bound relay is available for an iterator-style requirement:
 
@@ -2236,7 +2258,8 @@ and a `ByteView` and returns `Result[void, Self.Error]`, with no flush operation
 `Stdout` and `Stderr` implement it with `Error = IoError`; a user-defined sink
 can choose its own error. A qualified call such as
 `Write.write_all(mut output, bytes)` selects the implementation for a concrete
-receiver. General calls through a generic `W: Write` bound are staged.
+receiver. The [projected-error subset](#trait-methods-and-associated-types) also supports
+generic `W: Write` byte helpers such as the CSV report's diagnostic prefix.
 
 `std.io.stdout()` and `std.io.stderr()` produce separate affine handles
 (`Stdout` and `Stderr`). Constructing or dropping a handle performs no I/O. On a
@@ -2249,8 +2272,8 @@ or buffering in userspace. Closed descriptors and broken pipes return
 `IoError.Write` for nonempty writes. Success does not imply durability. Both handles also provide
 `write_int(value: int) -> Result[void, IoError]` for signed decimal with no
 added newline. Unlike the standalone `print_int`, the caller chooses the
-stream and supplies any separator. There is no shared `Write` trait or generic
-formatting for these handles yet.
+stream and supplies any separator. Decimal formatting through an arbitrary
+`Write` sink is not yet supported.
 
 ## Bytes and builtins
 

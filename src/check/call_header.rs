@@ -23,7 +23,7 @@ pub(super) struct CallHeader<'a> {
     pub signature: &'a Signature,
     pub types: Vec<Ty>,
     pub origins: Vec<Origin>,
-    pub writable_receiver: Option<crate::ir::parameters::TypeParameter>,
+    pub writable_receiver: Option<crate::ir::traits::WritableReceiver>,
     destruction: bool,
 }
 

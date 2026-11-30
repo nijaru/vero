@@ -3,6 +3,7 @@ mod families_tests;
 
 mod disposition;
 mod finite;
+mod projected;
 mod reachable;
 mod shapes;
 mod transport;
@@ -60,6 +61,15 @@ struct FamilyTransport {
     )>,
 }
 
+fn finite_shared_layout(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
+    use crate::ir::borrowing::{Component, Leaf};
+    !ty.has_parameters()
+        && program.borrow_leaves(ty).iter().all(|(path, leaf)| {
+            !path.contains(&Component::Element)
+                && matches!(leaf, Leaf::Descriptor(ty) if ty.borrow().is_some_and(|(_, access)| access == Access::Shared))
+        })
+}
+
 impl FunctionChecker<'_> {
     fn exposed_receiver<'a>(
         &self,
@@ -67,10 +77,7 @@ impl FunctionChecker<'_> {
         inputs: &'a [super::inputs::Input],
         span: crate::source::Span,
     ) -> Result<Option<&'a crate::ir::incoming::Incoming>> {
-        use crate::ir::{
-            borrowing::{Component, Leaf},
-            incoming::Incoming,
-        };
+        use crate::ir::incoming::Incoming;
         let input = inputs
             .iter()
             .find(|input| input.writable && input.ty == Ty::Parameter(subject))
@@ -88,8 +95,12 @@ impl FunctionChecker<'_> {
                 root: PlaceRoot::Incoming(Incoming::new(0, vec![])),
                 fields: vec![],
             };
-            let covered = self.program.traits.writable_receivers.get(&self.function)
-                == Some(&actual)
+            let covered = self
+                .program
+                .traits
+                .writable_receivers
+                .get(&self.function)
+                .is_some_and(|effect| effect.subject() == actual)
                 && self.physical(&place) == BTreeSet::from([original])
                 && self.exact_address(&place);
             if !covered {
@@ -104,24 +115,7 @@ impl FunctionChecker<'_> {
             // symbolic type, and the interface does not return the owner.
             return Ok(None);
         }
-        if !self.exact_address(&place)
-            || input.actual.has_parameters()
-            || self
-                .program
-                .borrow_leaves(&input.actual)
-                .iter()
-                .any(|(path, leaf)| {
-                    path.contains(&Component::Element)
-                        || matches!(
-                            leaf,
-                            Leaf::Family(_)
-                                | Leaf::Descriptor(Ty::Reference {
-                                    access: Access::Exclusive,
-                                    ..
-                                })
-                        )
-                })
-        {
+        if !self.exact_address(&place) || !finite_shared_layout(self.program, &input.actual) {
             return Err(Diagnostic::new(
                 span,
                 "T010",
@@ -220,6 +214,11 @@ impl FunctionChecker<'_> {
             signature.params.len(),
             "checked call arguments"
         );
+        if let Some(crate::ir::traits::WritableReceiver::Projected(projection)) =
+            header.writable_receiver
+        {
+            return self.projected_effects(header, projection, values[0], site);
+        }
         use crate::check::function_pointers;
         if let Some(declaration) = header.declaration {
             if let Some(relay) = self.suppliers.relay(declaration) {
@@ -346,6 +345,7 @@ impl FunctionChecker<'_> {
                         parameter,
                         alternatives: Default::default(),
                         policy_result: true,
+                        bound_results: BTreeSet::new(),
                         exposure: crate::ir::borrowing::Exposure::Full,
                         positions: [crate::ir::capabilities::Position::Expression(span, path)]
                             .into(),
@@ -791,8 +791,8 @@ impl FunctionChecker<'_> {
         // writes through known references. Results AND continuing slots may
         // require every T. Neither that inventory nor hook-free T is purity.
         let program = self.program;
-        let open_slot = if let Some(subject) = header.writable_receiver {
-            self.exposed_receiver(subject, inputs, span)?
+        let open_slot = if let Some(effect) = header.writable_receiver {
+            self.exposed_receiver(effect.subject(), inputs, span)?
         } else {
             None
         };

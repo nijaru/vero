@@ -262,7 +262,23 @@ impl<'a> Suppliers<'a> {
     // proves provenance and exposure, not permission to project T or ignore real
     // storage loans. Invocation envelopes and destruction storage check apart.
     pub fn ownership(&self, function: usize, expected: TypeParameter, family: &Family) -> Proof {
-        if family.parameter != expected || (family.alternatives.is_empty() && !family.policy_result)
+        if family.parameter != expected
+            || (family.alternatives.is_empty()
+                && !family.policy_result
+                && family.bound_results.is_empty())
+        {
+            return Proof::no();
+        }
+        if !family.bound_results.is_empty()
+            && !self
+                .program
+                .traits
+                .writable_receivers
+                .get(&function)
+                .is_some_and(|effect| {
+                    matches!(effect, crate::ir::traits::WritableReceiver::Projected(projection)
+                        if projection.error == expected && family.bound_results.iter().all(|method| *method == projection.method))
+                })
         {
             return Proof::no();
         }

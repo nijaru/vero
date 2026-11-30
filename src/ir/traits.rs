@@ -68,7 +68,7 @@ pub(crate) struct TraitWitness {
 
 // The subject is a checked binder of the calling template, not an extra
 // source argument. The method identifies a requirement of this exact trait.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct BoundMethod {
     pub trait_id: usize,
     pub requirement: usize,
@@ -105,6 +105,28 @@ pub(crate) struct BoundRelay {
     pub kind: RelayKind,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WritableReceiver {
+    Scalar(super::parameters::TypeParameter),
+    Projected(ProjectedReceiver),
+}
+
+impl WritableReceiver {
+    pub fn subject(self) -> super::parameters::TypeParameter {
+        match self {
+            Self::Scalar(subject) => subject,
+            Self::Projected(effect) => effect.subject,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProjectedReceiver {
+    pub subject: super::parameters::TypeParameter,
+    pub error: super::parameters::TypeParameter,
+    pub method: BoundMethod,
+}
+
 #[derive(Default)]
 pub(crate) struct Traits {
     pub names: Vec<String>,
@@ -112,10 +134,9 @@ pub(crate) struct Traits {
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
     pub bound_relays: BTreeMap<usize, BoundRelay>,
-    // A scalar call interface can expose a single opaque mutable receiver.
-    // The slot is selected from the checked signature and applicable requirements,
-    // independent of the implementation path taken at runtime.
-    pub writable_receivers: BTreeMap<usize, super::parameters::TypeParameter>,
+    // The one opaque receiver and optional independent result are selected
+    // from the public signature and requirements, never from the calling body.
+    pub writable_receivers: BTreeMap<usize, WritableReceiver>,
 }
 
 impl Traits {
