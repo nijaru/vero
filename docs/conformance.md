@@ -718,10 +718,27 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 43e8e66 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and bounded function calls and function values; earlier route evidence retained below |
+| macOS arm64 | f3ce401 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and rigid associated projections in bounded calls and function values |
 | Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `f3ce401`, macOS arm64 passed all 1,200 locked workspace tests in each
+profile with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy passed. Both CLIs matched records output
+and passed the project test. The [associated item relay](../tests/fixtures/traits/projection/main.vro)
+printed `projected owner` once, with a trailing newline. The backing write before
+cleanup rejected with `B002`, and forming a pointer against the wrong equation
+rejected with `T001`. Inspection shows `I.Item` in parameter and result types
+without adding an explicit binder. The nominal head permutation test covers
+both type and origin slots.
+
+The same source passed the 14 focused trait and six inspection tests per
+profile on Debian 13 Linux arm64 (OrbStack, Rust 1.100.1, LLVM 23.1.2). Both CLI
+profiles checked and ran the records and projected-owner callers with the
+same expected output and passed the records project test. This is not a full
+Linux workspace gate. Linux x86-64 and Miri were not rerun. Neither platform
+qualifies calls through a bound or inference of a projection subject.
 
 At `43e8e66`, macOS arm64 passed all 1,196 locked workspace tests in each
 profile with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
