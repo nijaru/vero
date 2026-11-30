@@ -123,6 +123,36 @@ and existing-output preservation on failure. Report latency and storage improvem
 together with runtime or debugging regressions; do not infer a general language-speed
 ranking from one workload.
 
+### Installed CLI authoring workflows
+
+At `1a1bf1f` on macOS arm64 (Apple M3 Max, Rust 1.100.1, LLVM 23.1.6),
+`cargo install --locked --offline --path .` into a fresh install root and
+Rust target directory took 23.9 s with dependencies already in the Cargo
+cache. The installed release CLI operated on copies of the records and
+[grayscale](../examples/pgm-inspect/README.md) projects outside the compiler
+source tree. One warm-up per project preceded seven fresh copies, alternating
+project order. Vero does not reuse build artifacts across invocations. These
+are medians and ranges in milliseconds; native code used the default `-O2` path.
+
+| Operation | Records | Grayscale |
+|---|---:|---:|
+| Format check | 6.8 (5.5–12.1) | 5.9 (4.9–7.1) |
+| Library inspection | 29.5 (28.8–30.8) | 44.1 (43.7–45.2) |
+| Check manifest entry | 30.9 (30.6–31.9) | 50.0 (49.7–50.6) |
+| First build | 470.6 (468.0–481.7) | 516.3 (513.1–522.6) |
+| Unchanged rebuild | 498.1 (490.6–511.4) | 542.6 (539.7–555.3) |
+| Project test | 745.0 (711.9–1018.9) | 776.6 (731.3–917.3) |
+| Run after a body edit | 767.1 (726.0–967.2) | 814.2 (761.8–992.2) |
+| Run after an API rename | 759.6 (726.2–970.5) | 804.9 (768.3–811.4) |
+
+Body edits changed a report label or added a heading. After each rename of
+`parse` or `analyze`, the checker rejected the stale caller. Updating the
+consumers restored checking, the expected output, and the project test. All native successes checked stdout, stderr and status.
+The standalone outputs were 1,475,688 and 1,492,280 bytes, respectively.
+`run` includes the first launch of a newly linked binary; this is not a
+steady-state throughput measurement. The baseline does not isolate compiler
+phases or measure Linux latency, cold package downloads, or memory use.
+
 ### Hooked-list lender checker cost
 
 On macOS arm64, a release CLI `check` of the imported

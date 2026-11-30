@@ -90,8 +90,9 @@ libraries; this is not a cross-compilation or portable binary packaging workflow
 ## CLI
 
 - check SOURCE checks the source graph without native tools; library roots need no main.
-- fmt SOURCE formats one parsed file; --check verifies layout and --write replaces
-  after successful parsing/staging. Formatting does not load imports.
+- fmt SOURCE formats a file, or walks a directory with --check or --write.
+  --check reports files that need formatting; --write replaces changed files
+  after successful parsing. Formatting does not load imports.
 - build SOURCE [-o PATH] installs a native binary, default a.out.
 - run SOURCE -- ARGUMENTS builds/runs and forwards arguments and exit status.
 - test runs the executable test modules declared by the project. Use
