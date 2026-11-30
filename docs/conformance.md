@@ -754,10 +754,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | a384143 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, default arguments and concrete `Write` |
-| Linux arm64 | a384143 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 3c9cc71 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults and concrete `Write` including borrowed errors |
+| Linux arm64 | 3c9cc71 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `3c9cc71`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,235
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records, CSV, grayscale, default argument and `Write`
+CLI checks. The bound iterator and conversion relays now check the whole invoked
+interface rather than recovering the invocation origin from the receiver. The
+[new concrete `Write` fixture](../tests/fixtures/traits/write/associated_error.vro)
+prints `A\nAB`: its error outlives the writer, allows growth of the unrelated
+request buffer, and prevents growth of the actual backing buffer until the last
+use. An early backing-buffer growth fails checker-only with `B002`. Generic
+bound `Write` calls remain unsupported. Linux x86-64 and Miri were not rerun.
 
 At `a384143`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,234
 locked workspace tests per profile, plus workspace and standalone runtime
