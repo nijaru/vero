@@ -754,10 +754,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 42870ac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, borrowed sort, and `List.clear` |
-| Linux arm64 | 42870ac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 42870ac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 754b4d4 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, borrowed sort, list clear and indexed extraction |
+| Linux arm64 | 754b4d4 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 754b4d4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `754b4d4`, all three routes passed 1,260 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [indexed extraction fixture](../tests/fixtures/list_remove.vro) checks
+actual-owner transfer for stable removal and tail replacement, including a
+runtime-selected index followed by further extraction. Removing with a held
+element reference or writing through a surviving member's backing is rejected
+with `B002`. Negative, large and empty out-of-range indices trap at the direct
+call after evaluating the index; the CLI exits 70, prints only the index side
+effect (`1\n`), and does not execute the list's element Drop hook. The padded-owner
+runtime test checks allocation-free extraction, unchanged reservation and payload
+identity, and the two cleanup orders. Seven focused standalone list runtime tests
+passed Miri on macOS arm64 (`6c709eb428`, 2026-11-25); generated programs were
+not run under Miri.
 
 At `42870ac`, all three routes passed 1,257 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
