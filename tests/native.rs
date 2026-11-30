@@ -2337,6 +2337,31 @@ fn main() -> i64 {
 }
 
 #[test]
+fn concrete_write_protocol_preserves_bytes_and_associated_errors() {
+    let directory = Directory::new();
+    let main = directory.write("main.vro", include_str!("fixtures/traits/write/main.vro"));
+    let binary = directory.as_ref().join("write");
+    let built = cli()
+        .arg("build")
+        .arg(&main)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    expect(&built, 0, b"", b"");
+    let stdout = b"data\0\xff2\n1\n";
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        stdout,
+        b"\xffwarning\0\n",
+    );
+    let read_only = fs::File::open("/dev/null").unwrap();
+    let failed = Command::new(binary).stderr(read_only).output().unwrap();
+    expect(&failed, 17, stdout, b"");
+}
+
+#[test]
 fn build_cannot_replace_project_manifests() {
     let directory = Directory::new();
     let config = "entry = \"app\"\n[dependencies]\nschedule = \"schedule\"\n";

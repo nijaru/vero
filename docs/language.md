@@ -2112,6 +2112,13 @@ consumes at most `limit + 1` bytes, discards them, and returns `TooLarge`.
 A read failure returns `IoError.Read`; consumed bytes are not rewound.
 This is a bounded whole-input convenience, not a streaming reader.
 
+`std.io.Write` is the minimal byte-writing trait. It takes a mutable receiver
+and a `ByteView` and returns `Result[void, Self.Error]`, with no flush operation.
+`Stdout` and `Stderr` implement it with `Error = IoError`; a user-defined sink
+can choose its own error. A qualified call such as
+`Write.write_all(mut output, bytes)` selects the implementation for a concrete
+receiver. General calls through a generic `W: Write` bound are staged.
+
 `std.io.stdout()` and `std.io.stderr()` produce separate affine handles
 (`Stdout` and `Stderr`). Constructing or dropping a handle performs no I/O. On a
 mutable handle, `write_all(input: ByteView) -> Result[void, IoError]` writes exact

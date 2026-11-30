@@ -110,10 +110,13 @@ literals; a pointer still requires every argument. The CSV report uses a scalar
 default for count mode and an explicit column for sum mode. Its diagnostics default
 to record positions and supply a text override for byte offsets. Inherent dot
 calls keep normal receiver preparation. Concrete trait calls use the selected
-requirement's defaults. Exact-item transport and general bound calls remain
-separate work before the full report specimen runs. Its named stdout, explicit-writer and policy entry
-points must preserve Write-only sinks, actual errors and refusal cleanup without
-evaluating defaults at runtime.
+requirement's defaults. The CSV diagnostic helper uses qualified `std.io.Write`
+calls on `Stderr`. Both standard writers and user-defined nominal sinks can
+implement the minimal trait, with their own error types and no flush requirement.
+The full report still needs exact-item transport and general bound calls for its
+named stdout, explicit-writer and policy entry points. Those routes must preserve
+Write-only sinks, actual errors and refusal cleanup without evaluating defaults
+at runtime.
 
 Extend [row-step forwarding](design-witnesses.md#fallible-collection-ownership)
 into the owned fold before qualifying lending collection. The owned fold needs

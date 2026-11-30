@@ -1,6 +1,6 @@
 import csv.{Field, InvalidField, Separator, field}
 import byte_map.ByteMap
-import std.io.{Stderr, read_stdin, stderr, stdout}
+import std.io.{Stderr, Write, read_stdin, stderr, stdout}
 import std.alloc.AllocationError
 import std.num.parse_int
 import std.process
@@ -101,10 +101,10 @@ fn summarize[origin a](input: ByteView[origin a], start: int, width: int, select
 }
 
 fn position_error(output: mut Stderr, label: TextView, position: int, location: TextView = " on record ") -> Result[void, IoError] {
-    output.write_all(label.as_bytes())?
-    output.write_all(location.as_bytes())?
+    Write.write_all(output, label.as_bytes())?
+    Write.write_all(output, location.as_bytes())?
     output.write_int(position)?
-    output.write_all(b"\n")
+    Write.write_all(output, b"\n")
 }
 
 fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i64, IoError] {

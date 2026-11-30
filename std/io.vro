@@ -1,3 +1,8 @@
+pub trait Write {
+    type Error
+    fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
+}
+
 pub struct Stdout {
     token: void
 }
@@ -28,6 +33,14 @@ impl Stdout {
     }
 }
 
+impl Write for Stdout {
+    type Error = IoError
+
+    fn write_all(self: mut Stdout, input: ByteView) -> Result[void, IoError] {
+        Stdout.write_all(self, input)
+    }
+}
+
 impl Stderr {
     pub fn write_all(self: mut Stderr, input: ByteView) -> Result[void, IoError] {
         _stderr_write_all(input)
@@ -35,5 +48,13 @@ impl Stderr {
 
     pub fn write_int(self: mut Stderr, value: int) -> Result[void, IoError] {
         _stderr_write_int(value)
+    }
+}
+
+impl Write for Stderr {
+    type Error = IoError
+
+    fn write_all(self: mut Stderr, input: ByteView) -> Result[void, IoError] {
+        Stderr.write_all(self, input)
     }
 }
