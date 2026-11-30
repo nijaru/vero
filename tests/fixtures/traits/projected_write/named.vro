@@ -21,9 +21,16 @@ impl [origin output] Write for Sink[origin output] {
     }
 }
 
-fn print_pair[W: Write](sink: mut W, first: ByteView, second: ByteView) -> Result[void, W.Error] {
+fn print_pair[W: Write](enabled: bool, sink: mut W, first: ByteView, second: ByteView) -> Result[void, W.Error] {
+    if not enabled {
+        return Ok(())
+    }
     sink.write_all(first)?
     sink.write_all(second)
+}
+
+fn forward[W: Write](sink: mut W, first: ByteView, second: ByteView) -> Result[void, W.Error] {
+    print_pair(second: second, sink: sink, enabled: true, first: first)
 }
 
 fn main() -> Result[void, IoError] {
@@ -34,7 +41,7 @@ fn main() -> Result[void, IoError] {
     request.push(89).unwrap()
     let refusal = {
         var sink = Sink {unflushed: suffix.view(), written: 0}
-        let .Err(refusal) = print_pair(mut sink, b"x", request.view()) else {
+        let .Err(refusal) = forward(mut sink, b"x", request.view()) else {
             assert(false)
             return Ok(())
         }

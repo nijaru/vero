@@ -690,8 +690,9 @@ through an exact concrete caller slot. Use the
 [swapping view witness](../tests/fixtures/traits/bound_writable/swap.vro) to keep
 both possible backings live without assuming unchanged fields. A bounded
 generic `Write` helper composes two calls through `?` and retains the actual
-associated error independently of the request. The CSV report now uses this
-helper for diagnostic prefixes. Qualify generic formatting and wider
+associated error independently of the request. The CSV report's diagnostic
+prefix takes text views and converts them to bytes inside the generic helper;
+the writer need not be the first input. Qualify generic formatting and wider
 receiver/error layouts without losing the existing borrow and cleanup controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind

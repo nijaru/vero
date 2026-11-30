@@ -91,18 +91,20 @@ impl FunctionChecker<'_> {
         };
         let place = storage.descriptor();
         if let Ty::Parameter(actual) = input.actual {
-            let original = Place {
-                root: PlaceRoot::Incoming(Incoming::new(0, vec![])),
-                fields: vec![],
-            };
             let covered = self
                 .program
                 .traits
                 .writable_receivers
                 .get(&self.function)
-                .is_some_and(|effect| effect.subject() == actual)
-                && self.physical(&place) == BTreeSet::from([original])
-                && self.exact_address(&place);
+                .is_some_and(|effect| {
+                    let original = Place {
+                        root: PlaceRoot::Incoming(Incoming::new(effect.parameter(), vec![])),
+                        fields: vec![],
+                    };
+                    effect.subject() == actual
+                        && self.physical(&place) == BTreeSet::from([original])
+                        && self.exact_address(&place)
+                });
             if !covered {
                 return Err(Diagnostic::new(
                     span,
@@ -217,7 +219,7 @@ impl FunctionChecker<'_> {
         if let Some(crate::ir::traits::WritableReceiver::Projected(projection)) =
             header.writable_receiver
         {
-            return self.projected_effects(header, projection, values[0], site);
+            return self.projected_effects(header, projection, values[projection.parameter], site);
         }
         use crate::check::function_pointers;
         if let Some(declaration) = header.declaration {

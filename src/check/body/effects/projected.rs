@@ -23,8 +23,13 @@ impl FunctionChecker<'_> {
         site: &CallSite,
     ) -> Result<Borrowing> {
         let span = site.span();
-        let inputs =
-            self.input_descriptors(0, Passing::Take, &header.signature.params[0].ty, receiver);
+        let parameter = effect.parameter;
+        let inputs = self.input_descriptors(
+            parameter,
+            Passing::Take,
+            &header.signature.params[parameter].ty,
+            receiver,
+        );
         if self
             .exposed_receiver(effect.subject, &inputs, span)?
             .is_some()

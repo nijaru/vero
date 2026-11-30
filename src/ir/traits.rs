@@ -112,6 +112,13 @@ pub(crate) enum WritableReceiver {
 }
 
 impl WritableReceiver {
+    pub fn parameter(self) -> usize {
+        match self {
+            Self::Scalar(_) => 0,
+            Self::Projected(effect) => effect.parameter,
+        }
+    }
+
     pub fn subject(self) -> super::parameters::TypeParameter {
         match self {
             Self::Scalar(subject) => subject,
@@ -122,6 +129,7 @@ impl WritableReceiver {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectedReceiver {
+    pub parameter: usize,
     pub subject: super::parameters::TypeParameter,
     pub error: super::parameters::TypeParameter,
     pub method: BoundMethod,

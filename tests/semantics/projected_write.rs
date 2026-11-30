@@ -87,6 +87,21 @@ fn escaped[W: Write](sink: W, request: ByteView) -> Result[void, W.Error] {{
         "original opaque receiver slot",
     );
 
+    let ambiguous = format!(
+        r#"{NAMED}
+fn unqualified[W: Write](enabled: bool, first: mut W, second: mut W) -> Result[void, W.Error] {{
+    if enabled {{ first.write_all(b"1") }} else {{ second.write_all(b"2") }}
+}}"#
+    );
+    let error = check_source(&ambiguous)
+        .err()
+        .expect("more than one writable receiver");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error.message.contains("original opaque receiver slot"),
+        "{error:?}"
+    );
+
     let invalid = NAMED.replace("tail: self.unflushed", "tail: request");
     assert_ne!(invalid, NAMED);
     let error = check_source(&invalid)
@@ -97,6 +112,28 @@ fn escaped[W: Write](sink: W, request: ByteView) -> Result[void, W.Error] {{
     assert_eq!(
         error.span.start,
         invalid.find("tail: request").unwrap() + "tail: ".len()
+    );
+}
+
+#[test]
+fn a_scalar_can_select_fresh_byte_input_without_a_view_parameter() {
+    run(
+        r#"
+import std.io.{Write, stdout}
+
+fn write_status[W: Write](passed: bool, output: mut W) -> Result[void, W.Error] {
+    let line = if passed { b"pass\n" } else { b"fail\n" }
+    output.write_all(line)
+}
+
+fn main() -> Result[void, IoError] {
+    var output = stdout()
+    write_status(true, mut output)?
+    write_status(false, mut output)
+}
+"#,
+        "write-chosen-input",
+        b"pass\nfail\n",
     );
 }
 

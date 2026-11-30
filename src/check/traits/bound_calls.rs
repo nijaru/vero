@@ -213,8 +213,11 @@ impl Names<'_> {
         signature: &Signature,
     ) -> Option<ProjectedReceiver> {
         let owner = Owner::Function(function);
-        let (receiver, inputs) = signature.params.split_first()?;
         let subject = TypeParameter { owner, index: 0 };
+        let parameter = signature.params.iter().position(|param| {
+            matches!(&param.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
+                if **referent == Ty::Parameter(subject))
+        })?;
         let [slot] = signature.parameters.associated.as_slice() else {
             return None;
         };
@@ -225,10 +228,11 @@ impl Names<'_> {
         if signature.implementation.is_some()
             || signature.parameters.types.len() != 2
             || slot.subject != 0
-            || inputs.is_empty()
-            || !inputs.iter().all(|arg| matches!(arg.ty, Ty::ByteView(_)))
-            || !matches!(&receiver.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
-                if **referent == Ty::Parameter(subject))
+            || !signature.params.iter().enumerate().all(|(index, arg)| {
+                index == parameter
+                    || scalar(&arg.ty)
+                    || matches!(arg.ty, Ty::ByteView(_) | Ty::TextView(_))
+            })
             || !matches!(&signature.result, Ty::Result(ok, err) if **ok == Ty::Unit && **err == Ty::Parameter(error))
         {
             return None;
@@ -245,6 +249,7 @@ impl Names<'_> {
         });
         let method = selected.next()?;
         selected.next().is_none().then_some(ProjectedReceiver {
+            parameter,
             subject,
             error,
             method,

@@ -100,13 +100,13 @@ fn summarize[origin a](input: ByteView[origin a], start: int, width: int, select
     Ok(groups)
 }
 
-fn write_prefix[W: Write](output: mut W, label: ByteView, location: ByteView) -> Result[void, W.Error] {
-    output.write_all(label)?
-    output.write_all(location)
+fn write_prefix[W: Write](label: TextView, output: mut W, location: TextView) -> Result[void, W.Error] {
+    output.write_all(label.as_bytes())?
+    output.write_all(location.as_bytes())
 }
 
 fn position_error(output: mut Stderr, label: TextView, position: int, location: TextView = " on record ") -> Result[void, IoError] {
-    write_prefix(output, label.as_bytes(), location.as_bytes())?
+    write_prefix(label, output, location)?
     output.write_int(position)?
     Write.write_all(output, b"\n")
 }

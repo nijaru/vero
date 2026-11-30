@@ -1517,9 +1517,10 @@ fn write_pair[W: Write](output: mut W, first: ByteView, second: ByteView) -> Res
 
 The helper's signature identifies one matching requirement on its original
 mutable receiver: one `ByteView` with an independent invocation origin and
-a `Result[void, Self.Error]` result. The helper takes one or more byte views
-after the receiver. It can compose calls or return success without invoking
-the requirement. At a concrete call the receiver and error need finite shared
+a `Result[void, Self.Error]` result. The one mutable writer may appear anywhere
+in the helper's parameter list; other inputs can be scalars, byte views, or text
+views. The helper can choose the bytes to send, compose calls, or return
+success without invoking the requirement. At a concrete call the receiver and error need finite shared
 descriptor layouts. The error may retain compatible backing reached through
 the receiver, not the independent request's short loan. The compiler uses the
 checked implementation interface, without reading the implementation body to

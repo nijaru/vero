@@ -60,6 +60,7 @@ impl FunctionChecker<'_> {
                         && let Ty::Parameter(error) = **error
                     {
                         WritableReceiver::Projected(ProjectedReceiver {
+                            parameter: 0,
                             subject,
                             error,
                             method,
