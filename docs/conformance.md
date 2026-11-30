@@ -754,10 +754,20 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 0bb15ab | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, and shared bound calls with borrowed results |
-| Linux arm64 | 0bb15ab | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 312206b | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, shared bound results and explicit method origins |
+| Linux arm64 | 312206b | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 312206b | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `312206b`, all three native routes passed 1,240 locked workspace tests per
+profile, workspace and standalone runtime formatting and strict Clippy, and the
+CLI checks in the table. The [text result fixture](../tests/fixtures/traits/bound_shared/borrowed_text.vro)
+keeps `é\néBC` when the requirement adds a phantom origin and the caller fixes
+it and the returned view's origin explicitly. Elided receiver and hint origins
+take no written slots. Checker-only controls reject excess origin arguments,
+an unresolved phantom (`T001`), and a short input supplied to an explicitly
+static origin (`B003`). Native Linux x86-64 was requalified in Podman, not on
+bare-metal Fedora; Miri was not rerun.
 
 At `0bb15ab`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,239
 locked workspace tests per profile, workspace and standalone runtime formatting
