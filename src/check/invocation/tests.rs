@@ -124,6 +124,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
     parameters.origins = scope.labels.clone();
     program.signatures.push(crate::ir::Signature {
         implementation: None,
+        lexical_implementation: None,
         list_operation: None,
         name: function.name.clone(),
         parameters,

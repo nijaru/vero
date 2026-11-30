@@ -688,6 +688,7 @@ mod tests {
         bounds.require(middle, outer);
         let mut signature = Signature {
             implementation: None,
+            lexical_implementation: None,
             list_operation: None,
             name: "f".into(),
             parameters: crate::ir::parameters::Parameters {

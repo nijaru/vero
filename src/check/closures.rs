@@ -27,11 +27,11 @@ pub(super) fn resolve<'a>(
         for site in sites {
             let syntax = site.syntax;
             let enclosing = &program.signatures[owner];
-            if enclosing.implementation.is_some() || !enclosing.parameters.associated.is_empty() {
+            if !enclosing.parameters.associated.is_empty() {
                 return Err(Diagnostic::new(
                     syntax.span,
                     "T010",
-                    "fn[] currently requires a free function without associated type slots",
+                    "fn[] currently requires an enclosing signature without projected bound types",
                 ));
             }
             if syntax.result.is_none() || syntax.params.iter().any(|p| p.default.is_some()) {
@@ -42,7 +42,11 @@ pub(super) fn resolve<'a>(
                 ));
             }
             let id = definitions.len();
-            let (scope, parameters) = Scope::closure(id, owner, enclosing)?;
+            let implementation = enclosing.implementation_scope();
+            let (mut scope, parameters) = Scope::closure(id, owner, enclosing)?;
+            if let Some(implementation) = implementation {
+                scope.implementation_types(program, implementation);
+            }
             headers::check_header(
                 program,
                 names,
@@ -53,6 +57,7 @@ pub(super) fn resolve<'a>(
                 scope,
                 parameters,
             )?;
+            program.signatures[id].lexical_implementation = implementation;
             definitions.push(FunctionDefinition {
                 module,
                 syntax,

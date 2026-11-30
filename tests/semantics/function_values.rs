@@ -265,12 +265,12 @@ fn take() -> fnptr() -> i64 {
         "break }",
     );
     crate::rejected_at(
-        "struct Table {}
-impl Table {
-    fn bad() -> fnptr() -> i64 { fn[]() -> i64 { 41 } }
+        "trait Read { type Item }
+fn bad[R: Read](value: R.Item) -> fnptr() -> i64 {
+    fn[]() -> i64 { 41 }
 }",
         "T010",
-        "requires a free function",
+        "requires an enclosing signature without projected bound types",
         "fn[]() -> i64 { 41 }",
     );
     crate::rejected_at(

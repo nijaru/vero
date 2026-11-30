@@ -743,7 +743,7 @@ impl Scope {
             .collect();
         scope.type_requirements = signature.type_requirements.clone();
         scope.associated = signature.parameters.associated.clone();
-        if let Some(id) = signature.implementation {
+        if let Some(id) = signature.implementation_scope() {
             scope.implementation_types(program, id);
         }
         scope

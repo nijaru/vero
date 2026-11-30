@@ -22,8 +22,12 @@ fn checked_before(left: ref Row, right: ref Row) -> Result[bool, sort.Refusal] {
         Ok(left.key < right.key)
     }
 }
-fn before(left: ref Row, right: ref Row) -> Result[bool, sort.Refusal] {
-    Ok(left.key < right.key)
+impl Row {
+    fn try_sort(values: mut Slice[Self]) -> Result[void, sort.Refusal] {
+        sort.try_insertion_sort(values, fn[](left: ref Self, right: ref Self) -> Result[bool, sort.Refusal] {
+                Ok(left.key < right.key)
+            })
+    }
 }
 fn refuse_any(left: ref Row, _right: ref Row) -> Result[bool, sort.Refusal] {
     Err(sort.Refusal {key: left.key})
@@ -53,7 +57,7 @@ fn main() -> Result[i64, IoError] {
     let (prefix, singleton) = rows.view_mut().split_at_mut(3)
     let _ = prefix
     sort.try_insertion_sort(singleton, refuse_any).unwrap()
-    sort.try_insertion_sort(mut rows, before).unwrap()
+    Row.try_sort(rows.view_mut()).unwrap()
     assert(rows[0].token.id == 11 and rows[1].token.id == 12)
     assert(rows[2].token.id == 30 and rows[3].token.id == 40)
     print_int(search.lower_bound(rows.view(), ref 1, before_key))?

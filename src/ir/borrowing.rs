@@ -997,6 +997,7 @@ mod tests {
             traits: Default::default(),
             signatures: vec![Signature {
                 implementation: None,
+                lexical_implementation: None,
                 list_operation: None,
                 name: "f".into(),
                 parameters: crate::ir::parameters::Parameters {

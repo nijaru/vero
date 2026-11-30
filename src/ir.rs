@@ -199,6 +199,9 @@ pub(crate) struct Param {
 #[derive(Clone, Debug)]
 pub(crate) struct Signature {
     pub implementation: Option<usize>,
+    // A nested function literal can name Self and its equations without
+    // being a member, or inheriting receiver and destructor privileges.
+    pub lexical_implementation: Option<usize>,
     // Only a compiler-declared primitive may expose this operation's effect.
     pub list_operation: Option<ListOperation>,
     pub name: String,
@@ -212,9 +215,14 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    pub fn implementation_scope(&self) -> Option<usize> {
+        self.implementation.or(self.lexical_implementation)
+    }
+
     pub fn pointer(contract: &PointerContract) -> Self {
         Self {
             implementation: None,
+            lexical_implementation: None,
             list_operation: None,
             name: "function pointer".into(),
             parameters: parameters::Parameters {

@@ -457,6 +457,7 @@ pub(super) fn check_header(
     assumptions.extend(names.traits.projected_requirements(owner, &parameters));
     let signature = ir::Signature {
         implementation,
+        lexical_implementation: None,
         list_operation,
         name: function.name.clone(),
         parameters,

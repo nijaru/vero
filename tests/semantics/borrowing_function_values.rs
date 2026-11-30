@@ -48,6 +48,26 @@ fn captureless_literals_keep_fixed_lexical_origins_and_use_their_bounds() {
 }
 
 #[test]
+fn captureless_method_literals_inherit_types_but_not_the_receiver() {
+    let source = include_str!("../fixtures/function_values/lexical_methods.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "lexical-methods");
+    expect(&Command::new(binary).output().unwrap(), 0, b"AAB", b"");
+    let early = source.replace(
+        "    print_view(view)?\n    data.push(66).unwrap()",
+        "    data.push(66).unwrap()\n    print_view(view)?",
+    );
+    crate::rejected_at(&early, "B002", "live loan", "data.push(66)");
+    let captured = source.replace("                entry.view", "                self.view");
+    crate::rejected_at(
+        &captured,
+        "T001",
+        "fn[] cannot capture outer local self",
+        "self.view",
+    );
+}
+
+#[test]
 fn captureless_literals_lend_through_the_same_pointer_contract() {
     let source = r#"
 fn callback() -> fnptr(ref i64) -> ref i64 {

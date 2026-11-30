@@ -67,6 +67,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         traits: Default::default(),
         signatures: vec![Signature {
             implementation: None,
+            lexical_implementation: None,
             list_operation: None,
             name: "f".into(),
             parameters: crate::ir::parameters::Parameters {

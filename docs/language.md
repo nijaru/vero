@@ -1078,15 +1078,19 @@ fn apply(step: fnptr(i64) -> i64, value: i64) -> i64 { step(value) }
 fn answer() -> i64 { apply(fn[](n: i64) -> i64 { n + 1 }, 41) }
 ```
 
-Write the parameter and result types, with no parameter defaults, inside a free
-function. The literal can use declarations and imports from its defining file
-but cannot capture enclosing locals. It can use the free function's type and
-origin parameters and declared bounds. These arguments stay fixed when the
-pointer is formed, unlike origins elided in the literal's own inputs. Its
-`return`, `?`, and loops belong to the literal, not to the enclosing function.
-The literal adds no environment or source declaration. A known `fnptr`
-destination is required. Enclosing associated type slots and method scopes,
-nonempty captures, and bound method values remain unsupported.
+Write the parameter and result types, without defaults. The literal can use
+declarations and imports from its defining file, as well as enclosing type and
+origin parameters and declared bounds. In an inherent or trait method it can
+also name `Self` and the implementation's resolved associated types, but it
+cannot capture the `self` value or any other enclosing local. See the
+[sort example](../examples/basics/sort.vro).
+
+Enclosing arguments stay fixed when the pointer is formed, unlike origins
+elided in the literal's own inputs. The literal's `return`, `?`, and loops
+belong to its own body. It adds no environment or source declaration. A known
+`fnptr` destination is required. Enclosing signatures with unresolved
+projections such as `I.Item`, nonempty captures, and bound method values
+remain unsupported.
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
@@ -1384,8 +1388,9 @@ explicit syntax. A bound method value needs a capturing closure, which is not im
 ### Trait methods and associated types
 
 A trait can declare required receiver methods and ordinary associated types.
-An `impl Trait for Type` supplies each method with its types written out and
-each associated type with an equation. `Self` denotes the target type.
+An `impl Trait for Type` supplies each method body and an equation for each
+associated type. An override can inherit its parameter and result types from
+the checked requirement. `Self` denotes the target type.
 Equations can name `Self` but not other associated types; methods can use
 `Self.Item` to name the selected equation for `Item`.
 The compiler checks the requirement before the override and checks all method
@@ -2844,7 +2849,7 @@ remain plain.
 | Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables), and [trait implementation header inheritance](spec/05-generics-and-traits.md#coherent-traits-and-associated-members) remain |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts, related move/borrow locations, and declaration-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

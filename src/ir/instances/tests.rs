@@ -78,6 +78,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
             .collect();
         program.signatures.push(Signature {
             implementation: None,
+            lexical_implementation: None,
             list_operation: None,
             name: format!("f{id}"),
             parameters: Parameters {
