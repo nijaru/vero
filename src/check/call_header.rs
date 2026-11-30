@@ -24,6 +24,7 @@ pub(super) struct CallHeader<'a> {
     pub signature: &'a Signature,
     pub types: Vec<Ty>,
     pub origins: Vec<Origin>,
+    destruction: bool,
 }
 
 impl<'a> CallHeader<'a> {
@@ -206,6 +207,7 @@ impl<'a> CallHeader<'a> {
             signature,
             types,
             origins,
+            destruction: false,
         }
     }
 
@@ -277,9 +279,21 @@ impl<'a> CallHeader<'a> {
             .into_iter()
             .map(|o| o.expect("complete Drop origin vector"))
             .collect();
-        let header = Self::new(program, function, types, origins);
+        let mut header = Self::new(program, function, types, origins);
         assert_eq!(header.ty(&target), *ty, "exact cleanup target type");
+        header.destruction = true;
         header
+    }
+
+    // This limits outgoing descriptor transport, not the receiver's input uses
+    // or shape effects. The original self referent is dying; following any
+    // descriptor stored in it reaches a different storage route.
+    pub fn permits_slot_transport(&self, source: &crate::ir::incoming::Incoming) -> bool {
+        use crate::ir::incoming::Step;
+        !self.destruction
+            || (source.parameter == 0
+                && matches!(source.route.as_slice(), [Step::Dereference, fields @ ..]
+                    if fields.iter().all(|step| matches!(step, Step::Component(_)))))
     }
 
     pub fn pointer(signature: &'a Signature, origins: Vec<Origin>) -> Self {
@@ -293,6 +307,7 @@ impl<'a> CallHeader<'a> {
             signature,
             types: vec![],
             origins,
+            destruction: false,
         }
     }
 

@@ -2448,10 +2448,12 @@ modified. Named and `fnptr` calls also reject when an argument, including an
 owned record or collection, can reach surviving writable storage that may
 hold loans. Shared access does not expose writable descendants. The check
 uses the acquired argument types and reachable storage, not the callee body.
-The checker still tracks legacy implicit hook effects, including supplier-backed
-finite variant publication. Interior-mutability and erased-callable routes are
-not yet implemented. Use explicit release to return a borrowing resource to
-surviving storage.
+Implicit hooks still require their actual input loans to be ready, but no
+longer synthesize declared descriptor or whole-family stores through an
+embedded reference into a surviving slot. Stores in the dying owner may still
+affect field cleanup. Hidden-family hook routing and conservative shape effects
+remain. Interior-mutability and erased-callable routes are not yet implemented.
+Use explicit release to return a borrowing resource to surviving storage.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending

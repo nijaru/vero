@@ -442,6 +442,50 @@ fn drop_can_assign_aggregates_in_dying_local_and_borrow_free_storage() {
     expect(&Command::new(binary).output().unwrap(), 0, b"1\n1\n", b"");
 }
 
+const CLEANUP_SLOTS: &str = include_str!("../fixtures/drop/cleanup_slot_effects.vro");
+
+#[test]
+fn cleanup_observes_caller_slots_without_inventing_new_suppliers() {
+    for (source, expected) in [
+        (CLEANUP_SLOTS, b"2\n5\n2\n7\n19\n7\n".as_slice()),
+        (
+            include_str!("../fixtures/drop/cleanup_family_slot_effects.vro"),
+            b"2\n1\n3\n1\n2\n2\n7\n".as_slice(),
+        ),
+    ] {
+        let directory = Directory::new();
+        let binary = directory.build(source, "cleanup-slot-effects");
+        expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
+    }
+}
+
+#[test]
+fn scheduled_cleanup_and_real_caller_slot_writes_still_retain_loans() {
+    for (before, after, assignment) in [
+        (
+            "    }\n    alternate = 7\n    print_i64(deref untouched)?",
+            "        alternate = 7\n    }\n    print_i64(deref untouched)?",
+            "alternate = 7",
+        ),
+        (
+            "    print_i64(deref historical)?",
+            "    alternate = 9\n    print_i64(deref historical)?",
+            "alternate = 9",
+        ),
+    ] {
+        let source = CLEANUP_SLOTS.replacen(before, after, 1);
+        let error = vero::check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {assignment}"));
+        assert_eq!(error.code, "B002", "{error:?}");
+        let start = source.find(assignment).unwrap();
+        assert_eq!(
+            error.span.start..error.span.end,
+            start..start + "alternate".len()
+        );
+    }
+}
+
 const DROP_CALL_HELPERS: &str = r#"
 struct Port[origin s,origin d]{slot:mut[s] ref[d] i64}
 fn assign[origin d](slot:mut ref[d] i64,data:ref[d] i64){deref slot=data}

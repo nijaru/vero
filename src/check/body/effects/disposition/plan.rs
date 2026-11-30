@@ -100,7 +100,11 @@ impl FunctionChecker<'_> {
             let Some(graph) = &input.family_graph else {
                 continue;
             };
-            if !input.writable || input.address_absent || graph.families().next().is_some() {
+            if !input.writable
+                || !header.permits_slot_transport(&input.source)
+                || input.address_absent
+                || graph.families().next().is_some()
+            {
                 return None;
             }
             let (receiver, mut component) = input.source.storage()?;

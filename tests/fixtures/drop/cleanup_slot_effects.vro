@@ -1,0 +1,63 @@
+enum Phase { Before, After }
+
+struct Observe[origin s, origin d, origin c, origin p] {
+    slot: mut[s] ref[d] i64,
+    alternate: ref[d] i64,
+    count: mut[c] i64,
+    phase: mut[p] Phase,
+}
+
+impl[origin s, origin d, origin c, origin p] Drop for Observe[origin s, origin d, origin c, origin p] {
+    fn drop(self: mut Self) {
+        deref self.count = deref self.count + deref deref self.slot + deref self.alternate
+        deref self.phase = Phase.After
+    }
+}
+
+fn relay[T](value: T) -> T { value }
+
+fn publish[origin s, origin d, origin c, origin p](owner: Observe[origin s, origin d, origin c, origin p]) {
+    deref owner.slot = owner.alternate
+}
+
+struct Watch[origin d, origin c] { value: ref[d] i64, log: mut[c] i64 }
+impl[origin d, origin c] Drop for Watch[origin d, origin c] {
+    fn drop(self: mut Self) { deref self.log = deref self.value }
+}
+
+struct Redirect[origin d, origin c] { child: Watch[origin d, origin c], alternate: ref[d] i64 }
+impl[origin d, origin c] Drop for Redirect[origin d, origin c] {
+    fn drop(self: mut Self) { self.child.value = self.alternate }
+}
+
+fn main() -> Result[i64, IoError] {
+    var first = 2
+    var alternate = 3
+    var count = 0
+    var phase = Phase.Before
+    var untouched = ref first
+    {
+        let owner = relay(Observe {slot: mut untouched, alternate: ref alternate, count: mut count, phase: mut phase})
+    }
+    alternate = 7
+    print_i64(deref untouched)?
+    print_i64(count)?
+    match ref phase {
+        .Before => { return Ok(1) },
+        .After => {},
+    }
+
+    var destination = ref first
+    let historical = destination
+    publish(Observe {slot: mut destination, alternate: ref alternate, count: mut count, phase: mut phase})
+    print_i64(deref historical)?
+    print_i64(deref destination)?
+    print_i64(count)?
+
+    var log = 0
+    {
+        let redirect = Redirect {child: Watch {value: ref first, log: mut log}, alternate: ref alternate}
+    }
+    print_i64(log)?
+    Ok(0)
+}

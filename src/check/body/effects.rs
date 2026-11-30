@@ -764,6 +764,7 @@ impl FunctionChecker<'_> {
         for input in inputs {
             if !exact_families
                 && input.writable
+                && header.permits_slot_transport(&input.source)
                 && !input.address_absent
                 && input.family_graph.is_some()
             {
@@ -828,7 +829,11 @@ impl FunctionChecker<'_> {
         }
         let mut stored = vec![];
         for input in inputs {
-            if !input.writable || input.address_absent || input.family_graph.is_some() {
+            if !input.writable
+                || !header.permits_slot_transport(&input.source)
+                || input.address_absent
+                || input.family_graph.is_some()
+            {
                 continue;
             }
             let Some(storage) = &input.storage else {

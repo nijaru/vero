@@ -2560,8 +2560,12 @@ current shape following enclosing hooks; those hooks may populate it. Other
 retention filtering does not suppress implicit hook checking. Ordinary signature
 effects may populate possible schema paths with conservative candidate or
 lifetime/static summaries; those do not assert physical payload presence or grant
-exclusive authority. Conditional hooks and their descendants use this same
-header/effect pipeline. Finite canonical enum/Result cleanup reads current shape
+exclusive authority. Implicit hooks check their receiver with the same storage
+and input readiness machinery. Their call header only permits declared descriptor
+and whole-family slot transport under the first dereference of `self`: following
+another descriptor does not enter the dying subtree. The ordinary caller-slot
+planner has no such restriction. Shape effects, hidden-family effect routing,
+and metadata-address selection remain conservative. Finite canonical enum/Result cleanup reads current shape
 after the enclosing hook, checks each possible active payload in an isolated state,
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.

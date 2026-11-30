@@ -1,0 +1,50 @@
+struct BareMeter[origin s, origin c, T] { slot: mut[s] T, spare: T, count: mut[c] i64 }
+
+impl[origin s, origin c, T] Drop for BareMeter[origin s, origin c, T] {
+    fn drop(self: mut Self) { deref self.count = deref self.count + 1 }
+}
+
+fn bare() -> Result[void, IoError] {
+    var first = 2
+    var alternate = 3
+    var slot = ref first
+    var count = 0
+    {
+        let meter = BareMeter {slot: mut slot, spare: ref alternate, count: mut count}
+    }
+    alternate = 7
+    print_i64(deref slot)?
+    print_i64(count)?
+    Ok(())
+}
+
+struct Owned[origin a] { value: ref[a] i64 }
+impl[origin a] Drop for Owned[origin a] {
+    fn drop(self: mut Self) { let _ = print_i64(deref self.value) }
+}
+
+struct Meter[origin s, origin c, T] { slot: mut[s] Result[T, i64], spare: Result[T, i64], count: mut[c] i64 }
+impl[origin s, origin c, T] Drop for Meter[origin s, origin c, T] {
+    fn drop(self: mut Self) { deref self.count = deref self.count + 1 }
+}
+
+fn main() -> Result[i64, IoError] {
+    bare()?
+    var retained = 2
+    var discarded = 3
+    var count = 0
+    {
+        var slot: Result[Owned, i64] = Ok(Owned {value: ref retained})
+        {
+            let meter = Meter {slot: mut slot, spare: Ok(Owned {value: ref discarded}), count: mut count}
+        }
+        discarded = 7
+        print_i64(count)?
+        match ref slot {
+            Ok(owner) => { print_i64(deref owner.value)? },
+            Err(_) => { return Ok(2) },
+        }
+    }
+    print_i64(discarded)?
+    Ok(0)
+}
