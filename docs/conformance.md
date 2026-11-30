@@ -754,10 +754,18 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 6a8cdac | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, and borrowed sort |
-| Linux arm64 | 6a8cdac | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 6a8cdac | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 1040e50 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write`, lexical callbacks, direct nominal invocation, and borrowed sort |
+| Linux arm64 | 1040e50 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 1040e50 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `1040e50`, all three routes passed 1,254 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. Passing the generic comparator functions directly to the borrowed sort
+preserves `40\n30\n11\nC\nABC!` without typed pointer bindings. The same test
+fixes the sort's refusal and row data to distinct named origins and verifies that
+`vero check` rejects at the comparator argument (`T001`). The source pointer's
+invocation origins are not exported into the caller. Miri was not rerun.
 
 At `6a8cdac`, all three routes passed 1,253 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
