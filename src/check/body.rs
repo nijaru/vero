@@ -22,6 +22,7 @@ mod memory;
 mod operators;
 mod outgoing;
 mod ownership;
+mod pipes;
 mod preparation;
 mod publication;
 mod reachability;
@@ -157,6 +158,7 @@ pub(super) struct FunctionChecker<'a> {
     inference: Inference,
     inferred_applications: BTreeSet<(Span, Origin)>,
     active_arguments: Vec<preparation::Preparation>,
+    pipe_inputs: BTreeMap<Span, pipes::Staged>,
     active_values: Vec<ir::capabilities::Position>,
     // Pending abstract effects own observations, not extra live descriptors.
     // Nested cleanup must retain their captured addresses and prospective images.
@@ -229,6 +231,7 @@ impl<'a> FunctionChecker<'a> {
             inference: Inference::with_numbers(numbers, function),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
+            pipe_inputs: BTreeMap::new(),
             active_values: vec![],
             effect_observations: vec![],
             proofs: Proofs::default(),
@@ -1208,6 +1211,9 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::ContextualCase(_) => self.construct(&[], span)?,
             ast::ExprKind::Closure(_) => unreachable!("checked function value"),
+            ast::ExprKind::Pipe { input, stage, slot } => {
+                self.pipe(input, stage, *slot, expected, (reading, required), span)?
+            }
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))

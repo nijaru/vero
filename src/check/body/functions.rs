@@ -798,6 +798,7 @@ impl FunctionChecker<'_> {
         let mut values = Vec::new();
         let mut stopped = false;
         let mut isolated = None;
+        let mut staged_preparations = Vec::new();
         let first = usize::from(receiver.is_some());
         let slot_of = |index| {
             if index < first {
@@ -828,11 +829,16 @@ impl FunctionChecker<'_> {
                 isolated = Some((self.hypothetical(), values.len()));
             }
             let contextual = header.ty(&parameter.ty);
-            let value = if let Err((value, receiver_span)) = operand {
-                self.prepare_receiver(value, &contextual, receiver_span)?
+            let (value, staged) = if let Err((value, receiver_span)) = operand {
+                (
+                    self.prepare_receiver(value, &contextual, receiver_span)?,
+                    false,
+                )
             } else {
-                let syntax = operand.ok().expect("written operand");
-                self.prepare_call_argument(syntax)?
+                self.prepare_written_argument(
+                    operand.ok().expect("written operand"),
+                    &mut staged_preparations,
+                )?
             };
             let (ty, value_span) = self.call_operand_type(&value);
             let ty = ty.clone();
@@ -884,10 +890,10 @@ impl FunctionChecker<'_> {
             }
             self.validate_inference(value_span)?;
             let value = match value {
-                CallOperand::Value(value) => {
+                CallOperand::Value(value) if !staged => {
                     CallOperand::Value(Box::new(self.own_argument(*value)?))
                 }
-                reserved => reserved,
+                prepared => prepared,
             };
             stopped |= !self.program.inhabited(&ty);
             values.push(value);
@@ -923,6 +929,7 @@ impl FunctionChecker<'_> {
             });
         }
         self.activate_call_operands(&mut values)?;
+        self.deliver_staged_arguments(staged_preparations);
         let argument_at = |slot| delivery.get(slot).copied().unwrap_or(slot);
         for (id, parameter) in signature.params.iter().enumerate() {
             let operand = &values[argument_at(id)];

@@ -302,6 +302,10 @@ impl Flow {
     fn address(&mut self, expression: &ast::Expr, mut live: Live) -> Live {
         match &expression.kind {
             ExprKind::Name(_) => live,
+            ExprKind::Pipe { input, stage, .. } => {
+                live = self.place_address(stage, live);
+                self.expression(input, live)
+            }
             ExprKind::Field(base, _) if self.local_places.contains_key(&expression.span) => {
                 self.place_address(base, live)
             }
@@ -383,6 +387,10 @@ impl Flow {
                     live = before_right;
                 }
                 self.expression(left, live)
+            }
+            ExprKind::Pipe { input, stage, .. } => {
+                let before_stage = self.expression(stage, live);
+                self.expression(input, before_stage)
             }
             ExprKind::Call { callee, args, .. } => {
                 for argument in args.iter().rev() {
@@ -828,6 +836,10 @@ impl<'s> Resolver<'s, '_> {
             ExprKind::Binary(_, left, right) => {
                 self.expression(left)?;
                 self.expression(right)?;
+            }
+            ExprKind::Pipe { input, stage, .. } => {
+                self.expression(input)?;
+                self.expression(stage)?;
             }
             ExprKind::Call { callee, args, .. } => {
                 self.expression(callee)?;

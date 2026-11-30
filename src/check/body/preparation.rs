@@ -13,13 +13,16 @@ pub(super) enum Preparation {
         evaluated: std::collections::BTreeSet<Position>,
     },
     Reservation(Reservation),
+    // A nested receiving call has ended this stage's preparation. Its index
+    // remains reserved until the enclosing stage exits.
+    Delivered,
 }
 
 impl Preparation {
     pub fn positions(&self) -> impl Iterator<Item = &Position> {
         match self {
             Self::Actual { positions, .. } => Some(positions),
-            Self::Reservation(_) => None,
+            Self::Reservation(_) | Self::Delivered => None,
         }
         .into_iter()
         .flatten()
@@ -49,7 +52,7 @@ impl FunctionChecker<'_> {
         self.active_arguments
             .iter()
             .flat_map(|entry| match entry {
-                Preparation::Actual { .. } => vec![],
+                Preparation::Actual { .. } | Preparation::Delivered => vec![],
                 Preparation::Reservation(pending) => {
                     let place = pending.address.place.as_ref().expect("reserved address");
                     let mut places = self.physical(place).into_iter().collect::<Vec<_>>();
@@ -66,7 +69,7 @@ impl FunctionChecker<'_> {
             .iter()
             .filter_map(|entry| match entry {
                 Preparation::Reservation(pending) => pending.address.place.clone(),
-                Preparation::Actual { .. } => None,
+                Preparation::Actual { .. } | Preparation::Delivered => None,
             })
             .collect::<Vec<_>>();
         for other in others {
@@ -271,10 +274,24 @@ impl FunctionChecker<'_> {
         values: Vec<CallOperand>,
     ) -> Vec<crate::ir::PreparedOperand> {
         let mut pending = std::collections::BTreeMap::new();
+        for operand in &values {
+            if let CallOperand::Reserved(index) = *operand
+                && index < base
+            {
+                let Preparation::Reservation(reservation) =
+                    std::mem::replace(&mut self.active_arguments[index], Preparation::Delivered)
+                else {
+                    unreachable!("staged address is reserved until its receiving call");
+                };
+                pending.insert(index, reservation);
+            }
+        }
         let entries = self.active_arguments.drain(base..).collect::<Vec<_>>();
         for (offset, entry) in entries.into_iter().enumerate() {
             match entry {
-                actual @ Preparation::Actual { .. } => self.active_arguments.push(actual),
+                kept @ (Preparation::Actual { .. } | Preparation::Delivered) => {
+                    self.active_arguments.push(kept);
+                }
                 Preparation::Reservation(reservation) => {
                     pending.insert(base + offset, reservation);
                 }

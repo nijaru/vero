@@ -360,6 +360,10 @@ impl Plan {
                     self.expr(child, tokens);
                 }
             }
+            ExprKind::Pipe { input, stage, .. } => {
+                self.expr(input, tokens);
+                self.expr(stage, tokens);
+            }
             ExprKind::Call { callee, args, .. } => {
                 self.expr(callee, tokens);
                 for argument in args {

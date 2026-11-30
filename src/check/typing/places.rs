@@ -32,6 +32,7 @@ impl Elaborator<'_> {
     ) -> Option<crate::check::flow::LocalPlace> {
         use crate::ir::borrowing::Component;
         match &syntax.kind {
+            ast::ExprKind::Pipe { stage, .. } => self.direct_local_place(stage),
             ast::ExprKind::Name(_) => {
                 self.flow
                     .local(syntax)

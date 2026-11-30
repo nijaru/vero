@@ -222,6 +222,10 @@ fn collect_block_types(program: &CheckedProgram, block: &Block, types: &mut BTre
 fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSet<Ty>) {
     collect_ty(program, &expr.ty, types);
     match &expr.kind {
+        ExprKind::Pipe { input, stage, .. } => {
+            collect_expr_types(program, &input.value, types);
+            collect_expr_types(program, stage, types);
+        }
         ExprKind::Sequence { prefix, terminal } => {
             for operand in prefix {
                 collect_expr_types(program, &operand.value, types);
@@ -321,7 +325,8 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         | ExprKind::Bool(_)
         | ExprKind::Bytes(_)
         | ExprKind::Unit
-        | ExprKind::Local(_) => {}
+        | ExprKind::Local(_)
+        | ExprKind::PipeInput { .. } => {}
     }
 }
 
@@ -443,6 +448,10 @@ fn edges(block: &Block) -> Vec<(Edge<'_>, &[Ty], crate::source::Span)> {
                 }
             }
             Node::Expr(expr) => match &expr.kind {
+                ExprKind::Pipe { input, stage, .. } => {
+                    pending.push(Node::Expr(stage));
+                    pending.push(Node::Expr(&input.value));
+                }
                 ExprKind::Sequence {
                     prefix, terminal, ..
                 } => {
@@ -531,7 +540,8 @@ fn edges(block: &Block) -> Vec<(Edge<'_>, &[Ty], crate::source::Span)> {
                 | ExprKind::Bool(_)
                 | ExprKind::Bytes(_)
                 | ExprKind::Unit
-                | ExprKind::Local(_) => {}
+                | ExprKind::Local(_)
+                | ExprKind::PipeInput { .. } => {}
             },
         }
     }

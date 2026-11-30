@@ -90,6 +90,7 @@ impl Inference {
     pub fn known_integer_literal(&self, expression: &ir::Expr) -> Option<u64> {
         match &expression.kind {
             ir::ExprKind::Int(bits) => Some(*bits),
+            ir::ExprKind::PipeInput { integer, .. } => *integer,
             ir::ExprKind::NumericLiteral => match self.numbers.value(expression.span) {
                 literals::Value::Integer(bits) => Some(bits),
                 literals::Value::Float(_) => None,
@@ -436,6 +437,10 @@ impl Inference {
             };
         }
         match &mut expression.kind {
+            ir::ExprKind::Pipe { input, stage, .. } => {
+                self.expression(&mut input.value);
+                self.expression(stage);
+            }
             ir::ExprKind::Sequence {
                 prefix, terminal, ..
             } => {
@@ -544,7 +549,8 @@ impl Inference {
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Bytes(_)
             | ir::ExprKind::Unit
-            | ir::ExprKind::Local(_) => {}
+            | ir::ExprKind::Local(_)
+            | ir::ExprKind::PipeInput { .. } => {}
         }
     }
 }

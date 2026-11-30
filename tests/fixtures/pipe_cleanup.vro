@@ -1,0 +1,45 @@
+struct Guard {
+    id: int
+}
+impl Drop for Guard {
+    fn drop(self: mut Self) {
+        print_int(self.id).unwrap()
+    }
+}
+
+fn outer(owner: Guard, n: int) {
+    print_int(90 + n).unwrap()
+}
+fn receive(owner: Guard, n: int) -> int {
+    print_int(10 + n).unwrap();
+    n
+}
+fn prepare() -> Result[int, int] {
+    Err(3)
+}
+
+fn abandoned() -> Result[void, int] {
+    Guard {id: 1} |> outer(Guard {id: 2}, receive(_, prepare()?))
+    Ok(())
+}
+
+fn recovered() {
+    Guard {id: 4} |> outer(Guard {id: 5}, receive(_, (prepare() catch n => {
+                    n
+                })))
+}
+
+fn delivered() -> Result[void, int] {
+    Guard {id: 6} |> outer(Guard {id: 7}, receive(_, 1) + prepare()?)
+    Ok(())
+}
+
+fn main() {
+    let residual = abandoned() catch n => {
+        print_int(n).unwrap()
+    }
+    recovered()
+    let residual = delivered() catch n => {
+        print_int(n).unwrap()
+    }
+}

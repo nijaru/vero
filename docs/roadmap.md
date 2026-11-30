@@ -685,9 +685,11 @@ their dependency order.
 `@derive(Equal)` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.
-Complete named-argument and explicit-slot pipe elaboration only with their
-evaluation, acquisition, and cleanup rules, including nested receiving calls and
-abandonment before versus after delivery. Keep new surface tied to the same checked representation.
+Named arguments and explicit-slot pipes use the ordinary checked call lifecycle.
+The piped records-listing entry point preserves parse and I/O error behavior.
+The pipe controls distinguish cancellation before activation from failure after
+delivery, including nested calls. New callable routes must preserve those same
+preparation and cleanup rules.
 
 ## 4. Qualify useful resources, costs, and authoring
 

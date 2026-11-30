@@ -829,6 +829,7 @@ impl Expr {
             | ExprKind::Deref(_)
             | ExprKind::Index { .. } => false,
             ExprKind::Coerce(value) => value.is_value(),
+            ExprKind::Pipe { stage, .. } => stage.is_value(),
             ExprKind::Call { target, .. } => match target {
                 Call::Function(_) | Call::Pointer(_) | Call::Bound(_) => true,
                 Call::Builtin(builtin) => match builtin {
@@ -881,6 +882,7 @@ impl Expr {
                 },
             },
             ExprKind::Sequence { .. }
+            | ExprKind::PipeInput { .. }
             | ExprKind::Function { .. }
             | ExprKind::VariantFunction(_)
             | ExprKind::NumericLiteral
@@ -907,6 +909,15 @@ impl Expr {
 }
 
 pub(crate) enum ExprKind {
+    Pipe {
+        input: Box<PreparedOperand>,
+        slot: Span,
+        stage: Box<Expr>,
+    },
+    PipeInput {
+        slot: Span,
+        integer: Option<u64>,
+    },
     // Completed argument/field preparations stay owned or borrowed until the
     // terminal expression exits; the enclosing operation is never invoked.
     Sequence {

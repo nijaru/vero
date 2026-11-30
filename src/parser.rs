@@ -1,5 +1,6 @@
 pub(crate) mod iteration;
 mod nesting;
+mod pipes;
 
 use crate::ast::*;
 use crate::ir::NumericType;
@@ -1540,8 +1541,12 @@ impl<'a> Parser<'a> {
                     };
                     if let Some(operator) = assignment {
                         self.bump();
+                        let mut target = &value;
+                        while let ExprKind::Pipe { stage, .. } = &target.kind {
+                            target = stage;
+                        }
                         if !matches!(
-                            value.kind,
+                            target.kind,
                             ExprKind::Name(_)
                                 | ExprKind::Field(_, _)
                                 | ExprKind::Deref(_)
@@ -1768,13 +1773,14 @@ impl<'a> Parser<'a> {
         }
         let mut left = self.prefix(records, multiline)?;
         let mut compared = false;
+        let mut completed_catch = false;
         loop {
             nesting::check(nesting::Node::Expr(&left))?;
             if multiline {
                 self.newlines();
             }
             // Suffixes bind more tightly than all prefix and binary operators.
-            if min_bp <= 21 {
+            if min_bp <= 21 && !completed_catch {
                 if self.at(&Kind::LBracket) {
                     let (arguments, end) = self.bracket_arguments()?;
                     left = Expr {
@@ -1896,6 +1902,36 @@ impl<'a> Parser<'a> {
                     continue;
                 }
             }
+            // A catch can complete a stage, but a new pipe never binds
+            // inside the preceding stage without grouping.
+            if min_bp <= 1
+                && let Some(keyword) = self.eat(&Kind::Catch)
+            {
+                left = self.catch_expr(left, keyword)?;
+                completed_catch = true;
+                continue;
+            }
+            if min_bp == 0 && self.at_after_newlines(&Kind::PipeForward) {
+                self.newlines();
+                let operator = self.bump().span;
+                self.newlines();
+                let stage = self.expr(1, records, multiline)?;
+                let slot = pipes::slot(&stage, operator)?;
+                left = Expr {
+                    span: left.span.join(stage.span),
+                    kind: ExprKind::Pipe {
+                        input: std::rc::Rc::new(left),
+                        stage: Box::new(stage),
+                        slot,
+                    },
+                };
+                compared = false;
+                completed_catch = false;
+                continue;
+            }
+            if completed_catch {
+                break;
+            }
             let Some((op, bp)) = binary(&self.peek().kind) else {
                 break;
             };
@@ -1921,12 +1957,6 @@ impl<'a> Parser<'a> {
                 span: left.span.join(right.span),
                 kind: ExprKind::Binary(op, Box::new(left), Box::new(right)),
             };
-        }
-        if min_bp == 0 {
-            while let Some(keyword) = self.eat(&Kind::Catch) {
-                left = self.catch_expr(left, keyword)?;
-                nesting::check(nesting::Node::Expr(&left))?;
-            }
         }
         Ok(left)
     }
@@ -3023,6 +3053,45 @@ mod tests {
             if let Err(error) = parse(&text[..end], 0) {
                 assert!(error.span.end <= end);
             }
+        }
+    }
+
+    #[test]
+    fn pipes_associate_left_below_binary_operators_and_include_catch_in_the_stage() {
+        let source = "fn f() { x | 1 |> parse(input: _) catch e => { return e } |> next(_) }";
+        let module = parse(source, 0).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!("expected function");
+        };
+        let ExprKind::Pipe { input, slot, .. } = &function.body.tail.as_ref().unwrap().kind else {
+            panic!("expected outer pipe");
+        };
+        assert_eq!(&source[slot.start..slot.end], "_");
+        let ExprKind::Pipe { input, stage, slot } = &input.kind else {
+            panic!("expected a left-associated pipe");
+        };
+        assert_eq!(&source[slot.start..slot.end], "_");
+        assert!(matches!(input.kind, ExprKind::Binary(Binary::BitOr, ..)));
+        assert!(matches!(stage.kind, ExprKind::Match { .. }));
+    }
+
+    #[test]
+    fn a_pipe_requires_one_whole_eager_argument() {
+        for invalid in [
+            "value |> f()",
+            "value |> _.method()",
+            "value |> f(_ + 1)",
+            "value |> f(_, g(_))",
+            "value |> f(ready and g(_))",
+            "value |> f(ready or g(_))",
+            "value |> f(if ready { g(_) } else { 0 })",
+            "value |> f({ g(_) })",
+            "value |> f(other |> g(_))",
+        ] {
+            let source = format!("fn main() {{ {invalid} }}");
+            let error = parse(&source, 0).unwrap_err();
+            assert_eq!(error.code, "parse", "{invalid}");
+            assert!(error.message.contains("pipe stage requires"), "{invalid}");
         }
     }
 

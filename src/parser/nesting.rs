@@ -99,6 +99,10 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                 | ExprKind::Try(inner)
                 | ExprKind::Field(inner, _) => push(Node::Expr(inner)),
                 ExprKind::Borrow { place, .. } => push(Node::Expr(place)),
+                ExprKind::Pipe { input, stage, .. } => {
+                    push(Node::Expr(input));
+                    push(Node::Expr(stage));
+                }
                 ExprKind::Binary(_, left, right) => {
                     push(Node::Expr(left));
                     push(Node::Expr(right));

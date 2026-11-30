@@ -150,6 +150,7 @@ impl FunctionChecker<'_> {
         roots.extend(self.effect_observations.iter().cloned());
         for entry in &self.active_arguments[..arguments] {
             match entry {
+                super::preparation::Preparation::Delivered => {}
                 super::preparation::Preparation::Actual {
                     positions,
                     evaluated,

@@ -126,6 +126,18 @@ impl Substitute<'_> {
 
     fn expr(&self, expression: &Expr) -> Expr {
         let kind = match &expression.kind {
+            ExprKind::Pipe { input, slot, stage } => ExprKind::Pipe {
+                input: Box::new(super::super::PreparedOperand {
+                    value: self.expr(&input.value),
+                    storage: input.storage,
+                }),
+                slot: *slot,
+                stage: Box::new(self.expr(stage)),
+            },
+            ExprKind::PipeInput { slot, integer } => ExprKind::PipeInput {
+                slot: *slot,
+                integer: *integer,
+            },
             ExprKind::Sequence { prefix, terminal } => ExprKind::Sequence {
                 prefix: prefix
                     .iter()

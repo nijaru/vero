@@ -75,6 +75,7 @@ pub(crate) enum Kind<'a> {
     Ge,
     Amp,
     Pipe,
+    PipeForward,
     Caret,
     Tilde,
     Shl,
@@ -271,6 +272,7 @@ fn scan<'a>(
                 b'|' if lexer.take(b'|') => {
                     return Err(lexer.error(start, lexer.offset, "unsupported token '||'"));
                 }
+                b'|' if lexer.take(b'>') => Kind::PipeForward,
                 b'|' => lexer.operator(Kind::Pipe, Binary::BitOr),
                 b'^' => lexer.operator(Kind::Caret, Binary::BitXor),
                 b'~' => Kind::Tilde,

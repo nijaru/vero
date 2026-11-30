@@ -216,6 +216,7 @@ struct Emitter<'m, 'p> {
     regions: crate::ir::cleanup::Regions<Value>,
     loops: Vec<LoopFrame>,
     frozen_bytes: Vec<(String, (String, String))>,
+    pipe_inputs: std::collections::BTreeMap<crate::source::Span, NativeOperand>,
     span: Option<crate::source::Span>,
 }
 
@@ -234,6 +235,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             regions: crate::ir::cleanup::Regions::default(),
             loops: vec![],
             frozen_bytes: vec![],
+            pipe_inputs: Default::default(),
             span: None,
         }
     }
@@ -937,6 +939,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn expression(&mut self, expr: &Expr) -> Option<Value> {
         let value = match &expr.kind {
+            ExprKind::Pipe { input, slot, stage } => {
+                let value = self.prepare(input)?;
+                assert!(self.pipe_inputs.insert(*slot, value).is_none());
+                let result = self.expr(stage);
+                self.pipe_inputs.remove(slot);
+                return result;
+            }
+            ExprKind::PipeInput { slot, .. } => {
+                let NativeOperand::Value(value) = self.take_pipe_input(*slot, &expr.ty) else {
+                    unreachable!("pipe value read outside activation")
+                };
+                return Some(value);
+            }
             ExprKind::Sequence { prefix, terminal } => {
                 for operand in prefix {
                     self.prepare(operand)?;
@@ -1002,6 +1017,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 value
             }
             ExprKind::Borrow(inner) => {
+                if let ExprKind::PipeInput { slot, .. } = inner.kind {
+                    let NativeOperand::Address { bits, .. } = self.take_pipe_input(slot, &expr.ty)
+                    else {
+                        unreachable!("pipe borrow activates a prepared address");
+                    };
+                    return Some(self.materialize(&expr.ty, &bits));
+                }
                 let place = self.expr(inner)?;
                 let bits = self.reference_bits(&place, &expr.ty);
                 self.materialize(&expr.ty, &bits)
@@ -1368,7 +1390,32 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.transfer(&prepared, &acquired);
         Some(prepared)
     }
+    fn take_pipe_input(&mut self, slot: crate::source::Span, target: &Ty) -> NativeOperand {
+        // Moving the lowering recipe into this call does not transfer the
+        // runtime owner. Only activation may disarm its preparation slot.
+        let mut operand = self.pipe_inputs.remove(&slot).expect("prepared pipe input");
+        let ty = match &mut operand {
+            NativeOperand::Value(value) => &mut value.ty,
+            NativeOperand::Address { ty, .. } => ty,
+        };
+        assert!(layout::coercion_preserves_storage(ty, target));
+        ty.clone_from(target);
+        operand
+    }
+
     fn prepare(&mut self, operand: &PreparedOperand) -> Option<NativeOperand> {
+        let mut recipe = &operand.value;
+        while let ExprKind::Coerce(inner) = &recipe.kind {
+            recipe = inner;
+        }
+        if matches!(operand.storage, OperandStorage::ReservedReference { .. })
+            && let ExprKind::Borrow(address) = &recipe.kind
+        {
+            recipe = address;
+        }
+        if let ExprKind::PipeInput { slot, .. } = recipe.kind {
+            return Some(self.take_pipe_input(slot, &operand.value.ty));
+        }
         match operand.storage {
             OperandStorage::Owned => self.prepare_owned(&operand.value).map(NativeOperand::Value),
             OperandStorage::ReservedReference { .. } => {

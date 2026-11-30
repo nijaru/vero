@@ -61,6 +61,11 @@ impl FunctionChecker<'_> {
                     let scope = self.hypothetical();
                     let mut hypothetical = Vec::new();
                     for syntax in args {
+                        if self.pipe_inputs.remove(&syntax.span).is_some() {
+                            // The input was already checked; no callee exists
+                            // to activate it on this divergent path.
+                            continue;
+                        }
                         let value = self.expr(syntax, None)?;
                         hypothetical.push(self.own(value)?);
                     }
@@ -151,8 +156,28 @@ impl FunctionChecker<'_> {
         let (tag, ty, payload) = self.constructor(span)?;
         let payload = match payload {
             Some(ty) => {
-                let value = self.expr(&args[0], Some(&ty))?;
-                let value = self.own(value)?;
+                let syntax = &args[0];
+                let value = if self.pipe_inputs.contains_key(&syntax.span) {
+                    let base = self.active_arguments.len();
+                    let mut staged = Vec::new();
+                    let (operand, _) = self.prepare_written_argument(syntax, &mut staged)?;
+                    let mut operands = self.unpack_call_operands(base, vec![operand]);
+                    let continuing = self.program.inhabited(&operands[0].value.ty);
+                    if continuing {
+                        self.activate_call_operands(&mut operands)?;
+                        self.deliver_staged_arguments(staged);
+                    }
+                    self.active_arguments.truncate(base);
+                    let value = operands.pop().expect("constructor payload").value;
+                    if continuing {
+                        self.coerce(value, &ty)?
+                    } else {
+                        value
+                    }
+                } else {
+                    let value = self.expr(syntax, Some(&ty))?;
+                    self.own(value)?
+                };
                 if !self.program.inhabited(&value.ty) {
                     return Ok(value);
                 }
@@ -473,11 +498,13 @@ impl FunctionChecker<'_> {
             .iter()
             .any(|operand| !self.program.inhabited(&self.call_operand_type(operand).0));
         let mut isolated = None;
+        let mut staged_preparations = Vec::new();
         for (syntax, ty) in syntax_args.iter().zip(&header.parameters) {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), args.len()));
             }
-            let value = self.prepare_call_argument(syntax)?;
+            let (value, staged) =
+                self.prepare_written_argument(syntax, &mut staged_preparations)?;
             let (actual, source) = self.call_operand_type(&value);
             if self.program.inhabited(&actual)
                 && !self.compatible_contents(&actual, &Default::default(), ty, false)
@@ -485,7 +512,7 @@ impl FunctionChecker<'_> {
                 return Err(self.mismatch(source, &actual, ty));
             }
             let value = match value {
-                super::preparation::CallOperand::Value(value) => {
+                super::preparation::CallOperand::Value(value) if !staged => {
                     let value = self.coerce(*value, ty)?;
                     super::preparation::CallOperand::Value(Box::new(self.own_argument(value)?))
                 }
@@ -505,6 +532,7 @@ impl FunctionChecker<'_> {
         }
         if !stopped {
             self.activate_call_operands(&mut args)?;
+            self.deliver_staged_arguments(staged_preparations);
             for (index, (argument, ty)) in args.iter().zip(&formal).enumerate() {
                 for input in
                     self.input_descriptors(index, Passing::Take, ty, (&argument.value).into())

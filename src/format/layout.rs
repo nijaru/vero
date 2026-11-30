@@ -238,6 +238,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Ge
         | Kind::Amp
         | Kind::Pipe
+        | Kind::PipeForward
         | Kind::Caret
         | Kind::Tilde
         | Kind::Shl

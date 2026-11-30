@@ -13,7 +13,8 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let base = self.active_arguments.len();
         let values = self.active_values.len();
-        let left = self.exchange_call_operand(&syntax[0])?;
+        let mut staged = Vec::new();
+        let (left, left_staged) = self.prepare_written_argument(&syntax[0], &mut staged)?;
         let (left_ty, left_span) = self.call_operand_type(&left);
         let continuing = self.program.inhabited(&left_ty);
         let referent = if continuing {
@@ -32,7 +33,7 @@ impl FunctionChecker<'_> {
                 span,
             )?;
         }
-        let left = self.prepare_exchange_target(left, expected)?;
+        let left = self.prepare_exchange_target(left, expected, left_staged)?;
         if continuing {
             // Keep displaced DATA live during preparation. Full readiness is
             // checked at activation against the then-current contents.
@@ -52,17 +53,16 @@ impl FunctionChecker<'_> {
         }
         let isolated = (!continuing).then(|| self.hypothetical());
         self.capabilities.forget_expression(syntax[1].span);
+        let (right, right_staged) = self.prepare_written_argument(&syntax[1], &mut staged)?;
         let right = if matches!(builtin, Builtin::Swap) {
-            let right = self.exchange_call_operand(&syntax[1])?;
-            self.prepare_exchange_target(right, expected)?
+            self.prepare_exchange_target(right, expected, right_staged)?
         } else {
-            let right = self.exchange_call_operand(&syntax[1])?;
             match right {
                 CallOperand::Value(mut value) => {
                     if let Some(expected) = expected {
                         *value = self.exchange_operand(*value, expected)?;
                     }
-                    if self.program.inhabited(&value.ty) {
+                    if !right_staged && self.program.inhabited(&value.ty) {
                         *value = self.own_argument(*value)?;
                     }
                     CallOperand::Value(value)
@@ -90,6 +90,7 @@ impl FunctionChecker<'_> {
         };
         if !stopped {
             self.activate_call_operands(&mut args)?;
+            self.deliver_staged_arguments(staged);
             // Embedded origins are invariant; outer descriptor regions remain
             // independent. Coercion preserves the canonical captured recipe.
             if let Some(expected) = expected {
@@ -264,10 +265,6 @@ impl FunctionChecker<'_> {
         Ok(Some(choices))
     }
 
-    fn exchange_call_operand(&mut self, syntax: &ast::Expr) -> Result<CallOperand> {
-        self.prepare_call_argument(syntax)
-    }
-
     fn exchange_referent(&self, ty: &Ty, span: Span) -> Result<Ty> {
         match ty {
             Ty::Reference {
@@ -287,6 +284,7 @@ impl FunctionChecker<'_> {
         &mut self,
         operand: CallOperand,
         expected: Option<&Ty>,
+        staged: bool,
     ) -> Result<CallOperand> {
         let (ty, span) = self.call_operand_type(&operand);
         if !self.program.inhabited(&ty) {
@@ -297,11 +295,11 @@ impl FunctionChecker<'_> {
             self.exchange_type(&referent, expected, span)?;
         }
         match operand {
-            CallOperand::Value(value) => {
+            CallOperand::Value(value) if !staged => {
                 let value = self.own_argument(*value)?;
                 Ok(CallOperand::Value(Box::new(value)))
             }
-            reserved => Ok(reserved),
+            prepared => Ok(prepared),
         }
     }
 

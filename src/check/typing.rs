@@ -196,6 +196,7 @@ impl Typing {
             pending: false,
             constraints: Vec::new(),
             inputs: inputs::Inputs::default(),
+            pipe_inputs: BTreeMap::new(),
             pattern_shapes: BTreeMap::new(),
             contextual_cases: std::collections::BTreeSet::new(),
             integer_bindings: BTreeMap::new(),
@@ -536,6 +537,7 @@ struct Elaborator<'a> {
     pending: bool,
     constraints: Vec<constraints::Constraint>,
     inputs: inputs::Inputs,
+    pipe_inputs: BTreeMap<Span, PipeInput>,
     pattern_shapes: BTreeMap<Span, Ty>,
     contextual_cases: std::collections::BTreeSet<Span>,
     integer_bindings: BTreeMap<Span, patterns::IntegerBinding>,
@@ -546,6 +548,12 @@ struct Elaborator<'a> {
     loops: BTreeMap<Span, Loop>,
     constraint_scope: usize,
     deferred_results: Vec<DeferredResults>,
+}
+
+#[derive(Clone)]
+struct PipeInput {
+    source: std::rc::Rc<ast::Expr>,
+    scope: usize,
 }
 
 impl Elaborator<'_> {
@@ -999,11 +1007,20 @@ impl Elaborator<'_> {
         input: InputMode,
         admitted: bool,
     ) -> Result<Ty> {
+        // Resolve the producer under the selected argument's public type
+        // context without moving its source identity or its evaluation edge.
+        let producer = self.pipe_inputs.get(&syntax.span).cloned();
         // Impossible operands do not constrain enclosing loop results, but a
         // loop written inside them still has its own ordinary result contract.
         // Numeric equations deliberately cross this lexical constraint scope.
         let scope = self.constraint_scope;
-        self.constraint_scope += usize::from(!admitted);
+        let syntax = if let Some(producer) = &producer {
+            self.constraint_scope = producer.scope;
+            producer.source.as_ref()
+        } else {
+            self.constraint_scope += usize::from(!admitted);
+            syntax
+        };
         let result = self.expression_type(syntax, expected, input);
         self.constraint_scope = scope;
         result
@@ -1032,6 +1049,26 @@ impl Elaborator<'_> {
         let result_input =
             input.when(!self.shared_input(span) && !matches!(expected, Some(Ty::TypeVariable(_))));
         let ty = match &syntax.kind {
+            ast::ExprKind::Pipe { input, stage, slot } => {
+                self.pipe_inputs.insert(
+                    *slot,
+                    PipeInput {
+                        source: input.clone(),
+                        scope: self.constraint_scope,
+                    },
+                );
+                let result = self.expr_input(stage, expected, result_input, admitted)?;
+                self.pipe_inputs.remove(slot);
+                let producer = &self.facts.types[&input.span];
+                match self.inhabited(producer) {
+                    Some(false) => Ty::Never,
+                    Some(true) => result,
+                    None if self.inhabited(&result) != Some(false) => {
+                        self.deferred_result(result, span)
+                    }
+                    None => result,
+                }
+            }
             ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,

@@ -516,6 +516,11 @@ pub enum ExprKind {
     Deref(Box<Expr>),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
+    Pipe {
+        input: std::rc::Rc<Expr>,
+        stage: Box<Expr>,
+        slot: Span,
+    },
     Field(Box<Expr>, String),
     Bracket {
         base: Box<Expr>,

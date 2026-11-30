@@ -4,9 +4,7 @@ import "../report"
 
 fn main() -> Result[i64, IoError] {
     let path = process.args().get(0).ok_or(IoError.Argument)?
-    let input = read_file(path.view(), 1048576)?
-
-    match rows.parse(move input) {
+    match read_file(path.view(), 1048576)? |> rows.parse(_) {
         Ok(index) => {
             print_int(index.count())?
             var row = 0

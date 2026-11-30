@@ -44,10 +44,17 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn prepare_input(&mut self, span: Span, expected: &Ty) {
-        self.register_input(span, expected, true, None);
+        self.register_input(self.pipe_source_span(span), expected, true, None);
+    }
+
+    fn pipe_source_span(&self, span: Span) -> Span {
+        self.pipe_inputs
+            .get(&span)
+            .map_or(span, |input| input.source.span)
     }
 
     pub(super) fn prepare_call_input(&mut self, span: Span, expected: &Ty) {
+        let span = self.pipe_source_span(span);
         if self.inputs.0.contains_key(&span) {
             return;
         }
@@ -120,7 +127,7 @@ impl Elaborator<'_> {
     ) -> Result<Ty> {
         self.prepare_call_input(syntax.span, expected);
         let actual = self.expr(syntax, Some(expected), false, admitted)?;
-        if self.inputs.0[&syntax.span].exclusive_call {
+        if self.inputs.0[&self.pipe_source_span(syntax.span)].exclusive_call {
             self.select_call_reborrow(syntax, &actual);
         }
         self.input_equation(&actual, expected, syntax.span)?;
@@ -128,13 +135,22 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn select_call_reborrow(&mut self, syntax: &ast::Expr, actual: &Ty) {
-        let place = matches!(syntax.kind, ast::ExprKind::Deref(_))
-            || matches!(syntax.kind, ast::ExprKind::Name(_)) && self.flow.local(syntax).is_some()
+        let syntax = self
+            .pipe_inputs
+            .get(&syntax.span)
+            .map_or(syntax, |input| &input.source);
+        let mut producer = syntax;
+        while let ast::ExprKind::Pipe { stage, .. } = &producer.kind {
+            producer = stage;
+        }
+        let place = matches!(producer.kind, ast::ExprKind::Deref(_))
+            || matches!(producer.kind, ast::ExprKind::Name(_))
+                && self.flow.local(producer).is_some()
             || matches!(
-                self.facts.fields.get(&syntax.span),
+                self.facts.fields.get(&producer.span),
                 Some(super::Field::Record(_))
             )
-            || self.facts.indices.contains(&syntax.span);
+            || self.facts.indices.contains(&producer.span);
         if place
             && matches!(
                 self.resolved(actual),
@@ -149,6 +165,7 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn input_equation(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
+        let span = self.pipe_source_span(span);
         self.prepare_context_input(span, expected);
         if !self.shared_input(span) {
             self.expose_reference_context(actual, expected, span)?;

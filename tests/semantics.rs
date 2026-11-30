@@ -197,6 +197,8 @@ mod patterns;
 mod payload_patterns;
 #[path = "semantics/pgm.rs"]
 mod pgm;
+#[path = "semantics/pipes.rs"]
+mod pipes;
 #[path = "semantics/range_bindings.rs"]
 mod range_bindings;
 #[path = "semantics/readiness.rs"]
