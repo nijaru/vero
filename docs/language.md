@@ -1071,10 +1071,12 @@ Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
 pointer is formed. Explicit outer origins stay fixed. Fixed components of a
 callback's signature can constrain inferred origins in an enclosing call, even
-when the callback also has fresh invocation origins. The callback must still
-adapt to the expected signature; inference does not export an invocation origin
-or equate distinct named origins. Output elision uses the pointer's own inputs
-and never introduces an output binder. For example:
+when the callback also has fresh invocation origins. When a generic function
+item shares one origin across invariant input and output components, a call
+can infer that relationship without a separately typed pointer binding. The
+callback must still adapt to the expected signature; inference does not export
+an invocation origin or equate distinct named origins. Output elision uses the
+pointer's own inputs and never introduces an output binder. For example:
 
 ```vero
 struct Row[origin data] { key: ByteView[origin data], rank: i64 }

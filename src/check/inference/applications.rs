@@ -28,6 +28,7 @@ impl Inference {
         }
         let before = self.origin_checkpoint();
         let enclosing = self.function.map(|id| &program.signatures[id]);
+        let mut destination_anchors = BTreeMap::new();
         let matched = actual
             .params
             .iter()
@@ -35,9 +36,18 @@ impl Inference {
             .chain([(&actual.result, &expected.result)])
             .all(|(actual, expected)| {
                 compare(program, actual, expected, false, enclosing, &mut |a, b| {
-                    matches!(a, Origin::Bound { .. })
-                        || matches!(b, Origin::Bound { .. })
-                        || self.equate(a, b, bounds)
+                    match (a, b) {
+                        (_, Origin::Bound { .. }) => true,
+                        (Origin::Bound { depth: 0, index }, b) => {
+                            // Both invariant positions must accept the same
+                            // source origin. Constrain only the destination's
+                            // free origins; adaptation still chooses the binder.
+                            let anchor = *destination_anchors.entry(index).or_insert(b);
+                            self.equate(anchor, b, bounds)
+                        }
+                        (Origin::Bound { .. }, _) => true,
+                        (a, b) => self.equate(a, b, bounds),
+                    }
                 })
             });
         let Ty::FunctionPointer(actual) = self.ty(&Ty::FunctionPointer(actual)) else {
