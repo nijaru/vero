@@ -68,6 +68,9 @@ pub(crate) struct Family {
     // A result of an applied trait requirement, not the receiver's incoming
     // graph. Its independent associated equation fixes this family's type.
     pub bound_results: BTreeSet<super::traits::BoundMethod>,
+    // A checked indexed policy supplies a fresh whole error, not an input
+    // occurrence. Its enclosing signature constrains the caller-side sources.
+    pub indexed_error: bool,
     pub exposure: Exposure,
     pub positions: BTreeSet<Position>,
 }
@@ -87,6 +90,7 @@ impl Family {
             }]),
             policy_result: false,
             bound_results: BTreeSet::new(),
+            indexed_error: false,
             exposure,
             positions: BTreeSet::from([position]),
         }
@@ -97,6 +101,7 @@ impl Family {
         self.alternatives.extend(other.alternatives.iter().cloned());
         self.policy_result |= other.policy_result;
         self.bound_results.extend(&other.bound_results);
+        self.indexed_error |= other.indexed_error;
         self.positions.extend(other.positions.iter().cloned());
         self.exposure = self.exposure.max(other.exposure);
     }

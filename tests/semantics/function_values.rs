@@ -733,7 +733,7 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "require generic value inputs",
         ),
         (
-            "fn sort_step[T,E](before:fnptr(ref T,ref T)->Result[bool,E]){}",
+            "fn search_step[T,E](before:fnptr(ref T)->Result[bool,E]){}",
             "do not yet support fresh invocation origins",
         ),
         (

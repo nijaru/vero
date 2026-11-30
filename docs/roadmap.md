@@ -273,13 +273,13 @@ owns exact source/route evidence.
 1. **Search and sort.** Start with the [ordinary caller](specimens/stdlib/README.md#start-with-ordinary-sort-and-search)
    and extend the [runnable sort](../examples/basics/sort.vro) from a concrete
    error and function pointer to arbitrary comparator errors and retained state.
-   First qualify [generic error output](language.md#function-values) with the same
-   pointer-based sort, without making stateful closures a prerequisite. Qualify
-   [fresh shared preparation and retained error loans](compiler-semantics.md#local-typing-and-function-values)
-   before relying on the error projection in a loop. A concrete borrowed refusal
-   now survives retry and cleanup with inferred sort origins; reuse that control
-   when checking a generic error. Track exclusive descriptor storage at indexed
-   places; do not expose the split or exchange inside `Slice.swap`.
+   A shared sortedness check now propagates a [generic comparator error](language.md#function-values)
+   past the row scope without retaining either fresh row address. Extend that
+   projection to the continuing mutable sort, where exchanges can change the
+   element population's positions. Reuse the concrete borrowed refusal and
+   retry control before adding stateful callbacks. Track exclusive descriptor
+   storage at indexed places; do not expose the split or exchange inside
+   `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,
    reload and report. Compare borrowed results with retained snapshots through

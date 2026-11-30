@@ -58,6 +58,12 @@ fn main() -> Result[i64, IoError] {
     let _ = prefix
     sort.try_insertion_sort(singleton, refuse_any).unwrap()
     Row.try_sort(rows.view_mut()).unwrap()
+    let sorted = sort.try_is_sorted(rows.view(), fn[](left: ref Row, right: ref Row) -> Result[bool, sort.Refusal] {
+            Ok(left.key < right.key)
+        }) catch _ => {
+        false
+    }
+    assert(sorted)
     assert(rows[0].token.id == 11 and rows[1].token.id == 12)
     assert(rows[2].token.id == 30 and rows[3].token.id == 40)
     print_int(search.lower_bound(rows.view(), ref 1, before_key))?

@@ -69,6 +69,7 @@ impl FunctionChecker<'_> {
                 alternatives: Default::default(),
                 policy_result: false,
                 bound_results: [effect.method].into(),
+                indexed_error: false,
                 exposure: Exposure::Full,
                 positions: [Position::Expression(span, path)].into(),
             },

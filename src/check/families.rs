@@ -265,7 +265,14 @@ impl<'a> Suppliers<'a> {
         if family.parameter != expected
             || (family.alternatives.is_empty()
                 && !family.policy_result
+                && !family.indexed_error
                 && family.bound_results.is_empty())
+        {
+            return Proof::no();
+        }
+        if family.indexed_error
+            && !super::function_pointers::indexed_error(&self.program.signatures[function])
+                .is_some_and(|projection| projection.error == expected)
         {
             return Proof::no();
         }

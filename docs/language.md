@@ -1168,25 +1168,31 @@ The result can carry a loan from a differently typed input, or be a fresh owner
 with no input loans. The checker uses the instantiated callback contract, not the
 selected target's body. See the [generic retry example](../tests/fixtures/result_recovery/row_step/generic_retry_main.vro).
 
-T010 still identifies unsupported producers outside this forwarding case,
-writable opaque families, repeated descriptor outputs/writable slots, and nested contracts that
-depend on an outer invocation binder. A named generic function taking only whole
+T010 still identifies unsupported opaque producers, writable opaque families,
+repeated descriptor outputs or writable slots, and nested contracts that depend
+on an outer invocation binder. A named generic function taking only whole
 owned type parameters can form a concrete pointer returning one of those types
 or a `Result` carrying one such value per arm, with finite borrowed result ports.
 A result arm may wrap that value in records without custom Drop, alongside
 fields that carry no loans and need no cleanup, as in `Result[void, Refused[T]]`. The compiler checks whole-value publication
 for each used result arm. This does not admit newly exposed writable ports or general
 family-to-descriptor adaptation.
-For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
-from its concrete refusal type to a fresh `E` in
-`fnptr(ref T, ref T) -> Result[bool, E]` diagnoses T010 for fresh invocation
-origins at the generic definition. Unsupported operand and result shapes have
-separate T010 messages.
+A shared indexed helper can call `fnptr(ref T, ref T) -> Result[bool, E]`
+on two elements of its original `ref Slice[T]` and return `Result[bool, E]`.
+The comparator borrows each row for that invocation; an error may retain
+older backing but cannot borrow the fresh row address. The helper takes the
+slice and comparator and can have other `int` inputs, such as indices.
+At a concrete call the element and error layouts must have finite shared
+descriptors. The compiler checks the possible element sources without knowing
+which indices the helper will choose. The [sort example](../examples/basics/sort_algorithm.vro)
+uses this route to check sortedness with `?`; the mutable insertion sort
+still uses its concrete refusal type.
+
 A relay can also return `Ok(callback(...)?)` directly or extract bool with `?`
 and immediately return `Ok` of that same binding. For `Result[void, E]`, a
 relay can instead explicitly discard the bool (`let _ = callback(...)?`) and
-return `Ok(())`, preserving the same error. The sort's fresh invocation origins and loop propagation remain
-outside the supported relay. A direct relay can
+return `Ok(())`, preserving the same error. This relay is separate from the
+shared indexed helper above. A direct relay can
 forward shared reference operands with matching fixed origins supplied by the
 enclosing generic function. Concrete errors can retain loans from those operands.
 A nullary pointer returning

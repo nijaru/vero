@@ -1,6 +1,22 @@
 # Stable insertion sort over initialized elements. A refused comparison makes
 # no exchange; the caller retains the current permutation.
-pub struct Refusal { pub key: int }
+pub struct Refusal {
+    pub key: int
+}
+
+pub fn try_is_sorted[T, E](
+    data: ref Slice[T],
+    before: fnptr(ref T, ref T) -> Result[bool, E],
+) -> Result[bool, E] {
+    var index: int = 1
+    while index < data.len() {
+        if before(ref data[index], ref data[index - 1])? {
+            return Ok(false)
+        }
+        index += 1
+    }
+    Ok(true)
+}
 
 pub fn try_insertion_sort[T](
     data: mut Slice[T],
@@ -12,7 +28,9 @@ pub fn try_insertion_sort[T](
         while slot > 0 {
             let left = slot - 1
             let smaller = before(ref data[slot], ref data[left])?
-            if not smaller { break }
+            if not smaller {
+                break
+            }
             data.swap(left, slot)
             slot = left
         }

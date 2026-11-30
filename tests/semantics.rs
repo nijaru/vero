@@ -1,3 +1,5 @@
+#[path = "semantics/indexed_refusal.rs"]
+mod indexed_refusal;
 #[path = "semantics/indexing.rs"]
 mod indexing;
 #[path = "semantics/list_clear.rs"]

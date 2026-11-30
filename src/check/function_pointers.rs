@@ -212,10 +212,112 @@ fn relay_operand(program: &CheckedProgram, ty: &Ty) -> bool {
     ) || transports_whole_owner(program, ty)
 }
 
+// An indexed projection has a rigid error that does not name either
+// invocation binder. This recognizes shape only; enclosing calls still
+// need checked publication of the actual error and source population.
+pub(super) fn indexed_error_shape(
+    contract: &PointerContract,
+) -> Option<(
+    crate::ir::parameters::TypeParameter,
+    crate::ir::parameters::TypeParameter,
+)> {
+    use crate::ir::loans::Access;
+    let [
+        Ty::Reference {
+            origin: a,
+            access: Access::Shared,
+            referent: left,
+        },
+        Ty::Reference {
+            origin: b,
+            access: Access::Shared,
+            referent: right,
+        },
+    ] = contract.params.as_slice()
+    else {
+        return None;
+    };
+    let Ty::Result(ok, error) = &contract.result else {
+        return None;
+    };
+    let (Ty::Parameter(item), Ty::Parameter(error)) = (&**left, &**error) else {
+        return None;
+    };
+    let fresh = |origin| matches!(origin, Origin::Bound { depth: 0, .. });
+    if contract.origin_count != 2
+        || contract.bounds.iter().any(|(a, b)| fresh(a) && !fresh(b))
+        || left != right
+        || **ok != Ty::Bool
+        || item == error
+        || *a != (Origin::Bound { depth: 0, index: 0 })
+        || *b != (Origin::Bound { depth: 0, index: 1 })
+    {
+        return None;
+    }
+    Some((*item, *error))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct IndexedError {
+    pub source: usize,
+    pub policy: usize,
+    pub item: crate::ir::parameters::TypeParameter,
+    pub error: crate::ir::parameters::TypeParameter,
+}
+
+pub(super) fn indexed_error(signature: &Signature) -> Option<IndexedError> {
+    use crate::ir::loans::Access;
+    let mut policies = signature
+        .params
+        .iter()
+        .enumerate()
+        .filter_map(|(id, param)| {
+            let Ty::FunctionPointer(contract) = &param.ty else {
+                return None;
+            };
+            indexed_error_shape(contract).map(|(item, error)| (id, item, error))
+        });
+    let (policy, item, error) = policies.next()?;
+    let Ty::Result(ok, refusal) = &signature.result else {
+        return None;
+    };
+    if policies.next().is_some() || **ok != Ty::Bool || **refusal != Ty::Parameter(error) {
+        return None;
+    }
+    let mut source = None;
+    for (index, param) in signature.params.iter().enumerate() {
+        if index == policy {
+            continue;
+        }
+        match &param.ty {
+            Ty::Reference {
+                access: Access::Shared,
+                referent,
+                ..
+            } if matches!(&**referent, Ty::Slice(term) if **term == Ty::Parameter(item)) => {
+                if source.replace(index).is_some() {
+                    return None;
+                }
+            }
+            Ty::Integer(crate::ir::IntegerType::Int) => {}
+            _ => return None,
+        }
+    }
+    Some(IndexedError {
+        source: source?,
+        policy,
+        item,
+        error,
+    })
+}
+
 fn abstract_result_limit(
     program: &CheckedProgram,
     contract: &PointerContract,
 ) -> Option<&'static str> {
+    if indexed_error_shape(contract).is_some() {
+        return None;
+    }
     if contract.origin_count != 0 {
         return Some(
             "function-pointer results containing a generic owner do not yet support fresh invocation origins",

@@ -3,6 +3,7 @@ mod families_tests;
 
 mod disposition;
 mod finite;
+mod indexed_error;
 mod projected;
 mod reachable;
 mod shapes;
@@ -222,6 +223,18 @@ impl FunctionChecker<'_> {
             return self.projected_effects(header, projection, values[projection.parameter], site);
         }
         use crate::check::function_pointers;
+        if let Some(projection) = header
+            .declaration
+            .and_then(|id| function_pointers::indexed_error(&self.program.signatures[id]))
+        {
+            return self.closed_indexed_error(header, values, projection, site);
+        } else if header.declaration.is_none()
+            && let Some(callee) = callable_operand
+            && let Ty::FunctionPointer(contract) = self.inference.ty(&callee.ty)
+            && let Some((item, error)) = function_pointers::indexed_error_shape(&contract)
+        {
+            return self.open_indexed_error(header, values, &contract, (item, error), span);
+        }
         if let Some(declaration) = header.declaration {
             if let Some(relay) = self.suppliers.relay(declaration) {
                 let policy = relay.parameter;
@@ -348,6 +361,7 @@ impl FunctionChecker<'_> {
                         alternatives: Default::default(),
                         policy_result: true,
                         bound_results: BTreeSet::new(),
+                        indexed_error: false,
                         exposure: crate::ir::borrowing::Exposure::Full,
                         positions: [crate::ir::capabilities::Position::Expression(span, path)]
                             .into(),

@@ -1,0 +1,63 @@
+struct Row[origin data] {
+    rank: int,
+    key: ByteView[origin data],
+}
+
+struct Refusal[origin data] {
+    key: ByteView[origin data],
+    token: int,
+}
+
+impl [origin data] Drop for Refusal[origin data] {
+    fn drop(self) {
+        let _ = print_int(self.token)
+    }
+}
+
+fn compare[origin data](first: ref Row[origin data], second: ref Row[origin data]) -> Result[bool, Refusal[origin data]] {
+    if first.rank == 4 {
+        Err(Refusal {key: first.key, token: 7})
+    } else {
+        Ok(first.rank < second.rank)
+    }
+}
+
+fn compare_at[T, E](rows: ref Slice[T], left: int, right: int, before: fnptr(ref T, ref T) -> Result[bool, E]) -> Result[bool, E] {
+    before(ref rows[left], ref rows[right])
+}
+
+fn indexed[origin data](keys: ByteView[origin data]) -> Result[bool, Refusal[origin data]] {
+    var rows = List[Row[origin data]].new()
+    rows.push(Row {rank: 1, key: keys.slice(0, 1)})
+    rows.push(Row {rank: 4, key: keys.slice(1, 2)})
+    let before: fnptr(ref Row[origin data], ref Row[origin data]) -> Result[bool, Refusal[origin data]] = compare
+    match compare_at(rows.view(), 0, 1, before) {
+        Ok(value) => assert(value),
+        Err(error) => {
+            drop(error);
+            assert(false)
+        },
+    }
+    compare_at(rows.view(), 1, 0, before)
+}
+
+fn main() -> Result[void, IoError] {
+    var keys = Bytes.new()
+    keys.push(65).unwrap()
+    keys.push(66).unwrap()
+    var unrelated = Bytes.new()
+    unrelated.push(88).unwrap()
+    let result = indexed(keys.view())
+    unrelated.push(89).unwrap()
+    print_view(unrelated.view())?
+    print_view(b"\n")?
+    let .Err(error) = result else {
+        assert(false)
+        return Ok(())
+    }
+    print_view(error.key)?
+    print_view(b"\n")?
+    drop(error)
+    keys.push(67).unwrap()
+    print_view(keys.view())
+}
