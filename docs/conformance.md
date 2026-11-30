@@ -754,10 +754,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 3c9cc71 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults and concrete `Write` including borrowed errors |
-| Linux arm64 | 3c9cc71 | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | b704a6d | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, defaults, concrete `Write` and shared bound calls |
+| Linux arm64 | b704a6d | Stable 1.100.1 / 23.1.2 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `b704a6d`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,237
+locked workspace tests per profile, workspace and standalone runtime formatting
+and strict Clippy, and the records, CSV, grayscale, defaults and `Write` CLI
+checks. The [shared bound fixture](../tests/fixtures/traits/bound_shared/main.vro)
+was rejected with `T010` before this change. It now composes calls on two concrete
+implementations through a generic helper and a fixed pointer to that helper.
+The trace `2\n31\n32\n7\n20\n31\n32\n20\n20\n64\nABC` observes named arguments
+in written order, cancellation before invocation, and later buffer growth.
+Changing the imported requirement's default changes only `64` to `61`.
+Checker-only `B002` still rejects a later operand that conflicts with a prepared
+view, and `B003` rejects a short view for a declared static input. Exclusive
+receiver and associated error calls such as `W: Write` remain outside this
+subset. Linux x86-64 and Miri were not rerun.
 
 At `3c9cc71`, macOS arm64 and Debian 13 Linux arm64 each passed all 1,235
 locked workspace tests per profile, workspace and standalone runtime formatting
