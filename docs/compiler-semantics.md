@@ -1005,6 +1005,15 @@ idle transition. Both validate the instantiated override domain at the caller.
 Native closure substitutes the same checked override identity; it does not
 inspect the relay body to choose an effect or recover a type.
 
+The parser elaborates `for` into a lexical scope holding the cursor, with
+ordinary qualified trait calls and a match on each `next` result. It requests
+the canonical embedded `std.iter` module under an internal alias; the standard
+loader deduplicates that import with written imports. The formatter traverses
+only the written pattern, iterable and body. The AST marker supplies statement
+diagnostics and formatting, not a native instruction or separate loan-checking
+path. The existing loop and match machinery handles jumps, the item and cursor
+cleanup, and loans on values transferred out of the loop.
+
 Associated-function type prefixes constrain the implementation target before
 argument preparation, independently of the function's result type. These
 constraints and inherited bounds enter the ordinary origin solver, not DATA or

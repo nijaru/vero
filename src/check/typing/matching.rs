@@ -143,7 +143,9 @@ impl Elaborator<'_> {
         );
         let no_else = matches!(
             style,
-            ast::MatchStyle::IfLet { has_else: false } | ast::MatchStyle::WhileLet
+            ast::MatchStyle::IfLet { has_else: false }
+                | ast::MatchStyle::WhileLet
+                | ast::MatchStyle::For
         );
         let unit = Ty::Unit;
         let expected = if no_else { Some(&unit) } else { expected };
@@ -638,15 +640,21 @@ impl Elaborator<'_> {
                 || (!structural && self.inhabited(&value_ty) != Some(false))
                 || !self.portable_match_covered(&value_ty, arms, &mut budget, span)?)
         {
-            return Err(Diagnostic::new(
-                span,
-                "T004",
-                if *style == ast::MatchStyle::Catch {
-                    "catch pattern must cover every error case"
-                } else {
-                    "match must handle every case"
-                },
-            ));
+            let (site, reason) = match style {
+                ast::MatchStyle::Catch => (span, "catch pattern must cover every error case"),
+                ast::MatchStyle::For => {
+                    let ast::PatternKind::Constructor {
+                        payload: Some(pattern),
+                        ..
+                    } = &arms[0].pattern.kind
+                    else {
+                        unreachable!("for item pattern");
+                    };
+                    (pattern.span, "for pattern must cover every item")
+                }
+                _ => (span, "match must handle every case"),
+            };
+            return Err(Diagnostic::new(site, "T004", reason));
         }
         if *style == ast::MatchStyle::Catch
             && let Ty::Result(ok, _) = &value_ty

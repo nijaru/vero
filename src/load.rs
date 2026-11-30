@@ -949,6 +949,11 @@ fn standard_module(names: &[String], span: Span) -> source::Result<stdlib::Modul
 }
 
 fn import_alias(import: &ast::Import, directories: bool) -> source::Result<&str> {
+    // The parser alone can request this alias. Do not exempt file stems from
+    // the identifier check, even if they spell the internal alias.
+    if import.alias.as_deref() == Some(ast::ITERATION_MODULE) {
+        return Ok(ast::ITERATION_MODULE);
+    }
     let default = match &import.path {
         ast::ImportPath::File(path) if directories => {
             Path::new(path).file_name().and_then(OsStr::to_str)

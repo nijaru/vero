@@ -124,6 +124,9 @@ pub struct Module {
     pub declarations: Vec<Decl>,
 }
 
+// Not a source identifier. Only the parser can introduce this import.
+pub(crate) const ITERATION_MODULE: &str = "$iteration";
+
 #[derive(Clone, Debug)]
 pub struct Import {
     pub path: ImportPath,
@@ -542,9 +545,17 @@ pub enum ExprKind {
     Loop {
         label: Option<OriginExpr>,
         body: Block,
-        while_let: bool,
+        statement: Option<LoopStatement>,
     },
+    // Elaborated lexical scope containing a cursor local and ordinary loop.
+    For(Block),
     Block(Block),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopStatement {
+    While,
+    For,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -553,6 +564,7 @@ pub enum MatchStyle {
     Catch,
     IfLet { has_else: bool },
     WhileLet,
+    For,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -47,11 +47,15 @@ impl Interface {
             .inputs
             .iter()
             .enumerate()
-            .map(|(file, input)| Scope {
-                module: names.module_owners[file],
-                name: input.name.clone(),
-                imports: input.imports.clone(),
-                members: names.local_members[file].clone(),
+            .map(|(file, input)| {
+                let mut imports = input.imports.clone();
+                imports.remove(crate::ast::ITERATION_MODULE);
+                Scope {
+                    module: names.module_owners[file],
+                    name: input.name.clone(),
+                    imports,
+                    members: names.local_members[file].clone(),
+                }
             })
             .collect();
         Self {

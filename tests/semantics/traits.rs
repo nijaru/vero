@@ -518,6 +518,112 @@ fn main() {
     );
 }
 
+const ONCE_FOR: &str = include_str!("../fixtures/traits/once/for_loop.vro");
+
+#[test]
+fn for_uses_canonical_traits_and_unwinds_items_and_cursors() {
+    let directory = once_directory();
+    // Same names, different behavior. Only the standard trait calls yield.
+    directory.write(
+        "traits/once/conversion.vro",
+        format!(
+            "{ONCE_CONVERSION}\n{}",
+            r#"impl [T] Seed[T] {
+    pub fn into_iter(self: Seed[T]) -> int { 0 }
+}"#
+        ),
+    );
+    directory.write(
+        "traits/once/cursor.vro",
+        format!(
+            "import std.io\n{ONCE_CURSOR}\n{}",
+            r#"impl [T] Once[T] {
+    pub fn next(self: mut Once[T]) -> Option[T] { None }
+}
+
+impl [T] Drop for Once[T] {
+    fn drop(self: mut Once[T]) {
+        var out = io.stdout()
+        out.write_all(b"cursor\n").unwrap()
+    }
+}"#
+        ),
+    );
+    let formatted = vero::format_source(ONCE_FOR).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    assert!(formatted.contains("'scan: for (var ticket, expected) in"));
+    assert!(formatted.contains("for _ in (conversion.Seed.new(1))"));
+    assert!(!formatted.contains("$cursor") && !formatted.contains("$iteration"));
+    for (name, source) in [("written", ONCE_FOR), ("formatted", &formatted)] {
+        let binary = directory.build(source, &format!("traits/once/{name}"));
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"release: Owner\ncursor\ncursor\nrelease: Owner\ncursor\n",
+            b"",
+        );
+    }
+}
+
+#[test]
+fn for_checks_item_coverage_and_statement_breaks() {
+    let directory = once_directory();
+    let value_break = ONCE_FOR.replace("break 'scan", "break 'scan 1");
+    for (name, source, site, reason) in [
+        (
+            "partial-pattern",
+            r#"import "conversion.vro" as conversion
+fn main() { for true in conversion.Seed.new(false) {} }
+"#,
+            ":2:17: T004:",
+            "for pattern must cover every item",
+        ),
+        (
+            "value-break",
+            value_break.as_str(),
+            ": T001:",
+            "break in a for cannot carry a value",
+        ),
+    ] {
+        let path = directory.write(&format!("traits/once/{name}.vro"), source);
+        let error = vero::compile(&path)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: expected an error"));
+        assert!(error.contains(site) && error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn for_never_substitutes_a_lookalike_or_exposes_its_internal_import() {
+    let directory = Directory::new();
+    let lookalike = directory.write(
+        "lookalike.vro",
+        r#"struct Source {}
+trait IntoIterator { type Item; type Iter; fn into_iter(self: Self) -> Self.Iter }
+impl IntoIterator for Source { type Item = int; type Iter = Source; fn into_iter(self: Source) -> Source { self } }
+impl Source { fn next(self: mut Source) -> Option[int] { None } }
+fn main() { for item in (Source {}) {} }
+"#,
+    );
+    let error = vero::compile(&lookalike)
+        .err()
+        .expect("canonical trait required");
+    assert!(
+        error.contains("T001: no applicable implementation of IntoIterator.into_iter"),
+        "{error}"
+    );
+
+    directory.write("$iteration.vro", "pub fn helper() {}");
+    let import = directory.write("main.vro", "import \"$iteration.vro\"\nfn main() {}");
+    let error = vero::compile(&import)
+        .err()
+        .expect("invalid implicit alias");
+    assert!(
+        error.contains("N004: import needs an ASCII module identifier"),
+        "{error}"
+    );
+}
+
 #[test]
 fn consuming_relay_requires_the_standard_contract_and_original_move() {
     let directory = once_directory();

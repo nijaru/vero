@@ -159,6 +159,8 @@ impl Tokens {
             writer.token(
                 if is_relative_dot {
                     Class::Dot
+                } else if plan.keyword.contains(&token.span.start) {
+                    Class::Keyword
                 } else {
                     token.class
                 },
@@ -201,8 +203,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Bytes(_)
         | Kind::Text(_)
         | Kind::True
-        | Kind::False
-        | Kind::For => Class::Word,
+        | Kind::False => Class::Word,
         Kind::LParen => Class::Open('('),
         Kind::LBracket => Class::Open('['),
         Kind::LBrace => Class::Open('{'),
@@ -257,6 +258,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Or
         | Kind::Move
         | Kind::While
+        | Kind::For
         | Kind::Loop
         | Kind::Break
         | Kind::Continue

@@ -1,0 +1,51 @@
+import "conversion.vro" as conversion
+import std.io
+
+struct Ticket[origin data] {
+    message: ByteView[origin data],
+    payload: Bytes
+}
+
+impl [origin data] Drop for Ticket[origin data] {
+    fn drop(self: mut Ticket[origin data]) {
+        var output = io.stdout()
+        output.write_all(self.message).unwrap()
+        output.write_all(self.payload.view()).unwrap()
+        output.write_all(b"\n").unwrap()
+    }
+}
+
+fn bytes(input: ByteView) -> Bytes {
+    var result = Bytes.new()
+    result.extend_from_slice(input).unwrap()
+    result
+}
+
+fn verify(stop: bool) {
+    var source = bytes(b"release: ")
+    var entered = 0
+    var seen = 0
+    'scan: for (var ticket, expected) in {
+        entered += 1
+        conversion.Seed.new((Ticket {message: source.view(), payload: bytes(b"owner")}, b'O'))
+    } {
+        seen += 1
+        ticket.payload.set(0, expected)
+        if stop {
+            break 'scan
+        }
+        # This continue ends the inner cursor's scope but not the outer cursor's.
+        for _ in (conversion.Seed.new(1)) {
+            continue 'scan
+        }
+        assert(false)
+    }
+    assert(entered == 1)
+    assert(seen == 1)
+    source.set(0, b'R')
+}
+
+fn main() {
+    verify(true)
+    verify(false)
+}

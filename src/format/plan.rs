@@ -8,6 +8,7 @@ pub(super) struct Plan {
     pub before: BTreeSet<usize>,
     pub after: BTreeSet<usize>,
     pub prefix: BTreeSet<usize>,
+    pub keyword: BTreeSet<usize>,
     pub open: BTreeMap<usize, usize>,
     pub close: BTreeMap<usize, usize>,
 }
@@ -16,7 +17,9 @@ impl Plan {
     pub fn new(module: &Module, tokens: &Tokens) -> Self {
         let mut plan = Self::default();
         for import in &module.imports {
-            plan.before.insert(import.statement_start);
+            if import.alias.as_deref() != Some(ITERATION_MODULE) {
+                plan.before.insert(import.statement_start);
+            }
         }
         for declaration in &module.declarations {
             plan.declaration(declaration, tokens);
@@ -410,6 +413,13 @@ impl Plan {
                     }
                     self.block(&arm.body, tokens);
                 }
+            }
+            ExprKind::For(scope) => {
+                let (pattern, connector, iterable, body) = crate::parser::iteration::source(scope);
+                self.keyword.insert(connector);
+                self.pattern(pattern, tokens);
+                self.expr(iterable, tokens);
+                self.block(body, tokens);
             }
             ExprKind::Loop { body, .. } | ExprKind::Block(body) => self.block(body, tokens),
         }

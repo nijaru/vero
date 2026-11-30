@@ -145,7 +145,9 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                         }
                     }
                 }
-                ExprKind::Loop { body, .. } | ExprKind::Block(body) => push(Node::Block(body)),
+                ExprKind::Loop { body, .. } | ExprKind::For(body) | ExprKind::Block(body) => {
+                    push(Node::Block(body))
+                }
             },
             Node::Block(block) => {
                 if let Some(tail) = &block.tail {

@@ -270,7 +270,7 @@ impl FunctionChecker<'_> {
                     );
                 }
                 let retain_support = match style {
-                    ast::MatchStyle::Arms => false,
+                    ast::MatchStyle::Arms | ast::MatchStyle::For => false,
                     ast::MatchStyle::Catch => candidate.test == MatchTest::Variant(ir::Tag::Ok),
                     ast::MatchStyle::IfLet { .. } | ast::MatchStyle::WhileLet => {
                         arm.pattern.span == arms[0].pattern.span

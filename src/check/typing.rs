@@ -1304,7 +1304,7 @@ impl Elaborator<'_> {
             ast::ExprKind::Loop { body, .. } => {
                 self.loop_type(span, None, body, expected, result_input, admitted)?
             }
-            ast::ExprKind::Block(body) => {
+            ast::ExprKind::For(body) | ast::ExprKind::Block(body) => {
                 self.block_input(body, expected, result_input, admitted)?
             }
         };

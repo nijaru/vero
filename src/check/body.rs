@@ -1455,7 +1455,7 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Loop { body, .. } => {
                 self.check_unconditional_loop(span, body, expected, required)?
             }
-            ast::ExprKind::Block(body) => {
+            ast::ExprKind::For(body) | ast::ExprKind::Block(body) => {
                 let body = self.block_context(body, expected, required)?;
                 let slot = body.span;
                 let case_targets = self.block_case_targets(&body.ty, [&body]);

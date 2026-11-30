@@ -1,3 +1,4 @@
+pub(crate) mod iteration;
 mod nesting;
 
 use crate::ast::*;
@@ -13,6 +14,7 @@ pub(crate) fn parse_tokens(tokens: Vec<Token<'_>>) -> Result<Module> {
     Parser {
         tokens: tokens.into_iter(),
         nesting: 0,
+        iteration: None,
     }
     .module()
 }
@@ -50,6 +52,7 @@ fn reject_catch_alternatives(pattern: &BindingPattern) -> Result<()> {
 struct Parser<'a> {
     tokens: std::vec::IntoIter<Token<'a>>,
     nesting: usize,
+    iteration: Option<Span>,
 }
 
 impl<'a> Parser<'a> {
@@ -535,6 +538,14 @@ impl<'a> Parser<'a> {
                 module.declarations.push(declaration);
             }
             self.statement_end(&Kind::Eof)?;
+        }
+        if let Some(span) = self.iteration {
+            module.imports.push(Import {
+                path: ImportPath::Standard(vec!["iter".into()]),
+                alias: Some(ITERATION_MODULE.into()),
+                statement_start: span.start,
+                span,
+            });
         }
         Ok(module)
     }
@@ -1498,7 +1509,9 @@ impl<'a> Parser<'a> {
                 }
                 Kind::Break | Kind::Continue => self.jump()?,
                 Kind::While => self.while_stmt()?,
-                Kind::Label(_) if self.labeled_while() => self.while_stmt()?,
+                Kind::For => self.for_stmt()?,
+                Kind::Label(_) if self.labeled(&Kind::While) => self.while_stmt()?,
+                Kind::Label(_) if self.labeled(&Kind::For) => self.for_stmt()?,
                 _ => {
                     let value = self.expr(0, true, false)?;
                     let assignment = match self.peek().kind {
@@ -1594,10 +1607,10 @@ impl<'a> Parser<'a> {
         Ok(Stmt { kind, span })
     }
 
-    fn labeled_while(&self) -> bool {
+    fn labeled(&self, keyword: &Kind<'_>) -> bool {
         let tokens = self.tokens.as_slice();
-        matches!(tokens.get(1).map(|token| &token.kind), Some(Kind::Colon))
-            && matches!(tokens.get(2).map(|token| &token.kind), Some(Kind::While))
+        tokens.get(1).is_some_and(|token| token.kind == Kind::Colon)
+            && tokens.get(2).is_some_and(|token| token.kind == *keyword)
     }
 
     fn loop_label(&mut self) -> Result<Option<OriginExpr>> {
@@ -1607,6 +1620,22 @@ impl<'a> Parser<'a> {
         let label = self.loop_label_name();
         self.expect(&Kind::Colon, "':' after loop label")?;
         Ok(Some(label))
+    }
+
+    fn for_stmt(&mut self) -> Result<Stmt> {
+        let start = self.peek().span;
+        let label = self.loop_label()?;
+        let keyword = self.expect(&Kind::For, "for after loop label")?;
+        let pattern = self.binding_alternatives()?;
+        let connector = self.expect(&Kind::Ident("in"), "'in' after for pattern")?;
+        self.newlines();
+        let value = self.expr(0, false, false)?;
+        self.newlines();
+        let body = self.block()?;
+        self.iteration.get_or_insert(keyword);
+        Ok(iteration::elaborate(
+            start, keyword, connector, label, pattern, value, body,
+        ))
     }
 
     fn while_stmt(&mut self) -> Result<Stmt> {
@@ -1663,7 +1692,7 @@ impl<'a> Parser<'a> {
                     span,
                     kind: ExprKind::Loop {
                         label,
-                        while_let: true,
+                        statement: Some(LoopStatement::While),
                         body: Block {
                             span: Span {
                                 end: keyword.start,
@@ -1700,7 +1729,7 @@ impl<'a> Parser<'a> {
             kind: ExprKind::Loop {
                 label,
                 body,
-                while_let: false,
+                statement: None,
             },
         })
     }

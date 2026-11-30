@@ -154,10 +154,12 @@ ownership or origin. Both use the `std.iter` protocol and the same consuming
 helper, `adapt[I: IntoIterator](source: I) -> I.Iter`. The same cursors can
 pass through `step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item]`.
 The checked equality preserves the actual item type, including its origins.
-Next qualify `for ... in` over those conversions before generalizing
-implementation heads. Loops should use the checked protocol, not a
-List-specific route. The full driver still needs declaration-owned type
-defaults, observer callables and resumable output.
+`for ... in` now uses those nominal conversions directly, including owned item
+cleanup and a row that can return while retaining its document loan. Next
+exercise collection iteration in a practical caller before widening implementation
+heads or checking loops over bound parameters. Keep the same checked protocol;
+a List-specific lowering would not qualify it. The full driver still needs
+declaration-owned type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

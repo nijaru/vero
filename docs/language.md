@@ -1202,7 +1202,7 @@ actual moved/borrowed state. Matching a reference ends that acquired descriptor 
 failure, not its referent. Successful borrowed leaves keep their real backing/slot
 loans; this syntax neither extends a head-local owner nor grants recovery permissions.
 Use match when the rejected payload itself is needed for recovery. Guards remain
-match-only; `if let`, `while let`, `for` and size-typed integers are not implemented.
+match-only.
 
 Contextual `.Case` and `.Case(pattern)` work in match and declaration patterns,
 including recursive alternatives and guards. Ordinary reference adjustment first
@@ -1436,9 +1436,10 @@ the result to `I.Item`. The same single-step and untouched-`None` rules apply.
 Name `I` at a call to `step`: the argument's cursor type does not identify which
 source type produced it.
 
-Calling both `into_iter` and `next` in one generic body, blanket conversion,
-and `for ... in` are not yet supported. Other bound calls and function values
-of these helpers are also unsupported.
+Calling both `into_iter` and `next` through bounds in one generic body is not
+yet supported. Neither are blanket conversion, other bound calls, or function
+values of these helpers. A [for loop](#expressions-control-flow-and-errors) can use explicit nominal
+implementations without either helper.
 Qualified projections, projections in generic bounds or nested pointers, trait bounds on
 data declarations and implementation heads, trait parameters, default methods,
 signature inheritance, associated families, and blanket implementations also
@@ -1707,6 +1708,21 @@ On success, bindings are scoped to the body; they clean up before the head's
 remaining support on fallthrough, `continue`, `break`, or return. As with `while`,
 a continuing body must be void, `break` takes no value, and loop labels work.
 An irrefutable pattern warns and cannot itself end the loop.
+
+`for PATTERN in VALUE { ... }` evaluates `VALUE` once and calls the standard
+`IntoIterator.into_iter` on it. The loop calls the standard `Iterator.next` on
+its cursor until `None`. The item pattern must cover every item; its bindings
+are scoped to the body. The cursor is destroyed on exhaustion or when control
+leaves the loop, after cleaning up the current item. A yielded row can retain
+its document loan after the cursor is gone. The body and labeled jumps follow
+the same rules as `while`.
+
+The applicable nominal implementations are selected statically. An inherent
+method or an unrelated trait with the same name does not change the protocol.
+No import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
+and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro). Direct
+iteration over a `List` or a reference, blanket conversion of cursors, and
+generic loops using only a trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

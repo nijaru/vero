@@ -412,7 +412,7 @@ impl Flow {
                 self.expression(value, continuation)
             }
             ExprKind::Loop { body, .. } => self.loop_live(expression.span, None, body, live),
-            ExprKind::Block(body) => self.block(body, live),
+            ExprKind::For(body) | ExprKind::Block(body) => self.block(body, live),
             ExprKind::Number(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
@@ -426,7 +426,7 @@ impl Flow {
 struct Resolver {
     flow: Flow,
     scopes: Vec<BTreeMap<String, usize>>,
-    loops: Vec<(Span, Option<String>, bool)>,
+    loops: Vec<(Span, Option<String>, Option<ast::LoopStatement>)>,
     next: usize,
     pattern_bindings: BTreeMap<String, usize>,
 }
@@ -662,7 +662,7 @@ impl Resolver {
                     self.loops.push((
                         statement.span,
                         label.as_ref().map(|label| label.name.clone()),
-                        true,
+                        Some(ast::LoopStatement::While),
                     ));
                     self.expression(condition)?;
                     self.block(body)?;
@@ -693,7 +693,7 @@ impl Resolver {
         let target = self.loops.iter().rev().find(|(_, name, _)| {
             label.is_none_or(|label| name.as_deref() == Some(label.name.as_str()))
         });
-        let Some((target, _, while_loop)) = target else {
+        let Some((target, _, statement)) = target else {
             return Err(Diagnostic::new(
                 label
                     .expect("unlabeled jump selects the enclosing loop")
@@ -702,11 +702,15 @@ impl Resolver {
                 "unknown loop label",
             ));
         };
-        if *while_loop && carries_value {
+        if carries_value && let Some(statement) = statement {
+            let kind = match statement {
+                ast::LoopStatement::While => "while",
+                ast::LoopStatement::For => "for",
+            };
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "break in a while cannot carry a value",
+                format!("break in a {kind} cannot carry a value"),
             ));
         }
         self.flow.targets.insert(span, *target);
@@ -827,17 +831,17 @@ impl Resolver {
             ExprKind::Loop {
                 label,
                 body,
-                while_let,
+                statement,
             } => {
                 self.loops.push((
                     expression.span,
                     label.as_ref().map(|label| label.name.clone()),
-                    *while_let,
+                    *statement,
                 ));
                 self.block(body)?;
                 self.loops.pop();
             }
-            ExprKind::Block(body) => self.block(body)?,
+            ExprKind::For(body) | ExprKind::Block(body) => self.block(body)?,
             ExprKind::Number(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)

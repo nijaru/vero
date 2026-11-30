@@ -378,6 +378,30 @@ fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
 }
 
 #[test]
+fn for_can_return_a_row_but_does_not_end_the_documents_loan() {
+    let source = include_str!("../fixtures/text/parsed_reload/for_loop.vro");
+    let directory = parsed_reload_directory();
+    let binary = directory.build(source, "text/parsed_reload/row-for");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let read = r#"    assert(byte_ops.equal(row.value.as_bytes(), b"\xc3\xa9"))"#;
+    let replace = r#"    let old = replace(mut current, parse(b"a=new\n"))"#;
+    let after_read = format!("{read}\n{replace}");
+    assert!(source.contains(&after_read));
+    let live = source.replace(&after_read, &format!("{replace}\n{read}"));
+    let path = directory.write("text/parsed_reload/live-loop-row.vro", live);
+    let error = vero::compile(&path)
+        .err()
+        .expect("row must keep its document borrowed after returning from the loop");
+    assert!(error.contains("B002: live loan"), "{error}");
+    assert!(error.contains(replace.trim()), "{error}");
+    assert!(
+        error.contains("this use keeps the conflicting loan live"),
+        "{error}"
+    );
+}
+
+#[test]
 fn either_row_blocks_document_replacement_after_cursor_cleanup() {
     let operation = "let old = replace(mut current, replacement(current))";
     let after_rows = format!(
