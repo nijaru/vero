@@ -763,10 +763,20 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f1a70c4 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, local closure snapshots and shared captures in fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, lexical callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | f1a70c4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | f1a70c4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | f275062 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, closure snapshots and shared captures with fixed lexical binders, fixed-page search, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | f275062 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | f275062 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `f275062`, all three routes passed 1,327 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The page predicate checks against the image's fixed origin; shared,
+snapshot, and equivalent nominal predicates give the same result and offsets.
+A closure taking a shorter local view for a fixed enclosing origin rejects with
+B003 even if it ignores that input. A view relayed from a written input stays
+valid after the callback ends (`66\n67\n`). Fixed enclosing types, including a
+type used only in the callback body, retain the actual borrowed ticket
+(`42\nAAB`); early growth is B002. Runtime source did not change; Miri was not rerun.
 
 At `f1a70c4`, all three routes passed 1,325 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
