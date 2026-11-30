@@ -917,7 +917,8 @@ impl RawList {
         if self.element.size() == 0 {
             return self.data.as_ptr();
         }
-        // SAFETY: callers supply at < len, or the reserved next push slot.
+        // SAFETY: callers name an initialized slot (including during clear)
+        // or the reserved next push slot.
         // The allocation layout bounds the product; stride preserves alignment.
         unsafe { self.data.as_ptr().add(at * self.element.size()) }
     }
@@ -942,19 +943,22 @@ impl RawList {
         }
         self.len += 1;
     }
+    fn clear(&mut self) {
+        let len = core::mem::take(&mut self.len);
+        if let Some(drop_element) = self.drop_element {
+            for at in 0..len {
+                // SAFETY: these were the initialized slots. The callback consumes
+                // each element exactly once, including ZSTs. The list has
+                // exclusive access and its destruction context stays valid.
+                unsafe { drop_element(self.context, self.slot(at).cast()) };
+            }
+        }
+    }
 }
 
 impl Drop for RawList {
     fn drop(&mut self) {
-        if let Some(drop_element) = self.drop_element {
-            for at in 0..self.len {
-                // SAFETY: every committed slot has one initialized element;
-                // the registered callback consumes it exactly once, including
-                // ZSTs. The creation contract keeps its context valid through
-                // destruction. No loans into the list remain.
-                unsafe { drop_element(self.context, self.slot(at).cast()) };
-            }
-        }
+        self.clear();
         if self.capacity != 0 {
             let layout = self.allocation(self.capacity, &[]);
             // SAFETY: all elements have been dropped and data still owns this
@@ -1126,6 +1130,18 @@ pub unsafe extern "C" fn k_rt_list_data(handle: *const c_void, align: i64) -> *m
     let list = unsafe { &*handle.cast::<RawList>() };
     debug_assert_eq!(list.element.align(), align as usize);
     list.data.as_ptr().cast()
+}
+
+/// # Safety
+/// handle exclusively lends a live list for destruction of its elements, or
+/// is the null empty sentinel. No element loans may remain. The handle and
+/// its reserved storage remain live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_clear(handle: *mut c_void) {
+    if !handle.is_null() {
+        // SAFETY: the caller exclusively lends the list and its initialized slots.
+        unsafe { &mut *handle.cast::<RawList>() }.clear();
+    }
 }
 
 /// # Safety
@@ -1415,6 +1431,77 @@ mod tests {
             assert_eq!(count.get(), 2);
             dropped(context, ptr::without_provenance_mut(128));
             assert_eq!(count.get(), 3);
+        }
+    }
+
+    #[test]
+    fn list_clear_keeps_the_handle_and_reservation_for_sized_and_zero_sized_items() {
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            // SAFETY: the test lends the live trace and transfers one item
+            // with the registered layout. A ZST has no bytes to read.
+            let (sized, trace) = unsafe { &*context.cast::<(bool, Cell<i64>)>() };
+            let digit = if *sized {
+                unsafe { slot.cast::<i64>().read() }
+            } else {
+                assert_eq!(slot.addr() % 128, 0);
+                1
+            };
+            trace.set(trace.get() * 10 + digit);
+        }
+
+        for (size, align, cleared, refilled) in [(8, 8, 23, 234), (0, 128, 11, 111)] {
+            let trace = (size != 0, Cell::new(0_i64));
+            let context = (&raw const trace).cast_mut().cast();
+            let mut handle = k_rt_list_new();
+            // SAFETY: each handle and item slot is unique, the trace outlives
+            // the list, and every insertion supplies a disjoint scalar or ZST.
+            unsafe {
+                k_rt_list_clear(handle);
+                assert!(handle.is_null());
+                assert_eq!(
+                    k_rt_list_try_reserve(
+                        &mut handle,
+                        context,
+                        size,
+                        align,
+                        Some(dropped),
+                        3,
+                        ptr::null(),
+                        0
+                    ),
+                    0
+                );
+                let owner = handle;
+                let data = k_rt_list_data(handle, align);
+                let push = |handle: &mut *mut c_void, digit: i64| {
+                    assert_eq!(
+                        k_rt_list_try_push(
+                            handle,
+                            context,
+                            size,
+                            align,
+                            Some(dropped),
+                            (&raw const digit).cast(),
+                            ptr::null(),
+                            0
+                        ),
+                        0
+                    );
+                };
+                refuse_allocation(0, || {
+                    push(&mut handle, 2);
+                    push(&mut handle, 3);
+                    k_rt_list_clear(handle);
+                    k_rt_list_clear(handle);
+                    assert_eq!(trace.1.get(), cleared);
+                    assert_eq!(k_rt_list_len(handle), 0);
+                    assert_eq!(k_rt_list_data(handle, align), data);
+                    push(&mut handle, 4);
+                    assert_eq!(handle, owner);
+                });
+                k_rt_list_drop(handle);
+                assert_eq!(trace.1.get(), refilled);
+            }
         }
     }
 

@@ -2293,6 +2293,13 @@ primitive's exact extraction or empty-on-`None` promise. Borrowing payloads need
 a whole-list address (one per selected address world); source-indexed inner
 lists and indirect borrowed repeated-slot calls still have qualification limits.
 
+`List.clear()` drops the initialized members in ascending index order, leaving
+an empty list with its existing reservation. The operation itself does not
+allocate. It requires exclusive access; neither a view nor an element loan
+may stay live across it. A direct clear of an exact list retires that list's
+member loans, not loans in owners already extracted or returned on refusal.
+A plain wrapper signature does not expose this empty-list postcondition.
+
 List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
 methods. The List methods forward through a view of the same storage. They
 return None for negative, high or empty-sequence indices before forming any

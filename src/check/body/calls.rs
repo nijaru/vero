@@ -207,6 +207,9 @@ impl FunctionChecker<'_> {
             ListOperation::Pop { some, none } => {
                 return self.pop_list_member(&place, referent, (some, none), output, span);
             }
+            ListOperation::Clear => {
+                return self.clear_list_members(&place, referent, span);
+            }
             ListOperation::Reserve | ListOperation::TryReserve(_) => {
                 return Ok(Borrowing::default());
             }

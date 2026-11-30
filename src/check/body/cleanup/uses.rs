@@ -200,6 +200,22 @@ impl FunctionChecker<'_> {
         )
     }
 
+    pub(in crate::check::body) fn clear_list_uses(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        span: Span,
+    ) -> Result<()> {
+        self.destruction_uses(
+            destination,
+            ty,
+            Destruction::Replacement {
+                assignment: span,
+                base: vec![],
+            },
+        )
+    }
+
     pub(in crate::check::body) fn disposal_uses(
         &mut self,
         destination: &Place,

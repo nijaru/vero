@@ -1,5 +1,7 @@
 #[path = "semantics/indexing.rs"]
 mod indexing;
+#[path = "semantics/list_clear.rs"]
+mod list_clear;
 #[path = "semantics/list_pop.rs"]
 mod list_pop;
 #[path = "semantics/option.rs"]

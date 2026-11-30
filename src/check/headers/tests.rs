@@ -557,6 +557,7 @@ fn standard_list_cannot_claim_effects_for_a_different_body() {
         "_push_list_or_trap(move self,",
         "_try_push_list(move self,",
         "_pop_list(move self)",
+        "_clear_list(move self)",
     ] {
         let modified = source
             .text()

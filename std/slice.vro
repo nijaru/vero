@@ -21,6 +21,10 @@ impl [T] List[T] {
         _pop_list(move self)
     }
 
+    pub fn clear(self: mut List[T]) {
+        _clear_list(move self)
+    }
+
     pub fn extend_from_slice[origin src](self: mut List[T], source: ref[src] Slice[T])
     where T: Copy {
         let length = source.len()

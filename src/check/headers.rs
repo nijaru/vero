@@ -49,6 +49,13 @@ fn list_operation(
     let Ty::List(element) = referent.as_ref() else {
         return Err(invalid());
     };
+    if method == "clear" {
+        return if inputs.is_empty() && *result == Ty::Unit {
+            Ok(ListOperation::Clear)
+        } else {
+            Err(invalid())
+        };
+    }
     if method == "pop" {
         let Some(super::Symbol::Enum(id)) =
             names.standard_symbol(crate::stdlib::Module::Option, "Option")
@@ -337,7 +344,7 @@ pub(super) fn check_header(
             .is_some_and(|id| matches!(program.implementations[id].ty, ir::Ty::List(_)))
         && matches!(
             function.name.as_str(),
-            "reserve" | "try_reserve" | "push" | "try_push" | "pop"
+            "reserve" | "try_reserve" | "push" | "try_push" | "pop" | "clear"
         ) {
         Some(list_operation(
             program,

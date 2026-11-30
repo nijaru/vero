@@ -134,6 +134,11 @@ ordinal tail. A storage-local tag observation shares the outcome's Current
 choice. Inactive ordinals contribute absence at the join, not unknown DATA.
 Resolving the tag makes the order available to pop or whole local acquisition;
 later writes invalidate the observation rather than replaying a prefix.
+`List.clear` checks destruction of the actual member population through the
+activated receiver before installing the empty inventory. The native primitive
+reuses the list's element destruction callback in index order but does not
+consume the handle. Emptying a list invalidates its old ordinal and population
+observations without dropping an independent saved refusal.
 Overlapping an unresolved append with another append discards the ordinal
 refinement before updating the canonical Element inventory. When cleanup of an
 exact list finds a mandatory member

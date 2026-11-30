@@ -153,6 +153,39 @@ impl FunctionChecker<'_> {
         })
     }
 
+    pub(super) fn clear_list_members(
+        &mut self,
+        place: &Place,
+        list: &Ty,
+        span: Span,
+    ) -> Result<Borrowing> {
+        if let Some(choices) = self.address_choices(place) {
+            return self.selected_address_effects(choices, span, |checker, selected| {
+                checker.clear_list_members(selected, list, span)
+            });
+        }
+        let base = self.list_base(place);
+        if base.is_none() && self.program.contains_borrow(list) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "List.clear needs an exact whole collection address for borrowed members",
+            ));
+        }
+        if let Some(base) = &base {
+            self.complete_storage_projection(base, list, span);
+        }
+        // The old element owners remain available to destruction. Only after
+        // their cleanup completes does the continuing list become empty.
+        self.clear_list_uses(place, list, span)?;
+        if let Some(base) = base {
+            self.replace_list_members(place, &base, &[], span)?;
+        } else {
+            self.unknown_presence(place, list);
+        }
+        Ok(Borrowing::default())
+    }
+
     pub(super) fn pop_list_member(
         &mut self,
         place: &Place,

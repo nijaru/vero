@@ -179,9 +179,11 @@ impl FunctionChecker<'_> {
                 .iter()
                 .enumerate()
                 .all(|(id, arg)| forwarded_local(&arg.value) == Some(id))
-            && (!matches!(declared, crate::ir::ListOperation::Pop { .. })
-                || (args[0].storage == crate::ir::OperandStorage::Owned
-                    && matches!(&args[0].value.kind, ExprKind::Move(value)
+            && (!matches!(
+                declared,
+                crate::ir::ListOperation::Pop { .. } | crate::ir::ListOperation::Clear
+            ) || (args[0].storage == crate::ir::OperandStorage::Owned
+                && matches!(&args[0].value.kind, ExprKind::Move(value)
                         if matches!(value.kind, ExprKind::Local(0)))))
         {
             return Ok(());

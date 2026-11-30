@@ -583,8 +583,10 @@ projections remain outside the baseline.
    [exclusive borrowed-buffer](../examples/resources/borrowed_leases.vro)
    collection callers now release explicitly. `List.pop` transfers an actual
    owner and separates its loans from the list's peers; when order is unknown
-   it cannot narrow which backing left. A generic drain of `List[Lease[T]]`
-   checks opaque payload cleanup on early exits. Ordinary calls preserve
+   it cannot narrow which backing left. Direct `List.clear` destroys the
+   members in order while keeping the list's reservation; it does not reclaim
+   the backing loan of an owner already extracted or refused. A generic drain
+   of `List[Lease[T]]` checks opaque payload cleanup on early exits. Ordinary calls preserve
    disjoint exclusive payloads across recheckout for two known members with
    closed optional slots and no hooks, including after handled fallible
    appends and forwarding the list through a single whole-owner `T -> T`

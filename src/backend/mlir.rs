@@ -2061,6 +2061,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::ListOperation(crate::ir::ListOperation::Pop { some, none }) => {
                 self.list_pop(&args[0], ty, some, none)
             }
+            Builtin::ListOperation(crate::ir::ListOperation::Clear) => {
+                let handle = self.load(&args[0]);
+                self.rt("k_rt_list_clear", &[(&handle, PTR)], None);
+                self.unit()
+            }
             Builtin::ListOperation(operation) => {
                 use crate::ir::ListOperation;
                 let (site, length) = self.location();
@@ -2084,7 +2089,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     ListOperation::Push | ListOperation::TryPush { .. } => {
                         ("k_rt_list_try_push", args[1].ptr.clone(), PTR)
                     }
-                    ListOperation::Pop { .. } => unreachable!("pop lowered separately"),
+                    ListOperation::Pop { .. } | ListOperation::Clear => {
+                        unreachable!("extraction and clear lowered separately")
+                    }
                 };
                 let status = self
                     .rt(
@@ -2103,7 +2110,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     )
                     .unwrap();
                 match operation {
-                    ListOperation::Pop { .. } => unreachable!("pop lowered separately"),
+                    ListOperation::Pop { .. } | ListOperation::Clear => {
+                        unreachable!("extraction and clear lowered separately")
+                    }
                     ListOperation::TryReserve(allocation) => {
                         self.list_try_result(&status, allocation, None, &args[1], ty)
                     }
@@ -2300,6 +2309,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_list_try_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_pop(!llvm.ptr, !llvm.ptr) -> i64
+  llvm.func @k_rt_list_clear(!llvm.ptr)
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_data(!llvm.ptr, i64) -> !llvm.ptr
