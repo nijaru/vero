@@ -717,10 +717,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 72ea8d8 | Stable 1.99.1 / 23.1.5 | Required gates, void/result-omission and records/query CLIs; prior eager Option conversion, preconditions, resources, displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
+| macOS arm64 | 43e8e66 | Stable 1.100.1 / 23.1.6 | Required gates, records project CLI, and bounded function calls and function values; earlier route evidence retained below |
 | Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `43e8e66`, macOS arm64 passed all 1,196 locked workspace tests in each
+profile with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
+runtime formatting and strict Clippy passed. Both CLIs checked the staged
+records project, matched the expected list and lookup output, and passed the
+project test. The [trait-bound caller](../tests/fixtures/traits/requirements/main.vro)
+printed `owning` once, with a trailing newline. Both profiles reported `B002`
+at the premature backing write and `T001` for a missing implementation at a
+named call and at pointer formation. Inspection JSON retained the trait's local
+alias in both bounded signatures. The helper forwards a supplied owner; it does
+not dispatch on the bound or project an associated item. Linux and Miri were
+not rerun.
 
 At `e333686`, macOS arm64 passed all 1,192 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Workspace and standalone
