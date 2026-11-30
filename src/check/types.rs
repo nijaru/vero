@@ -224,6 +224,24 @@ impl Names<'_> {
                         )),
                     };
                 }
+                if let [subject, member] = path.as_slice()
+                    && let Some(subject) = origins.type_parameter(subject)
+                {
+                    if args.is_some() {
+                        return Err(Diagnostic::new(
+                            syntax.span,
+                            "T001",
+                            "ordinary associated types take no arguments",
+                        ));
+                    }
+                    return self.associated_projection(
+                        origins,
+                        subject,
+                        member,
+                        position,
+                        syntax.span,
+                    );
+                }
                 let explicit = args.as_deref();
                 let args = explicit.unwrap_or(&[]);
                 let type_arg = |index: usize, origins: &mut Scope| -> Result<Ty> {

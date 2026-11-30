@@ -83,6 +83,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
                 types: (0..arity).map(|i| format!("T{i}")).collect(),
                 origins: vec![],
                 order: (0..arity).map(Parameter::Type).collect(),
+                ..Default::default()
             },
             type_requirements: vec![],
             bounds: Default::default(),

@@ -943,6 +943,7 @@ mod tests {
                     types: vec![],
                     origins: vec!["entry".into()],
                     order: vec![crate::ir::parameters::Parameter::Origin(0)],
+                    ..Default::default()
                 },
                 type_requirements: vec![],
                 marker: false,
@@ -973,6 +974,7 @@ mod tests {
                     order: (0..1)
                         .map(crate::ir::parameters::Parameter::Origin)
                         .collect(),
+                    ..Default::default()
                 },
                 type_requirements: vec![],
                 marker: false,
@@ -1000,6 +1002,7 @@ mod tests {
                     types: vec![],
                     origins: vec!["input".into()],
                     order: vec![crate::ir::parameters::Parameter::Origin(0)],
+                    ..Default::default()
                 },
                 type_requirements: vec![],
                 bounds: Bounds::default(),

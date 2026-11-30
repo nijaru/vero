@@ -1358,10 +1358,23 @@ implementation or a caller's type parameter with the same bound. Applying this
 function as a pointer also requires the bound. Public functions cannot name
 private traits in their bounds.
 
-A bound does not yet let a generic body call `cursor.next()` or project `I.Item`.
-Trait bounds on data declarations and implementation heads, trait parameters,
-default methods, signature inheritance, associated families, and blanket
-implementations also remain unsupported.
+A named function can use `I.Item` in a parameter or result type when exactly
+one bound on `I` declares `Item`. For now, projection subjects must be declared
+on the function itself, not inherited from an `impl`. Local types may reuse a
+projection named in the signature. The function checks `I.Item` as an unknown
+type, distinct from `I` and from the same member on another parameter. Calls
+and function-pointer formation currently require an explicit type for `I`.
+The selected implementation's
+equation fixes `Item`; it is not a separate type argument. A generic caller may
+pass its own bounded parameter with the matching projection in its signature.
+The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
+carrying a loan without changing when the caller may mutate its backing storage.
+
+Calls through a bound (such as `cursor.next()` on `I: Iterator`), qualified
+projection syntax, and projections in bounds or nested pointer types are not yet
+implemented. Trait bounds on data declarations and implementation heads, trait
+parameters, default methods, signature inheritance, associated families, and
+blanket implementations also remain unsupported.
 
 ### References and function origins
 

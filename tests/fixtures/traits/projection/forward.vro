@@ -1,0 +1,11 @@
+import "../once/cursor.vro" as once
+import once.Iterator as Step
+
+pub fn preserve[I: Step](item: I.Item) -> I.Item {
+    item
+}
+
+pub fn relay[I: once.Iterator](item: I.Item) -> I.Item {
+    let forwarded: I.Item = preserve[I](item)
+    forwarded
+}

@@ -140,6 +140,7 @@ mod tests {
             types: vec!["T".into()],
             origins: vec![],
             order: vec![Parameter::Type(0)],
+            ..Default::default()
         };
         let substitution = Substitution::new(owner, &parameters, &arguments);
         let mut discovery = Discovery::default();

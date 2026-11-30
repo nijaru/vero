@@ -4,7 +4,7 @@
 //! Self and member slots are opaque until an implementation is selected. Once
 //! checked against that template, an override enters the ordinary call pipeline
 //! with its concrete types, origin contract, and function identity.
-use super::{FunctionDefinition, Names, Symbol, headers, parameters, well_formed};
+use super::{FunctionDefinition, Names, Symbol, headers, parameters, types::Position, well_formed};
 use crate::ast::{self, TypeExprKind};
 use crate::ir::{
     self, CheckedProgram, Ty,
@@ -149,6 +149,55 @@ fn limit(span: Span, feature: &str) -> Diagnostic {
 }
 
 impl<'a> Names<'a> {
+    pub(super) fn associated_projection(
+        &self,
+        scope: &mut parameters::Scope,
+        subject: TypeParameter,
+        member: &str,
+        position: Position,
+        span: Span,
+    ) -> Result<Ty> {
+        let ty = Ty::Parameter(subject);
+        if !scope.is_function_parameter(&ty) || matches!(position, Position::Declaration) {
+            return Err(limit(
+                span,
+                "associated projections in nested callable types, bounds, or data declarations",
+            ));
+        }
+        let mut candidates = scope
+            .type_requirements
+            .iter()
+            .filter_map(|required| match required {
+                TypeRequirement::Trait {
+                    ty: actual,
+                    trait_id,
+                } if *actual == ty
+                    && self.traits.declarations[*trait_id]
+                        .associated
+                        .iter()
+                        .any(|name| name == member) =>
+                {
+                    Some(*trait_id)
+                }
+                _ => None,
+            });
+        let Some(id) = candidates.next() else {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("no declared trait bound supplies associated type {member}"),
+            ));
+        };
+        if candidates.next().is_some() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("ambiguous associated type {member} in declared trait bounds"),
+            ));
+        }
+        scope.associated_slot(subject, id, member, span)
+    }
+
     pub(super) fn register_trait_impls(
         &mut self,
         program: &mut CheckedProgram,
@@ -458,6 +507,84 @@ impl<'a> Names<'a> {
         }
         Ok(selected)
     }
+}
+
+pub(super) fn instantiate_associated(
+    program: &CheckedProgram,
+    signature: &ir::Signature,
+    types: &mut [Ty],
+    scope: &parameters::Scope,
+    span: Span,
+) -> Result<()> {
+    let mut budget = super::aliases::MAX_EXPANDED_NODES;
+    for slot in &signature.parameters.associated {
+        let subject = &types[slot.subject];
+        if subject.has_variables() {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                format!(
+                    "associated projection requires an explicit type for {}",
+                    signature.parameters.types[slot.subject]
+                ),
+            ));
+        }
+        let ty = if let Some(id) = program.traits.implementation(subject, slot.trait_id) {
+            let header = &program.implementations[id];
+            let equation = &header
+                .associated_types
+                .as_ref()
+                .expect("checked associated equations")[&slot.member];
+            let substitution = Substitution::nominal_implementation(id, header, subject);
+            budget -= substitution
+                .node_count(equation, budget)
+                .ok_or_else(|| super::aliases::size_limit(span))?;
+            substitution.ty(equation)
+        } else {
+            parameters::prove_requirements(
+                program,
+                &[TypeRequirement::Trait {
+                    ty: subject.clone(),
+                    trait_id: slot.trait_id,
+                }],
+                &scope.type_requirements,
+                &scope.requirements,
+                span,
+            )?;
+            let Ty::Parameter(subject) = subject else {
+                unreachable!("rigid witness without a nominal implementation")
+            };
+            let source = program
+                .parameters(subject.owner)
+                .associated
+                .iter()
+                .find(|other| {
+                    subject.index == other.subject
+                        && slot.trait_id == other.trait_id
+                        && slot.member == other.member
+                })
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        span,
+                        "T010",
+                        format!(
+                            "caller signature must name the associated projection {}.{}",
+                            program.type_name(&Ty::Parameter(*subject)),
+                            slot.member
+                        ),
+                    )
+                })?;
+            budget = budget
+                .checked_sub(1)
+                .ok_or_else(|| super::aliases::size_limit(span))?;
+            Ty::Parameter(TypeParameter {
+                owner: subject.owner,
+                index: source.index,
+            })
+        };
+        types[slot.index] = ty;
+    }
+    Ok(())
 }
 
 impl Traits {

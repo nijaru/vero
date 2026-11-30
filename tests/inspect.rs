@@ -172,6 +172,38 @@ fn trait_bounds_preserve_imported_names_in_the_checked_interface() {
 }
 
 #[test]
+fn associated_projection_is_spelled_as_a_type_not_an_explicit_binder() {
+    let directory = Directory::new();
+    directory.write(
+        "once/cursor.vro",
+        include_str!("fixtures/traits/once/cursor.vro"),
+    );
+    directory.write(
+        "projection/forward.vro",
+        include_str!("fixtures/traits/projection/forward.vro"),
+    );
+    let text = success(inspect(&directory).args(["projection/forward.vro", "--decl", "preserve"]));
+    assert!(
+        text.contains("pub fn preserve[I](item: I.Item) -> I.Item where I.Item: Sized, I: Step"),
+        "{text}"
+    );
+    let view = json(inspect(&directory).args(["projection/forward.vro", "--decl", "preserve"]));
+    let preserve = declaration(&view, "preserve");
+    assert_eq!(
+        preserve["binders"],
+        serde_json::json!([{
+            "kind": "type", "name": "I", "role": "explicit",
+        }])
+    );
+    assert_eq!(
+        preserve["bounds"],
+        serde_json::json!(["I.Item: Sized", "I: Step"])
+    );
+    assert_eq!(preserve["parameters"][0]["ty"], "I.Item");
+    assert_eq!(preserve["result"], "I.Item");
+}
+
+#[test]
 fn directory_target_uses_the_module_namespace_but_types_use_the_defining_file_imports() {
     let directory = Directory::new();
     directory.write(

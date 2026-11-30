@@ -99,6 +99,7 @@ impl<'a> CallHeader<'a> {
                 _ => unreachable!("checked function argument kind"),
             }
         }
+        super::traits::instantiate_associated(program, signature, &mut types, &scope, span)?;
         let header = Self::new(program, function, types, origins);
         let substitution = header.substitution();
         // Bound expansion and every retained erased term before substitution.

@@ -212,6 +212,7 @@ mod tests {
                         order: (0..3)
                             .map(crate::ir::parameters::Parameter::Origin)
                             .collect(),
+                        ..Default::default()
                     },
                     type_requirements: vec![],
                     marker: false,
@@ -262,6 +263,7 @@ mod tests {
                         order: (0..2)
                             .map(crate::ir::parameters::Parameter::Origin)
                             .collect(),
+                        ..Default::default()
                     },
                     type_requirements: vec![],
                     marker: false,
@@ -286,6 +288,7 @@ mod tests {
                     order: (0..2)
                         .map(crate::ir::parameters::Parameter::Origin)
                         .collect(),
+                    ..Default::default()
                 },
                 type_requirements: vec![],
                 marker: false,

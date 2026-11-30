@@ -5,7 +5,7 @@ use crate::{
     ir::{
         Ty,
         origins::{Bounds, Origin, Owner},
-        parameters::{Parameter, Parameters, TypeParameter, TypeRequirement},
+        parameters::{AssociatedSlot, Parameter, Parameters, TypeParameter, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -369,6 +369,8 @@ pub(super) struct Scope {
     owner: Owner,
     named: BTreeMap<String, Origin>,
     types: BTreeMap<String, TypeParameter>,
+    associated: Vec<AssociatedSlot>,
+    projection_binders: Option<std::ops::Range<usize>>,
     infer_types: bool,
     pub self_type: Option<Ty>,
     pub associated_types: BTreeMap<String, Ty>,
@@ -433,6 +435,58 @@ impl Scope {
             && matches!(ty, Ty::Parameter(parameter) if parameter.owner == self.owner)
     }
 
+    pub fn associated_slot(
+        &mut self,
+        subject: TypeParameter,
+        trait_id: usize,
+        member: &str,
+        span: Span,
+    ) -> Result<Ty> {
+        assert_eq!(subject.owner, self.owner);
+        let index = if let Some(slot) = self.associated.iter().find(|slot| {
+            slot.subject == subject.index && slot.trait_id == trait_id && slot.member == member
+        }) {
+            slot.index
+        } else if let Some(binders) = &self.projection_binders {
+            if !binders.contains(&subject.index) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "associated projection requires a type parameter declared on the function itself",
+                ));
+            }
+            let index = self.types.len() + self.associated.len();
+            self.associated.push(AssociatedSlot {
+                index,
+                subject: subject.index,
+                trait_id,
+                member: member.into(),
+            });
+            index
+        } else {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "associated projection must first appear in the function's parameter or result types",
+            ));
+        };
+        Ok(Ty::Parameter(TypeParameter {
+            owner: self.owner,
+            index,
+        }))
+    }
+
+    pub fn finish_associated(&mut self, parameters: &mut Parameters) {
+        for slot in &self.associated {
+            assert_eq!(parameters.types.len(), slot.index);
+            parameters.types.push(format!(
+                "{}.{}",
+                parameters.types[slot.subject], slot.member
+            ));
+        }
+        parameters.associated = std::mem::take(&mut self.associated);
+    }
+
     pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
         self.types.get(name).copied()
     }
@@ -442,6 +496,8 @@ impl Scope {
             owner,
             named: BTreeMap::new(),
             types: BTreeMap::new(),
+            associated: vec![],
+            projection_binders: None,
             infer_types: false,
             self_type: None,
             associated_types: BTreeMap::new(),
@@ -622,6 +678,9 @@ impl Scope {
         let mut parameters = scope.binders(declared)?;
         let mut types = inherited.types.clone();
         types.extend(parameters.types);
+        if matches!(owner, Owner::Function(_)) {
+            scope.projection_binders = Some(inherited.types.len()..types.len());
+        }
         parameters.types = types;
         parameters.origins = scope.labels.clone();
         // Implementation parameters are scoped but inferred from the receiver;
@@ -648,6 +707,7 @@ impl Scope {
             })
             .collect();
         scope.type_requirements = signature.type_requirements.clone();
+        scope.associated = signature.parameters.associated.clone();
         if let Some(id) = signature.implementation {
             scope.implementation_types(program, id);
         }
@@ -701,6 +761,8 @@ impl Scope {
             self_type: None,
             associated_types: BTreeMap::new(),
             types: BTreeMap::new(),
+            associated: vec![],
+            projection_binders: None,
             type_requirements: vec![],
             type_arguments: vec![],
             pointer_wf: vec![],

@@ -15,11 +15,22 @@ pub(crate) enum Parameter {
     Origin(usize),
 }
 
+/// An invariant type slot derived from the subject's coherent trait witness.
+/// It is never a written application argument.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AssociatedSlot {
+    pub index: usize,
+    pub subject: usize,
+    pub trait_id: usize,
+    pub member: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Parameters {
     pub types: Vec<String>,
     pub origins: Vec<String>,
     pub order: Vec<Parameter>,
+    pub associated: Vec<AssociatedSlot>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,6 +104,57 @@ impl<'a> Substitution<'a> {
             owner,
             types: types.iter().collect(),
             origins: origins.to_vec(),
+        }
+    }
+
+    /// Invert a checked nominal-wide trait head's binder permutation.
+    pub fn nominal_implementation(
+        id: usize,
+        header: &super::Implementation,
+        actual: &'a Ty,
+    ) -> Self {
+        let owner = Owner::Implementation(id);
+        let (formals, actuals) = match (&header.ty, actual) {
+            (Ty::Record(a, formals), Ty::Record(b, actuals))
+            | (Ty::Enum(a, formals), Ty::Enum(b, actuals))
+                if a == b =>
+            {
+                (formals, actuals)
+            }
+            _ => unreachable!("selected nominal trait head"),
+        };
+        assert_eq!(formals.len(), actuals.len(), "nominal argument arity");
+        let mut types = vec![None; header.parameters.types.len()];
+        let mut origins = vec![None; header.parameters.origins.len()];
+        for (formal, actual) in formals.iter().zip(actuals) {
+            match (formal, actual) {
+                (Argument::Type(Ty::Parameter(parameter)), Argument::Type(ty))
+                    if parameter.owner == owner =>
+                {
+                    types[parameter.index] = Some(ty);
+                }
+                (
+                    Argument::Origin(Origin::Parameter {
+                        owner: binder,
+                        index,
+                    }),
+                    Argument::Origin(origin),
+                ) if *binder == owner => {
+                    origins[*index] = Some(*origin);
+                }
+                _ => unreachable!("checked nominal-wide trait binder"),
+            }
+        }
+        Self {
+            owner,
+            types: types
+                .into_iter()
+                .map(|ty| ty.expect("complete type permutation"))
+                .collect(),
+            origins: origins
+                .into_iter()
+                .map(|origin| origin.expect("complete origin permutation"))
+                .collect(),
         }
     }
 

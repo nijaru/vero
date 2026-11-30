@@ -189,6 +189,142 @@ fn trait_requirements_are_public_only_when_the_trait_is_public() {
     );
 }
 
+const PROJECTION_HELPER: &str = include_str!("../fixtures/traits/projection/forward.vro");
+const PROJECTION_CALLER: &str = include_str!("../fixtures/traits/projection/main.vro");
+
+#[test]
+fn projected_item_is_an_independent_owner_through_imported_relays() {
+    let directory = Directory::new();
+    directory.write("once/cursor.vro", ONCE_CURSOR);
+    directory.write("projection/forward.vro", PROJECTION_HELPER);
+    let caller = directory.write("projection/main.vro", PROJECTION_CALLER);
+    let binary = directory.build_file(&caller, "run-projection");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"projected owner\n",
+        b"",
+    );
+
+    let early_write = PROJECTION_CALLER.replace(
+        "    let _ = returned\n    source.set(0, b'P')",
+        "    source.set(0, b'P')\n    let _ = returned",
+    );
+    assert_ne!(early_write, PROJECTION_CALLER);
+    let error = vero::compile(&directory.write("projection/live.vro", early_write))
+        .err()
+        .expect("premature write must be rejected");
+    assert!(
+        error.contains("B002: live loan prevents conflicting storage access"),
+        "{error}"
+    );
+    assert!(error.contains("source.set(0, b'P')"), "{error}");
+}
+
+#[test]
+fn projected_equations_invert_both_type_and_origin_permutations() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source { type Item }
+struct Slot[origin label, L, origin item, R] {
+    tag: (ByteView[origin label], L),
+    entry: (ByteView[origin item], R),
+}
+impl[origin item, R, origin label, L] Source for Slot[origin label, L, origin item, R] {
+    type Item = (ByteView[origin item], R)
+}
+fn relay[I: Source](item: I.Item) -> I.Item { item }
+fn main() {
+    var source = Bytes.new()
+    source.extend_from_slice(b"x").unwrap()
+    let (view, value) = relay[Slot[origin static, bool, origin _, int]]((source.view(), 42))
+    assert(view.at(0) == b'x')
+    assert(value == 42)
+    source.set(0, b'y')
+}
+"#,
+        "reordered-projection",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn associated_members_are_selected_by_declared_bound_and_equation() {
+    let directory = Directory::new();
+    let setup = r#"
+trait Source { type Item }
+trait Other { type Item }
+struct Carrier[T] { value: T }
+impl[T] Source for Carrier[T] { type Item = T }
+fn preserve[I: Source](item: I.Item) -> I.Item { item }
+"#;
+    for (name, body, diagnostic) in [
+        (
+            "distinct-subject",
+            "fn wrong[I: Source,J: Source](item: J.Item) -> I.Item { item }",
+            "T001: expected I.Item, found J.Item",
+        ),
+        (
+            "distinct-subject-and-item",
+            "fn wrong[I: Source](item: I.Item) -> I { item }",
+            "T001: expected I, found I.Item",
+        ),
+        (
+            "missing-member",
+            "fn wrong[I: Source](item: I.Missing) { let _ = item }",
+            "T001: no declared trait bound supplies associated type Missing",
+        ),
+        (
+            "ambiguous",
+            "fn wrong[I: Source](item: I.Item) where I: Other { let _ = item }",
+            "T001: ambiguous associated type Item in declared trait bounds",
+        ),
+        (
+            "wrong-equation",
+            "fn wrong() { let _ = preserve[Carrier[int]](true) }",
+            "T001: expected int, found bool",
+        ),
+        (
+            "wrong-pointer-equation",
+            "fn wrong() { let f: fnptr(bool) -> bool = preserve[Carrier[int]]; let _ = f }",
+            "T001: expected int, found bool",
+        ),
+        (
+            "missing-witness",
+            "struct Empty {}\nimpl Other for Empty { type Item = bool }\nfn wrong() { let _ = preserve[Empty](false) }",
+            "T001: Empty does not satisfy the declaration's Source requirement",
+        ),
+        (
+            "missing-selection",
+            "fn wrong() { let _ = preserve(true) }",
+            "T010: associated projection requires an explicit type for I",
+        ),
+        (
+            "partial-selection",
+            "fn wrong() { let _ = preserve[Carrier[_]](true) }",
+            "T010: associated projection requires an explicit type for I",
+        ),
+        (
+            "extra-slot",
+            "fn wrong() { let _ = preserve[Carrier[int],bool](true) }",
+            "T001: wrong number of declaration arguments",
+        ),
+        // Until nominal prefixes participate in projection selection, diagnose
+        // this at the declaration rather than accepting an unusable function.
+        (
+            "inherited-subject",
+            "struct Host[I] {}\nimpl[I] Host[I] { fn wrong(item: I.Item) -> I.Item where I: Source { item } }",
+            "T010: associated projection requires a type parameter declared on the function itself",
+        ),
+    ] {
+        reject_file(
+            &directory.write(&format!("{name}.vro"), format!("{setup}\n{body}")),
+            diagnostic,
+        );
+    }
+}
+
 const ONCE_CURSOR: &str = include_str!("../fixtures/traits/once/cursor.vro");
 const ONCE_CALLER: &str = include_str!("../fixtures/traits/once/main.vro");
 

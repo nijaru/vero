@@ -326,6 +326,7 @@ pub(super) fn check_header(
         None
     };
     parameters.origins = scope.labels.clone();
+    scope.finish_associated(&mut parameters);
     let signature = ir::Signature {
         implementation,
         list_operation,

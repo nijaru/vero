@@ -1,0 +1,37 @@
+import "forward.vro" as forward
+import "../once/cursor.vro" as once
+import once.Iterator
+import std.io
+
+struct Ticket[origin data] {
+    message: ByteView[origin data]
+}
+
+impl [origin data] Drop for Ticket[origin data] {
+    fn drop(self: mut Ticket[origin data]) {
+        var output = io.stdout()
+        output.write_all(self.message).unwrap()
+    }
+}
+
+fn main() {
+    var source = Bytes.new()
+    source.extend_from_slice(b"projected owner\n").unwrap()
+    var cursor = once.Once.new(Ticket {message: source.view()})
+    let ticket = cursor.next().unwrap()
+    match cursor.next() {
+        .None => {
+        },
+        .Some(_) => {
+            assert(false)
+        }
+    }
+    let _ = cursor
+    let returned = forward.relay[once.Once[Ticket[origin _]]](ticket)
+    let _ = returned
+    source.set(0, b'P')
+    assert(source.at(0) == b'P')
+
+    let preserve: fnptr(bool) -> bool = forward.preserve[once.Once[bool]]
+    assert(preserve(true))
+}

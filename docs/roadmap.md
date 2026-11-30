@@ -138,18 +138,19 @@ helper. Either retained row still blocks document replacement. The
 implementation and a generic helper with a known nominal receiver. The item
 comes from a slot and can outlive that cursor with its own loan and Drop.
 
-A function can now require `I: Iterator` and forward `I` to another bounded
-function. The checked program retains the nominal implementation and method
-identities. Next, use that evidence to check an extracted `I: Iterator` helper
-with a rigid `I.Item`. Unlike the known-slot case, the method may produce an item that never existed as an incoming
-whole owner. Do not treat it as a forwarded input or an impossible output case.
-Start with one call that returns the entire outcome unchanged. Carry the checked
-trait evidence and account for both the produced item's loans and the updated
-receiver's public effects. Qualify the owned and document-backed cases through
-that bound before blanket `IntoIterator` implementations and `for ... in`. The
-specimen's loop needs the checked protocol, not a special case for List. The full
-driver still needs declaration-owned type defaults, observer callables and
-resumable output.
+A bounded function can forward an `I` or a supplied [`I.Item` owner](../tests/fixtures/traits/projection/main.vro).
+The checked program retains the nominal implementation and method identities;
+an explicitly chosen `I` fixes its associated type. Next, check an extracted
+`pull[I: Iterator](cursor: mut I) -> Option[I.Item]`. Its call through the bound
+may produce an item that never existed as an incoming whole owner. Do not treat
+it as a forwarded input or an impossible output case. Start with one call that
+returns the entire outcome unchanged. Carry the checked trait evidence and
+account for both the produced item's loans and the updated receiver's public
+effects. Infer `I` from the receiver, not from the selected item type. Qualify
+the owned and document-backed cases through that bound before blanket
+`IntoIterator` implementations and `for ... in`. The specimen's loop needs
+the checked protocol, not a special case for List. The full driver still needs
+declaration-owned type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

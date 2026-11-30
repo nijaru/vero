@@ -75,6 +75,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
                 order: (0..2)
                     .map(crate::ir::parameters::Parameter::Origin)
                     .collect(),
+                ..Default::default()
             },
             type_requirements: vec![],
             bounds,
