@@ -718,6 +718,18 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `d5bfd12`, macOS arm64 passed all 1,183 locked workspace tests in both
+profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
+workspace and standalone runtime Clippy, local docs checks, and the records
+CLI passed. Both profiles checked and ran the standalone Result lease and
+same-parameter pair with unchanged output. The backing-retention `B002`
+controls and all four getter diagnostics are unchanged. Explicit disposal
+leaves the pool empty and runs the payload hook once. In a scratch checkout,
+the aggregate assignment guard rejected the original Result hook at
+`self.pool.free`; all ten migrated `family_variants` tests passed under that
+guard. The shared legacy Pool still rejects under the same probe. No
+production checker or runtime change. Linux and Miri were not rerun.
+
 At `0e52962`, macOS arm64 passed all 1,183 locked workspace tests in both
 profiles with Rust 1.100.1 and Homebrew LLVM 23.1.6. Formatting, strict
 workspace and standalone runtime Clippy, local docs checks, and the records
