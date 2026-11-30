@@ -274,11 +274,12 @@ owns exact source/route evidence.
    and extend the [runnable sort](../examples/basics/sort.vro) from a concrete
    error and function pointer to arbitrary comparator errors and retained state.
    A shared sortedness check now propagates a [generic comparator error](language.md#function-values)
-   past the row scope without retaining either fresh row address. Extend that
-   projection to the continuing mutable sort, where exchanges can change the
-   element population's positions. Reuse the concrete borrowed refusal and
-   retry control before adding stateful callbacks. Track exclusive descriptor
-   storage at indexed places; do not expose the split or exchange inside
+   past the row scope without retaining either fresh row address. Mutable
+   insertion sort uses the same generic error and invalidates stale index
+   information while preserving the continuing shared descriptor population.
+   The borrowed-refusal retry and indexed removal controls cover actual
+   affine owners. Extend this to wider exclusive descriptor storage and
+   stateful callbacks without exposing the split or exchange inside
    `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,

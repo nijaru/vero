@@ -51,6 +51,62 @@ fn the_shared_sort_check_compares_adjacent_affine_rows_and_propagates_the_actual
 }
 
 #[test]
+fn the_mutable_sort_keeps_the_actual_after_swap_row_and_its_backing() {
+    let source = include_str!("../fixtures/function_values/indexed_refusal/retained_peer.vro");
+    let directory = Directory::new();
+    directory.write(
+        "algorithm.vro",
+        include_str!("../../examples/basics/sort_algorithm.vro"),
+    );
+    let file = directory.write("peer.vro", source);
+    let binary = directory.build_file(&file, "retained-peer");
+    expect(&Command::new(binary).output().unwrap(), 0, b"BACBD", b"");
+
+    for (owner, char) in [("first", 67), ("second", 68)] {
+        let grow = format!("    {owner}.push({char}).unwrap()\n");
+        let early = source.replace(&grow, "").replace(
+            "    print_view(smallest.data)?\n",
+            &format!("{grow}    print_view(smallest.data)?\n"),
+        );
+        assert_ne!(early, source);
+        let file = directory.write("early.vro", &early);
+        let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .arg("check")
+            .arg(file)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(result.stdout.is_empty());
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            message.contains("B002: live loan prevents conflicting storage access")
+                && message.contains(grow.trim()),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn the_mutable_sort_can_stop_retry_and_dispose_the_actual_affine_elements() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/function_values/borrowed_sort/main.vro");
+    let concrete = include_str!("../fixtures/function_values/borrowed_sort/algorithm.vro");
+    let start = concrete.find("pub fn try_insertion_sort").unwrap();
+    let generic = &concrete[start..]
+        .replace("[origin data, T]", "[T, E]")
+        .replace("Refusal[origin data]", "E");
+    directory.write("algorithm.vro", format!("{}{generic}", &concrete[..start]));
+    let file = directory.write("main.vro", source);
+    let binary = directory.build_file(&file, "generic-mutable-sort");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"40\n30\n11\nC\nABC!",
+        b"",
+    );
+}
+
+#[test]
 fn a_second_shared_input_cannot_masquerade_as_the_published_source_population() {
     let invalid = r#"
 fn invalid[T,E](rows: ref Slice[T], peer: ref T, before: fnptr(ref T, ref T) -> Result[bool,E]) -> Result[bool,E] {

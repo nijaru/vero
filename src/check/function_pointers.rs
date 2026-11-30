@@ -263,6 +263,7 @@ pub(super) struct IndexedError {
     pub policy: usize,
     pub item: crate::ir::parameters::TypeParameter,
     pub error: crate::ir::parameters::TypeParameter,
+    pub mutable: bool,
 }
 
 pub(super) fn indexed_error(signature: &Signature) -> Option<IndexedError> {
@@ -281,7 +282,10 @@ pub(super) fn indexed_error(signature: &Signature) -> Option<IndexedError> {
     let Ty::Result(ok, refusal) = &signature.result else {
         return None;
     };
-    if policies.next().is_some() || **ok != Ty::Bool || **refusal != Ty::Parameter(error) {
+    if policies.next().is_some()
+        || !matches!(**ok, Ty::Bool | Ty::Unit)
+        || **refusal != Ty::Parameter(error)
+    {
         return None;
     }
     let mut source = None;
@@ -291,11 +295,12 @@ pub(super) fn indexed_error(signature: &Signature) -> Option<IndexedError> {
         }
         match &param.ty {
             Ty::Reference {
-                access: Access::Shared,
-                referent,
-                ..
+                access, referent, ..
             } if matches!(&**referent, Ty::Slice(term) if **term == Ty::Parameter(item)) => {
-                if source.replace(index).is_some() {
+                if source
+                    .replace((index, *access == Access::Exclusive))
+                    .is_some()
+                {
                     return None;
                 }
             }
@@ -303,8 +308,27 @@ pub(super) fn indexed_error(signature: &Signature) -> Option<IndexedError> {
             _ => return None,
         }
     }
+    let (source, mutable) = source?;
+    // The mutable interface supplies no replacement elements. T is a
+    // separate affine family; neither a trait nor Copy can expose a way
+    // to manufacture another T from the element population.
+    if (!mutable && **ok != Ty::Bool)
+        || (mutable
+            && (**ok != Ty::Unit
+                || signature.parameters.types.len() != 2
+                || signature.type_requirements.iter().any(|r| {
+                    matches!(
+                        r,
+                        crate::ir::parameters::TypeRequirement::Copy(_)
+                            | crate::ir::parameters::TypeRequirement::Trait { .. }
+                    )
+                })))
+    {
+        return None;
+    }
     Some(IndexedError {
-        source: source?,
+        source,
+        mutable,
         policy,
         item,
         error,

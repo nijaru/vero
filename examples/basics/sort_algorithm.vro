@@ -18,10 +18,10 @@ pub fn try_is_sorted[T, E](
     Ok(true)
 }
 
-pub fn try_insertion_sort[T](
+pub fn try_insertion_sort[T, E](
     data: mut Slice[T],
-    before: fnptr(ref T, ref T) -> Result[bool, Refusal],
-) -> Result[void, Refusal] {
+    before: fnptr(ref T, ref T) -> Result[bool, E],
+) -> Result[void, E] {
     var index: int = 1
     while index < data.len() {
         var slot = index

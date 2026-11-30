@@ -1185,8 +1185,13 @@ slice and comparator and can have other `int` inputs, such as indices.
 At a concrete call the element and error layouts must have finite shared
 descriptors. The compiler checks the possible element sources without knowing
 which indices the helper will choose. The [sort example](../examples/basics/sort_algorithm.vro)
-uses this route to check sortedness with `?`; the mutable insertion sort
-still uses its concrete refusal type.
+uses this route to check sortedness with `?`. A helper with only affine
+element and error type parameters can also take an original `mut Slice[T]`
+and return `Result[void, E]`. At its concrete call, the mutable slice must
+identify one exact caller storage base. The continuing slice retains the whole
+element population, but previously known positions and tags at an index do
+not survive either result. The runnable insertion sort uses the same generic
+error for retry and cleanup without a Copy bound on its rows.
 
 A relay can also return `Ok(callback(...)?)` directly or extract bool with `?`
 and immediately return `Ok` of that same binding. For `Result[void, E]`, a

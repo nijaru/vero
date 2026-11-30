@@ -111,7 +111,7 @@ impl FunctionChecker<'_> {
         else {
             unreachable!("indexed policy parameter");
         };
-        if contract.result != result
+        if !matches!((&contract.result, &result), (Ty::Result(_, actual), Ty::Result(_, published)) if actual == published)
             || contract.bounds.iter().any(|(a, b)| {
                 matches!(a, Origin::Bound { depth: 0, .. })
                     && !matches!(b, Origin::Bound { depth: 0, .. })
@@ -122,12 +122,37 @@ impl FunctionChecker<'_> {
         {
             return Err(unsupported());
         }
-        let mut inputs = self.input_descriptors(
-            projection.source,
-            Passing::Shared,
-            &source_ty,
-            values[projection.source],
-        );
+        let receiver = values[projection.source];
+        let writes = if projection.mutable {
+            let Ty::Reference { referent, .. } = &source_ty else {
+                unreachable!("checked slice receiver");
+            };
+            let place = Place {
+                root: PlaceRoot::Through {
+                    loans: receiver.borrowing.roots().to_vec(),
+                    positions: receiver.borrowing.positions_at(&[]).cloned().collect(),
+                    storage: vec![],
+                    access: Access::Exclusive,
+                    holder: None,
+                },
+                fields: vec![],
+            };
+            if self
+                .whole_storage_targets(&place)
+                .is_none_or(|targets| targets.len() != 1)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "indexed permutation needs exact caller storage",
+                ));
+            }
+            self.presence_writes(&place, referent)
+        } else {
+            Default::default()
+        };
+        let mut inputs =
+            self.input_descriptors(projection.source, Passing::Shared, &source_ty, receiver);
         // Only the actual owned element graph behind the Slice can publish an
         // older result, not the fresh address of the Slice or selected element.
         inputs.retain(|input| {
@@ -163,6 +188,12 @@ impl FunctionChecker<'_> {
                 .map(|index| Origin::Bound { depth: 0, index })
                 .collect(),
         );
-        self.function_effects_inputs(&method, &inputs, site, None, vec![])
+        let result = self.function_effects_inputs(&method, &inputs, site, None, vec![])?;
+        // The actual continuing population still contains the original
+        // element graphs. Their observed order (and any tag learned at an
+        // index) does not survive either normal result arm.
+        self.invalidate_vacancies(&writes);
+        self.widen_presence(writes, &Default::default());
+        Ok(result)
     }
 }
