@@ -1,4 +1,4 @@
-import "../../../examples/resources/pool.vro" as pool
+import "../../../examples/resources/explicit_pool.vro" as pool
 import "product.vro" as product
 fn main()->Result[i64,IoError]{
     var a=Bytes.new();a.push(65).unwrap()
@@ -10,22 +10,31 @@ fn main()->Result[i64,IoError]{
             let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             let pair=product.pack(left,right)
-            pair.0
+            let selected=pair.0
+            pair.1.release()
+            selected
         }
-        let selected=match product.optional(true,selected).0.0{Ok(value)=>{value},Err(_)=>{return Ok(5)}}
+        let selected=match product.route(true,selected).0.0{
+            Ok(item)=>{item}
+            Err(item)=>{item.release();return Ok(5)}
+        }
         print_view(selected.get().view())?
         print_view(b"\n")?
         {
             let again=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             print_view(again.get().view())?
             print_view(b"\n")?
-            let _=product.optional(false,again)
+            match product.route(false,again).0.0{
+                Ok(item)=>{item.release();return Ok(6)}
+                Err(item)=>{item.release()}
+            }
         }
-        let _=selected
+        selected.release()
         {
             let again=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
             print_view(again.get().view())?
             print_view(b"\n")?
+            again.release()
         }
     }
     a.push(67).unwrap()

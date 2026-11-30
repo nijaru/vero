@@ -475,7 +475,7 @@ fn native_tuple_conditional_presence_temporary_residue_and_interrupted_subtree_r
 }
 
 #[test]
-fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_backing_loans() {
+fn native_tuple_extraction_and_release_retain_actual_backing_loans() {
     let directory = Directory::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/tuples/resources.vro");
@@ -487,15 +487,18 @@ fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_bac
         b"",
     );
     directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
+        "explicit_pool.vro",
+        include_str!("../../examples/resources/explicit_pool.vro"),
     );
     directory.write(
         "product.vro",
         include_str!("../fixtures/tuples/product.vro"),
     );
     let source = include_str!("../fixtures/tuples/resources.vro")
-        .replace("../../../examples/resources/pool.vro", "pool.vro")
+        .replace(
+            "../../../examples/resources/explicit_pool.vro",
+            "explicit_pool.vro",
+        )
         .replace(
             "        print_view(selected.get().view())?",
             "        b.push(90).unwrap()\n        print_view(selected.get().view())?",

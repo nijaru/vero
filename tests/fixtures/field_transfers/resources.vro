@@ -1,4 +1,4 @@
-import "../../../examples/resources/pool.vro" as pool
+import "../../../examples/resources/explicit_pool.vro" as pool
 import "product.vro" as product
 fn main()->Result[i64,IoError]{
     var a=Bytes.new();a.push(65).unwrap()
@@ -10,7 +10,9 @@ fn main()->Result[i64,IoError]{
             let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             let pair=product.pack(left,right)
-            pair.first
+            let selected=pair.first
+            pair.second.release()
+            selected
         }
         print_view(selected.get().view())?
         print_view(b"\n")?
@@ -18,12 +20,14 @@ fn main()->Result[i64,IoError]{
             let again=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             print_view(again.get().view())?
             print_view(b"\n")?
+            again.release()
         }
-        let _=selected
+        selected.release()
         {
             let again=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
             print_view(again.get().view())?
             print_view(b"\n")?
+            again.release()
         }
     }
     a.push(67).unwrap()

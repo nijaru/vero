@@ -103,7 +103,7 @@ fn imported_generic_fields_preserve_affine_rows_exclusive_slices_and_function_po
 }
 
 #[test]
-fn extracted_leases_survive_sibling_publication_without_releasing_backing_loans() {
+fn extracted_leases_allow_explicit_sibling_release_and_retain_backing_loans() {
     let directory = Directory::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/field_transfers/resources.vro");
@@ -115,17 +115,20 @@ fn extracted_leases_survive_sibling_publication_without_releasing_backing_loans(
         b"",
     );
 
-    // The sibling's Drop republishes B into its pool; it does not release B.
+    // Releasing the sibling returns its item to the pool, still borrowing B.
     directory.write(
-        "pool.vro",
-        include_str!("../../examples/resources/pool.vro"),
+        "explicit_pool.vro",
+        include_str!("../../examples/resources/explicit_pool.vro"),
     );
     directory.write(
         "product.vro",
         include_str!("../fixtures/field_transfers/product.vro"),
     );
     let source = include_str!("../fixtures/field_transfers/resources.vro")
-        .replace("../../../examples/resources/pool.vro", "pool.vro")
+        .replace(
+            "../../../examples/resources/explicit_pool.vro",
+            "explicit_pool.vro",
+        )
         .replace(
             "        print_view(selected.get().view())?",
             "        b.push(90).unwrap()\n        print_view(selected.get().view())?",
