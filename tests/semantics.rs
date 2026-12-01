@@ -10,6 +10,8 @@ mod capture_snapshots;
 mod decimal_write;
 #[path = "semantics/fixed_arrays.rs"]
 mod fixed_arrays;
+#[path = "semantics/generic_trait_methods.rs"]
+mod generic_trait_methods;
 #[path = "semantics/indexed_refusal.rs"]
 mod indexed_refusal;
 #[path = "semantics/indexing.rs"]

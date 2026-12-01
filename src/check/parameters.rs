@@ -455,7 +455,7 @@ impl Scope {
     }
 
     pub fn is_function_parameter(&self, ty: &Ty) -> bool {
-        matches!(self.owner, Owner::Function(_))
+        matches!(self.owner, Owner::Function(_) | Owner::TraitMethod(_))
             && matches!(ty, Ty::Parameter(parameter) if parameter.owner == self.owner)
     }
 
@@ -710,7 +710,7 @@ impl Scope {
         let mut parameters = scope.binders(declared)?;
         let mut types = inherited.types.clone();
         types.extend(parameters.types);
-        if matches!(owner, Owner::Function(_)) {
+        if matches!(owner, Owner::Function(_) | Owner::TraitMethod(_)) {
             scope.projection_binders = Some(inherited.types.len()..types.len());
         }
         parameters.types = types;
@@ -836,6 +836,28 @@ impl Scope {
         } else {
             self.declare_origin(name, span)
         }
+    }
+
+    pub(super) fn inherit_type(&mut self, name: &str, span: Span) -> Result<usize> {
+        if self.types.contains_key(name) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "write the method type binder with a distinct name to avoid shadowing the implementation binder",
+            ));
+        }
+        let index = self.types.len();
+        self.types.insert(
+            name.into(),
+            TypeParameter {
+                owner: self.owner,
+                index,
+            },
+        );
+        if let Some(range) = &mut self.projection_binders {
+            range.end += 1;
+        }
+        Ok(index)
     }
 
     pub fn body(function: usize, labels: &[String]) -> Self {

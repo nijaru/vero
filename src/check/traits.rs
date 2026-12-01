@@ -56,11 +56,13 @@ impl Traits {
 
 pub(super) fn declare(
     program: &mut CheckedProgram,
-    names: &Names<'_>,
+    names: &mut Names<'_>,
     definitions: Vec<(usize, &ast::Decl)>,
-) -> Result<Traits> {
-    let mut traits = Traits::default();
+) -> Result<()> {
     let mut bounded = Vec::new();
+    let mut requirements = Vec::new();
+    // All nominal trait/member identities precede checking method headers.
+    // A method may project from a bound on one of its own type parameters.
     for (module, syntax) in definitions {
         let ast::Decl::Trait {
             name,
@@ -80,11 +82,12 @@ pub(super) fn declare(
                 "trait parameters and trait-level requirements",
             ));
         }
+        let trait_id = names.traits.declarations.len();
         let mut members = BTreeSet::new();
         for (subject, item) in associated.iter().enumerate() {
             member_name(&mut members, &item.name, item.span)?;
             if let Some(bound) = &item.bound {
-                bounded.push((traits.declarations.len(), subject, bound));
+                bounded.push((trait_id, subject, bound));
             }
         }
         let mut declaration = Trait {
@@ -94,74 +97,82 @@ pub(super) fn declare(
             associated_bounds: BTreeMap::new(),
             methods: BTreeMap::new(),
         };
-        let inherited = Parameters {
-            types: std::iter::once("Self".into())
-                .chain(associated.iter().map(|item| format!("Self.{}", item.name)))
-                .collect(),
-            ..Default::default()
-        };
         for method in methods {
             member_name(&mut members, &method.name, method.span)?;
-            if method
-                .parameters
-                .iter()
-                .any(|arg| matches!(arg, ast::TypeArg::Type(_)))
-            {
-                return Err(limit(method.span, "trait method type parameters"));
-            }
-            let id = program.trait_signatures.len();
-            let owner = Owner::TraitMethod(id);
-            let (mut scope, parameters) =
-                parameters::Scope::callable(owner, &inherited, &method.parameters)?;
-            let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
-            let self_ty = rigid(0);
-            scope.self_type = Some(self_ty.clone());
-            scope.associated_types = declaration
-                .associated
-                .iter()
-                .enumerate()
-                .map(|(index, name)| (name.clone(), rigid(index + 1)))
-                .collect();
-            traits.implicit_origins.push(headers::check_header(
-                program, names, module, method, None, owner, scope, parameters,
-            )?);
-            let signature = &program.trait_signatures[id];
-            if !signature.params.first().is_some_and(|param| {
-                param.name == "self"
-                    && match &param.ty {
-                        Ty::Reference { referent, .. } => **referent == self_ty,
-                        ty => *ty == self_ty,
-                    }
-            }) {
-                return Err(limit(
-                    method.span,
-                    "trait functions without a Self receiver",
-                ));
-            }
-            if signature
-                .params
-                .iter()
-                .skip(1)
-                .any(|param| param.name == "self")
-            {
-                return Err(Diagnostic::new(
-                    method.span,
-                    "T001",
-                    "self must be the first parameter",
-                ));
-            }
-            declaration.methods.insert(method.name.clone(), id);
+            declaration
+                .methods
+                .insert(method.name.clone(), requirements.len());
+            requirements.push((trait_id, method));
         }
         program.traits.names.push(name.clone());
-        traits.declarations.push(declaration);
+        names.traits.declarations.push(declaration);
     }
     for (trait_id, subject, source) in bounded {
-        let bound = traits.resolve_associated_bound(names, trait_id, source)?;
-        traits.declarations[trait_id]
+        let bound = names
+            .traits
+            .resolve_associated_bound(names, trait_id, source)?;
+        names.traits.declarations[trait_id]
             .associated_bounds
             .insert(subject, bound);
     }
-    Ok(traits)
+    for (trait_id, method) in requirements {
+        let declaration = &names.traits.declarations[trait_id];
+        let module = declaration.module;
+        let inherited = Parameters {
+            types: std::iter::once("Self".into())
+                .chain(
+                    declaration
+                        .associated
+                        .iter()
+                        .map(|item| format!("Self.{item}")),
+                )
+                .collect(),
+            ..Default::default()
+        };
+        let id = declaration.methods[&method.name];
+        let owner = Owner::TraitMethod(id);
+        let (mut scope, parameters) =
+            parameters::Scope::callable(owner, &inherited, &method.parameters)?;
+        let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
+        let self_ty = rigid(0);
+        scope.self_type = Some(self_ty.clone());
+        scope.associated_types = declaration
+            .associated
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.clone(), rigid(index + 1)))
+            .collect();
+        let origins = headers::check_header(
+            program, names, module, method, None, owner, scope, parameters,
+        )?;
+        names.traits.implicit_origins.push(origins);
+        let signature = &program.trait_signatures[id];
+        if !signature.params.first().is_some_and(|param| {
+            param.name == "self"
+                && match &param.ty {
+                    Ty::Reference { referent, .. } => **referent == self_ty,
+                    ty => *ty == self_ty,
+                }
+        }) {
+            return Err(limit(
+                method.span,
+                "trait functions without a Self receiver",
+            ));
+        }
+        if signature
+            .params
+            .iter()
+            .skip(1)
+            .any(|param| param.name == "self")
+        {
+            return Err(Diagnostic::new(
+                method.span,
+                "T001",
+                "self must be the first parameter",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn member_name<'a>(seen: &mut BTreeSet<&'a str>, name: &'a str, span: Span) -> Result<()> {
@@ -709,12 +720,19 @@ impl Traits {
         let inherited = header.parameters.origins.len();
         if inherit_binders {
             for binder in &required.parameters.order {
-                let Parameter::Origin(index) = *binder else {
-                    unreachable!("checked trait method origin binder");
-                };
-                let name = &required.parameters.origins[index];
-                let index = scope.inherit_origin(name, syntax.span)?;
-                parameters.order.push(Parameter::Origin(index));
+                match *binder {
+                    Parameter::Origin(index) => {
+                        let name = &required.parameters.origins[index];
+                        let index = scope.inherit_origin(name, syntax.span)?;
+                        parameters.order.push(Parameter::Origin(index));
+                    }
+                    Parameter::Type(index) => {
+                        let name = &required.parameters.types[index];
+                        let index = scope.inherit_type(name, syntax.span)?;
+                        parameters.types.push(name.clone());
+                        parameters.order.push(Parameter::Type(index));
+                    }
+                }
             }
         }
         if syntax.params.len() != required.params.len()
@@ -723,7 +741,13 @@ impl Traits {
             return Err(override_mismatch(&required.name, syntax.span));
         }
 
-        let types = override_types(scope, required);
+        let mut types = override_types(scope, required, parameters, owner);
+        for slot in &required.parameters.associated {
+            let Ty::Parameter(subject) = types[slot.subject] else {
+                unreachable!("projection from a method type parameter")
+            };
+            types.push(scope.associated_slot(subject, slot.trait_id, &slot.member, syntax.span)?);
+        }
         let origins = (inherited..inherited + required.parameters.origins.len())
             .map(|index| Origin::Parameter { owner, index })
             .collect::<Vec<_>>();
@@ -779,7 +803,29 @@ impl Traits {
             }
             let mut scope = parameters::Scope::body(function, &actual.parameters.origins);
             scope.implementation_types(program, id);
-            let types = override_types(&scope, required);
+            let mut types = override_types(&scope, required, &actual.parameters, owner);
+            if required.parameters.associated.len() != actual.parameters.associated.len() {
+                return Err(mismatch());
+            }
+            for slot in &required.parameters.associated {
+                let Ty::Parameter(subject) = types[slot.subject] else {
+                    unreachable!("projection from a method type parameter")
+                };
+                let actual = actual
+                    .parameters
+                    .associated
+                    .iter()
+                    .find(|actual| {
+                        actual.subject == subject.index
+                            && actual.trait_id == slot.trait_id
+                            && actual.member == slot.member
+                    })
+                    .ok_or_else(mismatch)?;
+                types.push(Ty::Parameter(TypeParameter {
+                    owner,
+                    index: actual.index,
+                }));
+            }
             let origins = (inherited..actual.parameters.origins.len())
                 .map(|index| Origin::Parameter { owner, index })
                 .collect::<Vec<_>>();
@@ -866,20 +912,57 @@ fn override_explicit_binders_match(
     required: &ir::Signature,
     header: &ir::Implementation,
 ) -> bool {
-    let inherited = header.parameters.origins.len();
-    actual.types.len() == header.parameters.types.len()
+    let inherited_origins = header.parameters.origins.len();
+    let inherited_types = header.parameters.types.len();
+    let declared_types = required.parameters.types.len() - required.parameters.associated.len();
+    let first_method_type = declared_types
+        - required
+            .parameters
+            .order
+            .iter()
+            .filter(|binder| matches!(binder, Parameter::Type(_)))
+            .count();
+    actual.types.len() - actual.associated.len()
+        == inherited_types + declared_types - first_method_type
         && actual.order.len() == required.parameters.order.len()
-        && actual.order.iter().zip(&required.parameters.order).all(|(actual, required)| {
-            matches!((actual, required), (Parameter::Origin(a), Parameter::Origin(b)) if *a == inherited + *b)
-        })
+        && actual
+            .order
+            .iter()
+            .zip(&required.parameters.order)
+            .all(|(actual, required)| match (actual, required) {
+                (Parameter::Origin(a), Parameter::Origin(b)) => *a == inherited_origins + *b,
+                (Parameter::Type(a), Parameter::Type(b)) => {
+                    *a == inherited_types + (*b - first_method_type)
+                }
+                _ => false,
+            })
 }
 
-fn override_types(scope: &parameters::Scope, required: &ir::Signature) -> Vec<Ty> {
+fn override_types(
+    scope: &parameters::Scope,
+    required: &ir::Signature,
+    actual: &Parameters,
+    owner: Owner,
+) -> Vec<Ty> {
+    let method_types = actual.order.iter().filter_map(|binder| match binder {
+        Parameter::Type(index) => Some(Ty::Parameter(TypeParameter {
+            owner,
+            index: *index,
+        })),
+        Parameter::Origin(_) => None,
+    });
+    let associated_end = 1 + scope.associated_types.len();
     std::iter::once(scope.self_type.clone().expect("trait Self"))
-        .chain(required.parameters.types.iter().skip(1).map(|name| {
-            scope.associated_types[name.strip_prefix("Self.").expect("trait member parameter")]
-                .clone()
-        }))
+        .chain(
+            required.parameters.types[1..associated_end]
+                .iter()
+                .map(|name| {
+                    scope.associated_types
+                        [name.strip_prefix("Self.").expect("trait member parameter")]
+                    .clone()
+                }),
+        )
+        .chain(method_types)
         .collect()
 }
 

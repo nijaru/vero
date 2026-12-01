@@ -471,7 +471,7 @@ pub(crate) fn check_modules(
             site.span,
         )?;
     }
-    names.traits = traits::declare(&mut program, &names, trait_defs)?;
+    traits::declare(&mut program, &mut names, trait_defs)?;
     names.register_trait_impls(&mut program, &mut functions)?;
     headers::check(&mut program, &names, &functions)?;
     names

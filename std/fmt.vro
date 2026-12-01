@@ -1,0 +1,5 @@
+import std.io.Write
+
+pub trait Debug {
+    fn debug[W: Write](self: ref Self, writer: mut W) -> Result[void, W.Error]
+}

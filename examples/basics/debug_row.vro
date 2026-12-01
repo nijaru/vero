@@ -1,0 +1,26 @@
+import std.fmt.Debug
+import std.io.{stdout, Write, write_i64}
+
+struct Row {
+    code: i64
+    payload: Bytes
+}
+
+impl Debug for Row {
+    fn debug(self, writer) {
+        writer.write_all(b"Row { code: ")?
+        write_i64(writer, self.code)?
+        writer.write_all(b", bytes: ")?
+        write_i64(writer, i64.from(self.payload.len()))?
+        writer.write_all(b" }")
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var payload = Bytes.new()
+    payload.push(b'A').unwrap()
+    let row = Row {code: 13, payload}
+    var output = stdout()
+    row.debug(mut output)?
+    output.write_all(b"\n")
+}

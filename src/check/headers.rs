@@ -242,6 +242,11 @@ pub(super) fn check_header(
         _ => None,
     };
     names.generic_bounds(program, module, &function.bounds, &mut scope)?;
+    if let Some(header) = inherited.as_mut() {
+        for required in std::mem::take(&mut header.requirements) {
+            scope.require(required);
+        }
+    }
     if function.public {
         names
             .traits
@@ -371,9 +376,6 @@ pub(super) fn check_header(
         }
         for (a, b) in header.bounds.iter() {
             bounds.require(a, b);
-        }
-        for required in header.requirements {
-            scope.require(required);
         }
         inherited_result = header.result;
     }

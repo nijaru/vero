@@ -15,6 +15,14 @@ pub(in crate::check) fn direct_requirement(
     subject: TypeParameter,
 ) -> Option<PointerContract> {
     let required = &program.trait_signatures[method.requirement];
+    if required
+        .parameters
+        .order
+        .iter()
+        .any(|binder| matches!(binder, crate::ir::parameters::Parameter::Type(_)))
+    {
+        return None;
+    }
     let owner = Owner::TraitMethod(method.requirement);
     let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
     let self_ty = rigid(0);
@@ -233,13 +241,17 @@ impl Names<'_> {
             owner,
             index: slot.index,
         };
-        if signature.implementation.is_some()
-            || signature.parameters.types.len() != 2
+        if signature.parameters.types.len() != 2
             || slot.subject != 0
             || !signature.params.iter().enumerate().all(|(index, arg)| {
                 index == parameter
                     || scalar(&arg.ty)
                     || matches!(arg.ty, Ty::ByteView(_) | Ty::TextView(_))
+                    // A shared nominal receiver with no embedded loans is
+                    // not a reachable supplier for the opaque writer slot.
+                    || (index == 0 && signature.implementation.is_some()
+                        && matches!(&arg.ty, Ty::Reference { access: Access::Shared, referent, .. }
+                            if !program.contains_borrow(referent)))
             })
             || !matches!(&signature.result, Ty::Result(ok, err) if **ok == Ty::Unit && **err == Ty::Parameter(error))
         {

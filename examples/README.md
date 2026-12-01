@@ -69,6 +69,11 @@ The [indentation cursor](basics/indentation.vro) passes a writable callback to
 one generic helper twice: first to read up to two leading spaces, then to
 count the rest. For a line starting with five spaces it prints `2` and `3`.
 
+The [manual debug formatter](basics/debug_row.vro) borrows a row with an owned
+byte buffer and reports its code and payload length. It writes through a
+`Write` sink and returns its error unchanged. The stdout caller prints
+`Row { code: 13, bytes: 1 }` followed by a newline.
+
 ## Fixed-buffer decoding
 
 [fixed-page/main.vro](fixed-page/main.vro) decodes a caller-owned six-byte array
