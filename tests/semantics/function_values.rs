@@ -265,20 +265,32 @@ fn take() -> fnptr() -> i64 {
         "break }",
     );
     crate::rejected_at(
-        "trait Read { type Item }
-fn bad[R: Read](value: R.Item) -> fnptr() -> i64 {
-    fn[]() -> i64 { 41 }
-}",
-        "T010",
-        "requires an enclosing signature without projected bound types",
-        "fn[]() -> i64 { 41 }",
-    );
-    crate::rejected_at(
         "fn bad() { let pointer = fn[]() -> i64 { 41 } }",
         "T010",
         "requires a known fnptr destination",
         "fn[]() -> i64 { 41 }",
     );
+}
+
+#[test]
+fn a_captureless_literal_can_leave_a_function_with_an_associated_parameter() {
+    let source = r#"
+trait Read { type Item }
+struct Source {}
+impl Read for Source { type Item = Bytes }
+fn make[R: Read](reader: R, value: R.Item) -> fnptr() -> i64 {
+    fn[]() -> i64 { 41 }
+}
+fn main() -> Result[void, IoError] {
+    var bytes = Bytes.new()
+    bytes.push(b'A').unwrap()
+    let pointer = make(Source {}, bytes)
+    print_i64(pointer())
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "projection-lexical-pointer");
+    expect(&Command::new(binary).output().unwrap(), 0, b"41\n", b"");
 }
 
 #[test]

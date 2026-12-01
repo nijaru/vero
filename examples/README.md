@@ -54,7 +54,9 @@ type; it does not require a capturing callback.
 The [line cursor](basics/line_cursor.vro) reads one file and prints the start
 offset and byte length of each line as `offset:length`. Its closure owns a
 writable cursor and keeps a view of the file. It reports empty lines and an
-unterminated final line; a trailing newline does not add another line.
+unterminated final line; a trailing newline does not add another line. The
+[range writer](basics/line_ranges.vro) is a separate module. It writes to any
+supported `Write` sink and returns that sink's error type unchanged.
 
 ```sh
 printf 'one\n\ntwo' > lines.txt

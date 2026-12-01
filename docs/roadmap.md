@@ -677,8 +677,11 @@ owned refusal; the scanner records its offset so the caller can retry without
 visiting earlier pages. The [line cursor](../examples/basics/line_cursor.vro)
 owns a writable scalar position and holds a shared input view. Direct calls
 also support an explicit exclusive capture of scalar storage; preparation can
-cancel without writing it. Extend these routes to independent opaque errors,
-borrowed results, general mutable callable bounds, and affine value captures.
+cancel without writing it. The [range writer](../examples/basics/line_ranges.vro)
+uses a local cursor inside a generic function returning the sink's associated
+`W.Error`. A refusal retains the sink backing, not the input. Extend callable
+bounds themselves to independent generic errors and borrowed results, and
+qualify general mutable callable bounds and affine value captures.
 Preserve the declared call and cleanup
 contracts without private callee knowledge or heap promotion.
 

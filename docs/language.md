@@ -1273,8 +1273,10 @@ individual shared descriptors, including byte or text views. The target of
 an explicit shared capture can be affine, but must have no embedded loans
 or free non-static origins. A literal can use enclosing type and origin binders;
 these arguments are fixed when the environment is built, not inferred fresh
-from a later call. Invocation origins elided in the literal's written inputs
-remain fresh. Inferred captures, exclusive captures of non-scalars, arbitrary
+from a later call. The enclosing signature can use an associated type such as
+`W.Error`; that type does not need to appear in the literal's own interface.
+Writing a projection such as `W.Error` in the literal itself is not yet supported.
+Invocation origins elided in the literal's written inputs remain fresh. Inferred captures, exclusive captures of non-scalars, arbitrary
 affine value captures, and general mutable or consuming callable bounds are
 not implemented.
 

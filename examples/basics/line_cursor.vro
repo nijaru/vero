@@ -1,31 +1,9 @@
 import std.{io, process}
+import "line_ranges.vro" as ranges
 
 fn main() -> Result[void, IoError] {
     let path = process.args().get(0).ok_or(IoError.Argument)?
     let source = read_file(path.view(), 1048576)?
-    var next = fn[input = source.view(), var cursor = 0]() -> Option[(int, int)] {
-        if cursor == input.len() {
-            return None
-        }
-        let start = cursor
-        while cursor < input.len() and input.at(cursor) != b'\n' {
-            cursor += 1
-        }
-        let length = cursor - start
-        if cursor < input.len() {
-            cursor += 1
-        }
-        Some((start, length))
-    }
     var output = io.stdout()
-    loop {
-        let Some((start, length)) = next() else {
-            break
-        }
-        output.write_int(start)?
-        output.write_all(b":")?
-        output.write_int(length)?
-        output.write_all(b"\n")?
-    }
-    Ok(())
+    ranges.write_ranges(source.view(), mut output)
 }

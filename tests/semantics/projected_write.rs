@@ -4,6 +4,7 @@ use vero::check_source;
 
 const NAMED: &str = include_str!("../fixtures/traits/projected_write/named.vro");
 const DUPLEX: &str = include_str!("../fixtures/traits/projected_write/duplex.vro");
+const LINE_RANGES: &str = include_str!("../../examples/basics/line_ranges.vro");
 
 fn run(source: &str, name: &str, output: &[u8]) {
     let directory = Directory::new();
@@ -56,6 +57,51 @@ fn early_projected_refusal_skips_the_second_write_without_changing_the_selected_
         assert_ne!(early, DUPLEX);
         check_error(&early, "B002", grow.trim(), "conflicting storage access");
     }
+}
+
+#[test]
+fn a_local_cursor_releases_its_input_but_the_typed_refusal_retains_the_sink() {
+    let source = DUPLEX
+        .replace("import std.io.Write", LINE_RANGES)
+        .replace("if input.len() != 1", "if self.attempts == 5")
+        .replace(
+            "request.push(89).unwrap()",
+            "request.extend_from_slice(b\"\\nY\").unwrap()",
+        )
+        .replace(
+            "write_pair(mut writer, b\".\", request.view())",
+            "write_ranges(request.view(), mut writer)",
+        );
+    for change in [
+        "self.attempts == 5",
+        "request.extend_from_slice",
+        "write_ranges(request.view(), mut writer)",
+    ] {
+        assert!(source.contains(change));
+    }
+    run(&source, "range-write-refusal", b"4\n5\nX\nYZ\nB\nAaBb");
+    for (buffer, value) in [("a", 97), ("b", 98)] {
+        let grow = format!("    {buffer}.push({value}).unwrap()\n");
+        let early = source.replace(&grow, "").replace(
+            "    print_view(message)?\n",
+            &format!("{grow}    print_view(message)?\n"),
+        );
+        assert_ne!(early, source);
+        check_error(&early, "B002", grow.trim(), "conflicting storage access");
+    }
+}
+
+#[test]
+fn a_literal_does_not_reselect_a_projection_from_an_enclosing_binder() {
+    let source = r#"
+import std.io.Write
+fn probe[W: Write](output: mut W) -> Result[void, W.Error] {
+    let tagged = true
+    let _ = fn[tagged](error: W.Error) -> bool { tagged }
+    Ok(())
+}
+"#;
+    check_error(source, "T010", "W.Error", "declared on the function itself");
 }
 
 #[test]

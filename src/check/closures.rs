@@ -92,13 +92,8 @@ pub(super) fn resolve<'a>(
             let syntax = &site.closure.function;
             let enclosing = &program.signatures[owner];
             let captures = &site.closure.captures;
-            if !enclosing.parameters.associated.is_empty() {
-                return Err(Diagnostic::new(
-                    syntax.span,
-                    "T010",
-                    "closure literal currently requires an enclosing signature without projected bound types",
-                ));
-            }
+            // Hidden associated types are already-selected lexical arguments.
+            // The literal does not introduce or resolve another projection.
             if syntax.result.is_none() || syntax.params.iter().any(|p| p.default.is_some()) {
                 return Err(Diagnostic::new(
                     syntax.span,
@@ -183,6 +178,9 @@ pub(super) fn resolve<'a>(
                         index: index + 1 + offset,
                     };
                     signature.parameters.origins.push(String::new());
+                    // The stored field outlives a borrow of the environment,
+                    // even when its full formation premise contains rigid types.
+                    signature.bounds.require(capture, receiver);
                     Argument::Origin(capture)
                 }));
                 let environment = Ty::Record(record, arguments);
