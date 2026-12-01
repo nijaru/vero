@@ -6,7 +6,7 @@ mod tests;
 
 use super::authority::proof::{Fact, Proof};
 use crate::ir::{
-    CheckedProgram, Passing, Ty,
+    CheckedProgram, Passing, Signature, Ty,
     borrowing::{Borrowing, Component, Exposure, Family},
     capabilities::Port,
     incoming::Incoming,
@@ -122,6 +122,73 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
         }
     }
     true
+}
+
+// A deliberately closed normal-return contract: one original mutable buffer
+// supplies the whole element family, with no other family inputs or outputs.
+// The buffer may change; this promises no identity, count, tags or ordering.
+// A shared observer can inspect T, but cannot introduce or publish another T.
+pub(super) fn continuing_population(
+    program: &CheckedProgram,
+    signature: &Signature,
+) -> Option<Incoming> {
+    use crate::ir::{loans::Access, parameters::TypeRequirement};
+    if signature.implementation_scope().is_some()
+        || signature.list_operation.is_some()
+        || signature.parameters.types.len() != 1
+        || signature.type_requirements.iter().any(|requirement| {
+            !matches!(
+                requirement,
+                TypeRequirement::Sized(_)
+                    | TypeRequirement::Copy(_)
+                    | TypeRequirement::Outlives { .. }
+            )
+        })
+    {
+        return None;
+    }
+    let (slot, element) = signature
+        .params
+        .iter()
+        .enumerate()
+        .find_map(|(index, param)| {
+            let Ty::Reference {
+                access: Access::Exclusive,
+                referent,
+                ..
+            } = &param.ty
+            else {
+                return None;
+            };
+            let (Ty::List(element) | Ty::Slice(element)) = referent.as_ref() else {
+                return None;
+            };
+            let Ty::Parameter(element) = **element else {
+                return None;
+            };
+            Some((index, element))
+        })?;
+    let scalar = |ty: &Ty| {
+        matches!(
+            ty,
+            Ty::Unit | Ty::Integer(_) | Ty::Float(_) | Ty::Bool | Ty::BuiltinEnum(_)
+        )
+    };
+    let closed_value = |ty: &Ty| !ty.has_parameters() && !program.contains_borrow(ty);
+    if !closed_value(&signature.result)
+        || signature.params.iter().enumerate().any(|(index, param)| {
+            index != slot
+                && !scalar(&param.ty)
+                && !matches!(&param.ty, Ty::FunctionPointer(contract)
+                    if closed_value(&contract.result)
+                    && contract.params.iter().all(|ty| scalar(ty) || matches!(ty,
+                        Ty::Reference { access: Access::Shared, referent, .. }
+                        if **referent == Ty::Parameter(element))))
+        })
+    {
+        return None;
+    }
+    Some(Incoming::new(slot, vec![]).contents(&[Component::Element]))
 }
 
 #[derive(Clone, Debug)]

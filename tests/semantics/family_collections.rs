@@ -462,6 +462,65 @@ fn main()->i64{{
 }
 
 #[test]
+fn recursive_quicksort_preserves_actual_affine_elements() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/collections/recursive_quicksort.vro");
+    let binary = directory.build(source, "recursive-quicksort");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n1\n1\n2\n2\n3\n3\n",
+        b"",
+    );
+}
+
+#[test]
+fn recursive_reversal_preserves_exclusive_targets_for_cleanup() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/collections/recursive_exclusive.vro");
+    let binary = directory.build(source, "recursive-exclusive");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"44\n33\n22\n11\n",
+        b"",
+    );
+    let before = "assert(deref data[0].target == 4)";
+    assert_eq!(source.matches(before).count(), 1);
+    let invalid = source.replace(before, &format!("d = 5\n        {before}"));
+    let error = check_source(&invalid)
+        .err()
+        .expect("the mutable target must remain loaned after reversal");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(error.span.start, invalid.find("d = 5").unwrap());
+}
+
+#[test]
+fn mutual_recursion_keeps_the_changed_population_on_refusal() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/collections/recursive_population.vro");
+    let binary = directory.build(source, "recursive-population");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"66\n67\n1\n65\n",
+        b"",
+    );
+    for (before, mutation) in [
+        ("assert(equal(items[0].label", "first.set(0, b'a')"),
+        ("assert(equal(kept", "independent.set(0, b'?')"),
+    ] {
+        assert_eq!(source.matches(before).count(), 1);
+        let invalid = source.replace(before, &format!("{mutation}\n    {before}"));
+        let error = check_source(&invalid)
+            .err()
+            .expect("recursion cannot release a live backing loan");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(error.span.start, invalid.find(mutation).unwrap());
+    }
+}
+
+#[test]
 fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
     let error =
         check_source("fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->i64{0}")

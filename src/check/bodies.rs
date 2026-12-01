@@ -55,5 +55,10 @@ pub(super) fn check(
             checker.finish(body, syntax.span)
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok((authority::publish(drafts)?, warnings))
+    let continuing_families = program
+        .signatures
+        .iter()
+        .map(|signature| super::families::continuing_population(program, signature))
+        .collect::<Vec<_>>();
+    Ok((authority::publish(drafts, &continuing_families)?, warnings))
 }

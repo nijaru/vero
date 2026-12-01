@@ -46,6 +46,16 @@ impl Proof {
     }
 
     pub fn evaluate(&self, published: &[Capabilities]) -> bool {
+        self.validate(published, |_| false)
+    }
+
+    // Normal-return contracts are only checked at the validation boundary,
+    // never when deriving an independently established capability.
+    pub fn validate(
+        &self,
+        published: &[Capabilities],
+        continuing_family: impl Fn(&crate::ir::borrowing::FamilyContract) -> bool,
+    ) -> bool {
         self.facts.as_ref().is_some_and(|facts| {
             facts.iter().all(|fact| match fact {
                 Fact::DataWhenPresent(function, port) => {
@@ -55,9 +65,10 @@ impl Proof {
                 Fact::Derived(function, port) => published[*function].derived.contains(port),
                 Fact::Family(transport) => {
                     use crate::ir::borrowing::Exposure;
-                    published[transport.function]
-                        .families
-                        .contains(&(transport.port.clone(), transport.exposure))
+                    continuing_family(transport)
+                        || published[transport.function]
+                            .families
+                            .contains(&(transport.port.clone(), transport.exposure))
                         || (transport.exposure == Exposure::Readonly
                             && published[transport.function]
                                 .families

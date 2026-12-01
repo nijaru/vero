@@ -280,9 +280,12 @@ owns exact source/route evidence.
    insertion sort uses the same generic error and invalidates stale index
    information while preserving the continuing shared descriptor population.
    The borrowed-refusal retry and indexed removal controls cover actual
-   affine owners. Extend this to wider exclusive descriptor storage and
-   stateful callbacks without exposing the split or exchange inside
-   `Slice.swap`.
+   affine owners. The [recursive quicksort fixture](../tests/fixtures/collections/recursive_quicksort.vro)
+   partitions and sorts affine rows using exclusive split slices. That route
+   supports a shared observer pointer and a loan-free result, not general
+   recursive family publication or stateful callbacks. Extend the sort paths to
+   wider exclusive descriptor storage and stateful callbacks without exposing
+   the split or exchange inside `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,
    reload and report. Compare borrowed results with retained snapshots through

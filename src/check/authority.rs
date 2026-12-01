@@ -143,7 +143,11 @@ impl Draft {
     }
 }
 
-pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
+pub(super) fn publish(
+    mut drafts: Vec<Draft>,
+    continuing_families: &[Option<crate::ir::incoming::Incoming>],
+) -> Result<Vec<Function>> {
+    assert_eq!(drafts.len(), continuing_families.len());
     let mut published = (0..drafts.len())
         .map(|_| Capabilities::default())
         .collect::<Vec<_>>();
@@ -175,9 +179,22 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             break;
         }
     }
-    for draft in &drafts {
+    // On every normal exit the body's continuing slot must satisfy the
+    // same conditional whole-family requirement it is allowed to use after
+    // a call. Justification is by induction on returning invocations, not
+    // by starting the publication fixed point with these slot facts.
+    let valid_continuing_family = |contract: &crate::ir::borrowing::FamilyContract| {
+        let Port::Slot(source) = &contract.port else {
+            return false;
+        };
+        continuing_families[contract.function].as_ref() == Some(source)
+    };
+    for (draft, continuing) in drafts.iter().zip(continuing_families) {
         for access in &draft.proofs.accesses {
-            if !access.permission.evaluate(&published) {
+            if !access
+                .permission
+                .validate(&published, valid_continuing_family)
+            {
                 return Err(Diagnostic::new(
                     access.span,
                     if matches!(access.kind, Requirement::Family) {
@@ -205,6 +222,23 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
                             "exclusive descriptor lineage is not established on every alternative"
                         }
                     },
+                ));
+            }
+        }
+        if let Some(source) = continuing {
+            use crate::ir::borrowing::Exposure;
+            let key = (Port::Slot(source.clone()), Exposure::Full);
+            // Typed absence supplies a witness too. Missing observation of an
+            // exit is not evidence that its continuing family is valid.
+            if !draft.proofs.outgoing.iter().all(|frame| {
+                frame.families.get(&key).is_some_and(|permission| {
+                    permission.validate(&published, valid_continuing_family)
+                })
+            }) {
+                return Err(Diagnostic::new(
+                    draft.function.body.span,
+                    "T010",
+                    "continuing population lacks a checked whole-family witness at a normal exit",
                 ));
             }
         }
@@ -264,7 +298,7 @@ mod tests {
                 accesses: vec![],
             },
         };
-        let result = publish(vec![caller, callee]).unwrap();
+        let result = publish(vec![caller, callee], &[None, None]).unwrap();
         assert!(
             result
                 .iter()
@@ -854,6 +888,106 @@ fn main()->i64{0}
                 assert!(facts.data.is_empty(), "{name}: {result}");
                 assert!(facts.data_when_present.is_empty(), "{name}: {result}");
                 assert!(facts.derived.is_empty(), "{name}: {result}");
+            }
+        }
+    }
+
+    #[test]
+    fn continuing_population_validation_does_not_publish_recursive_facts() {
+        let program = crate::check_source(
+            "fn direct[T](xs:mut List[T], n:int) { if n>0 { direct(xs,n-1) } }\n\
+             fn left[T](xs:mut Slice[T], n:int) { if n>0 { right(xs,n-1) } }\n\
+             fn right[T](xs:mut Slice[T], n:int) { if n>0 { left(xs,n-1) } }\n\
+             fn grounded[T](xs:mut List[T]) {}\n\
+             fn main()->i64{0}",
+        )
+        .unwrap();
+        for (name, grounded) in [
+            ("direct", false),
+            ("left", false),
+            ("right", false),
+            ("grounded", true),
+        ] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|signature| signature.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            assert_eq!(!facts.families.is_empty(), grounded, "{name}");
+        }
+
+        for src in [
+            "fn cycle[T](xs:mut List[T], ys:mut List[T]) { cycle(xs,ys) }",
+            "fn cycle[T](xs:mut List[T], other:T) { cycle(xs,other) }",
+            "fn cycle[T](xs:mut List[T])->T { cycle(xs) }",
+        ] {
+            let error = crate::check_source(&format!("{src}\nfn main()->i64{{0}}"))
+                .err()
+                .expect("only an original buffer slot admits a continuing-family contract");
+            assert_eq!(error.code, "T010", "{error:?}");
+            assert!(
+                error.message.contains("whole-family transport"),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn continuing_population_needs_a_witness_at_every_normal_exit() {
+        use crate::ir::borrowing::{Component, Exposure, FamilyContract};
+        use proof::{Fact, Proof};
+        let source = Incoming::new(0, vec![]).contents(&[Component::Element]);
+        let port = Port::Slot(source.clone());
+        let key = (port.clone(), Exposure::Full);
+        let premise = Proof::fact(Fact::Family(FamilyContract {
+            function: 0,
+            port,
+            exposure: Exposure::Full,
+        }));
+        for second in [
+            Some(key.clone()),
+            Some((Port::Result(vec![Component::Element]), Exposure::Full)),
+            None,
+        ] {
+            let draft = Draft {
+                function: crate::check_source("fn main()->i64{0}")
+                    .unwrap()
+                    .functions
+                    .remove(0),
+                proofs: Proofs {
+                    outgoing: vec![
+                        Outcome {
+                            families: BTreeMap::from([(key.clone(), premise.clone())]),
+                            ..Outcome::default()
+                        },
+                        // `yes` is also the witness of verified typed absence.
+                        Outcome {
+                            families: second
+                                .iter()
+                                .cloned()
+                                .map(|port| (port, Proof::yes()))
+                                .collect(),
+                            ..Outcome::default()
+                        },
+                    ],
+                    ..Proofs::default()
+                },
+            };
+            match publish(vec![draft], &[Some(source.clone())]) {
+                Ok(functions) => {
+                    assert_eq!(second.as_ref(), Some(&key));
+                    assert!(functions[0].capabilities.families.is_empty());
+                }
+                Err(error) => {
+                    assert_ne!(second.as_ref(), Some(&key));
+                    assert_eq!(error.code, "T010", "{error:?}");
+                    assert!(
+                        error
+                            .message
+                            .contains("lacks a checked whole-family witness")
+                    );
+                }
             }
         }
     }

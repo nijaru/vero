@@ -736,6 +736,19 @@ invented descriptor contents; source-less recursive proof cycles remain unsuppor
 Mutable shape invalidation can conservatively forget vacancy. Generic whole replacement can also
 use checked replace/swap within these limits.
 
+A generic free function can recursively reborrow a single `mut Slice[T]` or
+`mut List[T]`, including through another function with the same kind of interface.
+The other arguments can be scalars or function pointers that take scalars or
+shared references to `T` and return a nongeneric, loan-free value. The recursive
+function's result must also be nongeneric and loan-free (for example,
+`Result[void, IoError]`). The [quicksort fixture](../tests/fixtures/collections/recursive_quicksort.vro)
+sorts affine rows by recursing on a split slice. A returning call, including one
+that returns `Err`, leaves the original caller storage usable with its current
+contents. The checker preserves loans and does not assume which elements remain,
+that their order is unchanged, or that the function returns at all. This does not
+admit recursive whole-family results, additional opaque suppliers, or mutable
+callback inputs.
+
 Current recursive function cycles must preserve type instantiations. Finite type-
 changing cycles are conservatively rejected too. This is not the intended language
 rule; the redesign separates symbolic source validity from finite native instance

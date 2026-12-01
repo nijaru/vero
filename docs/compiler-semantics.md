@@ -903,7 +903,16 @@ selected incoming identity or physical presence. Publication checks the current
 result or original caller destination on every exit. Verified typed absence discharges
 that occurrence; missing metadata does not. Error propagation embeds the entire
 selected graph, including families and prior call dependencies. Source order and
-recursive cycles cannot bootstrap a promise. Caller inputs distinguish an absent
+recursive cycles cannot bootstrap established facts. The checker admits a separate
+normal-return contract for the original element slot of a single direct
+`mut Slice[T]` or `mut List[T]` parameter in a free function, with only scalar
+or shared-observer inputs and no borrowing or opaque result. The eligible
+family source is the input population. The whole graph is still captured and
+transported, and all continuing exits (including refusal) validate slot lineage
+and the ordinary loan obligations. Final validation can use that contract for
+an earlier returning call; induction is on the finite returning invocations,
+not on syntax or the publication fixed point. No result fact, vacancy,
+physical authority, identity, or membership is seeded. Caller inputs distinguish an absent
 enclosing address from an empty payload in reachable storage: the latter may be
 populated. Supplier-backed finite variants and grounded supplier-less vacant outputs
 are supported. Repeated whole-family transport also preserves opaque, borrow-free,

@@ -1,0 +1,37 @@
+struct Held[origin a] {
+    target: mut[a] i64,
+    value: i64,
+}
+
+impl [origin a] Drop for Held[origin a] {
+    fn drop(self: mut Held[origin a]) {
+        deref self.target += self.value
+        let _ = print_i64(deref self.target)
+    }
+}
+
+fn reverse[T](data: mut Slice[T], start: int, end: int) {
+    if end - start > 1 {
+        data.swap(start, end - 1)
+        reverse(data, start + 1, end - 1)
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var a: i64 = 1
+    var b: i64 = 2
+    var c: i64 = 3
+    var d: i64 = 4
+    {
+        var data = List[Held].new()
+        data.push(Held {target: mut a, value: 10})
+        data.push(Held {target: mut b, value: 20})
+        data.push(Held {target: mut c, value: 30})
+        data.push(Held {target: mut d, value: 40})
+        reverse(data.view_mut(), 0, 4)
+        assert(deref data[0].target == 4)
+        assert(deref data[3].target == 1)
+    }
+    assert(a == 11 and b == 22 and c == 33 and d == 44)
+    Ok(())
+}
