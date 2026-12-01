@@ -104,7 +104,7 @@ fn load_project(
         let project = loader.register_project(config)?;
         loader.use_project(project);
     }
-    loader.visit_directory(directory, None)?;
+    loader.visit_directory(directory, None, None)?;
     loader
         .prelude()
         .map_err(|error| source::render(&loader.sources, &error))?;
@@ -543,7 +543,7 @@ impl Loader {
         let previous_project = self.project.take();
         let previous_root = self.root.take();
         self.use_project(project);
-        let result = self.visit_directory(&root, Some(span));
+        let result = self.visit_directory(&root, Some(span), Some(name));
         self.project = previous_project;
         self.root = previous_root;
         result
@@ -594,7 +594,12 @@ impl Loader {
         }
     }
 
-    fn visit_directory(&mut self, path: &Path, span: Option<Span>) -> Result<usize, String> {
+    fn visit_directory(
+        &mut self,
+        path: &Path,
+        span: Option<Span>,
+        dependency: Option<&str>,
+    ) -> Result<usize, String> {
         let path = path.canonicalize().map_err(|error| {
             self.error(
                 span,
@@ -666,13 +671,17 @@ impl Loader {
             )
         })?;
         if files.is_empty() {
-            return Err(self.error(
-                span,
-                format!(
+            let message = match dependency {
+                Some(name) => format!(
+                    "dependency {name} has no selected .vro files in source-root {}; imports use source-root, not entry",
+                    path.display()
+                ),
+                None => format!(
                     "module directory has no selected .vro files: {}",
                     path.display()
                 ),
-            ));
+            };
+            return Err(self.error(span, message));
         }
         let owner = self.sources.len();
         self.directories.insert(path, owner);
@@ -769,6 +778,7 @@ impl Loader {
                             .expect("canonical source parent")
                             .join(relative),
                         Some(import.span),
+                        None,
                     )?
                 }
                 ast::ImportPath::File(relative) => self.visit(
@@ -819,7 +829,7 @@ impl Loader {
                 directory.extend(suffix.split('.').filter(|part| !part.is_empty()));
                 member_roots.insert(
                     module.clone(),
-                    self.visit_directory(&directory, Some(import.span))?,
+                    self.visit_directory(&directory, Some(import.span), None)?,
                 );
             } else if self
                 .project

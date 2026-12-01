@@ -1838,6 +1838,79 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
 }
 
 #[test]
+fn dependency_root_diagnostic_distinguishes_exports_from_the_default_entry() {
+    let directory = Directory::new();
+    let project = directory.write(
+        "app/vero.toml",
+        "entry = \".\"\n[dependencies]\nreport = \"../lib\"\n",
+    );
+    let library = directory.write(
+        "lib/vero.toml",
+        "name = \"example.report\"\nentry = \"code\"\n",
+    );
+    directory.write(
+        "lib/code/api.vro",
+        "pub fn print_total() -> Result[void, IoError] { print_int(42) }",
+    );
+    let unrelated = directory
+        .write("unrelated/readme.txt", "")
+        .parent()
+        .unwrap()
+        .to_owned();
+    let check = |manifest: &std::path::Path| {
+        cli()
+            .arg("check")
+            .arg("--project")
+            .arg(manifest)
+            .current_dir(&unrelated)
+            .output()
+            .unwrap()
+    };
+    let out = check(&library);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let main = directory.write("app/main.vro", "");
+    for code in [
+        "import report\nfn main() -> Result[void, IoError] { report.print_total() }",
+        "import report.print_total\nfn main() -> Result[void, IoError] { print_total() }",
+    ] {
+        fs::write(&main, code).unwrap();
+        let out = check(&project);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains(
+                "main.vro:1:1: N004: dependency report has no selected .vro files in source-root"
+            ),
+            "{error}"
+        );
+        assert!(
+            error.contains("imports use source-root, not entry"),
+            "{error}"
+        );
+    }
+
+    fs::write(
+        &library,
+        "name = \"example.report\"\nsource-root = \"code\"\nentry = \".\"\n",
+    )
+    .unwrap();
+    let out = cli()
+        .arg("run")
+        .arg("--project")
+        .arg(&project)
+        .current_dir(&unrelated)
+        .output()
+        .unwrap();
+    expect(&out, 0, b"42\n", b"");
+}
+
+#[test]
 fn local_dependencies_share_nominal_identity_without_exposing_internal_modules() {
     let directory = Directory::new();
     directory.write(

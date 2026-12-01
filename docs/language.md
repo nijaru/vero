@@ -185,6 +185,9 @@ folder, relative to the manifest. The dependency must declare a `name` in its
 own `vero.toml`; two loaded projects cannot claim the same name. `import records`
 (or `import records as rows`) exposes only the public declarations in the
 dependency's `source-root` module, not its default entry or internal directories.
+If an import reports no selected source files at that root, set
+`source-root` to the directory that exports the API, or add a public façade
+at the existing root. Changing only `entry` does not change imports.
 Aliases for the same project share type identity. A project module can expose a
 public declaration from an imported module with `pub import implementation.Row`
 or rename it with `pub import implementation.Row as Record`. The module alias
