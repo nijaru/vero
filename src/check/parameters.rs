@@ -111,11 +111,21 @@ pub(super) fn expand_requirements(
     program: &crate::ir::CheckedProgram,
     requirements: &[TypeRequirement],
 ) -> Vec<TypeRequirement> {
+    expand_requirements_with_limit(program, requirements, usize::MAX)
+        .expect("unlimited declaration expansion")
+}
+
+pub(super) fn expand_requirements_with_limit(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+    mut remaining: usize,
+) -> Option<Vec<TypeRequirement>> {
     let mut pending = requirements.to_vec();
     let mut seen = BTreeSet::new();
     let mut result = vec![];
     let mut sized = vec![];
     while let Some(required) = pending.pop() {
+        remaining = remaining.checked_sub(1)?;
         if !seen.insert(required.clone()) {
             continue;
         }
@@ -174,7 +184,7 @@ pub(super) fn expand_requirements(
             result.push(TypeRequirement::Sized(ty));
         }
     }
-    result
+    Some(result)
 }
 
 pub(super) fn type_outlives(

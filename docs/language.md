@@ -1311,13 +1311,21 @@ origin does not satisfy a fresh input origin.
 This route calls through `ref F`. A capturing closure, public nominal `call`
 with a shared receiver, or compatible `fnptr` can supply the callback. Nominal
 witnesses cannot introduce extra type parameters, public argument or result
-layouts must match, and the selected route supports closed shared or scalar
-inputs. The result can be scalar, `void`, or `Result[S, E]` with a scalar or
+layouts must match. Inputs may be scalar, shared views, shared references to
+closed loan-free types, or `ref T` for a type parameter of the enclosing
+function. In the [row search](../examples/basics/find_row.vro), one helper
+applies three kinds of predicate to shared borrows of opaque elements. The
+result borrows from the slice, not from the predicate. When the type of a
+function pointer fixes a stored origin, an explicit type argument can name
+the matching element type and origin.
+
+The callback result can be scalar, `void`, or `Result[S, E]` with scalar or
 `void` success and a concrete, sized error that contains no loans. The error
 may own resources; a refusal transfers that owner to the caller. The
 [page scan](../examples/fixed-page/main.vro) catches a predicate refusal and
-records its offset so the caller can retry from the refused page. Opaque inputs
-or errors and borrowed callback results are not yet supported by this route.
+records its offset so the caller can retry from the refused page. Owning opaque
+inputs, opaque errors, and borrowed callback results are not supported by this
+bound.
 
 ### Mutable callable bounds
 

@@ -102,6 +102,109 @@ fn main() -> Result[void, IoError] {
 }
 
 #[test]
+fn generic_search_accepts_a_shared_borrow_of_opaque_rows() {
+    let directory = Directory::new();
+    let source = include_str!("../../examples/basics/find_row.vro");
+    let algorithm = include_str!("../../examples/basics/find_algorithm.vro");
+    directory.write("find_algorithm.vro", algorithm);
+    let binary = directory.build(source, "find-row");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"B7\nA2\nB7\nABCBQ",
+        b"",
+    );
+
+    for early in [
+        source
+            .replace("    request.push(b'Q').unwrap()\n", "")
+            .replace(
+                "    let picked =",
+                "    request.push(b'Q').unwrap()\n    let picked =",
+            ),
+        source.replace(
+            "    describe(picked)?",
+            "    list.push(Row {label: b\"C\", value: 8})\n    describe(picked)?",
+        ),
+    ] {
+        let path = directory.write("early.vro", early);
+        let failure = vero::compile(&path).err().expect("retained loan");
+        assert!(failure.contains("B002: live loan"), "{failure}");
+    }
+
+    let path = directory.write(
+        "fixed.vro",
+        r#"
+import "find_algorithm.vro" as query
+struct Row[origin data] { label: ByteView[origin data] }
+fn always(row: ref[static] Row[origin static]) -> bool { true }
+fn check(rows: ref Slice[Row[origin static]]) {
+    let fixed: fnptr(ref[static] Row[origin static]) -> bool = always
+    let _ = query.find[Row[origin static]](rows, ref fixed)
+}
+"#,
+    );
+    let failure = vero::compile(&path).err().expect("fresh call domain");
+    assert!(
+        failure.contains("T001:") && failure.contains("shared callable requirement"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn a_shared_predicate_does_not_open_an_exclusive_descriptor_in_its_input() {
+    let source = r#"
+struct Port[origin backing] { output: mut[backing] Bytes }
+
+fn see[T, F: fn(ref T) -> bool](value: ref T, f: ref F) -> bool { f(value) }
+
+fn main() -> Result[void, IoError] {
+    var bytes = Bytes.new()
+    bytes.push(b'A').unwrap()
+    let port = Port {output: mut bytes}
+    let predicate = fn[expected = 1](port: ref Port) -> bool { port.output.len() == expected }
+    assert(see(ref port, ref predicate))
+    port.output.push(b'B').unwrap()
+    let _ = port
+    print_view(bytes.view())
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "shared-exclusive-field");
+    expect(&Command::new(binary).output().unwrap(), 0, b"AB", b"");
+    let publish = source.replace(
+        "port.output.len() == expected",
+        "port.output.push(b'X').unwrap(); true",
+    );
+    let error = check_source(&publish)
+        .err()
+        .expect("a shared receiver cannot write");
+    assert_eq!(error.code, "B004", "{error:?}");
+    assert!(
+        error.message.contains("exclusive mut reference access"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_explicit_callable_pointer_type_is_closed_before_proving_its_bound() {
+    let code = format!(
+        "{INVOKE}\n{}",
+        r#"
+fn accepts(input: ref Slice[u8]) -> bool { input.len() == 1 }
+fn main() {
+    let bytes = [b'A']
+    let callback: fnptr(ref Slice[u8]) -> bool = accepts
+    assert(invoke[fnptr(ref Slice[u8]) -> bool](ref callback, bytes.view()))
+}
+"#
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&code, "explicit");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn an_exiting_argument_does_not_invoke_the_selected_callable() {
     let source = r#"
 fn stamp(x: i64) -> i64 { let _ = print_i64(x); x }

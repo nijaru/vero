@@ -131,11 +131,12 @@ impl TypeApplication {
             self.obligations.requirements.require(longer, shorter);
         }
         self.obligations.type_requirements.extend(residual.types);
-        self.ty = super::invocation::replace(&resolve(&self.ty), &replacements);
+        let close = |ty: &Ty| super::invocation::replace(&resolve(ty), &replacements);
+        self.ty = close(&self.ty);
         for required in &mut self.obligations.type_requirements {
             *required = match required {
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
-                    ty: resolve(ty),
+                    ty: close(ty),
                     origin: *origin,
                 },
                 _ => unreachable!("only outlives is deferred"),
@@ -143,7 +144,7 @@ impl TypeApplication {
         }
         let mut obligations = Obligations::for_type(program, &self.ty, span)?;
         for argument in &mut self.arguments {
-            *argument = super::invocation::replace(&resolve(argument), &replacements);
+            *argument = close(argument);
             obligations.extend(Obligations::for_type(program, argument, span)?);
         }
         let mut scope = Scope::body(function, &program.signatures[function].parameters.origins);
@@ -154,7 +155,7 @@ impl TypeApplication {
                 .flat_map(|ty| program.type_requirements(ty)),
         );
         for required in std::mem::take(&mut self.type_requirements) {
-            requirements.push(required.map(resolve, |origin| origin));
+            requirements.push(required.map(close, |origin| origin));
         }
         for required in super::parameters::expand_requirements(program, &requirements) {
             scope.require(required);

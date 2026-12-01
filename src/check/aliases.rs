@@ -317,7 +317,8 @@ impl Names<'_> {
                     ty.array_scalar()
                         || matches!(ty, Ty::ByteView(_) | Ty::TextView(_))
                         || matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
-                            if !referent.has_parameters() && !program.contains_borrow(referent))
+                            if scope.is_function_parameter(referent)
+                                || (!referent.has_parameters() && !program.contains_borrow(referent)))
                 };
                 let result = &contract.result;
                 let supported_result = result.array_scalar()

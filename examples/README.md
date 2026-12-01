@@ -40,6 +40,7 @@ growth unless allocation refusal is part of the workload.
 | [conditional_measure.vro](basics/conditional_measure.vro) | Wrap a reading with metadata; the wrapper implements `Measure` only when the reading does | `9`, `9`, `5`, `5` |
 | [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
 | [borrowed_callbacks.vro](basics/borrowed_callbacks.vro) | One comparator reused for borrowed rows with independent backing-data scopes | `1`, `0` |
+| [find_row.vro](basics/find_row.vro) | Generic search with a borrowing closure, function pointer, or named callable; reuse the query backing while keeping the selected row | `B7`, `A2`, `B7`, then `ABCBQ` without a trailing newline |
 | [search.vro](basics/search.vro) | Generic shared-slice lower-bound search with native int indexes and a borrowed comparator | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
 | [sort.vro](basics/sort.vro) | Stable sort of affine rows; retry after a comparison refuses, then search the sorted result | `4`, `0`, `2`, `11`, `12`, `30`, `40` |
 

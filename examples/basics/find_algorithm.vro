@@ -1,0 +1,11 @@
+pub fn find[origin data, T, F: for [origin call] fn(ref[call] T) -> bool](items: ref[data] Slice[T], choose: ref F) -> Option[ref[data] T] where T: origin data {
+    var i = 0
+    while i < items.len() {
+        let item = ref items[i]
+        if choose(item) {
+            return Some(item)
+        }
+        i += 1
+    }
+    None
+}

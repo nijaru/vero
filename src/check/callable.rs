@@ -203,6 +203,28 @@ fn prove(
     }
     let mut type_assumptions = enclosing_types.to_vec();
     type_assumptions.extend(destination.type_requirements.iter().cloned());
+    // Substitution can reveal actual descriptor components in a published
+    // type-outlives premise. Expose their edges within this proof; neither a
+    // phantom argument nor a source-side requirement is such a premise.
+    let outlives = type_assumptions
+        .iter()
+        .filter(|fact| matches!(fact, TypeRequirement::Outlives { .. }))
+        .cloned()
+        .collect::<Vec<_>>();
+    let Some(expanded) = super::parameters::expand_requirements_with_limit(
+        program,
+        &outlives,
+        super::aliases::MAX_EXPANDED_NODES,
+    ) else {
+        return false;
+    };
+    for fact in expanded {
+        if let TypeRequirement::Outlives { ty, origin } = fact
+            && let Some((nested, _)) = ty.borrow()
+        {
+            assumptions.require(nested, origin);
+        }
+    }
     let mut proof = Adaptation {
         program,
         constraints: assumptions.clone(),
