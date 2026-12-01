@@ -763,10 +763,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 61cc417 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 61cc417 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 61cc417 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | b935012 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | b935012 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | b935012 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `b935012`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
+passed 1,390 locked workspace tests per profile and the strict workspace,
+runtime, documentation, and CLI gates. Generic three-way quicksort preserves
+the original affine rows and prints `1\n1\n1\n2\n2\n3\n3\n`. Mutual
+recursion pops and drops two rows before propagating a refusal; it keeps the
+remaining row and its backing, with trace `66\n67\n1\n65\n`. Reversal
+preserves exclusive targets through cleanup, `44\n33\n22\n11\n`. Early
+backing mutation still rejects with B002; a cyclic opaque result still rejects
+with T010. Moving the partition helper to a sibling file in a named library
+preserves inspection JSON, declared tests, and exact native output from an
+unrelated working directory. Runtime source did not change; Miri was not rerun.
 
 At `61cc417`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
 passed 1,385 locked workspace tests per profile and the strict workspace,
