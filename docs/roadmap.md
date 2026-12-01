@@ -719,8 +719,10 @@ the writer need not be the first input. The whole diagnostic now uses that
 generic sink, including its signed decimal position. Typed decimal writers
 work with only `Write` and no heap buffer or erased dispatch. The
 [manual debug formatter](../examples/basics/debug_row.vro) uses a method-local
-writer binder and its associated error on a concrete nominal receiver. Next
-qualify opaque formatter bounds, generated and built-in implementations,
+writer binder and its associated error. The
+[summary helper](../examples/basics/debug_summary.vro) calls it through a
+bounded shared receiver and keeps the writer's exact refusal across a relay.
+Qualify loan-bearing formatter inputs, generated and built-in implementations,
 `Display`, and packs without losing the existing borrow and cleanup controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind

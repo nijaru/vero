@@ -1563,8 +1563,8 @@ A trait method may declare its own type parameters and project a member from
 one of those parameters. An override can inherit those binders and the method
 signature, or write matching binders and types. It cannot add a caller
 requirement. Calls on a known nominal receiver infer method types from ordinary
-inputs or accept them explicitly. This does not enable type-generic methods on
-an opaque trait-bounded receiver.
+inputs or accept them explicitly. On opaque trait-bounded receivers, only the
+[projected writer route](#bytes-and-builtins) below admits method type parameters.
 
 A named function can bound a type parameter with an unapplied trait. For
 example, `fn keep[I: Iterator](cursor: I) -> I { cursor }` accepts a nominal
@@ -2461,9 +2461,16 @@ can format a concrete nominal value through `debug[W: Write](self: ref Self,
 writer: mut W) -> Result[void, W.Error]`. The formatter borrows its receiver
 and uses the caller's writer slot. For a supported writer, a refusal preserves
 its actual error and backing, not a loan of the formatted value. This route
-requires a known, loan-free nominal receiver and the same finite projected
-writer layout as generic `Write`. There are no built-in `Debug` implementations,
-`Debug` derives, generic `T: Debug` calls, `Display`, or formatting packs yet.
+requires a loan-free nominal receiver and the same finite projected writer
+layout as generic `Write`. The [summary example](../examples/basics/debug_summary.vro)
+uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
+the helper borrows its first input as `ref T`, forwards its original `mut W` slot
+and returns `Result[void, W.Error]`. The dot call infers its writer type.
+The shared value must contain no loans at concrete calls or when forming a
+function pointer. Generic forwarding keeps the same writer and refusal family.
+An argument that exits cancels the invocation but not effects already performed.
+This does not cover arbitrary type-generic requirement calls, built-in
+`Debug` implementations, `Debug` derives, `Display`, or formatting packs.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.

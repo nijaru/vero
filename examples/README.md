@@ -72,7 +72,10 @@ count the rest. For a line starting with five spaces it prints `2` and `3`.
 The [manual debug formatter](basics/debug_row.vro) borrows a row with an owned
 byte buffer and reports its code and payload length. It writes through a
 `Write` sink and returns its error unchanged. The stdout caller prints
-`Row { code: 13, bytes: 1 }` followed by a newline.
+`Row { code: 13, bytes: 1 }` followed by a newline. The
+[summary helper](basics/debug_summary.vro) uses a `Debug` bound to put brackets
+around different types, writing `[ level=13 ]` and `[ revision=7 ]` on separate
+lines.
 
 ## Fixed-buffer decoding
 

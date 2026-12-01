@@ -99,6 +99,46 @@ impl BoundMethod {
         .into_arguments();
         Some((function, types, origins))
     }
+
+    /// Apply checked method-local types after inverting the implementation
+    /// head. Projections follow member identity, not override spelling or
+    /// the order in which its signature first mentioned the equation.
+    pub fn native_target(
+        self,
+        program: &CheckedProgram,
+        subject: &Ty,
+        method_types: Vec<Ty>,
+    ) -> Option<(usize, Vec<Ty>)> {
+        let (function, mut types, _) = self.select(program, subject)?;
+        let actual = &program.signatures[function].parameters;
+        assert_eq!(
+            types.len() + method_types.len(),
+            actual.types.len(),
+            "checked bound call arity"
+        );
+        if method_types.is_empty() {
+            return Some((function, types));
+        }
+        let required = &program.trait_signatures[self.requirement].parameters;
+        let written = method_types.len() - required.associated.len();
+        let required_base = required.types.len() - method_types.len();
+        let actual_base = types.len();
+        types.extend(method_types[..written].iter().cloned());
+        for mapped in &actual.associated {
+            let slot = required
+                .associated
+                .iter()
+                .find(|slot| {
+                    slot.subject - required_base == mapped.subject - actual_base
+                        && slot.trait_id == mapped.trait_id
+                        && slot.member == mapped.member
+                })
+                .expect("checked bound method projection");
+            types.push(method_types[slot.index - required_base].clone());
+        }
+        assert_eq!(types.len(), actual.types.len(), "checked bound call arity");
+        Some((function, types))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +177,7 @@ impl WritableReceiver {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectedReceiver {
+    pub independent_shared: Option<super::parameters::TypeParameter>,
     pub parameter: usize,
     pub subject: super::parameters::TypeParameter,
     pub error: super::parameters::TypeParameter,

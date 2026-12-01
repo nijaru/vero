@@ -655,12 +655,23 @@ impl Elaborator<'_> {
                     span,
                 )?
             {
-                if let Some(contract) = crate::check::traits::direct_requirement(
+                let direct = crate::check::traits::direct_requirement(
                     self.values.names,
                     self.values.program,
                     method,
                     *subject,
-                ) {
+                )
+                .map(|contract| (contract, None))
+                .or_else(|| {
+                    crate::check::traits::projected_method_requirement(
+                        self.values.program,
+                        self.values.function,
+                        method,
+                        *subject,
+                    )
+                    .map(|(contract, application)| (contract, Some(Box::new(application))))
+                });
+                if let Some((contract, projected)) = direct {
                     let slots = argument_slots(
                         &self.values.program.trait_signatures[method.requirement].params,
                         1,
@@ -669,7 +680,7 @@ impl Elaborator<'_> {
                         span,
                     )?;
                     return self.direct_bound_call(
-                        (method, contract),
+                        (method, contract, projected),
                         (receiver_ty, method_callee.span),
                         (args, slots, explicit),
                         span,
@@ -956,7 +967,11 @@ impl Elaborator<'_> {
 
     fn direct_bound_call(
         &mut self,
-        (method, contract): (crate::ir::traits::BoundMethod, crate::ir::PointerContract),
+        (method, contract, projected): (
+            crate::ir::traits::BoundMethod,
+            crate::ir::PointerContract,
+            Option<Box<crate::check::traits::AppliedProjectedMethod>>,
+        ),
         (receiver, receiver_site): (Ty, Span),
         (args, slots, explicit): (&[ast::Expr], Vec<usize>, Option<&[ast::TypeArg]>),
         span: Span,
@@ -991,6 +1006,13 @@ impl Elaborator<'_> {
             .collect::<Vec<_>>();
         let owner = Owner::TraitMethod(method.requirement);
         let declaration = self.values.program.parameters(owner);
+        if projected.is_some() && explicit.is_some() {
+            return Err(crate::source::Diagnostic::new(
+                span,
+                "T010",
+                "this bound method must infer its writer from the original slot",
+            ));
+        }
         // Only written method binders take explicit arguments. The structural
         // contract also opens elided operands and the receiver's borrow.
         if let Some(explicit) = explicit {
@@ -1026,7 +1048,7 @@ impl Elaborator<'_> {
             .iter()
             .filter_map(|parameter| {
                 let Parameter::Origin(index) = parameter else {
-                    unreachable!("trait methods only declare origin parameters")
+                    return None;
                 };
                 let origin = origins[*index];
                 (matches!(origin, Origin::Inferred { .. }) && !visible.contains(&origin))
@@ -1072,6 +1094,7 @@ impl Elaborator<'_> {
             span,
             Call::DirectBound {
                 method,
+                projected,
                 receiver: receiver_site,
                 contract: Box::new(contract),
                 origins,

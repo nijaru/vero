@@ -23,7 +23,21 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let facts = self.typing.call(span).clone();
-        if let Some(application) = self.typing.optional_use(span).cloned() {
+        let mut activation_types = Vec::new();
+        if let Some(mut application) = self.typing.optional_use(span).cloned() {
+            if matches!(
+                facts,
+                typing::Call::DirectBound {
+                    projected: Some(_),
+                    ..
+                }
+            ) {
+                // These type-outlives premises come only from opening the
+                // inferred invocation. Prepared (but cancelled) operands
+                // still validate their own types, not a never-created call loan.
+                activation_types =
+                    std::mem::take(&mut application.application.obligations.type_requirements);
+            }
             self.admit_type_use(&application)?;
         }
         match facts {
@@ -32,6 +46,7 @@ impl FunctionChecker<'_> {
             typing::Call::Bound { .. } => Err(crate::check::traits::relay_limit(span)),
             typing::Call::DirectBound {
                 method,
+                projected,
                 receiver: site,
                 contract,
                 origins,
@@ -45,7 +60,13 @@ impl FunctionChecker<'_> {
                 }
                 let mut header =
                     crate::check::call_header::CallHeader::pointer(&signature, origins);
-                if let Ty::Reference {
+                if let Some(projected) = projected {
+                    header.types = Vec::from(projected.types);
+                    header.activation_types = activation_types;
+                    header.writable_receiver = Some(
+                        crate::ir::traits::WritableReceiver::Projected(projected.effect),
+                    );
+                } else if let Ty::Reference {
                     access: Access::Exclusive,
                     referent,
                     ..
@@ -60,6 +81,7 @@ impl FunctionChecker<'_> {
                         && let Ty::Parameter(error) = **error
                     {
                         WritableReceiver::Projected(ProjectedReceiver {
+                            independent_shared: None,
                             parameter: 0,
                             subject,
                             error,

@@ -8,7 +8,9 @@ mod associated_bounds;
 mod bound_calls;
 pub(super) use bound_calls::scalar as scalar_call_type;
 mod relays;
-pub(super) use bound_calls::direct_requirement;
+pub(super) use bound_calls::{
+    AppliedProjectedMethod, direct_requirement, projected_method_requirement,
+};
 pub(super) use relays::relay_limit;
 
 use super::{FunctionDefinition, Names, Symbol, headers, parameters, types::Position, well_formed};

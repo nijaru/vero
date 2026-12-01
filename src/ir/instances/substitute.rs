@@ -205,8 +205,8 @@ impl Substitute<'_> {
                 let target = match target {
                     Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
                     Call::Bound(method) => {
-                        let (id, applied, _) = method
-                            .select(self.program, &self.arguments[method.subject])
+                        let (id, applied) = method
+                            .native_target(self.program, &self.arguments[method.subject], types)
                             .expect("selected bound dependency in native closure");
                         types = applied;
                         Call::Function(self.builder.id(id, &types))

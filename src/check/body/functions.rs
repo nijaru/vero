@@ -534,6 +534,19 @@ impl FunctionChecker<'_> {
             facts.types.clone(),
             facts.origins.clone(),
         );
+        if let Some(crate::ir::traits::WritableReceiver::Projected(effect)) =
+            header.writable_receiver
+            && effect.independent_shared.is_some_and(|parameter| {
+                self.program
+                    .contains_borrow(&header.ty(&Ty::Parameter(parameter)))
+            })
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "a projected writer function value needs a loan-free shared value",
+            ));
+        }
         if facts
             .types
             .iter()
@@ -932,6 +945,9 @@ impl FunctionChecker<'_> {
             });
         }
         self.activate_call_operands(&mut values)?;
+        for requirement in &header.activation_types {
+            self.inference.require_type(requirement, span);
+        }
         self.deliver_staged_arguments(staged_preparations);
         let argument_at = |slot| delivery.get(slot).copied().unwrap_or(slot);
         for (id, parameter) in signature.params.iter().enumerate() {

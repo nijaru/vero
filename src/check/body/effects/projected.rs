@@ -30,6 +30,20 @@ impl FunctionChecker<'_> {
             &header.signature.params[parameter].ty,
             receiver,
         );
+        if let Some(shared) = effect.independent_shared {
+            let value = self.inference.ty(&header.ty(&Ty::Parameter(shared)));
+            let carried = self.program.traits.writable_receivers.get(&self.function).is_some_and(|effect| {
+                matches!(effect, WritableReceiver::Projected(outer)
+                    if outer.independent_shared.is_some_and(|parameter| value == Ty::Parameter(parameter)))
+            });
+            if !carried && self.program.contains_borrow(&value) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "a projected writer call needs a loan-free shared value",
+                ));
+            }
+        }
         if self
             .exposed_receiver(effect.subject, &inputs, span)?
             .is_some()
@@ -51,7 +65,8 @@ impl FunctionChecker<'_> {
         };
         if applied_subject != Ty::Parameter(outer.subject)
             || applied_error != Ty::Parameter(outer.error)
-            || effect.method != outer.method
+            || effect.method.trait_id != outer.method.trait_id
+            || effect.method.requirement != outer.method.requirement
         {
             return Err(Diagnostic::new(
                 span,
@@ -68,7 +83,7 @@ impl FunctionChecker<'_> {
                 parameter: outer.error,
                 alternatives: Default::default(),
                 policy_result: false,
-                bound_results: [effect.method].into(),
+                bound_results: [outer.method].into(),
                 indexed_error: false,
                 exposure: Exposure::Full,
                 positions: [Position::Expression(span, path)].into(),

@@ -102,12 +102,16 @@ pub(in crate::check) fn direct_requirement(
     if let Some((index, parameter)) = associated {
         types[index] = Ty::Parameter(parameter);
     }
+    Some(bind_requirement(required, owner, &types))
+}
+
+fn bind_requirement(required: &Signature, owner: Owner, types: &[Ty]) -> PointerContract {
     let count = required.parameters.origins.len();
     let origins = (0..count)
         .map(|index| Origin::Parameter { owner, index })
         .collect::<Vec<_>>();
-    let substitution = Substitution::for_owner(owner, &types, &origins);
-    Some(PointerContract::bind(
+    let substitution = Substitution::for_owner(owner, types, &origins);
+    PointerContract::bind(
         owner,
         count,
         required.bounds.clone(),
@@ -122,6 +126,83 @@ pub(in crate::check) fn direct_requirement(
             .map(|p| substitution.ty(&p.ty))
             .collect(),
         substitution.ty(&required.result),
+    )
+}
+
+#[derive(Clone)]
+pub(in crate::check) struct AppliedProjectedMethod {
+    pub types: [Ty; 2],
+    pub effect: ProjectedReceiver,
+}
+
+/// A shared receiver with a separate method-local writer may relay that
+/// writer's projected error. The writer is fixed by the caller's exact
+/// writable interface, not by an equality inferred from the error payload.
+pub(in crate::check) fn projected_method_requirement(
+    program: &CheckedProgram,
+    caller: usize,
+    method: BoundMethod,
+    subject: TypeParameter,
+) -> Option<(PointerContract, AppliedProjectedMethod)> {
+    let WritableReceiver::Projected(outer) = *program.traits.writable_receivers.get(&caller)?
+    else {
+        return None;
+    };
+    if outer.independent_shared != Some(subject) {
+        return None;
+    }
+    let required = &program.trait_signatures[method.requirement];
+    let owner = Owner::TraitMethod(method.requirement);
+    let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
+    let [receiver, writer] = required.params.as_slice() else {
+        return None;
+    };
+    let [slot] = required.parameters.associated.as_slice() else {
+        return None;
+    };
+    let [crate::ir::parameters::Parameter::Type(1)] = required.parameters.order.as_slice() else {
+        return None;
+    };
+    let outer_slot = &program.signatures[caller].parameters.associated[0];
+    let receiver_origin = receiver.ty.borrow()?.0;
+    let writer_origin = writer.ty.borrow()?.0;
+    let invocation_origin =
+        |origin| matches!(origin, Origin::Parameter { owner: binder, .. } if binder == owner);
+    if slot.subject != 1
+        || slot.index != 2
+        || slot.trait_id != outer_slot.trait_id
+        || slot.member != outer_slot.member
+        || required.parameters.types.len() != 3
+        || required.parameters.origins.len() != 2
+        || required.bounds.iter().next().is_some()
+        || !matches!(&receiver.ty, Ty::Reference { access: Access::Shared, referent, .. }
+            if **referent == rigid(0))
+        || !matches!(&writer.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
+            if **referent == rigid(1))
+        || receiver_origin == writer_origin
+        || !invocation_origin(receiver_origin)
+        || !invocation_origin(writer_origin)
+        || required.type_requirements.iter().any(|requirement| {
+            matches!(requirement, TypeRequirement::Outlives { ty, origin }
+                if !(*ty == rigid(0) && *origin == receiver_origin
+                    || *ty == rigid(1) && *origin == writer_origin))
+        })
+        || !matches!(&required.result, Ty::Result(ok, err)
+            if **ok == Ty::Unit && **err == rigid(2))
+    {
+        return None;
+    }
+    let types = [Ty::Parameter(outer.subject), Ty::Parameter(outer.error)];
+    let applied = [Ty::Parameter(subject), types[0].clone(), types[1].clone()];
+    Some((
+        bind_requirement(required, owner, &applied),
+        AppliedProjectedMethod {
+            types,
+            effect: ProjectedReceiver {
+                parameter: 1,
+                ..outer
+            },
+        },
     ))
 }
 
@@ -229,22 +310,52 @@ impl Names<'_> {
         signature: &Signature,
     ) -> Option<ProjectedReceiver> {
         let owner = Owner::Function(function);
-        let subject = TypeParameter { owner, index: 0 };
-        let parameter = signature.params.iter().position(|param| {
-            matches!(&param.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
-                if **referent == Ty::Parameter(subject))
-        })?;
         let [slot] = signature.parameters.associated.as_slice() else {
             return None;
+        };
+        let subject = TypeParameter {
+            owner,
+            index: slot.subject,
+        };
+        let mut writer_slots = signature
+            .params
+            .iter()
+            .enumerate()
+            .filter_map(|(index, param)| {
+                matches!(&param.ty, Ty::Reference { access: Access::Exclusive, referent, .. }
+                if **referent == Ty::Parameter(subject))
+                .then_some(index)
+            });
+        let parameter = writer_slots.next()?;
+        if writer_slots.next().is_some() {
+            return None;
+        }
+        let independent_shared = match signature.params.first().map(|p| &p.ty) {
+            Some(Ty::Reference {
+                access: Access::Shared,
+                referent,
+                ..
+            }) => match **referent {
+                Ty::Parameter(other) if other.owner == owner && other != subject => Some(other),
+                _ => None,
+            },
+            _ => None,
         };
         let error = TypeParameter {
             owner,
             index: slot.index,
         };
-        if signature.parameters.types.len() != 2
-            || slot.subject != 0
+        let inherited = signature.implementation.map_or(0, |implementation| {
+            program.implementations[implementation]
+                .parameters
+                .types
+                .len()
+        });
+        if signature.parameters.types.len()
+            != inherited + 2 + usize::from(independent_shared.is_some())
             || !signature.params.iter().enumerate().all(|(index, arg)| {
                 index == parameter
+                    || (index == 0 && independent_shared.is_some())
                     || scalar(&arg.ty)
                     || matches!(arg.ty, Ty::ByteView(_) | Ty::TextView(_))
                     // A shared nominal receiver with no embedded loans is
@@ -262,13 +373,14 @@ impl Names<'_> {
             let method = BoundMethod {
                 trait_id: slot.trait_id,
                 requirement: id,
-                subject: 0,
+                subject: subject.index,
             };
             let contract = direct_requirement(self, program, method, subject)?;
             (contract.result == signature.result).then_some(method)
         });
         let method = selected.next()?;
         selected.next().is_none().then_some(ProjectedReceiver {
+            independent_shared,
             parameter,
             subject,
             error,

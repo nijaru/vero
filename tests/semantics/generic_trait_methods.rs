@@ -3,6 +3,7 @@ use std::process::Command;
 use vero::check_source;
 
 const DEBUG_ROW: &str = include_str!("../../examples/basics/debug_row.vro");
+const DEBUG_SUMMARY: &str = include_str!("../../examples/basics/debug_summary.vro");
 const REFUSAL: &str = include_str!("../fixtures/traits/generic_debug_refusal.vro");
 
 fn run(source: &str, stdout: &[u8]) {
@@ -74,10 +75,101 @@ fn an_inherited_generic_debug_method_can_use_a_closed_nominal_receiver() {
 
 #[test]
 fn generic_debug_preserves_the_sinks_projected_refusal_not_the_input() {
-    run(REFUSAL, b"3\n4\nXYZ\nA\nAaBb");
+    preserves_refusal(REFUSAL);
+}
+
+#[test]
+fn bound_debug_selects_each_head_and_cancels_before_invocation() {
+    let expected = b"[ level=13 ]\n[ revision=7 ]\n";
+    run(DEBUG_SUMMARY, expected);
+    let through_pointer = DEBUG_SUMMARY.replace("stdout, Write", "stdout, Stdout, Write").replace(
+        "    summarize(gauge, mut writer)?",
+        "    let selected: fnptr(ref Gauge, mut Stdout) -> Result[void, IoError] = summarize[Gauge, Stdout]\n    selected(ref gauge, mut writer)?",
+    );
+    run(&through_pointer, expected);
+    let source = DEBUG_SUMMARY
+        .replace(
+            "struct Gauge {",
+            r#"
+fn cancel[T: Debug, W: Write](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    value.debug({ return writer.write_all(b"cancelled\n") })
+}
+
+struct Gauge {"#,
+        )
+        .replace(
+            "    summarize(gauge",
+            "    cancel(gauge, mut writer)?\n    summarize(gauge",
+        );
+    run(&source, &[b"cancelled\n", expected.as_slice()].concat());
+}
+
+#[test]
+fn bound_debug_refusal_survives_a_reordered_generic_relay() {
+    let source = REFUSAL
+        .replace(
+            "struct Duplex",
+            r#"
+fn format[T: Debug, W: Write](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    writer.write_all(b"[")?
+    value.debug(writer)?
+    writer.write_all(b"]")
+}
+
+fn relay[W: Write, T: Debug](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    format(value, writer)
+}
+
+struct Duplex"#,
+        )
+        .replace("row.debug(mut writer)", "relay(ref row, mut writer)");
+    preserves_refusal(&source);
+}
+
+#[test]
+fn projected_bound_debug_does_not_open_a_borrowed_opaque_input() {
+    let source = DEBUG_SUMMARY.replace("fn main() -> Result[void, IoError] {", r#"
+struct Borrowed[origin data] { payload: ByteView[origin data] }
+impl [origin data] Debug for Borrowed[origin data] {
+    fn debug(self, writer) { .Ok }
+}
+
+fn main() -> Result[void, IoError] {"#).replace(
+        "    summarize(saved, mut writer)",
+        "    let item = Borrowed {payload: saved.payload.view()}\n    summarize(item, mut writer)",
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("shared receiver aperture");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error.message.contains("loan-free shared value"),
+        "{error:?}"
+    );
+
+    let pointer = source.replace("stdout, Write", "stdout, Stdout, Write").replace(
+        "    let item = Borrowed {payload: saved.payload.view()}\n    summarize(item, mut writer)",
+        r#"    let item: Borrowed[origin static] = Borrowed {payload: b"A"}
+    let selected: fnptr(ref Borrowed[origin static], mut Stdout) -> Result[void, IoError] = summarize[Borrowed[origin static], Stdout]
+    selected(ref item, mut writer)"#,
+    );
+    let error = check_source(&pointer)
+        .err()
+        .expect("function value aperture");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("function value needs a loan-free shared value"),
+        "{error:?}"
+    );
+}
+
+fn preserves_refusal(source: &str) {
+    run(source, b"3\n4\nXYZ\nA\nAaBb");
     for (backing, byte) in [("a", 97), ("b", 98)] {
         let grow = format!("    {backing}.push({byte}).unwrap()\n");
-        let source = REFUSAL.replace(&grow, "").replace(
+        let source = source.replace(&grow, "").replace(
             "    print_view(message)?",
             &format!("{grow}    print_view(message)?"),
         );

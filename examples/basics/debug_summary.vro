@@ -1,0 +1,41 @@
+import std.fmt.Debug
+import std.io.{stdout, Write, write_i64}
+
+fn summarize[T: Debug, W: Write](item: ref T, writer: mut W) -> Result[void, W.Error] {
+    writer.write_all(b"[ ")?
+    item.debug(writer)?
+    writer.write_all(b" ]\n")
+}
+
+struct Gauge {
+    level: i64
+}
+
+impl Debug for Gauge {
+    fn debug(self, writer) {
+        writer.write_all(b"level=")?
+        write_i64(writer, self.level)
+    }
+}
+
+struct Revised[Kind] {
+    revision: i64
+    payload: Bytes
+}
+
+impl [Kind] Debug for Revised[Kind] {
+    fn debug[Sink: Write](self, writer: mut Sink) -> Result[void, Sink.Error] {
+        writer.write_all(b"revision=")?
+        write_i64(writer, self.revision)
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var payload = Bytes.new()
+    payload.push(b'A').unwrap()
+    let saved = Revised[Gauge] {revision: 7, payload}
+    let gauge = Gauge {level: 13}
+    var writer = stdout()
+    summarize(gauge, mut writer)?
+    summarize(saved, mut writer)
+}

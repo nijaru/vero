@@ -51,6 +51,7 @@ pub(super) enum Call {
     },
     DirectBound {
         method: ir::traits::BoundMethod,
+        projected: Option<Box<super::traits::AppliedProjectedMethod>>,
         receiver: Span,
         contract: Box<ir::PointerContract>,
         origins: Vec<Origin>,

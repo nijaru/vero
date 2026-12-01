@@ -24,6 +24,7 @@ pub(super) struct CallHeader<'a> {
     pub types: Vec<Ty>,
     pub origins: Vec<Origin>,
     pub writable_receiver: Option<crate::ir::traits::WritableReceiver>,
+    pub activation_types: Vec<crate::ir::parameters::TypeRequirement>,
     destruction: bool,
 }
 
@@ -196,6 +197,7 @@ impl<'a> CallHeader<'a> {
             types,
             origins,
             writable_receiver: program.traits.writable_receivers.get(&function).copied(),
+            activation_types: vec![],
             destruction: false,
         }
     }
@@ -335,6 +337,7 @@ impl<'a> CallHeader<'a> {
             types: vec![],
             origins,
             writable_receiver: None,
+            activation_types: vec![],
             destruction: false,
         }
     }

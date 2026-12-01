@@ -82,8 +82,10 @@ impl Instances {
                         call_types.iter().map(close).collect::<Result<_, _>>()?,
                     ),
                     Edge::Bound(method) => {
-                        let (target, actuals, _) = method
-                            .select(program, &arguments[method.subject])
+                        let method_types =
+                            call_types.iter().map(close).collect::<Result<_, _>>()?;
+                        let (target, actuals) = method
+                            .native_target(program, &arguments[method.subject], method_types)
                             .ok_or_else(|| {
                                 "missing trait implementation in a native instance".to_owned()
                             })?;
