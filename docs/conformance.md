@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f19297a | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | f19297a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 049bdd1 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 049bdd1 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `049bdd1`, both arm64 routes passed 1,345 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [indentation cursor](../examples/basics/indentation.vro) advances the
+same closure across calls to a generic helper with an inspected `F: mut fn()`
+bound. Five spaces print `2\n3\n`; empty input and one space print `0\n0\n`
+and `1\n0\n`. Early growth of the input rejects with B002; growth after the
+cursor's last call leaves output unchanged. The
+[callable tests](../tests/semantics/mutable_callable_bounds.rs) cover nominal,
+closure, and function-pointer arguments, cancellation before invocation, and
+both possible retained backings after permutation through the writable receiver.
+The supported inputs and effects remain [bounded](language.md#mutable-callable-bounds).
+Native Linux x86-64 was not rerun; its full checkpoint remains `da3c98d`.
+Runtime source did not change; Miri was not rerun.
 
 At `f19297a`, both arm64 routes passed 1,342 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
