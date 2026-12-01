@@ -763,10 +763,18 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f2c0795 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, formatting affine rows with borrowed labels, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | f2c0795 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | f2c0795 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | aae464e | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | aae464e | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | aae464e | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `aae464e`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
+passed 1,384 locked workspace tests per profile and the strict workspace,
+runtime, documentation, and CLI gates. A library with an entry below an empty
+export root checks by itself; both module and member imports report N004 at the
+import and explain why changing only `entry` will not fix it. Setting the export
+root to the library's source directory produces exactly `42\n` from an unrelated
+working directory. Runtime source did not change; Miri was not rerun.
 
 At `f2c0795`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
 passed 1,383 locked workspace tests per profile and the strict workspace,
