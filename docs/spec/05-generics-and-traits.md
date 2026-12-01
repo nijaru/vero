@@ -91,7 +91,7 @@ pub trait Debug {
 | `Equal` | Compares variant tag then active fields left-to-right, short-circuiting on mismatch. |
 | `Order` | Requires `Equal` in the same derive set. Compares variant ordinal then active fields lexicographically; generates matching `PartialOrder`. Floats are excluded (`PartialOrder` only). |
 | `Hash` | Requires `Equal` in the same derive set. Hashes variant ordinal (8-byte LE) then active fields in declaration order. Equal values produce identical byte streams; floats are excluded. |
-| `Debug` | Streams compact UTF-8 representation (`Type { field: val }`, `Type.Case(...)`) to any `io.Write` sink with zero heap allocation. Private fields are formatted; use a manual impl for redaction. |
+| `Debug` | Streams compact UTF-8 representation (`Type { field: val }`, `Type.Case`, `Type.Case(payload)`, `Type.Case { field: val }`) to any `io.Write` sink with zero heap allocation. Private fields are formatted; use a manual impl for redaction. |
 
 `Default` and `TryClone` are intentionally excluded from `@derive`: default values are domain choices, and fallible error aggregation is API policy. Standard container `TryClone` implementations (`List`, `Box`, `Text`) guarantee non-aborting OOM refusal without allocating the error; a bare generic `T: TryClone` bound alone specifies only the fallible signature unless paired with an operational guarantee.
 

@@ -83,7 +83,9 @@ The [derived formatter](basics/derived_debug.vro) prints
 `Report { reading: Reading { code: 42, ready: true }, total: -7 }` without
 handwritten formatting for either record. The [typed error example](basics/derived_error.vro)
 recovers from a rejected byte with `catch` and prints `DigitError.Empty` or
-`DigitError.Invalid(65)` through the enum's derived formatter.
+`DigitError.Invalid(65)` through the enum's derived formatter. The
+[named diagnostic example](basics/derived_diagnostic.vro) reports the row and
+both widths without a handwritten formatter.
 
 ## Fixed-buffer decoding
 

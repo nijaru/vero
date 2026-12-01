@@ -373,10 +373,6 @@ impl Debug for Report { fn debug(self, writer) { .Ok } }
     for source in [
         ("@derive(Debug) struct Report[T] { value: T }", "Debug"),
         ("@derive(Debug) enum Report[T] { Done(T) }", "Debug"),
-        (
-            "@derive(Debug) enum Report { Done { at: int } }",
-            "Done { at: int }",
-        ),
     ] {
         let (source, highlighted) = source;
         let error = check_source(source).err().expect("unsupported derive");
@@ -461,6 +457,77 @@ fn derived_debug_returns_the_refusing_sink_owned_value() {
         include_str!("../fixtures/traits/derived_owned_refusal.vro"),
         b"2\nR!",
     );
+}
+
+#[test]
+fn derived_debug_streams_active_named_fields_in_declaration_order() {
+    run(
+        include_str!("../../examples/basics/derived_diagnostic.vro"),
+        b"3\nRowError.Empty\nRowError.WrongWidth { row: 4, expected: 3, found: 2 }\n",
+    );
+
+    let source =
+        "struct Missing {}\n@derive(Debug) enum Report { Done, Fault { at: int, cause: Missing } }";
+    let error = check_source(source)
+        .err()
+        .expect("missing named payload Debug");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("no applicable implementation of Debug.debug")
+    );
+    assert_eq!(&source[error.span.start..error.span.end], "cause: Missing");
+
+    run(
+        r#"
+import std.fmt.Debug
+import std.io.{stdout, Write}
+
+@derive(Debug)
+struct Position { offset: int }
+impl Drop for Position {
+    fn drop(self) { let _ = print_int(self.offset + 100) }
+}
+
+@derive(Debug)
+enum ParseError { Empty {}, Invalid { position: Position, code: u8 } }
+
+fn main() -> Result[void, IoError] {
+    let empty: ParseError = .Empty {}
+    let failure: ParseError = .Invalid {code: 65, position: Position {offset: 7}}
+    var output = stdout()
+    empty.debug(mut output)?
+    output.write_all(b"\n")?
+    failure.debug(mut output)?
+    output.write_all(b"\n")?
+    let .Invalid {position, code: _} = failure else { return Ok(()) }
+    print_int(position.offset)?
+    drop(position)
+    print_int(27)
+}
+"#,
+        b"ParseError.Empty {}\nParseError.Invalid { position: Position { offset: 7 }, code: 65 }\n7\n107\n27\n",
+    );
+}
+
+#[test]
+fn derived_named_debug_preserves_the_actual_writer_refusal() {
+    let source = REFUSAL
+        .replace(
+            "struct Duplex",
+            "@derive(Debug)\nenum ParseError { Empty, Invalid { code: i64, ready: bool } }\n\nstruct Duplex",
+        )
+        .replace(
+            "self.attempts == 4",
+            "self.attempts == 4 and input.len() == 4 and input.at(0) == b't'",
+        )
+        .replace(
+            "let result = row.debug(mut writer)",
+            "let fault: ParseError = .Invalid {ready: true, code: row.code}\n        let result = fault.debug(mut writer)",
+        );
+    run(&source, b"3\n4\nXYZ\nA\nAaBb");
+    retains_both_writer_backings(&source);
 }
 
 fn preserves_refusal(source: &str) {

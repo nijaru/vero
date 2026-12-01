@@ -48,8 +48,7 @@ A required block or immediately associated else may start on the next line.
 `@derive` and `@must_use` go before a struct or enum declaration, before `pub`
 when present. They may appear in either order. `@derive` takes a nonempty
 comma-separated list of distinct entries. `Copy` works on structs and enums;
-`Debug` works on non-generic records and non-generic enums with unit or
-positional variants. `Equal` is recognized but not yet supported. `@must_use` takes no arguments. An unused expression statement of
+`Debug` works on non-generic records and enums. `Equal` is recognized but not yet supported. `@must_use` takes no arguments. An unused expression statement of
 a marked nominal type (or an alias of one) is an error; the marker does not propagate
 through fields or generic substitution. Other unused inhabited non-void,
 non-`never` expression statements report W001. Use `let _ =` to explicitly discard
@@ -2492,11 +2491,12 @@ refusal. It uses the same checked calls as a manual implementation, without
 allocating a formatting buffer. Use a manual implementation to hide fields;
 adding one alongside the derive is a coherence error.
 
-Non-generic enums with unit or positional variants use the same derive. It writes
-only the active variant, as `Type.Case` or `Type.Case(payload)`, without
-moving the payload. A missing payload implementation is reported at its written
-type. Generic derives, named variant derives, float formatting, ordinary numeric
-presentation of byte views, `Display`, and formatting packs are not implemented.
+Non-generic enums use the same derive. It writes only the active variant, as
+`Type.Case`, `Type.Case(payload)`, or `Type.Case { field: value }`, without
+moving the payload. Named fields print in declaration order. A missing payload
+implementation is reported at the relevant declaration. Generic derives, float
+formatting, ordinary numeric presentation of byte views, `Display`, and
+formatting packs are not implemented.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.
@@ -3063,7 +3063,7 @@ remain plain.
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is enforced on supported store and call paths, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Explicit-slot pipes use those same supported routes. Erased trait objects are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
 | Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
-| Attributes | `Equal` and broader structural derives; `@derive(Copy)`, non-generic `@derive(Debug)` on records and unit/positional enums, shallow `@must_use`, and the general unused-value warning are supported |
+| Attributes | `Equal` and broader structural derives; `@derive(Copy)`, non-generic `@derive(Debug)` on records and enums, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |

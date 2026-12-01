@@ -28,16 +28,6 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
                 ..
             } => {
                 require_closed(*site, parameters)?;
-                if let Some(named) = variants
-                    .iter()
-                    .find(|variant| matches!(variant.payload, VariantPayload::Named(_)))
-                {
-                    return Err(Diagnostic::new(
-                        named.span,
-                        "T010",
-                        "derive Debug for named variant payloads is not implemented yet",
-                    ));
-                }
                 first.get_or_insert(*site);
                 derived.push(debug_impl(source, *site, name, |b| {
                     enum_body(b, name, variants)
@@ -119,6 +109,17 @@ fn debug_impl(
 }
 
 fn record(b: &mut Builder<'_>, name: &str, fields: &[Field]) -> Block {
+    named_fields(b, name, fields, |b, _, field| {
+        b.path(&["self", &field.name])
+    })
+}
+
+fn named_fields(
+    b: &mut Builder<'_>,
+    name: &str,
+    fields: &[Field],
+    value: impl Fn(&mut Builder<'_>, usize, &Field) -> Expr,
+) -> Block {
     let start = b.fresh();
     let site = b.site;
     let mut statements = vec![];
@@ -134,7 +135,7 @@ fn record(b: &mut Builder<'_>, name: &str, fields: &[Field]) -> Block {
             };
             let prefix = b.write(prefix);
             statements.push(b.propagate(prefix));
-            let value = b.path(&["self", &field.name]);
+            let value = value(b, index, field);
             let format = b.debug(value);
             statements.push(b.propagate(format));
         }
@@ -152,25 +153,25 @@ fn enum_body(b: &mut Builder<'_>, name: &str, variants: &[Variant]) -> Block {
         .iter()
         .map(|variant| {
             b.site = variant.span;
+            let span = b.fresh();
             let path = ConstructorPath::Contextual(variant.name.clone());
-            let pattern = b.fresh();
             let label = format!("{name}.{}", variant.name);
-            let (payload, body) = match &variant.payload {
+            let (kind, body) = match &variant.payload {
                 VariantPayload::Unit => {
                     let start = b.fresh();
                     let tail = b.write(label);
-                    (None, b.block(start, vec![], tail))
+                    (
+                        PatternKind::Constructor {
+                            path,
+                            payload: None,
+                        },
+                        b.block(start, vec![], tail),
+                    )
                 }
                 VariantPayload::Positional(ty) => {
                     b.site = ty.span;
                     let payload = "$debug_payload";
-                    let binding = BindingPattern {
-                        kind: BindingPatternKind::Name {
-                            name: payload.into(),
-                            mutable: false,
-                        },
-                        span: b.fresh(),
-                    };
+                    let binding = b.binding(payload.into());
                     let start = b.fresh();
                     let prefix = b.write(format!("{label}("));
                     let prefix = b.propagate(prefix);
@@ -178,15 +179,46 @@ fn enum_body(b: &mut Builder<'_>, name: &str, variants: &[Variant]) -> Block {
                     let render = b.debug(value);
                     let render = b.propagate(render);
                     let tail = b.write(")".into());
-                    (Some(binding), b.block(start, vec![prefix, render], tail))
+                    (
+                        PatternKind::Constructor {
+                            path,
+                            payload: Some(binding),
+                        },
+                        b.block(start, vec![prefix, render], tail),
+                    )
                 }
-                VariantPayload::Named(_) => unreachable!("validated enum shape"),
+                VariantPayload::Named(fields) => {
+                    let path = Box::new(b.expr(ExprKind::ContextualCase(variant.name.clone())));
+                    let names: Vec<_> = (0..fields.len())
+                        .map(|index| format!("$debug_payload{index}"))
+                        .collect();
+                    let pattern_fields = fields
+                        .iter()
+                        .zip(&names)
+                        .map(|(field, name)| {
+                            b.site = field.span;
+                            let span = b.fresh();
+                            RecordPatternField::Field {
+                                name: field.name.clone(),
+                                pattern: b.binding(name.clone()),
+                                span,
+                            }
+                        })
+                        .collect();
+                    b.site = variant.span;
+                    let body =
+                        named_fields(b, &label, fields, |b, index, _| b.path(&[&names[index]]));
+                    (
+                        PatternKind::Record(RecordPattern {
+                            path,
+                            fields: pattern_fields,
+                        }),
+                        body,
+                    )
+                }
             };
             Arm {
-                pattern: Pattern {
-                    kind: PatternKind::Constructor { path, payload },
-                    span: pattern,
-                },
+                pattern: Pattern { kind, span },
                 guard: None,
                 body,
             }
@@ -223,6 +255,16 @@ impl Builder<'_> {
             kind: TypeExprKind::Named {
                 path: path.iter().map(|part| (*part).into()).collect(),
                 args: None,
+            },
+            span: self.fresh(),
+        }
+    }
+
+    fn binding(&mut self, name: String) -> BindingPattern {
+        BindingPattern {
+            kind: BindingPatternKind::Name {
+                name,
+                mutable: false,
             },
             span: self.fresh(),
         }
