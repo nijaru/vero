@@ -320,7 +320,12 @@ fn attributes_fail_closed_in_checking_and_formatting() {
             "Equal",
             "not implemented yet",
         ),
-        ("@derive(Debug)", "parse", "Debug", "not implemented yet"),
+        (
+            "@derive(Debug, Debug)",
+            "parse",
+            "Debug",
+            "duplicate derive entry",
+        ),
         ("@must_use(extra)", "parse", "(", "does not take arguments"),
     ] {
         let source = format!("# λ\r\n{attribute}\r\nstruct Plain{{}}\nfn main()->i64{{0}}");

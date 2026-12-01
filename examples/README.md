@@ -79,6 +79,9 @@ and `[ true ]` on separate lines; the last two use standard implementations.
 The [raw-byte formatter](basics/debug_bytes.vro) renders invalid UTF-8 as
 `b"A\xff\"\\\x0a"`. It then appends a byte to the original buffer and prints
 `6`: the adapter borrows the buffer only through its last use.
+The [derived formatter](basics/derived_debug.vro) prints
+`Report { reading: Reading { code: 42, ready: true }, total: -7 }` without
+handwritten formatting for either record.
 
 ## Fixed-buffer decoding
 

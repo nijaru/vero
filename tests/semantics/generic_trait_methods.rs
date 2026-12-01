@@ -6,6 +6,7 @@ const DEBUG_ROW: &str = include_str!("../../examples/basics/debug_row.vro");
 const DEBUG_SUMMARY: &str = include_str!("../../examples/basics/debug_summary.vro");
 const DEBUG_BYTES: &str = include_str!("../../examples/basics/debug_bytes.vro");
 const REFUSAL: &str = include_str!("../fixtures/traits/generic_debug_refusal.vro");
+const DERIVED: &str = include_str!("../../examples/basics/derived_debug.vro");
 
 fn run(source: &str, stdout: &[u8]) {
     let directory = Directory::new();
@@ -310,6 +311,92 @@ fn byte_debug_releases_the_request_but_not_a_refused_writes_backing() {
     let same_backing = source.replace("fmt.bytes(row.payload.view())", "fmt.bytes(a.view())");
     run(&same_backing, expected);
     retains_both_writer_backings(&same_backing);
+}
+
+#[test]
+fn derived_debug_formats_nested_private_fields_in_declaration_order() {
+    const OUTPUT: &[u8] = b"Report { reading: Reading { code: 42, ready: true }, total: -7 }\n";
+    run(DERIVED, OUTPUT);
+
+    let source = DERIVED
+        .replace(
+            "import std.fmt.Debug",
+            "import std.fmt as library\ntrait Debug {}",
+        )
+        .replace(
+            "report.debug(mut output)",
+            "library.Debug.debug(report, mut output)",
+        );
+    run(&source, OUTPUT);
+
+    let empty = r#"
+import std.fmt.Debug
+import std.io.{stdout, Write}
+@derive(Debug)
+struct Empty {}
+fn main() -> Result[void, IoError] {
+    var out = stdout()
+    Debug.debug(Empty {}, mut out)?
+    out.write_all(b"\n")
+}
+"#;
+    run(empty, b"Empty {}\n");
+}
+
+#[test]
+fn derived_debug_reports_written_fields_and_coherence() {
+    let source = "struct Missing {}\n@derive(Debug)\nstruct Report { code: Missing }";
+    let error = check_source(source).err().expect("missing field Debug");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("no applicable implementation of Debug.debug")
+    );
+    assert_eq!(&source[error.span.start..error.span.end], "code: Missing");
+
+    let source = r#"
+import std.fmt.Debug
+@derive(Debug)
+struct Report {}
+impl Debug for Report { fn debug(self, writer) { .Ok } }
+"#;
+    let error = check_source(source)
+        .err()
+        .expect("derive overlaps manual implementation");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(error.message.contains("overlapping trait implementation"));
+    assert_eq!(&source[error.span.start..error.span.end], "Debug");
+    assert_eq!(error.related.len(), 1);
+    assert!(source[error.related[0].span.start..].starts_with("impl Debug for Report"));
+
+    for source in [
+        "@derive(Debug) struct Report[T] { value: T }",
+        "@derive(Debug) enum Report { Done }",
+    ] {
+        let error = check_source(source).err().expect("unsupported derive");
+        assert_eq!(error.code, "T010", "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "Debug");
+    }
+}
+
+#[test]
+fn derived_debug_preserves_a_field_write_refusal() {
+    let source = REFUSAL
+        .replace(
+            "struct Duplex",
+            "@derive(Debug)\nstruct Report { code: i64, ready: bool }\n\nstruct Duplex",
+        )
+        .replace(
+            "self.attempts == 4",
+            "self.attempts == 4 and input.len() == 4 and input.at(0) == b't'",
+        )
+        .replace(
+            "let result = row.debug(mut writer)",
+            "let result = Report {code: row.code, ready: true}.debug(mut writer)",
+        );
+    // Prefix, code, and the second field label succeed; writing true refuses.
+    preserves_refusal(&source);
 }
 
 fn preserves_refusal(source: &str) {

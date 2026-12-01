@@ -140,6 +140,7 @@ pub struct Module {
 
 // Not a source identifier. Only the parser can introduce this import.
 pub(crate) const ITERATION_MODULE: &str = "$iteration";
+pub(crate) const DERIVE_DEBUG_MODULE: &str = "$derive_debug";
 
 #[derive(Clone, Debug)]
 pub struct Import {
@@ -176,6 +177,7 @@ pub enum Decl {
         public: bool,
         must_use: bool,
         copy: bool,
+        debug: Option<Span>,
         parameters: Vec<TypeArg>,
         bounds: Vec<GenericBound>,
         fields: Vec<Field>,

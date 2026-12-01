@@ -126,6 +126,7 @@ pub(crate) fn check_modules(
                     (name, *span, Symbol::Alias(id), *public)
                 }
                 ast::Decl::Record {
+                    debug: _,
                     name,
                     public,
                     must_use,

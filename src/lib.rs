@@ -117,7 +117,7 @@ impl Compilation {
 /// compile(), which resolves their explicit source graph.
 pub fn check_source(text: &str) -> source::Result<CheckedProgram> {
     let graph = load::memory(text)?;
-    check::check(&graph.inputs)
+    check::check(&graph.inputs).map_err(|error| source::written_diagnostic(&graph.sources, error))
 }
 
 /// Check a file and its imports, including library roots without main.

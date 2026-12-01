@@ -512,7 +512,7 @@ impl<'a> Parser<'a> {
             } else {
                 let start = self.peek().span;
                 let attribute = self.attribute_name();
-                let (must_use, copy) = self.nominal_attributes()?;
+                let (must_use, copy, debug) = self.nominal_attributes()?;
                 let public = self.eat(&Kind::Pub).is_some();
                 self.newlines();
                 if let Some(name) = attribute
@@ -526,7 +526,14 @@ impl<'a> Parser<'a> {
                 }
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public, false)?),
-                    Kind::Struct => self.record_decl(start, public, must_use, copy)?,
+                    Kind::Struct => self.record_decl(start, public, must_use, copy, debug)?,
+                    Kind::Enum if debug.is_some() => {
+                        return Err(Diagnostic::new(
+                            debug.unwrap(),
+                            "T010",
+                            "derive Debug for enums is not implemented yet",
+                        ));
+                    }
                     Kind::Enum => self.enum_decl(start, public, must_use, copy)?,
                     Kind::Type => self.alias_decl(start, public)?,
                     Kind::Trait => self.trait_decl(start, public)?,
@@ -552,12 +559,17 @@ impl<'a> Parser<'a> {
         Ok(module)
     }
 
-    fn nominal_attributes(&mut self) -> Result<(bool, bool)> {
+    fn nominal_attributes(&mut self) -> Result<(bool, bool, Option<Span>)> {
         let mut must_use = false;
-        let mut copy = false;
+        let mut derive_seen = false;
+        let mut derivations = (false, None);
         while let Some(name) = self.attribute_name() {
             let derive = self.at(&Kind::Derive);
-            let flag = if derive { &mut copy } else { &mut must_use };
+            let flag = if derive {
+                &mut derive_seen
+            } else {
+                &mut must_use
+            };
             let marker = self.bump().span;
             if *flag {
                 return Err(Diagnostic::new(
@@ -569,19 +581,20 @@ impl<'a> Parser<'a> {
             *flag = true;
             self.newlines();
             if derive {
-                self.derives()?;
+                derivations = self.derives()?;
             } else if self.at(&Kind::LParen) {
                 return Err(self.error("@must_use does not take arguments"));
             }
             self.newlines();
         }
-        Ok((must_use, copy))
+        Ok((must_use, derivations.0, derivations.1))
     }
 
-    fn derives(&mut self) -> Result<()> {
+    fn derives(&mut self) -> Result<(bool, Option<Span>)> {
         self.expect(&Kind::LParen, "'(' after @derive")?;
         self.newlines();
         let mut copy = false;
+        let mut debug = None;
         loop {
             let Kind::Ident(name) = self.peek().kind else {
                 return Err(self.error("expected a derive entry (Copy, Equal, or Debug)"));
@@ -593,7 +606,12 @@ impl<'a> Parser<'a> {
                     None
                 }
                 "Copy" => Some("duplicate derive entry Copy".into()),
-                "Equal" | "Debug" => Some(format!("derive {name} is not implemented yet")),
+                "Debug" if debug.is_none() => {
+                    debug = Some(span);
+                    None
+                }
+                "Debug" => Some("duplicate derive entry Debug".into()),
+                "Equal" => Some(format!("derive {name} is not implemented yet")),
                 _ => Some(format!("unknown derive entry {name}")),
             };
             if let Some(message) = message {
@@ -609,7 +627,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(&Kind::RParen, "',' or ')' after derive entry")?;
-        Ok(())
+        Ok((copy, debug))
     }
 
     fn trait_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
@@ -924,6 +942,7 @@ impl<'a> Parser<'a> {
         public: bool,
         must_use: bool,
         copy: bool,
+        debug: Option<Span>,
     ) -> Result<Decl> {
         self.bump(); // struct
         self.newlines();
@@ -939,6 +958,7 @@ impl<'a> Parser<'a> {
             public,
             must_use,
             copy,
+            debug,
             parameters,
             bounds,
             fields,

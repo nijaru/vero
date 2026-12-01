@@ -53,6 +53,7 @@ impl Interface {
             .map(|(file, input)| {
                 let mut imports = input.imports.clone();
                 imports.remove(crate::ast::ITERATION_MODULE);
+                imports.remove(crate::ast::DERIVE_DEBUG_MODULE);
                 Scope {
                     module: names.module_owners[file],
                     name: input.name.clone(),

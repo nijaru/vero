@@ -55,6 +55,7 @@ pub type Result<T> = std::result::Result<T, Diagnostic>;
 pub struct Source {
     pub path: PathBuf,
     text: String,
+    generated: Vec<Span>,
     index: OnceLock<Index>,
 }
 
@@ -63,12 +64,34 @@ impl Source {
         Self {
             path: path.into(),
             text: text.into(),
+            generated: vec![],
             index: OnceLock::new(),
         }
     }
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Generated AST nodes need distinct checker sites, even when they all
+    /// report to one written field. Reserve zero-width sites after EOF.
+    pub(crate) fn generated_site(&mut self, written: Span) -> Span {
+        debug_assert!(written.end <= self.text.len());
+        self.generated.push(written);
+        let offset = self.text.len() + self.generated.len();
+        Span {
+            source: written.source,
+            start: offset,
+            end: offset,
+        }
+    }
+
+    fn written(&self, span: Span) -> Span {
+        if span.start <= self.text.len() {
+            span
+        } else {
+            self.generated[span.start - self.text.len() - 1]
+        }
     }
 
     // Ingested text is immutable, so diagnostics and native trap labels share
@@ -183,6 +206,7 @@ impl<'a> Renderer<'a> {
 
     fn excerpt(&self, rendered: &mut String, span: Span) {
         let source = &self.sources[span.source];
+        let span = source.written(span);
         let text = &source.text;
         let index = source.index();
         let (line, caret_column) = index.position(text, span.start);
@@ -236,9 +260,17 @@ pub fn render(sources: &[Source], diagnostic: &Diagnostic) -> String {
     Renderer::new(sources).render(diagnostic)
 }
 
+pub(crate) fn written_diagnostic(sources: &[Source], mut error: Diagnostic) -> Diagnostic {
+    error.span = sources[error.span.source].written(error.span);
+    for related in &mut error.related {
+        related.span = sources[related.span.source].written(related.span);
+    }
+    error
+}
+
 pub(crate) fn location(sources: &[Source], span: Span) -> String {
-    // Parsed/checked spans always refer to one ingested source, at UTF-8 boundaries.
     let source = &sources[span.source];
+    let span = source.written(span);
     let index = source.index();
     let line = index.lines.partition_point(|&start| start <= span.start) - 1;
     let column = span.start - index.lines[line];
@@ -262,6 +294,27 @@ mod tests {
                 "message",
             ),
         )
+    }
+
+    #[test]
+    fn generated_sites_have_distinct_identity_and_written_locations() {
+        let mut source = Source::new("derive.vro", "# é\nfield: Value");
+        let field = Span {
+            source: 0,
+            start: 5,
+            end: 17,
+        };
+        let a = source.generated_site(field);
+        let b = source.generated_site(field);
+        assert_ne!(a, b);
+        let sources = [source];
+        let error = Diagnostic::new(a, "T001", "missing field implementation")
+            .related(b, "same generated field");
+        assert_eq!(location(&sources, a), "derive.vro:2:1");
+        assert!(render(&sources, &error).contains("  2 | field: Value\n    | ^^^^^^^^^^^^"));
+        let mapped = written_diagnostic(&sources, error);
+        assert_eq!(mapped.span, field);
+        assert_eq!(mapped.related[0].span, field);
     }
 
     #[test]

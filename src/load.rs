@@ -1,6 +1,8 @@
 //! Owns the complete file/embedded source graph and its module identities.
 use crate::source::{Diagnostic, Span};
 use crate::{ast, check, lexer, parser, source, stdlib};
+
+mod derives;
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
@@ -17,9 +19,9 @@ pub(crate) struct Graph {
 }
 
 pub(crate) fn memory(text: &str) -> source::Result<Graph> {
-    let syntax = parser::parse(text, 0)?;
     let mut loader = Loader::default();
     loader.sources.push(source::Source::new("<main>", text));
+    let syntax = parse_input(&mut loader.sources[0], 0)?;
     loader.inputs.push(None);
     let imports = loader.standard_imports(&syntax)?;
     let member_roots = loader.standard_member_roots(&syntax)?;
@@ -744,7 +746,7 @@ impl Loader {
         self.paths.insert(path.clone(), id);
         self.sources.push(source::Source::new(path.clone(), text));
         self.inputs.push(None);
-        let syntax = parser::parse(self.sources[id].text(), id)
+        let syntax = parse_input(&mut self.sources[id], id)
             .map_err(|error| source::render(&self.sources, &error))?;
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
@@ -876,7 +878,7 @@ impl Loader {
         self.standard.insert(module, id);
         self.sources.push(module.source());
         self.inputs.push(None);
-        let syntax = parser::parse(self.sources[id].text(), id)?;
+        let syntax = parse_input(&mut self.sources[id], id)?;
         let imports = self.standard_imports(&syntax)?;
         let member_roots = self.standard_member_roots(&syntax)?;
         self.inputs[id] = Some(check::Input {
@@ -948,11 +950,18 @@ fn standard_module(names: &[String], span: Span) -> source::Result<stdlib::Modul
     })
 }
 
+fn parse_input(source: &mut source::Source, id: usize) -> source::Result<ast::Module> {
+    let mut syntax = parser::parse(source.text(), id)?;
+    derives::elaborate(&mut syntax, source)?;
+    Ok(syntax)
+}
+
 fn import_alias(import: &ast::Import, directories: bool) -> source::Result<&str> {
-    // The parser alone can request this alias. Do not exempt file stems from
-    // the identifier check, even if they spell the internal alias.
-    if import.alias.as_deref() == Some(ast::ITERATION_MODULE) {
-        return Ok(ast::ITERATION_MODULE);
+    // Frontend-generated aliases never come from a source identifier or file stem.
+    if let Some(alias @ (ast::ITERATION_MODULE | ast::DERIVE_DEBUG_MODULE)) =
+        import.alias.as_deref()
+    {
+        return Ok(alias);
     }
     let default = match &import.path {
         ast::ImportPath::File(path) if directories => {

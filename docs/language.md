@@ -45,9 +45,10 @@ to the body. Alias targets
 may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 
-`@derive(Copy)` and `@must_use` apply to structs and enums, before `pub` when present.
-They may appear in either order. `@derive` takes a nonempty comma-separated list of
-distinct entries; only `Copy` is implemented. `Equal` and `Debug` are recognized but
+`@derive` and `@must_use` go before a struct or enum declaration, before `pub`
+when present. They may appear in either order. `@derive` takes a nonempty
+comma-separated list of distinct entries. `Copy` works on structs and enums;
+`Debug` works on records without generic parameters. `Equal` is recognized but
 not yet supported. `@must_use` takes no arguments. An unused expression statement of
 a marked nominal type (or an alias of one) is an error; the marker does not propagate
 through fields or generic substitution. Other unused inhabited non-void,
@@ -2481,8 +2482,17 @@ using lowercase `\xNN` for octets outside printable ASCII. It streams each
 plain span directly and stops on the first writer refusal. The adapter keeps
 the original byte-view loan; the refusal keeps the writer's backing, not the
 request's. It does not copy the bytes, validate UTF-8, or change the `ByteView`
-type. Float formatting, ordinary numeric presentation of byte views,
-`Debug` derives, `Display`, and formatting packs are not implemented.
+type.
+
+`@derive(Debug)` on a non-generic record implements standard `Debug`, regardless
+of local imports or a different trait with that name. Every stored field must
+implement `Debug`. The implementation writes `Type { field: value }` in field
+declaration order, including private fields, and stops at the first writer
+refusal. It uses the same checked calls as a manual implementation, without
+allocating a formatting buffer. Use a manual implementation to hide fields;
+adding one alongside the derive is a coherence error. Generic and enum derives,
+float formatting, ordinary numeric presentation of byte views, `Display`, and
+formatting packs are not implemented.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.
@@ -3049,7 +3059,7 @@ remain plain.
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is enforced on supported store and call paths, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Explicit-slot pipes use those same supported routes. Erased trait objects are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
 | Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
-| Attributes | Checked `Equal` and `Debug` derivations; `@derive(Copy)`, shallow `@must_use`, and the general unused-value warning are supported |
+| Attributes | `Equal` and broader structural derives; `@derive(Copy)`, non-generic record `@derive(Debug)`, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
