@@ -30,6 +30,8 @@ mod option_ok_or;
 mod option_propagation;
 #[path = "semantics/option_resources.rs"]
 mod option_resources;
+#[path = "semantics/owned_list_iteration.rs"]
+mod owned_list_iteration;
 #[path = "semantics/preconditions.rs"]
 mod preconditions;
 #[path = "semantics/projected_write.rs"]

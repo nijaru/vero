@@ -839,6 +839,9 @@ type DropElement = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
 struct RawList {
     data: NonNull<u8>,
+    // Non-ZST owners initialize [head, head + len) in the allocation.
+    // ZSTs use a logical count with head == 0 and no allocation.
+    head: usize,
     len: usize,
     capacity: usize,
     element: Layout,
@@ -860,6 +863,7 @@ impl RawList {
         let data = NonNull::new(ptr::without_provenance_mut(align)).unwrap_or_else(|| trap(6));
         Self {
             data,
+            head: 0,
             len: 0,
             capacity: 0,
             element,
@@ -887,7 +891,11 @@ impl RawList {
             .checked_add(additional)
             .filter(|&n| n <= maximum)
             .ok_or(None)?;
-        if size == 0 || required <= self.capacity {
+        if size == 0 || required <= self.capacity - self.head {
+            return Ok(());
+        }
+        if required <= self.capacity {
+            self.reclaim_prefix();
             return Ok(());
         }
         let capacity = self
@@ -910,17 +918,38 @@ impl RawList {
         };
         self.data = NonNull::new(data).ok_or(Some(layout))?;
         self.capacity = capacity;
+        self.reclaim_prefix();
         Ok(())
+    }
+
+    fn reclaim_prefix(&mut self) {
+        if self.head == 0 {
+            return;
+        }
+        // SAFETY: the live range and its destination prefix are in the same
+        // allocation and may overlap. Rebase without reading any uninit slots
+        // or padding as values; the old range ceases to own any elements.
+        unsafe {
+            ptr::copy(
+                self.slot(0),
+                self.data.as_ptr(),
+                self.len * self.element.size(),
+            );
+        }
+        self.head = 0;
     }
 
     fn slot(&self, at: usize) -> *mut u8 {
         if self.element.size() == 0 {
             return self.data.as_ptr();
         }
-        // SAFETY: callers name an initialized slot (including during clear)
-        // or the reserved next push slot.
-        // The allocation layout bounds the product; stride preserves alignment.
-        unsafe { self.data.as_ptr().add(at * self.element.size()) }
+        // SAFETY: callers name a logical index in the continuing range or
+        // the reserved next push slot. The allocation bounds the displacement.
+        unsafe {
+            self.data
+                .as_ptr()
+                .add((self.head + at) * self.element.size())
+        }
     }
 
     /// # Safety
@@ -952,6 +981,13 @@ impl RawList {
                 // exclusive access and its destruction context stays valid.
                 unsafe { drop_element(self.context, self.slot(at).cast()) };
             }
+        }
+        self.head = 0;
+    }
+
+    fn retire_empty_prefix(&mut self) {
+        if self.len == 0 {
+            self.head = 0;
         }
     }
 }
@@ -1063,6 +1099,20 @@ pub unsafe extern "C" fn k_rt_list_try_push(
 /// or 1 if empty. Capacity and handle identity are unchanged.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_pop(handle: *mut c_void, out: *mut c_void) -> i64 {
+    // SAFETY: both entry points supply the same exclusive transfer contract.
+    unsafe { list_pop_end(handle, out, false) }
+}
+
+/// # Safety
+/// Same as k_rt_list_pop, but takes the first element. The remaining elements
+/// retain their order and backing allocation without any shifting.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_pop_front(handle: *mut c_void, out: *mut c_void) -> i64 {
+    // SAFETY: both entry points supply the same exclusive transfer contract.
+    unsafe { list_pop_end(handle, out, true) }
+}
+
+unsafe fn list_pop_end(handle: *mut c_void, out: *mut c_void, front: bool) -> i64 {
     if handle.is_null() {
         return 1;
     }
@@ -1073,12 +1123,16 @@ pub unsafe extern "C" fn k_rt_list_pop(handle: *mut c_void, out: *mut c_void) ->
     };
     let size = list.element.size();
     if size != 0 {
-        // SAFETY: `last` selects an initialized slot, and `out` has disjoint
-        // writable storage. Copy the representation (including padding), not
-        // ownership twice: shortening the list disarms the old slot.
-        unsafe { ptr::copy_nonoverlapping(list.slot(last), out.cast::<u8>(), size) };
+        let at = if front { 0 } else { last };
+        // SAFETY: at selects an initialized slot, and out is disjoint writable
+        // storage. Shrinking the live range disarms the original element.
+        unsafe { ptr::copy_nonoverlapping(list.slot(at), out.cast::<u8>(), size) };
+        if front {
+            list.head += 1;
+        }
     }
     list.len = last;
+    list.retire_empty_prefix();
     0
 }
 
@@ -1121,6 +1175,7 @@ pub unsafe extern "C" fn k_rt_list_remove(
         }
     }
     list.len = last;
+    list.retire_empty_prefix();
 }
 
 /// # Safety
@@ -1170,7 +1225,11 @@ pub unsafe extern "C" fn k_rt_list_data(handle: *const c_void, align: i64) -> *m
     // SAFETY: the caller lends a live initialized list without conflicting access.
     let list = unsafe { &*handle.cast::<RawList>() };
     debug_assert_eq!(list.element.align(), align as usize);
-    list.data.as_ptr().cast()
+    if list.head == 0 {
+        list.data.as_ptr().cast()
+    } else {
+        list.slot(0).cast()
+    }
 }
 
 /// # Safety
@@ -1426,6 +1485,156 @@ mod tests {
             assert_eq!(trace.get(), 124);
             dropped(context, out.as_mut_ptr().cast());
             assert_eq!(trace.get(), 1243);
+        }
+    }
+
+    #[test]
+    fn list_pop_front_reuses_storage_and_drops_only_the_remaining_range() {
+        use std::mem::{ManuallyDrop, MaybeUninit};
+
+        #[repr(C, align(32))]
+        struct Owner {
+            id: u8,
+            bytes: Box<[u8; 8]>,
+        }
+
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            // SAFETY: the test lends the trace and transfers one initialized owner.
+            let trace = unsafe { &*context.cast::<Cell<u32>>() };
+            let owner = unsafe { slot.cast::<Owner>().read() };
+            trace.set(trace.get() * 10 + u32::from(owner.id));
+        }
+
+        let trace = Cell::new(0_u32);
+        let context = (&raw const trace).cast_mut().cast();
+        let size = size_of::<Owner>() as i64;
+        let align = align_of::<Owner>() as i64;
+        let mut handle = k_rt_list_new();
+        let mut out = MaybeUninit::<Owner>::uninit();
+        // SAFETY: the owner and each transfer slot are unique and disjoint.
+        unsafe {
+            assert_eq!(k_rt_list_pop_front(handle, out.as_mut_ptr().cast()), 1);
+            let push = |handle: &mut *mut c_void, id| {
+                let owner = ManuallyDrop::new(Owner {
+                    id,
+                    bytes: Box::new([id; 8]),
+                });
+                let address = ptr::from_ref(owner.bytes.as_ref()).addr();
+                assert_eq!(
+                    k_rt_list_try_push(
+                        handle,
+                        context,
+                        size,
+                        align,
+                        Some(dropped),
+                        (&raw const owner).cast(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
+                );
+                address
+            };
+            let first = push(&mut handle, 1);
+            for id in 2..=4 {
+                push(&mut handle, id);
+            }
+            let data = k_rt_list_data(handle, align).addr();
+            let allocations = ALLOCATIONS.with(Cell::get);
+            assert_eq!(
+                refuse_allocation(0, || k_rt_list_pop_front(handle, out.as_mut_ptr().cast())),
+                0
+            );
+            assert_eq!(ALLOCATIONS.with(Cell::get), allocations);
+            assert_eq!(k_rt_list_data(handle, align).addr(), data + size as usize);
+            assert_eq!(k_rt_list_len(handle), 3);
+            assert_eq!(trace.get(), 0);
+            let item = out.assume_init_ref();
+            assert_eq!((item.id, *item.bytes), (1, [1; 8]));
+            assert_eq!(ptr::from_ref(item.bytes.as_ref()).addr(), first);
+            assert_eq!(
+                refuse_allocation(0, || k_rt_list_try_reserve(
+                    &mut handle,
+                    context,
+                    size,
+                    align,
+                    Some(dropped),
+                    2,
+                    ptr::null(),
+                    0,
+                )),
+                1
+            );
+            assert_eq!(k_rt_list_data(handle, align).addr(), data + size as usize);
+            assert_eq!(k_rt_list_len(handle), 3);
+            dropped(context, out.as_mut_ptr().cast());
+            // A successful append compacts the prefix without growing.
+            push(&mut handle, 5);
+            assert_eq!(k_rt_list_data(handle, align).addr(), data);
+            assert_eq!(k_rt_list_len(handle), 4);
+            assert_eq!(k_rt_list_pop_front(handle, out.as_mut_ptr().cast()), 0);
+            dropped(context, out.as_mut_ptr().cast());
+            assert_eq!(trace.get(), 12);
+            // Growing an offset range also preserves its order and ownership.
+            assert_eq!(
+                k_rt_list_try_reserve(
+                    &mut handle,
+                    context,
+                    size,
+                    align,
+                    Some(dropped),
+                    6,
+                    ptr::null(),
+                    0,
+                ),
+                0
+            );
+            assert_eq!((*handle.cast::<RawList>()).head, 0);
+            assert_eq!(k_rt_list_pop_front(handle, out.as_mut_ptr().cast()), 0);
+            dropped(context, out.as_mut_ptr().cast());
+            k_rt_list_drop(handle);
+            assert_eq!(trace.get(), 12345);
+        }
+    }
+
+    #[test]
+    fn list_pop_front_moves_a_logical_zst_without_forming_an_address() {
+        let count = Cell::new(0_usize);
+        unsafe extern "C" fn dropped(context: *mut c_void, slot: *mut c_void) {
+            assert_eq!(slot.addr(), 128);
+            // SAFETY: the test trace lives through each logical destruction.
+            let count = unsafe { &*context.cast::<Cell<usize>>() };
+            count.set(count.get() + 1);
+        }
+        let context = (&raw const count).cast_mut().cast();
+        let mut handle = k_rt_list_new();
+        // SAFETY: the handle is unique, with no storage to copy for a ZST.
+        unsafe {
+            for _ in 0..3 {
+                assert_eq!(
+                    k_rt_list_try_push(
+                        &mut handle,
+                        context,
+                        0,
+                        128,
+                        Some(dropped),
+                        ptr::null(),
+                        ptr::null(),
+                        0,
+                    ),
+                    0
+                );
+            }
+            assert_eq!(k_rt_list_pop_front(handle, ptr::null_mut()), 0);
+            assert_eq!(k_rt_list_pop_front(handle, ptr::null_mut()), 0);
+            assert_eq!(k_rt_list_len(handle), 1);
+            assert_eq!(k_rt_list_data(handle, 128).addr(), 128);
+            assert_eq!(count.get(), 0);
+            k_rt_list_drop(handle);
+            assert_eq!(count.get(), 1);
+            dropped(context, ptr::without_provenance_mut(128));
+            dropped(context, ptr::without_provenance_mut(128));
+            assert_eq!(count.get(), 3);
         }
     }
 

@@ -138,8 +138,9 @@ lending, fallible List growth, or the design-only pipeline.
 [resources/explicit_list.vro](resources/explicit_list.vro) pops a lease from a
 `List` and releases it before the list is empty. Its pool can lend again while
 another pool's lease remains in the list. The [pool module](resources/explicit_pool.vro)
-exports a generic `release_all` helper. The example uses it to drain both a
-second batch and a batch of borrowed payloads. The borrowed batch handles
+exports a generic `release_all` helper. It consumes a list in insertion order
+with an owning `for` loop. The example uses it to drain both a second batch
+and a batch of borrowed payloads. The borrowed batch handles
 `try_push` refusals explicitly, then checks out two exclusive payloads after
 a successful drain and writes through both. The example exits zero without
 printing.

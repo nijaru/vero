@@ -277,13 +277,13 @@ impl<'a> Names<'a> {
                 let head = Head::of(&target).ok_or_else(|| {
                     limit(
                         *span,
-                        "trait implementations on non-nominal targets other than slice references",
+                        "trait implementations on non-nominal targets other than List and slice references",
                     )
                 })?;
                 let type_declaration = match head {
                     Head::Record(i) => Some((program.records[i].module, &program.records[i].name)),
                     Head::Enum(i) => Some((program.enums[i].module, &program.enums[i].name)),
-                    Head::Slice(_) => None,
+                    Head::List | Head::Slice(_) => None,
                 };
                 if !self.same_module(module, declaration.module)
                     && !type_declaration.is_some_and(|(owner, _)| self.same_module(module, owner))

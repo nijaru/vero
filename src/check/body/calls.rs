@@ -270,8 +270,8 @@ impl FunctionChecker<'_> {
             self.check_drop_write(&place, referent, receiver.span)?;
         }
         let item = match operation {
-            ListOperation::Pop { some, none } => {
-                return self.pop_list_member(&place, referent, (some, none), output, span);
+            ListOperation::Pop { some, none, front } => {
+                return self.pop_list_member(&place, referent, (some, none), front, output, span);
             }
             ListOperation::Remove { swap } => {
                 return self.remove_list_member(

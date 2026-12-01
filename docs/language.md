@@ -1980,6 +1980,14 @@ or an unrelated trait with the same name does not change the protocol. No
 import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
 and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro).
 
+Use `for item in list` to consume a `List[T]` and take ownership of each element
+in index order. The cursor takes over the list allocation without allocating or
+shifting elements. Each step moves one actual element without requiring `T: Copy`.
+If the loop exits early, the cursor destroys only the unvisited suffix, in order.
+A yielded item can retain its own backing loans after the cursor ends. The
+[pool helper](../examples/resources/explicit_pool.vro) uses an owning loop to
+release a list of leases explicitly, in insertion order.
+
 Use `for item in list.view()` to walk a shared slice in index order.
 `ref[data] Slice[T]` yields `ref[data] T` without copying or moving elements.
 Each reference can outlive the cursor and retains the slice's backing loan
@@ -1994,9 +2002,8 @@ across steps or return one from the loop. Ending the cursor does not end those
 loans: removing elements or growing the list still conflicts while a yielded
 reference is live. See the [mutable row example](../tests/fixtures/traits/mutable_elements.vro).
 
-The current `ByteView` type is distinct from `ref Slice[u8]`. Iteration over
-`List` itself, blanket conversion of cursors, and generic loops using only a
-trait bound are not yet supported.
+The current `ByteView` type is distinct from `ref Slice[u8]`. Blanket conversion
+of cursors and generic loops using only a trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

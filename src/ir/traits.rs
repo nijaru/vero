@@ -14,6 +14,7 @@ pub(crate) enum Head {
     Record(usize),
     Enum(usize),
     Slice(Access),
+    List,
 }
 
 #[derive(Clone, Copy)]
@@ -27,6 +28,7 @@ impl Head {
         match ty {
             Ty::Record(id, _) => Some(Self::Record(*id)),
             Ty::Enum(id, _) => Some(Self::Enum(*id)),
+            Ty::List(_) => Some(Self::List),
             Ty::Reference {
                 access, referent, ..
             } if matches!(referent.as_ref(), Ty::Slice(_)) => Some(Self::Slice(*access)),
@@ -35,8 +37,11 @@ impl Head {
     }
 
     pub fn arguments(ty: &Ty) -> impl Iterator<Item = ArgumentRef<'_>> {
-        let (nominal, slice) = match ty {
-            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => (arguments.as_slice(), None),
+        let (nominal, special) = match ty {
+            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                (arguments.as_slice(), [None, None])
+            }
+            Ty::List(item) => (&[][..], [Some(ArgumentRef::Type(item)), None]),
             Ty::Reference {
                 referent, origin, ..
             } => {
@@ -45,7 +50,10 @@ impl Head {
                 };
                 (
                     &[][..],
-                    Some([ArgumentRef::Origin(*origin), ArgumentRef::Type(item)]),
+                    [
+                        Some(ArgumentRef::Origin(*origin)),
+                        Some(ArgumentRef::Type(item)),
+                    ],
                 )
             }
             _ => unreachable!("checked trait head"),
@@ -56,7 +64,7 @@ impl Head {
                 Argument::Type(ty) => ArgumentRef::Type(ty),
                 Argument::Origin(origin) => ArgumentRef::Origin(*origin),
             })
-            .chain(slice.into_iter().flatten())
+            .chain(special.into_iter().flatten())
     }
 }
 

@@ -1762,7 +1762,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&join);
         result
     }
-    fn list_pop(&mut self, list: &Value, ty: &Ty, some: Tag, none: Tag) -> Value {
+    fn list_pop(&mut self, list: &Value, ty: &Ty, some: Tag, none: Tag, front: bool) -> Value {
         let Ty::List(item) = &list.ty else {
             unreachable!("checked List.pop receiver")
         };
@@ -1774,8 +1774,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let align = self.module.types.entries[self.module.ty(item)].align;
         let out = self.alloca(&llvm, align);
         let handle = self.load(list);
+        let native = if front {
+            "k_rt_list_pop_front"
+        } else {
+            "k_rt_list_pop"
+        };
         let status = self
-            .rt("k_rt_list_pop", &[(&handle, PTR), (&out, PTR)], Some("i64"))
+            .rt(native, &[(&handle, PTR), (&out, PTR)], Some("i64"))
             .unwrap();
         let zero = self.constant(0);
         let present = self.cmp("eq", &status, &zero);
@@ -2163,8 +2168,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 self.materialize(ty, &status)
             }
-            Builtin::ListOperation(crate::ir::ListOperation::Pop { some, none }) => {
-                self.list_pop(&args[0], ty, some, none)
+            Builtin::ListOperation(crate::ir::ListOperation::Pop { some, none, front }) => {
+                self.list_pop(&args[0], ty, some, none, front)
             }
             Builtin::ListOperation(crate::ir::ListOperation::Clear) => {
                 let handle = self.load(&args[0]);
@@ -2439,6 +2444,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_list_try_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_pop(!llvm.ptr, !llvm.ptr) -> i64
+  llvm.func @k_rt_list_pop_front(!llvm.ptr, !llvm.ptr) -> i64
   llvm.func @k_rt_list_clear(!llvm.ptr)
   llvm.func @k_rt_list_remove(!llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64)
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr

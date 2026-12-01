@@ -168,9 +168,11 @@ Slice references use the same protocol directly. The [grayscale analyzer](../exa
 walks its histogram through a shared slice. The [mutable row reduction](../tests/fixtures/traits/mutable_elements.vro)
 steps an exclusive slice, keeps disjoint writable references after cursor cleanup,
 and removes an actual row after its loans end. It uses ordinary split and
-replacement, not an iterator-specific effect. Owned collection iteration and
-blanket cursor conversion are separate routes. Generic loops need effect
-checking beyond the selected relay. The full driver still needs declaration-owned
+replacement, not an iterator-specific effect. The
+[pool drain](../examples/resources/explicit_pool.vro) now consumes an actual
+`List[T]` in order and releases each lease explicitly. Early loop exit drops
+only the unvisited suffix; a transferred row retains its own loans. Blanket
+cursor conversion and generic loops need checking beyond the selected relay. The full driver still needs declaration-owned
 type defaults, observer callables and resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function

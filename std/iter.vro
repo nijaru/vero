@@ -9,6 +9,31 @@ pub trait IntoIterator {
     fn into_iter(self: Self) -> Self.Iter
 }
 
+pub struct ListCursor[T] {
+    remaining: List[T]
+}
+
+fn _take_front[T](list: mut List[T]) -> Option[T] {
+    _pop_list_front(move list)
+}
+
+impl [T] IntoIterator for List[T] {
+    type Item = T
+    type Iter = ListCursor[T]
+
+    fn into_iter(self) {
+        ListCursor {remaining: self}
+    }
+}
+
+impl [T] Iterator for ListCursor[T] {
+    type Item = T
+
+    fn next(self) {
+        _take_front(mut self.remaining)
+    }
+}
+
 pub struct Elements[origin data, T] where T: origin data {
     view: ref[data] Slice[T]
 }

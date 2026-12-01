@@ -1142,6 +1142,7 @@ pub(crate) enum ListOperation {
     Pop {
         some: Tag,
         none: Tag,
+        front: bool,
     },
     Clear,
     Remove {
@@ -1156,7 +1157,8 @@ impl ListOperation {
             Self::Push => "_push_list_or_trap",
             Self::TryReserve(_) => "_try_reserve_list",
             Self::TryPush { .. } => "_try_push_list",
-            Self::Pop { .. } => "_pop_list",
+            Self::Pop { front: false, .. } => "_pop_list",
+            Self::Pop { front: true, .. } => "_pop_list_front",
             Self::Clear => "_clear_list",
             Self::Remove { swap: false } => "_remove_list",
             Self::Remove { swap: true } => "_swap_remove_list",

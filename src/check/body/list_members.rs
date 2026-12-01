@@ -1,4 +1,4 @@
-//! Order refinement for a known list and ownership extraction from its tail.
+//! Order refinement for a known list and ownership extraction from either end.
 //! The canonical Element inventory remains the liveness root. Ordinal roles
 //! observe the same owners, and are usable only while their base is known.
 use super::FunctionChecker;
@@ -243,12 +243,13 @@ impl FunctionChecker<'_> {
         place: &Place,
         list: &Ty,
         tags: (Tag, Tag),
+        front: bool,
         output: &Ty,
         span: Span,
     ) -> Result<Borrowing> {
         if let Some(choices) = self.address_choices(place) {
             return self.selected_address_effects(choices, span, |checker, selected| {
-                checker.pop_list_member(selected, list, tags, output, span)
+                checker.pop_list_member(selected, list, tags, front, output, span)
             });
         }
         let (some, none) = tags;
@@ -273,18 +274,20 @@ impl FunctionChecker<'_> {
             return Ok(Self::pop_outcome(none, None));
         }
         if let Some(mut members) = self.known_list_members(&base) {
-            let Some(tail) = members.pop() else {
+            if members.is_empty() {
                 return Ok(Self::pop_outcome(none, None));
-            };
-            // Relocate the tail before installing the residual inventory. The
-            // outgoing owner must never depend on the new value at its ordinal.
-            let result = self.freeze_value(&Self::pop_outcome(some, Some(&tail)), span);
+            }
+            let index = if front { 0 } else { members.len() - 1 };
+            let selected = members.remove(index);
+            // Relocate the selected owner before installing the residual order.
+            // The outgoing owner must not depend on the new value at its ordinal.
+            let result = self.freeze_value(&Self::pop_outcome(some, Some(&selected)), span);
             self.replace_list_members(place, &base, &members, span)?;
             return Ok(result);
         }
 
         let contents = self.contents(&base, list, span);
-        self.split_unordered_tail(place, &base, &contents, tags, output, span)
+        self.split_unordered_end(place, &base, &contents, tags, output, span)
     }
 
     fn pop_outcome(tag: Tag, payload: Option<&Borrowing>) -> Borrowing {
@@ -333,8 +336,8 @@ impl FunctionChecker<'_> {
     }
 
     // When order is lost, no candidate loan can be individually subtracted.
-    // Distinct-occurrence Q partitions one actual tail and all of its peers.
-    fn split_unordered_tail(
+    // Distinct-occurrence Q partitions the selected owner and its peers.
+    fn split_unordered_end(
         &mut self,
         place: &Place,
         base: &Place,

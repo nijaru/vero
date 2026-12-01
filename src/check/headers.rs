@@ -67,7 +67,7 @@ fn list_operation(
             Err(invalid())
         };
     }
-    if method == "pop" {
+    if matches!(method, "pop" | "_take_front") {
         let Some(super::Symbol::Enum(id)) =
             names.standard_symbol(crate::stdlib::Module::Option, "Option")
         else {
@@ -97,6 +97,7 @@ fn list_operation(
         return Ok(ListOperation::Pop {
             some: tag("Some", Some(*element.clone()))?,
             none: tag("None", None)?,
+            front: method == "_take_front",
         });
     }
     let [input] = inputs else {
@@ -436,7 +437,7 @@ pub(super) fn check_header(
     for ty in &scope.type_arguments[retained_inputs..] {
         output_requirements.extend(program.type_requirements(ty));
     }
-    let list_operation = if names.inputs[module].standard == Some(crate::stdlib::Module::Slice)
+    let list_method = names.inputs[module].standard == Some(crate::stdlib::Module::Slice)
         && implementation
             .is_some_and(|id| matches!(program.implementations[id].ty, ir::Ty::List(_)))
         && matches!(
@@ -449,7 +450,12 @@ pub(super) fn check_header(
                 | "clear"
                 | "remove"
                 | "swap_remove"
-        ) {
+        );
+    let iterator_step = names.inputs[module].standard == Some(crate::stdlib::Module::Iter)
+        && implementation.is_none()
+        && !function.public
+        && function.name == "_take_front";
+    let list_operation = if list_method || iterator_step {
         Some(list_operation(
             program,
             names,

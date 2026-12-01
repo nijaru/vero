@@ -54,7 +54,7 @@ fn imported_recovery_returns_both_owners_for_explicit_release() {
                 .output()
                 .unwrap(),
             0,
-            b"checked 7 source file(s)\n",
+            b"checked 8 source file(s)\n", // The pool's owning loop loads std.iter.
             b"",
         );
         let binary = directory.build_file(&file, name);
