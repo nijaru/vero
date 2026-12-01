@@ -763,10 +763,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | c6285e1 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | c6285e1 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | dca9c9c | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | dca9c9c | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | dca9c9c | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `dca9c9c`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
+passed 1,375 locked workspace tests per profile, workspace and standalone runtime
+formatting and strict Clippy, and the full CLI checks. In an unrelated directory
+with native tools unavailable, `vero inspect --at` reported the records parser's
+selected helper and a guarded trait call's shared argument. The inspection tests
+distinguish written evaluation order from labeled delivery, show an exiting
+call's prefix without a selected invocation, and reject queries into imported
+bodies. This supersedes the earlier x86-64 checkpoint; the intervening results
+below describe the platforms actually run at each source revision. Runtime source
+did not change; Miri was not rerun.
 
 At `c6285e1`, both arm64 routes passed 1,372 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full CLI
@@ -777,7 +788,7 @@ applied function values and associated bounds. A macOS authoring check moved
 the two implementations into a sibling file in a named local dependency and
 reversed their order; library and app checks, the inspected `report` contract
 and the native output were unchanged. The runtime did not change; Miri was not
-rerun. Native Linux x86-64 remains at `da3c98d`.
+rerun.
 
 At `dc92f51`, both arm64 routes passed 1,369 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full CLI
@@ -785,8 +796,7 @@ checks. The [generic Debug fixture](../tests/fixtures/traits/derived_phantom_deb
 adds an unused type parameter to the types in a diagnostic. Its marker does not
 implement `Debug`, and the refactor prints the same bytes as the closed types.
 A stored field of unknown type still rejects at the written field type. The
-runtime did not change; Miri was not rerun. Native Linux x86-64 remains at
-`da3c98d`.
+runtime did not change; Miri was not rerun.
 
 At `9e8efd7`, both arm64 routes passed 1,368 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full
@@ -800,7 +810,7 @@ function to a new file inside its named local dependency. From an unrelated
 directory, library and application tests, inspected `parse` and `Index`, and
 list, lookup, and malformed-input behavior were unchanged. The private key
 helper stayed inaccessible to the caller. The runtime did not change; Miri
-was not rerun. Native Linux x86-64 remains at `da3c98d`.
+was not rerun.
 
 At `68de077`, both arm64 routes passed 1,366 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full CLI
@@ -811,7 +821,7 @@ survives formatting and is dropped once later. The refusal cases stop at the
 active payload: the borrowed error protects either writer backing, while the
 [owned error fixture](../tests/fixtures/traits/derived_owned_refusal.vro)
 recovers and edits the bytes transferred out of the writer. The runtime did not
-change; Miri was not rerun. Native Linux x86-64 remains at `da3c98d`.
+change; Miri was not rerun.
 
 At `c7ce4d5`, both arm64 routes passed 1,363 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full CLI
@@ -823,7 +833,7 @@ A macOS authoring check replaced a named local library's handwritten formatters
 with derives and moved a private type into another file. The caller's output,
 the inspected constructor, and the declared test's result were unchanged;
 external field access still failed. The runtime did not change; Miri was not
-rerun. Native Linux x86-64 remains at `da3c98d`.
+rerun.
 
 At `d205d82`, both arm64 routes passed 1,359 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full
@@ -834,7 +844,7 @@ cover empty input, private representation, independent view and writer
 origins, and refusal while closing a literal. Both possible writer backings
 remain protected by the error, whether the writer already retains the view
 or the request comes from a separate buffer. The runtime did not change;
-Miri was not rerun. Native Linux x86-64 remains at `da3c98d`.
+Miri was not rerun.
 
 At `86785b9`, both arm64 routes passed 1,356 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full
