@@ -2,7 +2,6 @@
 use crate::check::Names;
 use crate::ir::{
     CheckedProgram, PointerContract, Signature, Ty,
-    borrowing::Leaf,
     loans::Access,
     origins::{Origin, Owner},
     parameters::{Substitution, TypeParameter, TypeRequirement},
@@ -425,11 +424,59 @@ fn projected_shared_receiver(
     !program.contains_borrow(referent)
         || (!signature.bounds.outlives(*origin, writer)
             && !referent.has_parameters()
-            && program.copyable(referent)
-            && program.borrow_leaves(referent).iter().all(|(_, leaf)| {
-                matches!(leaf, Leaf::Descriptor(Ty::ByteView(data) | Ty::TextView(data))
-                    if !signature.bounds.outlives(*data, writer))
+            && closed_shared_view_layout(program, referent, |data| {
+                !signature.bounds.outlives(data, writer)
             }))
+}
+
+// Only the descriptor types and origins matter, not the number of paths
+// leading to the same stored type. Walk the finite owned shape once per type.
+pub(in crate::check) fn closed_shared_view_layout(
+    program: &CheckedProgram,
+    ty: &Ty,
+    view_origin: impl Fn(Origin) -> bool,
+) -> bool {
+    let mut pending = vec![ty.clone()];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut remaining = crate::check::aliases::MAX_EXPANDED_NODES;
+    while let Some(ty) = pending.pop() {
+        let Some(rest) = remaining.checked_sub(1) else {
+            return false;
+        };
+        remaining = rest;
+        match ty {
+            Ty::ByteView(origin) | Ty::TextView(origin) if view_origin(origin) => {}
+            Ty::Unit
+            | Ty::Never
+            | Ty::Bool
+            | Ty::Integer(_)
+            | Ty::Float(_)
+            | Ty::BuiltinEnum(_)
+            | Ty::FunctionPointer(_)
+            | Ty::Bytes
+            | Ty::TextBacking
+            | Ty::Array(_, 0) => {}
+            Ty::Record(..)
+            | Ty::Enum(..)
+            | Ty::Array(..)
+            | Ty::Tuple(_)
+            | Ty::List(_)
+            | Ty::Slice(_)
+            | Ty::Result(..) => {
+                if !seen.contains(&ty) {
+                    pending.extend(
+                        program
+                            .storage_shape(&ty)
+                            .components()
+                            .map(|(_, child)| child),
+                    );
+                    seen.insert(ty);
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 pub(in crate::check) fn scalar(ty: &Ty) -> bool {

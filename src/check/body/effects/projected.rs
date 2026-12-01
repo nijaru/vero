@@ -2,7 +2,7 @@
 //! can expand its actual descriptor sources and continuing receiver storage.
 use super::super::{FunctionChecker, inputs::Operand};
 use crate::{
-    check::call_header::CallHeader,
+    check::{call_header::CallHeader, traits::closed_shared_view_layout},
     ir::{
         Passing, Tag, Ty,
         borrowing::{Borrowing, Exposure, Family},
@@ -14,37 +14,6 @@ use crate::{
     },
     source::{Diagnostic, Result},
 };
-
-// Only the set of descriptor kinds matters here, not the number of paths
-// leading to the same stored type. Walk the finite owned shape once per type.
-fn closed_shared_view_layout(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
-    let mut pending = vec![ty.clone()];
-    let mut seen = std::collections::BTreeSet::new();
-    let mut remaining = crate::check::aliases::MAX_EXPANDED_NODES;
-    while let Some(ty) = pending.pop() {
-        let Some(rest) = remaining.checked_sub(1) else {
-            return false;
-        };
-        remaining = rest;
-        if !program.contains_borrow(&ty) || seen.contains(&ty) {
-            continue;
-        }
-        match ty {
-            Ty::ByteView(_) | Ty::TextView(_) => continue,
-            Ty::Reference { .. } | Ty::Parameter(_) => return false,
-            _ => {
-                pending.extend(
-                    program
-                        .storage_shape(&ty)
-                        .components()
-                        .map(|(_, child)| child),
-                );
-                seen.insert(ty);
-            }
-        }
-    }
-    true
-}
 
 impl FunctionChecker<'_> {
     pub(super) fn projected_effects(
@@ -187,7 +156,7 @@ impl FunctionChecker<'_> {
         {
             return false;
         }
-        closed_shared_view_layout(self.program, referent)
+        closed_shared_view_layout(self.program, referent, |_| true)
     }
 
     fn closed_projected_effects(

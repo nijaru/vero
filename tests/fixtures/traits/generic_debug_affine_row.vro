@@ -1,0 +1,82 @@
+import std.fmt.Debug
+import std.io.{Write, write_i64}
+
+struct Row[origin label] {
+    code: i64
+    payload: Bytes,
+    label: ByteView[origin label]
+}
+
+impl [origin label] Debug for Row[origin label] {
+    fn debug(self, writer) {
+        writer.write_all(b"Row { code: ")?
+        write_i64(writer, self.code)?
+        writer.write_all(b", bytes: ")?
+        writer.write_all(self.label)?
+        writer.write_all(b" }")
+    }
+}
+
+impl [origin label] Drop for Row[origin label] {
+    fn drop(self) {
+        print_view(self.label).unwrap()
+        print_view(b"\n").unwrap()
+    }
+}
+
+struct Duplex[origin data] {
+    first: ByteView[origin data],
+    second: ByteView[origin data],
+    accepted: int,
+    attempts: int,
+}
+
+impl [origin data] Write for Duplex[origin data] {
+    type Error = ByteView[origin data]
+
+    fn write_all(self, input) {
+        self.attempts += 1
+        swap(mut self.first, mut self.second)
+        if input.len() == 0 or self.attempts == 4 {
+            return Err(self.first)
+        }
+        self.accepted += 1
+        Ok(())
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var a = Bytes.new()
+    a.push(65).unwrap()
+    var b = Bytes.new()
+    b.push(66).unwrap()
+    var request = Bytes.new()
+    request.push(88).unwrap()
+    request.push(89).unwrap()
+    var backing = Bytes.new()
+    backing.push(b'L').unwrap()
+    var row = Row {code: 13, payload: request, label: backing.view()}
+    let message = {
+        var writer = Duplex {first: a.view(), second: b.view(), accepted: 0, attempts: 0}
+        let result = row.debug(mut writer)
+        print_int(writer.accepted)?
+        print_int(writer.attempts)?
+        match result {
+            Err(value) => value,
+            Ok(()) => b"unexpected success",
+        }
+    }
+    row.payload.push(90).unwrap()
+    print_view(row.payload.view())?
+    print_view(b"\n")?
+    drop(row)
+    backing.push(b'!').unwrap()
+    print_view(backing.view())?
+    print_view(b"\n")?
+    print_view(message)?
+    print_view(b"\n")?
+    a.push(97).unwrap()
+    b.push(98).unwrap()
+    print_view(a.view())?
+    print_view(b.view())
+}

@@ -217,6 +217,22 @@ fn preserves_borrowed_report_refusal(source: &str) {
 }
 
 #[test]
+fn borrowed_affine_debug_preserves_drop_and_writer_refusal() {
+    let source = include_str!("../fixtures/traits/generic_debug_affine_row.vro");
+    run(source, b"3\n4\nXYZ\nL\nL!\nA\nAaBb");
+    retains_both_writer_backings(source);
+    let early = source.replace(
+        "    drop(row)\n    backing.push(b'!').unwrap()",
+        "    backing.push(b'!').unwrap()\n    drop(row)",
+    );
+    let error = check_source(&early)
+        .err()
+        .expect("the destructor still uses the view");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert!(error.message.contains("live loan"), "{error:?}");
+}
+
+#[test]
 fn generic_nominal_debug_does_not_open_exclusive_input_descriptors() {
     let source = include_str!("../../examples/basics/debug_list.vro").replace(
         "fn main() -> Result[void, IoError] {",

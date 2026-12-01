@@ -2491,8 +2491,11 @@ writer: mut W) -> Result[void, W.Error]`. The formatter borrows its receiver
 and uses the caller's writer slot. For a supported writer, a refusal preserves
 its actual error and backing, not a loan of the formatted value. This route
 requires the same finite projected writer layout as generic `Write`. The
-receiver may be loan-free, or a concrete `Copy` value whose only loans are
-byte or text views with origins independent of the writer. The [summary example](../examples/basics/debug_summary.vro)
+receiver may be loan-free or a concrete nominal value whose only loans are
+byte or text views with origins independent of the writer. This does not require
+Copy: a [row with an owned buffer and a borrowed label](../tests/fixtures/traits/generic_debug_affine_row.vro)
+can use its buffer after refusal, then run its destructor before releasing the
+label's backing. The [summary example](../examples/basics/debug_summary.vro)
 uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
 the helper borrows its first input as `ref T`, forwards its original `mut W` slot
 and returns `Result[void, W.Error]`. The dot call infers its writer type.
