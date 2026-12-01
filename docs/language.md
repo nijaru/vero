@@ -1510,7 +1510,7 @@ the checked requirement. `Self` denotes the target type.
 Equations can name `Self` but not other associated types; methods can use
 `Self.Item` to name the selected equation for `Item`.
 The compiler checks the requirement before the override and checks all method
-bodies, including unused ones. Implementations cannot add input requirements
+bodies, including unused ones. A method override cannot add input requirements
 or change the parameter and result types. Argument labels come from the trait,
 not the override's local binding names. Use `pub trait` to export the trait;
 its implementation methods do not repeat `pub`.
@@ -1539,12 +1539,19 @@ even on targets where the corresponding integer widths match. Aliases do not
 change the owner or permit
 another implementation. Each type or origin slot must use a distinct
 implementation binder, and every binder must occur in the head. Binder order
-can differ from the target's slot order. Equations and bounds must hold
-throughout the target's domain, including the slice reference's existing
-`T: origin data` requirement.
-Specialized heads and extra restrictions are not yet supported. Two
-implementations of the same trait for that head overlap, regardless of binder
-names or order.
+can differ from the target's slot order. Equations must hold throughout the
+implementation's domain. Forming the target still requires its existing bounds,
+such as a slice reference's `T: origin data` requirement.
+
+A record or enum implementation may require another trait on a type parameter,
+as in `impl[T: Measure] Measure for Tagged[T]`. Neither trait can have associated
+types on this route. The guard is a requirement for trait membership, not to
+form the type: `Tagged[Bytes]` is still a valid type if `Bytes` does not implement
+`Measure`. The impl body may use the guard; calls and applied function values
+must prove it from actual type arguments or the caller's declared bounds.
+
+Specialized heads are not supported. Two implementations of the same trait for
+that head overlap regardless of binder names, order or guards.
 
 Dot calls prefer an inherent method, then a callable field, then an in-scope
 trait method. A trait is in scope in its defining module or when its name is
@@ -1707,15 +1714,6 @@ cannot strengthen its input bounds. If an inherited method origin has the same
 name as an impl origin, the impl name remains in lexical scope. Write the
 method binder with a distinct name to refer to that independent origin
 explicitly.
-
-A trait implementation on a record or enum may require another trait on a
-type parameter, as in `impl[T: Measure] Measure for Tagged[T]`. This route
-requires both traits to have no associated types. The guard applies to trait
-membership, not to forming `Tagged[T]`: a `Tagged[Bytes]` is still a valid
-type even if `Bytes` does not implement `Measure`. Methods may use the
-guard while checking the body. Calls and function values must prove it from
-the actual type arguments or the caller's declared bounds. A guard does not
-permit a second implementation for the same trait and nominal head.
 
 Qualified projections, projections in generic bounds or nested pointers,
 trait bounds on data declarations, additional kinds of implementation guards,
