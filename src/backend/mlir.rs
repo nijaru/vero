@@ -1519,20 +1519,32 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 .map(|&index| written[index].take().expect("checked parameter delivery"))
                 .collect();
         }
-        let prepared = prepared
+        let mut prepared = prepared
             .into_iter()
             .map(|operand| match operand {
                 NativeOperand::Value(value) => value,
                 NativeOperand::Address { bits, ty } => self.materialize(&ty, &bits),
             })
             .collect::<Vec<_>>();
+        let pointer = if matches!(target, Call::PreparedPointer) {
+            let receiver = prepared.remove(0);
+            assert!(matches!(&receiver.ty, Ty::Reference { referent, .. }
+                if matches!(referent.as_ref(), Ty::FunctionPointer(_))));
+            let address = self.load(&receiver);
+            self.initialized(&receiver, false);
+            Some(self.load_raw(&address, PTR))
+        } else {
+            pointer
+        };
         match target {
-            Call::Function(_) | Call::Pointer(_) => {
-                let indirect = matches!(target, Call::Pointer(_));
+            Call::Function(_) | Call::Pointer(_) | Call::PreparedPointer => {
+                let indirect = pointer.is_some();
                 let target = match target {
                     Call::Function(id) => format!("@k_fn_{id}"),
-                    Call::Pointer(_) => pointer.expect("evaluated indirect callee"),
-                    Call::Builtin(_) | Call::Bound(_) | Call::SharedCallable(_) => unreachable!(),
+                    Call::Pointer(_) | Call::PreparedPointer => {
+                        pointer.expect("evaluated indirect callee")
+                    }
+                    Call::Builtin(_) | Call::Bound(_) | Call::Callable(_) => unreachable!(),
                 };
                 assert!(
                     prepared.iter().all(Value::owned),
@@ -1564,7 +1576,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     None
                 }
             }
-            Call::Bound(_) | Call::SharedCallable(_) => {
+            Call::Bound(_) | Call::Callable(_) => {
                 unreachable!("resolved bound method in native instance")
             }
             Call::Builtin(builtin) => {

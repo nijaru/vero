@@ -331,8 +331,8 @@ impl<'a> Names<'a> {
         Ok(())
     }
 
-    pub(super) fn register_shared_callables(&self, program: &mut CheckedProgram) {
-        use crate::ir::{loans::Access, traits::Head};
+    pub(super) fn register_callable_methods(&self, program: &mut CheckedProgram) {
+        use crate::ir::traits::Head;
         for (&owner, members) in &self.methods {
             let head = match owner {
                 Owner::Record(id) => Head::Record(id),
@@ -346,17 +346,11 @@ impl<'a> Names<'a> {
             if member.public
                 && member.receiver
                 && signature.parameters.types.is_empty()
-                && matches!(
-                    &signature.params[0].ty,
-                    Ty::Reference {
-                        access: Access::Shared,
-                        ..
-                    }
-                )
+                && matches!(&signature.params[0].ty, Ty::Reference { .. })
             {
                 program
                     .traits
-                    .shared_callables
+                    .callable_methods
                     .insert(head, member.function);
             }
         }

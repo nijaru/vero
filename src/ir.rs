@@ -874,9 +874,11 @@ impl Expr {
             ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Pipe { stage, .. } => stage.is_value(),
             ExprKind::Call { target, .. } => match target {
-                Call::Function(_) | Call::Pointer(_) | Call::Bound(_) | Call::SharedCallable(_) => {
-                    true
-                }
+                Call::Function(_)
+                | Call::Pointer(_)
+                | Call::PreparedPointer
+                | Call::Bound(_)
+                | Call::Callable(_) => true,
                 Call::Builtin(builtin) => match builtin {
                     Builtin::Replace
                     | Builtin::Swap
@@ -1050,9 +1052,11 @@ pub(crate) enum ExprKind {
 
 pub(crate) enum Call {
     Pointer(Box<Expr>),
+    /// Native instance only: load the code pointer through the first prepared input.
+    PreparedPointer,
     Function(usize),
     Bound(traits::BoundMethod),
-    SharedCallable(usize),
+    Callable(usize),
     Builtin(Builtin),
 }
 

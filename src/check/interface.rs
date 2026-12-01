@@ -489,8 +489,15 @@ impl Context<'_> {
                     TypeRequirement::Trait { ty, trait_id } => {
                         format!("{}: {}", self.ty(ty), self.trait_name(*trait_id))
                     }
-                    TypeRequirement::SharedCallable { ty, contract } => {
-                        let contract = self.query.program.interface_callable_name(contract, self);
+                    TypeRequirement::Callable {
+                        ty,
+                        contract,
+                        access,
+                    } => {
+                        let contract = self
+                            .query
+                            .program
+                            .interface_callable_name(contract, *access, self);
                         format!("{}: {contract}", self.ty(ty))
                     }
                     TypeRequirement::Outlives { ty, origin } => {

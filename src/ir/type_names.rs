@@ -19,11 +19,23 @@ impl CheckedProgram {
         TypeNames::new(self, ty, Some(spelling)).ty(ty)
     }
 
-    pub(crate) fn interface_callable_name(&self, ty: &Ty, spelling: &dyn TypeSpelling) -> String {
+    pub(crate) fn interface_callable_name(
+        &self,
+        ty: &Ty,
+        access: Access,
+        spelling: &dyn TypeSpelling,
+    ) -> String {
         let Ty::FunctionPointer(contract) = ty else {
             unreachable!("checked callable domain");
         };
-        TypeNames::new(self, ty, Some(spelling)).pointer(contract, "fn")
+        TypeNames::new(self, ty, Some(spelling)).pointer(contract, callable_head(access))
+    }
+}
+
+fn callable_head(access: Access) -> &'static str {
+    match access {
+        Access::Shared => "fn",
+        Access::Exclusive => "mut fn",
     }
 }
 
@@ -243,11 +255,15 @@ impl<'a> TypeNames<'a> {
                         );
                         format!("{}: {name}", self.ty(ty))
                     }
-                    TypeRequirement::SharedCallable { ty, contract } => {
+                    TypeRequirement::Callable {
+                        ty,
+                        contract,
+                        access,
+                    } => {
                         let Ty::FunctionPointer(contract) = contract.as_ref() else {
                             unreachable!("checked callable domain");
                         };
-                        let contract = self.pointer(contract, "fn");
+                        let contract = self.pointer(contract, callable_head(*access));
                         format!("{}: {contract}", self.ty(ty))
                     }
                     TypeRequirement::Outlives { ty, origin } => {

@@ -225,11 +225,11 @@ impl<'a> Parser<'a> {
             self.newlines();
             self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
-            let (requirement, shared_callable) = self.requirement(&longer, false)?;
+            let (requirement, callable_access) = self.requirement(&longer, false)?;
             bounds.push(GenericBound {
                 subject: longer,
                 requirement,
-                shared_callable,
+                callable_access,
             });
             if !self
                 .tokens
@@ -770,11 +770,11 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 if self.eat(&Kind::Colon).is_some() {
                     self.newlines();
-                    let (requirement, shared_callable) = self.requirement(&parameter, true)?;
+                    let (requirement, callable_access) = self.requirement(&parameter, true)?;
                     bounds.push(GenericBound {
                         subject: parameter.clone(),
                         requirement,
-                        shared_callable,
+                        callable_access,
                     });
                     self.newlines();
                 }
@@ -1220,11 +1220,11 @@ impl<'a> Parser<'a> {
                 self.newlines();
                 self.expect(&Kind::Colon, "':' in an invocation requirement")?;
                 self.newlines();
-                let (requirement, shared_callable) = self.requirement(&subject, true)?;
+                let (requirement, callable_access) = self.requirement(&subject, true)?;
                 bounds.push(GenericBound {
                     subject,
                     requirement,
-                    shared_callable,
+                    callable_access,
                 });
                 self.newlines();
                 if self.eat(&Kind::Comma).is_none() {
@@ -1249,7 +1249,11 @@ impl<'a> Parser<'a> {
         Ok((start, Invocation { origins, bounds }))
     }
 
-    fn requirement(&mut self, subject: &TypeArg, multiline: bool) -> Result<(TypeArg, bool)> {
+    fn requirement(
+        &mut self,
+        subject: &TypeArg,
+        multiline: bool,
+    ) -> Result<(TypeArg, Option<CallableAccess>)> {
         if matches!(self.peek().kind, Kind::Label(_)) {
             return Err(self.retired_origin());
         }
@@ -1257,26 +1261,51 @@ impl<'a> Parser<'a> {
             if self.at_origin_marker() {
                 return Err(self.error("an origin outlives bound writes origin longer: shorter"));
             }
-            Ok((TypeArg::Origin(self.named_origin()?), false))
+            Ok((TypeArg::Origin(self.named_origin()?), None))
         } else if self.at_origin_marker() {
-            Ok((TypeArg::Origin(self.marked_origin()?), false))
-        } else if let Some(start) = self.eat(&Kind::Fn) {
-            Ok((TypeArg::Type(self.invocation_type(start, None)?), true))
+            Ok((TypeArg::Origin(self.marked_origin()?), None))
+        } else if let Some((start, access)) = self.callable_bound_head(multiline)? {
+            Ok((
+                TypeArg::Type(self.invocation_type(start, None)?),
+                Some(access),
+            ))
         } else if self.at(&Kind::For) {
             let (start, invocation) = self.invocation()?;
-            let shared = self.eat(&Kind::Fn).is_some();
-            if !shared {
+            let access = self
+                .callable_bound_head(multiline)?
+                .map(|(_, access)| access);
+            if access.is_none() {
                 self.expect(
                     &Kind::Ident("fnptr"),
-                    "fn or fnptr after invocation binders",
+                    "fn, mut fn, or fnptr after invocation binders",
                 )?;
             }
             Ok((
                 TypeArg::Type(self.invocation_type(start, Some(invocation))?),
-                shared,
+                access,
             ))
         } else {
-            Ok((TypeArg::Type(self.ty(multiline)?), false))
+            Ok((TypeArg::Type(self.ty(multiline)?), None))
+        }
+    }
+
+    fn callable_bound_head(&mut self, multiline: bool) -> Result<Option<(Span, CallableAccess)>> {
+        if let Some(start) = self.eat(&Kind::Fn) {
+            Ok(Some((start, CallableAccess::Shared)))
+        } else if self.at(&Kind::Mut)
+            && self.tokens.as_slice()[1..]
+                .iter()
+                .find(|token| !multiline || token.kind != Kind::Newline)
+                .is_some_and(|token| token.kind == Kind::Fn)
+        {
+            let start = self.bump().span;
+            if multiline {
+                self.newlines();
+            }
+            self.expect(&Kind::Fn, "fn after mut in callable bound")?;
+            Ok(Some((start, CallableAccess::Exclusive)))
+        } else {
+            Ok(None)
         }
     }
 

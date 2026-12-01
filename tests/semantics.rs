@@ -20,6 +20,8 @@ mod list_clear;
 mod list_pop;
 #[path = "semantics/list_remove.rs"]
 mod list_remove;
+#[path = "semantics/mutable_callable_bounds.rs"]
+mod mutable_callable_bounds;
 #[path = "semantics/option.rs"]
 mod option;
 #[path = "semantics/option_ok_or.rs"]

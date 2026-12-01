@@ -246,7 +246,7 @@ pub(super) fn check_header(
             .traits
             .check_public_bounds(program, &scope.type_requirements, function.span)?;
         for requirement in &scope.type_requirements {
-            if let TypeRequirement::SharedCallable { contract, .. } = requirement {
+            if let TypeRequirement::Callable { contract, .. } = requirement {
                 let mut pending = vec![contract.as_ref()];
                 while let Some(ty) = pending.pop() {
                     if matches!(ty, ir::Ty::Record(..) | ir::Ty::Enum(..)) {

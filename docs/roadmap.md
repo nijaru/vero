@@ -680,10 +680,11 @@ also support an explicit exclusive capture of scalar storage; preparation can
 cancel without writing it. The [range writer](../examples/basics/line_ranges.vro)
 uses a local cursor inside a generic function returning the sink's associated
 `W.Error`. A refusal retains the sink backing, not the input. Extend callable
-bounds themselves to independent generic errors and borrowed results, and
-qualify general mutable callable bounds and affine value captures.
-Preserve the declared call and cleanup
-contracts without private callee knowledge or heap promotion.
+bounds themselves to independent generic errors and borrowed results. The
+[indentation cursor](../examples/basics/indentation.vro) now forwards private
+scalar state through one exact caller slot under `mut fn`; extend this to
+broader mutable effects and affine value captures. Preserve the declared call
+and cleanup contracts without private callee knowledge or heap promotion.
 
 Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)
 and the [factory/cache application](specimens/numeric-report/application/README.md)

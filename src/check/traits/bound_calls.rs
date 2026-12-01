@@ -183,6 +183,14 @@ impl Names<'_> {
                 }
                 let subject = TypeParameter { owner, index: 0 };
                 let exposed = signature.type_requirements.iter().any(|requirement| {
+                    if let TypeRequirement::Callable {
+                        ty: Ty::Parameter(param),
+                        access: Access::Exclusive,
+                        ..
+                    } = requirement
+                    {
+                        return *param == subject;
+                    }
                     let TypeRequirement::Trait {
                         ty: Ty::Parameter(param),
                         trait_id,
@@ -257,7 +265,7 @@ impl Names<'_> {
     }
 }
 
-fn scalar(ty: &Ty) -> bool {
+pub(in crate::check) fn scalar(ty: &Ty) -> bool {
     matches!(ty, Ty::Unit | Ty::Bool | Ty::Integer(_) | Ty::Float(_))
 }
 

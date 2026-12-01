@@ -268,14 +268,23 @@ impl Names<'_> {
         scope: &mut Scope,
     ) -> Result<()> {
         for bound in bounds {
-            if bound.shared_callable {
+            if let Some(access) = bound.callable_access {
+                use crate::ir::loans::Access;
+                let access = match access {
+                    ast::CallableAccess::Shared => Access::Shared,
+                    ast::CallableAccess::Exclusive => Access::Exclusive,
+                };
+                let kind = match access {
+                    Access::Shared => "shared",
+                    Access::Exclusive => "mutable",
+                };
                 let (ast::TypeArg::Type(subject), ast::TypeArg::Type(required)) =
                     (&bound.subject, &bound.requirement)
                 else {
                     return Err(Diagnostic::new(
                         bound.subject.span(),
                         "T001",
-                        "shared callable bounds require a type parameter",
+                        format!("{kind} callable bounds require a type parameter"),
                     ));
                 };
                 let ty = self.type_in(program, module, subject, scope, Position::Declaration)?;
@@ -283,7 +292,9 @@ impl Names<'_> {
                     return Err(Diagnostic::new(
                         subject.span,
                         "T010",
-                        "shared callable bounds currently require a function type parameter",
+                        format!(
+                            "{kind} callable bounds currently require a function type parameter"
+                        ),
                     ));
                 }
                 let ty_contract =
@@ -305,16 +316,26 @@ impl Names<'_> {
                             && !error.has_variables()
                             && error.known_sized() == Some(true)
                             && !program.contains_borrow(error));
-                if !supported_result || !contract.params.iter().all(supported) {
+                if access == Access::Exclusive {
+                    let scalar = super::traits::scalar_call_type;
+                    if !scalar(&contract.result) || !contract.params.iter().all(scalar) {
+                        return Err(Diagnostic::new(
+                            required.span,
+                            "T010",
+                            "mutable callable bounds currently require scalar inputs and result",
+                        ));
+                    }
+                } else if !supported_result || !contract.params.iter().all(supported) {
                     return Err(Diagnostic::new(
                         required.span,
                         "T010",
                         "shared callable bounds currently require shared or scalar inputs and scalar success with a closed error without loans",
                     ));
                 }
-                scope.require(TypeRequirement::SharedCallable {
+                scope.require(TypeRequirement::Callable {
                     ty,
                     contract: Box::new(ty_contract),
+                    access,
                 });
                 continue;
             }

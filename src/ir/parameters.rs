@@ -206,11 +206,21 @@ impl<'a> Substitution<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TypeRequirement {
-    Outlives { ty: Ty, origin: Origin },
+    Outlives {
+        ty: Ty,
+        origin: Origin,
+    },
     Copy(Ty),
     Sized(Ty),
-    Trait { ty: Ty, trait_id: usize },
-    SharedCallable { ty: Ty, contract: Box<Ty> },
+    Trait {
+        ty: Ty,
+        trait_id: usize,
+    },
+    Callable {
+        ty: Ty,
+        contract: Box<Ty>,
+        access: super::loans::Access,
+    },
 }
 
 impl TypeRequirement {
@@ -218,7 +228,7 @@ impl TypeRequirement {
         match self {
             Self::Outlives { ty, .. }
             | Self::Trait { ty, .. }
-            | Self::SharedCallable { ty, .. }
+            | Self::Callable { ty, .. }
             | Self::Copy(ty)
             | Self::Sized(ty) => ty,
         }
@@ -226,7 +236,7 @@ impl TypeRequirement {
 
     pub fn terms(&self) -> impl Iterator<Item = &Ty> {
         std::iter::once(self.ty()).chain(match self {
-            Self::SharedCallable { contract, .. } => Some(contract.as_ref()),
+            Self::Callable { contract, .. } => Some(contract.as_ref()),
             _ => None,
         })
     }
@@ -254,9 +264,14 @@ impl TypeRequirement {
                 ty: types(ty),
                 trait_id: *trait_id,
             },
-            Self::SharedCallable { ty, contract } => Self::SharedCallable {
+            Self::Callable {
+                ty,
+                contract,
+                access,
+            } => Self::Callable {
                 ty: types(ty),
                 contract: Box::new(types(contract)),
+                access: *access,
             },
         }
     }

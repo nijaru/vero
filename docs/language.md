@@ -1276,9 +1276,9 @@ these arguments are fixed when the environment is built, not inferred fresh
 from a later call. The enclosing signature can use an associated type such as
 `W.Error`; that type does not need to appear in the literal's own interface.
 Writing a projection such as `W.Error` in the literal itself is not yet supported.
-Invocation origins elided in the literal's written inputs remain fresh. Inferred captures, exclusive captures of non-scalars, arbitrary
-affine value captures, and general mutable or consuming callable bounds are
-not implemented.
+Invocation origins elided in the literal's written inputs remain fresh.
+Inferred captures, exclusive captures of non-scalars, and arbitrary affine
+value captures are not implemented.
 
 ### Shared callable bounds
 
@@ -1304,9 +1304,25 @@ inputs. The result can be scalar, `void`, or `Result[S, E]` with a scalar or
 `void` success and a concrete, sized error that contains no loans. The error
 may own resources; a refusal transfers that owner to the caller. The
 [page scan](../examples/fixed-page/main.vro) catches a predicate refusal and
-records its offset so the caller can retry from the refused page. Mutable and
-consuming callable bounds, opaque inputs or errors, and borrowed callback
-results are not yet supported by this route.
+records its offset so the caller can retry from the refused page. Opaque inputs
+or errors and borrowed callback results are not yet supported by this route.
+
+### Mutable callable bounds
+
+`F: mut fn(i64) -> i64` lets a generic helper invoke or forward a mutable
+callback. The helper takes the original `mut F` slot as its first parameter;
+its other parameters and result must be scalar or `void`. Invocation arguments
+and results must also be scalar or `void`. The receiver must have a finite
+layout with no embedded exclusive references. It can be a closure with private
+writable scalar state, a public nominal `call` method with a compatible shared
+or exclusive receiver, or a compatible function pointer. This does not make a
+mutable callback eligible for a shared bound.
+
+The [indentation example](../examples/basics/indentation.vro) calls the same
+bounded helper twice, advancing one cursor without copying its captured view.
+A later argument that exits cancels preparation without invoking the callback.
+Generic adaptation from a shared callable bound, general mutable callable
+effects, affine captures, and consuming bounds remain unqualified.
 
 ### Patterns and partial ownership
 

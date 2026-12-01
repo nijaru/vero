@@ -139,7 +139,7 @@ pub(crate) struct ProjectedReceiver {
 pub(crate) struct Traits {
     pub names: Vec<String>,
     pub by_head: BTreeMap<Head, BTreeMap<usize, TraitWitness>>,
-    pub shared_callables: BTreeMap<Head, usize>,
+    pub callable_methods: BTreeMap<Head, usize>,
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
     pub bound_relays: BTreeMap<usize, BoundRelay>,

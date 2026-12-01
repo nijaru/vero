@@ -65,6 +65,10 @@ vero run examples/basics/line_cursor.vro -- lines.txt
 
 The output is `0:3`, `4:0`, and `5:3`, one entry per line.
 
+The [indentation cursor](basics/indentation.vro) passes a writable callback to
+one generic helper twice: first to read up to two leading spaces, then to
+count the rest. For a line starting with five spaces it prints `2` and `3`.
+
 ## Fixed-buffer decoding
 
 [fixed-page/main.vro](fixed-page/main.vro) decodes a caller-owned six-byte array

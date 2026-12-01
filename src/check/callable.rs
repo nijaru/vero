@@ -3,6 +3,7 @@
 //! isolated: neither its regions nor its requested relations enter caller facts.
 use crate::ir::{
     CheckedProgram, PointerContract, Signature, Ty,
+    loans::Access,
     origins::{Bounds, Origin},
     parameters::{Argument, TypeRequirement},
 };
@@ -25,24 +26,28 @@ pub(super) fn adapts(
     )
 }
 
-pub(super) fn nominal_shared_contract(
+pub(super) fn nominal_callable_contract(
     program: &CheckedProgram,
     ty: &Ty,
+    requested: Access,
 ) -> Option<PointerContract> {
-    use crate::ir::{loans::Access, origins::Owner, traits::Head};
+    use crate::ir::{origins::Owner, traits::Head};
 
-    let target = *program.traits.shared_callables.get(&Head::of(ty)?)?;
+    let target = *program.traits.callable_methods.get(&Head::of(ty)?)?;
     let signature = &program.signatures[target];
     let owner = Owner::Function(target);
     let (receiver, visible) = signature.params.split_first()?;
     let Ty::Reference {
         origin: receiver_origin,
-        access: Access::Shared,
+        access,
         referent,
     } = &receiver.ty
     else {
         return None;
     };
+    if requested == Access::Shared && *access == Access::Exclusive {
+        return None;
+    }
     let (application, actual) = match (referent.as_ref(), ty) {
         (Ty::Record(_, application), Ty::Record(_, actual))
         | (Ty::Enum(_, application), Ty::Enum(_, actual)) => (application, actual),
@@ -73,7 +78,7 @@ pub(super) fn nominal_shared_contract(
         }
     }
     // This route does not lend from the environment. Remove only the
-    // receiver's formation edges; the ordinary shared input proves those.
+    // receiver's formation edges; the ordinary receiver input proves those.
     if visible
         .iter()
         .map(|param| &param.ty)
@@ -136,10 +141,11 @@ pub(super) fn nominal_shared_contract(
     Some(applied)
 }
 
-pub(super) fn adapts_shared_callable(
+pub(super) fn adapts_callable(
     program: &CheckedProgram,
     ty: &Ty,
     expected: &PointerContract,
+    access: Access,
     bounds: &Bounds,
     assumptions: &[TypeRequirement],
 ) -> bool {
@@ -147,7 +153,7 @@ pub(super) fn adapts_shared_callable(
     let actual = if let Ty::FunctionPointer(contract) = ty {
         contract.as_ref()
     } else {
-        nominal = nominal_shared_contract(program, ty);
+        nominal = nominal_callable_contract(program, ty, access);
         let Some(contract) = nominal.as_ref() else {
             return false;
         };

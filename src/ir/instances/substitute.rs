@@ -195,7 +195,7 @@ impl Substitute<'_> {
                 delivery,
             } => {
                 let mut types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
-                let mut args = args
+                let args = args
                     .iter()
                     .map(|operand| super::super::PreparedOperand {
                         value: self.expr(&operand.value),
@@ -211,31 +211,21 @@ impl Substitute<'_> {
                         types = applied;
                         Call::Function(self.builder.id(id, &types))
                     }
-                    Call::SharedCallable(subject)
+                    Call::Callable(subject)
                         if matches!(&self.arguments[*subject], Ty::FunctionPointer(_)) =>
                     {
                         assert!(delivery.is_empty(), "structural calls are positional");
-                        let receiver = args.remove(0);
-                        assert_eq!(receiver.storage, super::super::OperandStorage::Owned);
-                        let site = receiver.value.span;
-                        Call::Pointer(Box::new(Expr {
-                            ty: self.arguments[*subject].clone(),
-                            kind: ExprKind::Deref(Box::new(receiver.value)),
-                            span: site,
-                            place: None,
-                            temporary: None,
-                            borrowing: Default::default(),
-                            case_targets: None,
-                        }))
+                        Call::PreparedPointer
                     }
-                    Call::SharedCallable(subject) => {
+                    Call::Callable(subject) => {
                         let head = super::super::traits::Head::of(&self.arguments[*subject])
                             .expect("checked callable head");
-                        let target = self.program.traits.shared_callables[&head];
+                        let target = self.program.traits.callable_methods[&head];
                         Call::Function(self.builder.id(target, &[]))
                     }
                     Call::Builtin(builtin) => Call::Builtin(*builtin),
                     Call::Pointer(callee) => Call::Pointer(Box::new(self.expr(callee))),
+                    Call::PreparedPointer => unreachable!("prepared pointer before instantiation"),
                 };
                 ExprKind::Call {
                     target,

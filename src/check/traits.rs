@@ -6,6 +6,7 @@
 //! with its concrete types, origin contract, and function identity.
 mod associated_bounds;
 mod bound_calls;
+pub(super) use bound_calls::scalar as scalar_call_type;
 mod relays;
 pub(super) use bound_calls::direct_requirement;
 pub(super) use relays::relay_limit;

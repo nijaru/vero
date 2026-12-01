@@ -92,7 +92,7 @@ pub(super) fn validate_requirements(
             TypeRequirement::Sized(ty) => (ty, "Sized", ty.known_sized()),
             TypeRequirement::Outlives { .. }
             | TypeRequirement::Trait { .. }
-            | TypeRequirement::SharedCallable { .. } => continue,
+            | TypeRequirement::Callable { .. } => continue,
         };
         if known == Some(false) {
             return Err(Diagnostic::new(
@@ -124,7 +124,7 @@ pub(super) fn expand_requirements(
                 sized.push(ty.clone());
                 continue;
             }
-            TypeRequirement::Trait { .. } | TypeRequirement::SharedCallable { .. } => {
+            TypeRequirement::Trait { .. } | TypeRequirement::Callable { .. } => {
                 result.push(required);
                 continue;
             }
@@ -319,15 +319,20 @@ pub(super) fn requirement_holds(
         TypeRequirement::Trait { ty, trait_id } => {
             assumptions.contains(required) || program.traits.implementation(ty, *trait_id).is_some()
         }
-        TypeRequirement::SharedCallable { ty, contract } => {
+        TypeRequirement::Callable {
+            ty,
+            contract,
+            access,
+        } => {
             let Ty::FunctionPointer(contract) = contract.as_ref() else {
                 unreachable!("checked callable domain")
             };
             assumptions.contains(required)
-                || super::callable::adapts_shared_callable(
+                || super::callable::adapts_callable(
                     program,
                     ty,
                     contract,
+                    *access,
                     bounds,
                     assumptions,
                 )
@@ -367,7 +372,10 @@ pub(super) fn prove_requirements(
                     match required {
                         TypeRequirement::Copy(_) => "Copy".into(),
                         TypeRequirement::Sized(_) => "Sized".into(),
-                        TypeRequirement::SharedCallable { .. } => "shared callable".into(),
+                        TypeRequirement::Callable { access, .. } => match access {
+                            crate::ir::loans::Access::Shared => "shared callable".into(),
+                            crate::ir::loans::Access::Exclusive => "mutable callable".into(),
+                        },
                         TypeRequirement::Trait { trait_id, .. } =>
                             program.traits.names[*trait_id].clone(),
                         TypeRequirement::Outlives { origin, .. } => {
@@ -622,7 +630,7 @@ impl Scope {
             TypeRequirement::Copy(_)
             | TypeRequirement::Sized(_)
             | TypeRequirement::Trait { .. }
-            | TypeRequirement::SharedCallable { .. } => {
+            | TypeRequirement::Callable { .. } => {
                 if !self.type_requirements.contains(&required) {
                     self.type_requirements.push(required);
                 }

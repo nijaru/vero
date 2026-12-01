@@ -59,7 +59,7 @@ pub(super) enum Call {
     Pointer {
         origins: Vec<Origin>,
     },
-    SharedCallable {
+    Callable {
         subject: usize,
         contract: Box<ir::PointerContract>,
         origins: Vec<Origin>,
@@ -451,7 +451,7 @@ impl Typing {
                 }
                 Call::Constructor
                 | Call::Pointer { .. }
-                | Call::SharedCallable { .. }
+                | Call::Callable { .. }
                 | Call::Bound { .. }
                 | Call::DirectBound { .. } => {}
             }

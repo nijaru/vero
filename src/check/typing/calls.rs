@@ -122,11 +122,15 @@ impl Elaborator<'_> {
             let mut domains = requirements
                 .iter()
                 .filter_map(|requirement| match requirement {
-                    TypeRequirement::SharedCallable { ty, contract } if ty == candidate => {
+                    TypeRequirement::Callable {
+                        ty,
+                        contract,
+                        access,
+                    } if ty == candidate => {
                         let Ty::FunctionPointer(contract) = contract.as_ref() else {
                             unreachable!("checked shared callable contract");
                         };
-                        Some(contract.as_ref())
+                        Some((contract.as_ref(), *access))
                     }
                     _ => None,
                 });
@@ -135,13 +139,13 @@ impl Elaborator<'_> {
                     return Err(Diagnostic::new(
                         span,
                         "T010",
-                        "a call needs one shared callable contract",
+                        "a call needs one callable contract",
                     ));
                 }
-                return self.shared_callable_call(
+                return self.bounded_callable_call(
                     *subject,
                     &ty,
-                    domain.clone(),
+                    (domain.0.clone(), domain.1),
                     args,
                     span,
                     admitted,
@@ -251,11 +255,11 @@ impl Elaborator<'_> {
         }
     }
 
-    fn shared_callable_call(
+    fn bounded_callable_call(
         &mut self,
         subject: crate::ir::parameters::TypeParameter,
         receiver: &Ty,
-        mut contract: crate::ir::PointerContract,
+        (mut contract, access): (crate::ir::PointerContract, crate::ir::loans::Access),
         args: &[ast::Expr],
         span: Span,
         admitted: bool,
@@ -264,26 +268,20 @@ impl Elaborator<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "wrong number of shared callable arguments",
+                "wrong number of callable arguments",
             ));
         }
-        let Ty::Reference {
-            access: crate::ir::loans::Access::Shared,
-            referent,
-            ..
-        } = receiver
-        else {
+        if !matches!(receiver, Ty::Reference { access: actual, referent, .. }
+            if *actual == access && **referent == Ty::Parameter(subject))
+        {
+            let access = match access {
+                crate::ir::loans::Access::Shared => "ref",
+                crate::ir::loans::Access::Exclusive => "mut",
+            };
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "a shared bounded call currently requires a ref F receiver",
-            ));
-        };
-        if **referent != Ty::Parameter(subject) {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "a shared bounded call currently requires a ref F receiver",
+                format!("this bounded call currently requires a {access} F receiver"),
             ));
         }
         // Use the existing descriptor's validity, including if a later
@@ -330,7 +328,7 @@ impl Elaborator<'_> {
         }
         self.facts.calls.insert(
             span,
-            Call::SharedCallable {
+            Call::Callable {
                 subject: subject.index,
                 contract: Box::new(contract),
                 origins,

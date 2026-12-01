@@ -80,11 +80,11 @@ impl FunctionChecker<'_> {
                     span,
                 )
             }
-            typing::Call::SharedCallable {
+            typing::Call::Callable {
                 subject,
                 contract,
                 origins,
-            } => self.shared_callable_call(subject, &contract, origins, callee, args, span),
+            } => self.bounded_callable_call(subject, &contract, origins, callee, args, span),
             typing::Call::Pointer { origins } => {
                 let callee = self.expr(callee, None)?;
                 let callee = self.own(callee)?;
@@ -350,7 +350,7 @@ impl FunctionChecker<'_> {
         Ok(result)
     }
 
-    fn shared_callable_call(
+    fn bounded_callable_call(
         &mut self,
         subject: usize,
         contract: &crate::ir::PointerContract,
@@ -361,11 +361,22 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let receiver = self.expr_access(callee, None, false)?;
         let signature = crate::ir::Signature::pointer(contract);
-        let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+        let mut header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+        if let Ty::Reference {
+            access: Access::Exclusive,
+            referent,
+            ..
+        } = &signature.params[0].ty
+        {
+            let Ty::Parameter(parameter) = **referent else {
+                unreachable!("checked mutable callable receiver");
+            };
+            header.writable_receiver = Some(crate::ir::traits::WritableReceiver::Scalar(parameter));
+        }
         self.admit_call_contract(&header, None, span)?;
         self.prepared_call(
             header,
-            Call::SharedCallable(subject),
+            Call::Callable(subject),
             Some((receiver, callee.span)),
             args,
             vec![],

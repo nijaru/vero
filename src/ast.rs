@@ -11,7 +11,13 @@ pub struct OriginExpr {
 pub struct GenericBound {
     pub subject: TypeArg,
     pub requirement: TypeArg,
-    pub shared_callable: bool,
+    pub callable_access: Option<CallableAccess>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallableAccess {
+    Shared,
+    Exclusive,
 }
 
 #[derive(Clone, Debug)]
