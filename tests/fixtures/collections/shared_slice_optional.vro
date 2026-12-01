@@ -1,0 +1,34 @@
+enum Slot[T] {
+    Held(T),
+    Words(Array[int, 2]),
+}
+
+struct Token {
+    id: int
+}
+impl Drop for Token {
+    fn drop(self: mut Token) {
+        let _ = print_int(self.id)
+    }
+}
+
+fn view_or_clear[origin a, T](slot: mut[a] Slot[T], spare: ref[a] Array[int, 2], clear: bool) -> ref[a] Slice[int] {
+    if clear {
+        let old = replace(slot, Slot.Words([8, 9]))
+        return spare.view()
+    }
+    match ref deref slot {
+        .Words(values) => values.view(),
+        .Held(_) => spare.view(),
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var slot: Slot[Token] = Slot.Held(Token {id: 41})
+    var spare: Array[int, 2] = [11, 13]
+    let view = view_or_clear(mut slot, spare, true)
+    print_int(view[0])?
+    let view = view_or_clear(mut slot, spare, false)
+    print_int(view[1])?
+    Ok(())
+}

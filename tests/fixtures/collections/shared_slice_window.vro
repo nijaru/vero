@@ -1,0 +1,54 @@
+import std.io.stdout
+
+struct Entry[origin a] {
+    key: ByteView[origin a],
+    value: Bytes,
+}
+
+struct Table[origin a] {
+    entries: List[Entry[origin a]],
+}
+
+fn window[origin s, origin a](table: ref[s] Table[origin a], other: ref[s] Slice[Entry[origin a]], use_table: bool) -> ref[s] Slice[Entry[origin a]] where origin a: s {
+    if use_table {
+        table.entries.view().slice(1, 2)
+    } else {
+        other
+    }
+}
+
+fn entry[origin a](key: ByteView[origin a]) -> Entry[origin a] {
+    var value = Bytes.new()
+    value.push(key.at(0)).unwrap()
+    Entry {key, value}
+}
+
+fn main() -> Result[void, IoError] {
+    var first = Bytes.new()
+    first.extend_from_slice(b"a").unwrap()
+    var second = Bytes.new()
+    second.extend_from_slice(b"b").unwrap()
+    var third = Bytes.new()
+    third.extend_from_slice(b"c").unwrap()
+    let (from_table, from_slice) = {
+        var table = Table {entries: List[Entry].new()}
+        table.entries.push(entry(first.view()))
+        table.entries.push(entry(second.view()))
+        var other = List[Entry].new()
+        other.push(entry(third.view()))
+
+        let tail = window(table, other.view(), true)
+        assert(tail.len() == 1)
+        assert(tail[0].value.at(0) == b'b')
+        let whole = window(table, other.view(), false)
+        assert(whole[0].value.at(0) == b'c')
+        (tail[0].key, whole[0].key)
+    }
+    var output = stdout()
+    output.write_all(from_table)?
+    output.write_all(from_slice)?
+    first.set(0, b'A')
+    second.set(0, b'B')
+    third.set(0, b'C')
+    Ok(())
+}

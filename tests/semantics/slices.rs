@@ -124,6 +124,117 @@ fn main()->i64{{
     }
 }
 
+fn reject_early_write(source: &str, before: &str, mutation: &str) {
+    assert_eq!(source.matches(before).count(), 1);
+    let invalid = source.replace(before, &format!("{mutation}\n    {before}"));
+    let error = check_source(&invalid)
+        .err()
+        .expect("the result must protect every eligible backing");
+    assert_eq!(error.code, "B002", "{error:?}");
+    let start = invalid.find(mutation).unwrap();
+    assert!((start..start + mutation.len()).contains(&error.span.start));
+}
+
+#[test]
+fn shared_slice_results_observe_every_eligible_list_and_slice_population() {
+    let source = include_str!("../fixtures/collections/shared_slice_window.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "shared-slice-window");
+    expect(&Command::new(binary).output().unwrap(), 0, b"bc", b"");
+
+    // A public result can be a subrange from the List field or the supplied
+    // slice. Neither the range nor the selected branch is exported.
+    for (before, mutation) in [
+        ("(tail[0].key, whole[0].key)", "table.entries.clear()"),
+        ("(tail[0].key, whole[0].key)", "other.clear()"),
+        ("output.write_all(from_table)?", "first.set(0, b'!')"),
+        ("output.write_all(from_table)?", "second.set(0, b'!')"),
+        ("output.write_all(from_table)?", "third.set(0, b'!')"),
+    ] {
+        reject_early_write(source, before, mutation);
+    }
+}
+
+#[test]
+fn a_shared_scalar_slice_keeps_both_list_and_array_suppliers() {
+    let source = r#"
+fn select[origin a](items: ref[a] List[int], fixed: ref[a] Array[int, 2], use_list: bool) -> ref[a] Slice[int] {
+    if use_list { items.view() } else { fixed.view() }
+}
+
+fn main() -> Result[void, IoError] {
+    var items = List[int].new()
+    items.push(17)
+    var fixed: Array[int, 2] = [23, 29]
+    let from_list = select(items, fixed, true)
+    let from_array = select(items, fixed, false)
+    print_int(from_list[0])?
+    print_int(from_array[1])?
+    items.clear()
+    fixed[0] = 11
+    Ok(())
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "mixed-sequence-suppliers");
+    expect(&Command::new(binary).output().unwrap(), 0, b"17\n29\n", b"");
+    for mutation in ["items.clear()", "fixed[0] = 11"] {
+        reject_early_write(source, "print_int(from_list[0])?", mutation);
+    }
+}
+
+#[test]
+fn a_shared_slice_can_observe_the_current_optional_sequence_field() {
+    let source = include_str!("../fixtures/collections/shared_slice_optional.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "optional-sequence-supplier");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"41\n11\n9\n",
+        b"",
+    );
+    for (before, mutation) in [
+        ("print_int(view[0])?", "spare[0] = 12"),
+        ("print_int(view[1])?", "slot = Slot.Words([21, 25])"),
+    ] {
+        reject_early_write(source, before, mutation);
+    }
+}
+
+#[test]
+fn a_shared_slice_does_not_outlive_the_readonly_exclusive_slot_it_borrows() {
+    let source = include_str!("../fixtures/collections/shared_slice_readonly_slot.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "readonly-exclusive-slice-supplier");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"17\n12\n29\n31\n",
+        b"",
+    );
+    reject_early_write(source, "print_int(answer[0])?", "right[0] = 29");
+    reject_early_write(source, "print_int(short[0])?", "left[0] = 9");
+    reject_early_write(source, "print_int(answer[1])?", "right[1] = 93");
+    reject_early_write(source, "print_int(copied[0])?", "left[0] = 9");
+
+    for (signature, replacement) in [
+        ("where origin a: s", "(deref _stored).view()"),
+        (
+            "where origin a: b, origin b: s",
+            "(deref deref _stored).view()",
+        ),
+    ] {
+        let before = format!("{signature} {{\n    good\n");
+        assert_eq!(source.matches(&before).count(), 1);
+        let invalid = source.replace(&before, &format!("{signature} {{\n    {replacement}\n"));
+        let error = check_source(&invalid)
+            .err()
+            .expect("the slot borrow is too short");
+        assert_eq!(error.code, "B003", "{error:?}");
+    }
+}
+
 #[test]
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [

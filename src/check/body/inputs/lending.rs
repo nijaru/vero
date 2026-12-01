@@ -11,12 +11,18 @@ use crate::ir::{
 pub(in crate::check::body) enum LendingTarget<'a> {
     ByteStorage,
     Referent(&'a Ty),
+    SharedSlice(&'a Ty),
 }
 
 impl<'a> LendingTarget<'a> {
     pub(in crate::check::body) fn of_descriptor(ty: &'a Ty) -> Self {
         match ty {
             Ty::ByteView(_) | Ty::TextView(_) => Self::ByteStorage,
+            Ty::Reference {
+                access: Access::Shared,
+                referent,
+                ..
+            } if matches!(referent.as_ref(), Ty::Slice(_)) => Self::SharedSlice(referent),
             Ty::Reference { referent, .. } => Self::Referent(referent),
             _ => unreachable!("outgoing storage descriptor"),
         }
@@ -47,6 +53,10 @@ impl FunctionChecker<'_> {
         referent_destination: Option<&Incoming>,
     ) -> Candidates {
         let (origin, access) = output.borrow().expect("outgoing descriptor");
+        let shared_slice = matches!(
+            LendingTarget::of_descriptor(output),
+            LendingTarget::SharedSlice(_)
+        );
         let mut parents = Candidates::default();
         for input in inputs {
             let Some((_, capability)) = input.ty.borrow() else {
@@ -75,16 +85,23 @@ impl FunctionChecker<'_> {
                         }
                     }
                     ParentRoute::Referent { path, exact } => {
+                        if capability == Access::Exclusive {
+                            if shared_slice
+                                && input.passing == Passing::Shared
+                                && !Self::readonly_lending_fits(input, inputs, bounds, origin)
+                            {
+                                continue;
+                            }
+                            if access == Access::Exclusive
+                                && Self::slot_origin(input, inputs)
+                                    .is_some_and(|slot| !bounds.outlives(slot, origin))
+                                && !self.may_displace(input, inputs, bounds)
+                            {
+                                continue;
+                            }
+                        }
                         // The caller must retain missing supplier obligations;
                         // no loan or address is fabricated for an absent input.
-                        if access == Access::Exclusive
-                            && capability == Access::Exclusive
-                            && Self::slot_origin(input, inputs)
-                                .is_some_and(|slot| !bounds.outlives(slot, origin))
-                            && !self.may_displace(input, inputs, bounds)
-                        {
-                            continue;
-                        }
                         parents.include(input, SupplierKind::Fresh, &self.capabilities);
                         if !exact {
                             parents.address = crate::check::body::capabilities::Address::Enclosing;
@@ -160,6 +177,33 @@ impl FunctionChecker<'_> {
             .ty
             .borrow()
             .map(|(origin, _)| origin)
+    }
+
+    fn readonly_lending_fits(
+        input: &Input,
+        inputs: &[Input],
+        bounds: &Bounds,
+        origin: Origin,
+    ) -> bool {
+        // Readonly exposure cannot detach an exclusive descriptor. Bound the
+        // loan by each of those slots, but stop at a copyable shared reference:
+        // the callee can read that descriptor independently of its storage.
+        let mut source = &input.source;
+        while let Some((parent, _)) = source.storage() {
+            let container = inputs
+                .iter()
+                .find(|candidate| candidate.source == parent)
+                .expect("referent input has its enclosing descriptor");
+            let (slot, access) = container.ty.borrow().expect("referent input descriptor");
+            if !bounds.outlives(slot, origin) {
+                return false;
+            }
+            if access == Access::Shared {
+                break;
+            }
+            source = &container.source;
+        }
+        true
     }
 
     fn may_displace(&mut self, input: &Input, inputs: &[Input], bounds: &Bounds) -> bool {
@@ -266,8 +310,9 @@ impl FunctionChecker<'_> {
         // With no stored descriptors on either side, retaining the enclosing
         // owner is sufficient and preserves sharing in nominal schema DAGs.
         // Borrow-containing addresses require exact paths for content queries.
-        let target_contains_borrow =
-            matches!(wanted, LendingTarget::Referent(ty) if self.program.contains_borrow(ty));
+        let target_contains_borrow = matches!(wanted,
+            LendingTarget::Referent(ty) | LendingTarget::SharedSlice(ty)
+            if self.program.contains_borrow(ty));
         let mut matching = vec![];
         let mut pending = vec![(vec![], ty.clone())];
         while let Some((path, ty)) = pending.pop() {
@@ -279,7 +324,7 @@ impl FunctionChecker<'_> {
                 }
                 continue;
             }
-            if self.lending_type_matches(&ty, wanted, bounds) {
+            if self.lending_projection_matches(&ty, wanted, bounds) {
                 matching.push((path.clone(), true));
             }
             match ty {
@@ -340,15 +385,42 @@ impl FunctionChecker<'_> {
         };
         match wanted {
             LendingTarget::ByteStorage => matches(&Ty::Bytes) || matches(&Ty::TextBacking),
-            LendingTarget::Referent(wanted) => matches(wanted),
+            LendingTarget::Referent(wanted) | LendingTarget::SharedSlice(wanted) => matches(wanted),
         }
+    }
+
+    fn lending_projection_matches(
+        &mut self,
+        ty: &Ty,
+        wanted: LendingTarget<'_>,
+        bounds: &Bounds,
+    ) -> bool {
+        if let (
+            Ty::List(element) | Ty::Array(element, _),
+            LendingTarget::SharedSlice(Ty::Slice(item)),
+        ) = (ty, wanted)
+        {
+            // A shared slice can view either sequence's element storage.
+            // Keep the root, not an Element or a transported descriptor:
+            // indexing reads the same canonical element population.
+            // The caller does not learn the slice's range, length or choice
+            // of backing; all compatible storage paths remain eligible.
+            return self.inference.potential_applications(
+                self.program,
+                element,
+                item,
+                true,
+                bounds,
+            );
+        }
+        self.lending_type_matches(ty, wanted, bounds)
     }
 
     fn lends_type(&mut self, ty: &Ty, wanted: LendingTarget<'_>, bounds: &Bounds) -> bool {
         let mut pending = vec![ty.clone()];
         let mut seen = std::collections::BTreeSet::new();
         while let Some(ty) = pending.pop() {
-            if self.lending_type_matches(&ty, wanted, bounds) {
+            if self.lending_projection_matches(&ty, wanted, bounds) {
                 return true;
             }
             match ty {

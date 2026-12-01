@@ -477,8 +477,17 @@ anchor plus an actual suffix; the suffix never becomes an Incoming path through 
 Unchanged contents, compatible exposed inputs and legal lending paths contribute
 caller DATA, lineage and inherited guards. Candidate queries use caller declaration
 bounds and read-only type comparison, not callee origins or requested inference
-obligations as assumptions. Exclusive children from readonly continuing storage need
-the slot's region and guard; whole Full displacement keeps independent data validity.
+obligations as assumptions. A declaration-compatible `List[T]` or `Array[T,N]`
+is a fresh referent lending path to a shared `Slice[T]`, not a transported
+sequence reference. The List root supplies the canonical `Element` population
+when the referent contains loans. A subrange supplies no ordinal, extent,
+member identity or exclusive authority. Other eligible sequence and slice
+routes still participate; a named body does not select a source for its caller.
+A shared slice borrowed through readonly exclusive descriptors cannot outlive
+any of their slots. Copying an intervening shared descriptor ends the dependency
+on its own storage, but not on its referent. Exclusive children from readonly
+continuing storage need the slot's region and guard; whole Full displacement
+keeps independent data validity.
 Typed absence removes current supplier/reachability evidence without changing old
 Frame histories. Supply tracks that shape evidence separately from DATA possibility:
 lifetime-only evidence and conditional call validity do not prove absence. Loaded

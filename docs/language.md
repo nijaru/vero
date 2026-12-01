@@ -2609,6 +2609,11 @@ first call `.view()`. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
 `mut Slice[T]` can therefore call it and be explicitly reborrowed with `ref deref view`.
 Copies, helper results, and stored slice references retain the actual owner loans.
+A helper returning a shared `Slice[T]` can borrow from a compatible List,
+Array, or slice input, including an exposed sequence field. Reading an element
+through that result retains its actual backing loans, just as with inline
+`.view()`. The signature does not reveal which eligible input supplied the
+slice, its range, or its length.
 Reference-storage leases still constrain children reached through `mut mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
 

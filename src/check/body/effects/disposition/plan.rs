@@ -185,10 +185,7 @@ impl FunctionChecker<'_> {
         // Do not create a reference into a discarded variant and rely on owner
         // initialization (which is not variant presence) to validate it.
         for (_, leaf) in self.program.borrow_leaves(&header.signature.result) {
-            let Leaf::Descriptor(Ty::Reference {
-                referent: wanted, ..
-            }) = leaf
-            else {
+            let Leaf::Descriptor(output @ Ty::Reference { .. }) = leaf else {
                 if matches!(leaf, Leaf::Descriptor(_)) {
                     return None;
                 }
@@ -198,14 +195,17 @@ impl FunctionChecker<'_> {
                 let Ty::Reference { referent, .. } = &input.ty else {
                     continue;
                 };
+                let wanted = LendingTarget::of_descriptor(&output);
                 if self
-                    .lending_paths(
-                        referent,
-                        LendingTarget::Referent(&wanted),
-                        &header.signature.bounds,
-                    )
+                    .lending_paths(referent, wanted, &header.signature.bounds)
                     .iter()
-                    .any(|(path, _)| path.iter().any(|part| !matches!(part, Component::Field(_))))
+                    .any(|(path, exact)| {
+                        // A collapsed sequence route can hide a view below a
+                        // variant or Element. It supplies a loan, not a proof
+                        // that only continuing fields supplied the result.
+                        (matches!(wanted, LendingTarget::SharedSlice(_)) && !exact)
+                            || path.iter().any(|part| !matches!(part, Component::Field(_)))
+                    })
                 {
                     return None;
                 }
