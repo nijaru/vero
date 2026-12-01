@@ -723,12 +723,12 @@ writer binder and its associated error. The
 [summary helper](../examples/basics/debug_summary.vro) calls it through a
 bounded shared receiver and keeps the writer's exact refusal across a relay.
 The [generic report formatter](../examples/basics/debug_list.vro) uses that
-bound while iterating over a list of affine elements. The direct nominal
-report route can also stream independent byte or text views, including views
-stored in list elements. Extend the remaining opaque input routes without
-retaining the request or losing the writer's actual error. Qualify the
-remaining generated and built-in implementations, `Display`, and packs with
-the same refusal controls.
+bound while iterating over a list of affine elements. Direct nominal calls
+and two-input generic helpers can stream independent byte or text views,
+including views stored in list elements. Extend the remaining opaque input
+routes without retaining the request or losing the writer's actual error.
+Qualify the remaining generated and built-in implementations, `Display`, and
+packs with the same refusal controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from

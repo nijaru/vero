@@ -2496,9 +2496,11 @@ byte or text views with origins independent of the writer. The [summary example]
 uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
 the helper borrows its first input as `ref T`, forwards its original `mut W` slot
 and returns `Result[void, W.Error]`. The dot call infers its writer type.
-The shared value must contain no loans at concrete calls or when forming a
-function pointer. Generic forwarding keeps the same writer and refusal family.
-An argument that exits cancels the invocation but not effects already performed.
+At a direct call, a helper with only those two inputs and independent, implicit
+borrow origins also accepts closed values whose stored loans are all byte or text
+views. A function pointer still requires a loan-free shared input. Generic
+forwarding keeps the same writer and refusal family. An argument that exits
+cancels the invocation but not effects already performed.
 A [generic report formatter](../examples/basics/debug_list.vro) can also
 implement `Debug` for a nominal type with one type parameter and no origin
 parameters. It borrows each element through `ref T` and sends it to the same

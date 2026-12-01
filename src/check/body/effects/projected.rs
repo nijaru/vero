@@ -81,7 +81,7 @@ impl FunctionChecker<'_> {
                 return Err(Diagnostic::new(
                     span,
                     "T010",
-                    "a projected writer call needs a loan-free shared value or independent byte/text views in a nominal receiver",
+                    "a projected writer call needs a loan-free shared value or independent byte/text views",
                 ));
             }
         }
@@ -145,18 +145,18 @@ impl FunctionChecker<'_> {
         referent: &Ty,
     ) -> bool {
         let signature = header.signature;
-        let Some(implementation) = signature.implementation else {
-            return false;
-        };
-        if self.program.implementations[implementation]
-            .parameters
-            .types
-            .len()
-            != 1
-            || shared.index != 0
-            || header.declaration.is_none()
+        if header.declaration.is_none()
             || effect.parameter != 1
             || signature.params.len() != 2
+            || match signature.implementation {
+                Some(id) => {
+                    self.program.implementations[id].parameters.types.len() != 1
+                        || shared.index != 0
+                }
+                None => !matches!(&signature.params[0].ty,
+                    Ty::Reference { access: Access::Shared, referent, .. }
+                    if **referent == Ty::Parameter(shared)),
+            }
             || signature.parameters.origins.len() != 2
             || signature.bounds.iter().next().is_some()
             || signature

@@ -158,6 +158,43 @@ fn generic_nominal_debug_formats_affine_elements_and_preserves_writer_refusal() 
 #[test]
 fn generic_nominal_debug_keeps_borrowed_rows_separate_from_writer_refusal() {
     let source = include_str!("../fixtures/traits/generic_debug_borrowed_report.vro");
+    preserves_borrowed_report_refusal(source);
+}
+
+#[test]
+fn borrowed_report_refusal_survives_reordered_free_helpers() {
+    let source = include_str!("../fixtures/traits/generic_debug_borrowed_report.vro")
+        .replace(
+            "fn main() -> Result[void, IoError] {",
+            r#"
+fn emit[T: Debug, W: Write](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    value.debug(writer)
+}
+
+fn relay[W: Write, T: Debug](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    emit(value, writer)
+}
+
+fn main() -> Result[void, IoError] {"#,
+        )
+        .replace("report.debug(mut writer)", "relay(report, mut writer)");
+    preserves_borrowed_report_refusal(&source);
+
+    let coupled = source.replace(
+        "fn relay[W: Write, T: Debug](value: ref T, writer: mut W)",
+        "fn relay[origin visit, W: Write, T: Debug](value: ref[visit] T, writer: mut[visit] W)",
+    );
+    let error = check_source(&coupled)
+        .err()
+        .expect("the proof requires independent declared origins");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error.message.contains("independent byte/text views"),
+        "{error:?}"
+    );
+}
+
+fn preserves_borrowed_report_refusal(source: &str) {
     run(source, b"3\n4\nL!\nA\nAaBb");
     retains_both_writer_backings(source);
     let grow = "    backing.push(b'!').unwrap()\n";
@@ -205,7 +242,7 @@ fn main() -> Result[void, IoError] {"#,
 }
 
 #[test]
-fn projected_bound_debug_does_not_open_a_borrowed_opaque_input() {
+fn projected_bound_debug_keeps_exclusive_and_pointer_input_limits() {
     let source = DEBUG_SUMMARY.replace("fn main() -> Result[void, IoError] {", r#"
 struct Borrowed[origin data] { payload: ByteView[origin data] }
 impl [origin data] Debug for Borrowed[origin data] {
@@ -216,9 +253,15 @@ fn main() -> Result[void, IoError] {"#).replace(
         "    summarize(saved, mut writer)?",
         "    let item = Borrowed {payload: saved.payload.view()}\n    summarize(item, mut writer)?",
     );
-    let error = check_source(&source)
+    let exclusive = source
+        .replace("payload: ByteView[origin data]", "payload: mut[data] Bytes")
+        .replace(
+            "    let item = Borrowed {payload: saved.payload.view()}",
+            "    var bytes = Bytes.new()\n    let item = Borrowed {payload: mut bytes}",
+        );
+    let error = check_source(&exclusive)
         .err()
-        .expect("shared receiver aperture");
+        .expect("a shared wrapper cannot open exclusive descriptors");
     assert_eq!(error.code, "T010", "{error:?}");
     assert!(
         error.message.contains("loan-free shared value"),
