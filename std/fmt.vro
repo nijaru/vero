@@ -1,5 +1,75 @@
-import std.io.Write
+import std.io.{Write, write_i64, write_u64}
 
 pub trait Debug {
     fn debug[W: Write](self: ref Self, writer: mut W) -> Result[void, W.Error]
+}
+
+impl Debug for bool {
+    fn debug(self, writer) {
+        writer.write_all(if deref self {
+                b"true"
+            } else {
+                b"false"
+            })
+    }
+}
+
+impl Debug for i64 {
+    fn debug(self, writer) {
+        write_i64(writer, deref self)
+    }
+}
+
+impl Debug for u64 {
+    fn debug(self, writer) {
+        write_u64(writer, deref self)
+    }
+}
+
+impl Debug for int {
+    fn debug(self, writer) {
+        write_i64(writer, i64.from(deref self))
+    }
+}
+
+impl Debug for uint {
+    fn debug(self, writer) {
+        write_u64(writer, u64.from(deref self))
+    }
+}
+
+impl Debug for i8 {
+    fn debug(self, writer) {
+        write_i64(writer, i64.from(deref self))
+    }
+}
+
+impl Debug for i16 {
+    fn debug(self, writer) {
+        write_i64(writer, i64.from(deref self))
+    }
+}
+
+impl Debug for i32 {
+    fn debug(self, writer) {
+        write_i64(writer, i64.from(deref self))
+    }
+}
+
+impl Debug for u8 {
+    fn debug(self, writer) {
+        write_u64(writer, u64.from(deref self))
+    }
+}
+
+impl Debug for u16 {
+    fn debug(self, writer) {
+        write_u64(writer, u64.from(deref self))
+    }
+}
+
+impl Debug for u32 {
+    fn debug(self, writer) {
+        write_u64(writer, u64.from(deref self))
+    }
 }

@@ -74,8 +74,8 @@ byte buffer and reports its code and payload length. It writes through a
 `Write` sink and returns its error unchanged. The stdout caller prints
 `Row { code: 13, bytes: 1 }` followed by a newline. The
 [summary helper](basics/debug_summary.vro) uses a `Debug` bound to put brackets
-around different types, writing `[ level=13 ]` and `[ revision=7 ]` on separate
-lines.
+around different types. It writes `[ level=13 ]`, `[ revision=7 ]`, `[ 42 ]`,
+and `[ true ]` on separate lines; the last two use standard implementations.
 
 ## Fixed-buffer decoding
 

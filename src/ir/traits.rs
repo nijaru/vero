@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Head {
+    Bool,
+    Integer(super::IntegerType),
     Record(usize),
     Enum(usize),
     Slice(Access),
@@ -26,6 +28,8 @@ pub(crate) enum ArgumentRef<'a> {
 impl Head {
     pub fn of(ty: &Ty) -> Option<Self> {
         match ty {
+            Ty::Bool => Some(Self::Bool),
+            Ty::Integer(kind) => Some(Self::Integer(*kind)),
             Ty::Record(id, _) => Some(Self::Record(*id)),
             Ty::Enum(id, _) => Some(Self::Enum(*id)),
             Ty::List(_) => Some(Self::List),
@@ -41,6 +45,7 @@ impl Head {
             Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
                 (arguments.as_slice(), [None, None])
             }
+            Ty::Bool | Ty::Integer(_) => (&[][..], [None, None]),
             Ty::List(item) => (&[][..], [Some(ArgumentRef::Type(item)), None]),
             Ty::Reference {
                 referent, origin, ..

@@ -80,7 +80,7 @@ fn generic_debug_preserves_the_sinks_projected_refusal_not_the_input() {
 
 #[test]
 fn bound_debug_selects_each_head_and_cancels_before_invocation() {
-    let expected = b"[ level=13 ]\n[ revision=7 ]\n";
+    let expected = b"[ level=13 ]\n[ revision=7 ]\n[ 42 ]\n[ true ]\n";
     run(DEBUG_SUMMARY, expected);
     let through_pointer = DEBUG_SUMMARY.replace("stdout, Write", "stdout, Stdout, Write").replace(
         "    summarize(gauge, mut writer)?",
@@ -135,8 +135,8 @@ impl [origin data] Debug for Borrowed[origin data] {
 }
 
 fn main() -> Result[void, IoError] {"#).replace(
-        "    summarize(saved, mut writer)",
-        "    let item = Borrowed {payload: saved.payload.view()}\n    summarize(item, mut writer)",
+        "    summarize(saved, mut writer)?",
+        "    let item = Borrowed {payload: saved.payload.view()}\n    summarize(item, mut writer)?",
     );
     let error = check_source(&source)
         .err()
@@ -165,8 +165,74 @@ fn main() -> Result[void, IoError] {"#).replace(
     );
 }
 
+#[test]
+fn standard_debug_formats_booleans_and_integer_extrema() {
+    run(
+        include_str!("../fixtures/traits/scalar_debug.vro"),
+        b"-128\n-32768\n-2147483648\n-9223372036854775808\n-9223372036854775808\n255\n65535\n4294967295\n18446744073709551615\n18446744073709551615\ntrue\nfalse\n",
+    );
+}
+
+#[test]
+fn scalar_implementation_heads_keep_coherence_and_native_integer_identity() {
+    let source = r#"
+trait Measure { fn measure(self: ref Self) -> int }
+impl Measure for int { fn measure(self) { 7 } }
+impl Measure for i64 { fn measure(self) { 8 } }
+fn read[T: Measure](value: ref T) -> int { value.measure() }
+fn main() -> Result[void, IoError] {
+    let native: int = 1
+    let fixed: i64 = 1
+    print_int(read(native))?
+    print_int(Measure.measure(ref fixed))
+}
+"#;
+    run(source, b"7\n8\n");
+    let overlap = format!(
+        "{source}\ntype Alias = int\nimpl Measure for Alias {{ fn measure(self) {{ 9 }} }}"
+    );
+    let error = check_source(&overlap).err().expect("aliased overlap");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(
+        error.message.contains("overlapping trait implementation"),
+        "{error:?}"
+    );
+    let error =
+        check_source("import std.fmt.Debug\nimpl Debug for i64 { fn debug(self, writer) { .Ok } }")
+            .err()
+            .expect("scalar implementations belong to the trait's module");
+    assert_eq!(error.code, "N003", "{error:?}");
+}
+
+#[test]
+fn scalar_debug_refusal_returns_the_actual_writer_error_without_retry() {
+    let source = REFUSAL
+        .replace(
+            "self.attempts == 4",
+            "self.attempts == 1 and input.at(0) == b'-'",
+        )
+        .replace(
+            "struct Duplex",
+            r#"
+fn emit[T: Debug, W: Write](value: ref T, writer: mut W) -> Result[void, W.Error] {
+    value.debug(writer)?
+    writer.write_all(b"should not run")
+}
+
+struct Duplex"#,
+        )
+        .replace("row.debug(mut writer)", "emit(i64.MIN, mut writer)");
+    // A single refused write swapped the views once, so it returned B.
+    run(&source, b"0\n1\nXYZ\nB\nAaBb");
+    retains_both_writer_backings(&source);
+}
+
 fn preserves_refusal(source: &str) {
     run(source, b"3\n4\nXYZ\nA\nAaBb");
+    retains_both_writer_backings(source);
+}
+
+fn retains_both_writer_backings(source: &str) {
     for (backing, byte) in [("a", 97), ("b", 98)] {
         let grow = format!("    {backing}.push({byte}).unwrap()\n");
         let source = source.replace(&grow, "").replace(

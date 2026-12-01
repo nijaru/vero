@@ -37,5 +37,7 @@ fn main() -> Result[void, IoError] {
     let gauge = Gauge {level: 13}
     var writer = stdout()
     summarize(gauge, mut writer)?
-    summarize(saved, mut writer)
+    summarize(saved, mut writer)?
+    summarize(42i64, mut writer)?
+    summarize(true, mut writer)
 }

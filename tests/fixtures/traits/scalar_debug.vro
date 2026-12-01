@@ -1,0 +1,23 @@
+import std.fmt.Debug
+import std.io.{stdout, Write}
+
+fn emit[T: Debug, W: Write](value: ref T, sink: mut W) -> Result[void, W.Error] {
+    value.debug(sink)?
+    sink.write_all(b"\n")
+}
+
+fn main() -> Result[void, IoError] {
+    var output = stdout()
+    emit(i8.MIN, mut output)?
+    emit(i16.MIN, mut output)?
+    emit(i32.MIN, mut output)?
+    emit(i64.MIN, mut output)?
+    emit(int.MIN, mut output)?
+    emit(u8.MAX, mut output)?
+    emit(u16.MAX, mut output)?
+    emit(u32.MAX, mut output)?
+    emit(u64.MAX, mut output)?
+    emit(uint.MAX, mut output)?
+    emit(true, mut output)?
+    emit(false, mut output)
+}

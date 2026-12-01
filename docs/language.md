@@ -1529,10 +1529,12 @@ transfers a cursor with its document origin. Both implement the traits from
 not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
-nominal type. Targets are records, enums, `List[T]`, or shared and exclusive
-references to `Slice[T]`. Implementations for built-in list and slice heads
-belong to the trait's defining module. Shared and exclusive slice references
-are distinct heads. Aliases do not change the owner or permit
+nominal type. Targets are records, enums, `bool`, the built-in integer types,
+`List[T]`, or shared and exclusive references to `Slice[T]`. Implementations for
+built-in heads belong to the trait's defining module. Shared and exclusive
+slice references are distinct heads, as are `int` and `i64`, and `uint` and `u64`,
+even on targets where the corresponding integer widths match. Aliases do not
+change the owner or permit
 another implementation. Each type or origin slot must use a distinct
 implementation binder, and every binder must occur in the head. Binder order
 can differ from the target's slot order. Equations and bounds must hold
@@ -2469,8 +2471,11 @@ and returns `Result[void, W.Error]`. The dot call infers its writer type.
 The shared value must contain no loans at concrete calls or when forming a
 function pointer. Generic forwarding keeps the same writer and refusal family.
 An argument that exits cancels the invocation but not effects already performed.
-This does not cover arbitrary type-generic requirement calls, built-in
-`Debug` implementations, `Debug` derives, `Display`, or formatting packs.
+`bool` and all built-in integer types implement `Debug` through the same
+route. Booleans write `true` or `false`; integers use decimal without a newline.
+Each sends one borrowed view to the writer without allocating, flushing, or
+retrying. This does not cover arbitrary type-generic requirement calls, float
+or byte-view formatting, `Debug` derives, `Display`, or formatting packs.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.
