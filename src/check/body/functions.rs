@@ -536,16 +536,18 @@ impl FunctionChecker<'_> {
         );
         if let Some(crate::ir::traits::WritableReceiver::Projected(effect)) =
             header.writable_receiver
-            && effect.independent_shared.is_some_and(|parameter| {
-                self.program
-                    .contains_borrow(&header.ty(&Ty::Parameter(parameter)))
-            })
+            && effect.independent_shared.is_some()
         {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "a projected writer function value needs a loan-free shared value",
-            ));
+            let Ty::Reference { referent, .. } = header.ty(&header.signature.params[0].ty) else {
+                unreachable!("projected formatter's shared input");
+            };
+            if self.program.contains_borrow(&referent) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "a projected writer function value needs a loan-free shared value",
+                ));
+            }
         }
         if facts
             .types

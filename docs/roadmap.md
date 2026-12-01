@@ -722,8 +722,11 @@ work with only `Write` and no heap buffer or erased dispatch. The
 writer binder and its associated error. The
 [summary helper](../examples/basics/debug_summary.vro) calls it through a
 bounded shared receiver and keeps the writer's exact refusal across a relay.
-Qualify loan-bearing formatter inputs, generated and built-in implementations,
-`Display`, and packs without losing the existing borrow and cleanup controls.
+The [generic report formatter](../examples/basics/debug_list.vro) uses that
+bound while iterating over a list of affine elements. Extend the opaque input
+route to loan-bearing values without retaining the request or losing the
+writer's actual error. Qualify the remaining generated and built-in
+implementations, `Display`, and packs with the same refusal controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from

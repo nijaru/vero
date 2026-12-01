@@ -129,6 +129,58 @@ struct Duplex"#,
 }
 
 #[test]
+fn generic_nominal_debug_formats_affine_elements_and_preserves_writer_refusal() {
+    let example = include_str!("../../examples/basics/debug_list.vro");
+    run(example, b"[7, 8]\n");
+    let report = &example[example.find("struct Report").unwrap()..example.find("fn main").unwrap()];
+    let source = REFUSAL
+        .replace("struct Row {", &format!("{report}struct Row {{"))
+        .replace(
+            "    var row = Row {code: 13, payload: request}",
+            r#"    var rows = List[Row].new()
+    rows.push(Row {code: 13, payload: request})
+    var unused = Bytes.new()
+    unused.push(b'S').unwrap()
+    rows.push(Row {code: 19, payload: unused})
+    var report = Report {rows}"#,
+        )
+        .replace("row.debug(mut writer)", "report.debug(mut writer)")
+        .replace(
+            "    row.payload.push(90).unwrap()",
+            r#"    let second = report.rows.pop().unwrap()
+    assert(second.code == 19 and second.payload.at(0) == b'S')
+    var row = report.rows.pop().unwrap()
+    row.payload.push(90).unwrap()"#,
+        );
+    preserves_refusal(&source);
+}
+
+#[test]
+fn generic_nominal_debug_keeps_the_loan_free_input_boundary() {
+    let source = include_str!("../../examples/basics/debug_list.vro").replace(
+        "fn main() -> Result[void, IoError] {",
+        r#"
+struct Borrowed[origin data] { bytes: ByteView[origin data] }
+impl [origin data] Debug for Borrowed[origin data] {
+    fn debug(self, writer) { writer.write_all(self.bytes) }
+}
+
+fn main() -> Result[void, IoError] {"#,
+    ).replace(
+        "    var rows = List[int].new()\n    rows.push(7)\n    rows.push(8)",
+        "    let input = Bytes.new()\n    var rows = List.new()\n    rows.push(Borrowed {bytes: input.view()})",
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("unsupported loan-bearing report");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error.message.contains("loan-free shared value"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn projected_bound_debug_does_not_open_a_borrowed_opaque_input() {
     let source = DEBUG_SUMMARY.replace("fn main() -> Result[void, IoError] {", r#"
 struct Borrowed[origin data] { payload: ByteView[origin data] }

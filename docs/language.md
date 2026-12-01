@@ -2499,6 +2499,12 @@ and returns `Result[void, W.Error]`. The dot call infers its writer type.
 The shared value must contain no loans at concrete calls or when forming a
 function pointer. Generic forwarding keeps the same writer and refusal family.
 An argument that exits cancels the invocation but not effects already performed.
+A [generic report formatter](../examples/basics/debug_list.vro) can also
+implement `Debug` for a nominal type with one type parameter and no origin
+parameters. It borrows each element through `ref T` and sends it to the same
+writer without requiring Copy. The concrete report must be loan-free; that
+restriction does not exclude owned buffers or other affine elements. A
+refusal stops the traversal without consuming a row or retaining a row loan.
 `bool` and all built-in integer types implement `Debug` through the same
 route. Booleans write `true` or `false`; integers use decimal without a newline.
 Each sends one borrowed view to the writer without allocating, flushing, or

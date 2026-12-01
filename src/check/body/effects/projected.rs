@@ -36,7 +36,13 @@ impl FunctionChecker<'_> {
                 matches!(effect, WritableReceiver::Projected(outer)
                     if outer.independent_shared.is_some_and(|parameter| value == Ty::Parameter(parameter)))
             });
-            if !carried && self.program.contains_borrow(&value) {
+            let shared_input = self
+                .inference
+                .ty(&header.ty(&header.signature.params[0].ty));
+            let Ty::Reference { referent, .. } = shared_input else {
+                unreachable!("projected formatter's shared input");
+            };
+            if !carried && self.program.contains_borrow(&referent) {
                 return Err(Diagnostic::new(
                     span,
                     "T010",

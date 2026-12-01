@@ -184,6 +184,8 @@ impl WritableReceiver {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectedReceiver {
+    // The opaque element of the first shared input, either its referent or
+    // the single inherited parameter of a nominal receiver.
     pub independent_shared: Option<super::parameters::TypeParameter>,
     pub parameter: usize,
     pub subject: super::parameters::TypeParameter,

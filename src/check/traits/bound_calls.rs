@@ -332,13 +332,36 @@ impl Names<'_> {
             return None;
         }
         let (writer_origin, _) = signature.params[parameter].ty.borrow()?;
+        let implementation = signature
+            .implementation
+            .map(|id| &program.implementations[id]);
+        let inherited =
+            implementation.map_or(0, |implementation| implementation.parameters.types.len());
         let independent_shared = match signature.params.first().map(|p| &p.ty) {
             Some(Ty::Reference {
                 access: Access::Shared,
+                origin,
                 referent,
-                ..
-            }) => match **referent {
-                Ty::Parameter(other) if other.owner == owner && other != subject => Some(other),
+            }) => match &**referent {
+                Ty::Parameter(other)
+                    if other.owner == owner && *other != subject && other.index >= inherited =>
+                {
+                    Some(*other)
+                }
+                // The only opaque shared argument is a direct parameter of a
+                // one-parameter nominal head. It predates the independent
+                // writer binder and contains no inherited origin relationships.
+                Ty::Record(_, arguments) | Ty::Enum(_, arguments)
+                    if inherited == 1
+                        && implementation.is_some_and(|imp| imp.parameters.origins.is_empty())
+                        && program.implementation_target(function).as_ref()
+                            == Some(&**referent)
+                        && !signature.bounds.outlives(*origin, writer_origin)
+                        && matches!(arguments.as_slice(), [crate::ir::parameters::Argument::Type(Ty::Parameter(other))]
+                            if other.owner == owner && other.index == 0) =>
+                {
+                    Some(TypeParameter { owner, index: 0 })
+                }
                 _ => None,
             },
             _ => None,
@@ -347,14 +370,8 @@ impl Names<'_> {
             owner,
             index: slot.index,
         };
-        let inherited = signature.implementation.map_or(0, |implementation| {
-            program.implementations[implementation]
-                .parameters
-                .types
-                .len()
-        });
-        if signature.parameters.types.len()
-            != inherited + 2 + usize::from(independent_shared.is_some())
+        let extra_shared = independent_shared.is_some_and(|shared| shared.index >= inherited);
+        if signature.parameters.types.len() != inherited + 2 + usize::from(extra_shared)
             || !signature.params.iter().enumerate().all(|(index, arg)| {
                 index == parameter
                     || (index == 0 && independent_shared.is_some())

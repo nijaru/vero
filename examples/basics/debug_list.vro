@@ -1,0 +1,31 @@
+import std.fmt.Debug
+import std.io.{stdout, Write}
+
+struct Report[T] {
+    rows: List[T]
+}
+
+impl [T] Debug for Report[T] where T: Debug {
+    fn debug(self, writer) {
+        writer.write_all(b"[")?
+        var first = true
+        for row in self.rows.view() {
+            if not first {
+                writer.write_all(b", ")?
+            }
+            first = false
+            row.debug(writer)?
+        }
+        writer.write_all(b"]")
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var rows = List[int].new()
+    rows.push(7)
+    rows.push(8)
+    let report = Report {rows}
+    var output = stdout()
+    report.debug(mut output)?
+    output.write_all(b"\n")
+}
