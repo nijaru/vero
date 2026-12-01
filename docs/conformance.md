@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 3ae45f4 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 3ae45f4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | f19297a | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | f19297a | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `f19297a`, both arm64 routes passed 1,342 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [range writer](../examples/basics/line_ranges.vro) uses a private
+cursor inside a generic `Write` helper whose inspected return type is
+`Result[void, W.Error]`. It preserves the line cursor's exact output, and the
+caller can grow the input after the call. The [refusing sink test](../tests/semantics/projected_write.rs)
+accepts four writes, refuses the fifth, and retains a view of the sink's
+backing. Either backing rejects early growth with B002 while the refusal is live;
+the input can already grow. A literal still cannot introduce a new projection
+of the enclosing type binder. A captureless literal created in a function with
+an associated parameter also executes as a function pointer after the call.
+Native Linux x86-64 was not rerun; its full checkpoint remains `da3c98d`.
+Runtime source did not change; Miri was not rerun.
 
 At `3ae45f4`, both arm64 routes passed 1,339 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
