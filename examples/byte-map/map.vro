@@ -1,5 +1,6 @@
 import std.bytes.equal
 import std.alloc.{AllocationError, PushError}
+import std.iter.{IntoIterator, Iterator}
 
 struct Entry[origin a, V] {
     key: ByteView[origin a],
@@ -11,6 +12,33 @@ struct Entry[origin a, V] {
 pub struct ByteMap[origin a, V] {
     entries: List[Entry[origin a, V]],
     slots: List[int]
+}
+
+pub struct Items[origin s, origin a, V] where origin a: s, V: origin s {
+    map: ref[s] ByteMap[origin a, V],
+    index: int
+}
+
+impl [origin s, origin a, V] Iterator for Items[origin s, origin a, V] {
+    type Item = (ByteView[origin a], ref[s] V)
+
+    fn next(self) {
+        let index = self.index
+        if index == self.map.len() {
+            return None
+        }
+        self.index += 1
+        Some((self.map.key_at(index), self.map.value_at(index)))
+    }
+}
+
+impl [origin s, origin a, V] IntoIterator for Items[origin s, origin a, V] {
+    type Item = (ByteView[origin a], ref[s] V)
+    type Iter = Self
+
+    fn into_iter(self) {
+        self
+    }
 }
 
 pub enum EntryState[origin s, origin a, V] where origin a: s, V: origin s {
@@ -51,6 +79,12 @@ impl [origin a, V] ByteMap[origin a, V] {
 
     pub fn len(self: ref ByteMap[origin a, V]) -> int {
         self.entries.len()
+    }
+
+    # Keys retain their original backing. Value references borrow this map.
+    pub fn items[origin s](self: ref[s] ByteMap[origin a, V]) -> Items[origin s, origin a, V]
+    where origin a: s, V: origin s {
+        Items {map: self, index: 0}
     }
 
     pub fn key_at(self: ref ByteMap[origin a, V], index: int) -> ByteView[origin a] {
@@ -154,7 +188,9 @@ impl [origin a, V] ByteMap[origin a, V] {
         var replacement = List[int].new()
         replacement.try_reserve(capacity)?
         while replacement.len() < capacity {
-            replacement.try_push(0) catch refusal => { return Err(refusal.error) }
+            replacement.try_push(0) catch refusal => {
+                return Err(refusal.error)
+            }
         }
         var id: int = 0
         while id < self.entries.len() {

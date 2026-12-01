@@ -23,14 +23,12 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
                 Some(_) => output.write_all(b"value,sum\n")?,
                 .None => output.write_all(b"value,count\n")?,
             }
-            var index: int = 0
-            while index < groups.len() {
+            for (key, value) in groups.items() {
                 output.write_all(b"\"")?
-                output.write_all(groups.key_at(index))?
+                output.write_all(key)?
                 output.write_all(b"\",")?
-                output.write_int(deref groups.value_at(index))?
+                output.write_int(deref value)?
                 output.write_all(b"\n")?
-                index = index + 1
             }
             Ok(0)
         },

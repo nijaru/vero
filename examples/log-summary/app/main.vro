@@ -68,13 +68,11 @@ fn main() -> Result[i64, IoError] {
         return Ok(2)
     }
     var output = stdout()
-    var index: int = 0
-    while index < counts.len() {
-        output.write_all(counts.key_at(index))?
+    for (key, value) in counts.items() {
+        output.write_all(key)?
         output.write_all(b"\t")?
-        output.write_int(deref counts.value_at(index))?
+        output.write_int(deref value)?
         output.write_all(b"\n")?
-        index += 1
     }
     Ok(0)
 }

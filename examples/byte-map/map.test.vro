@@ -1,3 +1,50 @@
+import std.bytes.equal
+import std.iter.Iterator
+
+fn check_items() {
+    var backing = Bytes.new()
+    backing.extend_from_slice(b"ba").unwrap()
+    let first = {
+        var table: ByteMap[Bytes] = ByteMap.empty()
+        for _ in table.items() {
+            assert(false)
+        }
+
+        var data = Bytes.new()
+        data.push(4).unwrap()
+        let _ = table.try_insert(backing.view().slice(0, 1), data).unwrap()
+        var data = Bytes.new()
+        data.push(1).unwrap()
+        let _ = table.try_insert(backing.view().slice(1, 2), data).unwrap()
+        var data = Bytes.new()
+        data.push(9).unwrap()
+        let old = table.try_insert(backing.view().slice(0, 1), data).unwrap().unwrap()
+        assert(old.at(0) == 4)
+
+        var count = 0
+        for (key, value) in table.items() {
+            assert(key.at(0) == backing.at(count))
+            assert(value.at(0) == if count == 0 {
+                    9
+                } else {
+                    1
+                })
+            count += 1
+        }
+        assert(count == 2)
+
+        let (key, value) = {
+            var cursor = table.items()
+            cursor.next().unwrap()
+        }
+        assert(value.at(0) == 9)
+        key
+    }
+    assert(equal(first, b"b"))
+    backing.set(0, b'B')
+    assert(backing.at(0) == b'B')
+}
+
 # A cache builds owned data only on a miss, without a generic callback.
 fn check_cache() -> i64 {
     var cache: ByteMap[origin static, Bytes] = ByteMap.empty()
@@ -119,5 +166,6 @@ fn main() -> i64 {
     assert(table.value_at(0).at(2) == 8)
     assert(table.value_at(1).at(0) == 13)
     assert(check_cache() == 2)
+    check_items()
     0
 }

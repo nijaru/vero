@@ -330,8 +330,12 @@ refusal. Use `entry(key)` when constructing the default only on a miss matters:
 match `.Occupied(value)` to use the existing value or `.Vacant(slot)` to prepare
 and insert an owned value without repeating the lookup. The entry keeps an
 exclusive map loan until used or discarded. See the [cache test](byte-map/map.test.vro).
-This example
-does not provide deletion or a standard-library hashing interface.
+
+Use `for (key, value) in map.items()` to visit entries in insertion order without
+copying the stored values. Updating an entry does not change its position.
+A value reference borrows the map; a key view can outlive the map but still
+borrows the original bytes. This example does not provide deletion or a
+standard-library hashing interface.
 
 ```sh
 vero test --project examples/byte-map/vero.toml

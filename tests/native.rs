@@ -2027,9 +2027,21 @@ fn main() -> i64 {
 
 #[test]
 fn log_summary_counts_levels_and_reports_invalid_lines() {
-    let project =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/log-summary/vero.toml");
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let project = examples.join("log-summary/vero.toml");
     let directory = Directory::new();
+    let map = examples.join("byte-map");
+    expect(
+        &cli()
+            .args(["test", "--project"])
+            .arg(map.join("vero.toml"))
+            .current_dir(directory.as_ref())
+            .output()
+            .unwrap(),
+        0,
+        format!("ok {}\n", map.canonicalize().unwrap().display()).as_bytes(),
+        b"",
+    );
     let executable = directory.as_ref().join("log-summary");
     expect(
         &cli()
