@@ -7,6 +7,10 @@ use crate::ir::{
     parameters::{Substitution, TypeParameter, TypeRequirement},
 };
 
+// Recursive associated equations can now follow nested reference heads.
+// Keep the native/checker call stack bounded independently of output size.
+const MAX_PROJECTION_DEPTH: usize = 64;
+
 pub(crate) enum ProjectionError {
     MissingWitness,
     Unnamed,
@@ -21,6 +25,25 @@ impl CheckedProgram {
         member: &str,
         assumptions: &[TypeRequirement],
         budget: &mut usize,
+    ) -> Result<Ty, ProjectionError> {
+        self.project_associated_at(
+            subject,
+            trait_id,
+            member,
+            assumptions,
+            budget,
+            MAX_PROJECTION_DEPTH,
+        )
+    }
+
+    fn project_associated_at(
+        &self,
+        subject: &Ty,
+        trait_id: usize,
+        member: &str,
+        assumptions: &[TypeRequirement],
+        budget: &mut usize,
+        depth: usize,
     ) -> Result<Ty, ProjectionError> {
         if let Ty::Parameter(subject) = subject
             && let Some(slot) = self
@@ -43,7 +66,9 @@ impl CheckedProgram {
             }));
         }
         if let Some(witness) = self.traits.proved_witness(subject, trait_id, assumptions) {
-            let (types, origins) = self.witness_arguments(witness, subject, assumptions, budget)?;
+            let next = depth.checked_sub(1).ok_or(ProjectionError::Size)?;
+            let (types, origins) =
+                self.witness_arguments_at(witness, subject, assumptions, budget, next)?;
             let id = witness.implementation;
             let header = &self.implementations[id];
             let equation = &header.associated_types.as_ref().expect("checked equations")[member];
@@ -71,17 +96,29 @@ impl CheckedProgram {
         assumptions: &[TypeRequirement],
         budget: &mut usize,
     ) -> Result<(Vec<Ty>, Vec<Origin>), ProjectionError> {
+        self.witness_arguments_at(witness, subject, assumptions, budget, MAX_PROJECTION_DEPTH)
+    }
+
+    fn witness_arguments_at(
+        &self,
+        witness: &TraitWitness,
+        subject: &Ty,
+        assumptions: &[TypeRequirement],
+        budget: &mut usize,
+        depth: usize,
+    ) -> Result<(Vec<Ty>, Vec<Origin>), ProjectionError> {
         let id = witness.implementation;
         let header = &self.implementations[id];
         let (mut types, origins) =
             Substitution::trait_implementation(id, header, subject).into_arguments();
         for slot in &header.parameters.associated {
-            let projected = self.project_associated(
+            let projected = self.project_associated_at(
                 &types[slot.subject],
                 slot.trait_id,
                 &slot.member,
                 assumptions,
                 budget,
+                depth,
             )?;
             debug_assert_eq!(slot.index, types.len());
             types.push(projected);

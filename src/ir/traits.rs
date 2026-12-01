@@ -20,6 +20,7 @@ pub(crate) enum Head {
     Record(usize),
     Enum(usize),
     Slice(Access),
+    ExclusiveReference,
     List,
 }
 
@@ -40,6 +41,10 @@ impl Head {
             Ty::Reference {
                 access, referent, ..
             } if matches!(referent.as_ref(), Ty::Slice(_)) => Some(Self::Slice(*access)),
+            Ty::Reference {
+                access: Access::Exclusive,
+                ..
+            } => Some(Self::ExclusiveReference),
             _ => None,
         }
     }
@@ -54,8 +59,9 @@ impl Head {
             Ty::Reference {
                 referent, origin, ..
             } => {
-                let Ty::Slice(item) = referent.as_ref() else {
-                    unreachable!("checked slice trait head");
+                let item = match referent.as_ref() {
+                    Ty::Slice(item) => item,
+                    referent => referent,
                 };
                 (
                     &[][..],
@@ -172,6 +178,9 @@ pub(crate) enum RelayKind {
 pub(crate) struct BoundRelay {
     pub method: BoundMethod,
     pub kind: RelayKind,
+    // The original receiver is a borrow of a descriptor, not of Self's
+    // referent. Forwarding steps reborrow through that one descriptor.
+    pub reborrow: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,11 +261,7 @@ impl Traits {
                 return false;
             };
             match &witness.premises {
-                Premises::Subject(required) => {
-                    // Coherence rules out blanket chains. The next witness
-                    // must be a declaration premise or a headed instance.
-                    pending.push((ty, *required));
-                }
+                Premises::Subject(required) => pending.push((ty, *required)),
                 Premises::Arguments(guards) if !guards.is_empty() => {
                     let mut guards = guards.iter().peekable();
                     for (slot, argument) in Head::arguments(ty).enumerate() {
@@ -291,6 +296,15 @@ impl Traits {
         let witness = self.witness(ty, trait_id)?;
         let applicable = match witness.premises {
             Premises::Subject(required) => self.holds(ty, required, assumptions),
+            Premises::Arguments(ref guards) if Head::of(ty) == Some(Head::ExclusiveReference) => {
+                let Ty::Reference { referent, .. } = ty else {
+                    unreachable!("checked head")
+                };
+                guards.iter().all(|&(slot, required)| {
+                    debug_assert_eq!(slot, 1);
+                    self.holds(referent, required, assumptions)
+                })
+            }
             Premises::Arguments(_) => self.holds(ty, trait_id, assumptions),
         };
         applicable.then_some(witness)

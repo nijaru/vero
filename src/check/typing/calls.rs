@@ -103,7 +103,7 @@ impl Elaborator<'_> {
                 member.function,
                 None,
                 None,
-                Some((ty, Receiver::Value(callee.span))),
+                Some((ty, Receiver::Value(callee.span), None)),
                 args,
                 labels,
                 span,
@@ -517,7 +517,7 @@ impl Elaborator<'_> {
                     }
                     return Ok(self.deferred(span));
                 }
-                let function = self
+                let (function, _) = self
                     .values
                     .names
                     .trait_member(
@@ -724,24 +724,27 @@ impl Elaborator<'_> {
             {
                 return self.value_call(callee, args, labels, span, expected, admitted);
             }
-            let function = if let Some(member) = self.values.member(&receiver_ty, method, span)? {
-                Some(member.function)
+            let selected = if let Some(member) = self.values.member(&receiver_ty, method, span)? {
+                Some((member.function, None))
             } else {
-                self.values.names.trait_member(
-                    self.values.program,
-                    &receiver_ty,
-                    method,
-                    (self.values.module, self.values.function),
-                    None,
-                    span,
-                )?
+                self.values
+                    .names
+                    .trait_member(
+                        self.values.program,
+                        &receiver_ty,
+                        method,
+                        (self.values.module, self.values.function),
+                        None,
+                        span,
+                    )?
+                    .map(|(function, subject)| (function, Some(subject.clone())))
             };
-            if let Some(function) = function {
+            if let Some((function, subject)) = selected {
                 return self.function_call(
                     function,
                     explicit,
                     None,
-                    Some((receiver_ty, Receiver::Member(method_callee.span))),
+                    Some((receiver_ty, Receiver::Member(method_callee.span), subject)),
                     args,
                     labels,
                     span,
@@ -789,7 +792,7 @@ impl Elaborator<'_> {
         function: usize,
         explicit: Option<&[ast::TypeArg]>,
         prefix: Option<Ty>,
-        receiver: Option<(Ty, Receiver)>,
+        receiver: Option<(Ty, Receiver, Option<Ty>)>,
         args: &[ast::Expr],
         labels: &[(usize, String, Span)],
         span: Span,
@@ -907,7 +910,17 @@ impl Elaborator<'_> {
         let mut continuing = true;
         let mut unknown = false;
         let mut blocked = false;
-        if let Some((ty, _)) = &receiver {
+        if let Some((ty, _, selected_subject)) = &receiver {
+            if let Some(subject) = selected_subject {
+                let target = self
+                    .values
+                    .program
+                    .implementation_target(function)
+                    .expect("trait method target");
+                // Commit the selected Self before using receiver depth to
+                // plan acquisition. A binder can itself be a reference.
+                self.constrain(subject, &header.ty(&target), span)?;
+            }
             let expected = header.ty(&header.signature.params[0].ty);
             if uses_pending_projection(&expected, &pending) {
                 unknown = true;
@@ -958,7 +971,7 @@ impl Elaborator<'_> {
                 types: header.types,
                 origins: header.origins,
                 prefix,
-                receiver: receiver.map(|(_, receiver)| receiver),
+                receiver: receiver.map(|(_, receiver, _)| receiver),
                 slots,
             },
         );

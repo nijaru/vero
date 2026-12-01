@@ -9,6 +9,14 @@ pub trait IntoIterator {
     fn into_iter(self: Self) -> Self.Iter
 }
 
+impl [origin data, I: Iterator] Iterator for mut[data] I {
+    type Item = I.Item
+
+    fn next(self: mut Self) -> Option[Self.Item] {
+        (deref self).next()
+    }
+}
+
 impl [I: Iterator] IntoIterator for I {
     type Item = type [I as Iterator].Item
     type Iter = I

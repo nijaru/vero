@@ -1029,15 +1029,8 @@ impl FunctionChecker<'_> {
                     .map(|relay| &values[argument_at(relay.parameter)].value),
             };
             let site = crate::ir::capabilities::CallSite::Source(span);
-            if let Some((kind, effect)) = self.bound_effect_header(&header, span)? {
-                match kind {
-                    crate::ir::traits::RelayKind::Step => {
-                        self.bound_effects(&effect, &operands, &site, &output_ty)?
-                    }
-                    crate::ir::traits::RelayKind::Consume => {
-                        self.function_effects(&effect, &operands, &site, None)?
-                    }
-                }
+            if let Some(result) = self.bound_call_effects(&header, &operands, &site, &output_ty)? {
+                result
             } else {
                 self.function_effects(&header, &operands, &site, callable_operand)?
             }

@@ -41,30 +41,61 @@ impl Names<'_> {
     ) -> Option<BoundRelay> {
         let owner = Owner::Function(function);
         let signature = &program.signatures[function];
-        if signature.implementation.is_some() {
-            return None;
-        }
+        let reborrow_trait = if let Some(implementation) = signature.implementation {
+            let forwarding = program
+                .traits
+                .by_head
+                .get(&crate::ir::traits::Head::ExclusiveReference)?;
+            Some(forwarding.iter().find_map(|(&trait_id, witness)| {
+                (witness.implementation == implementation).then_some(trait_id)
+            })?)
+        } else {
+            None
+        };
         let parameters = &signature.parameters;
         let [receiver] = signature.params.as_slice() else {
             return None;
         };
+        let reborrow = reborrow_trait.is_some();
+        let inherited_origins = usize::from(reborrow);
         let (subject, item, kind) = match (&receiver.ty, &signature.result) {
             (Ty::Reference { referent, .. }, Ty::Enum(id, args))
-                if *id == option && parameters.origins.len() == 1 =>
+                if *id == option && parameters.origins.len() == inherited_origins + 1 =>
             {
+                let referent = if reborrow {
+                    let Ty::Reference {
+                        access: Access::Exclusive,
+                        referent,
+                        ..
+                    } = &**referent
+                    else {
+                        return None;
+                    };
+                    referent
+                } else {
+                    referent
+                };
                 let Ty::Parameter(subject) = &**referent else {
                     return None;
                 };
                 let [Argument::Type(Ty::Parameter(item))] = args.as_slice() else {
                     return None;
                 };
-                if !step_shape(signature, owner, subject.index, item.index, option) {
+                if !step_shape(
+                    signature,
+                    owner,
+                    subject.index,
+                    item.index,
+                    option,
+                    reborrow,
+                ) {
                     return None;
                 }
                 (subject.index, item.index, RelayKind::Step)
             }
             (Ty::Parameter(subject), Ty::Parameter(item))
-                if parameters.origins.is_empty()
+                if !reborrow
+                    && parameters.origins.is_empty()
                     && consume_shape(signature, owner, subject.index, item.index)
                     && !program.copyable(&receiver.ty) =>
             {
@@ -107,16 +138,22 @@ impl Names<'_> {
         } else {
             return None;
         };
+        if reborrow_trait.is_some_and(|id| id != trait_id) {
+            return None;
+        }
         let declaration = &self.traits.declarations[trait_id];
         let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
-        let origins = (0..signature.parameters.origins.len())
+        let origins = (inherited_origins..signature.parameters.origins.len())
             .map(|index| Origin::Parameter { owner, index })
             .collect::<Vec<_>>();
         let mut matches = declaration.methods.values().copied().filter(|&id| {
+            if reborrow && self.traits.requirement(function) != Some(id) {
+                return false;
+            }
             let required = &program.trait_signatures[id];
             let owner = Owner::TraitMethod(id);
             let shape = match kind {
-                RelayKind::Step => step_shape(required, owner, 0, member + 1, option),
+                RelayKind::Step => step_shape(required, owner, 0, member + 1, option, false),
                 RelayKind::Consume => consume_shape(required, owner, 0, member + 1),
             };
             if required.parameters.types.len() != 1 + declaration.associated.len()
@@ -155,6 +192,7 @@ impl Names<'_> {
                 subject,
             },
             kind,
+            reborrow,
         })
     }
 
@@ -228,13 +266,18 @@ fn step_shape(
     subject: usize,
     item: usize,
     option: usize,
+    reborrow: bool,
 ) -> bool {
     let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
     let [receiver] = signature.params.as_slice() else {
         return false;
     };
     matches!(&receiver.ty, Ty::Reference { access: Access::Exclusive, origin, referent }
-        if *origin == Origin::Parameter { owner, index: 0 } && **referent == rigid(subject))
+        if *origin == (Origin::Parameter { owner, index: usize::from(reborrow) })
+            && if reborrow {
+                matches!(referent.as_ref(), Ty::Reference { access: Access::Exclusive, origin, referent }
+                    if *origin == (Origin::Parameter { owner, index: 0 }) && **referent == rigid(subject))
+            } else { **referent == rigid(subject) })
         && matches!(&signature.result, Ty::Enum(id, args) if *id == option
             && matches!(args.as_slice(), [Argument::Type(ty)] if *ty == rigid(item)))
 }

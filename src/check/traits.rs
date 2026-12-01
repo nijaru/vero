@@ -358,6 +358,7 @@ impl<'a> Names<'a> {
                     &mut scope,
                     super::Position::Declaration,
                 )?;
+                use ir::traits::Premises;
                 let head = Head::of(&target);
                 let blanket = if head.is_none() {
                     let [
@@ -372,10 +373,11 @@ impl<'a> Names<'a> {
                             "trait implementations on this non-nominal target",
                         ));
                     };
-                    if !matches!(&target, Ty::Parameter(parameter) if parameter.owner == owner)
+                    let parameter = Ty::Parameter(TypeParameter { owner, index: 0 });
+                    if declared_bounds.len() != 1
+                        || target != parameter
+                        || *ty != parameter
                         || parameters.order != [Parameter::Type(0)]
-                        || declared_bounds.len() != 1
-                        || ty != &target
                         || !self.same_module(
                             declaration.module,
                             self.traits.declarations[*premise].module,
@@ -386,7 +388,7 @@ impl<'a> Names<'a> {
                             "blanket implementations other than one type parameter with one co-owned trait bound",
                         ));
                     }
-                    Some(*premise)
+                    Some(Premises::Subject(*premise))
                 } else {
                     None
                 };
@@ -434,6 +436,21 @@ impl<'a> Names<'a> {
                         "unconstrained trait implementation parameter",
                     ));
                 }
+                let forwarding = head == Some(Head::ExclusiveReference);
+                if forwarding {
+                    let Ty::Reference { referent, .. } = &target else {
+                        unreachable!("reference head");
+                    };
+                    if declared_bounds.len() != 1
+                        || !matches!(explicit.as_slice(),
+                        [TypeRequirement::Trait { ty, trait_id: premise }] if ty == referent.as_ref() && *premise == trait_id)
+                    {
+                        return Err(limit(
+                            *span,
+                            "exclusive-reference implementations without exactly the same trait bound on the referent",
+                        ));
+                    }
+                }
                 let previous = if let Some(head) = head {
                     program
                         .traits
@@ -458,9 +475,10 @@ impl<'a> Names<'a> {
                     else {
                         unreachable!("explicit nominal trait guard");
                     };
-                    if type_declaration.is_none()
-                        || !declaration.associated.is_empty()
-                        || !self.traits.declarations[*premise].associated.is_empty()
+                    if !forwarding
+                        && (type_declaration.is_none()
+                            || !declaration.associated.is_empty()
+                            || !self.traits.declarations[*premise].associated.is_empty())
                     {
                         return Err(limit(
                             *span,
@@ -476,13 +494,14 @@ impl<'a> Names<'a> {
                     origin, referent, ..
                 } = &target
                 {
-                    let Ty::Slice(item) = referent.as_ref() else {
-                        unreachable!("admitted slice reference head");
+                    // The already-formed reference supplies the lifetime of
+                    // its referent (or all of a slice's elements).
+                    let data = match referent.as_ref() {
+                        Ty::Slice(item) => item.as_ref(),
+                        other => other,
                     };
-                    // The actual slice reference was already formed. Its item
-                    // type-outlives requirement is not an extra impl bound.
                     formation.push(TypeRequirement::Outlives {
-                        ty: (**item).clone(),
+                        ty: data.clone(),
                         origin: *origin,
                     });
                 }
@@ -494,7 +513,7 @@ impl<'a> Names<'a> {
                 formation.extend(explicit);
                 let type_requirements = parameters::expand_requirements(program, &formation);
                 scope.self_type = Some(target.clone());
-                if blanket.is_some() {
+                if blanket.is_some() || forwarding {
                     scope.allow_impl_projections(&parameters);
                 }
                 // Register the rigid binder namespace before checking its
@@ -619,13 +638,10 @@ impl<'a> Names<'a> {
                         ));
                     }
                 }
-                use ir::traits::Premises;
                 let witness = TraitWitness {
                     implementation: id,
-                    premises: blanket.map_or_else(
-                        || Premises::Arguments(guards.into_iter().collect()),
-                        Premises::Subject,
-                    ),
+                    premises: blanket
+                        .unwrap_or_else(|| Premises::Arguments(guards.into_iter().collect())),
                     methods,
                     span: *span,
                 };
@@ -649,10 +665,13 @@ impl<'a> Names<'a> {
         use ir::traits::Premises;
         for blanket in program.traits.blanket.values() {
             let Premises::Subject(premise) = blanket.premises else {
-                unreachable!("blanket premise")
+                unreachable!("blanket premise");
             };
             if program.traits.blanket.contains_key(&premise) {
-                return Err(limit(blanket.span, "blanket implementation chains"));
+                return Err(limit(
+                    blanket.span,
+                    "non-decreasing blanket implementation chains",
+                ));
             }
         }
         // Check both sides across the entire registered declaration set.
@@ -664,7 +683,7 @@ impl<'a> Names<'a> {
                     continue;
                 };
                 let Premises::Subject(premise) = blanket.premises else {
-                    unreachable!("blanket premise")
+                    unreachable!("blanket premise");
                 };
                 if witnesses.contains_key(&premise) {
                     return Err(Diagnostic::new(
@@ -687,45 +706,112 @@ impl<'a> Names<'a> {
                 .any(|decl| decl.symbol == Symbol::Trait(id))
     }
 
-    pub(super) fn trait_member(
+    pub(super) fn trait_member<'t>(
         &self,
         program: &CheckedProgram,
-        ty: &Ty,
+        ty: &'t Ty,
         name: &str,
         (module, caller): (usize, usize),
         qualification: Option<usize>,
         span: Span,
-    ) -> Result<Option<usize>> {
-        // A slice reference can itself implement the trait. Keep
-        // existing dot-receiver lookup through references to nominal types.
-        let mut referred = ty;
-        while let Ty::Reference { referent, .. } = referred {
-            referred = referent;
-        }
+    ) -> Result<Option<(usize, &'t Ty)>> {
+        use ir::traits::Premises;
         let assumptions = &program.signatures[caller].type_requirements;
-        let eligible = |subject: &Ty, id: usize, witness: &TraitWitness| {
-            if qualification.is_some_and(|requested| requested != id)
-                || !self.traits.declarations[id].methods.contains_key(name)
-            {
-                return false;
+        let open = |ty: &Ty| {
+            let mut pending = vec![ty];
+            while let Some(ty) = pending.pop() {
+                if matches!(ty, Ty::TypeVariable(_) | Ty::NumericVariable(_)) {
+                    return true;
+                }
+                pending.extend(ty.terms());
             }
-            let ir::traits::Premises::Subject(premise) = witness.premises else {
-                unreachable!("blanket premise")
+            false
+        };
+        let method_at = |subject: &Ty, id: usize| {
+            let &method = self.traits.declarations[id].methods.get(name)?;
+            if qualification.is_none()
+                && Head::of(subject) == Some(Head::ExclusiveReference)
+                && matches!(
+                    program.trait_signatures[method].params[0].ty,
+                    Ty::Reference { .. }
+                )
+            {
+                // Dot uses ordinary reference adjustment, not a new borrow
+                // of the descriptor; the descriptor itself may be immutable.
+                return None;
+            }
+            Some(method)
+        };
+        let eligible = |subject: &Ty, id: usize, witness: &TraitWitness| {
+            let Premises::Subject(premise) = witness.premises else {
+                unreachable!("blanket premise");
             };
-            program.traits.holds(subject, premise, assumptions)
-                || (subject.has_variables() && program.traits.witness(subject, premise).is_some())
+            qualification.is_none_or(|requested| requested == id)
+                && method_at(subject, id).is_some()
+                && (program.traits.holds(subject, premise, assumptions)
+                    || (open(subject) && program.traits.witness(subject, premise).is_some()))
         };
-        let subject = if program.traits.for_type(ty).is_some()
-            || program
-                .traits
-                .blanket
-                .iter()
-                .any(|(&id, witness)| eligible(ty, id, witness))
-        {
-            ty
+        let (mut subject, walk) = if let Some(id) = qualification {
+            // Qualified calls take ordinary inputs. A mutable receiver opens
+            // one shell; a shared input can borrow through further shells.
+            let access = self.traits.declarations[id]
+                .methods
+                .get(name)
+                .and_then(|&method| {
+                    program.trait_signatures[method].params[0]
+                        .ty
+                        .borrow()
+                        .map(|(_, access)| access)
+                });
+            match (access, ty) {
+                (Some(access), Ty::Reference { referent, .. }) => {
+                    (referent.as_ref(), access == ir::loans::Access::Shared)
+                }
+                _ => (ty, false),
+            }
         } else {
-            referred
+            (ty, true)
         };
+        let mut missing_import = None;
+        if walk {
+            while let Ty::Reference { referent, .. } = subject {
+                let candidates =
+                    program
+                        .traits
+                        .for_type(subject)
+                        .into_iter()
+                        .flatten()
+                        .map(|(&id, _)| id)
+                        .chain(program.traits.blanket.iter().filter_map(|(&id, witness)| {
+                            eligible(subject, id, witness).then_some(id)
+                        }));
+                let open = open(subject);
+                let found = candidates.into_iter().any(|id| {
+                    if qualification.is_some_and(|requested| requested != id)
+                        || method_at(subject, id).is_none()
+                        || (!open
+                            && program
+                                .traits
+                                .proved_witness(subject, id, assumptions)
+                                .is_none())
+                    {
+                        return false;
+                    }
+                    if qualification.is_some() || self.trait_in_scope(module, id) {
+                        true
+                    } else {
+                        if self.traits.declarations[id].public {
+                            missing_import = Some(&program.traits.names[id]);
+                        }
+                        false
+                    }
+                });
+                if found {
+                    break;
+                }
+                subject = referent;
+            }
+        }
         let candidates = program
             .traits
             .for_type(subject)
@@ -739,13 +825,10 @@ impl<'a> Names<'a> {
                     .filter(|&(&id, witness)| eligible(subject, id, witness)),
             );
         let mut visible = Vec::new();
-        let mut missing_import = None;
         for (&id, implementation) in candidates {
             let declaration = &self.traits.declarations[id];
-            let Some(&function) = declaration
-                .methods
-                .get(name)
-                .and_then(|requirement| implementation.methods.get(requirement))
+            let Some(&function) = method_at(subject, id)
+                .and_then(|requirement| implementation.methods.get(&requirement))
             else {
                 continue;
             };
@@ -764,18 +847,13 @@ impl<'a> Names<'a> {
         // A lone structural candidate can constrain the call before proving
         // its premises after inference. When looking among several closed
         // candidates, an inactive guarded witness does not create ambiguity.
-        if visible.len() > 1 {
-            let mut pending = vec![subject];
-            let closed = loop {
-                let Some(ty) = pending.pop() else { break true };
-                if matches!(ty, Ty::TypeVariable(_) | Ty::NumericVariable(_)) {
-                    break false;
-                }
-                pending.extend(ty.terms());
-            };
-            if closed {
-                visible.retain(|&(id, _)| program.traits.holds(subject, id, assumptions));
-            }
+        if visible.len() > 1 && !open(subject) {
+            visible.retain(|&(id, _)| {
+                program
+                    .traits
+                    .proved_witness(subject, id, assumptions)
+                    .is_some()
+            });
         }
         if visible.len() > 1 {
             return Err(Diagnostic::new(
@@ -804,7 +882,7 @@ impl<'a> Names<'a> {
                 ));
             }
         }
-        Ok(selected)
+        Ok(selected.map(|function| (function, subject)))
     }
 }
 

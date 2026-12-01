@@ -160,7 +160,7 @@ impl Frame {
                     Position::Discriminant(owner) => owner.as_ref(),
                     position => position,
                 };
-                matches!(position, Position::Expression(owner, _) | Position::Exchange(owner, _, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span)
+                matches!(position, Position::Expression(owner, _) | Position::Exchange(owner, _, _) | Position::Adjustment(owner, _) | Position::RelayReceiver(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span)
             })
             .cloned()
             .collect::<BTreeSet<_>>();

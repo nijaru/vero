@@ -35,6 +35,7 @@ pub(crate) enum Site {
     Lifetime(Span, Vec<Component>, Origin),
     Borrow(Span),
     Adjustment(Span),
+    RelayReceiver(Span, usize),
     Storage(Span, Place),
     Destruction(super::capabilities::CallSite, Place),
     Output(super::capabilities::CallSite, usize),
@@ -71,7 +72,8 @@ impl Site {
             | Site::DefaultArgument(span, _)
             | Site::Descriptor(span)
             | Site::Borrow(span)
-            | Site::Adjustment(span) => Some(*span),
+            | Site::Adjustment(span)
+            | Site::RelayReceiver(span, _) => Some(*span),
             Site::Lifetime(span, ..) | Site::Storage(span, ..) | Site::Partition(span, _) => {
                 Some(*span)
             }

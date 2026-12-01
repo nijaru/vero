@@ -407,6 +407,41 @@ fn blanket_conversion_keeps_real_document_rows_after_the_cursor_ends() {
 }
 
 #[test]
+fn borrowed_for_and_nested_step_preserve_the_real_document_backing() {
+    let source = include_str!("../fixtures/text/parsed_reload/resume_cursor.vro");
+    let directory = parsed_reload_directory();
+    directory.write(
+        "traits/once/cursor.vro",
+        include_str!("../fixtures/traits/once/cursor.vro"),
+    );
+    let binary = directory.build(source, "text/parsed_reload/resume-cursor");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"oakelmyew",
+        b"",
+    );
+
+    let write = "    doc = parse(b\"name=yew\\n\")";
+    for row in ["first", "second"] {
+        let use_row = format!("    out.write_all({row}.value.as_bytes())?");
+        assert!(source.contains(&use_row));
+        let invalid =
+            source
+                .replacen(write, "", 1)
+                .replacen(&use_row, &format!("{write}\n{use_row}"), 1);
+        let path = directory.write("text/parsed_reload/resume-early.vro", invalid);
+        let error = vero::compile(&path)
+            .err()
+            .expect("live row still borrows the document");
+        assert!(
+            error.contains("B002: live loan") && error.contains(write.trim()),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn for_can_return_a_row_but_does_not_end_the_documents_loan() {
     let source = include_str!("../fixtures/text/parsed_reload/for_loop.vro");
     let directory = parsed_reload_directory();

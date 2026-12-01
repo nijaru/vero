@@ -966,6 +966,120 @@ fn main() { assert(read(Packet {}) == 19) }
 }
 
 #[test]
+fn exclusive_reference_heads_dispatch_the_exact_qualified_receiver() {
+    let forward = r#"
+impl[P: Read, origin data] Read for mut[data] P {
+    type Item = type[P as Read].Item
+    fn read(self) { (deref self).read() }
+}
+"#;
+    let source = r#"
+trait Read { type Item; fn read(self: mut Self) -> Option[Self.Item] }
+struct Counter { count: int }
+impl Counter {
+    fn read(self: mut Counter) -> int { 99 }
+}
+impl Read for Counter {
+    type Item = int
+    fn read(self) { self.count += 1; Some(self.count) }
+}
+fn main() {
+    var counter = Counter {count: 0}
+    {
+        let link = mut counter
+        assert(link.read() == 99)
+    }
+    assert(Read.read(mut counter).unwrap() == 1)
+    {
+        var link = mut counter
+        assert(Read.read(mut link).unwrap() == 2)
+    }
+    assert(counter.count == 2)
+}
+"#;
+    let all = format!("{source}{forward}");
+    let directory = Directory::new();
+    let binary = directory.build(&all, "exclusive-reference-method");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let duplicate = forward.replace("P", "Q");
+    for (first, second) in [(forward, duplicate.as_str()), (duplicate.as_str(), forward)] {
+        reject(
+            &format!("{source}{first}{second}"),
+            "T001: overlapping trait implementation",
+        );
+    }
+    let narrowed = forward.replace(
+        "Read for mut[data] P {",
+        "Read for mut[data] P where P: Copy {",
+    );
+    reject(
+        &format!("{source}{narrowed}"),
+        "exclusive-reference implementations without exactly the same trait bound",
+    );
+    let idle = forward.replace("(deref self).read()", "let _ = (deref self).read(); None");
+    reject(
+        &format!("{source}{idle}"),
+        "T010: bound method requires a single whole-result relay",
+    );
+    let no_impl = all.replace(
+        "    assert(counter.count == 2)",
+        "    var value: int = 0; var link = mut value; let _ = Read.read(mut link)",
+    );
+    reject(
+        &no_impl,
+        "does not satisfy the declaration's Read requirement",
+    );
+}
+
+#[test]
+fn exclusive_reference_lookup_preserves_shared_adjustment_and_the_selected_self() {
+    let source = r#"
+trait Shared { fn tag(self: ref Self) -> int }
+trait Owned { fn tag(self: Self) -> int }
+impl [origin d, T: Owned] Owned for mut[d] T {
+    fn tag(self) { 99 }
+}
+struct Cell { value: int }
+impl Shared for Cell {
+    fn tag(self) { self.value }
+}
+trait Echo { type Out; fn echo(self: Self) -> Self.Out }
+impl Echo for int {
+    type Out = Self
+    fn echo(self) { self }
+}
+impl [origin d, P: Echo] Echo for mut[d] P {
+    type Out = Self
+    fn echo(self) { self }
+}
+fn main() {
+    var cell = Cell {value: 17}
+    {
+        let p = ref cell
+        let q = ref p
+        assert(Shared.tag(q) == 17)
+    }
+    {
+        let link = mut cell
+        assert(link.tag() == 17)
+    }
+    var n = 4
+    {
+        var p = mut n
+        let pp = mut p
+        let result: mut mut int = pp.echo()
+        deref (deref result) = 8
+    }
+    assert(n == 8)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "nested-receiver-lookup");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn standard_blanket_conversion_does_not_use_a_traits_spelling_as_its_identity() {
     reject(
         r#"

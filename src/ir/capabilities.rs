@@ -223,6 +223,8 @@ pub enum Position {
     Exchange(Span, ExchangeSide, Vec<Component>),
     // A signature-directed borrow, distinct from source operations at this span.
     Adjustment(Span, Vec<Component>),
+    // A projected reborrow of the already activated forwarding receiver.
+    RelayReceiver(Span, usize),
     // A provisional reference view, not a selected pattern binding's value.
     Guard(Span, usize),
     // An evaluated borrowed operand address, separate from its descriptors.
@@ -323,6 +325,7 @@ impl Position {
             Self::Initialization(_)
             | Self::Guard(..)
             | Self::Address(_)
+            | Self::RelayReceiver(..)
             | Self::DefaultArgument(..) => return false,
         };
         path.contains(&Component::Element)

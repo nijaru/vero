@@ -1010,24 +1010,29 @@ reads its template without creating an application or new inference variables.
 `check/traits.rs` registers ordinary trait declarations and both headed and
 blanket implementations. A headed implementation maps binders to its type and
 origin slots. A blanket binds the entire subject and requires membership in
-one co-owned trait; a source trait may not itself have a blanket. Coherence
-checks the complete registry for a headed implementation on a potentially
-matching subject before checking method bodies. Associated equations must
+one co-owned trait; a source trait may not itself have a whole-subject blanket.
+A guarded exclusive-reference head proves the same trait on its referent,
+strictly decreasing the subject. It is distinct from the slice heads, which
+bind the element, not the referent. Coherence checks the complete registry for
+potential overlap before checking method bodies. Associated equations must
 prove formation under the target's domain; a new obligation does not narrow it. Bounds on
 associated members name a trait identity and checked member indexes. After
 registration finishes, each affected witness proves those bounds against the
-complete registry. A projection from the blanket's premise has a rigid slot
+complete registry. A projection from a blanket or reference guard has a rigid slot
 keyed by its binder, trait and member. It is inherited by methods, not supplied
 by callers. `ir/traits/projections.rs` normalizes those slots with the same
 budgeted substitution for associated equalities, applied signatures and
 bound method selection. It preserves type and origin permutations and never
-infers the subject from an associated equation. The interface view retains the constraint; emission
-needs neither the syntax nor a second proof. Trait requirement signatures share the header pipeline, but their rigid Self and associated slots
-live in a namespace separate from executable functions. Conformance substitutes
+infers the subject from an associated equation. The interface view retains the
+constraint; emission needs neither the syntax nor a second proof. Trait
+requirements share the header pipeline, but their rigid `Self` and associated
+slots live in a namespace separate from executable functions. Conformance substitutes
 the implementation's checked types, aligns method origin binders, and proves that
 the override adds no preconditions.
 Lookup selects a checked function ID from the receiver type and the lexical
-or qualified trait identity. This also works for a rigid application
+or qualified trait identity. Qualified lookup opens the receiver shell declared
+by the requirement; dot lookup still adjusts a borrowed receiver through
+references. This also works for a rigid application
 such as `Once[T]`: the head selects the implementation, while its argument
 inference and ownership proofs remain ordinary generic checking. The call uses
 the substituted requirement and the existing preparation, effects, and native
@@ -1043,6 +1048,11 @@ the selected override's public effects with the unchanged receiver and
 `None` transition. The standard `IntoIterator` relay moves the owned parameter
 and applies only the selected override's effects; it has no receiver loan or
 idle transition. Both validate the instantiated override domain at the caller.
+An exclusive-reference step proves an additional reborrow through the original
+descriptor before returning the whole outcome. Its effects follow the activated
+argument into the actual descriptor slot and reborrow the continuing pointee
+with its DATA and slot guards. Further forwarding witnesses reduce the reference
+depth. The leaf's effect applies to that pointee, not the outer descriptor slot.
 Native closure substitutes the same checked override identity; it does not
 inspect the relay body to choose an effect or recover a type.
 

@@ -35,7 +35,15 @@ fn check_items() {
 
         let (key, value) = {
             var cursor = table.items()
-            cursor.next().unwrap()
+            var first = None
+            for entry in mut cursor {
+                first = Some(entry)
+                break
+            }
+            let (key, value) = cursor.next().unwrap()
+            assert(equal(key, b"a"))
+            assert(value.at(0) == 1)
+            first.unwrap()
         }
         assert(value.at(0) == 9)
         key

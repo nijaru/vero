@@ -1,0 +1,41 @@
+import "document.vro" as document
+import "../../traits/once/cursor.vro" as relay
+import std.io.stdout
+import std.iter.Iterator
+
+fn read_pair[origin doc](doc: ref[doc] document.Document)
+-> (document.RowView[origin doc], document.RowView[origin doc]) {
+    var cursor = doc.rows()
+    var saved = None
+    for row in mut cursor {
+        saved = Some(row)
+        break
+    }
+    let second = {
+        var link = mut cursor
+        var outer = mut link
+        relay.pull_bound(mut outer).unwrap()
+    }
+    match cursor.next() {
+        .Some(_) => assert(false),
+        .None => {
+        },
+    }
+    (saved.unwrap(), second)
+}
+
+fn parse(input: ByteView) -> document.Document {
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(input).unwrap()
+    document.Document.from_bytes(bytes).unwrap()
+}
+
+fn main() -> Result[void, IoError] {
+    var doc = parse(b"name=oak\nname=elm\n")
+    let (first, second) = read_pair(doc)
+    var out = stdout()
+    out.write_all(first.value.as_bytes())?
+    out.write_all(second.value.as_bytes())?
+    doc = parse(b"name=yew\n")
+    out.write_all(doc.find("name").unwrap().as_bytes())
+}

@@ -1566,9 +1566,9 @@ transfers a cursor with its document origin. Both implement the traits from
 not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
-nominal type. Targets are records, enums, `bool`, the built-in integer types,
-`List[T]`, or shared and exclusive references to `Slice[T]`. Implementations for
-built-in heads belong to the trait's defining module. Shared and exclusive
+nominal type. Headed targets are records, enums, `bool`, the built-in integer
+types, `List[T]`, and references. Implementations for built-in heads belong to
+the trait's defining module. Shared and exclusive
 slice references are distinct heads, as are `int` and `i64`, and `uint` and `u64`,
 even on targets where the corresponding integer widths match. Aliases do not
 change the owner or permit
@@ -1603,6 +1603,14 @@ conversion acquires the existing cursor without allocating or stepping it.
 Lists, slice references, and other sources that are not cursors still use
 explicit conversions.
 
+A reference implementation can have the form
+`impl[origin d, I: Iterator] Iterator for mut[d] I`: its sole guard is the same
+trait on the referent. Its equations can project from that guard. The standard
+implementation reborrows the original cursor for one `next` and returns its
+whole result, with the same `Item`. Trait resolution removes a reference layer
+at each forwarding step. This head is separate from `mut[d] Slice[T]`, which
+keeps its explicit conversion to an element cursor.
+
 Dot calls prefer an inherent method, then a callable field, then an in-scope
 trait method. A trait is in scope in its defining module or when its name is
 brought in by a member import; a module alias alone does not activate its traits.
@@ -1610,7 +1618,11 @@ If more than one trait supplies a method, qualify the call (for example
 `document.Iterator.next(mut cursor)`). There is no retry based on argument types,
 expected result, or access failure. Dot calls use the usual receiver adjustment.
 A qualified call supplies the receiver as an ordinary input and uses ordinary
-argument preparation and evaluation order.
+argument preparation and evaluation order. For a `mut Self` requirement the
+argument's referent is `Self`; `Iterator.next(mut link)` can therefore select
+`Self = mut[d] I`. For a by-value `Self`, the entire receiver is the subject.
+In contrast, `link.next()` can reborrow the cursor through an immutable
+reference binding without borrowing the binding itself.
 
 The [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) calls
 `Iterator.next` from another module. Its [implementation](../tests/fixtures/text/parsed_reload/document.vro)
@@ -1774,10 +1786,10 @@ name as an impl origin, the impl name remains in lexical scope. Write the
 method binder with a distinct name to refer to that independent origin
 explicitly.
 
-Qualified projections outside blanket equations, projections in generic
-bounds or nested pointers, trait bounds on data declarations, additional
-kinds of implementation guards, trait parameters, default methods, and
-associated families remain unsupported.
+Qualified projections outside blanket and guarded reference equations,
+projections in generic bounds or nested pointers, trait bounds on data
+declarations, additional kinds of implementation guards, trait parameters,
+default methods, and associated families remain unsupported.
 
 ### References and function origins
 
@@ -2079,8 +2091,14 @@ across steps or return one from the loop. Ending the cursor does not end those
 loans: removing elements or growing the list still conflicts while a yielded
 reference is live. See the [mutable row example](../tests/fixtures/traits/mutable_elements.vro).
 
-The current `ByteView` type is distinct from `ref Slice[u8]`. Blanket conversion
-of cursors and generic loops using only a trait bound are not yet supported.
+Use `for item in mut cursor` to step a known cursor without consuming it.
+When the loop exits, it drops the temporary reference, not the cursor or its
+unvisited items. The caller can resume with `cursor.next()` or another loop.
+A returned item can still retain its own backing loans. The [ByteMap test](../examples/byte-map/map.test.vro)
+breaks after the first entry and reads the second from the original cursor.
+
+The current `ByteView` type is distinct from `ref Slice[u8]`. Loops in a generic
+body over a type known only by a trait bound are not yet supported.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.
