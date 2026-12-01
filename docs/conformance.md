@@ -763,10 +763,25 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 049bdd1 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 049bdd1 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 84bc4f5 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 84bc4f5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `84bc4f5`, both arm64 routes passed 1,347 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [resource drain](../examples/resources/explicit_pool.vro) consumes a
+list of leases through `for` in insertion order. The explicit-release program
+exits silently; the lease program still prints `A\nA\nB\n`. The
+[iteration tests](../tests/semantics/owned_list_iteration.rs) check cleanup on
+`continue`, `break`, and returning an item as a typed refusal. A generic step
+returns an actual owner whose backing loan survives the cursor; growing that
+backing early rejects with B002. The conversion and each step reuse the
+original backing allocation. Nine standalone list runtime tests, including
+aligned owners, allocation refusal and compaction, and logical zero-sized
+transfer, passed Miri on macOS arm64 (`6c709eb428`, 2026-11-25). This was not a
+Miri run of generated code. Native Linux x86-64 was not rerun; its full
+checkpoint remains `da3c98d`.
 
 At `049bdd1`, both arm64 routes passed 1,345 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks

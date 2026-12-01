@@ -1529,10 +1529,10 @@ transfers a cursor with its document origin. Both implement the traits from
 not an implicit conversion.
 
 The implementation must belong to the defining module of the trait or the
-nominal type. Targets are records, enums, or shared and exclusive references
-to `Slice[T]`. Slice references have no nominal owner, so these implementations
-must belong to the trait's defining module. Shared and exclusive slice
-references are distinct heads. Aliases do not change the owner or permit
+nominal type. Targets are records, enums, `List[T]`, or shared and exclusive
+references to `Slice[T]`. Implementations for built-in list and slice heads
+belong to the trait's defining module. Shared and exclusive slice references
+are distinct heads. Aliases do not change the owner or permit
 another implementation. Each type or origin slot must use a distinct
 implementation binder, and every binder must occur in the head. Binder order
 can differ from the target's slot order. Equations and bounds must hold
