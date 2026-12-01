@@ -1287,9 +1287,12 @@ This route calls through `ref F`. A capturing closure, public nominal `call`
 with a shared receiver, or compatible `fnptr` can supply the callback. Nominal
 witnesses cannot introduce extra type parameters, public argument or result
 layouts must match, and the selected route supports closed shared or scalar
-inputs and scalar or `void` results. The [page scan](../examples/fixed-page/main.vro)
-uses one traversal for different predicates without boxing. Mutable and
-consuming callable bounds, opaque inputs, and borrowed or structured callback
+inputs. The result can be scalar, `void`, or `Result[S, E]` with a scalar or
+`void` success and a concrete, sized error that contains no loans. The error
+may own resources; a refusal transfers that owner to the caller. The
+[page scan](../examples/fixed-page/main.vro) catches a predicate refusal and
+records its offset so the caller can retry from the refused page. Mutable and
+consuming callable bounds, opaque inputs or errors, and borrowed callback
 results are not yet supported by this route.
 
 ### Patterns and partial ownership

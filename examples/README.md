@@ -60,8 +60,9 @@ and a padding count. The driver checks failure priority and reuses the page
 after the previous payload's last use. It also searches a fixed-width image
 with a generic shared predicate. The example borrows the selector byte in a
 closure; the same traversal also accepts a public nominal callable or a function
-pointer. A match stops traversal before a later bad page; a late search reports
-that error or an incomplete page with its offset.
+pointer. A match stops before a later bad page. An invalid or incomplete page
+reports its offset. A predicate can also refuse a valid page; the caller can
+retry from that page rather than scanning the prefix again.
 
 ```sh
 cargo run --locked -- run examples/fixed-page/main.vro
@@ -70,7 +71,7 @@ cargo run --locked -- run examples/fixed-page/main.vro
 The driver exits zero with no output. It demonstrates the fixed-buffer decoder
 and a reusable traversal with a capturing predicate. The
 [page-parser design specimen](../docs/specimens/fixed-page/README.md) also has
-stateful and fallible predicates that are not part of this example.
+stateful predicates and a generic error type that are not part of this example.
 
 ## Borrowed resources and owned recovery
 

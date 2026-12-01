@@ -672,8 +672,10 @@ value preserves its target across source-slot reassignment. A fixed enclosing
 origin stays fixed at every invocation. The page scan also accepts a generic
 shared predicate with a fresh input origin. It can use the closure, an ordinary
 public nominal callable, or a function pointer without changing traversal or
-which owner the payload borrows. Extend these routes to embedded loan graphs,
-mutable and affine value captures, and fallible or lending callable bounds. Preserve the declared call and cleanup
+which owner the payload borrows. A fallible predicate can return a concrete
+owned refusal; the scanner records its offset so the caller can retry without
+visiting earlier pages. Extend this route to independent opaque errors, borrowed
+results, and mutable or affine captures. Preserve the declared call and cleanup
 contracts without private callee knowledge or heap promotion.
 
 Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)

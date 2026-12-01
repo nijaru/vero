@@ -2,8 +2,8 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
-const CAPTURED: &str = r#"fn[ref key](bytes: ref Slice[u8]) -> bool {
-        bytes.len() != 0 and bytes[0] == key
+const CAPTURED: &str = r#"fn[ref key](bytes: ref Slice[u8]) -> Result[bool, Refusal] {
+        Ok(bytes.len() != 0 and bytes[0] == key)
     }"#;
 
 fn run_case(source: &str, status: i32, stdout: &[u8]) {
@@ -24,8 +24,8 @@ fn snapshot_search_matches_a_named_callable_and_lends_from_the_image_only() {
 pub struct MatchByte { key: u8 }
 
 impl MatchByte {
-    pub fn call(self: ref Self, bytes: ref Slice[u8]) -> bool {
-        bytes.len() != 0 and bytes[0] == self.key
+    pub fn call(self: ref Self, bytes: ref Slice[u8]) -> Result[bool, Refusal] {
+        Ok(bytes.len() != 0 and bytes[0] == self.key)
     }
 }
 "#;

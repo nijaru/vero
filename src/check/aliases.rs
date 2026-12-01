@@ -297,11 +297,19 @@ impl Names<'_> {
                         || matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
                             if !referent.has_parameters() && !program.contains_borrow(referent))
                 };
-                if !contract.result.array_scalar() || !contract.params.iter().all(supported) {
+                let result = &contract.result;
+                let supported_result = result.array_scalar()
+                    || matches!(result, Ty::Result(ok, error)
+                        if ok.array_scalar()
+                            && !error.has_parameters()
+                            && !error.has_variables()
+                            && error.known_sized() == Some(true)
+                            && !program.contains_borrow(error));
+                if !supported_result || !contract.params.iter().all(supported) {
                     return Err(Diagnostic::new(
                         required.span,
                         "T010",
-                        "shared callable bounds currently need shared or scalar inputs and a scalar result",
+                        "shared callable bounds currently require shared or scalar inputs and scalar success with a closed error without loans",
                     ));
                 }
                 scope.require(TypeRequirement::SharedCallable {

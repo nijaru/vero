@@ -137,6 +137,8 @@ mod exchange;
 mod exclusive_drop;
 #[path = "semantics/exclusive_payloads.rs"]
 mod exclusive_payloads;
+#[path = "semantics/fallible_shared_callable.rs"]
+mod fallible_shared_callable;
 #[path = "semantics/family_collections.rs"]
 mod family_collections;
 #[path = "semantics/family_contracts.rs"]
