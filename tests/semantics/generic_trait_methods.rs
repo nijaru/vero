@@ -4,6 +4,7 @@ use vero::check_source;
 
 const DEBUG_ROW: &str = include_str!("../../examples/basics/debug_row.vro");
 const DEBUG_SUMMARY: &str = include_str!("../../examples/basics/debug_summary.vro");
+const DEBUG_BYTES: &str = include_str!("../../examples/basics/debug_bytes.vro");
 const REFUSAL: &str = include_str!("../fixtures/traits/generic_debug_refusal.vro");
 
 fn run(source: &str, stdout: &[u8]) {
@@ -225,6 +226,90 @@ struct Duplex"#,
     // A single refused write swapped the views once, so it returned B.
     run(&source, b"0\n1\nXYZ\nB\nAaBb");
     retains_both_writer_backings(&source);
+}
+
+#[test]
+fn byte_debug_escapes_raw_octets_and_keeps_the_actual_input_loan() {
+    run(DEBUG_BYTES, b"b\"A\\xff\\\"\\\\\\x0a\"\n6\n");
+    let grow = "    input.push(b'Z').unwrap()\n";
+    let source = DEBUG_BYTES
+        .replace(grow, "")
+        .replace("    escaped.debug", &format!("{grow}    escaped.debug"));
+    let error = check_source(&source).err().expect("live view backing");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert!(error.message.contains("live loan"), "{error:?}");
+
+    run(
+        &DEBUG_BYTES.replace("fmt.bytes(input.view())", "fmt.bytes(b\"\")"),
+        b"b\"\"\n6\n",
+    );
+    let error = check_source(
+        r#"import std.fmt
+fn recover() -> ByteView[origin static] { fmt.bytes(b"A").view }
+"#,
+    )
+    .err()
+    .expect("the adapter does not expose its representation");
+    assert_eq!(error.code, "N003", "{error:?}");
+    assert!(error.message.contains("is private"), "{error:?}");
+}
+
+#[test]
+fn byte_debug_requires_independent_shared_view_fields() {
+    for source in [
+        r#"
+import std.fmt.Debug
+import std.io.Write
+struct Exclusive[origin data] { item: mut[data] int }
+impl [origin data] Debug for Exclusive[origin data] {
+    fn debug(self, writer) { writer.write_all(b"unavailable") }
+}
+"#,
+        r#"
+import std.io.Write
+trait Coupled {
+    fn report[origin visit, W: Write](self: ref[visit] Self, writer: mut[visit] W) -> Result[void, W.Error]
+}
+@derive(Copy)
+struct Borrowed[origin data] { view: ByteView[origin data] }
+impl [origin data] Coupled for Borrowed[origin data] {
+    fn report(self, writer) { writer.write_all(b"unavailable") }
+}
+"#,
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("not isolated shared-view input");
+        assert_eq!(error.code, "T010", "{error:?}");
+        assert!(
+            error.message.contains("original opaque receiver slot"),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn byte_debug_releases_the_request_but_not_a_refused_writes_backing() {
+    let source = REFUSAL
+        .replace(
+            "import std.fmt.Debug",
+            "import std.fmt\nimport std.fmt.Debug",
+        )
+        .replace("self.attempts == 4", "self.attempts == 3")
+        .replace(
+            "row.debug(mut writer)",
+            "fmt.bytes(row.payload.view()).debug(mut writer)",
+        );
+    // The prefix and one ASCII span succeed; the closing quote is refused.
+    let expected = b"2\n3\nXYZ\nB\nAaBb";
+    run(&source, expected);
+    retains_both_writer_backings(&source);
+
+    // If the writer already retains the view, using it as the request does
+    // not remove that source from the writer's possible result backings.
+    let same_backing = source.replace("fmt.bytes(row.payload.view())", "fmt.bytes(a.view())");
+    run(&same_backing, expected);
+    retains_both_writer_backings(&same_backing);
 }
 
 fn preserves_refusal(source: &str) {

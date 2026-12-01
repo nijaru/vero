@@ -2463,8 +2463,9 @@ can format a concrete nominal value through `debug[W: Write](self: ref Self,
 writer: mut W) -> Result[void, W.Error]`. The formatter borrows its receiver
 and uses the caller's writer slot. For a supported writer, a refusal preserves
 its actual error and backing, not a loan of the formatted value. This route
-requires a loan-free nominal receiver and the same finite projected writer
-layout as generic `Write`. The [summary example](../examples/basics/debug_summary.vro)
+requires the same finite projected writer layout as generic `Write`. The
+receiver may be loan-free, or a concrete `Copy` value whose only loans are
+byte or text views with origins independent of the writer. The [summary example](../examples/basics/debug_summary.vro)
 uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
 the helper borrows its first input as `ref T`, forwards its original `mut W` slot
 and returns `Result[void, W.Error]`. The dot call infers its writer type.
@@ -2474,8 +2475,14 @@ An argument that exits cancels the invocation but not effects already performed.
 `bool` and all built-in integer types implement `Debug` through the same
 route. Booleans write `true` or `false`; integers use decimal without a newline.
 Each sends one borrowed view to the writer without allocating, flushing, or
-retrying. This does not cover arbitrary type-generic requirement calls, float
-or byte-view formatting, `Debug` derives, `Display`, or formatting packs.
+retrying. `std.fmt.bytes(view)` returns a borrowed presentation adapter.
+Its `Debug` writes a `b"..."` literal, escaping quotes and backslashes and
+using lowercase `\xNN` for octets outside printable ASCII. It streams each
+plain span directly and stops on the first writer refusal. The adapter keeps
+the original byte-view loan; the refusal keeps the writer's backing, not the
+request's. It does not copy the bytes, validate UTF-8, or change the `ByteView`
+type. Float formatting, ordinary numeric presentation of byte views,
+`Debug` derives, `Display`, and formatting packs are not implemented.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.

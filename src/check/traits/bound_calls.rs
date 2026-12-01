@@ -2,6 +2,7 @@
 use crate::check::Names;
 use crate::ir::{
     CheckedProgram, PointerContract, Signature, Ty,
+    borrowing::Leaf,
     loans::Access,
     origins::{Origin, Owner},
     parameters::{Substitution, TypeParameter, TypeRequirement},
@@ -330,6 +331,7 @@ impl Names<'_> {
         if writer_slots.next().is_some() {
             return None;
         }
+        let (writer_origin, _) = signature.params[parameter].ty.borrow()?;
         let independent_shared = match signature.params.first().map(|p| &p.ty) {
             Some(Ty::Reference {
                 access: Access::Shared,
@@ -358,11 +360,9 @@ impl Names<'_> {
                     || (index == 0 && independent_shared.is_some())
                     || scalar(&arg.ty)
                     || matches!(arg.ty, Ty::ByteView(_) | Ty::TextView(_))
-                    // A shared nominal receiver with no embedded loans is
-                    // not a reachable supplier for the opaque writer slot.
-                    || (index == 0 && signature.implementation.is_some()
-                        && matches!(&arg.ty, Ty::Reference { access: Access::Shared, referent, .. }
-                            if !program.contains_borrow(referent)))
+                    || (index == 0
+                        && signature.implementation.is_some()
+                        && projected_shared_receiver(program, signature, &arg.ty, writer_origin))
             })
             || !matches!(&signature.result, Ty::Result(ok, err) if **ok == Ty::Unit && **err == Ty::Parameter(error))
         {
@@ -387,6 +387,32 @@ impl Names<'_> {
             method,
         })
     }
+}
+
+// A closed shared view receiver supplies read-only requests, not backing for
+// the writer. Check the declared origins before allowing that slot to open.
+fn projected_shared_receiver(
+    program: &CheckedProgram,
+    signature: &Signature,
+    receiver: &Ty,
+    writer: Origin,
+) -> bool {
+    let Ty::Reference {
+        access: Access::Shared,
+        origin,
+        referent,
+    } = receiver
+    else {
+        return false;
+    };
+    !program.contains_borrow(referent)
+        || (!signature.bounds.outlives(*origin, writer)
+            && !referent.has_parameters()
+            && program.copyable(referent)
+            && program.borrow_leaves(referent).iter().all(|(_, leaf)| {
+                matches!(leaf, Leaf::Descriptor(Ty::ByteView(data) | Ty::TextView(data))
+                    if !signature.bounds.outlives(*data, writer))
+            }))
 }
 
 pub(in crate::check) fn scalar(ty: &Ty) -> bool {

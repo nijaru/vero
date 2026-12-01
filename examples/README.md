@@ -76,6 +76,9 @@ byte buffer and reports its code and payload length. It writes through a
 [summary helper](basics/debug_summary.vro) uses a `Debug` bound to put brackets
 around different types. It writes `[ level=13 ]`, `[ revision=7 ]`, `[ 42 ]`,
 and `[ true ]` on separate lines; the last two use standard implementations.
+The [raw-byte formatter](basics/debug_bytes.vro) renders invalid UTF-8 as
+`b"A\xff\"\\\x0a"`. It then appends a byte to the original buffer and prints
+`6`: the adapter borrows the buffer only through its last use.
 
 ## Fixed-buffer decoding
 
