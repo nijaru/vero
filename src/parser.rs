@@ -527,14 +527,7 @@ impl<'a> Parser<'a> {
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public, false)?),
                     Kind::Struct => self.record_decl(start, public, must_use, copy, debug)?,
-                    Kind::Enum if debug.is_some() => {
-                        return Err(Diagnostic::new(
-                            debug.unwrap(),
-                            "T010",
-                            "derive Debug for enums is not implemented yet",
-                        ));
-                    }
-                    Kind::Enum => self.enum_decl(start, public, must_use, copy)?,
+                    Kind::Enum => self.enum_decl(start, public, must_use, copy, debug)?,
                     Kind::Type => self.alias_decl(start, public)?,
                     Kind::Trait => self.trait_decl(start, public)?,
                     Kind::Impl if !public => self.implementation(start)?,
@@ -991,7 +984,14 @@ impl<'a> Parser<'a> {
         Ok((fields, end))
     }
 
-    fn enum_decl(&mut self, start: Span, public: bool, must_use: bool, copy: bool) -> Result<Decl> {
+    fn enum_decl(
+        &mut self,
+        start: Span,
+        public: bool,
+        must_use: bool,
+        copy: bool,
+        debug: Option<Span>,
+    ) -> Result<Decl> {
         self.bump(); // enum
         self.newlines();
         let (name, _) = self.name()?;
@@ -1030,6 +1030,7 @@ impl<'a> Parser<'a> {
             public,
             must_use,
             copy,
+            debug,
             parameters,
             bounds,
             variants,

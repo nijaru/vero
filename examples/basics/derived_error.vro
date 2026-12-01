@@ -1,0 +1,34 @@
+import std.fmt.Debug
+import std.io.{stdout, Write}
+
+@derive(Debug)
+enum DigitError {
+    Empty,
+    Invalid(u8)
+}
+
+fn read_digit(input: ByteView) -> Result[int, DigitError] {
+    if input.len() == 0 {
+        return Err(.Empty)
+    }
+    let byte = input.at(0)
+    if byte < b'0' or byte > b'9' {
+        return Err(.Invalid(byte))
+    }
+    Ok(int.from(byte - b'0'))
+}
+
+fn report(input: ByteView) -> Result[void, IoError] {
+    let digit = read_digit(input) catch error => {
+        var output = stdout()
+        error.debug(mut output)?
+        return output.write_all(b"\n")
+    }
+    print_int(digit)
+}
+
+fn main() -> Result[void, IoError] {
+    report(b"7")?
+    report(b"")?
+    report(b"A")
+}

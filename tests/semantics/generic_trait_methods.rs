@@ -371,12 +371,17 @@ impl Debug for Report { fn debug(self, writer) { .Ok } }
     assert!(source[error.related[0].span.start..].starts_with("impl Debug for Report"));
 
     for source in [
-        "@derive(Debug) struct Report[T] { value: T }",
-        "@derive(Debug) enum Report { Done }",
+        ("@derive(Debug) struct Report[T] { value: T }", "Debug"),
+        ("@derive(Debug) enum Report[T] { Done(T) }", "Debug"),
+        (
+            "@derive(Debug) enum Report { Done { at: int } }",
+            "Done { at: int }",
+        ),
     ] {
+        let (source, highlighted) = source;
         let error = check_source(source).err().expect("unsupported derive");
         assert_eq!(error.code, "T010", "{error:?}");
-        assert_eq!(&source[error.span.start..error.span.end], "Debug");
+        assert_eq!(&source[error.span.start..error.span.end], highlighted);
     }
 }
 
@@ -397,6 +402,65 @@ fn derived_debug_preserves_a_field_write_refusal() {
         );
     // Prefix, code, and the second field label succeed; writing true refuses.
     preserves_refusal(&source);
+}
+
+#[test]
+fn derived_enum_debug_checks_payloads_and_only_formats_the_active_case() {
+    run(
+        include_str!("../../examples/basics/derived_error.vro"),
+        b"7\nDigitError.Empty\nDigitError.Invalid(65)\n",
+    );
+    run(
+        r#"
+import std.fmt.Debug
+import std.io.{stdout, Write}
+@derive(Debug)
+struct Position { offset: int }
+impl Drop for Position {
+    fn drop(self) { let _ = print_int(self.offset + 100) }
+}
+@derive(Debug)
+enum ParseError { End, Invalid(Position) }
+fn main() -> Result[void, IoError] {
+    let fault: ParseError = .Invalid(Position {offset: 7})
+    var out = stdout()
+    fault.debug(mut out)?
+    out.write_all(b"\n")?
+    print_int(17)?;
+    drop(fault)
+    print_int(27)
+}
+"#,
+        b"ParseError.Invalid(Position { offset: 7 })\n17\n107\n27\n",
+    );
+    check_source("@derive(Debug) enum Uninhabited {}").unwrap();
+    let source = "struct Missing {}\n@derive(Debug) enum Payload { Unit, Value(Missing) }";
+    let error = check_source(source).err().expect("missing payload Debug");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("no applicable implementation of Debug.debug")
+    );
+    assert_eq!(&source[error.span.start..error.span.end], "Missing");
+}
+
+#[test]
+fn derived_enum_debug_propagates_the_first_active_payload_refusal() {
+    let source = REFUSAL
+        .replace("struct Duplex", "@derive(Debug)\nenum ParseError { End, Invalid(i64) }\n\nstruct Duplex")
+        .replace("self.attempts == 4", "self.attempts == 2 and input.len() == 2 and input.at(0) == b'1'")
+        .replace("let result = row.debug(mut writer)", "let fault: ParseError = .Invalid(row.code)\n        let result = fault.debug(mut writer)");
+    run(&source, b"1\n2\nXYZ\nA\nAaBb");
+    retains_both_writer_backings(&source);
+}
+
+#[test]
+fn derived_debug_returns_the_refusing_sink_owned_value() {
+    run(
+        include_str!("../fixtures/traits/derived_owned_refusal.vro"),
+        b"2\nR!",
+    );
 }
 
 fn preserves_refusal(source: &str) {

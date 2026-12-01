@@ -188,6 +188,7 @@ pub enum Decl {
         public: bool,
         must_use: bool,
         copy: bool,
+        debug: Option<Span>,
         parameters: Vec<TypeArg>,
         bounds: Vec<GenericBound>,
         variants: Vec<Variant>,

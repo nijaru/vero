@@ -159,6 +159,7 @@ pub(crate) fn check_modules(
                     (name, *span, Symbol::Record(id), *public)
                 }
                 ast::Decl::Enum {
+                    debug: _,
                     name,
                     public,
                     must_use,

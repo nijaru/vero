@@ -8,25 +8,43 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
     let mut derived = vec![];
     let mut first = None;
     for declaration in &module.declarations {
-        let Decl::Record {
-            name,
-            debug: Some(site),
-            parameters,
-            fields,
-            ..
-        } = declaration
-        else {
-            continue;
-        };
-        if !parameters.is_empty() {
-            return Err(Diagnostic::new(
-                *site,
-                "T010",
-                "derive Debug for generic records is not implemented yet",
-            ));
+        match declaration {
+            Decl::Record {
+                name,
+                debug: Some(site),
+                parameters,
+                fields,
+                ..
+            } => {
+                require_closed(*site, parameters)?;
+                first.get_or_insert(*site);
+                derived.push(debug_impl(source, *site, name, |b| record(b, name, fields)));
+            }
+            Decl::Enum {
+                name,
+                debug: Some(site),
+                parameters,
+                variants,
+                ..
+            } => {
+                require_closed(*site, parameters)?;
+                if let Some(named) = variants
+                    .iter()
+                    .find(|variant| matches!(variant.payload, VariantPayload::Named(_)))
+                {
+                    return Err(Diagnostic::new(
+                        named.span,
+                        "T010",
+                        "derive Debug for named variant payloads is not implemented yet",
+                    ));
+                }
+                first.get_or_insert(*site);
+                derived.push(debug_impl(source, *site, name, |b| {
+                    enum_body(b, name, variants)
+                }));
+            }
+            _ => {}
         }
-        first.get_or_insert(*site);
-        derived.push(debug_impl(source, *site, name, fields));
     }
     if let Some(span) = first {
         module.imports.push(Import {
@@ -40,7 +58,23 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
     Ok(())
 }
 
-fn debug_impl(source: &mut Source, site: Span, name: &str, fields: &[Field]) -> Decl {
+fn require_closed(site: Span, parameters: &[TypeArg]) -> Result<()> {
+    if !parameters.is_empty() {
+        return Err(Diagnostic::new(
+            site,
+            "T010",
+            "derive Debug for generic types is not implemented yet",
+        ));
+    }
+    Ok(())
+}
+
+fn debug_impl(
+    source: &mut Source,
+    site: Span,
+    name: &str,
+    build: impl FnOnce(&mut Builder<'_>) -> Block,
+) -> Decl {
     let mut builder = Builder { source, site };
     let start = builder.fresh();
     let contract = builder.ty(&[ast::DERIVE_DEBUG_MODULE, "Debug"]);
@@ -63,29 +97,7 @@ fn debug_impl(source: &mut Source, site: Span, name: &str, fields: &[Field]) -> 
         result: None,
         span: start,
     };
-    let block = builder.fresh();
-    let mut statements = vec![];
-    let tail = if fields.is_empty() {
-        builder.write(format!("{name} {{}}"))
-    } else {
-        for (index, field) in fields.iter().enumerate() {
-            builder.site = field.span;
-            let prefix = if index == 0 {
-                format!("{name} {{ {}: ", field.name)
-            } else {
-                format!(", {}: ", field.name)
-            };
-            let prefix = builder.write(prefix);
-            statements.push(builder.propagate(prefix));
-            let fmt = builder.path(&[ast::DERIVE_DEBUG_MODULE, "Debug", "debug"]);
-            let value = builder.path(&["self", &field.name]);
-            let writer = builder.path(&["writer"]);
-            let format = builder.call(fmt, vec![value, writer]);
-            statements.push(builder.propagate(format));
-        }
-        builder.site = site;
-        builder.write(" }".into())
-    };
+    let body = build(&mut builder);
     let end = builder.fresh();
     Decl::Implementation {
         kind: ImplementationKind::Trait {
@@ -100,14 +112,93 @@ fn debug_impl(source: &mut Source, site: Span, name: &str, fields: &[Field]) -> 
                 span: start.join(end),
                 ..header
             },
-            body: Block {
-                statements,
-                tail: Some(Box::new(tail)),
-                span: block.join(end),
-            },
+            body,
         }],
         span: start.join(end),
     }
+}
+
+fn record(b: &mut Builder<'_>, name: &str, fields: &[Field]) -> Block {
+    let start = b.fresh();
+    let site = b.site;
+    let mut statements = vec![];
+    let tail = if fields.is_empty() {
+        b.write(format!("{name} {{}}"))
+    } else {
+        for (index, field) in fields.iter().enumerate() {
+            b.site = field.span;
+            let prefix = if index == 0 {
+                format!("{name} {{ {}: ", field.name)
+            } else {
+                format!(", {}: ", field.name)
+            };
+            let prefix = b.write(prefix);
+            statements.push(b.propagate(prefix));
+            let value = b.path(&["self", &field.name]);
+            let format = b.debug(value);
+            statements.push(b.propagate(format));
+        }
+        b.site = site;
+        b.write(" }".into())
+    };
+    b.block(start, statements, tail)
+}
+
+fn enum_body(b: &mut Builder<'_>, name: &str, variants: &[Variant]) -> Block {
+    let start = b.fresh();
+    let site = b.site;
+    let value = Box::new(b.path(&["self"]));
+    let arms = variants
+        .iter()
+        .map(|variant| {
+            b.site = variant.span;
+            let path = ConstructorPath::Contextual(variant.name.clone());
+            let pattern = b.fresh();
+            let label = format!("{name}.{}", variant.name);
+            let (payload, body) = match &variant.payload {
+                VariantPayload::Unit => {
+                    let start = b.fresh();
+                    let tail = b.write(label);
+                    (None, b.block(start, vec![], tail))
+                }
+                VariantPayload::Positional(ty) => {
+                    b.site = ty.span;
+                    let payload = "$debug_payload";
+                    let binding = BindingPattern {
+                        kind: BindingPatternKind::Name {
+                            name: payload.into(),
+                            mutable: false,
+                        },
+                        span: b.fresh(),
+                    };
+                    let start = b.fresh();
+                    let prefix = b.write(format!("{label}("));
+                    let prefix = b.propagate(prefix);
+                    let value = b.path(&[payload]);
+                    let render = b.debug(value);
+                    let render = b.propagate(render);
+                    let tail = b.write(")".into());
+                    (Some(binding), b.block(start, vec![prefix, render], tail))
+                }
+                VariantPayload::Named(_) => unreachable!("validated enum shape"),
+            };
+            Arm {
+                pattern: Pattern {
+                    kind: PatternKind::Constructor { path, payload },
+                    span: pattern,
+                },
+                guard: None,
+                body,
+            }
+        })
+        .collect();
+    b.site = site;
+    let value = b.expr(ExprKind::Match {
+        value,
+        arms,
+        style: MatchStyle::Arms,
+    });
+    b.block(start, vec![], value)
 }
 
 struct Builder<'a> {
@@ -152,6 +243,20 @@ impl Builder<'_> {
             args,
             labels: vec![],
         })
+    }
+
+    fn block(&mut self, start: Span, statements: Vec<Stmt>, tail: Expr) -> Block {
+        Block {
+            span: start.join(self.fresh()),
+            statements,
+            tail: Some(Box::new(tail)),
+        }
+    }
+
+    fn debug(&mut self, value: Expr) -> Expr {
+        let fmt = self.path(&[ast::DERIVE_DEBUG_MODULE, "Debug", "debug"]);
+        let writer = self.path(&["writer"]);
+        self.call(fmt, vec![value, writer])
     }
 
     fn write(&mut self, literal: String) -> Expr {

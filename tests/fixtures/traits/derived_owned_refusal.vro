@@ -1,0 +1,52 @@
+import std.fmt.Debug
+import std.io.Write
+
+@derive(Debug)
+enum ReadError {
+    Empty,
+    Invalid(u8)
+}
+
+struct Once {
+    payload: Option[Bytes],
+    attempts: int
+}
+
+impl Write for Once {
+    type Error = Bytes
+
+    fn write_all(self, input) {
+        self.attempts += 1
+        if self.attempts != 2 {
+            return Ok(())
+        }
+        Err(replace(mut self.payload, .None).unwrap())
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var data = Bytes.new()
+    data.push(b'R').unwrap()
+    var writer = Once {payload: .Some(data), attempts: 0}
+    let fault: ReadError = .Invalid(b'A')
+    let outcome = fault.debug(mut writer)
+    print_int(writer.attempts)?
+    assert(match writer.payload {
+            .None => {
+                true
+            }
+            .Some(_) => {
+                false
+            }
+        })
+    match outcome {
+        Err(value) => {
+            var recovered = value
+            recovered.push(b'!').unwrap()
+            print_view(recovered.view())
+        }
+        Ok(()) => {
+            print_view(b"unexpected success")
+        }
+    }
+}
