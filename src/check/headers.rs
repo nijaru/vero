@@ -266,9 +266,9 @@ pub(super) fn check_header(
     let mut bounds = std::mem::take(&mut scope.requirements);
     if let Some(id) = implementation {
         let header = &program.implementations[id];
-        let arguments = header.parameters.rigid_arguments(owner);
-        let substitution =
-            Substitution::new(Owner::Implementation(id), &header.parameters, &arguments);
+        let types = header.parameters.rigid_types(owner);
+        let origins = header.parameters.rigid_origins(owner);
+        let substitution = Substitution::for_owner(Owner::Implementation(id), &types, &origins);
         for required in &header.type_requirements {
             scope.require(required.substitute(&substitution));
         }

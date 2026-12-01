@@ -171,11 +171,10 @@ fn call_target<'a>(program: &'a CheckedProgram, target: &Call) -> Target<'a> {
                 result.kind = "method";
                 result.contract = Head::of(&header.ty)
                     .and_then(|head| program.traits.by_head.get(&head))
-                    .and_then(|witnesses| {
-                        witnesses
-                            .iter()
-                            .find(|(_, witness)| witness.implementation == implementation)
-                    })
+                    .into_iter()
+                    .flatten()
+                    .chain(&program.traits.blanket)
+                    .find(|(_, witness)| witness.implementation == implementation)
                     .map(|(&trait_id, _)| program.traits.names[trait_id].as_str());
             }
         }

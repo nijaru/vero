@@ -649,7 +649,7 @@ impl Elaborator<'_> {
             if let Ty::Parameter(subject) = base_ty
                 && let Some(method) = self.values.names.bound_member(
                     self.values.program,
-                    self.values.function,
+                    (self.values.module, self.values.function),
                     *subject,
                     method,
                     span,

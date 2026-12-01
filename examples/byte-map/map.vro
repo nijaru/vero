@@ -1,6 +1,6 @@
 import std.bytes.equal
 import std.alloc.{AllocationError, PushError}
-import std.iter.{IntoIterator, Iterator}
+import std.iter.Iterator
 
 struct Entry[origin a, V] {
     key: ByteView[origin a],
@@ -29,15 +29,6 @@ impl [origin s, origin a, V] Iterator for Items[origin s, origin a, V] {
         }
         self.index += 1
         Some((self.map.key_at(index), self.map.value_at(index)))
-    }
-}
-
-impl [origin s, origin a, V] IntoIterator for Items[origin s, origin a, V] {
-    type Item = (ByteView[origin a], ref[s] V)
-    type Iter = Self
-
-    fn into_iter(self) {
-        self
     }
 }
 

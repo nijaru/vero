@@ -230,6 +230,9 @@ impl Names<'_> {
                     referent: Box::new(referent),
                 }
             }
+            TypeExprKind::Projection { .. } => {
+                return self.qualified_projection(module, origins, position, syntax);
+            }
             TypeExprKind::Named { path, args } => {
                 if path.first().is_some_and(|name| name == "Self")
                     && let Some(self_type) = &origins.self_type
@@ -267,6 +270,7 @@ impl Names<'_> {
                         origins,
                         subject,
                         member,
+                        None,
                         position,
                         syntax.span,
                     );

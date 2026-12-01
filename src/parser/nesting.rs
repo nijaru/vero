@@ -65,6 +65,12 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     }
                 }
                 TypeExprKind::Reference { referent, .. } => push(Node::Type(referent)),
+                TypeExprKind::Projection {
+                    subject, contract, ..
+                } => {
+                    push(Node::Type(subject));
+                    push(Node::Type(contract));
+                }
                 TypeExprKind::FunctionPointer {
                     invocation,
                     params,

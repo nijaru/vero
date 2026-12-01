@@ -194,16 +194,78 @@ fn limit(span: Span, feature: &str) -> Diagnostic {
 }
 
 impl<'a> Names<'a> {
+    pub(super) fn qualified_projection(
+        &self,
+        module: usize,
+        scope: &mut parameters::Scope,
+        position: Position,
+        syntax: &ast::TypeExpr,
+    ) -> Result<Ty> {
+        let TypeExprKind::Projection {
+            subject,
+            contract,
+            member,
+        } = &syntax.kind
+        else {
+            unreachable!("qualified associated type")
+        };
+        let TypeExprKind::Named { path, args: None } = &subject.kind else {
+            return Err(limit(
+                subject.span,
+                "qualified projections other than on a type parameter",
+            ));
+        };
+        let Some(parameter) = (path.len() == 1)
+            .then(|| scope.type_parameter(&path[0]))
+            .flatten()
+        else {
+            return Err(limit(
+                subject.span,
+                "qualified projections other than on a type parameter",
+            ));
+        };
+        if !scope.accepts_impl_projection(&Ty::Parameter(parameter)) {
+            return Err(limit(
+                syntax.span,
+                "qualified projections outside blanket implementation equations",
+            ));
+        }
+        let TypeExprKind::Named { path, args: None } = &contract.kind else {
+            return Err(limit(
+                contract.span,
+                "qualified projections on applied traits",
+            ));
+        };
+        let Symbol::Trait(id) = self.symbol(module, path, contract.span)? else {
+            return Err(Diagnostic::new(
+                contract.span,
+                "T001",
+                "expected a trait after 'as'",
+            ));
+        };
+        if !self.traits.declarations[id].associated.contains(member) {
+            return Err(Diagnostic::new(
+                syntax.span,
+                "N002",
+                format!("unknown associated type {member}"),
+            ));
+        }
+        self.associated_projection(scope, parameter, member, Some(id), position, syntax.span)
+    }
+
     pub(super) fn associated_projection(
         &self,
         scope: &mut parameters::Scope,
         subject: TypeParameter,
         member: &str,
+        qualification: Option<usize>,
         position: Position,
         span: Span,
     ) -> Result<Ty> {
         let ty = Ty::Parameter(subject);
-        if !scope.is_function_parameter(&ty) || matches!(position, Position::Declaration) {
+        if !(scope.is_function_parameter(&ty) && !matches!(position, Position::Declaration)
+            || scope.accepts_impl_projection(&ty))
+        {
             return Err(limit(
                 span,
                 "associated projections in nested callable types, bounds, or data declarations",
@@ -217,6 +279,7 @@ impl<'a> Names<'a> {
                     ty: actual,
                     trait_id,
                 } if *actual == ty
+                    && qualification.is_none_or(|id| id == *trait_id)
                     && self.traits.declarations[*trait_id]
                         .associated
                         .iter()
@@ -295,13 +358,44 @@ impl<'a> Names<'a> {
                     &mut scope,
                     super::Position::Declaration,
                 )?;
-                let head = Head::of(&target).ok_or_else(|| {
-                    limit(*span, "trait implementations on this non-nominal target")
-                })?;
+                let head = Head::of(&target);
+                let blanket = if head.is_none() {
+                    let [
+                        TypeRequirement::Trait {
+                            ty,
+                            trait_id: premise,
+                        },
+                    ] = explicit.as_slice()
+                    else {
+                        return Err(limit(
+                            *span,
+                            "trait implementations on this non-nominal target",
+                        ));
+                    };
+                    if !matches!(&target, Ty::Parameter(parameter) if parameter.owner == owner)
+                        || parameters.order != [Parameter::Type(0)]
+                        || declared_bounds.len() != 1
+                        || ty != &target
+                        || !self.same_module(
+                            declaration.module,
+                            self.traits.declarations[*premise].module,
+                        )
+                    {
+                        return Err(limit(
+                            *span,
+                            "blanket implementations other than one type parameter with one co-owned trait bound",
+                        ));
+                    }
+                    Some(*premise)
+                } else {
+                    None
+                };
                 let type_declaration = match head {
-                    Head::Record(i) => Some((program.records[i].module, &program.records[i].name)),
-                    Head::Enum(i) => Some((program.enums[i].module, &program.enums[i].name)),
-                    Head::Bool | Head::Integer(_) | Head::List | Head::Slice(_) => None,
+                    Some(Head::Record(i)) => {
+                        Some((program.records[i].module, &program.records[i].name))
+                    }
+                    Some(Head::Enum(i)) => Some((program.enums[i].module, &program.enums[i].name)),
+                    _ => None,
                 };
                 if !self.same_module(module, declaration.module)
                     && !type_declaration.is_some_and(|(owner, _)| self.same_module(module, owner))
@@ -315,7 +409,11 @@ impl<'a> Names<'a> {
                 // A head is a bijection of the implementation binders
                 // to the target slots, not a type or origin specialization.
                 let mut used = BTreeMap::new();
-                for (position, argument) in Head::arguments(&target).enumerate() {
+                for (position, argument) in head
+                    .into_iter()
+                    .flat_map(|_| Head::arguments(&target))
+                    .enumerate()
+                {
                     let (binder, slot) = match argument {
                         ArgumentRef::Type(Ty::Parameter(TypeParameter { owner, index })) => {
                             (*owner, Parameter::Type(*index))
@@ -329,26 +427,30 @@ impl<'a> Names<'a> {
                         return Err(limit(*span, "specialized trait implementation heads"));
                     }
                 }
-                if used.len() != parameters.order.len() {
+                if head.is_some() && used.len() != parameters.order.len() {
                     return Err(Diagnostic::new(
                         *span,
                         "T001",
                         "unconstrained trait implementation parameter",
                     ));
                 }
-                if let Some(previous) = program
-                    .traits
-                    .by_head
-                    .get(&head)
-                    .and_then(|traits| traits.get(&trait_id))
-                {
+                let previous = if let Some(head) = head {
+                    program
+                        .traits
+                        .by_head
+                        .get(&head)
+                        .and_then(|traits| traits.get(&trait_id))
+                } else {
+                    program.traits.blanket.get(&trait_id)
+                };
+                if let Some(previous) = previous {
                     return Err(
                         Diagnostic::new(*span, "T001", "overlapping trait implementation")
                             .related(previous.span, "previous implementation"),
                     );
                 }
                 let mut guards = BTreeSet::new();
-                for required in &explicit {
+                for required in explicit.iter().filter(|_| blanket.is_none()) {
                     let TypeRequirement::Trait {
                         ty: Ty::Parameter(subject),
                         trait_id: premise,
@@ -392,6 +494,9 @@ impl<'a> Names<'a> {
                 formation.extend(explicit);
                 let type_requirements = parameters::expand_requirements(program, &formation);
                 scope.self_type = Some(target.clone());
+                if blanket.is_some() {
+                    scope.allow_impl_projections(&parameters);
+                }
                 // Register the rigid binder namespace before checking its
                 // equations, including diagnostics naming unmet obligations.
                 program.implementations.push(ir::Implementation {
@@ -401,7 +506,6 @@ impl<'a> Names<'a> {
                     ty: target,
                     associated_types: None,
                 });
-                let type_requirements = &program.implementations[id].type_requirements;
                 let mut equations = BTreeMap::new();
                 for item in associated {
                     if !declaration.associated.contains(&item.name) {
@@ -440,6 +544,13 @@ impl<'a> Names<'a> {
                         ));
                     }
                 }
+                let header = &mut program.implementations[id];
+                scope.finish_associated(&mut header.parameters);
+                header.type_requirements.extend(
+                    self.traits
+                        .projected_requirements(owner, &header.parameters),
+                );
+                let type_requirements = &program.implementations[id].type_requirements;
                 // The equations must be well formed throughout the target's
                 // domain. Formation may not silently narrow the impl head.
                 well_formed::check_bounds(&scope.requirements, &mut bounds, false, *span)?;
@@ -508,18 +619,72 @@ impl<'a> Names<'a> {
                         ));
                     }
                 }
-                program.traits.by_head.entry(head).or_default().insert(
-                    trait_id,
-                    TraitWitness {
-                        implementation: id,
-                        guards: guards.into_iter().collect(),
-                        methods,
-                        span: *span,
-                    },
-                );
+                use ir::traits::Premises;
+                let witness = TraitWitness {
+                    implementation: id,
+                    premises: blanket.map_or_else(
+                        || Premises::Arguments(guards.into_iter().collect()),
+                        Premises::Subject,
+                    ),
+                    methods,
+                    span: *span,
+                };
+                if let Some(head) = head {
+                    program
+                        .traits
+                        .by_head
+                        .entry(head)
+                        .or_default()
+                        .insert(trait_id, witness);
+                } else {
+                    program.traits.blanket.insert(trait_id, witness);
+                }
             }
         }
+        self.check_blanket_coherence(program)?;
         self.traits.check_associated_bounds(program)
+    }
+
+    fn check_blanket_coherence(&self, program: &CheckedProgram) -> Result<()> {
+        use ir::traits::Premises;
+        for blanket in program.traits.blanket.values() {
+            let Premises::Subject(premise) = blanket.premises else {
+                unreachable!("blanket premise")
+            };
+            if program.traits.blanket.contains_key(&premise) {
+                return Err(limit(blanket.span, "blanket implementation chains"));
+            }
+        }
+        // Check both sides across the entire registered declaration set.
+        // A guarded headed premise is potentially satisfied: absence of
+        // its evidence for a particular application is not disjointness.
+        for witnesses in program.traits.by_head.values() {
+            for (trait_id, explicit) in witnesses {
+                let Some(blanket) = program.traits.blanket.get(trait_id) else {
+                    continue;
+                };
+                let Premises::Subject(premise) = blanket.premises else {
+                    unreachable!("blanket premise")
+                };
+                if witnesses.contains_key(&premise) {
+                    return Err(Diagnostic::new(
+                        explicit.span,
+                        "T001",
+                        "overlapping trait implementation",
+                    )
+                    .related(blanket.span, "blanket implementation also applies"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn trait_in_scope(&self, module: usize, id: usize) -> bool {
+        self.same_module(module, self.traits.declarations[id].module)
+            || self.local_members[module]
+                .values()
+                .chain(self.namespace(module).values())
+                .any(|decl| decl.symbol == Symbol::Trait(id))
     }
 
     pub(super) fn trait_member(
@@ -537,13 +702,45 @@ impl<'a> Names<'a> {
         while let Ty::Reference { referent, .. } = referred {
             referred = referent;
         }
-        let (subject, candidates) = match program.traits.for_type(ty) {
-            Some(candidates) => (ty, Some(candidates)),
-            None => (referred, program.traits.for_type(referred)),
+        let assumptions = &program.signatures[caller].type_requirements;
+        let eligible = |subject: &Ty, id: usize, witness: &TraitWitness| {
+            if qualification.is_some_and(|requested| requested != id)
+                || !self.traits.declarations[id].methods.contains_key(name)
+            {
+                return false;
+            }
+            let ir::traits::Premises::Subject(premise) = witness.premises else {
+                unreachable!("blanket premise")
+            };
+            program.traits.holds(subject, premise, assumptions)
+                || (subject.has_variables() && program.traits.witness(subject, premise).is_some())
         };
+        let subject = if program.traits.for_type(ty).is_some()
+            || program
+                .traits
+                .blanket
+                .iter()
+                .any(|(&id, witness)| eligible(ty, id, witness))
+        {
+            ty
+        } else {
+            referred
+        };
+        let candidates = program
+            .traits
+            .for_type(subject)
+            .into_iter()
+            .flatten()
+            .chain(
+                program
+                    .traits
+                    .blanket
+                    .iter()
+                    .filter(|&(&id, witness)| eligible(subject, id, witness)),
+            );
         let mut visible = Vec::new();
         let mut missing_import = None;
-        for (&id, implementation) in candidates.into_iter().flatten() {
+        for (&id, implementation) in candidates {
             let declaration = &self.traits.declarations[id];
             let Some(&function) = declaration
                 .methods
@@ -556,12 +753,7 @@ impl<'a> Names<'a> {
                 if id != requested {
                     continue;
                 }
-            } else if !self.same_module(module, declaration.module)
-                && !self.local_members[module]
-                    .values()
-                    .chain(self.namespace(module).values())
-                    .any(|decl| decl.symbol == Symbol::Trait(id))
-            {
+            } else if !self.trait_in_scope(module, id) {
                 if declaration.public {
                     missing_import = Some(&program.traits.names[id]);
                 }
@@ -582,9 +774,7 @@ impl<'a> Names<'a> {
                 pending.extend(ty.terms());
             };
             if closed {
-                let assumptions = &program.signatures[caller].type_requirements;
-                visible
-                    .retain(|&(id, _)| parameters::trait_holds(program, subject, id, assumptions));
+                visible.retain(|&(id, _)| program.traits.holds(subject, id, assumptions));
             }
         }
         if visible.len() > 1 {
@@ -618,23 +808,6 @@ impl<'a> Names<'a> {
     }
 }
 
-fn apply_associated_equation(
-    substitution: &Substitution<'_>,
-    header: &ir::Implementation,
-    member: &str,
-    budget: &mut usize,
-    span: Span,
-) -> Result<Ty> {
-    let equation = &header
-        .associated_types
-        .as_ref()
-        .expect("checked associated equations")[member];
-    *budget -= substitution
-        .node_count(equation, *budget)
-        .ok_or_else(|| super::aliases::size_limit(span))?;
-    Ok(substitution.ty(equation))
-}
-
 pub(super) fn instantiate_associated(
     program: &CheckedProgram,
     signature: &ir::Signature,
@@ -666,55 +839,36 @@ pub(super) fn instantiate_associated(
                 ),
             ));
         }
-        let ty = if let Some(id) = program
-            .traits
-            .implementation_for_head(subject, slot.trait_id)
-        {
-            let header = &program.implementations[id];
-            let substitution = Substitution::trait_implementation(id, header, subject);
-            apply_associated_equation(&substitution, header, &slot.member, &mut budget, span)?
-        } else {
-            parameters::prove_requirements(
-                program,
-                &[TypeRequirement::Trait {
-                    ty: subject.clone(),
-                    trait_id: slot.trait_id,
-                }],
+        use ir::traits::ProjectionError;
+        let ty = program
+            .project_associated(
+                subject,
+                slot.trait_id,
+                &slot.member,
                 &scope.type_requirements,
-                &scope.requirements,
-                span,
-            )?;
-            let Ty::Parameter(subject) = subject else {
-                unreachable!("rigid witness without a concrete implementation")
-            };
-            let source = program
-                .parameters(subject.owner)
-                .associated
-                .iter()
-                .find(|other| {
-                    subject.index == other.subject
-                        && slot.trait_id == other.trait_id
-                        && slot.member == other.member
-                })
-                .ok_or_else(|| {
-                    Diagnostic::new(
-                        span,
-                        "T010",
-                        format!(
-                            "caller signature must name the associated projection {}.{}",
-                            program.type_name(&Ty::Parameter(*subject)),
-                            slot.member
-                        ),
-                    )
-                })?;
-            budget = budget
-                .checked_sub(1)
-                .ok_or_else(|| super::aliases::size_limit(span))?;
-            Ty::Parameter(TypeParameter {
-                owner: subject.owner,
-                index: source.index,
-            })
-        };
+                &mut budget,
+            )
+            .map_err(|error| match error {
+                ProjectionError::Size => super::aliases::size_limit(span),
+                ProjectionError::MissingWitness => Diagnostic::new(
+                    span,
+                    "T001",
+                    format!(
+                        "{} does not satisfy the declaration's {} requirement",
+                        program.type_name(subject),
+                        program.traits.names[slot.trait_id]
+                    ),
+                ),
+                ProjectionError::Unnamed => Diagnostic::new(
+                    span,
+                    "T010",
+                    format!(
+                        "caller signature must name the associated projection {}.{}",
+                        program.type_name(subject),
+                        slot.member
+                    ),
+                ),
+            })?;
         types[slot.index] = ty;
     }
     Ok(())
@@ -859,7 +1013,9 @@ impl Traits {
             let mut scope = parameters::Scope::body(function, &actual.parameters.origins);
             scope.implementation_types(program, id);
             let mut types = override_types(&scope, required, &actual.parameters, owner);
-            if required.parameters.associated.len() != actual.parameters.associated.len() {
+            if required.parameters.associated.len() + header.parameters.associated.len()
+                != actual.parameters.associated.len()
+            {
                 return Err(mismatch());
             }
             for slot in &required.parameters.associated {
@@ -895,8 +1051,9 @@ impl Traits {
             {
                 return Err(mismatch());
             }
-            let args = header.parameters.rigid_arguments(owner);
-            let target = Substitution::new(Owner::Implementation(id), &header.parameters, &args);
+            let types = header.parameters.rigid_types(owner);
+            let origins = header.parameters.rigid_origins(owner);
+            let target = Substitution::for_owner(Owner::Implementation(id), &types, &origins);
             let mut bounds = Bounds::default();
             for (a, b) in header.bounds.iter() {
                 bounds.require(target.origin(a), target.origin(b));
@@ -977,7 +1134,7 @@ fn override_explicit_binders_match(
             .iter()
             .filter(|binder| matches!(binder, Parameter::Type(_)))
             .count();
-    actual.types.len() - actual.associated.len()
+    actual.types.len() + header.parameters.associated.len() - actual.associated.len()
         == inherited_types + declared_types - first_method_type
         && actual.order.len() == required.parameters.order.len()
         && actual

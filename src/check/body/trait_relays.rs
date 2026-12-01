@@ -262,8 +262,10 @@ impl<'a> FunctionChecker<'a> {
                 "a bound method relay needs a fixed implementation head at the calling boundary",
             ));
         }
-        let (selected, types, mut origins) =
-            method.select(self.program, &subject).ok_or_else(|| {
+        let assumptions = &self.program.signatures[self.function].type_requirements;
+        let (selected, types, mut origins) = method
+            .select(self.program, &subject, assumptions)
+            .ok_or_else(|| {
                 Diagnostic::new(
                     span,
                     "T001",

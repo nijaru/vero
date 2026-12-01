@@ -4,10 +4,14 @@ use super::{
     CheckedProgram, Ty,
     loans::Access,
     origins::Origin,
-    parameters::{Argument, Substitution},
+    parameters::{Argument, TypeRequirement},
 };
 use crate::source::Span;
 use std::collections::BTreeMap;
+
+mod projections;
+pub(crate) use projections::ProjectionError;
+pub(crate) const MAX_WITNESS_NODES: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Head {
@@ -75,10 +79,15 @@ impl Head {
 
 pub(crate) struct TraitWitness {
     pub implementation: usize,
-    // Sorted (nominal argument position, trait id) premises, checked at use sites.
-    pub guards: Vec<(usize, usize)>,
+    pub premises: Premises,
     pub methods: BTreeMap<usize, usize>,
     pub span: Span,
+}
+
+pub(crate) enum Premises {
+    // Sorted (head argument position, trait id) pairs.
+    Arguments(Vec<(usize, usize)>),
+    Subject(usize),
 }
 
 // The subject is a checked binder of the calling template, not an extra
@@ -95,15 +104,16 @@ impl BoundMethod {
         self,
         program: &CheckedProgram,
         subject: &Ty,
+        assumptions: &[TypeRequirement],
     ) -> Option<(usize, Vec<Ty>, Vec<Origin>)> {
-        let witness = program.traits.for_type(subject)?.get(&self.trait_id)?;
+        let witness = program
+            .traits
+            .proved_witness(subject, self.trait_id, assumptions)?;
         let function = witness.methods[&self.requirement];
-        let (types, origins) = Substitution::trait_implementation(
-            witness.implementation,
-            &program.implementations[witness.implementation],
-            subject,
-        )
-        .into_arguments();
+        let mut budget = MAX_WITNESS_NODES;
+        let (types, origins) = program
+            .witness_arguments(witness, subject, assumptions, &mut budget)
+            .ok()?;
         Some((function, types, origins))
     }
 
@@ -116,7 +126,7 @@ impl BoundMethod {
         subject: &Ty,
         method_types: Vec<Ty>,
     ) -> Option<(usize, Vec<Ty>)> {
-        let (function, mut types, _) = self.select(program, subject)?;
+        let (function, mut types, _) = self.select(program, subject, &[])?;
         let actual = &program.signatures[function].parameters;
         assert_eq!(
             types.len() + method_types.len(),
@@ -131,7 +141,11 @@ impl BoundMethod {
         let required_base = required.types.len() - method_types.len();
         let actual_base = types.len();
         types.extend(method_types[..written].iter().cloned());
-        for mapped in &actual.associated {
+        for mapped in actual
+            .associated
+            .iter()
+            .filter(|slot| slot.index >= actual_base)
+        {
             let slot = required
                 .associated
                 .iter()
@@ -197,6 +211,7 @@ pub(crate) struct ProjectedReceiver {
 pub(crate) struct Traits {
     pub names: Vec<String>,
     pub by_head: BTreeMap<Head, BTreeMap<usize, TraitWitness>>,
+    pub blanket: BTreeMap<usize, TraitWitness>,
     pub callable_methods: BTreeMap<Head, usize>,
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
@@ -211,8 +226,73 @@ impl Traits {
         self.by_head.get(&Head::of(ty)?)
     }
 
-    /// Structural candidate only, not evidence that the witness's guards hold.
-    pub fn implementation_for_head(&self, ty: &Ty, trait_id: usize) -> Option<usize> {
-        Some(self.for_type(ty)?.get(&trait_id)?.implementation)
+    /// Structural candidate only. The registry has already ruled out overlap.
+    pub fn witness(&self, ty: &Ty, trait_id: usize) -> Option<&TraitWitness> {
+        self.for_type(ty)
+            .and_then(|witnesses| witnesses.get(&trait_id))
+            .or_else(|| self.blanket.get(&trait_id))
+    }
+
+    pub fn holds(&self, ty: &Ty, trait_id: usize, assumptions: &[TypeRequirement]) -> bool {
+        let mut remaining = MAX_WITNESS_NODES;
+        let mut pending = vec![(ty, trait_id)];
+        while let Some((ty, trait_id)) = pending.pop() {
+            let Some(rest) = remaining.checked_sub(1) else {
+                return false;
+            };
+            remaining = rest;
+            if assumptions.iter().any(|premise| {
+                matches!(premise, TypeRequirement::Trait {
+                    ty: subject, trait_id: required,
+                } if *required == trait_id && subject == ty)
+            }) {
+                continue;
+            }
+            let Some(witness) = self.witness(ty, trait_id) else {
+                return false;
+            };
+            match &witness.premises {
+                Premises::Subject(required) => {
+                    // Coherence rules out blanket chains. The next witness
+                    // must be a declaration premise or a headed instance.
+                    pending.push((ty, *required));
+                }
+                Premises::Arguments(guards) if !guards.is_empty() => {
+                    let mut guards = guards.iter().peekable();
+                    for (slot, argument) in Head::arguments(ty).enumerate() {
+                        while let Some(&&(index, required)) = guards.peek() {
+                            if index != slot {
+                                break;
+                            }
+                            let ArgumentRef::Type(argument) = argument else {
+                                unreachable!("checked trait guard on a type slot");
+                            };
+                            if pending.len() >= remaining {
+                                return false;
+                            }
+                            pending.push((argument, required));
+                            guards.next();
+                        }
+                    }
+                    debug_assert!(guards.next().is_none());
+                }
+                Premises::Arguments(_) => {}
+            }
+        }
+        true
+    }
+
+    pub fn proved_witness(
+        &self,
+        ty: &Ty,
+        trait_id: usize,
+        assumptions: &[TypeRequirement],
+    ) -> Option<&TraitWitness> {
+        let witness = self.witness(ty, trait_id)?;
+        let applicable = match witness.premises {
+            Premises::Subject(required) => self.holds(ty, required, assumptions),
+            Premises::Arguments(_) => self.holds(ty, trait_id, assumptions),
+        };
+        applicable.then_some(witness)
     }
 }

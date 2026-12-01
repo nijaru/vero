@@ -1,14 +1,15 @@
-//! An associated member can require a nominal trait witness with equations
+//! An associated member can require a trait witness with equations
 //! equal to sibling members. Validate the complete witness set, not declaration
 //! order or a selected implementation method body.
-use super::{Traits, apply_associated_equation};
+use super::Traits;
 use crate::{
     ast::{AssociatedBound, TypeExprKind},
-    check::{Names, Symbol, aliases, parameters},
+    check::{Names, Symbol, aliases},
     ir::{
         CheckedProgram, Ty,
         origins::Owner,
-        parameters::{Parameters, Substitution, TypeParameter, TypeRequirement},
+        parameters::{Parameters, TypeParameter, TypeRequirement},
+        traits::ProjectionError,
     },
     source::{Diagnostic, Result},
 };
@@ -131,7 +132,12 @@ impl Traits {
     }
 
     pub(super) fn check_associated_bounds(&self, program: &CheckedProgram) -> Result<()> {
-        for witnesses in program.traits.by_head.values() {
+        for witnesses in program
+            .traits
+            .by_head
+            .values()
+            .chain(std::iter::once(&program.traits.blanket))
+        {
             for (&trait_id, witness) in witnesses {
                 let declaration = &self.declarations[trait_id];
                 if declaration.associated_bounds.is_empty() {
@@ -153,33 +159,24 @@ impl Traits {
                             ),
                         )
                     };
-                    if !parameters::trait_holds(
-                        program,
-                        subject,
-                        bound.trait_id,
-                        &header.type_requirements,
-                    ) {
+                    if !program
+                        .traits
+                        .holds(subject, bound.trait_id, &header.type_requirements)
+                    {
                         return Err(missing());
                     }
-                    if bound.equalities.is_empty() {
-                        continue;
-                    }
-                    let id = program
-                        .traits
-                        .implementation_for_head(subject, bound.trait_id)
-                        .ok_or_else(missing)?;
-                    let supplying = &program.implementations[id];
-                    let substitution = Substitution::trait_implementation(id, supplying, subject);
                     for (&member, &sibling) in &bound.equalities {
                         let member_name = &self.declarations[bound.trait_id].associated[member];
                         let sibling_name = &declaration.associated[sibling];
-                        let actual = apply_associated_equation(
-                            &substitution,
-                            supplying,
-                            member_name,
-                            &mut budget,
-                            witness.span,
-                        )?;
+                        let actual = program.project_associated(subject, bound.trait_id, member_name,
+                            &header.type_requirements, &mut budget)
+                            .map_err(|error| match error {
+                                ProjectionError::Size => aliases::size_limit(witness.span),
+                                ProjectionError::MissingWitness => missing(),
+                                ProjectionError::Unnamed => Diagnostic::new(witness.span, "T001", format!(
+                                    "cannot establish equality between associated type {subject_name}.{member_name} and Self.{sibling_name}"
+                                )),
+                            })?;
                         let expected = &equations[sibling_name];
                         if &actual != expected {
                             let origin_mismatch = actual.physical() == expected.physical();

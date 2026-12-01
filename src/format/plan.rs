@@ -162,6 +162,12 @@ impl Plan {
                 self.arguments(args.as_deref().unwrap_or(&[]), tokens)
             }
             TypeExprKind::Reference { referent, .. } => self.ty(referent, tokens),
+            TypeExprKind::Projection {
+                subject, contract, ..
+            } => {
+                self.ty(subject, tokens);
+                self.ty(contract, tokens);
+            }
         }
     }
 

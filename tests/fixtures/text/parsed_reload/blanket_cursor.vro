@@ -1,0 +1,35 @@
+import "document.vro" as document
+import "../../conversion_relay.vro" as relay
+import std.bytes.equal
+import std.io.stdout
+
+fn read_pair[origin doc](doc: ref[doc] document.Document)
+-> (document.RowView[origin doc], document.RowView[origin doc]) {
+    var cursor = relay.adapt(doc.rows())
+    let first = relay.step[document.Rows[origin doc]](mut cursor).unwrap()
+    let second = relay.step[document.Rows[origin doc]](mut cursor).unwrap()
+    match relay.step[document.Rows[origin doc]](mut cursor) {
+        .None => {
+        },
+        .Some(_) => assert(false),
+    }
+    (first, second)
+}
+
+fn parse(input: ByteView) -> document.Document {
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(input).unwrap()
+    document.Document.from_bytes(bytes).unwrap()
+}
+
+fn main() -> Result[void, IoError] {
+    var doc = parse(b"name=oak\nname=elm\n")
+    let (first, second) = read_pair(doc)
+    var out = stdout()
+    out.write_all(first.value.as_bytes())?
+    out.write_all(second.value.as_bytes())?
+    let old = replace(mut doc, parse(b"name=yew\n"))
+    assert(equal(doc.find("name").unwrap().as_bytes(), b"yew"))
+    assert(equal(old.into_bytes().view(), b"name=oak\nname=elm\n"))
+    Ok(())
+}

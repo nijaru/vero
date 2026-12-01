@@ -1541,7 +1541,7 @@ A trait can declare required receiver methods and ordinary associated types.
 An `impl Trait for Type` supplies each method body and an equation for each
 associated type. An override can inherit its parameter and result types from
 the checked requirement. `Self` denotes the target type.
-Equations can name `Self` but not other associated types; methods can use
+Equations can name `Self` but not sibling `Self` members; methods can use
 `Self.Item` to name the selected equation for `Item`.
 The compiler checks the requirement before the override and checks all method
 bodies, including unused ones. A method override cannot add input requirements
@@ -1554,9 +1554,10 @@ implementation's `Iter` type to have an implementation of that exact
 `Iterator` trait. Its `Item` equation must equal the enclosing implementation's
 `Item`, including any origins. Omitting the brackets requires only the trait.
 An equality can currently name a sibling `Self` member on the right; its
-subject must resolve to a nominal implementation. The checker checks the
-relationship even if no code calls the implementation. Text and JSON
-declaration inspection include the bound.
+subject must have a checked implementation or an explicit trait bound that
+supplies the required member. The checker verifies the relationship even if no
+code calls the implementation. Text and JSON declaration inspection include
+the bound.
 
 [An owning seed](../tests/fixtures/traits/once/conversion.vro) converts an
 affine item into a cursor. [A document selection](../tests/fixtures/text/parsed_reload/conversion.vro)
@@ -1586,6 +1587,21 @@ must prove it from actual type arguments or the caller's declared bounds.
 
 Specialized heads are not supported. Two implementations of the same trait for
 that head overlap regardless of binder names, order or guards.
+
+A blanket implementation can target a single type parameter with one positive
+trait bound, as in `impl[I: Iterator] IntoIterator for I`. Both traits and the
+blanket must belong to the same defining module. Blanket chains and multiple
+blankets for one trait are not supported. A type-specific implementation
+conflicts if its head can also satisfy the blanket's premise, even if no call
+uses it. The more specific implementation does not take precedence.
+
+An equation in the blanket can project from the declared bound, using
+`type[I as Iterator].Item` to name the exact trait. The standard blanket keeps
+`Iter = I` and uses the `Iterator` item of the same type. A cursor needs only
+its `Iterator` implementation for `for` or an explicit `IntoIterator` call;
+conversion acquires the existing cursor without allocating or stepping it.
+Lists, slice references, and other sources that are not cursors still use
+explicit conversions.
 
 Dot calls prefer an inherent method, then a callable field, then an in-scope
 trait method. A trait is in scope in its defining module or when its name is
@@ -1746,9 +1762,10 @@ yet supported. A step that returns `.None` leaves the cursor untouched even
 through another relay.
 
 Calling both `into_iter` and `next` through bounds in one generic body is not
-yet supported. Neither are blanket conversion, other bound calls, or function
-values of these helpers. A [for loop](#expressions-control-flow-and-errors) can
-select a concrete conversion without either helper.
+yet supported. Other bound calls and function values of these helpers are
+also unsupported. A [for loop](#expressions-control-flow-and-errors) can
+select an explicit or blanket conversion for a known cursor type without
+either helper.
 Implementation parameters are matched by position. Names and `var` on an
 override bind locals; callers use the requirement's parameter names and
 defaults. Written types must still match the requirement, and an override
@@ -1757,10 +1774,10 @@ name as an impl origin, the impl name remains in lexical scope. Write the
 method binder with a distinct name to refer to that independent origin
 explicitly.
 
-Qualified projections, projections in generic bounds or nested pointers,
-trait bounds on data declarations, additional kinds of implementation guards,
-trait parameters, default methods, associated families, and blanket
-implementations remain unsupported.
+Qualified projections outside blanket equations, projections in generic
+bounds or nested pointers, trait bounds on data declarations, additional
+kinds of implementation guards, trait parameters, default methods, and
+associated families remain unsupported.
 
 ### References and function origins
 

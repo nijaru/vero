@@ -1162,6 +1162,25 @@ impl<'a> Parser<'a> {
                 ty
             });
         }
+        if let Some(start) = self.eat(&Kind::Type) {
+            self.expect(&Kind::LBracket, "'[' after type")?;
+            let subject = self.ty(true)?;
+            self.newlines();
+            self.expect(&Kind::Ident("as"), "'as' in qualified associated type")?;
+            let contract = self.ty(true)?;
+            self.newlines();
+            self.expect(&Kind::RBracket, "']' after trait")?;
+            self.expect(&Kind::Dot, "'.' before associated type name")?;
+            let (member, end) = self.name()?;
+            return Ok(TypeExpr {
+                kind: TypeExprKind::Projection {
+                    subject: Box::new(subject),
+                    contract: Box::new(contract),
+                    member,
+                },
+                span: start.join(end),
+            });
+        }
         let invocation = if self.at(&Kind::For) {
             Some(self.invocation()?)
         } else {

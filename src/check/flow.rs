@@ -829,6 +829,12 @@ impl<'s> Resolver<'s, '_> {
                 }
             }
             ast::TypeExprKind::Reference { referent, .. } => self.type_form(referent)?,
+            ast::TypeExprKind::Projection {
+                subject, contract, ..
+            } => {
+                self.type_form(subject)?;
+                self.type_form(contract)?;
+            }
             ast::TypeExprKind::FunctionPointer {
                 invocation,
                 params,

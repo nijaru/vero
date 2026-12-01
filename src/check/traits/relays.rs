@@ -161,7 +161,7 @@ impl Names<'_> {
     pub(in crate::check) fn bound_member(
         &self,
         program: &CheckedProgram,
-        function: usize,
+        (module, function): (usize, usize),
         subject: TypeParameter,
         name: &str,
         span: Span,
@@ -169,8 +169,9 @@ impl Names<'_> {
         if subject.owner != Owner::Function(function) {
             return Ok(None);
         }
+        let assumptions = &program.signatures[function].type_requirements;
         let mut selection = None;
-        for required in &program.signatures[function].type_requirements {
+        for required in assumptions {
             let TypeRequirement::Trait {
                 ty: Ty::Parameter(bound),
                 trait_id,
@@ -196,6 +197,25 @@ impl Names<'_> {
                 }
                 selection = Some(method);
             }
+        }
+        if let Some(bound) = selection
+            && program.traits.blanket.keys().any(|&trait_id| {
+                trait_id != bound.trait_id
+                    && self.traits.declarations[trait_id]
+                        .methods
+                        .contains_key(name)
+                    && self.trait_in_scope(module, trait_id)
+                    && program
+                        .traits
+                        .proved_witness(&Ty::Parameter(subject), trait_id, assumptions)
+                        .is_some()
+            })
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("ambiguous bound method {name}; qualify it with its trait name"),
+            ));
         }
         Ok(selection)
     }

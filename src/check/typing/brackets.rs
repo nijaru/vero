@@ -42,17 +42,20 @@ impl Elaborator<'_> {
                         if self.values.program.records[*id].fields.iter().any(|field| field.name == *name))
                     {
                         false
-                    } else if let Ty::Parameter(subject) = head {
-                        self.values
+                    } else if let Ty::Parameter(subject) = head
+                        && self
+                            .values
                             .names
                             .bound_member(
                                 self.values.program,
-                                self.values.function,
+                                (self.values.module, self.values.function),
                                 *subject,
                                 name,
                                 base.span,
                             )?
                             .is_some()
+                    {
+                        true
                     } else {
                         self.values
                             .names
@@ -198,6 +201,12 @@ impl Elaborator<'_> {
                 }
             }
             ast::TypeExprKind::Reference { referent, .. } => self.validate_type_syntax(referent)?,
+            ast::TypeExprKind::Projection {
+                subject, contract, ..
+            } => {
+                self.validate_type_syntax(subject)?;
+                self.validate_type_syntax(contract)?;
+            }
             ast::TypeExprKind::FunctionPointer {
                 invocation,
                 params,

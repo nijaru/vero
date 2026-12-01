@@ -378,6 +378,35 @@ fn native_row_cursor_returns_document_views_past_cursor_cleanup() {
 }
 
 #[test]
+fn blanket_conversion_keeps_real_document_rows_after_the_cursor_ends() {
+    let source = include_str!("../fixtures/text/parsed_reload/blanket_cursor.vro");
+    let directory = parsed_reload_directory();
+    let binary = directory.build(source, "text/parsed_reload/blanket-cursor");
+    expect(&Command::new(binary).output().unwrap(), 0, b"oakelm", b"");
+
+    let write = "    let old = replace(mut doc, parse(b\"name=yew\\n\"))";
+    for row in ["first", "second"] {
+        let observe = format!("    out.write_all({row}.value.as_bytes())?");
+        assert!(source.contains(write) && source.contains(&observe));
+        let invalid =
+            source
+                .replacen(write, "", 1)
+                .replacen(&observe, &format!("{write}\n{observe}"), 1);
+        let path = directory.write(
+            &format!("text/parsed_reload/blanket-early-{row}.vro"),
+            invalid,
+        );
+        let error = vero::compile(&path)
+            .err()
+            .expect("retained row must block publication");
+        assert!(
+            error.contains("B002: live loan") && error.contains(write.trim()),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn for_can_return_a_row_but_does_not_end_the_documents_loan() {
     let source = include_str!("../fixtures/text/parsed_reload/for_loop.vro");
     let directory = parsed_reload_directory();

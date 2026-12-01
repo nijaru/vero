@@ -49,6 +49,11 @@ pub enum TypeExprKind {
         exclusive: bool,
         referent: Box<TypeExpr>,
     },
+    Projection {
+        subject: Box<TypeExpr>,
+        contract: Box<TypeExpr>,
+        member: String,
+    },
 }
 
 #[derive(Clone, Debug)]

@@ -9,6 +9,15 @@ pub trait IntoIterator {
     fn into_iter(self: Self) -> Self.Iter
 }
 
+impl [I: Iterator] IntoIterator for I {
+    type Item = type [I as Iterator].Item
+    type Iter = I
+
+    fn into_iter(self: Self) -> Self.Iter {
+        self
+    }
+}
+
 pub struct ListCursor[T] {
     remaining: List[T]
 }

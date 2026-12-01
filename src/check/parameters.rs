@@ -326,7 +326,7 @@ pub(super) fn requirement_holds(
     bounds: &Bounds,
 ) -> bool {
     match required {
-        TypeRequirement::Trait { ty, trait_id } => trait_holds(program, ty, *trait_id, assumptions),
+        TypeRequirement::Trait { ty, trait_id } => program.traits.holds(ty, *trait_id, assumptions),
         TypeRequirement::Callable {
             ty,
             contract,
@@ -354,62 +354,6 @@ pub(super) fn requirement_holds(
             type_outlives(program, ty, *origin, assumptions, bounds)
         }
     }
-}
-
-/// Prove the selected witness's explicit premises. Each premise names a
-/// proper type argument rather than a new application, so the proof descends
-/// through the actual type. Count repeated premises too, to bound branching.
-pub(super) fn trait_holds(
-    program: &crate::ir::CheckedProgram,
-    ty: &Ty,
-    trait_id: usize,
-    assumptions: &[TypeRequirement],
-) -> bool {
-    use crate::ir::traits::{ArgumentRef, Head};
-
-    let mut remaining = super::aliases::MAX_EXPANDED_NODES;
-    let mut pending = vec![(ty, trait_id)];
-    while let Some((ty, trait_id)) = pending.pop() {
-        let Some(rest) = remaining.checked_sub(1) else {
-            return false;
-        };
-        remaining = rest;
-        if assumptions.iter().any(|premise| {
-            matches!(premise, TypeRequirement::Trait {
-            ty: subject, trait_id: required,
-        } if *required == trait_id && subject == ty)
-        }) {
-            continue;
-        }
-        let Some(witness) = program
-            .traits
-            .for_type(ty)
-            .and_then(|witnesses| witnesses.get(&trait_id))
-        else {
-            return false;
-        };
-        if !witness.guards.is_empty() {
-            let mut guards = witness.guards.iter().peekable();
-            // Guards are sorted by their index in the full application, including origins.
-            for (slot, argument) in Head::arguments(ty).enumerate() {
-                while let Some(&&(index, required)) = guards.peek() {
-                    if index != slot {
-                        break;
-                    }
-                    let ArgumentRef::Type(argument) = argument else {
-                        unreachable!("checked trait guard on a type slot");
-                    };
-                    if pending.len() == remaining {
-                        return false;
-                    }
-                    pending.push((argument, required));
-                    guards.next();
-                }
-            }
-            debug_assert!(guards.next().is_none());
-        }
-    }
-    true
 }
 
 // Prove symbolic requirements from the independently checked declaration.
@@ -548,7 +492,12 @@ impl Scope {
                     "associated projection requires a type parameter declared on the function itself",
                 ));
             }
-            let index = self.types.len() + self.associated.len();
+            let index = self.types.len()
+                + self
+                    .associated
+                    .iter()
+                    .filter(|slot| slot.index >= binders.start)
+                    .count();
             self.associated.push(AssociatedSlot {
                 index,
                 subject: subject.index,
@@ -571,6 +520,9 @@ impl Scope {
 
     pub fn finish_associated(&mut self, parameters: &mut Parameters) {
         for slot in &self.associated {
+            if parameters.associated.contains(slot) {
+                continue;
+            }
             assert_eq!(parameters.types.len(), slot.index);
             parameters.types.push(format!(
                 "{}.{}",
@@ -578,6 +530,15 @@ impl Scope {
             ));
         }
         parameters.associated = std::mem::take(&mut self.associated);
+    }
+
+    pub fn accepts_impl_projection(&self, ty: &Ty) -> bool {
+        self.is_implementation_parameter(ty) && self.projection_binders.is_some()
+    }
+
+    pub fn allow_impl_projections(&mut self, parameters: &Parameters) {
+        assert!(matches!(self.owner, Owner::Implementation(_)));
+        self.projection_binders = Some(0..parameters.types.len());
     }
 
     pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
@@ -783,6 +744,8 @@ impl Scope {
             scope.projection_binders = Some(inherited.types.len()..types.len());
         }
         parameters.types = types;
+        parameters.associated.clone_from(&inherited.associated);
+        scope.associated.clone_from(&inherited.associated);
         parameters.origins = scope.labels.clone();
         // Implementation parameters are scoped but inferred from the receiver;
         // only the method's own binders occupy explicit call slots.
@@ -796,21 +759,14 @@ impl Scope {
         enclosing: usize,
         signature: &crate::ir::Signature,
     ) -> Result<(Self, Parameters)> {
-        let (mut scope, parameters) = Self::function(function, &signature.parameters, &[])?;
-        let types = (0..parameters.types.len())
-            .map(|index| {
-                Ty::Parameter(TypeParameter {
-                    owner: scope.owner,
-                    index,
-                })
-            })
-            .collect::<Vec<_>>();
-        let origins = (0..parameters.origins.len())
-            .map(|index| Origin::Parameter {
-                owner: scope.owner,
-                index,
-            })
-            .collect::<Vec<_>>();
+        // A literal receives already-selected projections as fixed lexical
+        // arguments. Unlike a method's inherited implementation equations,
+        // they are not slots to select again at the literal's call sites.
+        let mut inherited = signature.parameters.clone();
+        inherited.associated.clear();
+        let (mut scope, parameters) = Self::function(function, &inherited, &[])?;
+        let types = parameters.rigid_types(scope.owner);
+        let origins = parameters.rigid_origins(scope.owner);
         let substitution =
             crate::ir::parameters::Substitution::function(enclosing, &types, &origins);
         for (longer, shorter) in signature.bounds.iter() {
@@ -852,11 +808,12 @@ impl Scope {
 
     pub fn implementation_types(&mut self, program: &crate::ir::CheckedProgram, id: usize) {
         let header = &program.implementations[id];
-        let arguments = header.parameters.rigid_arguments(self.owner);
-        let substitution = crate::ir::parameters::Substitution::new(
+        let types = header.parameters.rigid_types(self.owner);
+        let origins = header.parameters.rigid_origins(self.owner);
+        let substitution = crate::ir::parameters::Substitution::for_owner(
             Owner::Implementation(id),
-            &header.parameters,
-            &arguments,
+            &types,
+            &origins,
         );
         self.self_type = Some(substitution.ty(&header.ty));
         if let Some(types) = &header.associated_types {

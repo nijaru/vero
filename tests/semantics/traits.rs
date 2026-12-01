@@ -810,6 +810,178 @@ impl [T] Drop for Once[T] {
 }
 
 #[test]
+fn blanket_conversion_consumes_the_original_cursor_and_preserves_affine_items() {
+    let directory = once_directory();
+    let source = include_str!("../fixtures/traits/once/blanket.vro");
+    let binary = directory.build(source, "traits/once/blanket");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"11\n111\n22\n122\n133\n",
+        b"",
+    );
+}
+
+#[test]
+fn blanket_coherence_checks_unused_declarations_in_either_order() {
+    let definitions = r#"
+trait Source {}
+trait Target {}
+trait Enabled {}
+struct Packet[T] { value: T }
+impl[T: Enabled] Source for Packet[T] {}
+"#;
+    let blanket = "impl[S: Source] Target for S {}";
+    let specific = "impl[T] Target for Packet[T] {}";
+    for (first, second) in [(blanket, specific), (specific, blanket)] {
+        // A guarded premise may hold even though no caller in this file
+        // instantiates Packet, and the checker must not prefer the specific impl.
+        reject(
+            &format!("{definitions}\n{first}\n{second}\nfn main() {{}}"),
+            "T001: overlapping trait implementation",
+        );
+    }
+
+    reject(
+        r#"
+import std.iter.{Iterator, IntoIterator}
+impl[T: Iterator] IntoIterator for T {
+    type Item = type[T as Iterator].Item
+    type Iter = T
+    fn into_iter(self) { self }
+}
+fn main() {}
+"#,
+        "N003: implementation must be in the trait or type's defining module",
+    );
+}
+
+#[test]
+fn a_blanket_projection_requires_the_declared_trait_and_exact_item_equation() {
+    let source = r#"
+trait Source { type Item }
+trait Decoy { type Item }
+trait Target { type Item; type Iter: Source[Item = Self.Item] }
+impl[S: Source] Target for S {
+    type Item = type[S as Source].Item
+    type Iter = S
+}
+fn main() {}
+"#;
+    vero::check_source(source).unwrap();
+    for (replace, diagnostic) in [
+        (
+            "type[S as Decoy].Item",
+            "T001: no declared trait bound supplies associated type Item",
+        ),
+        (
+            "int",
+            "T001: cannot establish equality between associated type Iter.Item and Self.Item",
+        ),
+    ] {
+        let invalid = source.replace("type[S as Source].Item", replace);
+        reject(&invalid, diagnostic);
+    }
+}
+
+#[test]
+fn blanket_methods_keep_inherited_projections_separate_from_method_binders() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source { type Item }
+trait Adapt {
+    type Entry
+    fn echo[J: Source](self: ref Self, witness: ref J, value: J.Item) -> J.Item
+}
+impl[S: Source] Adapt for S {
+    type Entry = type[S as Source].Item
+    fn echo(self, witness, value) { value }
+}
+struct Apple {}
+impl Source for Apple { type Item = bool }
+struct Pear {}
+impl Source for Pear { type Item = int }
+fn main() {
+    let a = Apple {}
+    let p = Pear {}
+    assert(a.echo(p, 33) == 33)
+    assert(p.echo(a, true))
+}
+"#,
+        "blanket-binders",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn a_new_blanket_premise_does_not_change_an_existing_rigid_projection() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source {}
+trait Target { type Item }
+impl[S: Source] Target for S { type Item = int }
+
+fn keep[T: Target](x: T.Item) -> T.Item { x }
+fn relay[T: Target](x: T.Item) -> T.Item where T: Source { keep[T](x) }
+
+struct Packet {}
+impl Source for Packet {}
+fn main() { assert(relay[Packet](14) == 14) }
+"#,
+        "rigid-blanket-projection",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn rigid_method_lookup_checks_blankets_for_ambiguity_and_type_applications() {
+    let source = r#"
+trait Source { fn tag(self: ref Self) -> int }
+trait Target {
+    fn tag(self: ref Self) -> int
+    fn echo[J](self: ref Self, value: J) -> J
+}
+impl[S: Source] Target for S {
+    fn tag(self) { 19 }
+    fn echo(self, value) { value }
+}
+struct Packet {}
+impl Source for Packet { fn tag(self) { 7 } }
+
+fn read[S: Source](x: ref S) -> int {
+    assert(x.echo[int](11) == x.echo(11))
+    Target.tag(x)
+}
+fn main() { assert(read(Packet {}) == 19) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "rigid-blanket-method");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    reject(
+        &source.replace("Target.tag(x)", "x.tag()"),
+        "T001: ambiguous bound method tag",
+    );
+}
+
+#[test]
+fn standard_blanket_conversion_does_not_use_a_traits_spelling_as_its_identity() {
+    reject(
+        r#"
+trait Iterator { type Item; fn next(self: mut Self) -> Option[Self.Item] }
+struct Imposter {}
+impl Iterator for Imposter {
+    type Item = int
+    fn next(self) { None }
+}
+fn main() { for item in (Imposter {}) {} }
+"#,
+        "T001: no applicable implementation of IntoIterator.into_iter",
+    );
+}
+
+#[test]
 fn for_checks_item_coverage_and_statement_breaks() {
     let directory = once_directory();
     let value_break = ONCE_FOR.replace("break 'scan", "break 'scan 1");

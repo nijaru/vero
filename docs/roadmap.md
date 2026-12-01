@@ -171,9 +171,12 @@ and removes an actual row after its loans end. It uses ordinary split and
 replacement, not an iterator-specific effect. The
 [pool drain](../examples/resources/explicit_pool.vro) now consumes an actual
 `List[T]` in order and releases each lease explicitly. Early loop exit drops
-only the unvisited suffix; a transferred row retains its own loans. Blanket
-cursor conversion and generic loops need checking beyond the selected relay. The full driver still needs declaration-owned
-type defaults, observer callables and resumable output.
+only the unvisited suffix; a transferred row retains its own loans. Known
+cursors now use the standard blanket `IntoIterator` implementation; ByteMap
+no longer writes an identity adapter. Generic loops and the blanket `Iterator`
+implementation for a mutable reference to a cursor remain separate work. The
+full driver still needs declaration-owned type defaults, observer callables and
+resumable output.
 
 `Result.map_err` can forward a generic success payload while a fixed-origin function
 pointer maps a concrete error, including a single-payload enum constructor selected

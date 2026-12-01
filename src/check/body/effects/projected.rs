@@ -182,7 +182,11 @@ impl FunctionChecker<'_> {
         }
         let (method, types, mut origins) = projection
             .method
-            .select(self.program, &subject)
+            .select(
+                self.program,
+                &subject,
+                &self.program.signatures[self.function].type_requirements,
+            )
             .ok_or_else(unsupported)?;
         let signature = &self.program.signatures[method];
         let [self_param, request] = signature.params.as_slice() else {

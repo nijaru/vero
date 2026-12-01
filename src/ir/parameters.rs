@@ -40,6 +40,18 @@ pub(crate) enum Argument {
 }
 
 impl Parameters {
+    pub fn rigid_types(&self, owner: Owner) -> Vec<Ty> {
+        (0..self.types.len())
+            .map(|index| Ty::Parameter(TypeParameter { owner, index }))
+            .collect()
+    }
+
+    pub fn rigid_origins(&self, owner: Owner) -> Vec<Origin> {
+        (0..self.origins.len())
+            .map(|index| Origin::Parameter { owner, index })
+            .collect()
+    }
+
     pub fn rigid_arguments(&self, owner: Owner) -> Vec<Argument> {
         self.order
             .iter()
@@ -111,6 +123,14 @@ impl<'a> Substitution<'a> {
     pub fn trait_implementation(id: usize, header: &super::Implementation, actual: &'a Ty) -> Self {
         use super::traits::{ArgumentRef, Head};
         let owner = Owner::Implementation(id);
+        if matches!(header.ty, Ty::Parameter(_)) {
+            // A bare binder receives the entire subject, not its arguments.
+            return Self {
+                owner,
+                types: vec![actual],
+                origins: vec![],
+            };
+        }
         assert_eq!(
             Head::of(&header.ty),
             Head::of(actual),
@@ -118,7 +138,8 @@ impl<'a> Substitution<'a> {
         );
         let formals = Head::arguments(&header.ty);
         let actuals = Head::arguments(actual);
-        let mut types = vec![None; header.parameters.types.len()];
+        let mut types =
+            vec![None; header.parameters.types.len() - header.parameters.associated.len()];
         let mut origins = vec![None; header.parameters.origins.len()];
         for (formal, actual) in formals.zip(actuals) {
             match (formal, actual) {
