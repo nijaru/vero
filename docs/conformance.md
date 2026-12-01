@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | c0a7cd8 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, manual `Debug` with a generic writer, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | c0a7cd8 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 683478d | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, a generic `Debug` helper preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 683478d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `683478d`, both arm64 routes passed 1,353 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI
+checks above. The [summary helper](../examples/basics/debug_summary.vro) printed
+`[ level=13 ]` and `[ revision=7 ]` on separate lines. The
+[generic method tests](../tests/semantics/generic_trait_methods.rs) cover an
+applied function pointer, cancellation before invocation, and a reordered
+relay that retains the actual writer refusal. Early growth of either possible
+refusal backing rejects with B002. Passing a loan-bearing shared value through
+this bounded route rejects with T010, including at function-pointer formation.
+On macOS, extracting the helper's body into another file in a named local
+library and reordering its private binders preserved inspection JSON, declared
+tests and caller output. The runtime did not change; Miri was not rerun. The
+native Linux x86-64 checkpoint remains `da3c98d`.
 
 At `c0a7cd8`, both arm64 routes passed 1,350 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
