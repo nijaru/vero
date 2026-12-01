@@ -1,6 +1,7 @@
 entry = "app"
-tests = ["tests/summary"]
+tests = ["tests/summary", "tests/output"]
 
 [dependencies]
+byte_map = "../byte-map"
 csv = "csv"
 summary = "summary"

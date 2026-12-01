@@ -2483,8 +2483,8 @@ or buffering in userspace. Closed descriptors and broken pipes return
 `IoError.Write` for nonempty writes. Success does not imply durability. Both handles also provide
 `write_int(value: int) -> Result[void, IoError]` for signed decimal with no
 added newline. Unlike the standalone `print_int`, the caller chooses the
-stream and supplies any separator. Decimal formatting through an arbitrary
-`Write` sink is not yet supported.
+stream and supplies any separator. For a sink supported by the projected
+writer interface, use [`std.io.write_i64` or `std.io.write_u64`](#bytes-and-builtins).
 
 ## Bytes and builtins
 

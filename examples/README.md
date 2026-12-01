@@ -293,6 +293,7 @@ doubled quotes. Input is treated as bytes, with no encoding conversion.
 
 ```sh
 vero test --project examples/csv-report/csv/vero.toml
+vero test --project examples/csv-report/summary/vero.toml
 vero test --project examples/csv-report/vero.toml
 vero build --project examples/csv-report/vero.toml -o target/csv-report
 target/csv-report examples/csv-report/sample.csv team
@@ -311,13 +312,19 @@ takes a byte view and column names, does no file or console I/O, and returns
 either the totals or a typed `ReportError`. Its [consumer tests](csv-report/tests/summary/main.test.vro)
 exercise counts, sums, structured errors, and a key that outlives the map.
 The keys borrow the CSV input, so the caller cannot change that buffer while
-a returned key is still in use.
+a returned key is still in use. Inside the summary library, reading a complete
+row and applying it to the totals are separate steps. A bad number leaves
+only the earlier totals; a syntax error can stop partway through a row.
+The public `summarize` call returns neither partial totals nor a retry cursor.
 
 The [ByteMap library](byte-map/map.vro) stores the totals in insertion order.
 It uses a fixed hash with linear probing; it is not hardened against
 adversarial keys. The CLI validates all rows before printing. A CSV or column
 error leaves stdout empty, writes a diagnostic to stderr, and exits with
-status 2 if the diagnostic write succeeds.
+status 2 if the diagnostic write succeeds. The per-row formatter works with
+`std.io.Write` sinks. A sink may refuse after part of a row has been written;
+the [output test](csv-report/tests/output/main.test.vro) continues from the
+following group on a different sink, not by replaying the rejected row.
 
 ### Reuse the byte-key map
 

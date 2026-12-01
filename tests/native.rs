@@ -2095,11 +2095,25 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         .current_dir(directory.as_ref())
         .output()
         .unwrap();
-    let target = root.join("tests/summary").canonicalize().unwrap();
+    let summary = root.join("tests/summary").canonicalize().unwrap();
+    let output = root.join("tests/output").canonicalize().unwrap();
     expect(
         &tested,
         0,
-        format!("ok {}\n", target.display()).as_bytes(),
+        format!("ok {}\nok {}\n", summary.display(), output.display()).as_bytes(),
+        b"",
+    );
+    let private = cli()
+        .args(["test", "--project"])
+        .arg(root.join("summary/vero.toml"))
+        .current_dir(directory.as_ref())
+        .output()
+        .unwrap();
+    let summary = root.join("summary").canonicalize().unwrap();
+    expect(
+        &private,
+        0,
+        format!("ok {}\n", summary.display()).as_bytes(),
         b"",
     );
     let built = cli()
@@ -2201,6 +2215,20 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         2,
         b"",
         b"sum overflow on record 3\n",
+    );
+
+    // The whole record is parsed before checking width, and width before parsing the number.
+    expect(
+        &sum("team,amount\na,-,extra\n"),
+        2,
+        b"",
+        b"wrong number of fields on record 2\n",
+    );
+    expect(
+        &sum("team,amount\na,-,bad\"quote\n"),
+        2,
+        b"",
+        b"unexpected quote at byte 19\n",
     );
 
     let trailing = directory.write("trailing-empty.csv", "id,team\n1,\n2,");

@@ -1,3 +1,4 @@
+import .output.{write_row}
 import csv.InvalidField
 import summary.{ReportError, summarize}
 import std.io.{Write, read_stdin, stderr, stdout, write_i64}
@@ -24,11 +25,7 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[i6
                 .None => output.write_all(b"value,count\n")?,
             }
             for (key, value) in groups.items() {
-                output.write_all(b"\"")?
-                output.write_all(key)?
-                output.write_all(b"\",")?
-                output.write_int(deref value)?
-                output.write_all(b"\n")?
+                write_row(mut output, key, deref value)?
             }
             Ok(0)
         },

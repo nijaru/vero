@@ -1,0 +1,9 @@
+import std.io.{Write, write_i64}
+
+pub fn write_row[W: Write](sink: mut W, key: ByteView, value: int) -> Result[void, W.Error] {
+    sink.write_all(b"\"")?
+    sink.write_all(key)?
+    sink.write_all(b"\",")?
+    write_i64(sink, i64.from(value))?
+    sink.write_all(b"\n")
+}

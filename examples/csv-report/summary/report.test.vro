@@ -1,0 +1,54 @@
+import byte_map.ByteMap
+import csv.InvalidField
+import std.bytes.equal
+
+fn check_number_refusal() -> Result[void, ReportError] {
+    var input = Bytes.new()
+    input.extend_from_slice(b"team,amount\na,2\nb,-\na,3\n").unwrap()
+    let view = input.view()
+    let (start, width, key_column) = header(view, b"team")?
+    let (_, _, value_column) = header(view, b"amount")?
+    var groups = ByteMap.empty()
+    var fields = RowFields {input: view, offset: start, pending: true}
+    let first = select_fields(mut fields, key_column, value_column)?
+    add_row(mut groups, first, 2, width, value_column)?
+    fields.pending = true
+    let rejected = select_fields(mut fields, key_column, value_column)?
+    match add_row(mut groups, rejected, 3, width, value_column) {
+        Err(ReportError.InvalidNumber {row: 3, column: 2}) => {
+        },
+        _ => assert(false),
+    }
+    assert(fields.offset == 20)
+    assert(groups.len() == 1)
+    assert(deref groups.value_at(0) == 2)
+    fields.pending = true
+    let last = select_fields(mut fields, key_column, value_column)?
+    add_row(mut groups, last, 4, width, value_column)?
+    assert(fields.offset == view.len())
+    drop(fields)
+    assert(groups.len() == 1)
+    assert(deref groups.value_at(0) == 5)
+    drop(groups)
+    assert(equal(rejected.key, b"b"))
+    assert(equal(rejected.number, b"-"))
+    input.set(16, b'c')
+    Ok(())
+}
+
+fn check_syntax_refusal() -> Result[void, ReportError] {
+    let input = b"a,\"closed\"x\n"
+    var fields = RowFields {input, offset: 0, pending: true}
+    match select_fields(mut fields, 0, 1) {
+        Err(ReportError.Syntax(InvalidField.ExpectedSeparator(10))) => {
+        },
+        _ => assert(false),
+    }
+    assert(fields.offset == 2 and fields.pending)
+    Ok(())
+}
+
+fn main() -> Result[void, ReportError] {
+    check_number_refusal()?
+    check_syntax_refusal()
+}
