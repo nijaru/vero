@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | da3c98d | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, generic shared callable bounds in fixed-page search, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 4bc443e | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 4bc443e | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `4bc443e`, both arm64 routes passed 1,335 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [page scan](../examples/fixed-page/main.vro) preserves the predicate's
+typed refusal and reports offset 6. The caller retries from that offset without
+rescanning earlier pages. A closure, nominal callable, and function pointer use
+one [fallible helper](../tests/fixtures/function_values/fallible_shared.vro). Its
+trace `66\n33\n33\n99\n33\n33\n99\n66\n66\n` shows that a refusal skips later
+calls, returns the owned buffer intact, and runs its destructor once. Disposing
+of the buffer while a view is live rejects with B002; opaque and loan-bearing
+errors are outside this route. Native Linux x86-64 passed workspace and runtime
+formatting and Clippy, the 1,335 debug tests, and debug CLI checks. The host
+disconnected during release, so its complete checkpoint remains `da3c98d`.
+Runtime source did not change; Miri was not rerun.
 
 At `da3c98d`, all three routes passed 1,332 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
