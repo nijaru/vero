@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 84bc4f5 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 84bc4f5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | c0a7cd8 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, manual `Debug` with a generic writer, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | c0a7cd8 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `c0a7cd8`, both arm64 routes passed 1,350 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [manual formatter](../examples/basics/debug_row.vro) prints
+`Row { code: 13, bytes: 1 }` and a newline. CLI inspection exposes the method-local
+writer bound and the exact `W.Error` result. The
+[generic method tests](../tests/semantics/generic_trait_methods.rs) also exercise
+qualified calls, distinct implementation and method binders, and a refusal on
+the fourth write. Either candidate backing rejects early growth with B002, but
+the formatted value remains independently mutable. Moving the formatter into a
+separate file in a named local library preserved inspection JSON, declared tests,
+and native output from an unrelated working directory on macOS. This does not
+cover calls through an opaque `T: Debug` bound. The runtime did not change; Miri
+was not rerun. Native Linux x86-64 was not rerun.
 
 At `84bc4f5`, both arm64 routes passed 1,347 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
