@@ -4,7 +4,7 @@
 use super::{Traits, apply_associated_equation};
 use crate::{
     ast::{AssociatedBound, TypeExprKind},
-    check::{Names, Symbol, aliases},
+    check::{Names, Symbol, aliases, parameters},
     ir::{
         CheckedProgram, Ty,
         origins::Owner,
@@ -143,22 +143,31 @@ impl Traits {
                 for (&member, bound) in &declaration.associated_bounds {
                     let subject_name = &declaration.associated[member];
                     let subject = &equations[subject_name];
-                    let id = program
-                        .traits
-                        .implementation(subject, bound.trait_id)
-                        .ok_or_else(|| {
-                            Diagnostic::new(
-                                witness.span,
-                                "T001",
-                                format!(
-                                    "associated type {subject_name} does not implement {}",
-                                    program.traits.names[bound.trait_id]
-                                ),
-                            )
-                        })?;
+                    let missing = || {
+                        Diagnostic::new(
+                            witness.span,
+                            "T001",
+                            format!(
+                                "associated type {subject_name} does not implement {}",
+                                program.traits.names[bound.trait_id]
+                            ),
+                        )
+                    };
+                    if !parameters::trait_holds(
+                        program,
+                        subject,
+                        bound.trait_id,
+                        &header.type_requirements,
+                    ) {
+                        return Err(missing());
+                    }
                     if bound.equalities.is_empty() {
                         continue;
                     }
+                    let id = program
+                        .traits
+                        .implementation_for_head(subject, bound.trait_id)
+                        .ok_or_else(missing)?;
                     let supplying = &program.implementations[id];
                     let substitution = Substitution::trait_implementation(id, supplying, subject);
                     for (&member, &sibling) in &bound.equalities {

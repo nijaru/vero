@@ -524,7 +524,7 @@ impl Elaborator<'_> {
                         self.values.program,
                         &ty,
                         method,
-                        self.values.module,
+                        (self.values.module, self.values.function),
                         Some(trait_id),
                         span,
                     )?
@@ -731,7 +731,7 @@ impl Elaborator<'_> {
                     self.values.program,
                     &receiver_ty,
                     method,
-                    self.values.module,
+                    (self.values.module, self.values.function),
                     None,
                     span,
                 )?

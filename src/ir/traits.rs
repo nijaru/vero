@@ -75,6 +75,8 @@ impl Head {
 
 pub(crate) struct TraitWitness {
     pub implementation: usize,
+    // Sorted (nominal argument position, trait id) premises, checked at use sites.
+    pub guards: Vec<(usize, usize)>,
     pub methods: BTreeMap<usize, usize>,
     pub span: Span,
 }
@@ -207,7 +209,8 @@ impl Traits {
         self.by_head.get(&Head::of(ty)?)
     }
 
-    pub fn implementation(&self, ty: &Ty, trait_id: usize) -> Option<usize> {
+    /// Structural candidate only, not evidence that the witness's guards hold.
+    pub fn implementation_for_head(&self, ty: &Ty, trait_id: usize) -> Option<usize> {
         Some(self.for_type(ty)?.get(&trait_id)?.implementation)
     }
 }

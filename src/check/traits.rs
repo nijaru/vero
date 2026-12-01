@@ -279,7 +279,14 @@ impl<'a> Names<'a> {
                 let id = program.implementations.len();
                 let owner = Owner::Implementation(id);
                 let (mut scope, parameters) = parameters::Scope::generic(owner, binders)?;
-                self.generic_bounds(program, module, declared_bounds, &mut scope)?;
+                let mut explicit = Vec::new();
+                self.generic_bounds_in(
+                    program,
+                    module,
+                    declared_bounds,
+                    &mut scope,
+                    Some(&mut explicit),
+                )?;
                 let target = self.type_in(
                     program,
                     module,
@@ -306,8 +313,8 @@ impl<'a> Names<'a> {
                 }
                 // A head is a bijection of the implementation binders
                 // to the target slots, not a type or origin specialization.
-                let mut used = BTreeSet::new();
-                for argument in Head::arguments(&target) {
+                let mut used = BTreeMap::new();
+                for (position, argument) in Head::arguments(&target).enumerate() {
                     let (binder, slot) = match argument {
                         ArgumentRef::Type(Ty::Parameter(TypeParameter { owner, index })) => {
                             (*owner, Parameter::Type(*index))
@@ -317,7 +324,7 @@ impl<'a> Names<'a> {
                         }
                         _ => return Err(limit(*span, "specialized trait implementation heads")),
                     };
-                    if binder != owner || !used.insert(slot) {
+                    if binder != owner || used.insert(slot, position).is_some() {
                         return Err(limit(*span, "specialized trait implementation heads"));
                     }
                 }
@@ -339,6 +346,26 @@ impl<'a> Names<'a> {
                             .related(previous.span, "previous implementation"),
                     );
                 }
+                let mut guards = BTreeSet::new();
+                for required in &explicit {
+                    let TypeRequirement::Trait {
+                        ty: Ty::Parameter(subject),
+                        trait_id: premise,
+                    } = required
+                    else {
+                        unreachable!("explicit nominal trait guard");
+                    };
+                    if type_declaration.is_none()
+                        || !declaration.associated.is_empty()
+                        || !self.traits.declarations[*premise].associated.is_empty()
+                    {
+                        return Err(limit(
+                            *span,
+                            "trait guards outside nominal implementations of traits without associated types",
+                        ));
+                    }
+                    guards.insert((used[&Parameter::Type(subject.index)], *premise));
+                }
                 let mut bounds = Bounds::default();
                 well_formed::requirements(program, &target, &mut bounds);
                 let mut formation = program.type_requirements(&target);
@@ -356,9 +383,13 @@ impl<'a> Names<'a> {
                         origin: *origin,
                     });
                 }
-                let type_requirements = parameters::expand_requirements(program, &formation);
                 let public_equations = declaration.public
                     && type_declaration.is_none_or(|(module, name)| self.is_public(module, name));
+                if public_equations {
+                    self.traits.check_public_bounds(program, &explicit, *span)?;
+                }
+                formation.extend(explicit);
+                let type_requirements = parameters::expand_requirements(program, &formation);
                 scope.self_type = Some(target.clone());
                 // Register the rigid binder namespace before checking its
                 // equations, including diagnostics naming unmet obligations.
@@ -480,6 +511,7 @@ impl<'a> Names<'a> {
                     trait_id,
                     TraitWitness {
                         implementation: id,
+                        guards: guards.into_iter().collect(),
                         methods,
                         span: *span,
                     },
@@ -494,7 +526,7 @@ impl<'a> Names<'a> {
         program: &CheckedProgram,
         ty: &Ty,
         name: &str,
-        module: usize,
+        (module, caller): (usize, usize),
         qualification: Option<usize>,
         span: Span,
     ) -> Result<Option<usize>> {
@@ -504,11 +536,11 @@ impl<'a> Names<'a> {
         while let Ty::Reference { referent, .. } = referred {
             referred = referent;
         }
-        let candidates = program
-            .traits
-            .for_type(ty)
-            .or_else(|| program.traits.for_type(referred));
-        let mut selected = None;
+        let (subject, candidates) = match program.traits.for_type(ty) {
+            Some(candidates) => (ty, Some(candidates)),
+            None => (referred, program.traits.for_type(referred)),
+        };
+        let mut visible = Vec::new();
         let mut missing_import = None;
         for (&id, implementation) in candidates.into_iter().flatten() {
             let declaration = &self.traits.declarations[id];
@@ -534,14 +566,34 @@ impl<'a> Names<'a> {
                 }
                 continue;
             }
-            if selected.replace(function).is_some() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    format!("ambiguous trait method {name}; qualify it with its trait name"),
-                ));
+            visible.push((id, function));
+        }
+        // A lone structural candidate can constrain the call before proving
+        // its premises after inference. When looking among several closed
+        // candidates, an inactive guarded witness does not create ambiguity.
+        if visible.len() > 1 {
+            let mut pending = vec![subject];
+            let closed = loop {
+                let Some(ty) = pending.pop() else { break true };
+                if matches!(ty, Ty::TypeVariable(_) | Ty::NumericVariable(_)) {
+                    break false;
+                }
+                pending.extend(ty.terms());
+            };
+            if closed {
+                let assumptions = &program.signatures[caller].type_requirements;
+                visible
+                    .retain(|&(id, _)| parameters::trait_holds(program, subject, id, assumptions));
             }
         }
+        if visible.len() > 1 {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("ambiguous trait method {name}; qualify it with its trait name"),
+            ));
+        }
+        let selected = visible.pop().map(|(_, function)| function);
         if selected.is_none() {
             if let Some(id) = qualification {
                 return Err(Diagnostic::new(
@@ -613,7 +665,10 @@ pub(super) fn instantiate_associated(
                 ),
             ));
         }
-        let ty = if let Some(id) = program.traits.implementation(subject, slot.trait_id) {
+        let ty = if let Some(id) = program
+            .traits
+            .implementation_for_head(subject, slot.trait_id)
+        {
             let header = &program.implementations[id];
             let substitution = Substitution::trait_implementation(id, header, subject);
             apply_associated_equation(&substitution, header, &slot.member, &mut budget, span)?

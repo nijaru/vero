@@ -1,0 +1,42 @@
+pub trait Measure {
+    fn measure(self: ref Self) -> int
+}
+
+pub struct Reading {
+    value: int
+}
+
+impl Measure for Reading {
+    fn measure(self) {
+        self.value
+    }
+}
+
+pub struct Tagged[T, Tag] {
+    reading: T
+}
+
+impl [Tag, T: Measure] Measure for Tagged[T, Tag] {
+    fn measure(self) {
+        self.reading.measure() + 1
+    }
+}
+
+fn report[T: Measure](item: ref T) -> int {
+    item.measure()
+}
+
+fn wrap[T: Measure](item: ref Tagged[T, bool]) -> int {
+    report(item)
+}
+
+fn main() {
+    let inner = Tagged[Reading, bool] {reading: Reading {value: 7}}
+    let outer = Tagged[Tagged[Reading, bool], int] {reading: inner}
+    let select: fnptr(ref Tagged[Reading, bool]) -> int = report[Tagged[Reading, bool]]
+    let item = Tagged[Reading, bool] {reading: Reading {value: 4}}
+    print_int(Measure.measure(ref outer)).unwrap()
+    print_int(report(ref outer)).unwrap()
+    print_int(wrap(ref item)).unwrap()
+    print_int(select(ref item)).unwrap()
+}

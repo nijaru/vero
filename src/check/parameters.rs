@@ -316,9 +316,7 @@ pub(super) fn requirement_holds(
     bounds: &Bounds,
 ) -> bool {
     match required {
-        TypeRequirement::Trait { ty, trait_id } => {
-            assumptions.contains(required) || program.traits.implementation(ty, *trait_id).is_some()
-        }
+        TypeRequirement::Trait { ty, trait_id } => trait_holds(program, ty, *trait_id, assumptions),
         TypeRequirement::Callable {
             ty,
             contract,
@@ -346,6 +344,62 @@ pub(super) fn requirement_holds(
             type_outlives(program, ty, *origin, assumptions, bounds)
         }
     }
+}
+
+/// Prove the selected witness's explicit premises. Each premise names a
+/// proper type argument rather than a new application, so the proof descends
+/// through the actual type. Count repeated premises too, to bound branching.
+pub(super) fn trait_holds(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    trait_id: usize,
+    assumptions: &[TypeRequirement],
+) -> bool {
+    use crate::ir::traits::{ArgumentRef, Head};
+
+    let mut remaining = super::aliases::MAX_EXPANDED_NODES;
+    let mut pending = vec![(ty, trait_id)];
+    while let Some((ty, trait_id)) = pending.pop() {
+        let Some(rest) = remaining.checked_sub(1) else {
+            return false;
+        };
+        remaining = rest;
+        if assumptions.iter().any(|premise| {
+            matches!(premise, TypeRequirement::Trait {
+            ty: subject, trait_id: required,
+        } if *required == trait_id && subject == ty)
+        }) {
+            continue;
+        }
+        let Some(witness) = program
+            .traits
+            .for_type(ty)
+            .and_then(|witnesses| witnesses.get(&trait_id))
+        else {
+            return false;
+        };
+        if !witness.guards.is_empty() {
+            let mut guards = witness.guards.iter().peekable();
+            // Guards are sorted by their index in the full application, including origins.
+            for (slot, argument) in Head::arguments(ty).enumerate() {
+                while let Some(&&(index, required)) = guards.peek() {
+                    if index != slot {
+                        break;
+                    }
+                    let ArgumentRef::Type(argument) = argument else {
+                        unreachable!("checked trait guard on a type slot");
+                    };
+                    if pending.len() == remaining {
+                        return false;
+                    }
+                    pending.push((argument, required));
+                    guards.next();
+                }
+            }
+            debug_assert!(guards.next().is_none());
+        }
+    }
+    true
 }
 
 // Prove symbolic requirements from the independently checked declaration.
@@ -456,6 +510,11 @@ impl Scope {
 
     pub fn is_function_parameter(&self, ty: &Ty) -> bool {
         matches!(self.owner, Owner::Function(_) | Owner::TraitMethod(_))
+            && matches!(ty, Ty::Parameter(parameter) if parameter.owner == self.owner)
+    }
+
+    pub fn is_implementation_parameter(&self, ty: &Ty) -> bool {
+        matches!(self.owner, Owner::Implementation(_))
             && matches!(ty, Ty::Parameter(parameter) if parameter.owner == self.owner)
     }
 

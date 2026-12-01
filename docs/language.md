@@ -1708,10 +1708,19 @@ name as an impl origin, the impl name remains in lexical scope. Write the
 method binder with a distinct name to refer to that independent origin
 explicitly.
 
+A trait implementation on a record or enum may require another trait on a
+type parameter, as in `impl[T: Measure] Measure for Tagged[T]`. This route
+requires both traits to have no associated types. The guard applies to trait
+membership, not to forming `Tagged[T]`: a `Tagged[Bytes]` is still a valid
+type even if `Bytes` does not implement `Measure`. Methods may use the
+guard while checking the body. Calls and function values must prove it from
+the actual type arguments or the caller's declared bounds. A guard does not
+permit a second implementation for the same trait and nominal head.
+
 Qualified projections, projections in generic bounds or nested pointers,
-trait bounds on data declarations and implementation heads, trait parameters,
-default methods, associated families, and blanket implementations remain
-unsupported.
+trait bounds on data declarations, additional kinds of implementation guards,
+trait parameters, default methods, associated families, and blanket
+implementations remain unsupported.
 
 ### References and function origins
 

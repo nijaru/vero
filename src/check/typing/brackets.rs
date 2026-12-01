@@ -60,7 +60,7 @@ impl Elaborator<'_> {
                                 self.values.program,
                                 &ty,
                                 name,
-                                self.values.module,
+                                (self.values.module, self.values.function),
                                 None,
                                 base.span,
                             )?

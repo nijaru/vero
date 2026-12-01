@@ -1555,6 +1555,112 @@ impl source.T for Alias { type Item = int }
     );
 }
 
+const CONDITIONAL_MEASURE: &str = include_str!("../../examples/basics/conditional_measure.vro");
+
+#[test]
+fn guarded_trait_membership_forwards_and_reaches_native_instances() {
+    let directory = Directory::new();
+    let binary = directory.build(CONDITIONAL_MEASURE, "conditional");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"9\n9\n5\n5\n",
+        b"",
+    );
+}
+
+#[test]
+fn a_matching_head_does_not_prove_guarded_trait_membership() {
+    let definitions = CONDITIONAL_MEASURE.split_once("fn main() {").unwrap().0;
+    for (suffix, expected) in [
+        (
+            "fn check(item: ref Tagged[Bytes, bool]) -> int { report(item) }",
+            "Tagged[Bytes, bool] does not satisfy the declaration's Measure requirement",
+        ),
+        (
+            "fn check(item: ref Tagged[Bytes, bool]) -> int { Measure.measure(item) }",
+            "Bytes does not satisfy the declaration's Measure requirement",
+        ),
+        (
+            "fn check(item: ref Tagged[Bytes, bool]) -> int { item.measure() }",
+            "Bytes does not satisfy the declaration's Measure requirement",
+        ),
+        (
+            "fn check() { let _: fnptr(ref Tagged[Bytes, bool]) -> int = report[Tagged[Bytes, bool]] }",
+            "Tagged[Bytes, bool] does not satisfy the declaration's Measure requirement",
+        ),
+        (
+            "trait View { type Item: Measure }\nstruct Holder {}\nimpl View for Holder { type Item = Tagged[Bytes, bool] }",
+            "associated type Item does not implement Measure",
+        ),
+        (
+            "struct Count[T] { value: T }\nimpl[T: Copy] Measure for Count[T] { fn measure(self) { 3 } }",
+            "does not satisfy the declaration's Copy requirement",
+        ),
+        (
+            "impl[T, Tag] Measure for Tagged[T, Tag] { fn measure(self) { 2 } }",
+            "overlapping trait implementation",
+        ),
+        (
+            "trait Private {}\npub struct Public[T] { value: T }\nimpl[T: Private] Measure for Public[T] { fn measure(self) { 0 } }",
+            "N003: public contract names private trait Private",
+        ),
+        (
+            "trait Related { type Item }\nimpl[T: Measure, Tag] Related for Tagged[T, Tag] { type Item = T }",
+            "T010: trait guards outside nominal implementations of traits without associated types",
+        ),
+        (
+            "trait Reliable {}\ntrait Mark {}\nstruct Note[T] { value: T }\nimpl[T: Measure] Mark for Note[T] where T: Reliable {}\nfn use_mark[T: Mark](item: ref T) {}\nfn check(item: ref Note[Reading]) { use_mark(item) }",
+            "Note[Reading] does not satisfy the declaration's Mark requirement",
+        ),
+    ] {
+        reject(&format!("{definitions}\n{suffix}"), expected);
+    }
+
+    let directory = Directory::new();
+    let allowed = directory.write(
+        "view.vro",
+        format!("{definitions}\ntrait View {{ type Item: Measure }}\nstruct Holder {{}}\nimpl View for Holder {{ type Item = Tagged[Reading, bool] }}"),
+    );
+    vero::compile(&allowed).expect("the associated witness meets its guard");
+}
+
+#[test]
+fn inactive_guarded_methods_do_not_compete_with_applicable_methods() {
+    let definitions = CONDITIONAL_MEASURE.split_once("fn main() {").unwrap().0;
+    let overlap = format!(
+        "{definitions}\n{}",
+        r#"
+trait Other {
+    fn measure(self: ref Self) -> int
+}
+impl[T, Tag] Other for Tagged[T, Tag] {
+    fn measure(self) { 2 }
+}
+"#
+    );
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            "{overlap}\n{}",
+            r#"
+fn main() {
+    let item = Tagged[Bytes, bool] {reading: Bytes.new()}
+    print_int(item.measure()).unwrap()
+}
+"#
+        ),
+        "inactive",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"2\n", b"");
+    reject(
+        &format!(
+            "{overlap}\nfn check(item: ref Tagged[Reading, bool]) -> int {{ item.measure() }}"
+        ),
+        "ambiguous trait method measure",
+    );
+}
+
 fn reject(source: &str, expected: &str) {
     let directory = Directory::new();
     reject_file(&directory.write("invalid.vro", source), expected);

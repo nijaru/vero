@@ -267,6 +267,17 @@ impl Names<'_> {
         bounds: &[ast::GenericBound],
         scope: &mut Scope,
     ) -> Result<()> {
+        self.generic_bounds_in(program, module, bounds, scope, None)
+    }
+
+    pub(super) fn generic_bounds_in(
+        &self,
+        program: &CheckedProgram,
+        module: usize,
+        bounds: &[ast::GenericBound],
+        scope: &mut Scope,
+        mut impl_guards: Option<&mut Vec<TypeRequirement>>,
+    ) -> Result<()> {
         for bound in bounds {
             if let Some(access) = bound.callable_access {
                 use crate::ir::loans::Access;
@@ -365,17 +376,28 @@ impl Names<'_> {
                         };
                         let subject =
                             self.type_in(program, module, subject, scope, Position::Declaration)?;
-                        if args.is_some() || !scope.is_function_parameter(&subject) {
+                        let impl_guard =
+                            impl_guards.is_some() && scope.is_implementation_parameter(&subject);
+                        if args.is_some() || !(scope.is_function_parameter(&subject) || impl_guard)
+                        {
                             return Err(Diagnostic::new(
                                 ty.span,
                                 "T010",
-                                "only unapplied trait requirements on function type parameters are supported yet",
+                                if impl_guards.is_some() {
+                                    "an impl guard requires a type parameter and an unapplied trait"
+                                } else {
+                                    "only unapplied trait requirements on function type parameters are supported yet"
+                                },
                             ));
                         }
-                        scope.require(TypeRequirement::Trait {
+                        let requirement = TypeRequirement::Trait {
                             ty: subject,
                             trait_id,
-                        });
+                        };
+                        if let Some(guards) = &mut impl_guards {
+                            guards.push(requirement.clone());
+                        }
+                        scope.require(requirement);
                         continue;
                     }
                     return Err(Diagnostic::new(

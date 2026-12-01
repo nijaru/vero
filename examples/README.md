@@ -37,6 +37,7 @@ growth unless allocation refusal is part of the workload.
 | Program | What to follow | Expected output lines |
 |---|---|---|
 | [generics.vro](basics/generics.vro) | One borrowed-record API for different types; select a type without repeating origin arguments | `42`, `65` |
+| [conditional_measure.vro](basics/conditional_measure.vro) | Wrap a reading with metadata; the wrapper implements `Measure` only when the reading does | `9`, `9`, `5`, `5` |
 | [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
 | [borrowed_callbacks.vro](basics/borrowed_callbacks.vro) | One comparator reused for borrowed rows with independent backing-data scopes | `1`, `0` |
 | [search.vro](basics/search.vro) | Generic shared-slice lower-bound search with native int indexes and a borrowed comparator | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
