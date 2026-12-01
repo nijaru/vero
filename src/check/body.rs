@@ -215,6 +215,7 @@ pub(super) struct FunctionChecker<'a> {
     guard_views: BTreeMap<usize, guards::View>,
     guard_slots: BTreeSet<Span>,
     inspected_heads: BTreeSet<Span>,
+    deferred_relay_tail: bool,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -286,6 +287,7 @@ impl<'a> FunctionChecker<'a> {
             guard_views: BTreeMap::new(),
             guard_slots: BTreeSet::new(),
             inspected_heads: BTreeSet::new(),
+            deferred_relay_tail: false,
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(id, Borrowing::default());
@@ -359,21 +361,7 @@ impl<'a> FunctionChecker<'a> {
         // An exact bound relay has no local owners or intervening effects.
         // Its whole outcome and continuing receiver are checked together at
         // concrete calls; don't publish an ordinary opaque-family vacancy.
-        let deferred = self
-            .program
-            .traits
-            .bound_relays
-            .contains_key(&self.function)
-            && body.tail.as_deref().is_some_and(|tail| {
-                matches!(
-                    tail.kind,
-                    ExprKind::Call {
-                        target: ir::Call::Bound(_),
-                        ..
-                    }
-                )
-            });
-        if body.ty != Ty::Never && !deferred {
+        if body.ty != Ty::Never && !self.deferred_relay_tail {
             let _ = self.consume_block_result(&body);
             let retained = body
                 .tail

@@ -1724,9 +1724,13 @@ the result to `I.Item`. The same single-step and untouched-`None` rules apply.
 Name `I` at a call to `step`: the argument's cursor type does not identify which
 source type produced it.
 
-Calling both `into_iter` and `next` through bounds in one generic body is not
-yet supported. Neither are blanket conversion, other bound calls, or function
-values of these helpers. A [for loop](#expressions-control-flow-and-errors) can
+A relay can also return another named relay's whole outcome, including an
+imported helper. It must forward the original argument and select the same
+requirement with the same applied input and result types. A step helper that
+returns `.None` still leaves the cursor untouched when called through another
+relay. Calling both `into_iter` and `next` through bounds in one generic body is
+not yet supported. Neither are blanket conversion, other bound calls, or
+function values of these helpers. A [for loop](#expressions-control-flow-and-errors) can
 select a concrete conversion without either helper.
 Implementation parameters are matched by position. Names and `var` on an
 override bind locals; callers use the requirement's parameter names and

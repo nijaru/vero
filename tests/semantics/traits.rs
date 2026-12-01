@@ -476,6 +476,98 @@ fn imported_parameterized_trait_preserves_the_actual_item_and_its_cleanup() {
 }
 
 #[test]
+fn exact_cursor_relays_can_forward_across_modules_without_forcing_a_step() {
+    let directory = once_directory();
+    directory.write(
+        "base.vro",
+        format!(
+            "{}\npub fn idle[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {{ .None }}",
+            include_str!("../fixtures/conversion_relay.vro"),
+        ),
+    );
+    let relay = r#"import std.iter.IntoIterator
+import "base.vro" as base
+
+pub fn adapt[I: IntoIterator](source: I) -> I.Iter {
+    base.adapt(source)
+}
+
+pub fn step[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
+    return base.step[I](cursor)
+}
+
+pub fn idle[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
+    base.idle[I](cursor)
+}
+"#;
+    directory.write("conversion_relay.vro", relay);
+    let caller = ONCE_CALLER.replace(
+        "        let item = if extracted",
+        "        empty(relay.idle[conversion.Seed[Ticket]](mut cursor))\n        let item = if extracted",
+    );
+    let binary = directory.build(&caller, "traits/once/forwarded");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"release: Owner\nrelease: Owner\n",
+        b"",
+    );
+
+    let early = caller.replace(
+        "    let _ = ticket\n    source.set(0, b'R')",
+        "    source.set(0, b'R')\n    let _ = ticket",
+    );
+    let path = directory.write("traits/once/forwarded-early.vro", early);
+    reject_file(&path, "B002: live loan");
+
+    for (path, source) in [
+        (
+            "document.vro",
+            include_str!("../fixtures/text/parsed_reload/document.vro"),
+        ),
+        (
+            "conversion.vro",
+            include_str!("../fixtures/text/parsed_reload/conversion.vro"),
+        ),
+    ] {
+        directory.write(&format!("text/parsed_reload/{path}"), source);
+    }
+    let source = include_str!("../fixtures/text/parsed_reload/row_cursor.vro").replace(
+        "    let first = relay.step[conversion.Selection[origin doc]]",
+        "    assert_empty(relay.idle[conversion.Selection[origin doc]](mut cursor))\n    let first = relay.step[conversion.Selection[origin doc]]",
+    );
+    let binary = directory.build(&source, "text/parsed_reload/forwarded");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    let cleanup = "    let _ = observer\n    let old = replace(mut current, replacement(current))";
+    assert_eq!(source.matches(cleanup).count(), 1);
+    let early = source.replace(
+        cleanup,
+        "    let old = replace(mut current, replacement(current))\n    let _ = observer",
+    );
+    let path = directory.write("text/parsed_reload/forwarded-early.vro", early);
+    reject_file(&path, "B002: live loan");
+
+    for redirected in [
+        relay.replace(
+            "return base.step[I](cursor)",
+            "return base.step[I]({ cursor })",
+        ),
+        relay.replace(
+            "return base.step[I](cursor)",
+            "let _ = base.step[I](cursor); return base.step[I](cursor)",
+        ),
+    ] {
+        assert_ne!(redirected, relay);
+        let path = directory.write("conversion_relay.vro", redirected);
+        reject_file(
+            &path,
+            "T010: bound method requires a single whole-result relay",
+        );
+    }
+}
+
+#[test]
 fn consuming_relay_dispatches_both_owning_and_borrowed_cursors_in_one_program() {
     let directory = once_directory();
     directory.write(

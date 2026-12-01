@@ -36,6 +36,60 @@ impl<'a> FunctionChecker<'a> {
             _ => return Err(relay_limit(syntax.span)),
         };
         let result = &self.program.signatures[self.function].result;
+        if let Some(typing::Call::Function {
+            function,
+            types,
+            origins,
+            prefix: None,
+            receiver: None,
+            slots,
+        }) = self.typing.optional_call(call.span).cloned()
+        {
+            let ast::ExprKind::Call { args, .. } = &call.kind else {
+                return Err(relay_limit(call.span));
+            };
+            let [argument] = args.as_slice() else {
+                return Err(relay_limit(call.span));
+            };
+            let Some(target) = self.program.traits.bound_relays.get(&function) else {
+                return Err(relay_limit(call.span));
+            };
+            let header = CallHeader::new(self.program, function, types, origins);
+            let original = &self.program.signatures[self.function].params[0].ty;
+            let input = header.ty(&header.signature.params[0].ty);
+            let same_input = match (&input, original) {
+                (Ty::Reference { referent: a, .. }, Ty::Reference { referent: b, .. })
+                    if relay.kind == RelayKind::Step =>
+                {
+                    a == b
+                }
+                _ => input == *original,
+            };
+            if target.kind != relay.kind
+                || target.method.trait_id != relay.method.trait_id
+                || target.method.requirement != relay.method.requirement
+                || !matches!(argument.kind, ast::ExprKind::Name(_))
+                || self.flow.local(argument) != Some(0)
+                || !same_input
+                || header.ty(&header.signature.result) != *result
+            {
+                return Err(relay_limit(call.span));
+            }
+            if let Some(application) = self.typing.optional_use(call.span).cloned() {
+                self.admit_type_use(&application)?;
+            }
+            self.admit_call_contract(&header, None, call.span)?;
+            let value = self.prepared_call(
+                header.defer_relay_effects(),
+                Call::Function(function),
+                None,
+                args,
+                slots,
+                call.span,
+            )?;
+            Self::admit_relay_operand(&value, relay.kind)?;
+            return Ok(self.relay_tail(syntax.span, value));
+        }
         let Some(&typing::Call::Bound {
             method: selected,
             receiver: site,
@@ -79,44 +133,58 @@ impl<'a> FunctionChecker<'a> {
             .collect();
         let header = CallHeader::new(self.program, self.function, types, origins);
         let mut value = self.prepared_call(
-            header,
+            header.defer_relay_effects(),
             Call::Bound(relay.method),
             Some((receiver, site)),
             &[],
             vec![],
             call.span,
         )?;
-        let ExprKind::Call {
-            args,
-            types,
-            origins,
-            ..
-        } = &mut value.kind
-        else {
+        Self::admit_relay_operand(&value, relay.kind)?;
+        let ExprKind::Call { types, origins, .. } = &mut value.kind else {
             unreachable!("checked bound invocation")
         };
-        assert!(
-            match relay.kind {
-                RelayKind::Step =>
-                    matches!(args.as_slice(), [operand] if operand.storage == OperandStorage::ReservedReference { adjusted: true }
-                    && matches!(&operand.value.kind, ExprKind::Borrow(address)
-                        if matches!(&address.kind, ExprKind::Deref(original) if matches!(original.kind, ExprKind::Local(0))))),
-                RelayKind::Consume =>
-                    matches!(args.as_slice(), [operand] if operand.storage == OperandStorage::Owned
-                    && matches!(&operand.value.kind, ExprKind::Move(original) if matches!(original.kind, ExprKind::Local(0)))),
-            },
-            "relay must acquire only the original receiver"
-        );
         // The edge carries the rigid subject identity, not a second application
         // of the wrapper itself. Native closure supplies the override arguments.
         types.clear();
         origins.clear();
-        Ok(ir::Block {
-            span: syntax.span,
+        Ok(self.relay_tail(syntax.span, value))
+    }
+
+    fn admit_relay_operand(value: &ir::Expr, kind: RelayKind) -> Result<()> {
+        let ExprKind::Call { args, delivery, .. } = &value.kind else {
+            unreachable!("prepared whole relay")
+        };
+        let [operand] = args.as_slice() else {
+            return Err(relay_limit(value.span));
+        };
+        let original = match (kind, &operand.storage, &operand.value.kind) {
+            (
+                RelayKind::Step,
+                OperandStorage::ReservedReference { adjusted: true },
+                ExprKind::Borrow(address),
+            ) => matches!(&address.kind, ExprKind::Deref(base)
+                if matches!(base.kind, ExprKind::Local(0))),
+            (RelayKind::Consume, OperandStorage::Owned, ExprKind::Move(base)) => {
+                matches!(base.kind, ExprKind::Local(0))
+            }
+            _ => false,
+        };
+        if original && (delivery.is_empty() || delivery == &[0]) {
+            Ok(())
+        } else {
+            Err(relay_limit(value.span))
+        }
+    }
+
+    fn relay_tail(&mut self, span: Span, value: ir::Expr) -> ir::Block {
+        self.deferred_relay_tail = true;
+        ir::Block {
+            span,
             ty: value.ty.clone(),
             statements: vec![],
             tail: Some(Box::new(value)),
-        })
+        }
     }
 
     fn bound_empty_tag(&self, output: &Ty) -> Tag {

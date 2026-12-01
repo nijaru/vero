@@ -18,6 +18,13 @@ pub(super) enum ApplicationKind<'a> {
     Value,
 }
 
+#[derive(Clone, Copy)]
+enum Effects {
+    Ordinary,
+    Destruction,
+    DeferredRelay,
+}
+
 pub(super) struct CallHeader<'a> {
     pub declaration: Option<usize>,
     pub signature: &'a Signature,
@@ -25,7 +32,7 @@ pub(super) struct CallHeader<'a> {
     pub origins: Vec<Origin>,
     pub writable_receiver: Option<crate::ir::traits::WritableReceiver>,
     pub activation_types: Vec<crate::ir::parameters::TypeRequirement>,
-    destruction: bool,
+    effects: Effects,
 }
 
 impl<'a> CallHeader<'a> {
@@ -198,8 +205,19 @@ impl<'a> CallHeader<'a> {
             origins,
             writable_receiver: program.traits.writable_receivers.get(&function).copied(),
             activation_types: vec![],
-            destruction: false,
+            effects: Effects::Ordinary,
         }
+    }
+
+    // Only the whole-outcome checker can defer the transition to the caller.
+    pub fn defer_relay_effects(mut self) -> Self {
+        assert!(self.declaration.is_some() && matches!(self.effects, Effects::Ordinary));
+        self.effects = Effects::DeferredRelay;
+        self
+    }
+
+    pub fn defers_relay_effects(&self) -> bool {
+        matches!(self.effects, Effects::DeferredRelay)
     }
 
     pub fn check_contract_size<'b>(
@@ -304,7 +322,7 @@ impl<'a> CallHeader<'a> {
             .collect();
         let mut header = Self::new(program, function, types, origins);
         assert_eq!(header.ty(&target), *ty, "exact cleanup target type");
-        header.destruction = true;
+        header.effects = Effects::Destruction;
         header
     }
 
@@ -313,7 +331,7 @@ impl<'a> CallHeader<'a> {
     // descriptor stored in it reaches a different storage route.
     pub fn permits_slot_transport(&self, source: &crate::ir::incoming::Incoming) -> bool {
         use crate::ir::incoming::Step;
-        !self.destruction
+        !matches!(self.effects, Effects::Destruction)
             || (source.parameter == 0
                 && matches!(source.route.as_slice(), [Step::Dereference, fields @ ..]
                     if fields.iter().all(|step| matches!(step, Step::Component(_)))))
@@ -322,7 +340,7 @@ impl<'a> CallHeader<'a> {
     // A hidden destination is reached through a reference inside an opaque
     // actual, not directly through the original dying receiver.
     pub fn permits_hidden_slot_transport(&self) -> bool {
-        !self.destruction
+        !matches!(self.effects, Effects::Destruction)
     }
 
     pub fn pointer(signature: &'a Signature, origins: Vec<Origin>) -> Self {
@@ -338,7 +356,7 @@ impl<'a> CallHeader<'a> {
             origins,
             writable_receiver: None,
             activation_types: vec![],
-            destruction: false,
+            effects: Effects::Ordinary,
         }
     }
 
