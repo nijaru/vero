@@ -1,0 +1,110 @@
+import csv.{Field, InvalidField, Separator, field}
+import byte_map.ByteMap
+import std.alloc.AllocationError
+import std.num.parse_int
+
+pub enum ReportError {
+    Syntax(InvalidField),
+    MissingColumn,
+    DuplicateColumn,
+    WrongWidth {row: int, expected: int, found: int},
+    InvalidNumber {row: int, column: int},
+    SumOverflow(int),
+    Allocation(AllocationError)
+}
+
+struct RowFields[origin a] {
+    input: ByteView[origin a],
+    offset: int,
+    pending: bool,
+}
+
+impl [origin a] RowFields[origin a] {
+    fn next(self: mut RowFields[origin a]) -> Result[Option[Field[origin a]], ReportError] {
+        if not self.pending {
+            return Ok(None)
+        }
+        let value = field(self.input, self.offset).map_err(.Syntax)?
+        self.offset = value.next
+        # A comma promises another field, even at end of input.
+        self.pending = match value.separator {
+            Separator.Comma => true,
+            _ => false,
+        }
+        Ok(Some(value))
+    }
+}
+
+fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportError] {
+    var width: int = 0
+    var selected: int = -1
+    if input.len() == 0 {
+        return Err(ReportError.MissingColumn)
+    }
+    var fields = RowFields {input, offset: 0, pending: true}
+    while let Some(value) = fields.next()? {
+        if value.equals(column) {
+            if selected >= 0 {
+                return Err(ReportError.DuplicateColumn)
+            }
+            selected = width
+        }
+        width = width + 1
+    }
+    if selected < 0 {
+        return Err(ReportError.MissingColumn)
+    }
+    Ok((fields.offset, width, selected))
+}
+
+# A negative value index selects the row count instead of a sum.
+fn aggregate_rows[origin a](input: ByteView[origin a], start: int, width: int, selected: int, value_index: int = -1) -> Result[ByteMap[origin a, int], ReportError] {
+    var offset = start
+    var row: int = 2
+    var groups: ByteMap[origin a, int] = ByteMap.empty()
+    while offset < input.len() {
+        var index: int = 0
+        var key: ByteView[origin a] = b""
+        var number: ByteView = b""
+        var fields = RowFields {input, offset, pending: true}
+        while let Some(value) = fields.next()? {
+            if index == selected {
+                key = value.quoted_body()
+            }
+            if index == value_index {
+                number = value.quoted_body()
+            }
+            index = index + 1
+        }
+        offset = fields.offset
+        if index != width {
+            return Err(.WrongWidth {row, expected: width, found: index})
+        }
+        let amount = if value_index < 0 {
+            1
+        } else {
+            parse_int(number) catch _ => {
+                return Err(.InvalidNumber {column: value_index + 1, row})
+            }
+        }
+        let total = groups.try_get_or_insert(key, 0) catch refusal => {
+            return Err(ReportError.Allocation(refusal.error))
+        }
+        deref total = (deref total).try_add(amount) catch _ => {
+            return Err(ReportError.SumOverflow(row))
+        }
+        row = row + 1
+    }
+    Ok(groups)
+}
+
+pub fn summarize[origin a](input: ByteView[origin a], column: ByteView, sum: Option[ByteView]) -> Result[ByteMap[origin a, int], ReportError] {
+    let (start, width, selected) = header(input, column)?
+    match sum {
+        Some(name) => {
+            let (_, _, index) = header(input, name)?
+            aggregate_rows(input, start, width, selected, value_index: index)
+        },
+        .None => aggregate_rows(input, start, width, selected),
+    }
+}

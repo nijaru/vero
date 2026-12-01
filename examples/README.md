@@ -293,6 +293,7 @@ doubled quotes. Input is treated as bytes, with no encoding conversion.
 
 ```sh
 vero test --project examples/csv-report/csv/vero.toml
+vero test --project examples/csv-report/vero.toml
 vero build --project examples/csv-report/vero.toml -o target/csv-report
 target/csv-report examples/csv-report/sample.csv team
 ```
@@ -305,13 +306,18 @@ Pass a third argument to sum an integer column instead of counting rows:
 both reports. The sum uses signed decimal `int` values and diagnoses invalid
 numbers or overflow without emitting a partial report.
 
-The program reads at most 1 MiB into memory and uses the [ByteMap library](byte-map/map.vro)
-for its counts. The map borrows keys without copying and keeps entries in
-insertion order, including when an existing value is replaced. It uses a
-fixed hash with linear probing; it is not hardened against adversarial keys.
-The report validates all rows before
-printing a report. A CSV or column error leaves stdout empty, writes a diagnostic
-to stderr, and exits with status 2 if the diagnostic write succeeds.
+The CLI reads at most 1 MiB. The [summary library](csv-report/summary/report.vro)
+takes a byte view and column names, does no file or console I/O, and returns
+either the totals or a typed `ReportError`. Its [consumer tests](csv-report/tests/summary/main.test.vro)
+exercise counts, sums, structured errors, and a key that outlives the map.
+The keys borrow the CSV input, so the caller cannot change that buffer while
+a returned key is still in use.
+
+The [ByteMap library](byte-map/map.vro) stores the totals in insertion order.
+It uses a fixed hash with linear probing; it is not hardened against
+adversarial keys. The CLI validates all rows before printing. A CSV or column
+error leaves stdout empty, writes a diagnostic to stderr, and exits with
+status 2 if the diagnostic write succeeds.
 
 ### Reuse the byte-key map
 

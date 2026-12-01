@@ -1,0 +1,6 @@
+name = "vero.examples.csv-report.summary"
+entry = "."
+
+[dependencies]
+byte_map = "../../byte-map"
+csv = "../csv"

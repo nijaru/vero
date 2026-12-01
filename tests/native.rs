@@ -2076,6 +2076,20 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/csv-report");
     let directory = Directory::new();
     let executable = directory.as_ref().join("csv-report");
+    let tested = cli()
+        .arg("test")
+        .arg("--project")
+        .arg(root.join("vero.toml"))
+        .current_dir(directory.as_ref())
+        .output()
+        .unwrap();
+    let target = root.join("tests/summary").canonicalize().unwrap();
+    expect(
+        &tested,
+        0,
+        format!("ok {}\n", target.display()).as_bytes(),
+        b"",
+    );
     let built = cli()
         .arg("build")
         .arg("--project")
