@@ -94,6 +94,27 @@ impl Compilation {
         self.interface.inspect(&self.program, declaration, json)
     }
 
+    /// Inspect the innermost checked expression at one-based line and byte column.
+    /// The file must be in the checked target module, not an imported dependency.
+    pub fn inspect_at(
+        &self,
+        path: &Path,
+        line: usize,
+        column: usize,
+        json: bool,
+    ) -> Result<String, String> {
+        let path = path
+            .canonicalize()
+            .map_err(|error| format!("cannot locate {}: {error}", path.display()))?;
+        let file = self
+            .sources
+            .iter()
+            .position(|source| source.path == path)
+            .ok_or_else(|| format!("{} is not a checked source file", path.display()))?;
+        self.interface
+            .inspect_site(&self.program, &self.sources, file, (line, column), json)
+    }
+
     pub fn source_count(&self) -> usize {
         self.sources.len()
     }

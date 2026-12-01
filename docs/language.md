@@ -91,6 +91,16 @@ implicit binders separately. The nominal properties shown are Copy status
 `@must_use`. `--json` exposes the same facts for tools; its shape is not a stable
 API artifact. Check errors and selector failures print no interface.
 
+Use `vero inspect FILE --at LINE:COLUMN` to inspect a checked expression rather
+than a declaration. The coordinates are one-based; columns count UTF-8 bytes,
+as in diagnostic locations. The result gives a half-open source range, the
+checked type, and how the expression is acquired. At a call, it shows the
+selected target and operand preparation in evaluation order, with parameter
+numbers when delivery can occur. A call cancelled by an exiting operand shows
+its checked prefix but no delivered call. `--json` gives the same facts without
+native tools. This query needs a source file, cannot be combined with `--decl`,
+and does not inspect declarations, patterns, or closure capture lists.
+
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
 The flags conflict. Formatting does not load imports, check types, or invoke native
@@ -3080,7 +3090,7 @@ remain plain.
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
-| Tooling | Source excerpts, related move/borrow locations, and declaration-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
+| Tooling | Source excerpts, related move/borrow locations, and declaration and expression-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Public structural output signature witnesses and residual type/const invocation-result
 queries are superseded design plans, not compiler capabilities. Fully applied

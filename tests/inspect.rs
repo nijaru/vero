@@ -51,6 +51,124 @@ fn declaration<'a>(view: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
+fn inspect_at_shows_written_preparation_delivery_and_cancellation() {
+    let directory = Directory::new();
+    directory.write(
+        "library.vro",
+        r#"struct Cell { value: int }
+fn change(target: mut Cell, amount: int, flag: bool) -> int {
+    target.value += amount
+    if flag { target.value } else { 0 }
+}
+fn task(p: mut Cell) -> int {
+    change(flag: true, target: p, amount: 5)
+}
+fn cancelled(p: mut Cell) -> int {
+    change(target: p, amount: { return 3 }, flag: true)
+}
+fn moved(x: Bytes) -> Bytes { x }
+"#,
+    );
+    let call = json(inspect(&directory).args(["library.vro", "--at", "7:6"]));
+    assert_eq!(
+        call,
+        serde_json::json!({
+            "start": [7, 5], "end": [7, 45], "ty": "int", "acquisition": "value",
+            "target": { "kind": "function", "name": "change" },
+            "operands": [
+                { "parameter": 3, "ty": "bool", "preparation": "value" },
+                { "parameter": 1, "ty": "mut[_] Cell", "preparation": "reserved_implicit_exclusive" },
+                { "parameter": 2, "ty": "int", "preparation": "value" },
+            ]
+        })
+    );
+    let text = success(inspect(&directory).args(["library.vro", "--at", "7:6"]));
+    assert_eq!(
+        text,
+        concat!(
+            "7:5-7:45: int (value)\n  call: function change\n",
+            "  prepare 1: value bool -> parameter 3\n",
+            "  prepare 2: reserved_implicit_exclusive mut[_] Cell -> parameter 1\n",
+            "  prepare 3: value int -> parameter 2\n"
+        ),
+    );
+    let cancelled = json(inspect(&directory).args(["library.vro", "--at", "10:6"]));
+    assert_eq!(
+        cancelled,
+        serde_json::json!({
+            "start": [10, 5], "end": [10, 56], "ty": "never", "acquisition": "cancelled",
+            "operands": [{ "ty": "mut[_] Cell", "preparation": "reserved_implicit_exclusive" }]
+        })
+    );
+    assert_eq!(
+        json(inspect(&directory).args(["library.vro", "--at", "12:31"])),
+        serde_json::json!({
+            "start": [12, 31], "end": [12, 32], "ty": "Bytes", "acquisition": "move",
+        })
+    );
+}
+
+#[test]
+fn inspect_at_resolves_trait_calls_and_requires_written_byte_coordinates() {
+    let directory = Directory::new();
+    directory.write(
+        "tool.vro",
+        include_str!("../examples/basics/conditional_measure.vro"),
+    );
+    let selected = json(inspect(&directory).args(["tool.vro", "--at", "38:24"]));
+    assert_eq!(selected["ty"], "int");
+    assert_eq!(
+        selected["target"],
+        serde_json::json!({"kind": "method", "name": "measure", "trait": "Measure"})
+    );
+    assert_eq!(selected["operands"][0]["preparation"], "borrow_shared");
+
+    let bound = json(inspect(&directory).args(["tool.vro", "--at", "26:13"]));
+    assert_eq!(
+        bound["target"],
+        serde_json::json!({"kind": "bound_method", "name": "measure", "trait": "Measure"})
+    );
+    assert_eq!(bound["operands"][0]["ty"], "ref[_] T");
+
+    directory.write("unicode.vro", "fn word() { let _ = \"é\" }\n");
+    assert_eq!(
+        success(inspect(&directory).args(["unicode.vro", "--at", "1:22"])),
+        "1:21-1:25: TextView[origin _] (value)\n",
+    );
+    rejection(
+        inspect(&directory).args(["unicode.vro", "--at", "1:23"]),
+        "no source position",
+    );
+    rejection(
+        inspect(&directory).args(["unicode.vro", "--at", "1:1"]),
+        "no checked expression",
+    );
+    rejection(
+        inspect(&directory).args(["unicode.vro", "--at", "0:1"]),
+        "expected positive integer line and column",
+    );
+    rejection(
+        inspect(&directory).args(["--at", "1:1"]),
+        "explicit source file",
+    );
+}
+
+#[test]
+fn site_inspection_cannot_open_an_imported_body() {
+    let directory = Directory::new();
+    let library = directory.write("library.vro", "pub fn value() -> int { 8 }");
+    let root = directory.write(
+        "caller.vro",
+        "import \"library.vro\" as library\nfn local() -> int { library.value() }",
+    );
+    let checked = vero::compile(&root).unwrap();
+    let error = checked.inspect_at(&library, 1, 25, false).unwrap_err();
+    assert!(error.contains("limited to the target module"), "{error}");
+    let own = checked.inspect_at(&root, 2, 25, false).unwrap();
+    assert!(own.contains("call: function value"), "{own}");
+}
+
+#[test]
 fn captureless_literals_are_checked_but_not_interface_declarations() {
     let directory = Directory::new();
     let source = "pub fn step() -> fnptr(i64) -> i64 { fn[](n: i64) -> i64 { n + 1 } }";

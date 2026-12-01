@@ -94,6 +94,24 @@ impl Source {
         }
     }
 
+    pub(crate) fn byte_offset(&self, line: usize, column: usize) -> Option<usize> {
+        let line = line.checked_sub(1)?;
+        let column = column.checked_sub(1)?;
+        let lines = &self.index().lines;
+        let start = *lines.get(line)?;
+        let end = lines
+            .get(line + 1)
+            .map_or(self.text.len(), |&next| next - 1);
+        let offset = start.checked_add(column)?;
+        (offset <= end && self.text.is_char_boundary(offset)).then_some(offset)
+    }
+
+    pub(crate) fn byte_position(&self, offset: usize) -> (usize, usize) {
+        let index = self.index();
+        let line = index.lines.partition_point(|&start| start <= offset) - 1;
+        (line + 1, offset - index.lines[line] + 1)
+    }
+
     // Ingested text is immutable, so diagnostics and native trap labels share
     // one lazy index without rescanning source prefixes or unrelated modules.
     fn index(&self) -> &Index {
@@ -271,10 +289,8 @@ pub(crate) fn written_diagnostic(sources: &[Source], mut error: Diagnostic) -> D
 pub(crate) fn location(sources: &[Source], span: Span) -> String {
     let source = &sources[span.source];
     let span = source.written(span);
-    let index = source.index();
-    let line = index.lines.partition_point(|&start| start <= span.start) - 1;
-    let column = span.start - index.lines[line];
-    format!("{}:{}:{}", source.path.display(), line + 1, column + 1)
+    let (line, column) = source.byte_position(span.start);
+    format!("{}:{line}:{column}", source.path.display())
 }
 
 #[cfg(test)]

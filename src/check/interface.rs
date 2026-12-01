@@ -1,5 +1,6 @@
 //! The declaration index retained from checking, and its checked-interface query.
 //! File scopes name types; the target module namespace selects declarations.
+mod site;
 mod view;
 
 use super::{Declaration, FunctionDefinition, Names, Symbol, methods, traits};
@@ -85,6 +86,20 @@ impl Interface {
             .get(name)
             .or_else(|| self.namespace(file).get(name))
             .map(|decl| decl.symbol)
+    }
+
+    pub(crate) fn inspect_site(
+        &self,
+        program: &CheckedProgram,
+        sources: &[crate::source::Source],
+        file: usize,
+        (line, column): (usize, usize),
+        json: bool,
+    ) -> Result<String, String> {
+        if self.scopes[file].module != self.scopes[0].module {
+            return Err("checked expression inspection is limited to the target module".into());
+        }
+        site::inspect(program, &sources[file], file, line, column, json)
     }
 
     pub(crate) fn inspect(

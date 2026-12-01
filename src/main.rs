@@ -53,6 +53,9 @@ struct Inspect {
     /// Show one declaration in the target module, or an inherent member (Type.method).
     #[usage(long, value_name = "NAME")]
     decl: Option<String>,
+    /// Show a checked expression at a one-based line and byte column in SOURCE.
+    #[usage(long, value_name = "LINE:COLUMN", conflicts("--decl"))]
+    at: Option<String>,
     /// Emit the inspection as JSON (not a stable API artifact).
     #[usage(long)]
     json: bool,
@@ -204,13 +207,35 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Inspect(command) => {
+            let site = command
+                .at
+                .as_deref()
+                .map(|site| {
+                    let (line, column) = site.split_once(':').ok_or("expected --at LINE:COLUMN")?;
+                    let index = |part: &str| {
+                        part.parse::<std::num::NonZeroUsize>()
+                            .map(|value| value.get())
+                            .map_err(|_| "expected positive integer line and column for --at")
+                    };
+                    let file = command
+                        .source
+                        .as_deref()
+                        .filter(|path| path.is_file())
+                        .ok_or("--at requires an explicit source file")?;
+                    Ok::<_, &str>((file, index(line)?, index(column)?))
+                })
+                .transpose()?;
             let (_, compilation) = compile(
                 command.source.as_deref(),
                 command.source_root.as_deref(),
                 command.project.as_deref(),
             )?;
             report_warnings(&compilation);
-            let view = compilation.inspect(command.decl.as_deref(), command.json)?;
+            let view = if let Some((file, line, column)) = site {
+                compilation.inspect_at(file, line, column, command.json)?
+            } else {
+                compilation.inspect(command.decl.as_deref(), command.json)?
+            };
             use std::io::Write;
             std::io::stdout()
                 .lock()
