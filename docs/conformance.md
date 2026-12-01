@@ -763,10 +763,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | d205d82 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, borrowed byte presentation and generic `Debug` for nominal and scalar values preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | d205d82 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | c7ce4d5 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, derived record `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | c7ce4d5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `c7ce4d5`, both arm64 routes passed 1,363 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the full CLI
+checks. The [derived formatter](../examples/basics/derived_debug.vro) prints nested
+records in field order, including private fields. A missing field implementation
+points to the written field; a competing manual implementation is rejected.
+The refusal test keeps the actual writer error and stops before the suffix.
+A macOS authoring check replaced a named local library's handwritten formatters
+with derives and moved a private type into another file. The caller's output,
+the inspected constructor, and the declared test's result were unchanged;
+external field access still failed. The runtime did not change; Miri was not
+rerun. Native Linux x86-64 remains at `da3c98d`.
 
 At `d205d82`, both arm64 routes passed 1,359 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the full
