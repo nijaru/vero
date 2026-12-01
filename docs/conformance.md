@@ -763,10 +763,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 4bc443e | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 4bc443e | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| macOS arm64 | 3ae45f4 | Stable 1.100.1 / 23.1.6 | Required gates, records, CSV and grayscale CLIs, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 3ae45f4 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | da3c98d | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `3ae45f4`, both arm64 routes passed 1,339 locked workspace tests per profile,
+workspace and standalone runtime formatting and strict Clippy, and the CLI checks
+above. The [line cursor](../examples/basics/line_cursor.vro) keeps its own position
+and an input loan across calls. It reports `0:3\n4:0\n5:2\n` for a file with an
+empty line and an unterminated two-byte final line. It accepts an empty file and
+adds no extra record after a trailing newline. Growing the backing before the
+cursor's last use rejects with B002; growing it after that use preserves the
+output. The [capture tests](../tests/semantics/capture_exclusive.rs) exercise
+independent copies of owned state, forwarding an exclusively borrowed capture
+through a generic list, and interruption of construction and invocation. An
+exclusive receiver does not let a callback write through a read-only capture.
+Native Linux x86-64 was not rerun; its full checkpoint remains `da3c98d`.
+Runtime source did not change; Miri was not rerun.
 
 At `4bc443e`, both arm64 routes passed 1,335 locked workspace tests per profile,
 workspace and standalone runtime formatting and strict Clippy, and the CLI checks
