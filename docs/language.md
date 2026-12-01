@@ -2502,9 +2502,14 @@ An argument that exits cancels the invocation but not effects already performed.
 A [generic report formatter](../examples/basics/debug_list.vro) can also
 implement `Debug` for a nominal type with one type parameter and no origin
 parameters. It borrows each element through `ref T` and sends it to the same
-writer without requiring Copy. The concrete report must be loan-free; that
-restriction does not exclude owned buffers or other affine elements. A
-refusal stops the traversal without consuming a row or retaining a row loan.
+writer without requiring Copy. Alongside loan-free elements, direct calls
+can handle a closed report whose stored loans are all byte or text views.
+This path requires independent, implicit receiver and writer origins; it
+does not admit embedded exclusive references or pointer formation with a
+borrowed report. The [borrowed report control](../tests/fixtures/traits/generic_debug_borrowed_report.vro)
+shows that a refusal stops the traversal without consuming a row or
+retaining its input loan. If the writer also borrows the row's backing,
+that writer loan still prevents early reuse.
 `bool` and all built-in integer types implement `Debug` through the same
 route. Booleans write `true` or `false`; integers use decimal without a newline.
 Each sends one borrowed view to the writer without allocating, flushing, or

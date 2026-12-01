@@ -156,23 +156,47 @@ fn generic_nominal_debug_formats_affine_elements_and_preserves_writer_refusal() 
 }
 
 #[test]
-fn generic_nominal_debug_keeps_the_loan_free_input_boundary() {
+fn generic_nominal_debug_keeps_borrowed_rows_separate_from_writer_refusal() {
+    let source = include_str!("../fixtures/traits/generic_debug_borrowed_report.vro");
+    run(source, b"3\n4\nL!\nA\nAaBb");
+    retains_both_writer_backings(source);
+    let grow = "    backing.push(b'!').unwrap()\n";
+    let early = source
+        .replace(grow, "")
+        .replace("    assert(row.code", &format!("{grow}    assert(row.code"));
+    let shared = source.replace("first: a.view()", "first: backing.view()");
+    for code in [early, shared.clone()] {
+        let error = check_source(&code).err().expect("live row or writer view");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert!(error.message.contains("live loan"), "{error:?}");
+    }
+    let reuse = format!("{grow}    print_view(backing.view())?\n    print_view(b\"\\n\")?\n");
+    assert!(shared.contains(&reuse));
+    let shared = shared.replace(&reuse, "").replace(
+        "    a.push(97).unwrap()",
+        &format!("{reuse}    a.push(97).unwrap()"),
+    );
+    run(&shared, b"3\n4\nL\nL!\nAaBb");
+}
+
+#[test]
+fn generic_nominal_debug_does_not_open_exclusive_input_descriptors() {
     let source = include_str!("../../examples/basics/debug_list.vro").replace(
         "fn main() -> Result[void, IoError] {",
         r#"
-struct Borrowed[origin data] { bytes: ByteView[origin data] }
+struct Borrowed[origin data] { bytes: mut[data] Bytes }
 impl [origin data] Debug for Borrowed[origin data] {
-    fn debug(self, writer) { writer.write_all(self.bytes) }
+    fn debug(self, writer) { .Ok }
 }
 
 fn main() -> Result[void, IoError] {"#,
     ).replace(
         "    var rows = List[int].new()\n    rows.push(7)\n    rows.push(8)",
-        "    let input = Bytes.new()\n    var rows = List.new()\n    rows.push(Borrowed {bytes: input.view()})",
+        "    var input = Bytes.new()\n    var rows = List.new()\n    rows.push(Borrowed {bytes: mut input})",
     );
     let error = check_source(&source)
         .err()
-        .expect("unsupported loan-bearing report");
+        .expect("unsupported report with an exclusive descriptor");
     assert_eq!(error.code, "T010", "{error:?}");
     assert!(
         error.message.contains("loan-free shared value"),

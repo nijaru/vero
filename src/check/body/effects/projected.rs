@@ -9,10 +9,42 @@ use crate::{
         capabilities::{CallSite, Position},
         loans::Access,
         origins::Origin,
+        parameters::{Parameter, TypeParameter, TypeRequirement},
         traits::{ProjectedReceiver, WritableReceiver},
     },
     source::{Diagnostic, Result},
 };
+
+// Only the set of descriptor kinds matters here, not the number of paths
+// leading to the same stored type. Walk the finite owned shape once per type.
+fn closed_shared_view_layout(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
+    let mut pending = vec![ty.clone()];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut remaining = crate::check::aliases::MAX_EXPANDED_NODES;
+    while let Some(ty) = pending.pop() {
+        let Some(rest) = remaining.checked_sub(1) else {
+            return false;
+        };
+        remaining = rest;
+        if !program.contains_borrow(&ty) || seen.contains(&ty) {
+            continue;
+        }
+        match ty {
+            Ty::ByteView(_) | Ty::TextView(_) => continue,
+            Ty::Reference { .. } | Ty::Parameter(_) => return false,
+            _ => {
+                pending.extend(
+                    program
+                        .storage_shape(&ty)
+                        .components()
+                        .map(|(_, child)| child),
+                );
+                seen.insert(ty);
+            }
+        }
+    }
+    true
+}
 
 impl FunctionChecker<'_> {
     pub(super) fn projected_effects(
@@ -42,11 +74,14 @@ impl FunctionChecker<'_> {
             let Ty::Reference { referent, .. } = shared_input else {
                 unreachable!("projected formatter's shared input");
             };
-            if !carried && self.program.contains_borrow(&referent) {
+            if !carried
+                && self.program.contains_borrow(&referent)
+                && !self.projected_view_input(header, effect, shared, &referent)
+            {
                 return Err(Diagnostic::new(
                     span,
                     "T010",
-                    "a projected writer call needs a loan-free shared value",
+                    "a projected writer call needs a loan-free shared value or independent byte/text views in a nominal receiver",
                 ));
             }
         }
@@ -96,6 +131,63 @@ impl FunctionChecker<'_> {
             },
         );
         Ok(result)
+    }
+
+    // This aperture uses only the declared independent receiver and writer
+    // ports. Closed shared byte/text descriptors can send a fresh request,
+    // but grant no writable reachability; they are not sources for W.Error
+    // or for replacement of the original writer's contents.
+    fn projected_view_input(
+        &self,
+        header: &CallHeader<'_>,
+        effect: ProjectedReceiver,
+        shared: TypeParameter,
+        referent: &Ty,
+    ) -> bool {
+        let signature = header.signature;
+        let Some(implementation) = signature.implementation else {
+            return false;
+        };
+        if self.program.implementations[implementation]
+            .parameters
+            .types
+            .len()
+            != 1
+            || shared.index != 0
+            || header.declaration.is_none()
+            || effect.parameter != 1
+            || signature.params.len() != 2
+            || signature.parameters.origins.len() != 2
+            || signature.bounds.iter().next().is_some()
+            || signature
+                .parameters
+                .order
+                .iter()
+                .any(|parameter| matches!(parameter, Parameter::Origin(_)))
+            || referent.has_parameters()
+        {
+            return false;
+        }
+        let input_origin = signature.params[0]
+            .ty
+            .borrow()
+            .expect("projected shared reference")
+            .0;
+        let writer_origin = signature.params[1]
+            .ty
+            .borrow()
+            .expect("projected exclusive reference")
+            .0;
+        let writer = Ty::Parameter(effect.subject);
+        if input_origin == writer_origin
+            || signature.type_requirements.iter().any(|r| {
+                matches!(r, TypeRequirement::Outlives { ty, origin } if *origin !=
+                if *ty == writer { writer_origin } else { input_origin })
+            })
+        {
+            return false;
+        }
+        closed_shared_view_layout(self.program, referent)
     }
 
     fn closed_projected_effects(
