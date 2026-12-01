@@ -674,8 +674,12 @@ shared predicate with a fresh input origin. It can use the closure, an ordinary
 public nominal callable, or a function pointer without changing traversal or
 which owner the payload borrows. A fallible predicate can return a concrete
 owned refusal; the scanner records its offset so the caller can retry without
-visiting earlier pages. Extend this route to independent opaque errors, borrowed
-results, and mutable or affine captures. Preserve the declared call and cleanup
+visiting earlier pages. The [line cursor](../examples/basics/line_cursor.vro)
+owns a writable scalar position and holds a shared input view. Direct calls
+also support an explicit exclusive capture of scalar storage; preparation can
+cancel without writing it. Extend these routes to independent opaque errors,
+borrowed results, general mutable callable bounds, and affine value captures.
+Preserve the declared call and cleanup
 contracts without private callee knowledge or heap promotion.
 
 Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)

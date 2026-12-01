@@ -1,5 +1,7 @@
 #[path = "semantics/capture_borrowing.rs"]
 mod capture_borrowing;
+#[path = "semantics/capture_exclusive.rs"]
+mod capture_exclusive;
 #[path = "semantics/capture_lexical.rs"]
 mod capture_lexical;
 #[path = "semantics/capture_snapshots.rs"]

@@ -1246,8 +1246,8 @@ fn score(key: int) -> int {
 `fn[name]` copies a value from the enclosing scope; `fn[name = expression]`
 evaluates the initializer there and stores its value under that name. Capture
 initializers run from left to right. They cannot see the new capture bindings,
-and later changes to the original storage do not change the snapshot. The body
-runs when called, with shared access to the captured fields.
+and later changes to the original storage do not change the snapshot. A
+snapshot binding is read-only, even when another capture needs write access.
 
 `fn[ref name]` borrows the original place for shared access under that name.
 The [page search](../examples/fixed-page/main.vro) borrows a byte for its predicate.
@@ -1256,16 +1256,27 @@ Borrowing a place does not copy or consume the owner. Writing `[name]` when
 Reassigning the original descriptor slot cannot retarget that capture. A live
 environment or copy of it retains the captured loans until its last use.
 
+For a scalar, `fn[mut name]` exclusively borrows the original place.
+`fn[var name = expression]` owns an independent writable scalar;
+`fn[var name]` initializes it from the enclosing binding of that name.
+A closure that assigns to one of these captures or takes an exclusive reference
+to it needs a writable receiver. A closure that only reads them can be called
+through shared access. An exclusive capture still holds its original loan and
+cannot be copied. A Copy environment with only owned scalar state can be
+copied; each copy then updates its own state. The
+[line cursor](../examples/basics/line_cursor.vro) keeps its position between
+calls and reads a snapshot of the input descriptor without copying the bytes.
+
 Write the input and result types, without defaults. The environment is stored
 inline and supports direct calls. It can capture closed Copy values and
-individual shared descriptors, including byte or text views. The borrowed
-target of a captured reference can be affine, but must have no embedded loans
+individual shared descriptors, including byte or text views. The target of
+an explicit shared capture can be affine, but must have no embedded loans
 or free non-static origins. A literal can use enclosing type and origin binders;
 these arguments are fixed when the environment is built, not inferred fresh
 from a later call. Invocation origins elided in the literal's written inputs
-remain fresh. Capturing an opaque type parameter by value, inferred captures,
-exclusive or affine value captures, and general callable bounds are not
-implemented.
+remain fresh. Inferred captures, exclusive captures of non-scalars, arbitrary
+affine value captures, and general mutable or consuming callable bounds are
+not implemented.
 
 ### Shared callable bounds
 

@@ -34,6 +34,7 @@ pub(super) struct Flow {
     pub environments: BTreeMap<Span, EnvironmentSite>,
     pub capture_fields: BTreeMap<Span, CapturePlace>,
     pub capture_receiver: bool,
+    pub capture_writes: bool,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
@@ -54,7 +55,7 @@ pub(super) struct EnvironmentSite {
 #[derive(Clone, Copy)]
 pub(super) struct CapturePlace {
     pub field: usize,
-    pub by_ref: bool,
+    pub mode: ast::CaptureMode,
 }
 
 pub(super) struct ClosureSite<'s> {
@@ -90,7 +91,7 @@ impl Flow {
                         capture.name.as_str(),
                         CapturePlace {
                             field,
-                            by_ref: capture.by_ref,
+                            mode: capture.mode,
                         },
                     )
                 })
@@ -719,6 +720,7 @@ impl<'s> Resolver<'s, '_> {
                         self.expression(value)?;
                         self.expression(target)?;
                     }
+                    self.capture_write(target);
                 }
                 StmtKind::Return(value) | StmtKind::Expr(value) => self.expression(value)?,
                 StmtKind::Break { label, value } => {
@@ -848,6 +850,17 @@ impl<'s> Resolver<'s, '_> {
         Ok(())
     }
 
+    fn capture_write(&mut self, target: &ast::Expr) {
+        // Writable captures currently expose scalar places. A direct
+        // assignment or explicit exclusive borrow is the only way to
+        // write through one (there is no mutable scalar method).
+        self.flow.capture_writes |= self
+            .flow
+            .capture_fields
+            .get(&target.span)
+            .is_some_and(|capture| capture.mode.writable());
+    }
+
     fn expression(&mut self, expression: &'s ast::Expr) -> Result<()> {
         match &expression.kind {
             ExprKind::Name(name) => self.use_root(expression.span, name)?,
@@ -883,8 +896,13 @@ impl<'s> Resolver<'s, '_> {
                     sites,
                 });
             }
-            ExprKind::Borrow { place: inner, .. }
-            | ExprKind::Deref(inner)
+            ExprKind::Borrow { exclusive, place } => {
+                self.expression(place)?;
+                if *exclusive {
+                    self.capture_write(place);
+                }
+            }
+            ExprKind::Deref(inner)
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)

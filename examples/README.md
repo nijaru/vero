@@ -51,6 +51,18 @@ lines show actual token cleanup in stable sorted order. It uses a function
 pointer with a concrete error type. The generic sorting helper preserves that
 type; it does not require a capturing callback.
 
+The [line cursor](basics/line_cursor.vro) reads one file and prints the start
+offset and byte length of each line as `offset:length`. Its closure owns a
+writable cursor and keeps a view of the file. It reports empty lines and an
+unterminated final line; a trailing newline does not add another line.
+
+```sh
+printf 'one\n\ntwo' > lines.txt
+vero run examples/basics/line_cursor.vro -- lines.txt
+```
+
+The output is `0:3`, `4:0`, and `5:3`, one entry per line.
+
 ## Fixed-buffer decoding
 
 [fixed-page/main.vro](fixed-page/main.vro) decodes a caller-owned six-byte array

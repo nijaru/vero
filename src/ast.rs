@@ -398,7 +398,25 @@ pub struct Capture {
     pub name: String,
     pub name_span: Span,
     pub initializer: Expr,
-    pub by_ref: bool,
+    pub mode: CaptureMode,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureMode {
+    Snapshot,
+    State,
+    Shared,
+    Exclusive,
+}
+
+impl CaptureMode {
+    pub fn borrowed(self) -> bool {
+        matches!(self, Self::Shared | Self::Exclusive)
+    }
+
+    pub fn writable(self) -> bool {
+        matches!(self, Self::State | Self::Exclusive)
+    }
 }
 
 pub struct Application<'a> {

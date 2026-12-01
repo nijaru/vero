@@ -6,6 +6,7 @@ use super::{
     headers,
 };
 use crate::{
+    ast::CaptureMode,
     ir::{
         CheckedProgram, Param, Record, Ty,
         loans::Access,
@@ -16,7 +17,36 @@ use crate::{
 };
 use std::collections::VecDeque;
 
-pub(super) fn snapshot_origin(program: &CheckedProgram, ty: &Ty) -> Option<Origin> {
+pub(super) fn capture_origin(
+    program: &CheckedProgram,
+    mode: CaptureMode,
+    ty: &Ty,
+) -> Option<Origin> {
+    match (mode, ty) {
+        (_, Ty::Never) => Some(Origin::Static),
+        (CaptureMode::Snapshot, ty) => snapshot_origin(program, ty),
+        (CaptureMode::State, ty) if ty.array_scalar() => Some(Origin::Static),
+        (
+            CaptureMode::Shared,
+            Ty::Reference {
+                origin,
+                access: Access::Shared,
+                referent,
+            },
+        ) if closed_capture_target(program, referent) => Some(*origin),
+        (
+            CaptureMode::Exclusive,
+            Ty::Reference {
+                origin,
+                access: Access::Exclusive,
+                referent,
+            },
+        ) if referent.array_scalar() => Some(*origin),
+        _ => None,
+    }
+}
+
+fn snapshot_origin(program: &CheckedProgram, ty: &Ty) -> Option<Origin> {
     match ty {
         Ty::ByteView(origin) | Ty::TextView(origin) => Some(*origin),
         Ty::Reference {
@@ -35,7 +65,7 @@ pub(super) fn snapshot_origin(program: &CheckedProgram, ty: &Ty) -> Option<Origi
     }
 }
 
-pub(super) fn closed_capture_target(program: &CheckedProgram, ty: &Ty) -> bool {
+fn closed_capture_target(program: &CheckedProgram, ty: &Ty) -> bool {
     !program.contains_borrow(ty)
         && !ty.has_parameters()
         && !super::callable::any_free_origin(ty, |origin| origin != Origin::Static)
@@ -98,6 +128,9 @@ pub(super) fn resolve<'a>(
             if !captures.is_empty() {
                 let record = program.records.len();
                 let origins = lexical_origins + captures.len();
+                let affine = captures
+                    .iter()
+                    .any(|capture| capture.mode == CaptureMode::Exclusive);
                 let fields = captures
                     .iter()
                     .rev()
@@ -126,10 +159,10 @@ pub(super) fn resolve<'a>(
                     type_requirements: vec![],
                     fields: vec![],
                     marker: false,
-                    copy_marker: true,
+                    copy_marker: !affine,
                     destructor: None,
                     inhabited: true,
-                    copyable: true,
+                    copyable: !affine,
                     needs_drop: false,
                     has_drop_hook: false,
                     contains_borrow: true,
@@ -153,8 +186,8 @@ pub(super) fn resolve<'a>(
                     Argument::Origin(capture)
                 }));
                 let environment = Ty::Record(record, arguments);
-                // The synthetic shared receiver obeys ordinary reference
-                // formation, including phantom lexical type/origin slots.
+                // The synthetic receiver obeys ordinary reference formation,
+                // including phantom lexical type/origin slots.
                 let mut formation = Scope::body(id, &signature.parameters.origins);
                 formation.require_type_outlives(&environment, receiver);
                 for (longer, shorter) in formation.requirements.iter() {
@@ -170,7 +203,11 @@ pub(super) fn resolve<'a>(
                         mutable: false,
                         ty: Ty::Reference {
                             origin: receiver,
-                            access: Access::Shared,
+                            access: if site.flow.capture_writes {
+                                Access::Exclusive
+                            } else {
+                                Access::Shared
+                            },
                             referent: Box::new(environment),
                         },
                         default: None,

@@ -1092,27 +1092,18 @@ impl Elaborator<'_> {
                         unresolved = true;
                         continue;
                     }
-                    let origin = if capture.by_ref && ty != Ty::Never {
-                        match &ty {
-                            Ty::Reference {
-                                origin, referent, ..
-                            } if super::closures::closed_capture_target(
-                                self.values.program,
-                                referent,
-                            ) =>
-                            {
-                                Some(*origin)
-                            }
-                            _ => None,
-                        }
-                    } else {
-                        super::closures::snapshot_origin(self.values.program, &ty)
-                    };
+                    use ast::CaptureMode;
+                    let origin =
+                        super::closures::capture_origin(self.values.program, capture.mode, &ty);
                     let origin = origin.ok_or_else(|| Diagnostic::new(
                         capture.initializer.span,
                         "T010",
-                        if capture.by_ref { "a shared capture currently needs a target without embedded loans or free origin parameters" }
-                        else { "capture needs a closed Copy value or one shared descriptor" },
+                        match capture.mode {
+                            CaptureMode::Exclusive => "an exclusive capture currently needs a scalar target",
+                            CaptureMode::State => "a writable owned capture currently needs a scalar value",
+                            CaptureMode::Shared => "a shared capture currently needs a target without embedded loans or free origin parameters",
+                            CaptureMode::Snapshot => "capture needs a closed Copy value or one shared descriptor",
+                        },
                     ))?;
                     arguments.push(crate::ir::parameters::Argument::Origin(origin));
                 }
@@ -1144,11 +1135,11 @@ impl Elaborator<'_> {
                         unreachable!("checked closure receiver");
                     };
                     let ty = self.values.program.field_type(referent, capture.field);
-                    if capture.by_ref {
+                    if capture.mode.borrowed() {
                         match ty {
                             Ty::Reference { referent, .. } => *referent,
                             Ty::Never => Ty::Never,
-                            _ => unreachable!("checked shared capture"),
+                            _ => unreachable!("checked borrowed capture"),
                         }
                     } else {
                         ty

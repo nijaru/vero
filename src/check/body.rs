@@ -1262,11 +1262,22 @@ impl<'a> FunctionChecker<'a> {
                 let capture = self.flow.capture_fields[&span];
                 let receiver = self.local_expression(0, span, false)?;
                 let owner = self.dereference(receiver, span, false)?;
-                let value =
-                    self.project_field(owner, capture.field, span, reading && !capture.by_ref)?;
-                if capture.by_ref && self.program.inhabited(&value.ty) {
+                let borrowed = capture.mode.borrowed();
+                let mut value =
+                    self.project_field(owner, capture.field, span, reading && !borrowed)?;
+                if borrowed && self.program.inhabited(&value.ty) {
                     self.dereference(value, span, reading)?
                 } else {
+                    // An exclusive receiver for one capture does not make
+                    // the other snapshots writable bindings.
+                    if !capture.mode.writable()
+                        && let Some(Place {
+                            root: PlaceRoot::Through { access, .. },
+                            ..
+                        }) = &mut value.place
+                    {
+                        *access = Access::Shared;
+                    }
                     value
                 }
             }
