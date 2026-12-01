@@ -952,7 +952,7 @@ fn standard_module(names: &[String], span: Span) -> source::Result<stdlib::Modul
 
 fn parse_input(source: &mut source::Source, id: usize) -> source::Result<ast::Module> {
     let mut syntax = parser::parse(source.text(), id)?;
-    derives::elaborate(&mut syntax, source)?;
+    derives::elaborate(&mut syntax, source);
     Ok(syntax)
 }
 

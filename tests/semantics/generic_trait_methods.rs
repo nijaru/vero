@@ -371,12 +371,17 @@ impl Debug for Report { fn debug(self, writer) { .Ok } }
     assert!(source[error.related[0].span.start..].starts_with("impl Debug for Report"));
 
     for source in [
-        ("@derive(Debug) struct Report[T] { value: T }", "Debug"),
-        ("@derive(Debug) enum Report[T] { Done(T) }", "Debug"),
+        ("@derive(Debug) struct Report[T] { value: T }", "value: T"),
+        ("@derive(Debug) enum Report[T] { Done(T) }", "T"),
     ] {
         let (source, highlighted) = source;
-        let error = check_source(source).err().expect("unsupported derive");
-        assert_eq!(error.code, "T010", "{error:?}");
+        let error = check_source(source).err().expect("unproved field Debug");
+        assert_eq!(error.code, "T001", "{error:?}");
+        assert!(
+            error
+                .message
+                .contains("no applicable implementation of Debug.debug")
+        );
         assert_eq!(&source[error.span.start..error.span.end], highlighted);
     }
 }
@@ -528,6 +533,15 @@ fn derived_named_debug_preserves_the_actual_writer_refusal() {
         );
     run(&source, b"3\n4\nXYZ\nA\nAaBb");
     retains_both_writer_backings(&source);
+}
+
+#[test]
+fn derived_debug_needs_no_requirement_for_unused_type_parameters() {
+    let generic = include_str!("../fixtures/traits/derived_phantom_debug.vro");
+    let expected = b"Status.Complete(Count { value: 7 })\nStatus.Incomplete { seen: Count { value: 4 }, missing: 2 }\n";
+    run(generic, expected);
+    let closed = generic.replace("[W]", "").replace("[Csv]", "");
+    run(&closed, expected);
 }
 
 fn preserves_refusal(source: &str) {

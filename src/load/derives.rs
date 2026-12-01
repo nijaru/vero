@@ -1,10 +1,10 @@
 //! Expand derives into ordinary source AST before name, type, and borrow checking.
 use crate::{
     ast::{self, *},
-    source::{Diagnostic, Result, Source, Span},
+    source::{Source, Span},
 };
 
-pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> {
+pub(super) fn elaborate(module: &mut Module, source: &mut Source) {
     let mut derived = vec![];
     let mut first = None;
     for declaration in &module.declarations {
@@ -16,9 +16,10 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
                 fields,
                 ..
             } => {
-                require_closed(*site, parameters)?;
                 first.get_or_insert(*site);
-                derived.push(debug_impl(source, *site, name, |b| record(b, name, fields)));
+                derived.push(debug_impl(source, *site, name, parameters, |b| {
+                    record(b, name, fields)
+                }));
             }
             Decl::Enum {
                 name,
@@ -27,9 +28,8 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
                 variants,
                 ..
             } => {
-                require_closed(*site, parameters)?;
                 first.get_or_insert(*site);
-                derived.push(debug_impl(source, *site, name, |b| {
+                derived.push(debug_impl(source, *site, name, parameters, |b| {
                     enum_body(b, name, variants)
                 }));
             }
@@ -45,34 +45,34 @@ pub(super) fn elaborate(module: &mut Module, source: &mut Source) -> Result<()> 
         });
         module.declarations.extend(derived);
     }
-    Ok(())
-}
-
-fn require_closed(site: Span, parameters: &[TypeArg]) -> Result<()> {
-    if !parameters.is_empty() {
-        return Err(Diagnostic::new(
-            site,
-            "T010",
-            "derive Debug for generic types is not implemented yet",
-        ));
-    }
-    Ok(())
 }
 
 fn debug_impl(
     source: &mut Source,
     site: Span,
     name: &str,
+    parameters: &[TypeArg],
     build: impl FnOnce(&mut Builder<'_>) -> Block,
 ) -> Decl {
     let mut builder = Builder { source, site };
     let start = builder.fresh();
     let contract = builder.ty(&[ast::DERIVE_DEBUG_MODULE, "Debug"]);
-    let ty = builder.ty(&[name]);
+    let arguments = (!parameters.is_empty()).then(|| builder.parameters(parameters));
+    let ty = TypeExpr {
+        kind: TypeExprKind::Named {
+            path: vec![name.into()],
+            args: arguments,
+        },
+        span: builder.fresh(),
+    };
+    let binders = builder.parameters(parameters);
+    // The signature, including Write and W.Error, is inherited by position.
+    // Never collide with an author's type binder that happens to be named W.
+    let writer = builder.ty(&["$debug_writer"]);
     let header = FunctionHeader {
         name: "debug".into(),
         public: false,
-        parameters: vec![],
+        parameters: vec![TypeArg::Type(writer)],
         bounds: vec![],
         params: ["self", "writer"]
             .into_iter()
@@ -94,7 +94,10 @@ fn debug_impl(
             contract,
             associated: vec![],
         },
-        parameters: vec![],
+        parameters: binders,
+        // This implements Debug throughout the nominal type's domain. The
+        // checker resolves every field's Debug call; no extra bounds are
+        // inferred from a field's spelling or from concrete applications.
         bounds: vec![],
         ty,
         functions: vec![Function {
@@ -258,6 +261,22 @@ impl Builder<'_> {
             },
             span: self.fresh(),
         }
+    }
+
+    fn parameters(&mut self, parameters: &[TypeArg]) -> Vec<TypeArg> {
+        parameters
+            .iter()
+            .cloned()
+            .map(|mut arg| {
+                let span = self.source.generated_site(arg.span());
+                match &mut arg {
+                    TypeArg::Type(ty) => ty.span = span,
+                    TypeArg::Origin(origin) => origin.span = span,
+                    TypeArg::ConstInteger(integer) => integer.span = span,
+                }
+                arg
+            })
+            .collect()
     }
 
     fn binding(&mut self, name: String) -> BindingPattern {
