@@ -178,10 +178,8 @@ fn main() -> Result[i64, IoError] {
         Err(error) => { return Ok(2) }
     }
     var entries: List[rows.Entry[ByteView]] = List[_].new()
-    var row = 0
-    while row < index.count() {
-        entries.try_push(index.entry(row)).unwrap()
-        row = row + 1
+    for entry in index.entries() {
+        entries.try_push(entry).unwrap()
     }
     let found = {
         var key = Bytes.new()
@@ -196,7 +194,7 @@ fn main() -> Result[i64, IoError] {
     # Prepare the copy before borrowing entries for push.
     let first = entries[0]
     entries.try_push(first).unwrap()
-    row = 0
+    var row = 0
     while row < entries.len() {
         let entry = entries[row]
         print_view(entry.key)?
@@ -235,8 +233,13 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
             "B002",
         ),
         (
+            "retained-cursor-entry",
+            "var entry = None\n{\n    var cursor = index.entries()\n    for item in mut cursor {\n        entry = Some(item)\n        break\n    }\n};\nlet recovered = index.into_bytes()\nprint_view(entry.unwrap().value)?\nOk(0)",
+            "B002",
+        ),
+        (
             "retained-collection",
-            "var entries: List[rows.Entry[ByteView]] = List[_].new()\nentries.try_push(index.entry(0)).unwrap()\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
+            "var entries: List[rows.Entry[ByteView]] = List[_].new()\nfor entry in index.entries() { entries.try_push(entry).unwrap() }\nlet recovered = index.into_bytes()\nprint_view(entries[0].value)?\nOk(0)",
             "B002",
         ),
         (

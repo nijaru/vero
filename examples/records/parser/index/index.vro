@@ -1,5 +1,6 @@
 import std.alloc.AllocationError
 import std.bytes.equal
+import std.iter.Iterator
 
 @derive(Copy)
 struct Row {
@@ -17,6 +18,24 @@ pub struct Index {
 pub struct Entry[T] {
     pub key: T
     pub value: T
+}
+
+pub struct Entries[origin a] {
+    source: ref[a] Index,
+    row: int,
+}
+
+impl [origin a] Iterator for Entries[origin a] {
+    type Item = Entry[ByteView[origin a]]
+
+    fn next(self) {
+        let row = self.row
+        if row == self.source.count() {
+            return None
+        }
+        self.row += 1
+        Some(self.source.entry(row))
+    }
 }
 
 @derive(Copy)
@@ -44,14 +63,15 @@ impl Index {
         )
     }
 
+    pub fn entries[origin a](self: ref[a] Index) -> Entries[origin a] {
+        Entries {source: self, row: 0}
+    }
+
     pub fn find[origin a](self: ref[a] Index, key: ByteView) -> Option[Entry[ByteView[origin a]]] {
-        var row = 0
-        while row < self.count() {
-            let entry = self.entry(row)
+        for entry in self.entries() {
             if equal(entry.key, key) {
                 return Some(entry)
             }
-            row = row + 1
         }
         None
     }

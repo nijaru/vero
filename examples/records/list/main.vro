@@ -7,11 +7,9 @@ fn main() -> Result[i64, IoError] {
     match read_file(path.view(), 1048576)? |> rows.parse(_) {
         Ok(index) => {
             print_int(index.count())?
-            var row = 0
-            while row < index.count() {
-                print_view(index.entry(row).key)?
+            for entry in index.entries() {
+                print_view(entry.key)?
                 print_view(b"\n")?
-                row = row + 1
             }
             Ok(0)
         },

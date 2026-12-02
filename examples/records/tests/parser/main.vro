@@ -1,4 +1,26 @@
 import parser
+import std.bytes.equal
+import std.iter.Iterator
+
+fn check_entries(records: ref parser.Index) {
+    var cursor: parser.Entries = records.entries()
+    var saved = None
+    for entry in mut cursor {
+        saved = Some(entry)
+        break
+    }
+    let second = cursor.next().unwrap()
+    let third = cursor.next().unwrap()
+    assert(match cursor.next() {
+            .None => true,
+            _ => false
+        })
+    drop(cursor)
+    let first = saved.unwrap()
+    assert(equal(first.key, b"name") and equal(first.value, b"Vero"))
+    assert(equal(second.key, b"mode") and equal(second.value, b"cpu"))
+    assert(equal(third.key, b"limit") and equal(third.value, b"1024"))
+}
 
 fn main() -> Result[i64, IoError] {
     let input = read_file(b"input.txt", 1048576)?
@@ -19,5 +41,6 @@ fn main() -> Result[i64, IoError] {
         }
         index = index + 1
     }
+    check_entries(records)
     Ok(0)
 }

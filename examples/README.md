@@ -390,8 +390,10 @@ The `list` module reads a bounded file and prints the count and borrowed keys.
 The `lookup` module prints the value for a key. Both use a local `parser` project
 (owned input and offsets) and the sibling `report` module (parse errors). The
 application's `vero.toml` declares the parser dependency, and `import parser`
-uses its public interface. `parser/api.vro` re-exports selected declarations from
-the parser's `index` module without exposing that module's path to callers.
+uses its public interface. `Index.entries()` lets listing and lookup walk
+records in input order without copying the keys or values. An entry borrows the
+index, not the cursor, so it can survive an early break. `parser/api.vro`
+re-exports selected declarations without exposing the internal module path.
 The key helper is private to `index`, even though it lives in a separate file. Check the library alone with
 `vero check examples/records/parser`. From `examples/records`,
 `vero check` checks the default `list` entry and `vero run -- input.txt` runs it.
