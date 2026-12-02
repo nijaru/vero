@@ -8,7 +8,16 @@ Generic functions, structs, enums, traits, and `impl` blocks bind `[origin a, T:
 - **Sized default:** Owning type parameters implicitly require `T: Sized` unless explicitly relaxed in reference-only/unsized positions (`T: ?Sized` on `Box[T]`, `ref T`, `mut T`, or trait `Self`).
 - **Declaration-scoped defaults:** Generic type/const parameters may carry defaults (`struct Map[K, V, H = DefaultHasher]`). Local type constraints always resolve before declared defaults apply; named interfaces fix their applications independently of bodies.
 - **Constant parameter defaults:** Named functions and trait requirements may declare scalar or static-view value defaults (`fn report(limit: int = 100, sep: TextView = ",")`). Defaults are checked once at declaration, execute zero runtime code, supply no type-inference constraints, and are omitted only through statically resolved declarations (never through `fnptr`, abstract callable bounds, or `dyn Trait`).
-- **Typed variadic packs:** A trailing `...T` type-pack binder expands pointwise over a statically sized type tuple (`fn print[...T: Display](values: ...ref T)`). Spread with `...values` and iterate checked IR once with `for ...val in values`.
+- **Typed variadic packs:** A trailing `...T` type-pack binder expands pointwise
+  over a statically sized type tuple, for example `values: ...ref T`. A named
+  function with a value pack has one positional pack: fixed parameters before
+  it fill first, then the pack takes all remaining positional arguments. Fixed
+  parameters after the pack are named-only and may use ordinary constant defaults.
+  The pack itself is not a named argument; use positional arguments or spread
+  `...values`. An empty pack is allowed. Argument preparation follows written
+  order, including when option labels are reordered. Use `for ...value in values`
+  for checked iteration over the pack. A concrete function pointer has its full
+  expanded arity, including the fixed suffix; it does not carry labels or defaults.
 
 ## Coherent traits and associated members
 

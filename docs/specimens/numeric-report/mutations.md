@@ -172,6 +172,19 @@ Use [the application loader and path control](application/README.md) with the
   Use a stated bounded sink when needed; field/manual/sink effects remain ordinary.
   Debug output is not a stable wire format or a guarantee arbitrary callbacks finish.
 
+For [exact text output](application/README.md#exact-text-on-an-ordinary-writer):
+
+- Append a bare text argument to `print_to`. It is another value, never `sep` or
+  `end`. Passing the pack itself by its label rejects; forwarding it with
+  `...values` preserves the number and order of elements.
+- Replace a later option expression in the refusal control with an early exit.
+  Earlier argument effects remain, but no byte-writer call occurs. Do not
+  interleave evaluating the printed values with rendering them.
+- Ask a `Display` implementation to pass a raw `ByteView` to `write_text`, or a
+  `TextSink` to retain the fresh request in its error. Both reject: the fragment
+  must be validated and its temporary borrow must not escape. An error carrying
+  independent sink state is still allowed.
+
 ## Fixed operator contracts
 
 - Replace `ref left + ref right` with `left + right` when only the borrowed implementation

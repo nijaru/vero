@@ -155,6 +155,35 @@ kernels. The report plan needs only the closed rule set. The separate cache belo
 [accepted erased callables](../../../spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables)
 where the provider set is open.
 
+## Exact text on an ordinary writer
+
+The [image report](image_report.vro) replaces the grayscale CLI's interleaved
+byte and integer writes with one `print_to` call. The write-only sink gets the
+same bytes: `3x2\nmin 10\nmax 121\nhighlights 3\nmode 10\n`. The small `Dimensions`
+formatter makes `3x2` reusable; a report without a shared dimensions type could
+pass `width, "x", height` directly. `sep: ""` respects the punctuation and the
+default `end` supplies the final LF. No owned text is needed just to write it.
+
+An explicit options record would also disambiguate the last text argument but
+would burden simple callers and the existing pack-forwarding helper. Named
+options after the pack leave all positional values as data. For inline streaming
+interpolation, the harder question is whether a successful first fragment is
+written before later field expressions run, and whether refusal skips those
+expressions. This program needs neither a second interpolation syntax nor
+interleaved evaluation and writing. Owned `f"..."` is still useful when the text
+itself must be retained.
+
+[Workflow controls](workflow.vro) distinguish formatting from recovery:
+
+| Control | Required observation |
+|---|---|
+| `image_report` | Write-only sink receives the exact report; borrowed image remains usable. |
+| `render_refusal_follows_argument_preparation` | Both values and the two named options prepare in written order (`1234`, even with `end` written before `sep`). The first fragment refuses after `si`; no later fragments or flush occur. The returned count `2` belongs to that fragment, not a promised report resume cursor. |
+| `show_twice("left", "right", sep: "/")` in [calls.vro](calls.vro) | Both spreads preserve the elements and emit `left/right\nleft/right\n` to stdout; the suffix does not become a third element. |
+| `empty_pack` | Empty `end` makes no call; nonempty `end` attempts one write and returns the sink's refusal. |
+
+These are source-level expectations under the [presentation contract](../../../spec/07-numerics-and-text.md#text-presentation-and-exact-output), not compiler or native evidence. Use the existing encoded-report variant when an accepted prefix must be resumable.
+
 ## Additional abstraction controls
 
 These files are not called by ordinary report main. The affine label/cache fixtures

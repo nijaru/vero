@@ -2359,7 +2359,9 @@ Those shared loans can already conflict with writes in later arguments.
 in `f"{first()}{second()}"`, OOM while formatting the first field aborts without
 unwinding or running the second. Use `text.try_build` with explicit fallible
 appends when the caller must handle allocation refusal. The [direct count output](specimens/numeric-report/application/calls.vro)
-needs no owned snapshot. The [resumable text report](specimens/text-records/README.md#resumable-text-delivery)
+needs no owned snapshot. The [image report](specimens/numeric-report/application/README.md#exact-text-on-an-ordinary-writer)
+keeps punctuation exact through a custom `Display`, and the refusal control
+prepares even reordered named options before reporting the first fragment error. The [resumable text report](specimens/text-records/README.md#resumable-text-delivery)
 instead retains the encoded owner and byte cursor: rerendering after a partial
 write can duplicate accepted bytes, and the cursor need not be a scalar boundary.
 

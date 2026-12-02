@@ -31,7 +31,7 @@ let summary = report_document(document, keep, output) catch failure => {
 
 ## Named arguments and explicit-slot pipes
 
-- **Named arguments:** Calls accept a positional prefix followed by unique `name: expr` arguments matching declared public labels. Expressions evaluate strictly in **written source order**, then deliver to parameter positions. Parameters with constant defaults (see [chapter 5](05-generics-and-traits.md)) may be omitted on statically identified declarations.
+- **Named arguments:** Calls accept a positional prefix followed by unique `name: expr` arguments matching declared public labels. Expressions evaluate strictly in **written source order**, then deliver to parameter positions. Parameters with constant defaults may be omitted on statically identified declarations. After a positional pack, fixed parameters must be named; see [typed packs and defaults](05-generics-and-traits.md#check-once-generics-inference-and-defaults).
 - **Explicit-slot pipe `|>`:** Optional left-associative call composition requiring **exactly one** `_` argument slot in an eagerly evaluated call on the RHS:
 
 ```vero

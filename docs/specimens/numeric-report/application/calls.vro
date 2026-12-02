@@ -86,9 +86,10 @@ fn polymorphic_values() -> (u8, u64) {
     (preserve(1u8), preserve(2u64))
 }
 
-fn show_twice[...T: fmt.Display](values: ...ref T) -> Result[void, io.IoError] {
-    print(...values)?
-    print(...values)
+fn show_twice[...T: fmt.Display](values: ...ref T, sep: TextView = " ")
+    -> Result[void, io.IoError] {
+    print(...values, sep: sep)?
+    print(...values, sep: sep)
 }
 
 fn write_and_keep[W: io.Write, T: fmt.Display](output: mut W, value: T)

@@ -1,0 +1,34 @@
+# Design-only comparison with examples/pgm-inspect/cli/main.vro.
+
+import std.fmt
+import std.fmt.TextSink
+import std.io
+
+struct Dimensions { width: int, height: int }
+
+impl fmt.Display for Dimensions {
+    fn display(self, sink) {
+        fmt.Display.display(self.width, sink)?
+        sink.write_text("x")?
+        fmt.Display.display(self.height, sink)
+    }
+}
+
+struct ImageReport {
+    size: Dimensions,
+    darkest: u8,
+    brightest: u8,
+    highlights: int,
+    most_common: int,
+}
+
+fn write_image_report[W: io.Write](output: mut W, image: ref ImageReport) -> Result[void, W.Error] {
+    print_to(output,
+        image.size,
+        "\nmin ", image.darkest,
+        "\nmax ", image.brightest,
+        "\nhighlights ", image.highlights,
+        "\nmode ", image.most_common,
+        sep: "",
+    )
+}

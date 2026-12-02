@@ -58,6 +58,58 @@ fn write_only_output() -> Result[bool, OutputFailure[WriteOnlyError]] {
         and records.equal(storage.view().slice(0, written), b"count: 1\nsum: 25\n"))
 }
 
+fn image_report() -> Result[bool, WriteOnlyError] {
+    let image = ImageReport {
+        size: Dimensions { width: 3, height: 2 },
+        darkest: 10, brightest: 121, highlights: 3, most_common: 10,
+    }
+    var storage: Array[u8, 64] = [0; 64]
+    var output = WriteOnly { storage: storage.view_mut(), written: 0 }
+    write_image_report(mut output, image)?
+    let length = output.written
+    drop(output)
+    Ok(image.size.width == 3 and records.equal(storage.view().slice(0, length),
+        b"3x2\nmin 10\nmax 121\nhighlights 3\nmode 10\n"))
+}
+
+fn note[T](value: T, step: int, trace: mut int) -> T {
+    deref trace = (deref trace) * 10 + step
+    value
+}
+
+fn render_refusal_follows_argument_preparation() -> bool {
+    var trace = 0
+    var storage: Array[u8, 16] = [0; 16]
+    var output = TestOutput { writer: memory.Memory.new(storage.view_mut(), Some(2), 0) }
+    let Err(MemoryFailure.Write(error)) = print_to(mut output,
+        note("size: ", 1, mut trace), note(3, 2, mut trace),
+        end: note("!\n", 3, mut trace), sep: note("", 4, mut trace),
+    ) else { return false }
+    let refused = match error.kind { .Refused => true, _ => false }
+    let no_flush = output.writer.flush_calls() == 0
+    let written = output.writer.written()
+    drop(output)
+    trace == 1234 and refused and error.accepted == 2 and no_flush and written == 2
+        and records.equal(storage.view().slice(0, written), b"si")
+}
+
+struct RejectingOutput { attempts: int }
+impl stdio.Write for RejectingOutput {
+    type Error = void
+    fn write_all(self, _input) {
+        self.attempts += 1
+        Err(())
+    }
+}
+
+fn empty_pack() -> bool {
+    var output = RejectingOutput { attempts: 0 }
+    let Ok(()) = print_to(mut output, end: "") else { return false }
+    if output.attempts != 0 { return false }
+    let Err(()) = print_to(mut output, end: "!") else { return false }
+    output.attempts == 1
+}
+
 enum WorkflowError {
     Input(FixtureError),
     Configure(policy.BuildError),

@@ -42,7 +42,7 @@ Bytes are never silently treated as text, and byte offsets are never character i
 ## I/O and formatting
 
 - **Minimal write vs. completion:**
-  - `std.io.Write`: `type Error; fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]` (formatting sinks only need `Write`, never `flush`).
+  - `std.io.Write`: `type Error; fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]` (a byte destination for printing needs only `Write`, never `flush`).
   - `std.io.Output: Write`: adds explicit `fn flush(self: mut Self) -> Result[void, Self.Error]`.
   - `std.io.ProgressWrite`: reports exact accepted byte count on short/partial writes for resumable streaming.
 - **Formatting:**
@@ -52,8 +52,58 @@ Bytes are never silently treated as text, and byte offsets are never character i
     allocate no heap storage, do not flush or retry, and return the sink's actual
     `W.Error` on failure. The request borrows the formatter's temporary storage
     only for the call; the result does not retain that request.
-  - `std.fmt.Display` writes validated text fragments to a `TextSink`.
   - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
-- **Everyday printing:** `print(...values)` (variadic shared pack writing to stdout, returning `Result[void, IoError]`), `print_to(writer, ...values)`, and `print_or_exit(...values)` (explicitly fatal stdout convenience).
 - **Bounded filesystem input:** `std.io.read_file(path, max_bytes)` and `read_stdin(max_bytes)` enforce explicit byte limits, reporting `.TooLarge` before unbounded allocation.
 - **Hosted `main`:** Returns `void`, `i64`, `Result[void, E]`, or `Result[i64, E]`. On normal exit, standard streams flush once; on `Err`, runtime reports the error type/variant to stderr without allocating, cleans up, and exits nonzero.
+
+### Text presentation and exact output
+
+`std.fmt` defines a text-only output boundary:
+
+```vero
+pub trait TextSink {
+    type Error: Sized
+    fn write_text(self: mut Self, text: TextView) -> Result[void, Self.Error]
+}
+
+pub trait Display {
+    fn display[S: TextSink](self: ref Self, sink: mut S) -> Result[void, S.Error]
+}
+```
+
+A text fragment is borrowed only for the call; the sink cannot make its fresh
+request loan survive in sink state or its error. The error can retain independent
+state allowed by its type. `Display` borrows the value, writes validated fragments,
+and must return the actual sink error without retrying or suppressing it. That
+is a formatter contract, not a purity or allocation-free requirement.
+Standard `TextView` and `Text` display their exact UTF-8 bytes; integers use decimal
+without padding or a newline, and booleans use `true` and `false`.
+
+`print_to` borrows an ordinary byte writer and adapts the text fragments to
+`Write.write_all` by viewing them as bytes. `print` selects stdout; `print_or_exit`
+is the explicitly fatal stdout convenience. All three take the same shared pack
+and named-only formatting options. For example:
+
+```vero
+fn print_to[W: io.Write, ...T: fmt.Display](
+    writer: mut W, values: ...ref T, sep: TextView = " ", end: TextView = "\n",
+) -> Result[void, W.Error]
+
+print_to(mut output, width, "x", height, sep: "", end: "")?
+```
+
+All written arguments are prepared before rendering, in written order, just as
+for other calls. Render values left to right. After each successful value except
+the last, emit `sep` before rendering the next. Emit `end` on success, even with
+an empty pack. The byte-writer adapter skips empty fragments. It does not build an owned message, allocate for assembly, or flush.
+The first reported refusal stops rendering, with the writer's actual error.
+Earlier output is not rolled back, and even a prefix ending inside a UTF-8 scalar
+can survive. A fragment error is not a whole-report retry position. For resumption,
+retain an encoded owner and an exact progress cursor separately.
+
+`f"..."` remains owned interpolation: it evaluates and renders each field before
+starting the next one. Its text-builder sink uses hosted append, so allocation
+refusal terminates immediately. `TextBuilder` can also be used as a `TextSink`
+with `AllocationError` via `try_append`, when a caller wants to recover. Choosing
+owned interpolation and then printing is not a semantics-preserving replacement
+for direct output: it may allocate, and rendering finishes before any output.
