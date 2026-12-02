@@ -11,7 +11,6 @@ use crate::{
         borrowing::Borrowing,
         capabilities::{CallSite, Position},
         loans::{Access, Site},
-        origins::{Origin, Owner},
         traits::{BoundRelay, RelayKind},
     },
     source::{Diagnostic, Result, Span},
@@ -92,10 +91,12 @@ impl<'a> FunctionChecker<'a> {
             Self::admit_relay_operand(&value, relay)?;
             return Ok(self.relay_tail(syntax.span, value));
         }
-        let Some(&typing::Call::Bound {
+        let Some(typing::Call::Bound {
             method: selected,
             receiver: site,
-        }) = self.typing.optional_call(call.span)
+            contract,
+            origins,
+        }) = self.typing.optional_call(call.span).cloned()
         else {
             if relay.kind != RelayKind::Step {
                 return Err(relay_limit(call.span));
@@ -133,22 +134,9 @@ impl<'a> FunctionChecker<'a> {
             return Err(relay_limit(call.span));
         }
         let receiver = self.call_receiver(callee)?;
-        let mut contract;
-        let mut signature = &self.program.signatures[self.function];
-        if relay.reborrow {
-            contract = signature.clone();
-            contract.params[0].ty = Self::relay_receiver_type(&signature.params[0].ty, relay);
-            signature = &contract;
-        }
-        let owner = Owner::Function(self.function);
-        let types = (0..signature.parameters.types.len())
-            .map(|index| Ty::Parameter(ir::parameters::TypeParameter { owner, index }))
-            .collect();
-        let origins = (0..signature.parameters.origins.len())
-            .map(|index| Origin::Parameter { owner, index })
-            .collect();
-        let mut header = CallHeader::new(self.program, self.function, types, origins);
-        header.signature = signature;
+        let signature = ir::Signature::pointer(&contract);
+        let header = CallHeader::pointer(&signature, origins);
+        debug_assert_eq!(header.ty(&signature.result), *result);
         let mut value = self.prepared_call(
             header.defer_relay_effects(),
             Call::Bound(relay.method),

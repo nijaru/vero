@@ -211,7 +211,7 @@ impl<'a> CallHeader<'a> {
 
     // Only the whole-outcome checker can defer the transition to the caller.
     pub fn defer_relay_effects(mut self) -> Self {
-        assert!(self.declaration.is_some() && matches!(self.effects, Effects::Ordinary));
+        assert!(matches!(self.effects, Effects::Ordinary));
         self.effects = Effects::DeferredRelay;
         self
     }

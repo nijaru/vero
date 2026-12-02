@@ -178,6 +178,9 @@ pub(crate) enum RelayKind {
 pub(crate) struct BoundRelay {
     pub method: BoundMethod,
     pub kind: RelayKind,
+    // The enclosing rigid projection and corresponding requirement slot.
+    pub item: usize,
+    pub required_item: usize,
     // The original receiver is a borrow of a descriptor, not of Self's
     // referent. Forwarding steps reborrow through that one descriptor.
     pub reborrow: bool,

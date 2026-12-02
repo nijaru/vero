@@ -689,28 +689,33 @@ impl Elaborator<'_> {
                     );
                 }
                 positional_only()?;
-                let signature = &self.values.program.signatures[self.values.function];
-                if explicit.is_some()
-                    || !args.is_empty()
-                    || self
-                        .values
-                        .program
-                        .traits
-                        .bound_relays
-                        .get(&self.values.function)
-                        .is_none_or(|relay| relay.method != method)
-                {
+                let function = self.values.function;
+                let Some(&relay) = self.values.program.traits.bound_relays.get(&function) else {
+                    return Err(crate::check::traits::relay_limit(span));
+                };
+                if explicit.is_some() || !args.is_empty() || relay.method != method {
                     return Err(crate::check::traits::relay_limit(span));
                 }
-                self.receiver_type(&receiver_ty, &signature.params[0].ty, span)?;
+                let contract =
+                    crate::check::traits::relay_requirement(self.values.program, function, relay);
+                let origins = (0..contract.origin_count)
+                    .map(|index| crate::ir::origins::Origin::Parameter {
+                        owner: crate::ir::origins::Owner::Function(function),
+                        index: index + usize::from(relay.reborrow),
+                    })
+                    .collect::<Vec<_>>();
+                let opened = contract.open(&origins);
+                self.receiver_type(&receiver_ty, &opened.params[0], span)?;
                 self.facts.calls.insert(
                     span,
                     Call::Bound {
                         method,
                         receiver: method_callee.span,
+                        contract: Box::new(contract),
+                        origins,
                     },
                 );
-                return Ok(signature.result.clone());
+                return Ok(opened.result);
             }
             if matches!(base_ty, Ty::Tuple(_)) && method.bytes().all(|byte| byte.is_ascii_digit()) {
                 return self.value_call(callee, args, labels, span, expected, admitted);

@@ -1039,7 +1039,10 @@ the substituted requirement and the existing preparation, effects, and native
 instance machinery. There is no trait-specific lowering or runtime dispatch table.
 
 A supported whole-outcome relay selects a checked requirement from its declared
-signature. The prepared call must use the original parameter. Header checking
+signature. The bound invocation uses the requirement's input and result types,
+with its `Self` and associated slots mapped to the relay's rigid binders. Its
+invocation origins open against the relay's declared domain. The prepared call
+must use the original parameter. Header checking
 adds the trait declared on an associated member as a requirement on its rigid
 projection slot. A projected step reads the member's checked equality to
 identify the result's sibling slot on the same subject. Its bound dispatch

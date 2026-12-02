@@ -5,8 +5,24 @@ use crate::ir::{
     loans::Access,
     origins::{Origin, Owner},
     parameters::{Substitution, TypeParameter, TypeRequirement},
-    traits::{BoundMethod, ProjectedReceiver, WritableReceiver},
+    traits::{BoundMethod, BoundRelay, ProjectedReceiver, WritableReceiver},
 };
+
+pub(in crate::check) fn relay_requirement(
+    program: &CheckedProgram,
+    function: usize,
+    relay: BoundRelay,
+) -> PointerContract {
+    let required = &program.trait_signatures[relay.method.requirement];
+    let owner = Owner::TraitMethod(relay.method.requirement);
+    let parameter = |owner, index| Ty::Parameter(TypeParameter { owner, index });
+    let mut types = (0..required.parameters.types.len())
+        .map(|index| parameter(owner, index))
+        .collect::<Vec<_>>();
+    types[0] = parameter(Owner::Function(function), relay.method.subject);
+    types[relay.required_item] = parameter(Owner::Function(function), relay.item);
+    bind_requirement(required, owner, &types)
+}
 
 pub(in crate::check) fn direct_requirement(
     names: &Names<'_>,

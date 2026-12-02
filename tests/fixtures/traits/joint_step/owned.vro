@@ -1,7 +1,11 @@
 import std.iter.{ListCursor, Iterator}
 
+fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    cursor.next()
+}
+
 pub fn peel[T](var cursor: ListCursor[T]) -> (Option[T], ListCursor[T]) {
-    let first = cursor.next()
+    let first = pull(mut cursor)
     (first, cursor)
 }
 

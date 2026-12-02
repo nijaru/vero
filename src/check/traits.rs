@@ -10,7 +10,7 @@ pub(super) use bound_calls::scalar as scalar_call_type;
 mod relays;
 pub(super) use bound_calls::{
     AppliedProjectedMethod, closed_shared_view_layout, direct_requirement,
-    projected_method_requirement,
+    projected_method_requirement, relay_requirement,
 };
 pub(super) use relays::relay_limit;
 

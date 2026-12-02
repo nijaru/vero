@@ -48,6 +48,8 @@ pub(super) enum Call {
     Bound {
         method: ir::traits::BoundMethod,
         receiver: Span,
+        contract: Box<ir::PointerContract>,
+        origins: Vec<Origin>,
     },
     DirectBound {
         method: ir::traits::BoundMethod,

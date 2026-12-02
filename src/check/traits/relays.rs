@@ -1,12 +1,13 @@
 //! A supported bound call is a whole-outcome relay. Its declaration
 //! selects the public effect route; its body cannot choose or weaken it.
+use super::bound_calls::relay_requirement;
 use crate::{
     check::{Names, Symbol, parameters},
     ir::{
         CheckedProgram, Signature, Ty,
         loans::Access,
         origins::{Origin, Owner},
-        parameters::{Argument, Substitution, TypeParameter, TypeRequirement},
+        parameters::{Argument, TypeParameter, TypeRequirement},
         traits::{BoundMethod, BoundRelay, RelayKind},
     },
     source::{Diagnostic, Result, Span},
@@ -142,13 +143,12 @@ impl Names<'_> {
             return None;
         }
         let declaration = &self.traits.declarations[trait_id];
-        let rigid = |index| Ty::Parameter(TypeParameter { owner, index });
         let origins = (inherited_origins..signature.parameters.origins.len())
             .map(|index| Origin::Parameter { owner, index })
             .collect::<Vec<_>>();
-        let mut matches = declaration.methods.values().copied().filter(|&id| {
+        let mut matches = declaration.methods.values().copied().filter_map(|id| {
             if reborrow && self.traits.requirement(function) != Some(id) {
-                return false;
+                return None;
             }
             let required = &program.trait_signatures[id];
             let owner = Owner::TraitMethod(id);
@@ -160,40 +160,34 @@ impl Names<'_> {
                 || required.parameters.origins.len() != origins.len()
                 || !shape
             {
-                return false;
+                return None;
             }
-            let mut types = (0..required.parameters.types.len())
-                .map(|index| Ty::Parameter(TypeParameter { owner, index }))
-                .collect::<Vec<_>>();
-            types[0] = rigid(subject);
-            types[member + 1] = rigid(item);
-            let contract = Substitution::for_owner(owner, &types, &origins);
-            let requirements = required
-                .type_requirements
+            let relay = BoundRelay {
+                method: BoundMethod {
+                    trait_id,
+                    requirement: id,
+                    subject,
+                },
+                kind,
+                item,
+                required_item: member + 1,
+                reborrow,
+            };
+            let contract = relay_requirement(program, function, relay).open(&origins);
+            (contract
+                .bounds
                 .iter()
-                .map(|req| req.substitute(&contract))
-                .collect::<Vec<_>>();
-            required.bounds.iter().all(|(a, b)| {
-                signature
-                    .bounds
-                    .outlives(contract.origin(a), contract.origin(b))
-            }) && parameters::requirements_hold(
-                program,
-                &requirements,
-                &signature.type_requirements,
-                &signature.bounds,
-            )
+                .all(|(a, b)| signature.bounds.outlives(a, b))
+                && parameters::requirements_hold(
+                    program,
+                    &contract.type_requirements,
+                    &signature.type_requirements,
+                    &signature.bounds,
+                ))
+            .then_some(relay)
         });
-        let requirement = matches.next()?;
-        matches.next().is_none().then_some(BoundRelay {
-            method: BoundMethod {
-                trait_id,
-                requirement,
-                subject,
-            },
-            kind,
-            reborrow,
-        })
+        let relay = matches.next()?;
+        matches.next().is_none().then_some(relay)
     }
 
     pub(in crate::check) fn bound_member(

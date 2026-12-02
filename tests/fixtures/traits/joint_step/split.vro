@@ -1,7 +1,11 @@
 import std.iter.{MutElementCursor, Iterator}
 
+fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    cursor.next()
+}
+
 pub fn peel[origin a, T](var cursor: MutElementCursor[origin a, T]) -> (Option[mut[a] T], MutElementCursor[origin a, T]) where T: origin a {
-    let first = cursor.next()
+    let first = pull(mut cursor)
     (first, cursor)
 }
 
