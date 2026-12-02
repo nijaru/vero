@@ -7,7 +7,7 @@ there is no Python interop or other comparison executable behind this program.
 
 ## Build and check
 
-Requires Mojo 1.1.0 and its runtime. `build.sh` uses `MOJO`, then `mojo` on PATH,
+Requires Mojo 1.2.0 and its runtime. `build.sh` uses `MOJO`, then `mojo` on PATH,
 then `$HOME/.pixi/bin/mojo`. Missing tools and failed builds are errors. The output
 must be an absolute path outside the checkout; the script builds with `-O3`.
 
@@ -39,9 +39,11 @@ Formatting uses the installed compiler:
 "$MOJO" format comparisons/mojo/*.mojo comparisons/mojo/controls/*.mojo
 ```
 
-Verified on 2026-10-16 UTC: macOS arm64 (Darwin 25.6.0), Mojo **1.1.0
-(8189361e)** at `~/.pixi/bin/mojo`, Python **3.15.0**. These are local native
-builds, not translated execution or GPU qualification.
+Rerun on 2026-12-02 UTC: macOS arm64, Mojo **1.2.0 (2016d0cd)** and
+Python **3.15.2**. The Unix shim now passes C-width file descriptors to
+`read` and `write`. Without that change, Mojo 1.2.0 rejects the old declaration
+as conflicting with the standard library. The original 2026-10-16 run used
+Mojo 1.1.0 and its ABI. Both runs were native CPU, not GPU qualification.
 
 | Route | Result |
 |---|---|
@@ -166,5 +168,6 @@ Current primary references used alongside installed-compiler checks:
 [file I/O](https://mojolang.org/docs/std/io/file/FileHandle/).
 `host.mojo` is the small trusted Unix boundary: stdlib file opening/closing,
 bounded raw reads (1 MiB plus one sentinel), complete raw output writes, SIGPIPE
-ignore, and process status. Its libc ABI lowering follows the installed stdlib;
-all parsing, selection, storage, accounting, recovery and retry logic is Mojo.
+ignore, and process status. The libc calls use C-width file descriptors and
+machine-width byte counts. Parsing, selection, storage, accounting, recovery
+and retry are Mojo code.

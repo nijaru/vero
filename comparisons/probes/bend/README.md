@@ -137,7 +137,28 @@ local binder: give it its own def`), and an unannotated constructor
 (`an annotated term (cannot infer)`). These are the language's intended rules, not
 compiler bugs or evidence about Vero.
 
-No performance, parallelism, allocation-bound or whole-system soundness claim follows.
-Bend 2's README targets (C-speed, GPU scaling, checker speed) were not measured.
-The selection kernel does not exercise `!` parallel calls or the GPU route; the
-separate laws probe has only the frontend-checking evidence described above.
+No performance, allocation-bound or whole-system soundness claim follows from
+these selection and proof controls. The selection kernel does not exercise `!`
+parallel calls or the GPU route.
+
+## Native CPU and Metal reduction
+
+[`square_reduce.bend`](square_reduce.bend) recursively splits 1,024 inputs and
+sums their scaled squares modulo 2³². Its `!` call uses the same recursive
+function for CPU and GPU execution; the workload generates its inputs rather
+than borrowing a caller's array. On 2026-12-02 UTC, Bend 2.0.37 on macOS arm64
+(Apple M3 Max) produced a Metal library and both native executions printed
+`3211138560`, which matched an independent integer calculation. `--gpu on`
+requires a usable GPU on this pinned build; a default invocation can fall back.
+
+```sh
+work=$(mktemp -d)
+BEND_NO_TELEMETRY=1 bend square_reduce.bend -o "$work/square"
+"$work/square" --gpu off
+"$work/square" --gpu on
+rm -r "$work"
+```
+
+This verifies the placement control and arithmetic on one Mac. It is not a
+performance comparison, a CUDA run, a proof check, or evidence for operations
+on shared mutable storage.

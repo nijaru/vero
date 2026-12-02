@@ -12,12 +12,12 @@ def ignore_sigpipe():
 
 
 def read_fd(fd: Int) raises -> List[UInt8]:
-    # The signature matches Mojo 1.1's own std.io file_descriptor ABI lowering.
+    # C file descriptors are int, even on a 64-bit host.
     var bytes = List[UInt8](length=INPUT_LIMIT + 1, fill=0)
     var used = 0
     while used < len(bytes):
         var count = external_call["read", Int](
-            fd,
+            Int32(fd),
             bytes.unsafe_ptr().unsafe_offset(used).unsafe_bitcast[NoneType](),
             UInt(len(bytes) - used),
         )
@@ -43,7 +43,7 @@ def write_fd(fd: Int, bytes: Span[UInt8, _]) raises:
     var done = 0
     while done < len(bytes):
         var count = external_call["write", Int](
-            fd,
+            Int32(fd),
             bytes.unsafe_ptr().unsafe_offset(done).unsafe_bitcast[NoneType](),
             UInt(len(bytes) - done),
         )
