@@ -74,12 +74,31 @@ kernel[gpu.workgroup] fn transpose_tile(
     })
 }
 
+pub enum DeviceTransposeError {
+    Refused(gpu.RefusedTiles[u32]),
+    Wait(ComputeError),
+}
+
+# The recovery route starts with device-resident buffers, not a new upload.
+pub fn transpose_device(
+    g: ref gpu.Gpu, grid: gpu.TileGrid[16, 16],
+    src: Buffer[u32, Device], dst: Buffer[u32, Device],
+) -> Result[Buffer[u32, Device], DeviceTransposeError] {
+    let job = g.submit_tiles_async(grid, transpose_tile, src, dst).map_err(.Refused)?
+    job.wait().map_err(.Wait)
+}
+
 pub fn transpose(g: ref gpu.Gpu, x: Buffer[u32, Host], rows: int, cols: int)
     -> Result[Buffer[u32, Host], ComputeError] {
     let grid = gpu.TileGrid[16, 16].transpose(rows, cols, x.len())?
     let src = g.upload_async(x)?.wait()?
     let dst = g.alloc_filled[u32](grid.element_count(), 0)?
-    let job = g.submit_tiles_async(grid, transpose_tile, src, dst)?
-    let out = job.wait()?
+    let out = transpose_device(g, grid, src, dst) catch error => {
+        let cause = match error {
+            .Refused(refusal) => refusal.error,
+            .Wait(cause) => cause,
+        }
+        return Err(cause)
+    }
     g.download_async(out)?.wait()
 }

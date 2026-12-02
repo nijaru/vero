@@ -115,12 +115,57 @@ fn transpose(g: ref Gpu, x: Buffer[u32, Host], rows: int, cols: int)
     let grid = gpu.TileGrid[16, 16].transpose(rows, cols, x.len())?
     let src = g.upload_async(x)?.wait()?
     let dst = g.alloc_filled[u32](grid.element_count(), 0)?
-    let job = g.submit_tiles_async(grid, transpose_tile, src, dst)?
+    let submitted = g.submit_tiles_async(grid, transpose_tile, src, dst)
+    let job = submitted.map_err(fn(refusal) { refusal.error })?
     let out = job.wait()?
     g.download_async(out)?.wait()
 }
 ```
 
 - **Linear readiness + uniform barrier convergence:** `b.stage[17]` produces a `PendingTile` that cannot be read until `b.barrier(pending)` establishes workgroup visibility; workgroup-uniform participation in the barrier is checked separately from the linear token. Per-lane callbacks cannot invoke workgroup barriers.
-- **Validated extents and disjoint writes:** `TileGrid.transpose` validates exact `16×16` tiling (rejecting partial tails unless an explicit masked-tile grid is used) and separates tile launch count from `grid.element_count()` (`rows * cols`). `submit_tiles_async` verifies that `src`/`dst` match `grid.element_count()` and that destination tile writes are pairwise disjoint across blocks.
-- **Quiescence-tracked submission:** `submit_tiles_async` consumes ownership of `src` and `dst` into the queue record. Dropping `job` only abandons observation—backing memory is released solely after the device fence proves quiescence. `wait()` returns usable output only after successful completion; quiescent failure may return inputs/reclaimable storage. Borrowed async submission uses the same lexical `scope` drain rule as CPU tasks.
+- **Validated extents and disjoint writes:** `TileGrid.transpose` validates nonnegative
+  extents, their representable product, and exact `16×16` tiling (no partial tails).
+  The source is row-major `rows × cols`; the destination is row-major `cols × rows`.
+  Source tile `(tr, tc)` uses destination tile `(tc, tr)`, including for rectangular
+  grids. Inside the tile, input `(i, j)` goes to output `(j, i)`. Row strides come
+  from the respective layouts, not the tile width. Tile count is not element count.
+  Submission checks both device identities, buffer lengths, layouts and disjoint
+  destination tile writes before admission.
+
+### Owned tile submission and completion
+
+`submit_tiles_async` takes ownership of both buffers. For the same-element-type
+route above, a refusal carries the actual handles:
+
+```vero
+pub struct RefusedTiles[T] {
+    pub src: Buffer[T, Device],
+    pub dst: Buffer[T, Device],
+    pub error: ComputeError,
+}
+```
+
+Refusal means no operation from this call was admitted and no retained access
+from it can occur. The buffers are returned unchanged. The cause determines
+whether resubmission makes sense; returning a handle does not promise that a
+failed device is healthy. Once submission might have been admitted, return an
+observation ticket, not the buffers. This includes ambiguous enqueue outcomes.
+The queue holds the actual owners before external access can start.
+
+`job.wait()` consumes the ticket and waits for its job, not unrelated work.
+Success requires both quiescence and a valid complete result. Only then does
+this route return `dst`; it does not return `src`. `ComputeError` distinguishes
+execution failure from failure to observe completion. Neither returns a result or
+a buffer for immediate reuse. Dropping the ticket simply abandons observation;
+it does not wait, cancel work, or remove the queue's obligation to protect the
+storage. The queue may reclaim either buffer only after a fence or equivalent
+proof excludes further access. A target that cannot establish that proof must
+keep the storage protected, including across device loss; it cannot admit a
+route that would release it unsafely.
+
+A [device-resident caller](../specimens/parallel-compute/main.vro) can preserve
+submission refusal for recovery. The host convenience deliberately discards
+refused owners with ordinary cleanup. Other APIs can offer a different quiescent
+recovery policy; that requires its own contract. Borrowed async submission
+instead uses the lexical `scope` drain rule: a normal exit, including `?`, cannot
+return while the device can still access caller storage.

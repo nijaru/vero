@@ -3538,6 +3538,10 @@ without choosing additional APIs:
   be the storage owner; putting a suspended exclusive reference in a guard does not
   make that descriptor ready. A borrowed scope must not return normally while
   external accesses remain possible, even after completion reports an error.
+  The [rectangular transpose](specimens/parallel-compute/README.md#who-owns-the-buffers)
+  makes this distinction concrete: a proven admission refusal preserves actual
+  device buffers, while an uncertain enqueue or failed observation does not
+  authorize their immediate reuse.
 
 Keep these further scheduling and API controls distinct from the accepted
 admission rules:
