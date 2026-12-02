@@ -6,8 +6,33 @@
 
 1. **Structured CPU concurrency (`scope` / `spawn`):** `bump_halves` splits a mutable slice into disjoint halves and spawns two `Send` closures borrowing caller stack storage directly. Both tasks are guaranteed to drain before `scope` exits, including when the second spawn returns an error.
 2. **Disjoint `region` concurrency:** `Counters` declares pairwise-disjoint `pub region`s so two tasks in a `scope` can mutate `left` and `right` concurrently without a lock or wrapper split.
-3. **Portable bulk compute (`portable fn` + `compute.map_reduce`):** `square_scaled` and `energy` run the exact same checked Vero code on `.Cpu` or `.Gpu(g)` with deterministic wrapping arithmetic and explicit scalar capture.
+3. **Portable bulk compute:** `energy` specifies a reduction; [`tone.vro`](tone.vro) specifies an ordered image transform to an owned host list. Both use the same source algorithm regardless of the selected target.
 4. **Explicit GPU tile kernel (`kernel[gpu.workgroup]`):** `transpose_tile` stages into padded workgroup scratch and cannot read the staged tile before a uniform barrier. `transpose_device` distinguishes pre-admission refusal, which returns owned buffers, from failures after admission, which cannot return them for reuse.
+
+## Tone adjustment on a CPU or GPU
+
+The same [caller](tone.vro) takes `.Cpu` or `.Gpu(g)`, without rewriting the
+algorithm or returning a different type. For a grayscale row-major raster with
+samples `[0, 3, 10, 20, 121, 255]`, black level 10, gain 3, and ceiling 200,
+the output is `[0, 0, 0, 30, 200, 200]`. Subtraction floors at 0 and multiplication
+saturates at 255 before applying the ceiling. The result is consumed after the
+input array's scope ends. This is the raster step, not another PGM parser.
+
+| Case | Required outcome |
+|---|---|
+| CPU or supported GPU | Same length, element values and index order; input unchanged |
+| Extract the lift and clip into helpers instead of spelling them inline | One logical map, same result, no intermediate host list |
+| Capture a `ref Tone` with `[tone]` and call `adjust(pixel, deref tone)` | Reject at the bulk boundary even if the descriptor is `Copy`; use a by-value `Tone` snapshot |
+| Empty, eligible input | Empty output; no element calls. No guarantee of enqueue or device health |
+| Unsupported runtime target | Typed error, no CPU fallback, including on empty input |
+| Allocation, transfer, execution or observation error | No returned list; the caller can use or drop the original input. Backend storage remains protected if work might still access it |
+
+`map_to_host` is a [host-result boundary](../../spec/08-concurrency-and-compute.md#mapping-to-a-host-result),
+not a free placement conversion. Two pointwise functions can call one another
+inside one operation, but a histogram-based remap needs aggregate counts before
+it can compute a new pixel. Two host-result calls would bring intermediate data
+back to the host. Keep that as a separate resident-pipeline test rather than
+pretending the pointwise example solves residency or scheduling.
 
 ## A rectangular transpose, not six independent square transposes
 

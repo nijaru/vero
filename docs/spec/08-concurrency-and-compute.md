@@ -70,7 +70,10 @@ Vero uses two explicit, check-once operational ceilings: **`portable fn`** and *
 
 ### Level 1: Portable algorithm + explicit target/schedule
 
-High-level bulk operations (`compute.map`, `parallel_for`, `map_reduce`, `scan`, and tensor operations) describe logical data-parallel work separately from target placement (`compute.Target`: `.Cpu`, `.Gpu(g)`, `.Tensor(t)`) and optional scheduling/tiling policies:
+High-level bulk operations describe logical data-parallel work separately from
+execution placement (`compute.Target`: `.Cpu`, `.Gpu(g)`, `.Tensor(t)`) and
+optional scheduling or tiling. Placement does not determine result storage.
+For example, this `map_reduce` reads a host slice and returns a host scalar:
 
 ```vero
 portable fn square_scaled(x: u32, factor: u32) -> u32 {
@@ -90,6 +93,51 @@ fn energy(xs: ref Slice[u32], factor: u32, on: compute.Target)
 
 - Strict arithmetic remains the default: a strict parallel reduction specifies a deterministic logical tree; built-in `.WrappingSum` may regroup modulo width; relaxed floating-point policies (reassociation, flush-to-zero) must be explicitly opted into at the operation/schedule boundary.
 - TPU/tensor targets lower admitted bulk and tensor operations to their native operation set without requiring GPU warp primitives. Explicit target selection never silently falls back to CPU.
+
+### Mapping to a host result
+
+`compute.map_to_host(on, input, transform)` borrows a host `ref Slice[T]` and
+returns `Result[List[U], ComputeError]`. The name says where the result is
+available; `on` says where the work runs. The input is unchanged. On success
+the result is independently owned, contains exactly one `U` per input element,
+and preserves input order: the value at index `i` comes from `transform(input[i])`.
+This describes the value at each index, not a serial invocation order or an `Equal` bound.
+Mapping uses a shared `portable fn(T) -> U` callable with no observable
+cross-element effects. Strict numeric rules apply inside each operation.
+
+- **Transfer eligibility.** Elements, results and by-value captures must have
+  checked value representations that the path can transfer without retaining
+  addresses, loans, resource handles or nontrivial cleanup. `Copy` alone is
+  insufficient: a shared reference is `Copy` but cannot cross this boundary,
+  including inside a record. Transfer preserves values, not necessarily
+  host layout bytes. The shared source uses these constraints even with
+  `.Cpu`. Checking the ceiling and the callable's dependencies is transitive;
+  an unknown generic argument needs public evidence, not a look into a
+  specialization or an assumption from `Copy` or a plain callable bound.
+- **Allocation and completion.** The call may allocate the output and, on an
+  accelerator, stage the input, dispatch work, and transfer the result back.
+  It returns `Ok` only after the result is complete and no worker or transfer
+  can still access the returned list. For this host-borrowing route the
+  accelerator and its transfers access only storage owned by the backend
+  until completion, including any host staging and copied environment.
+  Admission must secure those owners before access can start; no DMA may
+  borrow caller storage. A failed observation can therefore return `Err`
+  without extending the caller's borrow, but cannot allow early reuse of
+  possibly in-flight staging. No error publishes a partial list. The same
+  staging and observation rules apply to the host-input reduction above.
+- **Unsupported and empty inputs.** Inadmissible source dependencies are
+  rejected. If the selected target cannot support the operation, diagnose
+  at placement when statically known and otherwise return a typed refusal.
+  Never execute on CPU instead. An eligible empty slice yields an empty list
+  without element calls; it is not a way to bypass eligibility checks, a
+  promise of device submission or a check of device health.
+
+The [tone adjustment](../specimens/parallel-compute/tone.vro) composes two
+pointwise steps in one callback, without asking a compiler to fuse two
+submissions. A pipeline that needs to retain buffers across independently
+placed stages is not expressed by repeated host-result calls; use explicit
+residency where available. This contract does not select a resident bulk
+composition API or generic bound syntax for transfer eligibility.
 
 ### Level 2: Explicit GPU kernels and safe async submission
 

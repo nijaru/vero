@@ -3491,7 +3491,9 @@ is not a portable indirect-call proof.
 
 ### Workload and completion controls
 
-The following scenarios test the
+The [tone specimen](specimens/parallel-compute/README.md#tone-adjustment-on-a-cpu-or-gpu)
+checks the selected host-result pointwise route, including capture eligibility and
+observation failure. The following scenarios test the
 [ordinary-code authoring goal](constitution.md#source-and-abstraction)
 without choosing additional APIs:
 

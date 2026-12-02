@@ -150,6 +150,16 @@ uncertain. Existing execution evidence can be reused; this does not require reru
 every language, adding ports, or consulting every model for every spelling change.
 A permitted syntax or reviewer preference is not comparative evidence.
 
+Use the full programs for everyday ergonomics: the [Rust, Go, Zig, Swift and C++
+ports](#read-the-implementations) test distinct approaches to borrowing, buffered
+I/O, allocation, cleanup and abstraction. Start with the tagged standard-library
+API where it solves the task; label separately any external package that supplies
+a capability the standard library does not. For compute, use the
+[host-result image comparison](contracts.md#the-host-result-image-caller) to pick
+between Mojo/MAX's explicit device control, Futhark's array composition and Bend's
+same-program CPU/Metal probe. Reuse those focused results within their actual scope,
+not as evidence that every model supports the whole program.
+
 The [storage, staging and optimization review](contracts.md#storage-staging-and-optimization-review)
 uses the existing Swift/Lean/Koka/Rust routes alongside Perceus and compiler documentation.
 It compares persistent document snapshots and static computation as well as buffer reuse,
@@ -241,7 +251,7 @@ unsettled Vero questions.
 | Elixir [special forms](https://elixir.hexdocs.pm/Kernel.SpecialForms.html) and [local program](elixir/README.md) | with sequencing and stage-specific failure context; rolling documentation, BEAM/macros rather than Vero control or ownership |
 | Ruby [4.0 Proc](https://docs.ruby-lang.org/en/4.0/Proc.html) | Lightweight blocks, lambda/proc arity and return destinations; documentation-only, **no local port or execution** |
 | Swift [closure guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Closures.md), [opaque types](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/OpaqueTypes.md), [typed throws proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), [local program](swift/README.md) | Trailing closures, capture, typed failure modes and stable opaque identity; the local program is not a typed-throws/anonymous-family affine witness, and the guides are rolling |
-| Mojo [local program](mojo/README.md), [evolution/current API review](contracts.md#mojos-evolution-is-part-of-the-comparison) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Historical goals and adopted/released changes versus 1.2.0 source contracts; the October 2024 proposal excludes its future directions. Local 1.1.0 execution remains separate from current source review |
+| Mojo [local program](mojo/README.md), [evolution/current API review](contracts.md#mojos-evolution-is-part-of-the-comparison) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Historical goals and adopted/released changes versus 1.2.0 source contracts; the October 2024 proposal excludes its future directions. Local CPU runs and their versions are recorded separately from source review |
 | Koka [book](https://koka-lang.github.io/koka/doc/book.html), [local program](koka/README.md), and [focused models](probes/README.md) | Effect/handler composition, scoped projections, uniqueness and linear alternatives; select the relevant model and its exact evidence route rather than treating newer syntax as a benefit itself |
 
 For check-only commands, rebuild measurements, ownership diagnostics and compiler

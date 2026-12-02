@@ -488,6 +488,26 @@ whole-language guarantees. No backend, source port or benchmark was run in this 
 | [Slang capabilities](https://shader-slang.org/slang/user-guide/capabilities) | Track operation/target requirements through interfaces, with validation and useful aliases | Target requirements add a real public contract. Capability grammar and private inference do not themselves prove Vero's cleanup legality, host restrictions or concurrent safety |
 | [StableHLO](https://openxla.org/stablehlo) | A shared high-level operation set between ML frameworks and compilers | IR interoperability is not arbitrary source-language portability, accelerator legality of resource payloads or equivalent performance |
 
+#### The host-result image caller
+
+The same [tone-adjustment caller](../docs/specimens/parallel-compute/README.md#tone-adjustment-on-a-cpu-or-gpu)
+needs a host result after applying black-level correction, gain and clipping.
+The useful comparison is where each API moves data and reports completion.
+Source review only; no equivalent image port, timing or failure injection was run.
+
+| Reference | What the caller sees |
+|---|---|
+| Mojo 1.2.0 / MAX [`DeviceContext`](https://github.com/modular/modular/blob/527d069ee11a41ac5320af1f9402db0a66b2b868/max/mojo/max/gpu/host/device_context.mojo) | The accelerator host API uses separate host/device buffers and explicit allocation, copies, kernel enqueue and synchronization. Synchronization can raise. This is a reference for resident/device control, not a guarantee about what storage can be reused after a failed wait. |
+| Futhark 0.25.34 [C API](https://futhark.readthedocs.io/en/v0.25.34/c-api.html#entry-points) | Generated array entry points can compose without retrieving intermediates as host arrays. The caller manages array handles and requests host extraction. On GPU, successful entry-point submission can precede execution failure; the caller must also check synchronization. |
+| [Bend 2.0.37](probes/bend/README.md#native-cpu-and-metal-reduction) | The separate square/reduce probe exercised CPU and forced Metal on the same numeric program. It did not exercise a borrowed host raster, owner recovery or failed asynchronous completion. |
+
+Vero's [host-result pointwise map](../docs/spec/08-concurrency-and-compute.md#mapping-to-a-host-result)
+uses a single explicit placement argument and may stage data. Neither a successful
+submission nor a failed observation permits publishing unready pixels. Turning the
+task into histogram-based remapping distinguishes this convenience from a resident
+pipeline: the second stage needs a global intermediate, not just another pure
+helper in the same per-element callback.
+
 The selected [portable-execution constraints](../docs/spec/08-concurrency-and-compute.md)
 retain ordinary semantics and permit documented automatic placement/transfer within
 admitted library operations. They do not promise arbitrary automatic loop offload,
@@ -506,8 +526,8 @@ model or infer thread safety from Copy. The selected architectural direction is 
 bounded portable bulk operation with ordinary helpers and optional execution policy,
 not arbitrary loop offload. The [four separate admission proofs](../docs/spec/08-concurrency-and-compute.md)
 keep ownership, concurrent access, representation/address accessibility and supported
-operations distinct. Exact APIs, address-space formation and the concurrent memory
-model remain excluded source facilities, not delivered by this selection.
+operations distinct. These source contracts do not qualify a compiler or backend,
+choose a resident bulk composition API, or complete the concurrent memory model.
 
 Closed opt-in operational ceilings are one candidate for restricting operations
 without a general effect-row/handler system. This still costs transitive, generic,
@@ -518,17 +538,10 @@ not just the outer submission helper. These observations establish proof obligat
 rule out shortcuts that miss cleanup effects; they do not constitute a complete ceiling calculus,
 race-freedom proof, backend run or performance result.
 
-The corrected non-device boundary keeps ordinary descriptor acquisition stable:
-known exclusive inputs, typed fields/results and unknown owning inputs all transfer
-a plain exclusive descriptor. Explicit children retain parents, at a forwarding
-ceremony cost. This replaces the earlier context-sensitive reborrow choice, rather
-than preserving its annotation-dependent move/lend distinction. Declaration-visible
-Copy evidence still matters; changing that evidence is not a neutral refactor.
-No lifetime failure retries as ownership acquisition. Immediate aggregate and
-explicit borrowed-capture construction share preparation with calls; only explicit
-direct borrows and borrowed receivers reserve, while computed references remain
-active and nested constructions activate at their own boundaries. The
-[new checked-add capability](../docs/spec/07-numerics-and-text.md#defined-numerics)
+The [selected call-preparation contract](../docs/spec/02-ownership-and-borrowing.md#call-preparation-and-exclusive-reservations)
+distinguishes reborrowing at known exclusive inputs from ordinary descriptor
+acquisition in owning positions. Placement cannot change that argument plan.
+The [checked-add capability](../docs/spec/07-numerics-and-text.md#defined-numerics)
 lets the existing totals body vary width, support non-Copy numeric owners and carry
 implementation-specific errors without a numeric hierarchy or new failure channel.
 Compound assignment retains place-first preparation: the existing resource/update
