@@ -750,9 +750,9 @@ inherit qualification merely because a nearby finite case passes:
 - Printing errors may follow partial output or failed flush after complete output,
   without a retry offset. Progress-bearing writer contracts are not delivered.
 - Earlier Miri runs covered aligned growth, nested owner transfer, Copy slots,
-  zero-sized callbacks, views and argument copies. They were not rerun for current
-  checkpoints and do not execute generated MLIR/reference code. Sanitizers and sustained
-  fuzzing remain unqualified.
+  zero-sized callbacks, views and argument copies. The newer bounded-file Miri
+  check below covers that runtime route only. These checks do not execute
+  generated MLIR/reference code. Sanitizers and sustained fuzzing remain unqualified.
 
 ## Platform evidence
 
@@ -765,10 +765,21 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.6 | Required gates, body-local projection, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| macOS arm64 | 39e6ef1 | Stable 1.100.1 / 23.1.6 | Required gates; named file read and the real bounded UTF-8 records CLI |
+| macOS arm64, earlier matrix | 53bf5b5 | Stable 1.100.1 / 23.1.6 | Required gates, body-local projection, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `39e6ef1`, macOS 26.7.3 arm64 passed 1,420 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and the records
+listing, lookup and project test gates. The named std read reuses the checked
+file operation, adding typed invalid-path rejection and a real UTF-8 document
+entry. Its CLI tests cover empty, exact-limit and oversized files, validation
+before any output, all I/O status variants across the new and existing routes, and
+actual closed stdout. A focused Miri run of the standalone runtime's bounded-file
+check passed on nightly `75a3786af` with filesystem access enabled. Linux was
+not rerun at this checkpoint; no new Linux or full report qualification follows.
 
 At `53bf5b5`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
 passed 1,417 locked workspace tests per profile and the strict workspace,
