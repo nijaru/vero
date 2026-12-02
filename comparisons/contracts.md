@@ -474,24 +474,32 @@ even where callbacks are plain.
 
 ### Whole-buffer and incremental image decoding
 
-The [Vero PGM inspector](../examples/pgm-inspect/README.md) takes the whole
-image as a bounded input. The pinned [Wuffs Netpbm decoder](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/std/netpbm/decode_netpbm.wuffs)
-(`v0.4.0-alpha.12`) supplies a different model: fields carry numeric bounds;
-a short, still-open input suspends the decoder; the same short read on closed
-input is truncation. A later call to the same decode operation can resume it.
-The [decoder guide](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/doc/std/image-decoders.md)
-also distinguishes a suspended decoder from one invalidated by a terminal error.
-The Wuffs side is source-only review, not a matched port.
+The [P5 boundary probe](probes/pgm/README.md) runs the same fixture with the
+current Vero CLI and the pinned
+[Wuffs Netpbm decoder](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/std/netpbm/decode_netpbm.wuffs).
+Current Vero validates a complete file. Wuffs suspends on a short open input,
+resumes the same operation after refill, and turns the same shortage into
+terminal truncation when closed. Its reader cursor identifies unread bytes.
+The two routes accept different P5 subsets and return different results:
+Wuffs writes pixels, the Vero inspector returns statistics. The probe
+compares the shared max-255 fixture and the boundary, not throughput.
 
-Compare on the shared P5 subset at maximum sample value 255 first. Current
-Vero at `f954362` natively reported `3x2`, minimum 10, maximum 121, zero
-highlights, and mode 10 for the six-pixel fixture at that maximum. This does
-not exercise incremental input or run Wuffs. Wuffs also accepts P6 and
-16-bit samples at maximum 65535, but not the intermediate maximum values the
-Vero inspector accepts. The useful next
-edit splits a dimension or comment across two input chunks and closes a stream
-with a truncated raster. It tests explicit cursor/state against decoder
-suspension, not language-wide safety or image throughput.
+For the [intended Vero inspector](../docs/specimens/incremental-pgm/README.md),
+incremental numeric and comment state are small and explicit. A mutable
+scanner avoids passing the histogram back as part of every incomplete
+result. A chunk is borrowed only for one call; then it can be refilled.
+Distinguish three observations: need more bytes, complete image with an unread
+suffix, and terminal failure. Completion can occur exactly at a read boundary
+without proving EOF. A strict wrapper must wait for EOF, whereas a first-image
+caller need not. A reader adapter can compose outside the scanner and preserve
+any unread suffix; this example does not choose a general `Read` contract.
+
+A coroutine could make the header read more linear, but the caller still needs
+the same byte boundary, terminal semantics, and rule against retaining a
+chunk across refill. Here a small explicit scanner retains no data loan, so
+the program does not justify adding suspension syntax or changing ordinary
+error propagation. That choice could differ for a larger parser whose extracted
+helpers need to suspend without manually carrying their control state.
 
 ### Cross-target reuse without a second language
 

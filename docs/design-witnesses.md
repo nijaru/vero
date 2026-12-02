@@ -3321,6 +3321,16 @@ progressed state. Neither implies rollback or puts the item back in the remainin
 iterator. The buffered writer uses a match to validate and apply progress on both
 outcomes.
 
+## Incremental parsing and EOF
+
+The [incremental P5 caller](specimens/incremental-pgm/README.md) consumes chunk
+contents but never keeps a descriptor to a refill buffer. The output must survive
+overwrite of the input backing. Completion on the last byte does not imply EOF.
+A first-image caller preserves its unused suffix; an exact-image caller rejects
+a later byte. An empty open chunk must not turn an unfinished token into a
+truncation error. These are scanner and caller obligations, not a new
+language-wide suspension or standard reader protocol.
+
 ## Buffered completion and external state
 
 Use the [pipeline's completion scenarios](specimens/streaming-pipeline/README.md#completion-policy)

@@ -1,0 +1,215 @@
+# Design-only shared P5 subset (max sample 255), not the hosted inspector CLI.
+
+@derive(Copy)
+enum Field { Width, Height, Maximum }
+@derive(Copy)
+pub enum Phase { Header, Raster }
+@derive(Copy)
+enum State { Reading(Phase), Terminal }
+
+pub enum Error {
+    BadLimit(int),
+    Limit(int),
+    Magic(int),
+    Header(int),
+    Dimensions(int),
+    Maximum(int),
+    Truncated { phase: Phase, at: int },
+    Trailing(int),
+    Closed,
+}
+
+pub struct Summary {
+    pub width: int,
+    pub height: int,
+    pub darkest: u8,
+    pub brightest: u8,
+    pub highlights: int,
+    pub mode: int,
+}
+
+pub enum Step { NeedInput, Image { used: int, summary: Summary } }
+
+pub struct Scanner {
+    state: State,
+    limit: int,
+    offset: int,
+    field: Field,
+    comment: bool,
+    digits: Option[int],
+    width: int,
+    height: int,
+    pending: int,
+    darkest: u8,
+    brightest: u8,
+    highlights: int,
+    counts: Array[int, 256],
+}
+
+fn whitespace(b: u8) -> bool { b == 32 or b == 9 or b == 10 or b == 13 }
+
+impl Scanner {
+    pub fn new(limit: int) -> Result[Self, Error] {
+        if limit < 0 { return Err(.BadLimit(limit)) }
+        Ok(Self {
+            state: .Reading(.Header), limit, offset: 0, field: .Width,
+            comment: false, digits: None, width: 0, height: 0, pending: 0,
+            darkest: 255, brightest: 0, highlights: 0, counts: [0; 256],
+        })
+    }
+
+    fn header(self: mut Self, b: u8, at: int) -> Result[void, Error] {
+        if at < 3 {
+            let valid = match at {
+                0 => b == b'P',
+                1 => b == b'5',
+                _ => whitespace(b),
+            }
+            if not valid { return Err(.Magic(at)) }
+            return Ok(())
+        }
+        if self.comment {
+            if b == 10 { self.comment = false }
+            return Ok(())
+        }
+        if b >= b'0' and b <= b'9' {
+            let old = match self.digits { Some(n) => n, None => 0 }
+            let scaled = old.try_mul(10) catch _ => { return Err(.Header(at)) }
+            let value = scaled.try_add(int.from(b - b'0')) catch _ => {
+                return Err(.Header(at))
+            }
+            self.digits = Some(value)
+            return Ok(())
+        }
+        let Some(value) = self.digits else {
+            if b == b'#' { self.comment = true }
+            else if not whitespace(b) { return Err(.Header(at)) }
+            return Ok(())
+        }
+        if not whitespace(b) { return Err(.Header(at)) }
+        self.digits = None
+        match self.field {
+            .Width => {
+                if value == 0 or value > 16_777_215 { return Err(.Dimensions(at)) }
+                self.width = value
+                self.field = .Height
+            },
+            .Height => {
+                if value == 0 or value > 16_777_215 { return Err(.Dimensions(at)) }
+                self.height = value
+                self.field = .Maximum
+            },
+            .Maximum => {
+                if value != 255 { return Err(.Maximum(at)) }
+                self.pending = self.width.try_mul(self.height) catch _ => {
+                    return Err(.Dimensions(at))
+                }
+                self.state = .Reading(.Raster)
+            },
+        }
+        Ok(())
+    }
+
+    fn pixel(self: mut Self, b: u8) {
+        if b < self.darkest { self.darkest = b }
+        if b > self.brightest { self.brightest = b }
+        if b > 127 { self.highlights += 1 }
+        self.counts[int.from(b)] += 1
+        self.pending -= 1
+    }
+
+    fn summary(self: ref Self) -> Summary {
+        var mode = 0
+        var highest = 0
+        for bin in 0..self.counts.len() {
+            let count = self.counts[bin]
+            if count > highest { mode = bin; highest = count }
+        }
+        Summary {
+            width: self.width, height: self.height, darkest: self.darkest,
+            brightest: self.brightest, highlights: self.highlights, mode,
+        }
+    }
+
+    pub fn feed(self: mut Self, input: ByteView) -> Result[Step, Error] {
+        if let .Terminal = self.state { return Err(.Closed) }
+        var used = 0
+        while used < input.len() {
+            let at = self.offset
+            if at == self.limit {
+                self.state = .Terminal
+                return Err(.Limit(at))
+            }
+            let b = input.at(used)
+            self.offset += 1
+            used += 1
+            match self.state {
+                .Reading(.Header) => {
+                    self.header(b, at) catch error => {
+                        self.state = .Terminal
+                        return Err(error)
+                    }
+                },
+                .Reading(.Raster) => {
+                    self.pixel(b)
+                    if self.pending == 0 {
+                        self.state = .Terminal
+                        return Ok(.Image { used, summary: self.summary() })
+                    }
+                },
+                .Terminal => { return Err(.Closed) },
+            }
+        }
+        Ok(.NeedInput)
+    }
+
+    # EOF after NeedInput is a terminal diagnosis, never successful completion.
+    pub fn end(self: Self) -> Error {
+        match self.state {
+            .Reading(phase) => .Truncated { phase, at: self.offset },
+            .Terminal => .Closed,
+        }
+    }
+}
+
+pub struct Found { pub chunk: int, pub used: int, pub summary: Summary }
+
+pub fn first_image(chunks: ref Slice[ByteView], limit: int) -> Result[Found, Error] {
+    var scanner = Scanner.new(limit)?
+    for chunk in 0..chunks.len() {
+        if let .Image { used, summary } = scanner.feed(chunks[chunk])? {
+            return Ok(Found { chunk, used, summary })
+        }
+    }
+    Err(scanner.end())
+}
+
+pub fn exact_image(chunks: ref Slice[ByteView], limit: int) -> Result[Summary, Error] {
+    let found = first_image(chunks, limit)?
+    if found.used != chunks[found.chunk].len() { return Err(.Trailing(found.chunk)) }
+    for chunk in (found.chunk + 1)..chunks.len() {
+        if chunks[chunk].len() != 0 { return Err(.Trailing(chunk)) }
+    }
+    Ok(found.summary)
+}
+
+fn check() -> Result[bool, Error] {
+    let input = b"P5\n# Six pixels\n03 2\n255\n \n#yAB"
+    let limit = input.len()
+    for cut in 0..=limit {
+        let blocks: Array[ByteView, 3] = [input.slice(0, cut), b"", input.slice(cut, limit)]
+        let actual = exact_image(blocks, limit)?
+        if actual.width != 3 or actual.height != 2 or actual.darkest != 10
+            or actual.brightest != 121 or actual.highlights != 0 or actual.mode != 10 {
+            return Ok(false)
+        }
+    }
+    let joined = b"P5\n# Six pixels\n03 2\n255\n \n#yAB!"
+    let packet: Array[ByteView, 1] = [joined]
+    let found = first_image(packet, limit)?
+    let Err(.Trailing(0)) = exact_image(packet, limit) else { return Ok(false) }
+    let unfinished: Array[ByteView, 2] = [input.slice(0, limit - 1), b""]
+    let Err(.Truncated { phase: .Raster, at }) = exact_image(unfinished, limit)
+        else { return Ok(false) }
+    Ok(found.chunk == 0 and found.used == limit and at == limit - 1)
+}
