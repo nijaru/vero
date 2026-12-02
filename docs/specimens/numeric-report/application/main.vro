@@ -1,4 +1,4 @@
-# Design-only application: configure, load once, compute, write, then flush.
+# Design-only application: configure, load once, compute, write to stdout.
 
 import std.io
 import "../../text-records/document" as records
@@ -8,18 +8,14 @@ enum AppError {
     Configure(policy.BuildError),
     Input(InputError),
     Report { document: records.Document, failure: ReportFailure[io.IoError] },
-    Flush { document: records.Document, summary: Summary, error: io.IoError },
 }
 
 fn main() -> Result[void, AppError] {
     var keep = policy.Plan.from_config([policy.Rule.Minimum(10)]).map_err(.Configure)?
     let document = load_document("records.txt").map_err(.Input)?
     var output = io.stdout()
-    let summary = report_document(document, mut keep, mut output) catch failure => {
+    let _ = report_document(document, mut keep, mut output) catch failure => {
         return Err(.Report { document, failure })
-    }
-    io.Output.flush(mut output) catch error => {
-        return Err(.Flush { document, summary, error })
     }
     Ok(())
 }

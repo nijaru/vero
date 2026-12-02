@@ -1776,6 +1776,17 @@ can represent the same outcomes, but would split that accounting across
 success and error. The convenience `Write` surface stays separate; a stage
 label or arbitrary sink error is not an exact report cursor.
 
+For the ordinary report, Go's [standard streams](https://pkg.go.dev/os@go1.27.4#pkg-variables)
+are file handles; its optional buffer has an explicit Flush. Rust's
+[stdout](https://doc.rust-lang.org/std/io/fn.stdout.html) documents a shared
+buffer and line buffering at a terminal. That convenience makes implicit
+stream work possible. Vero chooses the
+[plain Write boundary](../docs/spec/07-numerics-and-text.md#io-and-formatting)
+for its standard handles: nothing pending in a Vero buffer to complete at
+process return. It can still use an explicitly buffered writer, whose
+completion can report failure in the caller. This is a control/error policy,
+not a measurement of the cost of per-fragment output.
+
 ## Storage, staging, and optimization review
 
 This review combines source/documentation analysis with the native reload/cache

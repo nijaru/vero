@@ -329,6 +329,25 @@ library and checker prerequisites. Broad labels such as Element/coarse hidden wr
 or interface-only DATA are not implementation specifications: identify the missing
 public fact and its producer/consumer before choosing a representation change.
 
+#### Hosted report: qualify the plain route before retry
+
+Use the [report entry](specimens/numeric-report/application/main.vro) and its
+[borrowed writer helper](specimens/numeric-report/application/output.vro) as the
+smallest hosted target. Start with bounded file loading and document traversal.
+Then qualify the continuing closed policy and exact rendering through `Write`.
+Use real stdout and a separate Write-only sink: exact output for two different
+inputs, no output on malformed input, stop on the first write error, and keep
+the actual Summary, Document and continuing policy where their contracts
+promise them. Closed stdout must report an error, not pass as empty output.
+The entry does not need a flush capable sink or an exit-completion fallback.
+
+After that route runs, qualify the [exact-progress caller](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
+with the same formatter and an independently supplied progress sink. Preserve
+whole-report offset and actual writer on failure; distinguish a suffix retry
+from retrying explicit completion, including an error with full acceptance.
+Origin-indexed lending, runtime dispatch, owned-file close policy and accelerator
+work are not dependencies of this report.
+
 ### First-delivery admission
 
 The first usable delivery lets an author build, test, and change a small project

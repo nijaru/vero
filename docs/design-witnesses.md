@@ -3352,6 +3352,16 @@ for the exact traces. The cross-contract controls are:
   completion failure. User-defined destructors still have their ordinary effects.
   Neither returning the buffer nor finding no pending bytes proves retryability.
 
+### Standard output at hosted exit
+
+The [ordinary report entry](specimens/numeric-report/application/main.vro)
+writes to the plain standard stream. Successful return does not schedule
+another output operation. Returning a reporting error does not retry the
+failed write, drain a caller-owned buffer or undo an accepted prefix. A closed
+stdout must report a write refusal on the real entry path. This is not an
+`Output.flush` witness: completion belongs to the explicitly buffered caller
+below.
+
 ### Whole-report acceptance and flush
 
 The [exact hosted report](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)

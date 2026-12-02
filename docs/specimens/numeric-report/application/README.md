@@ -5,8 +5,8 @@ the accepted [language specification](../../../spec/README.md); [current support
 separately records implementation gaps.
 
 [main.vro](main.vro) constructs a policy, loads [records.txt](records.txt) once,
-computes and writes its report, then explicitly flushes the continuing output.
-Success prints exactly `count: 2\nsum: 42\n`. Runtime paths use the process working
+computes and writes its report to stdout. Success prints exactly
+`count: 2\nsum: 42\n`. Runtime paths use the process working
 directory; this fixture assumes that directory is this one. No current compiler
 invocation is claimed.
 
@@ -70,11 +70,11 @@ contrast this with explicit immutable state.
   owner in ReportFailure.Output if writing fails. Summary failure preserves the
   partial result and reaches no output operation. No document transport wrapper
   is needed merely to inspect caller-owned data.
-- main names configuration, input, reporting and flush failures. When main exits
-  on a reporting failure, its application error explicitly owns Document; on flush
-  failure it owns Document and Summary. Retrying completion must use the actual
-  continuing output, not rerun parsing, filtering or formatting. The smaller
-  recoverable_output caller demonstrates the threshold-only convenience.
+- `main` names configuration, input, and reporting failures. Its application
+  error owns the actual Document and the reporting failure. The ordinary
+  stdout route needs only `Write`: there is no exit-time flush that can retry
+  a failed write or add a second completion error. The separate buffered
+  caller below chooses explicit completion on its real continuing output.
 
 These are explicit survivor policies, not transaction or replay promises. Count/Sum
 identify where formatting refused; they are not whole-report byte offsets. An

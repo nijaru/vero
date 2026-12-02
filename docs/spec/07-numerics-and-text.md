@@ -54,7 +54,16 @@ Bytes are never silently treated as text, and byte offsets are never character i
     only for the call; the result does not retain that request.
   - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
 - **Bounded filesystem input:** `std.io.read_file(path, max_bytes)` and `read_stdin(max_bytes)` enforce explicit byte limits, reporting `.TooLarge` before unbounded allocation.
-- **Hosted `main`:** Returns `void`, `i64`, `Result[void, E]`, or `Result[i64, E]`. On normal exit, standard streams flush once; on `Err`, runtime reports the error type/variant to stderr without allocating, cleans up, and exits nonzero.
+- **Standard streams:** Plain `stdout()` and `stderr()` provide `Write`.
+  A successful write has been accepted by the host stream; Vero does not retain
+  a pending standard-stream buffer for later exit cleanup. This does not
+  exclude OS buffering or promise durability. For buffering across calls, use
+  an explicit writer with its own [completion contract](04-control-and-errors.md#explicit-external-completion).
+- **Hosted `main`:** Returns `void`, `i64`, `Result[void, E]`, or
+  `Result[i64, E]`. Returning does not implicitly drain, flush, or retry
+  output, on either success or failure. On `Err`, the runtime reports the
+  error type/variant to stderr without allocating, performs normal cleanup,
+  and exits nonzero. Already accepted output is not undone.
 
 ### Exact write progress
 

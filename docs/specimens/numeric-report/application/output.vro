@@ -1,7 +1,7 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 # Revised for unified ref/mut and call-site implicit exclusive reborrowing.
 
-import std.{io, io.Output}
+import std.io
 import "../../text-records/document" as records
 
 pub enum OutputStage { Count, Sum }
@@ -53,18 +53,4 @@ where F: mut fn(u64) -> bool {
         return Err(.Output { summary, failure })
     }
     Ok(summary)
-}
-
-pub enum OutputError {
-    Report(ReportError[io.IoError]),
-    Flush { summary: Summary, error: io.IoError },
-}
-
-fn recoverable_output() -> Result[void, OutputError] {
-    var output = io.stdout()
-    let summary = report("records.txt", mut output, minimum: 10).map_err(.Report)?
-    output.flush() catch error => {
-        return Err(.Flush { summary, error })
-    }
-    Ok(())
 }
