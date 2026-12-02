@@ -93,12 +93,17 @@ impl FunctionChecker<'_> {
             {
                 let port = Port::Result(path.clone());
                 if let ir::borrowing::Leaf::Family(parameter) = leaf {
-                    families.push((
-                        port,
-                        self.suppliers
-                            .graph_ownership(self.function, parameter, value, &path),
-                        !value.presence.may_contain(&path),
-                    ));
+                    // The sealed step result is verified as a whole on every
+                    // exit before publication. It does not promise an ordinary
+                    // family supplier; callers must apply the joint step.
+                    if self.step_relay().is_none() {
+                        families.push((
+                            port,
+                            self.suppliers
+                                .graph_ownership(self.function, parameter, value, &path),
+                            !value.presence.may_contain(&path),
+                        ));
+                    }
                     continue;
                 }
                 let leaf = leaf.ty();

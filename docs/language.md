@@ -1724,10 +1724,14 @@ fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
 }
 ```
 
-The signature must identify one matching requirement. The helper can make one
-dot call on the original receiver and return the whole outcome unchanged, or
-return `None` without touching the receiver. The same caller contract covers
-both bodies. A named call to the helper must fix a nominal implementation; it
+The signature must identify one matching requirement. Each returning path
+either steps the original receiver once and returns the whole outcome unchanged,
+or returns `None` without stepping. The helper can bind and move the whole
+outcome through local blocks and choose between those paths with a condition.
+A separate no-argument helper returning a scalar or an optional scalar can
+supply the condition; propagating its `None` with `?` must precede the step.
+The relay cannot unpack or discard the step result, use the receiver separately,
+or step in a loop. A named call must fix an implementation; it
 checks both the yielded item's loans and continuing cursor storage. The
 [owning cursor](../tests/fixtures/traits/once/main.vro) and
 [document cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) exercise
@@ -1770,8 +1774,8 @@ helper. Pass the original parameter by its bare name: a step reborrows it and a
 conversion acquires it. Both helpers must select the same requirement with the
 same applied input and result types. Forwarding between two projected `step`
 helpers works; forwarding from `step[I: IntoIterator]` to `pull[I.Iter]` is not
-yet supported. A step that returns `.None` leaves the cursor untouched even
-through another relay.
+yet supported. Only the path that does not call the step leaves the cursor
+untouched. An invoked step can update the cursor and still return `.None`.
 
 Calling both `into_iter` and `next` through bounds in one generic body is not
 yet supported. Other bound calls and function values of these helpers are

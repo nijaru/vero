@@ -548,22 +548,24 @@ pub fn idle[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
     let path = directory.write("text/parsed_reload/forwarded-early.vro", early);
     reject_file(&path, "B002: live loan");
 
-    for redirected in [
-        relay.replace(
-            "return base.step[I](cursor)",
+    for (body, diagnostic) in [
+        (
             "return base.step[I]({ cursor })",
+            "T010: bound method requires a single whole-result relay",
         ),
-        relay.replace(
-            "return base.step[I](cursor)",
+        (
+            "return base.step[I]({ return .None })",
+            "T010: bound method requires a single whole-result relay",
+        ),
+        (
             "let _ = base.step[I](cursor); return base.step[I](cursor)",
+            "T010: unknown family destruction requires an owned whole value",
         ),
     ] {
+        let redirected = relay.replace("return base.step[I](cursor)", body);
         assert_ne!(redirected, relay);
         let path = directory.write("conversion_relay.vro", redirected);
-        reject_file(
-            &path,
-            "T010: bound method requires a single whole-result relay",
-        );
+        reject_file(&path, diagnostic);
     }
 }
 
@@ -825,12 +827,14 @@ fn bound_step_none_can_dispose_an_owner_and_leave_a_resumable_cursor() {
     let directory = Directory::new();
     let source = include_str!("../fixtures/traits/joint_step/pause.vro");
     let binary = directory.build(source, "bound-pause");
-    expect(
-        &Command::new(binary).output().unwrap(),
-        0,
-        b"2\n0\n1\n3\n2\n1\n3\n",
-        b"",
-    );
+    for args in [vec![], vec!["idle"]] {
+        expect(
+            &Command::new(&binary).args(args).output().unwrap(),
+            0,
+            b"2\n0\n1\n3\n2\n1\n3\n",
+            b"",
+        );
+    }
 
     crate::rejected_at(
         r#"
@@ -849,6 +853,42 @@ impl[origin data] Iterator for Cursor[origin data] {
         "B002",
         "live loan",
         "self.remaining = Some(parent)",
+    );
+}
+
+#[test]
+fn bound_step_flow_checks_residual_cleanup_and_excludes_other_receiver_uses() {
+    let setup = r#"
+import std.iter.Iterator
+fn enabled() -> bool { false }
+fn gate() -> Option[int] { .None }
+"#;
+    let relay = |body: &str| {
+        format!("{setup}fn step[I: Iterator](cursor: mut I) -> Option[I.Item] {{\n{body}\n}}")
+    };
+    vero::check_source(&relay(
+        "if enabled() { return cursor.next() }\nlet result = cursor.next()\nresult",
+    ))
+    .unwrap();
+    for (body, operation) in [
+        ("let out = cursor.next()\nlet _ = gate()?\nout", "gate()?"),
+        (
+            "var out = None\nif enabled() { out = cursor.next() }\nif enabled() { out = None }\nout",
+            "out = None }",
+        ),
+    ] {
+        crate::rejected_at(
+            &relay(body),
+            "T010",
+            "unknown family destruction",
+            operation,
+        );
+    }
+    crate::rejected_at(
+        &relay("let _ = ref deref cursor\ncursor.next()"),
+        "T010",
+        "bound step flow",
+        "ref deref cursor",
     );
 }
 
@@ -1110,7 +1150,7 @@ fn main() {
     let idle = forward.replace("(deref self).read()", "let _ = (deref self).read(); None");
     reject(
         &format!("{source}{idle}"),
-        "T010: bound method requires a single whole-result relay",
+        "T010: unknown family destruction requires an owned whole value",
     );
     let no_impl = all.replace(
         "    assert(counter.count == 2)",
@@ -1551,7 +1591,7 @@ fn bound_relay_checks_its_whole_effect_and_the_overrides_public_origins() {
         (
             "unused-two-calls",
             "fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] { let _ = cursor.next(); cursor.next() }",
-            "T010: bound method requires a single whole-result relay",
+            "T010: unknown family destruction requires an owned whole value",
         ),
         (
             "pointer-loses-protocol",

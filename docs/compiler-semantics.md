@@ -1042,7 +1042,12 @@ A supported whole-outcome relay selects a checked requirement from its declared
 signature. The bound invocation uses the requirement's input and result types,
 with its `Self` and associated slots mapped to the relay's rigid binders. Its
 invocation origins open against the relay's declared domain. The prepared call
-must use the original parameter. Header checking
+must use the original parameter. Borrowed step bodies use ordinary checking for
+acquisition and cleanup. A bounded proof over checked operations keeps each
+continuing path's invocation and whole-result source together through locals and
+blocks, and verifies explicit, tail, and admitted propagation exits. It grants
+no ordinary family lineage for an opaque item and does not replay source at the
+caller. The consuming relay still requires exact forwarding. Header checking
 adds the trait declared on an associated member as a requirement on its rigid
 projection slot. A projected step reads the member's checked equality to
 identify the result's sibling slot on the same subject. Its bound dispatch

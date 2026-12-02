@@ -593,6 +593,20 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let header = CallHeader::new(self.program, id, types, origins);
         self.admit_call_contract(&header, prefix, span)?;
+        if let Some(relay) = self.step_relay()
+            && self.program.traits.bound_relays.contains_key(&id)
+        {
+            self.admit_step_forwarding(relay, &header, span)?;
+            return self.prepare_sealed_step(
+                header,
+                Call::Function(id),
+                receiver,
+                args,
+                slots,
+                span,
+                relay,
+            );
+        }
         self.prepared_call(header, Call::Function(id), receiver, args, slots, span)
     }
 

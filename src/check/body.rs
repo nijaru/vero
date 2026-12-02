@@ -358,7 +358,8 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<authority::Draft> {
         self.verify_declared_builtin(&body, span)?;
         self.verify_policy_relay(&body, span)?;
-        // An exact bound relay has no local owners or intervening effects.
+        self.verify_step_flow(&body)?;
+        // An exact consuming relay has no local owners or intervening effects.
         // Its whole outcome and continuing receiver are checked together at
         // concrete calls; don't publish an ordinary opaque-family vacancy.
         if body.ty != Ty::Never && !self.deferred_relay_tail {

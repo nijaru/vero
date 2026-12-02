@@ -1,4 +1,5 @@
 import std.iter.Iterator
+import std.process
 
 struct Ticket[origin data] {
     id: int,
@@ -35,8 +36,37 @@ impl [T] Iterator for Cursor[T] {
     }
 }
 
+fn enabled() -> bool {
+    process.args().len() == 0
+}
+
+fn gate() -> Option[int] {
+    if enabled() {
+        Some(0)
+    } else {
+        .None
+    }
+}
+
 fn pull[I: Iterator](cursor: mut I) -> Option[I.Item] {
-    cursor.next()
+    let result = cursor.next()
+    return result
+}
+
+fn conditional[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    let result = if enabled() {
+        let outcome = cursor.next()
+        outcome
+    } else {
+        .None
+    }
+    result
+}
+
+fn gated[I: Iterator](cursor: mut I) -> Option[I.Item] {
+    let _ = gate()?
+    let outcome = cursor.next()
+    outcome
 }
 
 fn make[origin a](first: mut[a] int, rejected: mut[a] int, last: mut[a] int) -> Cursor[Ticket[origin a]] {
@@ -59,9 +89,25 @@ fn main() -> Result[void, IoError] {
     var b = 0
     var c = 0
     var cursor = make(mut a, mut b, mut c)
-    let first = pull(mut cursor).unwrap()
+    let first = if enabled() {
+        conditional(mut cursor).unwrap()
+    } else {
+        assert(match conditional(mut cursor) {
+                .None => true,
+                _ => false
+            })
+        assert(match gated(mut cursor) {
+                .None => true,
+                _ => false
+            })
+        pull(mut cursor).unwrap()
+    }
     assert(first.id == 1)
-    let paused = pull(mut cursor)
+    let paused = if enabled() {
+        gated(mut cursor)
+    } else {
+        pull(mut cursor)
+    }
     assert(match paused {
             .None => true,
             _ => false

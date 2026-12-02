@@ -1,5 +1,7 @@
 //! A checked requirement plus the original activated receiver is a deferred
 //! whole transition, not an ordinary result with an empty borrowing graph.
+mod flow;
+
 use super::{FunctionChecker, inputs::Operand};
 use crate::{
     ast,
@@ -17,7 +19,7 @@ use crate::{
 };
 
 impl<'a> FunctionChecker<'a> {
-    pub(in crate::check) fn check_bound_relay(
+    pub(in crate::check) fn check_consuming_relay(
         &mut self,
         syntax: &ast::Block,
         relay: BoundRelay,
@@ -57,21 +59,13 @@ impl<'a> FunctionChecker<'a> {
             let header = CallHeader::new(self.program, function, types, origins);
             let original = &self.program.signatures[self.function].params[0].ty;
             let input = header.ty(&header.signature.params[0].ty);
-            let same_input = match (&input, original) {
-                (Ty::Reference { referent: a, .. }, Ty::Reference { referent: b, .. })
-                    if relay.kind == RelayKind::Step =>
-                {
-                    a == b
-                }
-                _ => input == *original,
-            };
-            if target.kind != relay.kind
+            if target.kind != RelayKind::Consume
                 || target.reborrow != relay.reborrow
                 || target.method.trait_id != relay.method.trait_id
                 || target.method.requirement != relay.method.requirement
                 || !matches!(argument.kind, ast::ExprKind::Name(_))
                 || self.flow.local(argument) != Some(0)
-                || !same_input
+                || input != *original
                 || header.ty(&header.signature.result) != *result
             {
                 return Err(relay_limit(call.span));
@@ -92,68 +86,112 @@ impl<'a> FunctionChecker<'a> {
             return Ok(self.relay_tail(syntax.span, value));
         }
         let Some(typing::Call::Bound {
-            method: selected,
+            method,
             receiver: site,
             contract,
             origins,
         }) = self.typing.optional_call(call.span).cloned()
         else {
-            if relay.kind != RelayKind::Step {
-                return Err(relay_limit(call.span));
-            }
-            // An untouched cursor and immediate absence already work for this
-            // signature. Keep that case without granting private-body purity
-            // to callers: the public transition admits either path.
-            let body = self.block(syntax, Some(result))?;
-            let output = match (body.statements.as_slice(), body.tail.as_deref()) {
-                ([], Some(tail)) | ([ir::Stmt::Return(tail)], None) => tail,
-                _ => return Err(relay_limit(call.span)),
-            };
-            if matches!(output.kind, ExprKind::Construct { tag, payload: None }
-                if tag == self.bound_empty_tag(result))
-            {
-                return Ok(body);
-            }
             return Err(relay_limit(call.span));
         };
         let ast::ExprKind::Call { callee, args, .. } = &call.kind else {
             unreachable!("checked bound call site");
         };
-        let ast::ExprKind::Field(receiver, _) = &callee.kind else {
-            return Err(relay_limit(call.span));
-        };
-        let original = if relay.reborrow {
-            let ast::ExprKind::Deref(original) = &receiver.kind else {
-                return Err(relay_limit(call.span));
-            };
-            original.as_ref()
-        } else {
-            receiver.as_ref()
-        };
-        if selected != relay.method || !args.is_empty() || self.flow.local(original) != Some(0) {
+        if method != relay.method || !args.is_empty() {
             return Err(relay_limit(call.span));
         }
         let receiver = self.call_receiver(callee)?;
         let signature = ir::Signature::pointer(&contract);
         let header = CallHeader::pointer(&signature, origins);
-        debug_assert_eq!(header.ty(&signature.result), *result);
         let mut value = self.prepared_call(
             header.defer_relay_effects(),
-            Call::Bound(relay.method),
+            Call::Bound(method),
             Some((receiver, site)),
-            &[],
+            args,
             vec![],
             call.span,
         )?;
         Self::admit_relay_operand(&value, relay)?;
-        let ExprKind::Call { types, origins, .. } = &mut value.kind else {
-            unreachable!("checked bound invocation")
-        };
-        // The edge carries the rigid subject identity, not a second application
-        // of the wrapper itself. Native closure supplies the override arguments.
-        types.clear();
-        origins.clear();
+        Self::erase_bound_call_arguments(&mut value);
         Ok(self.relay_tail(syntax.span, value))
+    }
+
+    pub(super) fn step_relay(&self) -> Option<BoundRelay> {
+        self.program
+            .traits
+            .bound_relays
+            .get(&self.function)
+            .copied()
+            .filter(|relay| relay.kind == RelayKind::Step)
+    }
+
+    pub(super) fn admit_step_forwarding(
+        &self,
+        relay: BoundRelay,
+        header: &CallHeader<'_>,
+        span: Span,
+    ) -> Result<()> {
+        let target = self.program.traits.bound_relays[&header.function()];
+        let signature = &self.program.signatures[self.function];
+        let input = header.ty(&header.signature.params[0].ty);
+        if target.kind != RelayKind::Step
+            || target.reborrow != relay.reborrow
+            || target.method.trait_id != relay.method.trait_id
+            || target.method.requirement != relay.method.requirement
+            || !matches!((&input, &signature.params[0].ty),
+                (Ty::Reference { referent: a, .. }, Ty::Reference { referent: b, .. }) if a == b)
+            || header.ty(&header.signature.result) != signature.result
+        {
+            return Err(relay_limit(span));
+        }
+        Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "checked call operands and relay application"
+    )]
+    pub(super) fn prepare_sealed_step(
+        &mut self,
+        header: CallHeader<'_>,
+        target: Call,
+        receiver: Option<(ir::Expr, Span)>,
+        args: &[ast::Expr],
+        slots: Vec<usize>,
+        span: Span,
+        relay: BoundRelay,
+    ) -> Result<ir::Expr> {
+        if matches!(&target, Call::Bound(method) if *method != relay.method) {
+            return Err(relay_limit(span));
+        }
+        let mut value = self.prepared_call(
+            header.defer_relay_effects(),
+            target,
+            receiver,
+            args,
+            slots,
+            span,
+        )?;
+        Self::admit_relay_operand(&value, relay)?;
+        Self::erase_bound_call_arguments(&mut value);
+        // No ordinary family lineage: this output may only be moved as a
+        // whole outcome and published by the separate checked exit relation.
+        value.borrowing.presence.complete(self.program, &value.ty);
+        Ok(value)
+    }
+
+    fn erase_bound_call_arguments(value: &mut ir::Expr) {
+        if let ExprKind::Call {
+            target: Call::Bound(_),
+            types,
+            origins,
+            ..
+        } = &mut value.kind
+        {
+            // The edge carries the checked subject, not method-local arguments.
+            types.clear();
+            origins.clear();
+        }
     }
 
     fn relay_receiver_type(ty: &Ty, relay: BoundRelay) -> Ty {
@@ -181,7 +219,9 @@ impl<'a> FunctionChecker<'a> {
 
     fn admit_relay_operand(value: &ir::Expr, relay: BoundRelay) -> Result<()> {
         let ExprKind::Call { args, delivery, .. } = &value.kind else {
-            unreachable!("prepared whole relay")
+            // A terminal argument cancels the invocation and leaves a checked
+            // sequence. It supplies no activated original receiver to relay.
+            return Err(relay_limit(value.span));
         };
         let [operand] = args.as_slice() else {
             return Err(relay_limit(value.span));

@@ -8,6 +8,34 @@ use crate::ir::{
 use crate::source::{Result, Span};
 
 impl FunctionChecker<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn bound_step_call(
+        &mut self,
+        callee: &ast::Expr,
+        args: &[ast::Expr],
+        span: Span,
+        method: crate::ir::traits::BoundMethod,
+        receiver_site: Span,
+        contract: &crate::ir::PointerContract,
+        origins: Vec<crate::ir::origins::Origin>,
+    ) -> Result<Expr> {
+        let relay = self
+            .step_relay()
+            .ok_or_else(|| crate::check::traits::relay_limit(span))?;
+        let signature = crate::ir::Signature::pointer(contract);
+        let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+        let receiver = self.call_receiver(callee)?;
+        self.prepare_sealed_step(
+            header,
+            Call::Bound(method),
+            Some((receiver, receiver_site)),
+            args,
+            vec![],
+            span,
+            relay,
+        )
+    }
+
     pub(super) fn constructor(&mut self, span: Span) -> Result<(Tag, Ty, Option<Ty>)> {
         let header = self.typing.constructor(span).clone();
         self.admit_type_use(&header.owner)?;
@@ -41,9 +69,12 @@ impl FunctionChecker<'_> {
             self.admit_type_use(&application)?;
         }
         match facts {
-            // Only the dedicated whole-outcome checker may invoke a bound
-            // producer before its result and receiver effects can be opened.
-            typing::Call::Bound { .. } => Err(crate::check::traits::relay_limit(span)),
+            typing::Call::Bound {
+                method,
+                receiver,
+                contract,
+                origins,
+            } => self.bound_step_call(callee, args, span, method, receiver, &contract, origins),
             typing::Call::DirectBound {
                 method,
                 projected,
