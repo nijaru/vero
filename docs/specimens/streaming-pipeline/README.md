@@ -14,7 +14,7 @@ Start with [the driver](main.vro), then follow the implementations:
 |---|---|
 | [pipeline](pipeline/lib.vro) | Generic filtering/processing, direct consuming capture, repeated accounting callback |
 | [stream](stream/lib.vro) | Length-prefixed input, borrowed frame family, borrowed decoding |
-| [pool](pool/lib.vro) | Generic checkout, automatic return, explicit detachment |
+| [pool](pool/lib.vro) | Generic checkout, explicit release or detachment |
 | [store](store/lib.vro) | Owned row construction, generic fallible insertion, actual refused owner |
 | [io](io/lib.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
 | [collection](collection/lib.vro) | Borrowed-source collection with current-candidate errors and an owned-row insertion callback; a separate application recovery policy |
@@ -24,7 +24,7 @@ Start with [the driver](main.vro), then follow the implementations:
 A packet is one u8 length followed by that many bytes. A valid message has exactly
 two payload bytes: kind and value. Kind 1 with value at least the configured minimum
 is selected. Payloads are borrowed during processing, then explicitly copied into
-owned row storage with Bytes.extend_from_slice; that allocation is not
+owned row storage with `Bytes.try_extend_from_slice`; that allocation is not
 disguised as a zero-copy operation. Full preflight replaces incremental payload
 insertion, so allocator/refusal timing is not claimed identical. Both routes return
 an allocation error or the actual independent owned copy; neither returns partial
@@ -37,10 +37,14 @@ The concrete writer and frame/source implementations use
 Their omitted results keep the same error/progress types and origin-indexed item
 families; no body inference chooses a more convenient owning or static result.
 
-The processor uses ordinary `while let` with explicit `Result` propagation.
-Rejection cleans up the item before the next source call; exhaustion is distinct
-from a read failure. Each `Source` supplies its own error type. The processor and
-collector preserve it in their `Read` case; only `Framed` selects the scratch
+The processor's loop acquires one item, calls `process_frame` with a shared borrow,
+finishes the item, then propagates the saved outcome. The helper decodes once and
+returns a checksum contribution or the actual error, neither borrowing the frame.
+The payload is still live through both accounting calls. Filter rejection contributes
+zero; the item still finishes before the next read. Exhaustion is distinct from a
+read failure, which occurs before there is an item to finish. Each `Source` supplies
+its own error type. The processor and collector preserve it in their `Read` case;
+only `Framed` selects the scratch
 buffer and truncation errors. Neither consumer needs to know that a source uses
 a buffer. The [inline table source](table/lib.vro) exercises the other end of that
 interface: it yields owned two-byte records and has `Error = never`. The same
@@ -80,11 +84,11 @@ This concrete path needs no Work wrapper or split factory. The separate [opaque 
 witness](../../design-witnesses.md#numeric-layout-and-authoring-checks) still qualifies
 public decomposition when callers cannot see an owner's fields.
 
-The Lease invariant is Some throughout observable use; only consuming detach and
-Drop empty it. Returning the descriptor makes the pool reusable, **not** its backing
-buffer independently accessible. That buffer stays borrowed until all actual retainers
-end. Frame decoding lends through the frame borrow, never directly for the embedded
-buffer's longer origin.
+Checkout removes the actual buffer from the pool. Only an explicit release puts
+it back; dropping a lease or frame leaves the pool empty. Release makes the pool
+reusable, **not** its backing buffer independently accessible. That buffer stays
+borrowed until all actual retainers end. Frame decoding lends through the frame
+borrow, never directly for the embedded buffer's longer origin.
 
 ## Expected observations
 
@@ -99,8 +103,9 @@ that native OOM behavior has been qualified.
 | `refused_item` | Policy refusal returns the actual row 20 with payload `[1,20]`; first row retained, audit calls 3, no output emitted | Non-Copy refusal recovery; pending byte 10 is discarded on body failure |
 | `borrowed_refusal` | Zero-capacity policy returns the actual borrowed lease; mutation through it survives its later return to the pool | Generic refusal must not require Copy/static or erase borrowed cleanup |
 | `collection_refusal` | Insert row 10, return actual independent row 20 on Policy refusal, edit it to 21 and continue from frame three into the same List; final rows/payloads 10/21/30 survive scratch overwrite | Consuming an Insert error leaves no candidate payload; source becomes available while actual E/row survives, without replay or replacement collection |
-| `collection_candidate` | Parse retains malformed frame two with WrongLength. The insertion callback ran once for row 10, and its guard has dropped once. After disposing the candidate, the frame count is 2; resuming brings it to 3 and leaves independent rows 10/30 after scratch overwrite | Candidate protection through callback cleanup, source loan survives error delivery, explicit abandonment before producer reuse |
-| `parse_error_returns_buffer` | WrongLength, no stored rows/output; pool can be checked out afterward | Error propagation through a borrowed decode and lexical lease cleanup |
+| `collection_candidate` | Parse retains malformed frame two with WrongLength. The insertion callback ran once for row 10, and its guard has dropped once. After finishing the candidate, the frame count is 2; resuming brings it to 3 and leaves independent rows 10/30 after scratch overwrite | Candidate protection through callback cleanup, source loan survives error delivery, explicit release before producer reuse |
+| `parse_error_returns_buffer` | WrongLength, no stored rows/output; pool can be checked out afterward | Preserve the decode error while explicitly releasing the frame before propagation |
+| `drop_does_not_finish` | Dropping the first frame ends the loan, but the second read reports BufferUnavailable with frame count still 1 | Ordinary destruction does not return checked-out storage |
 | `partial_write_retry` | First drain emits 10 and returns a live buffer containing only 20; retry emits 20 once | Prefix acceptance must not cause resubmission or loss |
 | `error_with_prefix_retry` | A drain error accepts byte 10. With two input bytes, only 20 is retried; with one, nothing is resent. The first call does not flush the sink; retry flushes it once | Full byte acceptance does not turn an error into success or complete a flush |
 | `empty_buffer_retries_flush` | Bytes already emitted; first downstream flush fails; retry calls flush again despite zero pending bytes | Drained does not mean flushed |
@@ -110,7 +115,7 @@ that native OOM behavior has been qualified.
 | `retained_completion(true)` | First drain refuses byte 9; abandoning Pending destroys the guard once and leaves output byte zero | Abandonment must not initiate drain/flush or emit a retained suffix |
 
 The bounded store has a deliberate policy refusal before insertion. Real allocation
-refusal remains the ordinary `List.push` branch, preserving its actual rejected
+refusal remains the ordinary `List.try_push` branch, preserving its actual rejected
 value and cause. The policy fixture tests ownership on refusal; it does **not** inject
 or qualify a native allocator failure. Memory's write allowance causes one short
 write followed by one zero-acceptance error, then permits retry. Flush failures are
@@ -130,16 +135,18 @@ The collection error distinguishes the stage that still owns the current work:
 
 | Error | Current work retained | Caller recovery boundary |
 |---|---|---|
-| Read(cause) | No acquired candidate | No generic retry promise; Framed may already have consumed the length header |
-| Parse { item, cause } | Actual opaque S.Item[origin s] | Inspect or discard the current candidate; its actual source/storage loans remain |
-| Own { item, cause } | Actual candidate, no partial owned row | Retry copying that candidate without calling next again, or discard it |
+| Read(cause) | No acquired candidate | No generic retry promise; the concrete `Framed` source leaves its cursor at the length prefix |
+| Parse { item, cause } | Actual opaque S.Item[origin s] | Inspect the current candidate; its source/storage loans remain until it and any retained views end |
+| Own { item, cause } | Actual candidate, no partial owned row | Retry copying that candidate without calling next again, or finish it to continue |
 | Insert(error) | Exactly what the fixed E retains | The concrete Refused[Row] carries an independent row; arbitrary E need not |
 
 The collector does not return an owned Source beside its source-borrowing item.
-Keeping source and target caller-owned avoids that self-reference. Consuming Insert
-and extracting E leaves no candidate payload, but does not erase actual E dependencies
-or loans published by cleanup. Retry still needs actual source acquisition, not merely
-expiry of a type origin. The callable receives no frame or decoded view, so it does
+Keeping source and target caller-owned avoids that self-reference. Parse and Own
+return before `item.finish()` so the caller can inspect the candidate and finish
+it explicitly. Once the row has been copied, the collector saves the insertion
+outcome and finishes the frame before reporting success or refusal. Insert thus
+has no candidate payload, but its actual E may still retain unrelated dependencies.
+Retry still needs actual source acquisition, not merely expiry of a type origin. The callable receives no frame or decoded view, so it does
 not need the fresh-family predicate relationship required by lending selection.
 Each invocation borrows its environment; the acquired F value cleans up on exit,
 not after each row. Continuing callback state must be borrowed or returned explicitly.
@@ -152,15 +159,18 @@ has ended; its plain shared-view cleanup does not observe the candidate. Ordinar
 acquisition permits returning the whole item, not a view of a dying local slot.
 
 The refusal driver removes the bounded insertion policy with into_items, not by
-reconstructing its accepted prefix. reserve(2) covers the two outer List pushes,
+reconstructing its accepted prefix. `try_reserve(2)` covers the two outer List insertions,
 **not** the separate payload-copy allocation for the final frame. The candidate driver
-abandons its malformed packet, rather than repairing or rereading it. Both overwrite
-the recycled buffer through a fresh lease after source cleanup, requiring unchanged
+inspects and finishes its malformed packet, rather than repairing or rereading it.
+Both overwrite the recycled buffer through a fresh lease after source cleanup, requiring unchanged
 owned payloads. Direct scratch observations follow disposal of that lease and pool.
 The deterministic Parse and Policy paths do not exercise Own's native allocator
 refusal; that branch still needs injected native allocation failure and checking of
-actual candidate/prefix preservation. A scoped handler or terminal error remains
-simpler when no candidate needs to escape.
+actual candidate/prefix preservation. The terminal processor is simpler when no
+candidate needs to escape. A one-shot callback could also hold the outcome across
+finish, but the named helper keeps the work and completion separate without a
+capture list. Unconditional release would consume the candidate the collector
+promises to return.
 
 ## Completion policy
 
@@ -289,8 +299,8 @@ the processing loop must check once under Source/Message, not specialize Framed 
 assume that destroying a wrapper releases all its loans. The core's
 [acquisition/retention argument](../../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness)
 distinguishes borrowed-current-storage children from long children of detached
-owners. `continue` must clean up the current iteration before checking the loop
-condition and acquiring another item.
+owners. When refactoring the loop, dropping an item on `continue` is not a
+substitute for finishing it before the next acquisition.
 
 Selection and processing deliberately share one decoded record. A helper that
 returns only the selected item makes the caller decode it again; `Message.decode`

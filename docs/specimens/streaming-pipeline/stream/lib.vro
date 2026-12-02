@@ -19,6 +19,8 @@ pub struct Record[origin a] {
 
 pub trait Message {
     fn decode(self: ref Self) -> Result[Record, ParseError]
+
+    # Consume the message and return any checked-out storage to its source.
     fn finish(self: Self)
 }
 

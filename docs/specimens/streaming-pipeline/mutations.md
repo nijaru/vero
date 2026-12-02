@@ -17,12 +17,16 @@ Keep each mutation's intended reason distinct from missing implementation suppor
   bounds or destroy the live failed buffer returned for retry. Custom cleanup effects
   remain real; normal scope exit is not an exception or rollback mechanism.
 - Expand each while-let into an explicit loop/match. Preserve rejection cleanup
-  before the backedge, acceptance of the actual item, exhaustion, and function-level
-  error propagation. Neither spelling may retain an extra item or silently swallow
-  an error.
+  before the backedge, the actual item and error on retention paths, exhaustion, and
+  function-level error propagation. Neither spelling may retain an extra item or
+  silently swallow an error.
 - Invoke process through a named generic wrapper, preserving Source/Message,
   Store and callback bounds. Both rejection and acceptance must release the
   current item before reacquisition, without inspecting Framed or Lease.
+- Inline `process_frame` back into `process`. Finish on success, filter rejection,
+  decode/copy/insert/write failure, always after the last use of the decoded payload
+  and before another read or giving the error to the caller. Do not move `?` onto
+  the call to `process_frame`: its error would leave before explicit finish.
 - Try extracting selection into a helper that returns the actual accepted item.
   This is a separate lending interface: qualify that opaque family-item return
   independently. Do not claim it preserves the pipeline's effects if the caller
@@ -71,8 +75,10 @@ family binder or Copy/static bound merely to admit this callback.
 In process, acquire another source item and then decode the first item again before
 ending it. The first lease still retains the receiver/storage loan. Runtime indexes,
 only one checkout actually succeeding, or a declared common origin cannot prove
-permission for that second whole-source borrow. Explicitly dispose the first item
-before borrowing again to recover the original streaming behavior.
+permission for that second whole-source borrow. Finish the first item before
+borrowing again to recover the original streaming behavior. Dropping a concrete
+Frame instead can end the loan but leaves its pool empty; the next valid read
+then reports `BufferUnavailable`.
 
 ### Erase a retained collection candidate
 
@@ -180,15 +186,15 @@ well-formedness constraints, not just the printed input/output shapes or one cal
   allocator injection remains required, not a deterministic parse-error substitute.
 - Keep a malformed collection candidate across insertion-environment cleanup. The
   guard counter is 1, insertion calls 1 and prefix row 10 remains; inspect WrongLength,
-  then explicitly dispose the candidate before continuing to row 30. The body has not
+  then explicitly finish the candidate before continuing to row 30. The body has not
   silently skipped, repaired or reread the failing frame.
 - Refuse insertion with actual row 20, consume Insert and keep that row while reading
   source progress. Remove the policy wrapper, edit actual row/payload to 21, insert it
   before resuming the tail, and overwrite recycled scratch without changing any owned
   payload. Outer-list reservation does not prepay later per-row payload copies.
 - Set the store limit to zero for an independently borrowed Lease, as borrowed_refusal
-  does. Recover and use the actual lease, then destroy the refusal/store before trying
-  the pool again. A nonstatic owner must not become Copy or static to cross refusal.
+  does. Recover, use, and explicitly release the actual lease before trying the pool
+  again. A nonstatic owner must not become Copy or static to cross refusal.
 - Process more selected frames than fit the output buffer, then force a body error.
   Already emitted prefixes remain; pending bytes are discarded. No output rollback
   or implicit flush is permitted. Statistics distinguish storage/output acceptance

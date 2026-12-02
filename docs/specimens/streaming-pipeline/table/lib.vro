@@ -10,6 +10,8 @@ impl stream.Message for Pair {
             kind: self.bytes[0], value: self.bytes[1], payload: self.bytes.view(),
         })
     }
+
+    fn finish(self: Self) {}
 }
 
 pub struct Table[const N: int] { rows: Array[Array[u8, 2], N], next_row: int }

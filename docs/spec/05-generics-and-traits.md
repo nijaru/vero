@@ -66,7 +66,14 @@ impl[I: Iterator] IntoIterator for I {
   values on each exit, including when a later step returns `None` while an
   earlier item is live. The [loan retention rules](02-ownership-and-borrowing.md#loan-retention-across-interfaces)
   apply to both the result and the updated cursor.
-- `Lender.Item[origin a]` borrows from `self` for the current step (enabling zero-copy line/buffer reuse). Generic lending selectors (like `find_lending`) quantify predicates over the full fresh domain `for[origin call where L: origin call] mut fn(ref L.Item[origin call]) -> bool` so a false predicate cannot retain a borrowed candidate across steps; rejected candidates complete cleanup before the next borrow.
+- `Lender.Item[origin a]` borrows from `self` for the current step (enabling
+  zero-copy line/buffer reuse). Generic lending selectors like `find_lending`
+  quantify predicates over the full fresh domain
+  `for[origin call where L: origin call] mut fn(ref L.Item[origin call]) -> bool`
+  so a false predicate cannot retain a borrowed candidate across steps. A generic
+  selector destroys rejected candidates before the next borrow; it does not
+  fulfill a separate release protocol. If continuing requires returning a
+  checked-out owner, use an explicit release or a release-aware API.
 
 ### Plain and callback-fallible algorithms
 

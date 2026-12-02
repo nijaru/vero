@@ -62,6 +62,13 @@ Custom destructors implement `trait Drop { fn drop(self: mut Self) }`. Custom `D
 - Every call from `drop` is checked transitively across all surviving writable reach—including `mut` references, owned arguments with embedded `mut` fields, interior-mutability handles (`BorrowCell`/`Mutex`), and indirect/erased calls (`dyn`/closures). If surviving writable reach cannot be statically bounded as borrow-free, the call rejects.
 - **Why:** Eliminating arbitrary loan publication from `Drop` keeps the borrow checker modular and fast—destruction never invents new cross-slot loan correlations after a carrier dies.
 - **Pool/lease pattern and ordinary call loan retention:** Returning a resource to a pool is an explicit operation (`lease.release()` or a scoped helper `pool.with_lease(...)`), reinforced with `@must_use` on `Lease` (or resident-buffer lending where the pool retains ownership). For ordinary calls—including consuming receivers such as `Lease.release(self: Self) -> void`—the caller conservatively retains loans of any inputs that could have been written into surviving writable reach (e.g., releasing a `Lease` carrying `mut b` into `Pool[mut int]` releases the loan on the pool while retaining `b`'s loan inside the pool). Returning `void` or consuming a carrier never erases loans stored in surviving state.
+- **Scoped release:** A library helper can hold the owner, lend it to a body, save
+  the body's outcome, release the owner, then deliver that outcome. A returned
+  `Err` is an ordinary outcome: release occurs before the caller propagates it.
+  The outcome cannot retain access incompatible with release, such as a fresh
+  borrow of the helper's local owner. A recovery API that returns the actual
+  still-held owner on failure must leave it uncompleted on that path. A trap
+  still does not unwind.
 
 ```vero
 @must_use

@@ -33,9 +33,9 @@ fn collection_refusal() -> bool {
     refused.value = 21
     refused.payload[1] = 21
     var items = rows.into_items()
-    if let Err(_) = items.reserve(2) { return false }
-    if let Err(_) = items.push(refused) { return false }
-    if let Err(_) = collection.run(mut source, fn[mut items](row) { items.push(row) }) {
+    if let Err(_) = items.try_reserve(2) { return false }
+    if let Err(_) = items.try_push(refused) { return false }
+    if let Err(_) = collection.run(mut source, fn[mut items](row) { items.try_push(row) }) {
         return false
     }
     let frames = source.frames()
@@ -43,7 +43,7 @@ fn collection_refusal() -> bool {
     var lease = buffers.checkout().unwrap()
     (deref lease.get_mut())[0] = 99
     (deref lease.get_mut())[1] = 99
-    let _ = lease
+    lease.release()
     let _ = buffers
     (before == 2 and frames == 3 and items.len() == 3
         and items.get(0).unwrap().value == 10 and items.get(0).unwrap().payload[1] == 10
@@ -64,7 +64,7 @@ fn collection_candidate() -> bool {
     let item = match collection.run(mut source, fn[guard, mut rows, mut calls](row) {
         let _ = ref guard
         calls += 1
-        rows.push(row)
+        rows.try_push(row)
     }) {
         Err(collection.Error.Parse { item, cause: stream.ParseError.WrongLength }) => { item },
         _ => { return false }
@@ -75,9 +75,9 @@ fn collection_candidate() -> bool {
     }
     let held = (retained and callback_drops == 1 and calls == 1 and rows.len() == 1
         and rows.get(0).unwrap().payload[1] == 10)
-    let _ = item
+    item.finish()
     let before = source.frames()
-    if let Err(_) = collection.run(mut source, fn[mut rows](row) { rows.push(row) }) {
+    if let Err(_) = collection.run(mut source, fn[mut rows](row) { rows.try_push(row) }) {
         return false
     }
     let frames = source.frames()
@@ -85,7 +85,7 @@ fn collection_candidate() -> bool {
     var lease = buffers.checkout().unwrap()
     (deref lease.get_mut())[0] = 99
     (deref lease.get_mut())[1] = 99
-    let _ = lease
+    lease.release()
     let _ = buffers
     (held and before == 2 and frames == 3 and rows.len() == 2
         and rows.get(0).unwrap().payload[1] == 10 and rows.get(1).unwrap().payload[1] == 30
@@ -124,11 +124,11 @@ fn success() -> bool {
 
     var first = buffers.checkout().unwrap()
     (deref first.get_mut())[3] = 99
-    let _ = first
+    first.release()
 
     let second = buffers.checkout().unwrap()
     let reused = second.get().view()[3] == 99
-    let _ = second
+    second.release()
 
     let _ = buffers
 
@@ -164,8 +164,7 @@ fn refused_item() -> bool {
         and processor.stats().accepted == 1 and processor.audit_calls() == 3)
 
     let _ = processor
-    let lease = buffers.checkout().unwrap()
-    let _ = lease
+    buffers.checkout().unwrap().release()
 
     valid
 }
@@ -182,12 +181,12 @@ fn borrowed_refusal() -> bool {
     }
 
     (deref lease.get_mut())[0] = 7
-    let _ = lease
+    lease.release()
     let _ = target
 
     let again = buffers.checkout().unwrap()
     let reused = again.get().view()[0] == 7
-    let _ = again
+    again.release()
 
     reused
 }
@@ -212,8 +211,7 @@ fn parse_error_returns_buffer() -> bool {
     let valid = rejected and rows.items().len() == 0 and bytes[0] == 0
 
     let _ = processor
-    let lease = buffers.checkout().unwrap()
-    let _ = lease
+    buffers.checkout().unwrap().release()
 
     valid
 }
@@ -427,9 +425,20 @@ fn oversized_frame_keeps_boundary() -> bool {
     let frames = source.frames()
     let _ = source
     let Some(lease) = buffers.checkout() else { return false }
-    let _ = lease
+    lease.release()
     let _ = buffers
     frames == 0 and scratch[0] == 99 and scratch[3] == 99
+}
+
+fn drop_does_not_finish() -> bool {
+    var scratch: Array[u8, 4] = [0; 4]
+    var buffers = pool.Pool.new(scratch.view_mut())
+    var source = stream.Framed.new(b"\x02\x01\x0a\x02\x01\x14", mut buffers)
+
+    let Some(frame) = source.next().unwrap() else { return false }
+    drop(frame)
+    let Err(stream.ReadError.BufferUnavailable) = source.next() else { return false }
+    source.frames() == 1
 }
 
 fn process_table() -> bool {
@@ -477,6 +486,7 @@ fn retry_refused_byte_without_reinserting() -> bool {
 fn main() -> i64 {
     if (success() and process_table() and retry_refused_byte_without_reinserting() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and truncated_read_keeps_boundary() and oversized_frame_keeps_boundary()
+        and drop_does_not_finish()
         and partial_write_retry() and error_with_prefix_retry(1) and error_with_prefix_retry(2)
         and empty_buffer_retries_flush()
         and completion_failure_destroys_success() and retained_pipeline()

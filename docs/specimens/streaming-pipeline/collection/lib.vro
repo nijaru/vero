@@ -22,7 +22,9 @@ where F: mut fn(store.Row) -> Result[void, E] {
         let row = store.own(ref record) catch cause => {
             return Err(Error.Own { item, cause })
         }
-        insert(row).map_err(.Insert)?
+        let outcome = insert(row)
+        item.finish()
+        outcome.map_err(.Insert)?
     }
     Ok(())
 }

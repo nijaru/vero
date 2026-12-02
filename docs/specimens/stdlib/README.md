@@ -291,17 +291,22 @@ after wrapper disposal. No new HKT or predicate protocol is needed. A caller wan
 only the cause must explicitly discard the item; resource recovery is not implicit.
 For a plain predicate, `(never, Item)` is publicly uninhabited; the explicit normalizer
 and ordinary ? therefore complete as Option[Item] without fabricating an error. False candidates
-undergo complete cleanup before retry; accepted/error items retain their actual
-invariant family and source loans. Exclusive-inner data inspected through ref Loan
+undergo ordinary destruction before retry; accepted/error items retain their actual
+invariant family and source loans. Destruction does not perform a separate release
+operation. These selectors suit the resident scratch lenders here: dropping a loan
+ends access to storage the lender still owns. A source that checks ownership out
+of a pool needs an explicit completion policy, like the streaming pipeline.
+Exclusive-inner data inspected through ref Loan
 does not acquire a longer origin merely because the outer item can be returned.
 
 A persistent filtered Lender has different requirements: its predicate must work
 at fresh invocation origins, and items retain its actual wrapper/storage lease.
 It cannot replace a free selector whose temporary predicate/configuration ends
 before the selected item. This is not a prohibition on persistent lending adapters;
-a generic consumer needing one would earn a separate composition case. The existing
-[fallible pipeline selector](../streaming-pipeline/pipeline/lib.vro) still returns actual
-frames with read/parse errors. It is not replaced with a pure Lender or a count loop.
+a generic consumer needing one would earn a separate composition case. The
+[fallible pipeline collector](../streaming-pipeline/collection/lib.vro) distinguishes
+read errors with no candidate from parse or copy errors with an actual frame. It
+is not replaced with a pure Lender or a count loop.
 
 ### Iterator caller outcomes
 
