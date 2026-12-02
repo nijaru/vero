@@ -159,7 +159,9 @@ where the provider set is open.
 
 The [image report](image_report.vro) replaces the grayscale CLI's interleaved
 byte and integer writes with one `print_to` call. The write-only sink gets the
-same bytes: `3x2\nmin 10\nmax 121\nhighlights 3\nmode 10\n`. The small `Dimensions`
+same bytes: `3x2\nmin 10\nmax 121\nhighlights 3\nmode 10\n`. The fixture computes
+its mode from the sample histogram, reading each frequency once by bin index.
+The small `Dimensions`
 formatter makes `3x2` reusable; a report without a shared dimensions type could
 pass `width, "x", height` directly. `sep: ""` respects the punctuation and the
 default `end` supplies the final LF. No owned text is needed just to write it.

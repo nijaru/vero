@@ -308,6 +308,39 @@ a generic consumer needing one would earn a separate composition case. The
 read errors with no candidate from parse or copy errors with an actual frame. It
 is not replaced with a pure Lender or a count loop.
 
+### Borrowed scalars and descriptor edits
+
+The [image report's modal scan](../numeric-report/application/image_report.vro)
+needs the bin index for its result. Iterating those indexes and reading
+`let frequency = counts[bin]` takes one scalar snapshot; it removes the separate
+index counter and repeated `deref` of the reference-yielding loop. Both scans
+choose the lowest bin on a tie. This works because the elements are `int`, not
+because indexing copies arbitrary borrowed values.
+
+The [log counter](../../../examples/log-summary/app/main.vro) instead obtains a
+borrow of the actual entry. `deref count += 1` changes that entry, not a snapshot.
+The [CSV sum](../../../examples/csv-report/summary/report.vro) reads the old value
+and commits the checked result only on success. A repeated `deref` there buys a
+visible distinction between reading and committing; it is not required to make
+an owning `int` value writable.
+
+`edit_checked_out_reference` grows the release example into a pool of
+exclusive descriptors. With `slot: mut mut int`, `deref slot = mut second`
+changes what the pool will lend next. `deref deref slot += 3` updates the current
+integer instead. Changing only `get_mut()` to `get()` must reject either write:
+walking another layer cannot undo shared access. Replacing the slot with a
+reference to an inner block's integer also rejects if that integer dies before
+the pool is used again. Ordinary lookup or closure capture must not erase these
+layers or their loans.
+
+One-layer scalar operator projection would make the log increment shorter, but
+not the descriptor edit or the need for the bin index. It would make `+=` target
+an integer while `=` targets the descriptor, and force a different spelling on
+extracting the same operation over a rigid type parameter. Unrestricted projection
+also changes the candidate for the existing [borrowed `Add`](../numeric-report/operators/lib.vro).
+Retain explicit whole-referent selection here; the language can revisit narrower
+shorthand if a larger program shows a material recurring cost.
+
 ### Iterator caller outcomes
 
 These are design obligations, not execution results:
@@ -318,6 +351,7 @@ These are design obligations, not execution results:
 | `repeated_call_inputs` | Direct/pointer/generic/pipe reborrows and final transfer reach 19; tuple-field reborrows then transfers reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
 | `known_input_storage` | Explicit children in value positions and implicit reborrows at known constructor inputs preserve parent reuse; scalar 7 and array [3,5] | Ordinary acquisition versus explicit lending, active non-call views and no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
+| `edit_checked_out_reference` | First scalar becomes 12, descriptor replacement selects the second, then the next checkout sees 23; after release and pool disposal, the two scalars are 12 and 23 | Nested scalar mutation versus descriptor replacement and actual resource return |
 | `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
 | `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus value-rest scalar snapshot, public shared-input target selection, affine mut items independent of metadata |
 | `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |

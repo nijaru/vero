@@ -22,6 +22,20 @@ struct ImageReport {
     most_common: int,
 }
 
+# The bin index is part of the result. `counts` is the nonempty PGM histogram.
+fn modal_sample(counts: ref Slice[int]) -> int {
+    var best_bin = 0
+    var best_frequency = 0
+    for bin in 0..counts.len() {
+        let frequency = counts[bin]
+        if frequency > best_frequency {
+            best_bin = bin
+            best_frequency = frequency
+        }
+    }
+    best_bin
+}
+
 fn write_image_report[W: io.Write](output: mut W, image: ref ImageReport) -> Result[void, W.Error] {
     print_to(output,
         image.size,

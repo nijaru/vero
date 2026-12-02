@@ -29,7 +29,13 @@ There are no separate `ref x: T` / `mut x: T` parameter-mode spellings and no no
 - `ref place` and `mut place` form one reference layer; `deref r` accesses one referent layer.
 - Borrowing a non-place expression (`ref make_value()`, `mut make_value()`) stores it in an anonymous owner scoped to the enclosing full expression, then borrows that owner.
 - **Auto-projection:** Field access (`r.field`), built-in indexing (`xs[i]`), and borrowed method receivers (`r.len()`, `r.push(v)`) automatically follow safe reference layers without explicit `deref`. They preserve shared clamping (never granting exclusive access through a `ref` shell) and never extract affine values out of borrowed storage.
-- Whole-referent scalar operations use explicit `deref` (`deref count += 1`, `deref a + deref b`). Assignment to a writable descriptor slot (`var p: mut T; p = q`) rebinds the descriptor; `deref p = value` overwrites the referent.
+- Whole-referent scalar operations use explicit `deref` (`deref count += 1`,
+  `deref a + deref b`). A bare reference operand still has its reference type;
+  operator selection does not search for a referent operator after a type or
+  access failure. A value read of `deref p` needs Copy on the selected target
+  and preserves any loans that target itself carries. Assignment to a writable
+  descriptor slot (`var p: mut T; p = q`) rebinds the descriptor; `deref p = value`
+  overwrites one referent layer.
 
 ## Borrowing at call sites and implicit exclusive reborrowing
 

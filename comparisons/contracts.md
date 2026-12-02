@@ -120,17 +120,14 @@ annotation was compiled.
   only a character-count difference. This corpus does not compare a Vero reborrowing
   alternative under the same reservation contract. Automatic reborrowing of an
   existing reference and borrowing an owner are separate policies; neither inherently
-  requires giving up direct-call reservations. Vero selects
-  [bounded shared-input borrowing and target bindings](../docs/spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing),
-  with explicit exclusive children. Ordinary owning positions copy under declared
-  Copy evidence or move; a known mut input does not silently reborrow. The
-  [iterator source](../docs/specimens/stdlib/iteration/lib.vro) shares the same target
-  through explicit children in direct, pointer, generic and pipe inputs. This costs
-  repeated forwarding markers but keeps descriptor transport stable under redundant
-  annotations and concrete/generic refactors with the same Copy evidence. This is
-  a source-contract refinement, not measured runtime or authoring improvement and
-  not compiler qualification; shorter spelling does not erase access or lifetime
-  obligations.
+  requires giving up direct-call reservations. Vero uses
+  [bounded, signature-directed borrowing](../docs/spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing):
+  a known exclusive input reborrows an existing exclusive descriptor place, but
+  borrowing an owner exclusively still requires `mut` outside a method receiver.
+  The [iterator source](../docs/specimens/stdlib/iteration/lib.vro) forwards the
+  same target through direct, pointer, generic and pipe calls. Ordinary owning
+  bindings, captures and unfixed generic arguments still copy or move the descriptor.
+  This is a source comparison, not measured authoring or execution evidence.
 - **Linearity is not borrowing.** Bend 2, Granule and Linear Haskell execute
   selection/refusal with single-owner values and no reference type. Inspection
   consumes or rebuilds values; retained views, lease invalidation, in-place recovery
@@ -738,107 +735,40 @@ pinned release/source boundaries before extending these observations to later AP
 
 #### Vero's selected boundary
 
-Vero selects borrowed target bindings plus bounded adjustment at independently
-known shared inputs, with explicit exclusive children. The [semantic owner](../docs/spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
-defines type-plan selection, inference, temporary lifetime and access checking.
-An owned value can feed a declared shared input without repeating ref; a borrowed
-target name supports ordinary target operations without repeated deref. Plain
-reference-valued bindings still preserve descriptors. This is not adoption of
-another language's parameter defaults, reference restrictions, copying hooks or
-destruction policy, nor universal transparent target-value acquisition.
+The [ownership chapter](../docs/spec/02-ownership-and-borrowing.md) is the
+semantic owner. The earlier evaluation used separate target-binding spellings
+and required explicit exclusive children even at known call inputs. That
+variant is superseded. Vero now binds first-class descriptor values. Fields,
+indexing and borrowed receivers project through them; bare scalar operations
+use an explicit `deref`. The [numeric operators](../docs/specimens/numeric-report/operators/lib.vro)
+exercise a real `Add` implementation on shared references, distinct from an
+owning `Add` that can return the refused number.
 
-Transparent access does not alone settle ordinary value acquisition:
+Vero and Rust both reborrow at selected call sites; their scope and preparation
+rules are not identical. For Rust, the [two-phase guide](https://github.com/rust-lang/rustc-dev-guide/blob/bc3f08932e050f20114773c68ee5e616f796051d/src/borrow-check/two-phase-borrows.md)
+(primary revision bc3f089, checked 2026-11-16) identifies implicit mutable
+receivers, mutable argument reborrows and overloaded compound assignment as
+two-phase candidates, not explicit `&mut`. In Vero, a known exclusive input
+also accepts an explicit borrow of owned storage as a direct reservation.
+A computed reference does not reserve, and an opaque by-value input cannot
+insert a reborrow based on a later specialization. See the
+[closure controls](../docs/specimens/closures/README.md) for observable
+differences among lending, acquisition and capture.
 
-- **Target-value acquisition** makes a borrowed target name behave like other
-  value names. A scalar snapshot can outlive its source loan. In a model with
-  copyable managed owners, a copy instead retains the backing; copying a borrowed
-  view preserves its original loans. Vero's managed owners use explicit sharing.
-  Acquiring an affine target through a borrow must reject, not clone it. Reference
-  transport and metadata replacement then need an explicit regular route. Otherwise
-  simpler scalar code is purchased with accidental copying or awkward forwarding.
-- **Reference-value acquisition** preserves reference type and identity through
-  inferred bindings, value captures and generic helpers. It avoids an implicit
-  target snapshot, but retaining an alias can prolong borrowing or backing storage;
-  explicit target selection may still be needed for an independent value. Target
-  mutation and descriptor replacement must not become ambiguous as convenience is
-  added. Rust's ordinary reference bindings and move captures illustrate this side;
-  its ordinary closure captures separately infer borrowing.
+The [borrowed scalar review](../docs/specimens/stdlib/README.md#borrowed-scalars-and-descriptor-edits)
+compares an indexed histogram, an actual borrowed map counter and a pool that
+holds an exclusive reference as its item. Snapshot and alias are not
+interchangeable. An integer snapshot can finish its loan; a copied shared
+descriptor retains the actual backing. Neither a type annotation nor a
+failed operator/access check selects a different layer.
 
-Neither policy makes a value copy a deep copy, proves it cheap, or makes an unknown
-T reference-shaped during specialization. A reference-returning helper must compose
-with its inline expression under the selected access rules. Bindings, call operands,
-operators, captures and returned values need one specified adjustment policy, not
-independent conveniences chosen after permission checking fails. The acquisition
-choice preserves reference values in unannotated bindings, explicit value captures
-and unfixed generic identity, with target bindings for convenient target access.
-Independently known shared inputs select bounded views at calls, typed fields/initializers
-and results. Exclusive descriptor inputs acquire ordinarily at those same sites;
-explicit child requests lend, while explicit move also forces transfer for Copy
-values. This keeps reference acquisition and retained loans distinct from copying a target. An int annotation or generic fallback
-is not a snapshot request and cannot silently read through a reference.
-
-A shorthand trait override inherits the declared binding form, not a form guessed
-from the substituted type. The [numeric operators](../docs/specimens/numeric-report/operators/lib.vro)
-can compare the scalar target directly in `Equal`, yet their owning `Add` on
-reference types still receives actual descriptors. This simplifies the body without
-adding an implicit exclusive reborrow or changing call sites. The inherited form
-is an interface fact for implementors, even when callers see the same types.
-
-For exclusive call borrowing, an explicit mut request has a narrower benefit than
-memory safety: it exposes authority at the call site and makes an input-access
-change visible during review. A signature-directed borrow can be equally statically
-safe and requires fewer markers. Both require the same loan checks. Vero requires
-a visible request for exclusive children outside borrowed receiver adjustment,
-including children of descriptors already carrying that authority. Owning Self uses
-ordinary acquisition even when Self is a reference. Explicit move, ordinary value
-acquisition and borrowed dot-receiver adjustment retain their distinct plans.
-No mut marker proves purity, nonallocation or actual mutation.
-This is a readability/correctness trade-off for human and generated code, not a
-measured agent-success or runtime-performance result.
-
-The selected boundary removes that context-sensitive acquisition cost: let q=parent
-and let q:mut T=parent both transfer. let mut q:T=parent instead visibly requests a
-child. The [generic once producer](../docs/design-witnesses.md#closures-and-opaque-adapters)
-and a concrete exclusive-reference producer both consume an owned descriptor capture
-on plain return; explicit borrowing instead lends with the real invocation lease.
-This stability is conditional on equal declaration-visible Copy evidence, not all
-annotations or generic refactors. It restores routine exclusive-forwarding ceremony
-while keeping bounded shared views and borrowed receiver convenience.
-
-Rust's contextual reborrowing remains a serious alternative: it makes descriptor
-forwarding and repeated calls concise, including through known function-pointer
-inputs. Its inference-sensitive distinction between an independently known mutable
-reference input and operand-inferred generic T adds special cases to acquisition;
-Vero chooses stable ordinary Copy-or-Move instead, not a claim that inference is
-inherently bad. The [rustc two-phase guide](https://github.com/rust-lang/rustc-dev-guide/blob/bc3f08932e050f20114773c68ee5e616f796051d/src/borrow-check/two-phase-borrows.md)
-(primary revision bc3f089, checked 2026-11-16) lists implicit mutable receiver borrows,
-mutable argument reborrows and overloaded compound assignment, not written &mut or
-ref mut borrows. Thus Rust is not receiver-only. Vero's explicit direct borrow and
-construction reservations are a separate eligibility choice, not a consequence of
-removing contextual reborrowing.
-
-The 2026-11-16 correction instead removes two avoidable costs without changing ordinary
-value capture: inferred unique-immutable borrowing permits helper extraction through
-an immutable exclusive descriptor, while immediate literals and explicit borrowed
-captures share call-style preparation. Assignment RHS, declaration defaults and
-independently expected aggregate components retain ordinary acquisition or explicit
-borrow requests; expected exclusive types do not manufacture children.
-The [complete closure callers](../docs/specimens/closures/README.md) own the combined
-observations; [negative controls](../docs/design-witnesses.md#borrowed-descriptor-capture-controls)
-retain shared clamps, real source/invocation leases, metadata writability and
-non-Copy environments. Inferred captures acquire immediately, and computed/nested
-references do not tunnel reservations. No checking, native execution or performance
-qualification follows from this adopted design correction.
-
-The combined iterator/resource controls remain qualification obligations, not a new
-benchmark: target mutation; binding a snapshot versus retaining an alias; generic
-identity and helper extraction; capture acquisition; stored reference replacement;
-and a predicate inspecting an exclusive-reference item without acquiring it.
-Reference-returning calls must compose with both direct expressions and named
-bindings under the same public input contract. The plan is selected by type before
-access checking, preserving opaque and rigid generic inputs and ordinary owned T
-without Copy. Broader transparent operators or implicit target snapshots remain
-unchosen alternatives, not additional interpretations of this boundary.
+One-layer scalar operator projection would shorten some updates without changing
+descriptor transport. It would still distinguish `p += 1` (referent) from
+`p = q` (descriptor), and make a concrete scalar behave differently after
+extraction to a rigid type parameter or nominal replacement. Unrestricted
+projection also interferes with existing operators on reference types. The
+selected source keeps explicit target selection; broader projection remains
+unchosen. This is not an empirical comparison of the languages' authoring cost.
 
 Any selected shorthand must preserve actual shared clamping, parent suspension,
 descriptor-storage leases and cleanup publication. Neither a marker nor its omission

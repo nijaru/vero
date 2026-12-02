@@ -3,6 +3,7 @@
 import "../iter"
 import "../../row-store/cursor"
 import "../../row-store/watch"
+import "../../streaming-pipeline/pool"
 
 fn large(value: ref i64, minimum: i64) -> bool { deref value >= minimum }
 
@@ -124,6 +125,25 @@ fn compound_target() -> bool {
     deref parent += { parent = mut b; deref parent }
     let _ = parent
     a == 16 and b == 9
+}
+
+fn edit_checked_out_reference() -> bool {
+    var first = 7
+    var second = 20
+    var storage = pool.Pool.new(mut first)
+    var lease = storage.checkout().unwrap()
+
+    let slot = lease.get_mut()
+    deref deref slot += 5
+    deref slot = mut second
+    deref deref slot += 3
+    lease.release()
+
+    let again = storage.checkout().unwrap()
+    let observed = deref deref again.get()
+    again.release()
+    drop(storage)
+    observed == 23 and first == 12 and second == 23
 }
 
 fn arithmetic_snapshot() -> bool {
@@ -489,7 +509,7 @@ fn borrowed_error() -> bool {
 
 pub fn check() -> bool {
     (reference_inputs() and repeated_call_inputs() and known_input_storage()
-        and compound_target() and arithmetic_snapshot()
+        and compound_target() and edit_checked_out_reference() and arithmetic_snapshot()
         and borrowed_chain() and borrowed_adapter()
         and owned_chain() and refusal_and_remainder()
         and owned_cleanup(false) and owned_cleanup(true) and copy_snapshot()
