@@ -762,6 +762,96 @@ fn mutable_slice_iteration_keeps_disjoint_items_after_the_cursor_and_loop_end() 
     }
 }
 
+#[test]
+fn known_list_cursor_returns_the_actual_head_with_the_continuing_tail() {
+    let directory = Directory::new();
+    directory.write(
+        "owned.vro",
+        include_str!("../fixtures/traits/joint_step/owned.vro"),
+    );
+    let caller = include_str!("../fixtures/traits/joint_step/owned_main.vro");
+    let binary = directory.build(caller, "owned-joint-step");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"3\n1\n2\n4\n500\n",
+        b"",
+    );
+
+    // The last explicit counter read is over, but Drop still uses it.
+    let early = caller.replace("    drop(first)", "    m = 90\n    drop(first)");
+    let line = early.lines().position(|s| s == "    m = 90").unwrap() + 1;
+    let path = directory.write("early-counter-reuse.vro", early);
+    reject_file(&path, &format!(":{line}:5: B002: live loan"));
+}
+
+#[test]
+fn known_split_cursor_returns_a_head_that_survives_two_more_steps() {
+    let directory = Directory::new();
+    directory.write(
+        "split.vro",
+        include_str!("../fixtures/traits/joint_step/split.vro"),
+    );
+    let caller = include_str!("../fixtures/traits/joint_step/split_main.vro");
+    let binary = directory.build(caller, "split-joint-step");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"11\n22\n33\n",
+        b"",
+    );
+
+    let writes = "    deref first += 1\n    deref second += 2\n    deref third += 3";
+    assert!(caller.contains(writes));
+    for held in writes.lines() {
+        let others = writes
+            .lines()
+            .filter(|&line| line != held)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let early = caller.replace(writes, &format!("{others}\n    rows.push(40)\n{held}"));
+        let line = early
+            .lines()
+            .position(|s| s == "    rows.push(40)")
+            .unwrap()
+            + 1;
+        let path = directory.write("early-split-growth.vro", early);
+        reject_file(&path, &format!(":{line}:5: B002: live loan"));
+    }
+}
+
+#[test]
+fn bound_step_none_can_dispose_an_owner_and_leave_a_resumable_cursor() {
+    let directory = Directory::new();
+    let source = include_str!("../fixtures/traits/joint_step/pause.vro");
+    let binary = directory.build(source, "bound-pause");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n0\n1\n3\n2\n1\n3\n",
+        b"",
+    );
+
+    crate::rejected_at(
+        r#"
+import std.iter.Iterator
+struct Cursor[origin data] { remaining: Option[mut[data] int] }
+impl[origin data] Iterator for Cursor[origin data] {
+    type Item = mut[data] int
+    fn next(self) {
+        let parent = replace(mut self.remaining, None)?
+        let child = mut deref parent
+        self.remaining = Some(parent)
+        Some(child)
+    }
+}
+"#,
+        "B002",
+        "live loan",
+        "self.remaining = Some(parent)",
+    );
+}
+
 const ONCE_FOR: &str = include_str!("../fixtures/traits/once/for_loop.vro");
 
 #[test]

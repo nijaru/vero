@@ -1,0 +1,12 @@
+import std.iter.{ListCursor, Iterator}
+
+pub fn peel[T](var cursor: ListCursor[T]) -> (Option[T], ListCursor[T]) {
+    let first = cursor.next()
+    (first, cursor)
+}
+
+pub fn take_two[T](var cursor: ListCursor[T]) -> Option[(T, T)] {
+    let first = cursor.next()?
+    let second = cursor.next()?
+    Some((first, second))
+}

@@ -1,0 +1,12 @@
+import std.iter.{MutElementCursor, Iterator}
+
+pub fn peel[origin a, T](var cursor: MutElementCursor[origin a, T]) -> (Option[mut[a] T], MutElementCursor[origin a, T]) where T: origin a {
+    let first = cursor.next()
+    (first, cursor)
+}
+
+pub fn take_two[origin a, T](var cursor: MutElementCursor[origin a, T]) -> Option[(mut[a] T, mut[a] T)] where T: origin a {
+    let first = cursor.next()?
+    let second = cursor.next()?
+    Some((first, second))
+}
