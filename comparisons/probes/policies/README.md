@@ -79,6 +79,35 @@ from `text-records/document/lib.vro`. The existing CSV CLI did natively aggregat
 separate input file. That is a current aggregation control, not a passed batch
 test or an inventory of compiler gaps.
 
+## Exact delivery and flush retry
+
+[`delivery.go`](delivery.go) takes the precomputed result `(1,25)` and encodes
+the same 17 report bytes as the intended Vero [delivery caller](../../../docs/specimens/numeric-report/application/README.md#resume-the-same-encoded-report).
+A wrapper accepts 11 bytes into a real file's buffered writer and reports its
+actual injected error in that call. Retry offers only the last six. A separate
+case accepts all 17 and returns an error; it makes no second write offer.
+A flush fault injected **before** invoking the underlying flush lets the
+caller retry completion on the actual open writer. A successful retry
+produces exact file bytes; no fsync or durability check is performed.
+
+The program also injects a same-call partial error **during** a real
+`bufio.Writer` drain. Go's buffered writer keeps that error and won't retry
+the underlying write on another Flush. This is a substantive policy choice:
+a reusable handle is not a promise that the same failed completion can
+ever succeed. See Go 1.27.4's
+[`io.Writer`](https://pkg.go.dev/io@go1.27.4#Writer) and
+[`bufio.Writer.Flush`](https://pkg.go.dev/bufio@go1.27.4#Writer.Flush).
+Unlike the intended Vero primitive, Go's ordinary Writer forbids short
+success without an error. The Vero helper treats zero success separately
+and permits positive short writes.
+
+`go run comparisons/probes/policies/delivery.go` passed on macOS arm64 with
+Go 1.27.4. It writes and removes temporary files. It does not simulate OS
+allocation failure or prove that genuine file flush errors are retryable.
+Current Vero's [CSV CLI](../../../examples/README.md#count-csv-rows-by-column)
+passed its exact totals output and output tests at `6e904a8`; that is
+the simpler `Write` path, not native progress or flush-retry support.
+
 ## Run
 
 From the repository root, in Bash, with Rust supporting Edition 2024 and Go with

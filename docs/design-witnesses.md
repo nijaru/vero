@@ -3352,6 +3352,17 @@ for the exact traces. The cross-contract controls are:
   completion failure. User-defined destructors still have their ordinary effects.
   Neither returning the buffer nor finding no pending bytes proves retryability.
 
+### Whole-report acceptance and flush
+
+The [exact hosted report](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
+encodes once. After accepting 11 of 17 bytes with an error, progress must
+refer to the whole offer, not the active formatting fragment or a prior drain.
+A refusal accepting all 17 must still propagate; an explicit retry offers
+nothing. A writer reporting zero success for nonempty input must stop the
+loop, not spin. Flush retry uses the actual continuing writer; it neither
+re-encodes nor offers report bytes again. A flush can itself drain bytes
+the writer already accepted.
+
 ### Completion-only retry with a retained result
 
 The [retained-result helper](specimens/streaming-pipeline/retained/lib.vro) keeps

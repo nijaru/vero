@@ -1,0 +1,135 @@
+# Design-only exact retry of the same hosted report bytes.
+
+import std.io
+import "../../text-records/document" as records
+import "policy"
+
+enum InlineFull { Full }
+struct Encoded { bytes: Array[u8, 64], len: int }
+
+impl Encoded {
+    fn new() -> Self { Self { bytes: [0; 64], len: 0 } }
+
+    fn report(summary: ref Summary) -> Result[Self, OutputFailure[InlineFull]] {
+        var storage = Self.new()
+        write_summary(mut storage, summary)?
+        Ok(storage)
+    }
+
+    fn view(self: ref Self) -> ByteView { self.bytes.view().slice(0, self.len) }
+}
+
+impl io.Write for Encoded {
+    type Error = InlineFull
+    fn write_all(self, input) {
+        if input.len() > self.bytes.len() - self.len { return Err(.Full) }
+        for i in 0..input.len() { self.bytes[self.len + i] = input[i] }
+        self.len += input.len()
+        Ok(())
+    }
+}
+
+# Pair the already-encoded report with its live writer, after fallible formatting.
+struct Delivery[W: io.ProgressWrite] { report: Encoded, sent: int, writer: W }
+
+impl[W: io.ProgressWrite] Delivery[W] {
+    fn new(report: Encoded, writer: W) -> Self { Self { report, sent: 0, writer } }
+
+    fn send(self: mut Self) -> Result[void, io.WriteFailure[W.Error]] {
+        let remaining = self.report.view().slice(self.sent, self.report.len)
+        io.write_all_progress(mut self.writer, remaining) catch failure => {
+            self.sent += failure.accepted
+            return Err(failure)
+        }
+        self.sent = self.report.len
+        Ok(())
+    }
+
+    # Releases the actual writer after acceptance, not after implicit completion.
+    fn into_writer(self: Self) -> Result[W, Self] {
+        if self.sent != self.report.len { return Err(self) }
+        Ok(self.writer)
+    }
+}
+
+enum PortError { Refused, Full, FlushRefused }
+@derive(Copy)
+enum Offer { RefuseAfter(int), Stall }
+
+struct Port { output: Encoded, first: Option[Offer], writes: int, flushes: int }
+
+impl Port {
+    fn new(first: Offer) -> Self {
+        if let .RefuseAfter(count) = first { assert(count >= 0) }
+        Self { output: Encoded.new(), first: Some(first), writes: 0, flushes: 0 }
+    }
+
+    fn flush(self: mut Self) -> Result[void, PortError] {
+        self.flushes += 1
+        if self.flushes == 1 { return Err(.FlushRefused) }
+        Ok(())
+    }
+}
+
+impl io.ProgressWrite for Port {
+    type Error = PortError
+    fn write_some(self, input) {
+        self.writes += 1
+        let first = self.first
+        self.first = None
+        if let Some(.Stall) = first { return (0, Ok(())) }
+        if let Some(.RefuseAfter(count)) = first {
+            let accepted = if count < input.len() { count } else { input.len() }
+            self.output.write_all(input.slice(0, accepted)) catch _ => { return (0, Err(.Full)) }
+            return (accepted, Err(.Refused))
+        }
+        self.output.write_all(input) catch _ => { return (0, Err(.Full)) }
+        (input.len(), Ok(()))
+    }
+}
+
+enum DeliveryCaseError {
+    Input(FixtureError), Configure(policy.BuildError), Summary(SummaryFailure),
+    Encode(OutputFailure[InlineFull]), Send(io.WriteFailure[PortError]), Flush(PortError),
+}
+
+fn resume_report(cut: int) -> Result[bool, DeliveryCaseError] {
+    let document = policy_document(b"a=10\nb=25\n").map_err(.Input)?
+    var keep = policy.Plan.from_config([
+        policy.Rule.Minimum(20), policy.Rule.Budget(1),
+    ]).map_err(.Configure)?
+    let summary = summarize_borrowed(document, mut keep).map_err(.Summary)?
+    let encoded = Encoded.report(summary).map_err(.Encode)?
+    let len = encoded.len
+    if cut < 0 or cut > len { return Ok(false) }
+    var delivery = Delivery.new(encoded, Port.new(.RefuseAfter(cut)))
+    let Err(failure) = delivery.send() else { return Ok(false) }
+    let .Sink(.Refused) = failure.cause else { return Ok(false) }
+    if failure.accepted != cut or delivery.sent != cut { return Ok(false) }
+    if cut != len {
+        let Err(unfinished) = delivery.into_writer() else { return Ok(false) }
+        delivery = unfinished
+    }
+
+    # This fixture permits retry. Never resend the prefix, even if cut == len.
+    delivery.send().map_err(.Send)?
+    let Ok(var port) = delivery.into_writer() else { return Ok(false) }
+    let expected_writes = if cut == len { 1 } else { 2 }
+    if port.writes != expected_writes { return Ok(false) }
+    let Err(.FlushRefused) = port.flush() else { return Ok(false) }
+    port.flush().map_err(.Flush)?
+
+    let later = policy_document(b"c=30\n").map_err(.Input)?
+    let remaining = summarize_borrowed(later, mut keep).map_err(.Summary)?
+    Ok(port.writes == expected_writes and port.flushes == 2
+        and has_second_value(document) and same_summary(summary, 1, 25)
+        and same_summary(remaining, 0, 0)
+        and records.equal(port.output.view(), b"count: 1\nsum: 25\n"))
+}
+
+fn stalled_report() -> bool {
+    var port = Port.new(.Stall)
+    let Err(failure) = io.write_all_progress(mut port, b"x") else { return false }
+    let .NoProgress = failure.cause else { return false }
+    failure.accepted == 0 and port.writes == 1 and port.flushes == 0
+}

@@ -44,7 +44,7 @@ Bytes are never silently treated as text, and byte offsets are never character i
 - **Minimal write vs. completion:**
   - `std.io.Write`: `type Error; fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]` (a byte destination for printing needs only `Write`, never `flush`).
   - `std.io.Output: Write`: adds explicit `fn flush(self: mut Self) -> Result[void, Self.Error]`.
-  - `std.io.ProgressWrite`: reports exact accepted byte count on short/partial writes for resumable streaming.
+  - [`std.io.ProgressWrite`](#exact-write-progress): separate from `Write` and `Output`; reports the accepted prefix on both success and error.
 - **Formatting:**
   - `std.io.write_i64` and `std.io.write_u64` render one ordinary base-ten integer
     to a `mut W` for `W: Write`. They call `write_all` once with the decimal bytes
@@ -55,6 +55,47 @@ Bytes are never silently treated as text, and byte offsets are never character i
   - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
 - **Bounded filesystem input:** `std.io.read_file(path, max_bytes)` and `read_stdin(max_bytes)` enforce explicit byte limits, reporting `.TooLarge` before unbounded allocation.
 - **Hosted `main`:** Returns `void`, `i64`, `Result[void, E]`, or `Result[i64, E]`. On normal exit, standard streams flush once; on `Err`, runtime reports the error type/variant to stderr without allocating, cleans up, and exits nonzero.
+
+### Exact write progress
+
+```vero
+pub trait ProgressWrite {
+    type Error: Sized
+    fn write_some(self: mut Self, input: ByteView) -> (int, Result[void, Self.Error])
+}
+
+pub enum WriteStop[E] { Sink(E), NoProgress }
+pub struct WriteFailure[E] { pub accepted: int, pub cause: WriteStop[E] }
+
+pub fn write_all_progress[W: ProgressWrite](writer: mut W, input: ByteView)
+    -> Result[void, WriteFailure[W.Error]]
+```
+
+`write_some` returns the length of the exact contiguous prefix accepted from
+*this* offer, between zero and `input.len()` inclusive. It may return short
+success, or an error after accepting some or all of the bytes. In a buffered
+writer, advancing a drain of earlier pending bytes does not count as accepting
+new input. Acceptance does not imply that bytes reached the underlying sink.
+The input is not modified; its fresh request loan cannot outlive the call,
+including in writer state or an error. Independent loans allowed by `Error`
+are unaffected.
+
+`write_all_progress` repeatedly offers the unaccepted suffix. It skips an
+empty request, continues after positive short success, and stops at the first
+error even if that offer accepted its entire slice. Its failure reports the
+cumulative accepted prefix of the original request and the actual sink error
+in `.Sink`. A nonempty offer returning zero with `Ok` stops with `.NoProgress`
+rather than spinning. An out-of-range count violates the writer contract and
+traps before it can be used as a cursor. Neither operation flushes, undoes
+accepted bytes, or promises the error permits retry. A caller that retries
+keeps the actual logical writer state and offers only the unaccepted suffix.
+
+The [resumable hosted report](../specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
+uses `Write` to format once, then uses `ProgressWrite` to send the encoded
+bytes. After an error that accepted the entire report there is nothing to
+resend, but the error still requires a decision. A separate completion
+operation may fail even with no more report bytes to offer. Its retry policy
+belongs to the actual writer; neither acceptance nor flush proves durability.
 
 ### Text presentation and exact output
 

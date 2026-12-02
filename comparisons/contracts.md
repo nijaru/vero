@@ -1764,6 +1764,18 @@ They do not qualify Vero compilation, its text-owner/cursor workflow, cleanup/re
 native allocator refusal, external I/O or backend correctness. The SMT model's
 unbounded local obligations do not remove those source-correspondence gaps.
 
+The [hosted report delivery probe](probes/policies/README.md#exact-delivery-and-flush-retry)
+adds an exact 17-byte message and a real file behind a Go buffer. It separates
+an injected refusal before flush (retry is possible) from a partial error
+during a stock buffer's drain (the error is sticky). On full acceptance with
+an error, neither route permits replaying the accepted bytes. The selected
+[Vero interface](../docs/spec/07-numerics-and-text.md#exact-write-progress)
+returns a count and status separately so the progress loop accounts for the
+offer once, before inspecting its status. A result with a count in both arms
+can represent the same outcomes, but would split that accounting across
+success and error. The convenience `Write` surface stays separate; a stage
+label or arbitrary sink error is not an exact report cursor.
+
 ## Storage, staging, and optimization review
 
 This review combines source/documentation analysis with the native reload/cache

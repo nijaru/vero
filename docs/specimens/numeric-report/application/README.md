@@ -86,16 +86,9 @@ encoded bytes or a continuation with equivalent state. Returning `Summary`
 preserves the work for inspection or writing to a fresh sink, not for appending
 to a partial report. Flush is not a durability certificate.
 
-For an alternative, the [encoded report](../output/lib.vro) retains a bounded
-inline byte array and a cursor. Its [mid-line retry case](../main.vro) sends only
-the suffix after a refusal. `Delivery` owns the report and writer together so an
-ordinary retry cannot accidentally send that suffix to a different writer. The
-lower-level `Report.send` still works with a caller-owned writer; the caller must
-keep using the same logical stream. Neither API flushes. Exact retry needs a
-sink that reports byte progress;
-the intended standard interface is [`io.ProgressWrite`](../../../spec/07-numerics-and-text.md#io-and-formatting).
-Use the simpler `Write` interface when a caller needs a diagnostic or a fresh
-output attempt, not in-place resumption.
+Use the simpler `Write` interface when the caller needs a diagnostic or a
+new output attempt. [Resumable delivery](#resume-the-same-encoded-report)
+uses a separate progress-bearing interface and never replays formatting.
 
 [workflow.vro](workflow.vro) joins these boundaries using an adapter from the
 existing memory Writer to standard io.Write/io.Output. The adapter preserves each
@@ -116,6 +109,34 @@ than imposing stdout or IoError:
 The fixture-copy helper is itself fallible; construction failures propagate rather
 than becoming unwrap traps. These source controls do not force allocator refusal
 or establish runtime allocation behavior.
+
+## Resume the same encoded report
+
+[delivery.vro](delivery.vro) uses the ordinary application's `write_summary`
+to encode exactly `count: 1\nsum: 25\n`, once, into bounded inline storage.
+It then pairs the encoded owner, cursor, and actual live writer. Fallible
+encoding happens **before** this pairing, so an encoding refusal doesn't
+acquire or dispose of the writer. Sending needs only
+[`io.ProgressWrite`](../../../spec/07-numerics-and-text.md#exact-write-progress),
+not a flush method. The ordinary `main` still uses the simpler write interface.
+
+| Control | Required observation |
+|---|---|
+| `resume_report(11)` | First offer accepts `count: 1\nsu` and reports refusal *in the same call*. Cursor is 11. Retry on the continuing writer offers exactly `m: 25\n`, not the Sum line again. |
+| `resume_report(17)` | The first error accepts all bytes. The original error is still visible; an explicit send retry has an empty suffix and makes no writer call. |
+| Either case after acceptance | Extract the actual writer and try flush. The fixture accepts two flush attempts, the first refused; no report bytes are offered again. Final bytes match the ordinary formatter. |
+| `stalled_report` | Zero-success on a nonempty offer is `.NoProgress`, with one attempt and no flush. |
+
+The policy already spent its one visit on 25 and still rejects a later 30:
+recovery neither computes nor renders the report again. The receipt tracks
+acceptance, not delivery, so the writer's own completion step may still
+transfer pending data. This fixture's error permits completion retry; other
+writers may refuse permanently. The [Go probe](../../../../comparisons/probes/policies/README.md#exact-delivery-and-flush-retry)
+contrasts a retryable wrapper and a sticky downstream flush error.
+
+The [earlier numeric report](../output/lib.vro) remains a standalone cursor
+control using the specimen-local streaming writer and a different format.
+It does not define the standard progress trait.
 
 ## Stored policy composition
 
