@@ -44,6 +44,54 @@ The error and capture cleanup log uses fixed inline storage, so observation from
 Drop does not allocate. Reusing the payload buffer checks that the reference program
 does not retain its invocation loan. It does not qualify Vero's origin checker.
 
+## Refill a caller's scratch buffer
+
+[The second Rust program](refill.rs) adds an event-borrowing refusal to both a
+closed enum and an owned erased provider. The counter runs before the gate,
+so two refused events followed by one success leave three visits and six
+bytes. A fourth dispatch hits the visit limit. The caller retains the raw
+`!x` failure from independent backing, converts the scratch `!y` failure
+to `(1, Some('!'), 2)`, and overwrites scratch to `ay`. Both observations
+survive counter removal and host destruction. Reordering the first buffer
+write before the raw read rejects with E0506.
+
+Rust 1.100.1 accepted a lifetime-generic `handle<'input>` in `dyn Handler`
+when its error was the concrete `Refusal<'input>`. A trait with the same
+method returning `Self::Error<'input>` from a generic associated type was
+not dyn-compatible (E0038), even with a higher-ranked equality at the use.
+The [dyn-compatibility rule](https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility)
+is separate from Rust's ability to lend the event through the concrete type.
+
+[The current Vero control](current.vro) runs that input reuse with a stored,
+origin-polymorphic code pointer and separate caller-owned visit state.
+The narrower control ran natively; moving either overwrite before a live
+view's last use rejects with B002. It does not store a closure environment,
+own a provider registry, or dispatch through a vtable. At `90fc3b9`,
+the full [intended event service](../../../docs/specimens/event-service/README.md#refuse-report-and-refill)
+rejected the indexed associated-type equation in its first implementation.
+
+[The Go control](scanner.go) exercises the same reuse cost in the standard
+[`Scanner.Bytes`](https://pkg.go.dev/bufio@go1.27.4#Scanner.Bytes) API.
+With a deliberately reused three-byte backing, the old slice reads `ay`
+after the next scan. The scalars still describe `!x`; a retained
+[`Scanner.Text`](https://pkg.go.dev/bufio@go1.27.4#Scanner.Text) string also
+keeps `!x` by copying the result. This is a documented scanner policy and a
+specific execution, not a general promise that Go scanners always overwrite
+in place. No Go event-host parity is claimed.
+
+The refill controls passed on macOS arm64 (Rust 1.100.1 at `-O0` and `-O3`,
+Go 1.27.4, Vero compiler source `90fc3b9` with LLVM 23.1.6). From the repo root:
+
+```bash
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition=2024 -D warnings -O comparisons/probes/callbacks/refill.rs -o "$work/refill"
+"$work/refill"
+go run comparisons/probes/callbacks/scanner.go
+cargo run --locked -- build comparisons/probes/callbacks/current.vro -o "$work/vero-refill"
+"$work/vero-refill"
+```
+
 ## Run and evidence
 
 From the repository root in Bash:

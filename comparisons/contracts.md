@@ -1197,11 +1197,22 @@ Immediate destruction needs an ownership/scope protocol. Reentrant removal would
 a further explicit policy for active calls, deferred cleanup and failure; this kernel
 does not select one.
 
-Use the enum for the bounded statically assembled task; keep general erasure open
-rather than treating either representability or convenient dynamic storage as proof
-of a universal winner. The next Vero boundary must specify fresh-call domains,
-capture validity, actual-owner refusal and cleanup together. Native Rust acceptance
-does not qualify the intended Vero lender, erased layout or allocator protocol.
+Use the enum for the bounded statically assembled task; use the selected
+[erased interface](../docs/spec/06-callables-and-erasure.md#dyn-compatibility-object-safety)
+when independent providers must fit behind a fixed registration contract.
+Neither choice is a universal winner.
+
+The [refill control](probes/callbacks/README.md#refill-a-callers-scratch-buffer)
+distinguishes independent owned errors from errors that can return the input
+view. Rust can erase a method returning the concrete `Refusal<'input>` family;
+its dyn-compatible method cannot use a generic associated type for that family.
+Vero's intended erased handler uses a public equation for all invocation origins.
+That contract is separate from the implementation status of vtables and families.
+While a raw failure survives host removal, it still prevents its input's reuse.
+Copying only slot, marker and length at the refill boundary retains precisely
+the needed diagnostic. Go's stock scanner illustrates the alternative: the old
+slice can observe overwritten bytes, while the explicit snapshot stays stable.
+No new callable or capture syntax is needed for this edit.
 
 ### Import spelling, scope and file splitting
 

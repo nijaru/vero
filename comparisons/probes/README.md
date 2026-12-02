@@ -17,7 +17,7 @@ project actually implements them; they are not implied by the numeric outcomes.
 
 | Project | Qualified scope |
 |---|---|
-| [Synchronous callbacks](callbacks/README.md) | Native Rust enum and owned-erased registrations through the same generic host; fresh borrowed event bytes, actual owner on capacity refusal, affine error, short-circuit, removal and ordered cleanup. No allocator-refusal or performance claim. |
+| [Synchronous callbacks](callbacks/README.md) | Native Rust enum and owned-erased registrations exercise actual-owner refusal, removal and cleanup. [Refill controls](callbacks/README.md#refill-a-callers-scratch-buffer) compare borrowed errors and input reuse with a narrower current Vero pointer and the Go stdlib scanner. No allocator-refusal or performance claim. |
 | [Stored policies](policies/README.md) | Native Rust/Go closed and open plans; [matching interleaved batches](policies/README.md#interleaved-batches-after-sum-refusal) in Rust, Go, Gleam and Elixir distinguish mutable lending from explicit continuing state. Rust/Go also exercise normal/skipped cleanup. No native Vero batch, typed allocator refusal or performance comparison. |
 | [Hylo](hylo/README.md) | Native generic-selector/scoped-projection kernel in two optimization modes; conflicting parent access rejects. Generic owned refusal is frontend-only and a copied-scalar helper return remains unqualified. |
 | [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |

@@ -2891,7 +2891,11 @@ Require separate type/dispatch controls:
   ungated type-generic method or an implementation-specific opaque return makes
   the trait ineligible; a method gated with `where Self: Sized` remains outside
   the vtable and cannot be called on the erased referent. Fresh invocation
-  origins on dispatchable methods are allowed.
+  origins on dispatchable methods are allowed. Check for residual `Self`
+  after applying the public equations. The [event refill](specimens/event-service/README.md#refuse-report-and-refill)
+  must keep a raw error from one event across another invocation and host
+  disposal while allowing a second buffer to be reused after scalar projection.
+  The raw error still prevents overwriting its own event before last use.
 - Store two different stateful closure types as
   `List[Box[dyn mut fn(int) -> bool]]` with static captures and explicit boxes.
   Traverse by borrowing each payload mutably; invoking a stored stateful

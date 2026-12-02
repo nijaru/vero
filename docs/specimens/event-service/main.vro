@@ -99,5 +99,7 @@ fn main() -> i64 {
     assert(failure_after_progress())
     assert(zero_capacity())
     assert(open_providers())
+    assert(refill_closed())
+    assert(refill_open())
     0
 }

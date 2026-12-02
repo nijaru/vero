@@ -44,8 +44,9 @@ must reject. A provider still cannot save the event view in its fixed state.
 
 A fixed associated `Error` is simpler when every refusal owns its data or has
 an independent origin. Use the family here because this interface deliberately
-allows errors tied to individual inputs. It does not allow errors to borrow the
-handler. The host's exclusive borrow of the occupied slot ends on failure; it
+allows errors tied to individual inputs. The family cannot borrow the temporary
+handler receiver, though a different family could carry independently valid
+loans. The host's exclusive borrow of the occupied slot ends on failure; it
 neither removes the provider nor invokes later slots.
 
 The providers own distinct refusal types. Application assembly names the two
@@ -88,6 +89,34 @@ removing and disposing of the counter through the vtable, it registers the
 returned disabled gate and dispatches an empty event. It reads the earlier
 rejection bytes after host shutdown, then edits their backing; the counter
 drops once. A borrowed event error is independent of the host in either assembly.
+
+## Refuse, report, and refill
+
+[The shared driver](refill.vro) takes a borrowed callable. Its signature says
+the error may retain a view of this invocation's event. The caller can extract
+closed or open dispatch as a closure without changing that input/result
+relationship. Each closure captures the host, but the retained refusal does
+not borrow that capture or the slot used to dispatch it.
+
+| Action | Required outcome |
+|---|---|
+| Dispatch `!x` in a separate buffer and retain its raw refusal | Gate at slot 1 refuses; the raw view keeps those bytes live. Counter at slot 0 has already advanced. |
+| Dispatch `!y` in scratch and retain only slot, first byte and length | Receipt is `(1, Some('!'), 2)`. It cannot inspect the second byte after refill. No loan of scratch survives. |
+| Overwrite scratch to `ay` and dispatch again | Success. The subsequent attempt hits the counter's limit at slot 0, so the gate is not called. |
+| End the dispatch closure, remove and dispose of the counter, then destroy the host | The closed caller reads actual totals `(3, 6)` from the removed counter; the open caller observes the same visit-limit edge without downcasting. Both observe one drop. The raw first refusal still reads `x`; the scratch receipt still reports `!`. |
+
+Keep the borrowed error when you still need the bytes. Take a scalar receipt at
+the refill boundary when you do not. Automatically owning the whole error
+would either copy bytes that some callers already hold or discard information
+before those callers can inspect it. Copying this receipt does not allocate or
+roll back earlier provider effects.
+
+Negative controls: overwrite `first[1]` before reading the retained refusal;
+keep the scratch refusal and use it after the scratch write; or give a provider
+a field of fixed origin and try to save the incoming event there. Each must
+reject. Removing the host while the raw refusal is live must *not* reject.
+None of these checks can be justified from the provider's private body at the
+call site.
 
 Neither assembly is runnable qualification. The
 [comparison](../../../comparisons/contracts.md#synchronous-event-composition)

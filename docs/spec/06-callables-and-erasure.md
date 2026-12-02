@@ -73,9 +73,26 @@ For open provider sets, heterogeneous collections, plugin boundaries, and reduce
 A trait application is dyn-compatible if and only if, after alias normalization:
 
 1. All trait parameters, associated types, and origin-indexed families are fixed by public equations (`Iterator[Item = u8]`, `Handler[for[origin a] Error[origin a] = RouteError[origin a]]`).
-2. Every dispatchable method takes receiver `self: ref Self`, `self: mut Self`, or `self: Box[Self]`. Static methods, by-value `self: Self` methods, and generic methods must be gated with `where Self: Sized` to remain excluded from the vtable. A trait requiring `Self: Sized` is not dyn-compatible.
-3. Dispatchable methods may bind fresh invocation origins, never type/const parameters or packs, and cannot mention `Self` outside the receiver (except receiver outlives predicates) or return implementation-specific `opaque` types.
-4. No source `impl` may overlap the compiler-supplied evidence that `dyn Trait` implements `Trait` and its supertraits.
+2. Every dispatchable method takes receiver `self: ref Self`, `self: mut Self`,
+   or `self: Box[Self]`. Static methods, by-value `self: Self` methods, and
+   methods with type/const parameters or packs must be excluded from the vtable
+   with `where Self: Sized`. A trait requiring `Self: Sized` is not dyn-compatible.
+3. Dispatchable methods may bind fresh invocation origins. After substituting
+   the public equations, their signatures cannot mention `Self` outside the
+   receiver (except receiver outlives predicates) or return implementation-specific
+   `opaque` types.
+4. No source `impl` may overlap the compiler-supplied evidence that `dyn Trait`
+   implements `Trait` and its supertraits.
+
+For example, a handler's public equation
+`for[origin input] Error[origin input] = Refusal[origin input]` gives the
+same result family at every invocation, instantiated with that call's input
+origin. It neither fixes `input` to the stored object's origin nor implies a
+loan of the receiver. In the [event host](../specimens/event-service/README.md#refuse-report-and-refill),
+the resulting refusal can survive receiver reuse and destruction while still
+protecting the actual event bytes. A generic projection with no such public
+equation must be checked against its declared bounds; its origin argument alone
+does not promise that it has no independent loans.
 
 ### Erased callables
 
