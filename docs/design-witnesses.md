@@ -3527,7 +3527,11 @@ without choosing additional APIs:
   finish every worker and retained derivative, then exchange buffer roles. The
   left-to-right in-place version instead produces `[3,9,21,29]` on its first step;
   offloading cannot silently substitute the parallel algorithm. Different dynamic
-  indexes or one exclusive host borrow do not prove worker independence.
+  indexes or one exclusive host borrow do not prove worker independence. The
+  [resident pair](specimens/parallel-compute/README.md#two-resident-stencil-passes)
+  adds a dependency and admission control: if either dispatch might already
+  access storage, later refusal must not return either owner. Check both
+  passes' success before publishing either result.
 - **Tensor composition, shape and numerical policy.** Compose ordinary helpers for
   matrix multiplication, then extract and generically forward the elementwise
   postprocessing. With `A=[[1,2],[3,4]]` and `B=[[5,6],[7,8]]`, exact integer output

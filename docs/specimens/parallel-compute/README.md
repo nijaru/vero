@@ -34,6 +34,47 @@ it can compute a new pixel. Two host-result calls would bring intermediate data
 back to the host. Keep that as a separate resident-pipeline test rather than
 pretending the pointwise example solves residency or scheduling.
 
+## Two resident stencil passes
+
+[The stencil caller](stencil.vro) applies the same wrapping three-value sum
+to two successive generations of a row. A missing neighbor contributes zero
+**at each pass**. Starting with `[1, 2, 4, 8]`, the first pass writes
+`[3, 7, 14, 12]` and the second writes `[10, 24, 33, 26]`. An in-place
+left-to-right loop instead gives `[3, 9, 21, 29]` on its first pass.
+Each pass reads a complete old generation and writes distinct positions in
+the other buffer.
+
+The specimen's `submit_stencil3_pair_async` is a fixed library operation, not
+a standard graph API. Validate two distinct initialized `u32` buffers with
+equal nonzero length on the selected device. Acquire both owners, run
+`image → scratch` and then `scratch → image`, and return the original owners
+as `StencilPair { image, scratch }` only on successful quiescent completion.
+`image` then holds the second generation and `scratch` the first. A later
+pair can reuse both allocations. The host convenience downloads only the
+final image and drops scratch after the wait.
+
+| Boundary | Required outcome |
+|---|---|
+| Validation or preparation refuses before any possible admission | `RefusedStencilPair` returns both original, unchanged buffers and the cause. |
+| First pass might be admitted, second submission fails | Return a ticket that reports failure, not a synchronous refusal with buffers. Protect both allocations until access is ruled out. |
+| First pass fails, but the device can still execute the second | Only allowed with the required ordering/exclusion and safety for any valid input words. These initialized buffers and the total wrapping sum provide that value-independent safety; the result is not published. |
+| Last pass finishes, but earlier success is unknown | No successful result. Quiescence is not evidence of correct values. |
+| Ticket is abandoned or observation fails | Neither buffer goes back to the caller; an in-flight access still needs protected storage. |
+
+Waiting between resident passes would avoid the aggregate completion question
+without a host round trip, but would wait twice and need a pass API that
+returns both allocations. If the caller only needs final values, a single
+out-of-place kernel can recompute neighboring first-pass results instead.
+It must treat out-of-row *first-pass centers* as zero—an ordinary zero-padded
+five-tap convolution gives the wrong value for a singleton. That alternative
+trades some extra computation for avoiding the resident intermediate. This
+specimen specifically tests keeping both generations, not how every stencil
+should be scheduled.
+
+[Current Vero CPU and Swift/Metal controls](../../../comparisons/probes/stencil/README.md)
+exercise the numeric comparison. They do not qualify Vero device submission,
+driver failure recovery, or the proposed library operation.
+
 ## A rectangular transpose, not six independent square transposes
 
 Read the [device-resident caller](main.vro) with the [tile contract](../../spec/08-concurrency-and-compute.md#level-2-explicit-gpu-kernels-and-safe-async-submission).

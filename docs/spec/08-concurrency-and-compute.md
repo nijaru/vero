@@ -217,3 +217,23 @@ refused owners with ordinary cleanup. Other APIs can offer a different quiescent
 recovery policy; that requires its own contract. Borrowed async submission
 instead uses the lexical `scope` drain rule: a normal exit, including `?`, cannot
 return while the device can still access caller storage.
+
+### Dependent passes in one owned job
+
+One owned submission can contain dependent passes. Internal dispatch order
+must establish visibility of the preceding writes and exclude earlier reads
+before a later pass overwrites their source; a workgroup barrier is not a
+dependency between dispatches. Success requires valid completion of **every**
+pass and quiescence for the entire job. A fence or final-pass status alone
+does not establish success of its predecessors. A backend may start dependent
+work before the host has observed predecessor success only if the dependency
+and access proofs hold even on failure. In particular, later passes cannot
+rely on a predecessor's successful result for memory safety unless its success
+has been established.
+
+Refusal returns unchanged owners only when *no pass* could have been admitted.
+If a later enqueue fails after possible admission, the operation still owes
+an observation ticket, not an immediate return of either buffer. The normal
+error, abandonment and quiescence rules apply to the entire job. The
+[two-pass stencil](../specimens/parallel-compute/README.md#two-resident-stencil-passes)
+uses this boundary without selecting a general queue-chaining or graph API.
