@@ -764,10 +764,22 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 1facf66 | Stable 1.100.1 / 23.1.6 | Required gates, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
-| Linux arm64 | 1facf66 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
-| Native Linux x86-64 | 1facf66 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
+| macOS arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.6 | Required gates, body-local projection, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
+| Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
+| Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `53bf5b5`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
+passed 1,417 locked workspace tests per profile and the strict workspace,
+runtime, documentation, and CLI gates. The imported native fixture uses
+body-only associated types through generic forwarding, an inferred function
+pointer, nested closure bodies, and a sibling cursor equality. Inspection
+shows no new public binder. Unsized phantom arguments work; storage without
+a Sized proof rejects during checking. The regression control covers both
+a retained erased argument in a recursive pointer application and an
+associated type used only in a pointer's invocation domain. Generic cursor
+loops and generic owned `peel` remain unsupported. Runtime source did not
+change; Miri was not rerun.
 
 At `1facf66`, macOS arm64 and native Debian 13 Linux arm64 and x86-64 each
 passed 1,415 locked workspace tests per profile and the strict workspace,
