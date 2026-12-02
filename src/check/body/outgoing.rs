@@ -500,7 +500,7 @@ mod tests {
                 false,
             ),
             (
-                "read_file(stop(),{return move p})",
+                "_read_file(stop(),{return move p})",
                 "mut[a] i64",
                 "value",
                 false,
@@ -543,7 +543,7 @@ mod tests {
                 syntax,
                 imports: BTreeMap::new(),
                 member_roots: Default::default(),
-                standard: None,
+                standard: Some(crate::stdlib::Module::Io),
             }])
             .unwrap();
             let expected = if publishes {

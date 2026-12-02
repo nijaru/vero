@@ -43,7 +43,7 @@ fn main() -> Result[i64, IoError] {
         return Ok(2)
     }
     let path = args.get(0).ok_or(IoError.Argument)?
-    let input = read_file(path.view(), 1048576)?
+    let input = io.read_file(path.view(), 1048576)?
     let data = raster.analyze(input.view()) catch error => {
         return report_error(error)
     }

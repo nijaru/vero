@@ -7,8 +7,9 @@ separately records implementation gaps.
 [main.vro](main.vro) constructs a policy, loads [records.txt](records.txt) once,
 computes and writes its report to stdout. Success prints exactly
 `count: 2\nsum: 42\n`. Runtime paths use the process working
-directory; this fixture assumes that directory is this one. No current compiler
-invocation is claimed.
+directory; this fixture assumes that directory is this one. The runnable
+[UTF-8 records entry](../../../../examples/text-records/README.md) covers bounded
+loading and traversal only, not this policy, exact formatter, or recovery route.
 
 ## Loop and fold over the same report
 

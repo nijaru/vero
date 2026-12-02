@@ -3,7 +3,7 @@ import "line_ranges.vro" as ranges
 
 fn main() -> Result[void, IoError] {
     let path = process.args().get(0).ok_or(IoError.Argument)?
-    let source = read_file(path.view(), 1048576)?
+    let source = io.read_file(path.view(), 1048576)?
     var output = io.stdout()
     ranges.write_ranges(source.view(), mut output)
 }

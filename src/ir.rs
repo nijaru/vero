@@ -1182,7 +1182,6 @@ impl Builtin {
         Some(match name {
             "replace" => Self::Replace,
             "swap" => Self::Swap,
-            "read_file" => Self::ReadFile,
             "print_view" => Self::PrintView,
             "print_i64" => Self::PrintI64,
             "print_u64" => Self::PrintU64,

@@ -4,12 +4,12 @@ import std.io
 import "../../text-records/document" as records
 
 pub enum InputError {
-    Read(io.ReadError),
+    Read(IoError),
     Records(records.Rejected),
 }
 
 pub fn load_document(path: TextView) -> Result[records.Document, InputError] {
-    let bytes = io.read_file(path, max_bytes: 1_048_576).map_err(.Read)?
+    let bytes = io.read_file(path.as_bytes(), max_bytes: 1_048_576).map_err(.Read)?
     records.Document.from_bytes(bytes).map_err(.Records)
 }
 

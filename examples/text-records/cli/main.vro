@@ -1,0 +1,30 @@
+import "../document"
+import std.io
+import std.process
+
+fn main() -> Result[i64, IoError] {
+    let bytes = {
+        let args = process.args()
+        if args.len() != 1 {
+            return Err(IoError.Argument)
+        }
+        let path = args.get(0).ok_or(IoError.Argument)?
+        io.read_file(path.view(), max_bytes: 1_048_576)?
+    }
+    let records = document.Document.from_bytes(bytes) catch refusal => {
+        let message = match refusal.cause {
+            .Utf8(_) => b"invalid UTF-8\n",
+            .Syntax(_) => b"invalid record\n",
+            .Allocation(_) => b"cannot allocate record index\n",
+        }
+        var error = io.stderr()
+        error.write_all(message)?
+        return Ok(2)
+    }
+    var output = io.stdout()
+    for row in records.rows() {
+        output.write_all(row.value.as_bytes())?
+        output.write_all(b"\n")?
+    }
+    Ok(0)
+}

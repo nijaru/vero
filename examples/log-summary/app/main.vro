@@ -1,7 +1,7 @@
 import byte_map.ByteMap
 import std.alloc.AllocationError
 import std.bytes.{equal, lines, split_once}
-import std.io.{read_stdin, stderr, stdout}
+import std.io.{read_file, read_stdin, stderr, stdout}
 import std.process
 
 enum SummaryError {

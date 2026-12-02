@@ -44,6 +44,7 @@ enum IoError {
     Read = 2,
     TooLarge = 3,
     Write = 4,
+    InvalidPath = 5,
 }
 
 impl IoError {
@@ -150,6 +151,9 @@ unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
 
 fn read_file(path: &[u8], limit: i64) -> Result<Vec<u8>, IoError> {
     let detection_size = detection_size(limit)?;
+    if path.contains(&0) {
+        return Err(IoError::InvalidPath);
+    }
     let file = std::fs::File::open(std::path::Path::new(OsStr::from_bytes(path)))
         .map_err(|_| IoError::Open)?;
     read_bounded(file, detection_size)
@@ -2796,7 +2800,7 @@ mod tests {
             std::fs::remove_file(&path).unwrap();
             for (path, limit, status) in [
                 (path_bytes, 10, 2),
-                (b"invalid\0path".as_slice(), 10, 2),
+                (b"invalid\0path".as_slice(), 10, 6),
                 (path_bytes, i64::MAX, 4),
                 (path_bytes, -1, 4),
                 (path_bytes, i64::MIN, 4),

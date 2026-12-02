@@ -20,8 +20,8 @@ impl[origin path, origin counter] PathSource for ObservedPath[origin path, origi
     }
 }
 
-fn read_path[P: PathSource](path: ref P, max_bytes: int) -> Result[Bytes, io.ReadError] {
-    io.read_file(path.path_view(), max_bytes)
+fn read_path[P: PathSource](path: ref P, max_bytes: int) -> Result[Bytes, IoError] {
+    io.read_file(path.path_view().as_bytes(), max_bytes)
 }
 
 fn filesystem_input_controls() -> bool {
@@ -32,7 +32,7 @@ fn filesystem_input_controls() -> bool {
         let path = ObservedPath { text, calls: ref calls }
         read_path(path, 0)
     }
-    let Err(io.ReadError.InvalidPath) = result else { return false }
+    let Err(IoError.InvalidPath) = result else { return false }
     let reader = calls.try_borrow().unwrap()
     deref reader.get() == 1
 }

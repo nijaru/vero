@@ -161,8 +161,9 @@ numeric conversion. Status codes, layout parameters, and the context's native
 argc retain signed contracts.
 Object byte extents and every logical list count are bounded by int.MAX;
 zero-sized lists obey the same count limit without allocating payload storage.
-Status zero means success; statuses 1–5 map to `IoError` variants Argument, Open,
-Read, TooLarge, and Write. A stack context carries borrowed native argument pointers
+Status zero means success; statuses 1–6 map to `IoError` variants Argument,
+Open, Read, TooLarge, Write, and InvalidPath. The latter rejects an embedded NUL
+before attempting to open a file; limit validation takes precedence. A stack context carries borrowed native argument pointers
 through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 

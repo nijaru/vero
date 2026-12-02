@@ -65,7 +65,8 @@ fn main() -> Result[i64, IoError] {
             IoError.Open => { return Ok(98) },
             IoError.Read => { return Ok(98) },
             IoError.TooLarge => { return Ok(98) },
-            IoError.Write => { return Ok(98) }
+            IoError.Write => { return Ok(98) },
+            IoError.InvalidPath => { return Ok(98) }
         } }
     }
     Ok(0)

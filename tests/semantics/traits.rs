@@ -523,7 +523,7 @@ pub fn idle[I: IntoIterator](cursor: mut I.Iter) -> Option[I.Item] {
     for (path, source) in [
         (
             "document.vro",
-            include_str!("../fixtures/text/parsed_reload/document.vro"),
+            include_str!("../../examples/text-records/document/lib.vro"),
         ),
         (
             "conversion.vro",
@@ -579,7 +579,7 @@ fn consuming_relay_dispatches_both_owning_and_borrowed_cursors_in_one_program() 
     for (path, source) in [
         (
             "document.vro",
-            include_str!("../fixtures/text/parsed_reload/document.vro"),
+            include_str!("../../examples/text-records/document/lib.vro"),
         ),
         (
             "conversion.vro",

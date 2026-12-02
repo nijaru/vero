@@ -12,7 +12,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn reserve(data:mut Bytes,additional:int)->Result[void,AllocationError]{data.reserve(additional)}",
         "fn offset(error:Utf8Error)->int{match error{Utf8Error.InvalidSequence(offset)=>{offset}}}",
     ] {
-        check_source(&format!("import std.text\nimport std.alloc\ntype Text=text.Text\ntype AllocationError=alloc.AllocationError\n{source}")).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        check_source(&format!("import std.text\nimport std.alloc\nimport std.io.read_file\ntype Text=text.Text\ntype AllocationError=alloc.AllocationError\n{source}")).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         "fn wrong(data:ref Bytes)->u64{data.len()}",
@@ -26,9 +26,11 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn wrong(limit:u64)->void{let _=read_file(b\"missing\",limit)}",
         "fn wrong(data:mut Bytes,additional:u64)->void{let _=data.reserve(additional)}",
     ] {
-        let error = check_source(&format!("import std.alloc\n{source}"))
-            .err()
-            .unwrap_or_else(|| panic!("accepted fixed-width size: {source}"));
+        let error = check_source(&format!(
+            "import std.alloc\nimport std.io.read_file\n{source}"
+        ))
+        .err()
+        .unwrap_or_else(|| panic!("accepted fixed-width size: {source}"));
         assert_eq!(error.code, "T001", "{source}\n{error:?}");
     }
 }

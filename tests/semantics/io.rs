@@ -12,7 +12,10 @@ fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
         "let source:i64=-1;let _=process.args().get(int.from(source))",
         "let source:i64=-1;let _=read_file(b\"missing\",int.from(source))",
     ] {
-        vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}")).unwrap();
+        vero::check_source(&format!(
+            "import std.io.read_file\nimport std.process\nfn main()->void{{{body};()}}"
+        ))
+        .unwrap();
     }
     for body in [
         "let index:u64=1;let _=process.args().get(index)",
@@ -22,10 +25,11 @@ fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
         "let source:i64=1;let _=print_u64(source)",
         "let source:u64=1;let _=print_i64(source)",
     ] {
-        let error =
-            vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}"))
-                .err()
-                .unwrap_or_else(|| panic!("accepted: {body}"));
+        let error = vero::check_source(&format!(
+            "import std.io.read_file\nimport std.process\nfn main()->void{{{body};()}}"
+        ))
+        .err()
+        .unwrap_or_else(|| panic!("accepted: {body}"));
         assert_eq!(error.code, "T001", "{}: {body}", error.message);
     }
 }
@@ -58,6 +62,51 @@ fn native_size_io_bounds_and_fixed_width_output() {
 }
 
 #[test]
+fn named_file_read_checks_arguments_once_and_returns_an_independent_error() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"import std.io
+
+fn limit(trace: mut int) -> int {
+    deref trace = 1
+    0
+}
+
+fn path[origin a](bytes: ByteView[origin a], trace: mut int) -> ByteView[origin a] {
+    deref trace = deref trace * 10 + 2
+    bytes
+}
+
+fn main() -> i64 {
+    var trace = 0
+    let outcome = {
+        var bytes = Bytes.new()
+        bytes.extend_from_slice(b"some\0path").unwrap()
+        io.read_file(max_bytes: limit(mut trace), path: path(bytes.view(), mut trace))
+    }
+    assert(trace == 12)
+    let Err(IoError.InvalidPath) = outcome else { return 1 }
+    let Err(IoError.TooLarge) = io.read_file(b"some\0path", max_bytes: -1) else { return 2 }
+    0
+}
+"#,
+        "named-file-read",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn the_raw_file_read_is_private_to_the_embedded_module() {
+    for call in ["read_file", "_read_file"] {
+        let source = format!("fn probe()->Result[Bytes,IoError]{{{call}(b\"path\",0)}}");
+        let error = vero::check_source(&source)
+            .err()
+            .expect("private intrinsic");
+        assert_eq!(error.code, "N002", "{error:?}");
+    }
+}
+
+#[test]
 fn native_negative_dynamic_io_counts_return_typed_errors() {
     let directory = Directory::new();
     let empty = directory.write("empty.txt", "");
@@ -73,7 +122,8 @@ fn native_negative_dynamic_io_counts_return_typed_errors() {
     ] {
         let binary = directory.build(
             &format!(
-                r#"import std.process
+                r#"import std.io.read_file
+import std.process
 
 fn checked(index:int)->Result[void,IoError]{{
     let _={operation}?

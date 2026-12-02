@@ -1,3 +1,4 @@
+import std.io.read_file
 import std.process
 import parser as rows
 import "../report"

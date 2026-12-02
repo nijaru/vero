@@ -49,8 +49,12 @@ pub struct Stderr {
     token: void
 }
 
-pub fn read_stdin(limit: int) -> Result[Bytes, IoError] {
-    _read_stdin(limit)
+pub fn read_file(path: ByteView, max_bytes: int) -> Result[Bytes, IoError] {
+    _read_file(path, max_bytes)
+}
+
+pub fn read_stdin(max_bytes: int) -> Result[Bytes, IoError] {
+    _read_stdin(max_bytes)
 }
 
 pub fn stdout() -> Stdout {

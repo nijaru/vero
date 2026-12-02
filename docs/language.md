@@ -1630,7 +1630,7 @@ In contrast, `link.next()` can reborrow the cursor through an immutable
 reference binding without borrowing the binding itself.
 
 The [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) calls
-`Iterator.next` from another module. Its [implementation](../tests/fixtures/text/parsed_reload/document.vro)
+`Iterator.next` from another module. Its [implementation](../examples/text-records/document/lib.vro)
 sets `Item` to `RowView[origin doc]` without tying that origin to the fresh
 exclusive receiver. The [owned cursor](../tests/fixtures/traits/once/main.vro) uses
 `impl[T] Iterator for Once[T]` with `Item = T`. Both a direct call and an extracted
@@ -2474,11 +2474,23 @@ that overflows the signed range returns `InvalidDigit(offset)` or
 
 ## Standard input and output
 
-`std.io.read_stdin(limit: int) -> Result[Bytes, IoError]` reads from the
+`std.io.read_file(path: ByteView, max_bytes: int) -> Result[Bytes, IoError]`
+is an ordinary named function. Import it or qualify it through `std.io`; it is
+not a free prelude builtin. Use `.as_bytes()` to pass a `TextView`. It accepts
+Unix path bytes without normalization and rejects an embedded NUL with
+`IoError.InvalidPath` before opening the file. Exact-limit reads succeed.
+A negative or unaddressable limit, or a file exceeding the limit, returns
+`IoError.TooLarge`. The operation reads at most `max_bytes + 1` bytes.
+Open/read failure returns `IoError.Open`/`IoError.Read`, with no partial
+`Bytes` result. Neither result arm keeps the call's path loan. The
+[UTF-8 records CLI](../examples/text-records/README.md) validates the loaded
+owner before borrowing its rows.
+
+`std.io.read_stdin(max_bytes: int) -> Result[Bytes, IoError]` reads from the
 current position of standard input through EOF, returning exact bytes. It
 uses the same length bound as `read_file`: a negative or unaddressable
 limit returns `IoError.TooLarge` before I/O. If input exceeds the limit, it
-consumes at most `limit + 1` bytes, discards them, and returns `TooLarge`.
+consumes at most `max_bytes + 1` bytes, discards them, and returns `TooLarge`.
 A read failure returns `IoError.Read`; consumed bytes are not rewound.
 This is a bounded whole-input convenience, not a streaming reader.
 
@@ -2551,7 +2563,6 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | Free operation | Current result |
 |---|---|
 | assert(condition) | bool input, void on true; defined trap on false |
-| read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |
 | print_i64(value) | Result[void,IoError], signed decimal plus LF then flush |
 | print_u64(value) | Result[void,IoError], u64 decimal plus LF then flush |

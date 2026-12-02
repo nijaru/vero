@@ -53,7 +53,15 @@ Bytes are never silently treated as text, and byte offsets are never character i
     `W.Error` on failure. The request borrows the formatter's temporary storage
     only for the call; the result does not retain that request.
   - `std.fmt.Debug` streams diagnostic UTF-8 to any `io.Write` sink; `std.fmt.bytes(view)` formats raw bytes as `b"..."` with hex escapes.
-- **Bounded filesystem input:** `std.io.read_file(path, max_bytes)` and `read_stdin(max_bytes)` enforce explicit byte limits, reporting `.TooLarge` before unbounded allocation.
+- **Bounded filesystem input:** `std.io.read_file(path: ByteView, max_bytes: int)`
+  returns `Result[Bytes, IoError]`. The Unix path boundary takes bytes without
+  normalization; a `TextView` passes `.as_bytes()`. After ordinary argument
+  evaluation, the operation rejects a negative or unaddressable limit with
+  `.TooLarge`, then embedded NUL with `.InvalidPath`, before opening a file.
+  `read_file` and `read_stdin` read at most the supplied limit plus one detection
+  byte. Exactly the limit is allowed; a detected excess returns `.TooLarge`.
+  Opening and reading can return `.Open` and `.Read` respectively. Neither call
+  returns a partial input owner on failure, and the result does not borrow the path.
 - **Standard streams:** Plain `stdout()` and `stderr()` provide `Write`.
   A successful write has been accepted by the host stream; Vero does not retain
   a pending standard-stream buffer for later exit cleanup. This does not

@@ -277,7 +277,7 @@ fn parsed_reload_directory() -> Directory {
     let directory = Directory::new();
     directory.write(
         "text/parsed_reload/document.vro",
-        include_str!("../fixtures/text/parsed_reload/document.vro"),
+        include_str!("../../examples/text-records/document/lib.vro"),
     );
     directory.write(
         "text/parsed_reload/conversion.vro",

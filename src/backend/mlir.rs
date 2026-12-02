@@ -1671,7 +1671,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.store_raw(&value.ptr, &zero_value, &llvm);
         let zero = self.constant(0);
         let one = self.constant(1);
-        let five = self.constant(5);
+        let max_status = self.constant(crate::ir::BuiltinEnum::Io.variants().len() as i64);
         let success = self.label();
         let error_check = self.label();
         let error = self.label();
@@ -1688,7 +1688,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.br(&join);
         self.mark(&error_check);
         let positive = self.cmp("sge", status, &one);
-        let bounded = self.cmp("sle", status, &five);
+        let bounded = self.cmp("sle", status, &max_status);
         let valid = self.op(format!("arith.andi {positive}, {bounded} : i1"));
         self.cond(&valid, &error, &invalid);
         self.mark(&invalid);

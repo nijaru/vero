@@ -26,7 +26,7 @@ impl BuiltinEnum {
         use BuiltinVariant::*;
         match self {
             // These ordinals preserve the internal runtime's I/O ABI.
-            Self::Io => &[Argument, Open, Read, TooLarge, Write],
+            Self::Io => &[Argument, Open, Read, TooLarge, Write, InvalidPath],
             Self::Numeric => &[Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexact],
             Self::Utf8 => &[InvalidSequence],
             Self::Slice => &[Bounds, Boundary],
@@ -48,6 +48,7 @@ pub(crate) enum BuiltinVariant {
     Read,
     TooLarge,
     Write,
+    InvalidPath,
     Overflow,
     ZeroDivisor,
     OutOfRange,
@@ -61,9 +62,12 @@ pub(crate) enum BuiltinVariant {
 impl BuiltinVariant {
     pub fn owner(self) -> BuiltinEnum {
         match self {
-            Self::Argument | Self::Open | Self::Read | Self::TooLarge | Self::Write => {
-                BuiltinEnum::Io
-            }
+            Self::Argument
+            | Self::Open
+            | Self::Read
+            | Self::TooLarge
+            | Self::Write
+            | Self::InvalidPath => BuiltinEnum::Io,
             Self::Overflow
             | Self::ZeroDivisor
             | Self::OutOfRange
@@ -81,6 +85,7 @@ impl BuiltinVariant {
             Self::Read => "Read",
             Self::TooLarge => "TooLarge",
             Self::Write => "Write",
+            Self::InvalidPath => "InvalidPath",
             Self::Overflow => "Overflow",
             Self::ZeroDivisor => "ZeroDivisor",
             Self::OutOfRange => "OutOfRange",

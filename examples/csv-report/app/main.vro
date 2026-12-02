@@ -1,7 +1,7 @@
 import .output.{write_row}
 import csv.InvalidField
 import summary.{ReportError, summarize}
-import std.io.{Write, read_stdin, stderr, stdout, write_i64}
+import std.io.{Write, read_file, read_stdin, stderr, stdout, write_i64}
 import std.process
 
 fn write_prefix[W: Write](label: TextView, output: mut W, location: TextView) -> Result[void, W.Error] {

@@ -333,8 +333,9 @@ public fact and its producer/consumer before choosing a representation change.
 
 Use the [report entry](specimens/numeric-report/application/main.vro) and its
 [borrowed writer helper](specimens/numeric-report/application/output.vro) as the
-smallest hosted target. Start with bounded file loading and document traversal.
-Then qualify the continuing closed policy and exact rendering through `Write`.
+smallest hosted target. The [runnable UTF-8 records entry](../examples/text-records/README.md)
+covers bounded loading and traversal. Next qualify the continuing closed policy
+and exact rendering through `Write`.
 Use real stdout and a separate Write-only sink: exact output for two different
 inputs, no output on malformed input, stop on the first write error, and keep
 the actual Summary, Document and continuing policy where their contracts

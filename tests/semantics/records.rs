@@ -35,7 +35,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let source = records_root().join("list");
     let checked = records_cli("check").arg(&source).output().unwrap();
     // The parser loads std.bytes, whose line cursor uses std.iter.
-    expect(&checked, 0, b"checked 12 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 13 source file(s)\n", b"");
     let binary = build_records(&directory, "list");
     for (name, input, status, expected) in [
         (
@@ -159,7 +159,8 @@ fn records_module(directory: &Directory) {
 fn borrowed_queries_compose_with_generic_storage_and_owner_recovery() {
     let directory = Directory::new();
     records_module(&directory);
-    let program = r#"import std.process
+    let program = r#"import std.io.read_file
+import std.process
 
 import "rows.vro"
 
@@ -249,7 +250,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         ),
     ] {
         let source = format!(
-            "import std.process\nimport \"rows.vro\"\nfn main()->Result[i64,IoError]{{\n\
+            "import std.io.read_file\nimport std.process\nimport \"rows.vro\"\nfn main()->Result[i64,IoError]{{\n\
              let input=read_file(process.args().get(0).ok_or(IoError.Argument)?.view(),1048576)?\n\
              let index=match rows.parse(input){{Ok(index)=>{{index}},Err(error)=>{{return Ok(2)}}}}\n\
              {body}\n}}"

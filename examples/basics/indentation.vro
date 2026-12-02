@@ -1,3 +1,4 @@
+import std.io.read_file
 import std.process
 
 pub fn count_up_to[F: mut fn() -> bool](next: mut F, limit: int) -> int {

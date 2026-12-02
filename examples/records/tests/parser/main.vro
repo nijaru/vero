@@ -1,5 +1,6 @@
 import parser
 import std.bytes.equal
+import std.io.read_file
 import std.iter.Iterator
 
 fn check_entries(records: ref parser.Index) {

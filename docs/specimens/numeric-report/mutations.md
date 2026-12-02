@@ -39,11 +39,12 @@ Use [the application loader and path control](application/README.md) with the
 - Open the prefix before an embedded NUL or silently replace invalid host spelling.
   Reject as InvalidPath before host I/O instead. Unix non-NUL byte names remain
   byte-preserving; Text and TextView do not repair arbitrary path bytes.
-- Return a path view in ReadError. The paths.vro local backing has ended before the
+- Return a path view in `IoError`. The paths.vro local backing has ended before the
   error is inspected; the standard owned error must not retain that loan.
 - Use limit zero with an empty/nonempty file: only the empty file can succeed.
-  A negative limit traps before projection; it is not an ordinary read refusal.
-  A positive cap limits accepted length, not peak capacity or a consistent snapshot.
+  A negative limit returns TooLarge before opening, not before evaluation of the
+  call's arguments. An eager path projection still occurs once. A positive cap
+  limits accepted length, not peak capacity or a consistent snapshot.
 - Retry after an error by reopening the path. That is a new read with ordinary
   projection/host effects, not continuation of an undisclosed partial buffer.
   Successful read does not certify successful best-effort handle release.

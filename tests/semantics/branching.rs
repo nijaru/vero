@@ -235,14 +235,7 @@ fn main()->Count{let text=Text.new();let row=Row{view:text.as_bytes()};i64.from(
 
 #[test]
 fn public_builtin_names_have_one_reservation_and_resolution_contract() {
-    for name in [
-        "replace",
-        "swap",
-        "read_file",
-        "print_view",
-        "print_i64",
-        "print_u64",
-    ] {
+    for name in ["replace", "swap", "print_view", "print_i64", "print_u64"] {
         rejects(
             &format!("fn {name}()->i64{{7}}\nfn main()->i64{{0}}"),
             "N001",
@@ -253,7 +246,7 @@ fn public_builtin_names_have_one_reservation_and_resolution_contract() {
         );
         check_source(&format!("fn main()->i64{{let {name}=7;{name}}}")).unwrap();
     }
-    for name in ["bytes", "list"] {
+    for name in ["bytes", "list", "read_file"] {
         check_source(&format!(
             "fn {name}()->i64{{7}}\nfn main()->i64{{{name}()}}"
         ))

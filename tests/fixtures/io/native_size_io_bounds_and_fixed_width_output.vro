@@ -1,8 +1,9 @@
+import std.io.read_file
 import std.process
 
 
 fn io_code(error:IoError)->i64{match error{
-    IoError.Argument=>{1},IoError.Open=>{2},IoError.Read=>{3},IoError.TooLarge=>{4},IoError.Write=>{5}
+    IoError.Argument=>{1},IoError.Open=>{2},IoError.Read=>{3},IoError.TooLarge=>{4},IoError.Write=>{5},IoError.InvalidPath=>{6}
 }}
 fn rejected(n:int)->Result[void,IoError]{
     match process.args().get(n){Some(_)=>{return Err(IoError.Read)},.None=>{}}

@@ -34,6 +34,68 @@ fn current_ownership_walkthrough_checks_and_runs_from_documentation() {
 }
 
 #[test]
+fn bounded_text_records_cli_validates_before_traversal() {
+    let project =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/text-records/vero.toml");
+    let directory = Directory::new();
+    let binary = directory.as_ref().join("text-records");
+    let built = cli()
+        .args(["build", "--project"])
+        .arg(project)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+
+    let run = |path: &std::path::Path| Command::new(&binary).arg(path).output().unwrap();
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        1,
+        b"",
+        b"IoError.Argument\n",
+    );
+    expect(&run(directory.as_ref()), 1, b"", b"IoError.Read\n");
+    let valid = directory.write("records-é.txt", b"a=\xc3\xa9\na=\nz=cpu\n");
+    expect(&run(&valid), 0, b"\xc3\xa9\n\ncpu\n", b"");
+    let empty = directory.write("empty.txt", b"");
+    expect(&run(&empty), 0, b"", b"");
+    let malformed = directory.write("malformed.txt", b"a=valid\nmissing\n");
+    expect(&run(&malformed), 2, b"", b"invalid record\n");
+    let invalid = directory.write("invalid.txt", b"a=valid\nb=\xff\n");
+    expect(&run(&invalid), 2, b"", b"invalid UTF-8\n");
+    expect(
+        &run(&directory.as_ref().join("absent.txt")),
+        1,
+        b"",
+        b"IoError.Open\n",
+    );
+
+    const LIMIT: usize = 1_048_576;
+    let mut bytes = vec![b'x'; LIMIT];
+    bytes[..2].copy_from_slice(b"a=");
+    bytes[LIMIT - 1] = b'\n';
+    let exact = directory.write("exact.txt", &bytes);
+    expect(&run(&exact), 0, &bytes[2..], b"");
+    bytes.push(b'\n');
+    let too_long = directory.write("too-long.txt", &bytes);
+    expect(&run(&too_long), 1, b"", b"IoError.TooLarge\n");
+
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    expect(
+        &Command::new(&binary)
+            .arg(&valid)
+            .stdout(std::os::fd::OwnedFd::from(writer))
+            .output()
+            .unwrap(),
+        1,
+        b"",
+        b"IoError.Write\n",
+    );
+}
+
+#[test]
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
     let binary = directory.build(
