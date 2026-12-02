@@ -22,6 +22,160 @@ pub(in crate::check) struct Bound {
 }
 
 impl Traits {
+    pub(super) fn close_associated_layout(&mut self) {
+        // A checked sibling equality transports the layout guarantee from
+        // its required trait; a bare associated bound does not constrain Self.
+        let mut edges = BTreeMap::<_, Vec<_>>::new();
+        let mut pending = Vec::new();
+        for (trait_id, declaration) in self.declarations.iter().enumerate() {
+            pending.extend(
+                declaration
+                    .sized_members
+                    .iter()
+                    .map(|member| (trait_id, member.clone())),
+            );
+            for bound in declaration.associated_bounds.values() {
+                for (&source, &sibling) in &bound.equalities {
+                    edges
+                        .entry((
+                            bound.trait_id,
+                            self.declarations[bound.trait_id].associated[source].clone(),
+                        ))
+                        .or_default()
+                        .push((trait_id, declaration.associated[sibling].clone()));
+                }
+            }
+        }
+        while let Some(source) = pending.pop() {
+            for (trait_id, member) in edges.remove(&source).into_iter().flatten() {
+                if self.declarations[trait_id]
+                    .sized_members
+                    .insert(member.clone())
+                {
+                    pending.push((trait_id, member));
+                }
+            }
+        }
+    }
+
+    // Give body typing a rigid namespace without extending any public
+    // argument vector. The registry records possible direct equations;
+    // native selection forces only identities used by the checked body.
+    pub(in crate::check) fn register_body_projections(
+        &self,
+        program: &mut CheckedProgram,
+        definitions: &[crate::check::FunctionDefinition<'_>],
+    ) -> Result<()> {
+        use crate::ir::{
+            parameters::AssociatedSlot,
+            traits::{BodyProjection, BodyProjections},
+        };
+        let mut remaining = aliases::MAX_EXPANDED_NODES;
+        for (function, signature) in program.signatures.iter().enumerate() {
+            let lexical = program
+                .traits
+                .lexical_projections
+                .get(&function)
+                .into_iter()
+                .flatten();
+            let fixed = signature
+                .parameters
+                .associated
+                .iter()
+                .chain(lexical.clone());
+            let mut known = fixed
+                .clone()
+                .map(|slot| {
+                    (
+                        (slot.subject, slot.trait_id, slot.member.as_str()),
+                        slot.index,
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            let parent_slots = fixed
+                .map(|slot| (slot.index, slot))
+                .collect::<BTreeMap<_, _>>();
+            let mut projections = BodyProjections::default();
+            for slot in lexical {
+                projections
+                    .equalities
+                    .entry((slot.subject, slot.trait_id))
+                    .or_default()
+                    .insert(slot.member.clone(), slot.index);
+            }
+            let mut equalities = Vec::new();
+            for requirement in &signature.type_requirements {
+                let TypeRequirement::Trait {
+                    ty: Ty::Parameter(subject),
+                    trait_id,
+                } = requirement
+                else {
+                    continue;
+                };
+                if subject.owner != Owner::Function(function) {
+                    continue;
+                }
+                let definition = &self.declarations[*trait_id];
+                let parent = parent_slots.get(&subject.index).and_then(|parent| {
+                    let bound = self.associated_bound(parent)?;
+                    (bound.trait_id == *trait_id).then_some((*parent, bound))
+                });
+                for (item, member) in definition.associated.iter().enumerate() {
+                    let key = (subject.index, *trait_id, member.as_str());
+                    if known.contains_key(&key) {
+                        continue;
+                    }
+                    remaining = remaining
+                        .checked_sub(1)
+                        .ok_or_else(|| aliases::size_limit(definitions[function].syntax.span))?;
+                    if let Some((parent, bound)) = parent
+                        && let Some(&sibling) = bound.equalities.get(&item)
+                    {
+                        equalities.push((
+                            key,
+                            (
+                                parent.subject,
+                                parent.trait_id,
+                                self.declarations[parent.trait_id].associated[sibling].as_str(),
+                            ),
+                        ));
+                        continue;
+                    }
+                    let index = signature.parameters.types.len() + projections.slots.len();
+                    known.insert(key, index);
+                    projections.slots.push(BodyProjection {
+                        slot: AssociatedSlot {
+                            index,
+                            subject: subject.index,
+                            trait_id: *trait_id,
+                            member: member.clone(),
+                        },
+                        sized: definition.sized_members.contains(member),
+                        bound: definition
+                            .associated_bounds
+                            .get(&item)
+                            .map(|bound| bound.trait_id),
+                    });
+                }
+            }
+            for ((subject, trait_id, member), sibling) in equalities {
+                let index = known[&sibling];
+                projections
+                    .equalities
+                    .entry((subject, trait_id))
+                    .or_default()
+                    .insert(member.into(), index);
+            }
+            if !projections.slots.is_empty() || !projections.equalities.is_empty() {
+                program
+                    .traits
+                    .body_projections
+                    .insert(function, projections);
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::check) fn projected_requirements(
         &self,
         owner: Owner,

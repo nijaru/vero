@@ -228,6 +228,13 @@ impl<'a> CallHeader<'a> {
         let substitution = self.substitution();
         // Bound expansion and every retained erased term before substitution.
         let mut nodes = 0usize;
+        let mut charge = |count: Option<usize>| -> Result<()> {
+            nodes = count
+                .and_then(|count| nodes.checked_add(count))
+                .filter(|count| *count <= super::aliases::MAX_EXPANDED_NODES)
+                .ok_or_else(|| super::aliases::size_limit(span))?;
+            Ok(())
+        };
         for ty in self
             .signature
             .params
@@ -240,14 +247,17 @@ impl<'a> CallHeader<'a> {
                     .iter()
                     .flat_map(crate::ir::parameters::TypeRequirement::terms),
             )
-            .chain(&self.types)
-            .chain(retained)
         {
-            nodes = substitution
-                .node_count(ty, super::aliases::MAX_EXPANDED_NODES)
-                .and_then(|count| nodes.checked_add(count))
-                .filter(|count| *count <= super::aliases::MAX_EXPANDED_NODES)
-                .ok_or_else(|| super::aliases::size_limit(span))?;
+            charge(substitution.node_count(ty, super::aliases::MAX_EXPANDED_NODES))?;
+        }
+        // Already in the caller's namespace, even for a recursive application
+        // whose function owner compares equal to the callee's.
+        for ty in self.types.iter().chain(retained) {
+            charge(crate::ir::parameters::substitution_node_count(
+                ty,
+                super::aliases::MAX_EXPANDED_NODES,
+                |_| None,
+            ))?;
         }
         Ok(())
     }

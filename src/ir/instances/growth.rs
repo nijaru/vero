@@ -37,11 +37,16 @@ impl Growth {
             return Ok(());
         }
         for (target, arguments, _) in calls(&program.functions[declaration].body) {
-            self.edge(declaration, target, arguments);
+            self.edge(program, declaration, target, arguments);
         }
-        for ty in expand_types(program, types.clone())? {
+        for ty in expand_types(program, types.iter().map(Ty::physical).collect())? {
             if let Some(hook) = program.destructor(&ty) {
-                self.edge(declaration, hook, &hook_arguments(program, hook, &ty));
+                self.edge(
+                    program,
+                    declaration,
+                    hook,
+                    &hook_arguments(program, hook, &ty),
+                );
             }
         }
         let (components, _) = components(&self.edges);
@@ -61,16 +66,18 @@ impl Growth {
         Ok(())
     }
 
-    fn edge(&mut self, source: usize, target: usize, arguments: &[Ty]) {
+    fn edge(&mut self, program: &CheckedProgram, source: usize, target: usize, arguments: &[Ty]) {
         for (index, ty) in arguments.iter().enumerate() {
             let target = self.offsets[target] + index;
             let mut pending = vec![(ty, false)];
             while let Some((ty, nested)) = pending.pop() {
                 if let Ty::Parameter(parameter) = ty {
                     assert_eq!(parameter.owner, Owner::Function(source));
-                    let source = self.offsets[source] + parameter.index;
+                    let projection = program.traits.body_projection(*parameter);
+                    let source = self.offsets[source]
+                        + projection.map_or(parameter.index, |p| p.slot.subject);
                     self.edges[source].push(target);
-                    if nested {
+                    if nested || projection.is_some() {
                         self.growing.push((source, target));
                     }
                 }

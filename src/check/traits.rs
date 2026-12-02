@@ -203,6 +203,7 @@ pub(super) fn declare(
             .filter_map(|member| declaration.associated.get(member).cloned())
             .collect();
     }
+    names.traits.close_associated_layout();
     // Method-generic projections can depend on any trait in this batch.
     for (id, signature) in program.trait_signatures.iter_mut().enumerate() {
         for required in names
@@ -235,6 +236,7 @@ fn limit(span: Span, feature: &str) -> Diagnostic {
 impl<'a> Names<'a> {
     pub(super) fn qualified_projection(
         &self,
+        program: &CheckedProgram,
         module: usize,
         scope: &mut parameters::Scope,
         position: Position,
@@ -263,10 +265,13 @@ impl<'a> Names<'a> {
                 "qualified projections other than on a type parameter",
             ));
         };
-        if !scope.accepts_impl_projection(&Ty::Parameter(parameter)) {
+        let subject_ty = Ty::Parameter(parameter);
+        if !(scope.accepts_impl_projection(&subject_ty)
+            || matches!(position, Position::Local) && scope.is_function_parameter(&subject_ty))
+        {
             return Err(limit(
                 syntax.span,
-                "qualified projections outside blanket implementation equations",
+                "qualified projections outside function bodies or implementation equations",
             ));
         }
         let TypeExprKind::Named { path, args: None } = &contract.kind else {
@@ -289,16 +294,23 @@ impl<'a> Names<'a> {
                 format!("unknown associated type {member}"),
             ));
         }
-        self.associated_projection(scope, parameter, member, Some(id), position, syntax.span)
+        self.associated_projection(
+            program,
+            scope,
+            parameter,
+            member,
+            (Some(id), position),
+            syntax.span,
+        )
     }
 
     pub(super) fn associated_projection(
         &self,
+        program: &CheckedProgram,
         scope: &mut parameters::Scope,
         subject: TypeParameter,
         member: &str,
-        qualification: Option<usize>,
-        position: Position,
+        (qualification, position): (Option<usize>, Position),
         span: Span,
     ) -> Result<Ty> {
         let ty = Ty::Parameter(subject);
@@ -341,6 +353,19 @@ impl<'a> Names<'a> {
                 "T001",
                 format!("ambiguous associated type {member} in declared trait bounds"),
             ));
+        }
+        if matches!(position, Position::Local)
+            && let Owner::Function(function) = subject.owner
+            && let Some(index) = program
+                .traits
+                .body_projections
+                .get(&function)
+                .and_then(|projections| projections.resolve(subject.index, id, member))
+        {
+            return Ok(Ty::Parameter(TypeParameter {
+                owner: subject.owner,
+                index,
+            }));
         }
         scope.associated_slot(subject, id, member, span)
     }
@@ -826,7 +851,9 @@ impl<'a> Names<'a> {
             };
             qualification.is_none_or(|requested| requested == id)
                 && method_at(subject, id).is_some()
-                && (witness.premises.subject_sized(subject, assumptions)
+                && (witness
+                    .premises
+                    .subject_sized(&program.traits, subject, assumptions)
                     || (subject.known_sized().is_none() && open(subject)))
                 && (program.traits.holds(subject, premise, assumptions)
                     || (open(subject) && program.traits.witness(subject, premise).is_some()))
@@ -1021,7 +1048,7 @@ pub(super) fn instantiate_associated(
                     span,
                     "T010",
                     format!(
-                        "caller signature must name the associated projection {}.{}",
+                        "no checked equation for associated projection {}.{} in this context",
                         program.type_name(subject),
                         slot.member
                     ),

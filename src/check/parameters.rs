@@ -347,7 +347,8 @@ pub(super) fn requirement_holds(
         }
         TypeRequirement::Copy(ty) => copy_under(program, ty, assumptions),
         TypeRequirement::Sized(ty) => ty.known_sized().unwrap_or_else(|| {
-            assumptions.contains(&TypeRequirement::Sized(ty.clone()))
+            assumptions.contains(required)
+                || program.traits.projection_sized(ty)
                 || copy_under(program, ty, assumptions)
         }),
         TypeRequirement::Outlives { ty, origin } => {

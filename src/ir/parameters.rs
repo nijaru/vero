@@ -180,31 +180,9 @@ impl<'a> Substitution<'a> {
     // Check the substituted tree before cloning any argument occurrences.
     // Arguments are simultaneous substitutions, not recursively substituted.
     pub fn node_count(&self, ty: &Ty, limit: usize) -> Option<usize> {
-        let mut pending = vec![(ty, true)];
-        let mut count = 0;
-        while let Some((ty, replace)) = pending.pop() {
-            if replace
-                && let Ty::Parameter(parameter) = ty
-                && parameter.owner == self.owner
-            {
-                pending.push((self.types[parameter.index], false));
-                continue;
-            }
-            count += 1;
-            if count > limit {
-                return None;
-            }
-            match ty {
-                Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
-                    pending.push((referent, replace))
-                }
-                Ty::Result(ok, error) => {
-                    pending.extend([(ok.as_ref(), replace), (error.as_ref(), replace)])
-                }
-                _ => pending.extend(ty.terms().map(|child| (child, replace))),
-            }
-        }
-        Some(count)
+        substitution_node_count(ty, limit, |parameter| {
+            (parameter.owner == self.owner).then(|| self.types[parameter.index])
+        })
     }
 
     pub fn origin(&self, origin: Origin) -> Origin {
@@ -223,6 +201,39 @@ impl<'a> Substitution<'a> {
             }
         })
     }
+}
+
+// Arguments are simultaneous: substituted terms are not substituted again.
+pub(crate) fn substitution_node_count<'a>(
+    ty: &'a Ty,
+    limit: usize,
+    substitute: impl Fn(TypeParameter) -> Option<&'a Ty>,
+) -> Option<usize> {
+    let mut pending = vec![(ty, true)];
+    let mut count = 0;
+    while let Some((ty, replace)) = pending.pop() {
+        if replace
+            && let Ty::Parameter(parameter) = ty
+            && let Some(argument) = substitute(*parameter)
+        {
+            pending.push((argument, false));
+            continue;
+        }
+        count += 1;
+        if count > limit {
+            return None;
+        }
+        match ty {
+            Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
+                pending.push((referent, replace))
+            }
+            Ty::Result(ok, error) => {
+                pending.extend([(ok.as_ref(), replace), (error.as_ref(), replace)])
+            }
+            _ => pending.extend(ty.terms().map(|child| (child, replace))),
+        }
+    }
+    Some(count)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

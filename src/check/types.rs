@@ -231,7 +231,7 @@ impl Names<'_> {
                 }
             }
             TypeExprKind::Projection { .. } => {
-                return self.qualified_projection(module, origins, position, syntax);
+                return self.qualified_projection(program, module, origins, position, syntax);
             }
             TypeExprKind::Named { path, args } => {
                 if path.first().is_some_and(|name| name == "Self")
@@ -267,11 +267,11 @@ impl Names<'_> {
                         ));
                     }
                     return self.associated_projection(
+                        program,
                         origins,
                         subject,
                         member,
-                        None,
-                        position,
+                        (None, position),
                         syntax.span,
                     );
                 }

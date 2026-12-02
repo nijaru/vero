@@ -1,26 +1,17 @@
-use super::{Builder, Instance};
-use crate::ir::{
-    Arm, Block, Call, CheckedProgram, Expr, ExprKind, Local, Stmt, Ty, origins::Owner,
-    parameters::TypeParameter,
-};
+use super::{Builder, Instance, projections::Types};
+use crate::ir::{Arm, Block, Call, CheckedProgram, Expr, ExprKind, Local, Stmt, Ty};
 
 pub(super) fn instance(
     program: &CheckedProgram,
     declaration: usize,
-    arguments: Vec<Ty>,
+    types: Types,
     builder: &Builder,
 ) -> Instance {
     let template = &program.functions[declaration];
     let mut signature = program.signatures[declaration].clone();
-    assert_eq!(
-        signature.parameters.types.len(),
-        arguments.len(),
-        "checked type argument arity"
-    );
     let substitution = Substitute {
         program,
-        declaration,
-        arguments: &arguments,
+        types: &types,
         builder,
     };
     for parameter in &mut signature.params {
@@ -44,7 +35,7 @@ pub(super) fn instance(
     let body = substitution.block(&template.body);
     Instance {
         declaration,
-        arguments,
+        arguments: types.into_public(),
         signature,
         locals,
         body,
@@ -53,23 +44,13 @@ pub(super) fn instance(
 
 struct Substitute<'a> {
     program: &'a CheckedProgram,
-    declaration: usize,
-    arguments: &'a [Ty],
+    types: &'a Types,
     builder: &'a Builder,
 }
 
 impl Substitute<'_> {
     fn ty(&self, ty: &Ty) -> Ty {
-        let concrete = ty.substitute_parameters(&|origin| origin, &|parameter: TypeParameter| {
-            assert_eq!(
-                parameter.owner,
-                Owner::Function(self.declaration),
-                "function-scoped checked type binder"
-            );
-            self.arguments[parameter.index].clone()
-        });
-        assert!(!concrete.is_open(), "closed checked instance type");
-        concrete
+        self.types.rewrite(ty)
     }
 
     fn block(&self, block: &Block) -> Block {
@@ -206,19 +187,19 @@ impl Substitute<'_> {
                     Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
                     Call::Bound(method) => {
                         let (id, applied) = method
-                            .native_target(self.program, &self.arguments[method.subject], types)
+                            .native_target(self.program, self.types.argument(method.subject), types)
                             .expect("selected bound dependency in native closure");
                         types = applied;
                         Call::Function(self.builder.id(id, &types))
                     }
                     Call::Callable(subject)
-                        if matches!(&self.arguments[*subject], Ty::FunctionPointer(_)) =>
+                        if matches!(self.types.argument(*subject), Ty::FunctionPointer(_)) =>
                     {
                         assert!(delivery.is_empty(), "structural calls are positional");
                         Call::PreparedPointer
                     }
                     Call::Callable(subject) => {
-                        let head = super::super::traits::Head::of(&self.arguments[*subject])
+                        let head = super::super::traits::Head::of(self.types.argument(*subject))
                             .expect("checked callable head");
                         let target = self.program.traits.callable_methods[&head];
                         Call::Function(self.builder.id(target, &[]))

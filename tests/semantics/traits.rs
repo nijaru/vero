@@ -953,6 +953,60 @@ fn blanket_conversion_consumes_the_original_cursor_and_preserves_affine_items() 
 }
 
 #[test]
+fn body_projections_use_checked_witnesses_without_adding_call_arguments() {
+    let directory = Directory::new();
+    let helpers = include_str!("../fixtures/traits/local_projection/helpers.vro");
+    let source = include_str!("../fixtures/traits/local_projection/main.vro");
+    let path = directory.write("helpers.vro", helpers);
+    let binary = directory.build(source, "body-projections");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"85\n85\n14\n6\n0\n",
+        b"",
+    );
+    let declaration = vero::compile(&path)
+        .unwrap()
+        .inspect(Some("choose"), true)
+        .unwrap();
+    assert!(!declaration.contains("I.Target"), "{declaration}");
+
+    let invalid = helpers.replace(
+        "let token: Phantom[I.Target] = Phantom {}",
+        "let _: List[I.Target] = List.new()\n    let token: Phantom[I.Target] = Phantom {}",
+    );
+    crate::rejected_at(
+        &invalid,
+        "T001",
+        "I.Target does not satisfy the declaration's Sized requirement",
+        "List[I.Target]",
+    );
+}
+
+#[test]
+fn body_projection_arguments_close_in_semantic_only_type_terms() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+trait Source { type Target }
+type First[A, B] = A
+type Callback[T] = for[where T: Copy] fnptr() -> bool
+fn yes() -> bool { true }
+fn f[I: Source]() {
+    let _: fnptr() -> void = f[First[I, I.Target]]
+    let pointer: Callback[I.Target] = yes
+    let _ = pointer
+}
+struct Tag {}
+impl Source for Tag { type Target = int }
+fn main() { f[Tag]() }
+"#,
+        "body-projection-domains",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn associated_layout_is_proved_when_the_witness_is_formed() {
     let source = r#"
 import std.iter.Iterator

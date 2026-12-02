@@ -1026,8 +1026,13 @@ bounds against the complete registry. A projection from a blanket or reference g
 keyed by its binder, trait and member. It is inherited by methods, not supplied
 by callers. `ir/traits/projections.rs` normalizes those slots with the same
 budgeted substitution for associated equalities, applied signatures and
-bound method selection. It preserves type and origin permutations and never
-infers the subject from an associated equation. The interface view retains the
+bound method selection. A template's private projection table is separate
+from its signature and never grows the argument list. Local typing and
+applied signatures share the table and reuse checked sibling equalities.
+Native instantiation closes only equations used in checked terms or call
+arguments; discovery and rewriting share that environment. A phantom
+argument is not itself a layout or cleanup root. Projection preserves type
+and origin permutations and never infers the subject from an equation. The interface view retains the
 constraint; emission needs neither the syntax nor a second proof. Trait
 requirements share the header pipeline, but their rigid `Self` and associated
 slots live in a namespace separate from executable functions. Conformance substitutes

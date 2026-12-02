@@ -1303,7 +1303,9 @@ or free non-static origins. A literal can use enclosing type and origin binders;
 these arguments are fixed when the environment is built, not inferred fresh
 from a later call. The enclosing signature can use an associated type such as
 `W.Error`; that type does not need to appear in the literal's own interface.
-Writing a projection such as `W.Error` in the literal itself is not yet supported.
+Writing a projection such as `W.Error` in the literal's parameter or result types
+is not yet supported. A local type in the literal body can use the enclosing
+type parameter's trait bound.
 Invocation origins elided in the literal's written inputs remain fresh.
 Inferred captures, exclusive captures of non-scalars, and arbitrary affine
 value captures are not implemented.
@@ -1649,16 +1651,24 @@ function as a pointer also requires the bound. Public functions cannot name
 private traits in their bounds.
 
 A named function can use `I.Item` in a parameter or result type when exactly
-one bound on `I` declares `Item`. For now, projection subjects must be declared
-on the function itself, not inherited from an `impl`. Local types may reuse a
-projection named in the signature. The function checks `I.Item` as an unknown
-type, distinct from `I` and from the same member on another parameter. At a call,
-write `I` explicitly or infer it from a separate, nonprojected input, such as
-`cursor: mut I`. The selected implementation's equation fixes `Item`; projected
+one bound on `I` declares `Item`. The signature's projection subject must be
+declared on the function itself, not inherited from an `impl`. At a call for
+such a signature, write `I` explicitly or infer it from a separate input, such
+as `cursor: mut I`. The selected implementation's equation fixes `Item`; projected
 inputs wait for that equation before choosing how to borrow or acquire their
 arguments. The compiler does not infer `I` from `I.Item`. Function-pointer formation
-still requires an explicit `I`. A generic caller may pass its own bounded parameter
-with the matching projection in its signature.
+still requires an explicit `I` when the signature itself uses the projection.
+
+A function body can name a projected type from a declared bound even when that
+member is absent from the signature. `I.Item` selects the unique matching
+bound; in a local type annotation, `type[I as Trait].Item` names it explicitly.
+A helper can infer the same equation from the caller's bound and a separately
+determined subject. These body-only uses add no call arguments or inference
+requirements. They cannot make an unsized member storable by value. The
+[local projection fixture](../tests/fixtures/traits/local_projection/helpers.vro)
+exercises an unsized phantom argument, a callback body, and
+`I.Iter.Item = I.Item` from the `IntoIterator` bound. A bound does not by itself
+admit all operations on a projected type.
 The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 
@@ -1793,8 +1803,9 @@ name as an impl origin, the impl name remains in lexical scope. Write the
 method binder with a distinct name to refer to that independent origin
 explicitly.
 
-Qualified projections outside blanket and guarded reference equations,
-projections in generic bounds or nested pointers, trait bounds on data
+Qualified projections outside local type annotations, blanket equations and
+guarded reference equations, projections in generic bounds or nested pointers,
+trait bounds on data
 declarations, additional kinds of implementation guards, trait parameters,
 default methods, and associated families remain unsupported.
 

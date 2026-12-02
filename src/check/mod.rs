@@ -507,6 +507,9 @@ pub(crate) fn check_modules(
         None => None,
     };
     let flows = closures::resolve(&mut program, &mut names, &mut functions)?;
+    names
+        .traits
+        .register_body_projections(&mut program, &functions)?;
     names.register_callable_methods(&mut program);
     let (function_drafts, warnings) = bodies::check(&mut program, &names, &functions, flows)?;
     program.functions = function_drafts;

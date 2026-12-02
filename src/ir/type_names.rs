@@ -184,7 +184,18 @@ impl<'a> TypeNames<'a> {
             Ty::NumericVariable(_) => "number".into(),
             Ty::TypeVariable(_) => "_".into(),
             Ty::Parameter(parameter) => {
-                self.program.parameters(parameter.owner).types[parameter.index].clone()
+                let names = &self.program.parameters(parameter.owner).types;
+                if let Some(name) = names.get(parameter.index) {
+                    name.clone()
+                } else {
+                    let projection = &self
+                        .program
+                        .traits
+                        .body_projection(*parameter)
+                        .expect("checked private projection")
+                        .slot;
+                    format!("{}.{}", names[projection.subject], projection.member)
+                }
             }
             Ty::Bool => "bool".into(),
             Ty::Bytes => "Bytes".into(),

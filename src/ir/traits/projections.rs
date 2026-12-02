@@ -65,6 +65,20 @@ impl CheckedProgram {
                 index: slot.index,
             }));
         }
+        if let Ty::Parameter(parameter) = subject
+            && let Owner::Function(function) = parameter.owner
+            && let Some(index) = self
+                .traits
+                .body_projections
+                .get(&function)
+                .and_then(|projections| projections.resolve(parameter.index, trait_id, member))
+        {
+            *budget = budget.checked_sub(1).ok_or(ProjectionError::Size)?;
+            return Ok(Ty::Parameter(TypeParameter {
+                owner: parameter.owner,
+                index,
+            }));
+        }
         if let Some(witness) = self.traits.proved_witness(subject, trait_id, assumptions) {
             let next = depth.checked_sub(1).ok_or(ProjectionError::Size)?;
             let (types, origins) =

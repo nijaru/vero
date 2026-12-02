@@ -3,8 +3,8 @@
 use super::{
     CheckedProgram, Ty,
     loans::Access,
-    origins::Origin,
-    parameters::{Argument, TypeRequirement},
+    origins::{Origin, Owner},
+    parameters::{Argument, AssociatedSlot, TypeParameter, TypeRequirement},
 };
 use crate::source::Span;
 use std::collections::BTreeMap;
@@ -97,9 +97,10 @@ pub(crate) enum Premises {
 }
 
 impl Premises {
-    pub fn subject_sized(&self, ty: &Ty, assumptions: &[TypeRequirement]) -> bool {
+    pub fn subject_sized(&self, traits: &Traits, ty: &Ty, assumptions: &[TypeRequirement]) -> bool {
         !matches!(self, Self::Subject { sized: true, .. })
             || ty.known_sized().unwrap_or_else(|| {
+                traits.projection_sized(ty) ||
                 assumptions.iter().any(|required| {
                     matches!(required, TypeRequirement::Sized(subject) | TypeRequirement::Copy(subject) if subject == ty)
                 })
@@ -230,12 +231,48 @@ pub(crate) struct ProjectedReceiver {
     pub method: BoundMethod,
 }
 
+pub(crate) struct BodyProjection {
+    pub slot: AssociatedSlot,
+    pub sized: bool,
+    pub bound: Option<usize>,
+}
+
+#[derive(Default)]
+pub(crate) struct BodyProjections {
+    pub slots: Vec<BodyProjection>,
+    // An applied associated-bound equality can name an existing sibling.
+    pub equalities: BTreeMap<(usize, usize), BTreeMap<String, usize>>,
+}
+
+impl BodyProjections {
+    pub fn resolve(&self, subject: usize, trait_id: usize, member: &str) -> Option<usize> {
+        if let Some(&index) = self
+            .equalities
+            .get(&(subject, trait_id))
+            .and_then(|members| members.get(member))
+        {
+            return Some(index);
+        }
+        self.slots.iter().find_map(|projection| {
+            let slot = &projection.slot;
+            (slot.subject == subject && slot.trait_id == trait_id && slot.member == member)
+                .then_some(slot.index)
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Traits {
     pub names: Vec<String>,
     pub by_head: BTreeMap<Head, BTreeMap<usize, TraitWitness>>,
     pub blanket: BTreeMap<usize, TraitWitness>,
     pub callable_methods: BTreeMap<Head, usize>,
+    // Rigid equation identities available to body elaboration, never caller
+    // arguments. Lowering closes only equations referenced by checked IR.
+    pub body_projections: BTreeMap<usize, BodyProjections>,
+    // Literals receive these already-selected equations as lexical arguments;
+    // they may name the equation but don't ask the caller to select it again.
+    pub lexical_projections: BTreeMap<usize, Vec<AssociatedSlot>>,
     // A public signature selects the route. Every selected body must prove
     // the exact relay before the checked program can be published.
     pub bound_relays: BTreeMap<usize, BoundRelay>,
@@ -245,6 +282,20 @@ pub(crate) struct Traits {
 }
 
 impl Traits {
+    pub fn body_projection(&self, parameter: TypeParameter) -> Option<&BodyProjection> {
+        let Owner::Function(function) = parameter.owner else {
+            return None;
+        };
+        let slots = &self.body_projections.get(&function)?.slots;
+        let first = slots.first()?.slot.index;
+        slots.get(parameter.index.checked_sub(first)?)
+    }
+
+    pub fn projection_sized(&self, ty: &Ty) -> bool {
+        matches!(ty, Ty::Parameter(parameter)
+            if self.body_projection(*parameter).is_some_and(|projection| projection.sized))
+    }
+
     pub fn for_type(&self, ty: &Ty) -> Option<&BTreeMap<usize, TraitWitness>> {
         self.by_head.get(&Head::of(ty)?)
     }
@@ -264,11 +315,14 @@ impl Traits {
                 return false;
             };
             remaining = rest;
-            if assumptions.iter().any(|premise| {
-                matches!(premise, TypeRequirement::Trait {
+            if matches!(ty, Ty::Parameter(parameter)
+                if self.body_projection(*parameter).is_some_and(|projection| projection.bound == Some(trait_id)))
+                || assumptions.iter().any(|premise| {
+                    matches!(premise, TypeRequirement::Trait {
                     ty: subject, trait_id: required,
                 } if *required == trait_id && subject == ty)
-            }) {
+                })
+            {
                 continue;
             }
             let Some(witness) = self.witness(ty, trait_id) else {
@@ -276,7 +330,7 @@ impl Traits {
             };
             match &witness.premises {
                 Premises::Subject { trait_id, .. } => {
-                    if !witness.premises.subject_sized(ty, assumptions) {
+                    if !witness.premises.subject_sized(self, ty, assumptions) {
                         return false;
                     }
                     pending.push((ty, *trait_id));
@@ -315,7 +369,7 @@ impl Traits {
         let witness = self.witness(ty, trait_id)?;
         let applicable = match witness.premises {
             Premises::Subject { trait_id, .. } => {
-                witness.premises.subject_sized(ty, assumptions)
+                witness.premises.subject_sized(self, ty, assumptions)
                     && self.holds(ty, trait_id, assumptions)
             }
             Premises::Arguments(ref guards) if Head::of(ty) == Some(Head::ExclusiveReference) => {

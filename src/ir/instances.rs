@@ -1,6 +1,7 @@
 //! Concrete native instances of already checked function templates.
 //! No checking, operation selection, or source syntax participates here.
 mod growth;
+mod projections;
 mod recursion;
 mod substitute;
 mod types;
@@ -58,24 +59,25 @@ impl Instances {
                 &mut symbolic,
             );
             growth.select(program, declaration, &symbolic)?;
-            let origins = vec![
-                super::origins::Origin::Static;
-                program.signatures[declaration].parameters.origins.len()
-            ];
-            let substitution =
-                super::parameters::Substitution::function(declaration, &arguments, &origins);
-            // Preflight every substituted term before cloning it, including
-            // phantom call arguments. This is a budget, not a growth proof.
-            let close = |ty: &Ty| {
-                if substitution.node_count(ty, TYPE_NODES).is_none() {
-                    return Err(budget());
-                }
-                let ty = substitution.ty(ty);
-                check_term(&ty)?;
-                Ok(ty.physical())
-            };
+            let edges = edges(&template.body);
+            let mut substitution = projections::Types::new(declaration, arguments);
+            substitution.require(
+                program,
+                symbolic
+                    .iter()
+                    .chain(edges.iter().flat_map(|(_, types, _)| types.iter()))
+                    .chain(
+                        program.signatures[declaration]
+                            .type_requirements
+                            .iter()
+                            .flat_map(super::parameters::TypeRequirement::terms),
+                    ),
+            )?;
+            // A phantom call argument demands a concrete type, but is not a
+            // layout or cleanup root.
+            let close = |ty: &Ty| substitution.close(ty);
             let concrete = symbolic.iter().map(close).collect::<Result<_, _>>()?;
-            for (target, call_types, _) in edges(&template.body) {
+            for (target, call_types, _) in edges {
                 let (target, actuals) = match target {
                     Edge::Function(target) => (
                         target,
@@ -85,18 +87,22 @@ impl Instances {
                         let method_types =
                             call_types.iter().map(close).collect::<Result<_, _>>()?;
                         let (target, actuals) = method
-                            .native_target(program, &arguments[method.subject], method_types)
+                            .native_target(
+                                program,
+                                substitution.argument(method.subject),
+                                method_types,
+                            )
                             .ok_or_else(|| {
                                 "missing trait implementation in a native instance".to_owned()
                             })?;
                         (target, actuals)
                     }
                     Edge::Callable(subject) => {
-                        if matches!(&arguments[subject], Ty::FunctionPointer(_)) {
+                        let subject = substitution.argument(subject);
+                        if matches!(subject, Ty::FunctionPointer(_)) {
                             continue;
                         }
-                        let head = super::traits::Head::of(&arguments[subject])
-                            .expect("checked callable head");
+                        let head = super::traits::Head::of(subject).expect("checked callable head");
                         (program.traits.callable_methods[&head], vec![])
                     }
                 };
@@ -114,7 +120,7 @@ impl Instances {
             functions.push(substitute::instance(
                 program,
                 declaration,
-                arguments,
+                substitution,
                 &builder,
             ));
         }
@@ -342,7 +348,8 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
 }
 
 fn collect_ty(_program: &CheckedProgram, ty: &Ty, types: &mut BTreeSet<Ty>) {
-    types.insert(ty.physical());
+    // Domains erased from machine layout are still substituted in checked IR.
+    types.insert(ty.clone());
 }
 
 const TYPE_NODES: usize = 4096;

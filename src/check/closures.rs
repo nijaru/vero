@@ -92,8 +92,8 @@ pub(super) fn resolve<'a>(
             let syntax = &site.closure.function;
             let enclosing = &program.signatures[owner];
             let captures = &site.closure.captures;
-            // Hidden associated types are already-selected lexical arguments.
-            // The literal does not introduce or resolve another projection.
+            // Hidden signature projections transfer as fixed lexical arguments,
+            // separate from equations introduced while checking the literal body.
             if syntax.result.is_none() || syntax.params.iter().any(|p| p.default.is_some()) {
                 return Err(Diagnostic::new(
                     syntax.span,
@@ -102,6 +102,16 @@ pub(super) fn resolve<'a>(
                 ));
             }
             let id = definitions.len();
+            let mut lexical_projections = enclosing.parameters.associated.clone();
+            if let Some(parent) = program.traits.lexical_projections.get(&owner) {
+                lexical_projections.extend(parent.iter().cloned());
+            }
+            if !lexical_projections.is_empty() {
+                program
+                    .traits
+                    .lexical_projections
+                    .insert(id, lexical_projections);
+            }
             let implementation = enclosing.implementation_scope();
             let lexical_types = enclosing.parameters.types.len();
             let lexical_origins = enclosing.parameters.origins.len();
