@@ -471,9 +471,13 @@ pub(super) fn check_header(
     };
     parameters.origins = scope.labels.clone();
     scope.finish_associated(&mut parameters);
-    // These witnesses follow from the declared projection, on either side
-    // of the signature. They are not extra bounds inferred from a body.
-    assumptions.extend(names.traits.projected_requirements(owner, &parameters));
+    // These facts follow from the declared projection, on either side of
+    // the signature. They are not extra bounds inferred from a body.
+    for requirement in names.traits.projected_requirements(owner, &parameters) {
+        if !assumptions.contains(&requirement) {
+            assumptions.push(requirement);
+        }
+    }
     let signature = ir::Signature {
         implementation,
         lexical_implementation: None,

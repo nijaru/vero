@@ -27,20 +27,24 @@ impl Traits {
         owner: Owner,
         parameters: &Parameters,
     ) -> Vec<TypeRequirement> {
-        parameters
-            .associated
-            .iter()
-            .filter_map(|slot| {
-                let trait_id = self.associated_bound(slot)?.trait_id;
-                Some(TypeRequirement::Trait {
-                    ty: Ty::Parameter(TypeParameter {
-                        owner,
-                        index: slot.index,
-                    }),
-                    trait_id,
-                })
-            })
-            .collect()
+        let mut requirements = Vec::new();
+        for slot in &parameters.associated {
+            let ty = Ty::Parameter(TypeParameter {
+                owner,
+                index: slot.index,
+            });
+            let declaration = &self.declarations[slot.trait_id];
+            if declaration.sized_members.contains(&slot.member) {
+                requirements.push(TypeRequirement::Sized(ty.clone()));
+            }
+            if let Some(bound) = self.associated_bound(slot) {
+                requirements.push(TypeRequirement::Trait {
+                    ty,
+                    trait_id: bound.trait_id,
+                });
+            }
+        }
+        requirements
     }
 
     pub(super) fn associated_bound(

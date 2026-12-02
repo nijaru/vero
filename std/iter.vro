@@ -17,7 +17,7 @@ impl [origin data, I: Iterator] Iterator for mut[data] I {
     }
 }
 
-impl [I: Iterator] IntoIterator for I {
+impl [I: Iterator] IntoIterator for I where I: Sized {
     type Item = type [I as Iterator].Item
     type Iter = I
 

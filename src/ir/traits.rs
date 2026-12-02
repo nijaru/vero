@@ -93,7 +93,18 @@ pub(crate) struct TraitWitness {
 pub(crate) enum Premises {
     // Sorted (head argument position, trait id) pairs.
     Arguments(Vec<(usize, usize)>),
-    Subject(usize),
+    Subject { trait_id: usize, sized: bool },
+}
+
+impl Premises {
+    pub fn subject_sized(&self, ty: &Ty, assumptions: &[TypeRequirement]) -> bool {
+        !matches!(self, Self::Subject { sized: true, .. })
+            || ty.known_sized().unwrap_or_else(|| {
+                assumptions.iter().any(|required| {
+                    matches!(required, TypeRequirement::Sized(subject) | TypeRequirement::Copy(subject) if subject == ty)
+                })
+            })
+    }
 }
 
 // The subject is a checked binder of the calling template, not an extra
@@ -264,7 +275,12 @@ impl Traits {
                 return false;
             };
             match &witness.premises {
-                Premises::Subject(required) => pending.push((ty, *required)),
+                Premises::Subject { trait_id, .. } => {
+                    if !witness.premises.subject_sized(ty, assumptions) {
+                        return false;
+                    }
+                    pending.push((ty, *trait_id));
+                }
                 Premises::Arguments(guards) if !guards.is_empty() => {
                     let mut guards = guards.iter().peekable();
                     for (slot, argument) in Head::arguments(ty).enumerate() {
@@ -298,7 +314,10 @@ impl Traits {
     ) -> Option<&TraitWitness> {
         let witness = self.witness(ty, trait_id)?;
         let applicable = match witness.premises {
-            Premises::Subject(required) => self.holds(ty, required, assumptions),
+            Premises::Subject { trait_id, .. } => {
+                witness.premises.subject_sized(ty, assumptions)
+                    && self.holds(ty, trait_id, assumptions)
+            }
             Premises::Arguments(ref guards) if Head::of(ty) == Some(Head::ExclusiveReference) => {
                 let Ty::Reference { referent, .. } = ty else {
                     unreachable!("checked head")

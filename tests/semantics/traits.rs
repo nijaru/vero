@@ -953,6 +953,119 @@ fn blanket_conversion_consumes_the_original_cursor_and_preserves_affine_items() 
 }
 
 #[test]
+fn associated_layout_is_proved_when_the_witness_is_formed() {
+    let source = r#"
+import std.iter.Iterator
+struct Cursor[T] { slots: List[T] }
+impl[T] Iterator for Cursor[T] {
+    type Item = T
+    fn next(self) { .None }
+}
+fn keep[I: Iterator](cursor: I) -> I { cursor }
+fn main() { let _ = keep(Cursor[int] {slots: List.new()}) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "traits/associated-layout");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    // Erasing the storage removes the proof of T's layout from the head.
+    // Reject at the equation even without a call, or any concrete instance.
+    crate::rejected_at(
+        source
+            .replace("{ slots: List[T] }", "{}")
+            .split("fn main")
+            .next()
+            .unwrap(),
+        "T001",
+        "T does not satisfy the declaration's Sized requirement",
+        "type Item = T",
+    );
+}
+
+#[test]
+fn borrowed_and_callback_associated_types_do_not_require_layout_at_witness_formation() {
+    vero::check_source(
+        r#"
+trait Read {
+    type Data
+    fn view(self: ref Self, data: ref Self.Data) -> bool
+    fn store(self: ref Self, handle: fnptr(Self.Data) -> bool) -> bool
+    fn guarded(self: ref Self) -> bool where Self.Data: Sized
+}
+struct Mark[T] {}
+impl[T] Read for Mark[T] {
+    type Data = T
+    fn view(self, data) { true }
+    fn store(self, handle) { true }
+    fn guarded(self) { true }
+}
+fn keep[I: Read](tag: I) -> I { tag }
+fn main() { let _ = keep(Mark[Slice[int]] {}) }
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_sized_blanket_requires_evidence_at_a_generic_use() {
+    let source = r#"
+trait Source {}
+trait Target {
+    type Value
+    fn get(self: ref Self) -> Option[Self.Value]
+}
+impl[S: Source] Target for S where S: Sized {
+    type Value = S
+    fn get(self) { .None }
+}
+fn accepts[T: Target](value: ref T) -> bool { true }
+fn checked[T: Source](value: T) -> bool { accepts(ref value) }
+struct Tag {}
+impl Source for Tag {}
+fn main() { let _ = checked(Tag {}) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "traits/sized-blanket");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    reject(
+        &source.replace(
+            "impl[S: Source] Target for S where S: Sized",
+            "type Narrow[T: Sized] = T\nimpl[S: Source] Target for Narrow[S] where int: Copy",
+        ),
+        "T010: blanket implementations other than one type parameter with one co-owned trait bound and optional Sized",
+    );
+    crate::rejected_at(
+        &source.replace(
+            "(value: T) -> bool { accepts(ref value)",
+            "(value: ref T) -> bool { accepts(value)",
+        ),
+        "T001",
+        "T does not satisfy the declaration's Target requirement",
+        "accepts(value)",
+    );
+}
+
+#[test]
+fn a_method_and_override_share_layout_facts_from_method_bounds() {
+    vero::check_source(
+        r#"
+trait Store {
+    fn reserve[J: Iterator](self: ref Self, data: ref J.Item) -> int
+}
+import std.iter.Iterator
+struct Storage {}
+impl Store for Storage {
+    fn reserve(self, data) {
+        let slots: List[J.Item] = List.new()
+        slots.len()
+    }
+}
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn blanket_coherence_checks_unused_declarations_in_either_order() {
     let definitions = r#"
 trait Source {}

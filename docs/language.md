@@ -1556,8 +1556,10 @@ implementation's `Iter` type to have an implementation of that exact
 An equality can currently name a sibling `Self` member on the right; its
 subject must have a checked implementation or an explicit trait bound that
 supplies the required member. The checker verifies the relationship even if no
-code calls the implementation. Text and JSON declaration inspection include
-the bound.
+code calls the implementation. A member stored by value in a requirement,
+such as `Iterator.Item` in `Option[Self.Item]`, must be Sized throughout the
+implementation's domain. Merely borrowing a member does not require it to be
+Sized. Text and JSON declaration inspection include declared associated bounds.
 
 [An owning seed](../tests/fixtures/traits/once/conversion.vro) converts an
 affine item into a cursor. [A document selection](../tests/fixtures/text/parsed_reload/conversion.vro)
@@ -1589,17 +1591,18 @@ Specialized heads are not supported. Two implementations of the same trait for
 that head overlap regardless of binder names, order or guards.
 
 A blanket implementation can target a single type parameter with one positive
-trait bound, as in `impl[I: Iterator] IntoIterator for I`. Both traits and the
-blanket must belong to the same defining module. Blanket chains and multiple
-blankets for one trait are not supported. A type-specific implementation
-conflicts if its head can also satisfy the blanket's premise, even if no call
-uses it. The more specific implementation does not take precedence.
+trait bound and an optional Sized bound. Both traits and the blanket must
+belong to the same defining module. Blanket chains and multiple blankets for
+one trait are not supported. A type-specific implementation conflicts if its
+head can also satisfy the blanket's premise, even if no call uses it. The more
+specific implementation does not take precedence.
 
 An equation in the blanket can project from the declared bound, using
-`type[I as Iterator].Item` to name the exact trait. The standard blanket keeps
-`Iter = I` and uses the `Iterator` item of the same type. A cursor needs only
-its `Iterator` implementation for `for` or an explicit `IntoIterator` call;
-conversion acquires the existing cursor without allocating or stepping it.
+`type[I as Iterator].Item` to name the exact trait. The standard
+`impl[I: Iterator] IntoIterator for I where I: Sized` keeps `Iter = I`
+and uses the same item type. The Sized bound lets conversion return the cursor
+by value; conversion acquires the existing cursor without allocating or
+stepping it.
 Lists, slice references, and other sources that are not cursors still use
 explicit conversions.
 

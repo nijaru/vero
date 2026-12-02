@@ -434,7 +434,11 @@ impl Names<'_> {
                     } else if matches!(&bound.requirement, ast::TypeArg::Type(requirement)
                         if matches!(&requirement.kind, ast::TypeExprKind::Named { path, .. } if path == &["Sized"]))
                     {
-                        scope.require(TypeRequirement::Sized(ty.clone()));
+                        let requirement = TypeRequirement::Sized(ty.clone());
+                        if let Some(guards) = &mut impl_guards {
+                            guards.push(requirement.clone());
+                        }
+                        scope.require(requirement);
                     } else {
                         scope.require(TypeRequirement::Copy(ty.clone()));
                     }

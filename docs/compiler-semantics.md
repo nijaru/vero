@@ -1009,16 +1009,20 @@ reads its template without creating an application or new inference variables.
 
 `check/traits.rs` registers ordinary trait declarations and both headed and
 blanket implementations. A headed implementation maps binders to its type and
-origin slots. A blanket binds the entire subject and requires membership in
-one co-owned trait; a source trait may not itself have a whole-subject blanket.
+origin slots. A blanket binds the entire subject and requires membership in one
+co-owned trait and, if declared, Sized on that subject. A source trait may not
+itself have a whole-subject blanket.
 A guarded exclusive-reference head proves the same trait on its referent,
 strictly decreasing the subject. It is distinct from the slice heads, which
 bind the element, not the referent. Coherence checks the complete registry for
 potential overlap before checking method bodies. Associated equations must
-prove formation under the target's domain; a new obligation does not narrow it. Bounds on
-associated members name a trait identity and checked member indexes. After
-registration finishes, each affected witness proves those bounds against the
-complete registry. A projection from a blanket or reference guard has a rigid slot
+prove formation under the target's domain; a new obligation does not narrow it.
+Sized constraints from storage in trait requirement types are proved at the
+equation, not deferred to a method call. A bound supplies those layout facts to
+its projections; callback and other method-local requirements do not become
+witness premises. Bounds on associated members name a trait identity and checked
+member indexes. After registration finishes, each affected witness proves those
+bounds against the complete registry. A projection from a blanket or reference guard has a rigid slot
 keyed by its binder, trait and member. It is inherited by methods, not supplied
 by callers. `ir/traits/projections.rs` normalizes those slots with the same
 budgeted substitution for associated equalities, applied signatures and

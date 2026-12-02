@@ -47,6 +47,7 @@ pub(super) struct Trait {
     pub(super) module: usize,
     pub(super) public: bool,
     pub(super) associated: Vec<String>,
+    pub(super) sized_members: BTreeSet<String>,
     pub(super) associated_bounds: BTreeMap<usize, associated_bounds::Bound>,
     pub(super) methods: BTreeMap<String, usize>,
 }
@@ -97,6 +98,7 @@ pub(super) fn declare(
             module,
             public: *public,
             associated: associated.iter().map(|item| item.name.clone()).collect(),
+            sized_members: BTreeSet::new(),
             associated_bounds: BTreeMap::new(),
             methods: BTreeMap::new(),
         };
@@ -173,6 +175,43 @@ pub(super) fn declare(
                 "T001",
                 "self must be the first parameter",
             ));
+        }
+    }
+    // Only storage formation in a requirement's interface constrains its
+    // associated equations. Method-local predicates are not trait premises.
+    for declaration in &mut names.traits.declarations {
+        declaration.sized_members = declaration
+            .methods
+            .values()
+            .flat_map(|&id| {
+                let signature = &program.trait_signatures[id];
+                signature
+                    .params
+                    .iter()
+                    .map(|param| &param.ty)
+                    .chain([&signature.result])
+                    .flat_map(|ty| program.value_requirements(ty))
+                    .filter_map(move |required| match required {
+                        TypeRequirement::Sized(Ty::Parameter(TypeParameter { owner, index }))
+                            if owner == Owner::TraitMethod(id) =>
+                        {
+                            index.checked_sub(1)
+                        }
+                        _ => None,
+                    })
+            })
+            .filter_map(|member| declaration.associated.get(member).cloned())
+            .collect();
+    }
+    // Method-generic projections can depend on any trait in this batch.
+    for (id, signature) in program.trait_signatures.iter_mut().enumerate() {
+        for required in names
+            .traits
+            .projected_requirements(Owner::TraitMethod(id), &signature.parameters)
+        {
+            if !signature.type_requirements.contains(&required) {
+                signature.type_requirements.push(required);
+            }
         }
     }
     Ok(())
@@ -361,34 +400,50 @@ impl<'a> Names<'a> {
                 use ir::traits::Premises;
                 let head = Head::of(&target);
                 let blanket = if head.is_none() {
-                    let [
-                        TypeRequirement::Trait {
-                            ty,
-                            trait_id: premise,
-                        },
-                    ] = explicit.as_slice()
-                    else {
+                    let parameter = Ty::Parameter(TypeParameter { owner, index: 0 });
+                    let mut premise = None;
+                    let mut sized = false;
+                    for bound in &explicit {
+                        match bound {
+                            TypeRequirement::Trait { ty, trait_id }
+                                if ty == &parameter && premise.is_none() =>
+                            {
+                                premise = Some(*trait_id);
+                            }
+                            TypeRequirement::Sized(ty) if ty == &parameter && !sized => {
+                                sized = true
+                            }
+                            _ => {
+                                return Err(limit(
+                                    *span,
+                                    "trait implementations on this non-nominal target",
+                                ));
+                            }
+                        }
+                    }
+                    let Some(premise) = premise else {
                         return Err(limit(
                             *span,
                             "trait implementations on this non-nominal target",
                         ));
                     };
-                    let parameter = Ty::Parameter(TypeParameter { owner, index: 0 });
-                    if declared_bounds.len() != 1
+                    if declared_bounds.len() != explicit.len()
                         || target != parameter
-                        || *ty != parameter
                         || parameters.order != [Parameter::Type(0)]
                         || !self.same_module(
                             declaration.module,
-                            self.traits.declarations[*premise].module,
+                            self.traits.declarations[premise].module,
                         )
                     {
                         return Err(limit(
                             *span,
-                            "blanket implementations other than one type parameter with one co-owned trait bound",
+                            "blanket implementations other than one type parameter with one co-owned trait bound and optional Sized",
                         ));
                     }
-                    Some(Premises::Subject(*premise))
+                    Some(Premises::Subject {
+                        trait_id: premise,
+                        sized,
+                    })
                 } else {
                     None
                 };
@@ -473,7 +528,10 @@ impl<'a> Names<'a> {
                         trait_id: premise,
                     } = required
                     else {
-                        unreachable!("explicit nominal trait guard");
+                        return Err(limit(
+                            *span,
+                            "non-trait guards on headed trait implementations",
+                        ));
                     };
                     if !forwarding
                         && (type_declaration.is_none()
@@ -579,6 +637,17 @@ impl<'a> Names<'a> {
                         .type_requirements
                         .extend(program.type_requirements(ty));
                 }
+                for item in associated {
+                    if declaration.sized_members.contains(&item.name) {
+                        parameters::prove_requirements(
+                            program,
+                            &[TypeRequirement::Sized(equations[&item.name].clone())],
+                            type_requirements,
+                            &bounds,
+                            item.span,
+                        )?;
+                    }
+                }
                 let replacements = scope.close_pointers(program, &bounds, type_requirements)?;
                 parameters::prove_requirements(
                     program,
@@ -664,7 +733,10 @@ impl<'a> Names<'a> {
     fn check_blanket_coherence(&self, program: &CheckedProgram) -> Result<()> {
         use ir::traits::Premises;
         for blanket in program.traits.blanket.values() {
-            let Premises::Subject(premise) = blanket.premises else {
+            let Premises::Subject {
+                trait_id: premise, ..
+            } = blanket.premises
+            else {
                 unreachable!("blanket premise");
             };
             if program.traits.blanket.contains_key(&premise) {
@@ -682,7 +754,10 @@ impl<'a> Names<'a> {
                 let Some(blanket) = program.traits.blanket.get(trait_id) else {
                     continue;
                 };
-                let Premises::Subject(premise) = blanket.premises else {
+                let Premises::Subject {
+                    trait_id: premise, ..
+                } = blanket.premises
+                else {
                     unreachable!("blanket premise");
                 };
                 if witnesses.contains_key(&premise) {
@@ -743,11 +818,16 @@ impl<'a> Names<'a> {
             Some(method)
         };
         let eligible = |subject: &Ty, id: usize, witness: &TraitWitness| {
-            let Premises::Subject(premise) = witness.premises else {
+            let Premises::Subject {
+                trait_id: premise, ..
+            } = witness.premises
+            else {
                 unreachable!("blanket premise");
             };
             qualification.is_none_or(|requested| requested == id)
                 && method_at(subject, id).is_some()
+                && (witness.premises.subject_sized(subject, assumptions)
+                    || (subject.known_sized().is_none() && open(subject)))
                 && (program.traits.holds(subject, premise, assumptions)
                     || (open(subject) && program.traits.witness(subject, premise).is_some()))
         };
