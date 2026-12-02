@@ -14,7 +14,9 @@ override the maintained contracts. A design example is not a support claim.
 2. Read the modular [language specification](spec/README.md), its
    [semantic invariants](spec/README.md#semantic-invariants), and the affected chapters.
 3. Use the [reference map](../comparisons/README.md#select-reference-models) and
-   [comparative evidence](../comparisons/contracts.md) to compare coherent alternatives.
+   [workload comparisons](../comparisons/README.md#compare-by-workload) to find
+   an idiomatic upstream example or a matched local program. Use the
+   [comparative findings](../comparisons/contracts.md) to compare alternatives.
 4. Use the [review sequence](roadmap.md#language-design-review) for a whole-language
    pass, or [open evaluations](roadmap.md#open-design-evaluations) for an unsettled
    question. Neither is a second semantic specification.

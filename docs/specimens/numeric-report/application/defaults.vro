@@ -133,7 +133,7 @@ fn summary_with_policy[P](document: ref records.Document, log: ref cell.BorrowCe
     keep: mut P) -> Result[Summary, DefaultPolicyFailure]
 where P: mut fn(u64) -> bool {
     default_event(log, 3)
-    summarize_with(document, keep).map_err(.Summary)
+    summarize_borrowed(document, keep).map_err(.Summary)
 }
 
 fn default_factory_effects() -> Result[bool, FixtureError] {

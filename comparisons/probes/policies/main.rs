@@ -259,5 +259,17 @@ fn main() {
         }
     );
     assert_eq!(calls, 2); // Predicate effects survive a later numeric refusal.
+
+    let mut primary = Reports {
+        keep: closed(vec![Step::Minimum(1), Step::Budget(2)]),
+    };
+    let mut audit = Reports {
+        keep: closed(vec![Step::Budget(2), Step::Minimum(2)]),
+    };
+    let empty = || Summary { count: 0, sum: 0 };
+    assert_eq!(audit.report(&[1]), Ok(empty()));
+    assert_eq!(primary.report(&[u64::MAX, 1, 9]), Err(failure));
+    assert_eq!(primary.report(&[7]), Ok(empty()));
+    assert_eq!(audit.report(&[7]), Ok(Summary { count: 1, sum: 7 }));
     println!("PASS: closed/open plans, independent state, private owned cleanup, partial error");
 }

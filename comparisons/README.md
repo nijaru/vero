@@ -128,6 +128,38 @@ focused checks and remaining failures. Gleam/Elixir are BEAM launchers, not nati
 executables. Focused kernels qualify only their narrower source/routes. Other
 platforms and Vero's full intended pipeline are not qualified by this corpus.
 
+## Compare by workload
+
+Start with a whole caller and an edit that could change its behavior. Pull the
+best matching upstream example or released library source first. Link its exact
+tag or revision when available; don't vendor it just to fill a table. Write a
+local port where it answers a question the upstream source cannot, such as
+whether a retry preserves the actual continuing state. Keep the same observable
+tests, not the same source layout. Record different guarantees and costs, and
+don't force a borrowed-storage program into a language with no such model.
+
+| Workload and change | Current Vero | Intended source and comparison |
+|---|---|---|
+| Records lookup → reuse the input after ending a view | [Records CLI](../examples/README.md), with its own output convention | [Shared CLI](#common-executable-boundary) and [all full ports](#read-the-implementations); compare actual owner recovery separately from immutable binary retention |
+| Buffered stream → short write, then retry flush without resending | [CSV output controls](../examples/csv-report/tests/output/main.test.vro), not the full stream | [Vero pipeline](../docs/specimens/streaming-pipeline/README.md); [native schedules and transition model](contracts.md#writer-progress-invariants-and-native-schedules); BEAM logical leases vs. native borrowed buffers |
+| Report → two continuing policies interleaved across a failed batch | [Count and sum CLI](../examples/README.md#count-csv-rows-by-column); matched batch not runnable | [Vero batch and matching Rust, Go, Gleam, Elixir programs](probes/policies/README.md#interleaved-batches-after-sum-refusal); compare reborrow against explicit state return |
+| Parser → switch from first result to all choices | No implicit replay in ordinary Vero `Result` | [Koka's upstream parser and Effekt's resumption/region examples](contracts.md#upstream-choice-and-state-examples); compare changed control and state semantics, not just fewer error branches |
+| Affine selection → refusal returns the unconsumed item | [Resource examples](../examples/resources/release.vro) and [generic refusal fixture](../tests/fixtures/allocation/fallible_list_append.vro) exercise narrower routes | [Focused kernels](probes/README.md): Bend, Austral, Valen, Hylo, Granule, Linear Haskell and Lean; see the stated limits on borrowing, rebuilding, proofs, and cleanup |
+| PGM decode → resume after a split header | [Whole-buffer PGM inspector](../examples/pgm-inspect/README.md), not an incremental decoder | [Wuffs Netpbm decoder](contracts.md#whole-buffer-and-incremental-image-decoding) for source-level bounds and resumable I/O; compare on matched P5 inputs before adding a shared runner |
+| Image transform → retain intermediate across stages | No native Vero host-result or resident bulk route | [Tone/transpose specimens](../docs/specimens/parallel-compute/README.md), [Mojo/MAX and Futhark](contracts.md#the-host-result-image-caller), [Bend CPU/Metal](probes/bend/README.md#native-cpu-and-metal-reduction); no matched resident pipeline yet |
+
+The [implementation inventory](#read-the-implementations), [focused kernels](probes/README.md),
+and [reference models below](#select-reference-models) cover the rest of the corpus.
+For a broad pass, look for a useful example in every active model and identify
+missing or inapplicable coverage. A specific decision needs only the references
+that discriminate between the alternatives. Look beyond the existing list when
+an unfamiliar language offers a different answer, not just another port:
+for example, Pony's actor-local capabilities, Hylo's scoped projections, Lean's
+persistent snapshots, and Koka's effect handlers. A source-only comparison is
+useful when labeled; it is not a missing run to count as a pass. Execution commands,
+toolchain revisions and gaps stay with the port or probe. Keep comparative findings
+in [Contract review](contracts.md) and any adopted change in the [Vero spec](../docs/spec/README.md).
+
 ## Select reference models
 
 This page is the entry point for comparative coverage, not a ranking. The

@@ -472,6 +472,24 @@ authoring cost or evidence that adapter branches always disappear. Callback try_
 entry points do not restore fatal allocation APIs: allocation refusal stays explicit
 even where callbacks are plain.
 
+### Whole-buffer and incremental image decoding
+
+The [Vero PGM inspector](../examples/pgm-inspect/README.md) takes the whole
+image as a bounded input. The pinned [Wuffs Netpbm decoder](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/std/netpbm/decode_netpbm.wuffs)
+(`v0.4.0-alpha.12`) supplies a different model: fields carry numeric bounds;
+a short, still-open input suspends the decoder; the same short read on closed
+input is truncation. A later call to the same decode operation can resume it.
+The [decoder guide](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/doc/std/image-decoders.md)
+also distinguishes a suspended decoder from one invalidated by a terminal error.
+This is source-only review, not a matched port or evidence of Vero suspension.
+
+Compare on the shared P5 subset at maximum sample value 255 first. This
+Wuffs decoder also accepts P6 and 16-bit samples at maximum 65535, but does not
+accept the Vero inspector's intermediate maximum values. The useful next
+edit splits a dimension or comment across two input chunks and closes a stream
+with a truncated raster. It tests explicit cursor/state against decoder
+suspension, not language-wide safety or image throughput.
+
 ### Cross-target reuse without a second language
 
 **Primary documentation/source review, November 2026 (checked 2026-11-16).** The
@@ -1125,6 +1143,23 @@ The latter is first-to-last; moved closure captures have unspecified order.
 Native versions and scope belong to the kernel guide. No allocator, dispatch-cost,
 authoring-speed or whole-language soundness ranking follows from those runs.
 
+The [interleaved batch control](probes/policies/README.md#interleaved-batches-after-sum-refusal)
+forces the policy-state question without text parsing. In Gleam and Elixir,
+returning the prior plan on overflow would quietly refund a budget slot. Their
+immutable variants return the updated plan even on failure; the caller can still
+reuse stale state intentionally or accidentally. Rust and Vero can lend the
+continuing state instead. Go's closure version updates it in place but copies
+of the closure still share that state.
+
+The [Vero batch helper](../docs/specimens/numeric-report/application/batches.vro)
+spells the continuing interface `keep: mut P` instead of taking an owning
+`P` that might itself be a reference. A caller borrows the selected plan once;
+another generic helper forwards that child without another written `mut`.
+Neither the success nor the error needs to carry policy state. Keep the owning
+callable route for APIs which intentionally consume or snapshot the environment.
+This is an API choice within the existing reference rules. It does not justify
+automatic referent binding inside `match mut` or a special failure syntax.
+
 ### Synchronous event composition
 
 The [native callback reference](probes/callbacks/README.md) strengthens the scalar
@@ -1368,6 +1403,23 @@ block is not adopted with this choice. General resumable control remains a separ
 question with stronger obligations, not an assumed destination. The
 existing corpus and primary-source review support this recommendation; no new
 execution or performance comparison is claimed.
+
+### Upstream choice and state examples
+
+[Koka 3.2.9's parser sample](https://github.com/koka-lang/koka/blob/facb7932ce6871fdb063f762a304bd8238f35fba/samples/handlers/parser.kk)
+uses the same grammar with a handler that returns either all solutions or the
+first. Running that file unchanged with `koka -e parser.kk` on macOS arm64
+printed `[(7,""),(3,"*3"),(1,"+2*3")]` and then `[(7,"")]`. The sample is
+linked rather than vendored. The branch effect can resume more than once;
+ordinary Vero failure propagation does not replay a suffix of the parser.
+
+[Effekt's regions example](https://effekt-lang.org/tour/regions) provides a
+separate source-only control: a variable outside the choice handler retains
+the first branch's mutation on the second resumption, while one defined inside
+backtracks. Compare that placement-sensitive behavior to the report's explicit
+requirement that spending a policy slot survives sum failure. Do not infer a
+Vero borrowing contract, transactional resource rollback, or host/GPU result
+from either example.
 
 ### Separate guarantees and competing designs
 

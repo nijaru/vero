@@ -41,6 +41,44 @@ Neither program implements typed allocator refusal returning the actual target.
 Configuration errors are not allocator errors. Rust's cleanup-counter assertions
 also do not establish element destruction order or target admission under OOM.
 
+## Interleaved batches after sum refusal
+
+This fixture uses two distinct plans. The primary plan first checks minimum 1,
+then spends a slot from budget 2. The audit plan spends first, then checks
+minimum 2. The checks cover the result and continuing policy, not an independent
+trace of every row visit. They don't cover parsing, I/O, allocation refusal or
+count overflow.
+
+| Call | Outcome |
+|---|---|
+| Audit on `[1]` | Count 0, sum 0; the later minimum rejects, but one slot has been spent |
+| Primary on `[u64.max, 1, 9]` | Sum overflow on row 2; partial count 1, sum `u64.max`; both slots were spent |
+| Primary on `[7]` | Count 0, sum 0: overflow did not refund the slot |
+| Audit on `[7]` | Count 1, sum 7: the independent plan still had a slot |
+
+The [Rust](main.rs), [Go](main.go), [Gleam](batch.gleam) and [Elixir](batch.exs)
+programs assert these outcomes. Rust and Go keep the existing mutable policy
+adapters. Gleam's [`use` example](https://tour.gleam.run/advanced-features/use/)
+illustrates callback-based sequencing; here `result.try` follows error
+construction, so it propagates the *new* plan. Elixir's
+[`with`](https://hexdocs.pm/elixir/1.20.5/Kernel.SpecialForms.html#with/1)
+short-circuits rule evaluation and
+[`Enum.reduce_while/3`](https://hexdocs.pm/elixir/1.20.5/Enum.html#reduce_while/3)
+halts the batch with that plan in the failure tuple. These are local ports using
+upstream idioms, not copies of an upstream report. BEAM integers are bounded
+explicitly to the task's u64 sum domain. The BEAM ports thread immutable plans;
+retained older values remain usable. They do not promise affine state,
+allocation behavior or destruction order.
+
+[The intended Vero batch](../../../docs/specimens/numeric-report/application/batches.vro)
+passes each plan by `mut P` through a wrapper, not by value in an error record.
+It is not runnable. At compiler source `f954362`, checking the full design
+application with `--source-root docs/specimens` rejected the range loop imported
+from `text-records/document/lib.vro`. The existing CSV CLI did natively aggregate
+`group,amount\na,10\nb,20\na,5\n` into `value,sum\n"a",15\n"b",20\n` from a
+separate input file. That is a current aggregation control, not a passed batch
+test or an inventory of compiler gaps.
+
 ## Run
 
 From the repository root, in Bash, with Rust supporting Edition 2024 and Go with
@@ -61,6 +99,27 @@ Native validation on 2026-11-17, macOS ARM64: Rust 1.100.0
 also checked with rustfmt (Edition 2024) and gofmt. This kernel is excluded from the
 45-case CLI runner and uses no third-party dependencies. C++23 and OCaml contracts
 are supporting comparisons, not newly executed ports of this kernel.
+
+For the BEAM batch controls, from the repository root:
+
+```bash
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/src"
+cp comparisons/gleam/{gleam.toml,manifest.toml} "$work/"
+cp comparisons/probes/policies/batch.gleam "$work/src/"
+(
+  cd "$work"
+  gleam build --warnings-as-errors
+  erl +S 2:2 -noshell -pa build/dev/erlang/{comparison,gleam_stdlib}/ebin \
+    -eval 'nil = batch:main(), halt().'
+)
+elixir comparisons/probes/policies/batch.exs
+```
+
+The interleaved cases passed on macOS arm64 with Rust 1.100.1, Go 1.27.4,
+Gleam 1.19.2 with gleam_stdlib 1.0.3, and Elixir 1.20.5 on OTP 29.1.3.
+The Gleam and Elixir checks run on BEAM, not as native Vero code.
 
 These runs validate the reference programs' bounded observations, not Vero execution,
 whole-language soundness, allocator refusal, dispatch cost or comparative performance.

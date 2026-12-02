@@ -36,6 +36,15 @@ fold error is repackaged; no captured policy claim escapes in that error.
 The document stays caller-owned in both forms. These are source-level
 expectations, not evidence that generated calls are inlined or equally fast.
 
+[The predecoded batch](batches.vro) exposes `keep: mut P` because the caller
+keeps and reuses both plans. The outer wrapper forwards that borrow. On sum
+overflow, the partial totals stop before the failing addition and the policy
+keeps the slot it already spent. The other plan is unchanged. This avoids
+threading policy state through both success and failure; the one-shot owning
+callable route remains useful when the caller deliberately acquires the
+environment. The [reference programs](../../../../comparisons/probes/policies/README.md#interleaved-batches-after-sum-refusal)
+contrast this with explicit immutable state.
+
 ## Loading, computation and output are separate operations
 
 - [load.vro](load.vro): load_document returns the actual Document. InputError
@@ -46,9 +55,10 @@ expectations, not evidence that generated calls are inlined or equally fast.
   convenience; it drops the document on success and returns it on summary failure.
 - [summary.vro](summary.vro): summarize borrows the document, parses in encounter
   order, invokes its policy and commits count/sum only after both arithmetic checks
-  succeed. `summarize` delegates to `summarize_with` with `keep_all`; a supplied
-  policy goes straight to `summarize_with`. Failure keeps the partial Summary and row;
-  earlier policy effects are not rolled back.
+  succeed. `summarize_with` acquires a callable for a one-shot scan (for example,
+  `keep_all`). `summarize_borrowed` is the same loop for a continuing policy: its
+  signature says the caller keeps the plan. Failure retains the partial Summary
+  and row; earlier policy effects are not rolled back.
 - [output.vro](output.vro): write_summary borrows the already-computed Summary;
   its caller keeps the owner on either result. OutputFailure carries Count/Sum
   stage and the writer's actual error. It requires only Write, not Output, and neither

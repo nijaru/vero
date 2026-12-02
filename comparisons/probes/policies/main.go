@@ -285,5 +285,20 @@ func main() {
 	if partial != (Summary{1, math.MaxUint64}) || !errors.As(err, &failure) || failure.Row != 2 || failure.Cause != SumOverflow || calls != 2 {
 		panic("partial progress changed")
 	}
+	primary := Reports{Keep: closed([]Step{{Minimum, 1}, {Budget, 2}})}
+	audit := Reports{Keep: closed([]Step{{Budget, 2}, {Minimum, 2}})}
+	if got, err := audit.Report([]uint64{1}); err != nil || got != (Summary{}) {
+		panic("audit must reject after spending one slot")
+	}
+	if got, err := primary.Report([]uint64{math.MaxUint64, 1, 9}); got != partial ||
+		!errors.As(err, &failure) || failure.Row != 2 || failure.Cause != SumOverflow {
+		panic("primary must retain the atomic prefix on refusal")
+	}
+	if got, err := primary.Report([]uint64{7}); err != nil || got != (Summary{}) {
+		panic("overflow must not refund the primary slot")
+	}
+	if got, err := audit.Report([]uint64{7}); err != nil || got != (Summary{1, 7}) {
+		panic("primary must not mutate the independent audit plan")
+	}
 	fmt.Println("PASS: closed/open plans, independent/aliased state, private data, scoped close, partial error")
 }
