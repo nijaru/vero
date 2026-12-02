@@ -26,9 +26,8 @@ fn valid_level(level: ByteView) -> bool {
 
 fn summarize[origin a](input: ByteView[origin a]) -> Result[ByteMap[origin a, int], SummaryError] {
     var counts: ByteMap[origin a, int] = ByteMap.empty()
-    var rows = lines(input)
     var line_number: int = 1
-    while let Some(line) = rows.next() {
+    for line in lines(input) {
         let (level, _) = split_once(line, b' ').ok_or(SummaryError.InvalidLine(line_number))?
         if not valid_level(level) {
             return Err(SummaryError.InvalidLine(line_number))

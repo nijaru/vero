@@ -1997,32 +1997,48 @@ fn main() -> i64 {
     data.push(66).unwrap()
     let (first, last) = {
         var cursor = lines(data.view())
-        let first = cursor.next().unwrap()
+        var first = None
+        for line in mut cursor {
+            first = Some(line)
+            break
+        }
         let blank = cursor.next().unwrap()
-        let last = cursor.next().unwrap()
         assert(equal(blank, b""))
+        var last = None
+        for line in mut cursor {
+            assert(match last { .None => true, _ => false })
+            last = Some(line)
+        }
         assert(match cursor.next() { .None => true, _ => false })
         assert(match cursor.next() { .None => true, _ => false })
-        (first, last)
+        (first.unwrap(), last.unwrap())
     }
     assert(equal(first, b"A\r"))
     assert(equal(last, b"B"))
-    var terminal = lines(b"\n")
-    assert(equal(terminal.next().unwrap(), b""))
-    assert(match terminal.next() { .None => true, _ => false })
+    data.push(67).unwrap()
+    var count = 0
+    for line in lines(b"\n") {
+        assert(equal(line, b""))
+        count += 1
+    }
+    assert(count == 1)
     0
 }
 "#;
     let binary = directory.build(source, "byte-lines");
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
-    let conflict = source.replace(
-        "    assert(equal(first,",
-        "    data.push(67).unwrap()\n    assert(equal(first,",
-    );
-    let diagnostic = vero::check_source(&conflict)
-        .err()
-        .expect("line must retain the input loan");
-    assert_eq!(diagnostic.code, "B002", "{diagnostic:?}");
+    let grow = "    data.push(67).unwrap()\n";
+    for retained in ["first", "last"] {
+        let site = format!("    assert(equal({retained},");
+        let conflict = source
+            .replace(grow, "")
+            .replace(&site, &format!("{grow}{site}"));
+        let diagnostic = vero::check_source(&conflict)
+            .err()
+            .expect("line must retain the input loan");
+        assert_eq!(diagnostic.code, "B002", "{diagnostic:?}");
+        assert_eq!(diagnostic.span.start, conflict.find(grow).unwrap() + 4);
+    }
 }
 
 #[test]

@@ -1,3 +1,5 @@
+import std.iter.Iterator
+
 # Compare byte contents, not backing identity. No decoding or allocation.
 pub fn equal(left: ByteView, right: ByteView) -> bool {
     let len = left.len()
@@ -36,6 +38,14 @@ pub fn lines[origin a](input: ByteView[origin a]) -> Lines[origin a] {
 
 impl [origin a] Lines[origin a] {
     pub fn next(self: mut Lines[origin a]) -> Option[ByteView[origin a]] {
+        Iterator.next(self)
+    }
+}
+
+impl [origin a] Iterator for Lines[origin a] {
+    type Item = ByteView[origin a]
+
+    fn next(self) {
         if self.remaining.len() == 0 {
             return None
         }

@@ -281,7 +281,8 @@ printf 'INFO connected\nWARN slow request\nINFO disconnected\n' |
 This prints `INFO` then `WARN`, with counts 2 and 1 separated from the levels by tabs.
 Pass a file path instead of `-` to read a file. The input limit is 1 MiB. Malformed
 records report a one-based line number on stderr and exit 2 without a partial report.
-The map's keys borrow from the input; neither splitting nor grouping copies the keys.
+The parser loops over `std.bytes.lines(input)`. Each line and the map's keys
+borrow from the input; neither splitting nor grouping copies the keys.
 
 ## Count CSV rows by column
 

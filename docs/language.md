@@ -2498,8 +2498,11 @@ first matching byte or `None` if absent. It excludes the separator, allows empty
 parts, and scans at most the input length. Both views borrow from `input` with
 its origin; there is no allocation, copying, or UTF-8 decoding.
 
-`std.bytes.lines(input)` returns an affine `Lines` cursor. Calling `next()` on
-a mutable cursor returns the next `ByteView` without the terminating LF, or
+`std.bytes.lines(input)` returns an affine `Lines` cursor that implements
+`Iterator`. Use `for line in lines(input)` for a single pass, or
+`for line in mut cursor` if you need the cursor after stopping early.
+`cursor.next()` also works without importing `Iterator`.
+Each step returns the next `ByteView` without the terminating LF, or
 `None` once exhausted. It yields an empty view for a blank line, includes an
 unterminated final line, and does not add an extra empty line after a final LF.
 All other bytes, including CR, are unchanged. Each call scans at most one line
