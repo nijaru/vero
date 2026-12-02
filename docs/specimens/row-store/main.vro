@@ -107,15 +107,18 @@ fn retained_rows() -> bool {
 
 fn retained_after_iterator_cleanup() -> bool {
     var values: Array[i64, 3] = [1, 2, 3]
-    let (first, second) = cursor.take_two(cursor.Elements.new(values.view_mut())).unwrap()
+    var calls: i64 = 0
+    let iterator = cursor.Counted.new(mut calls, values.view_mut())
+    let (first, second) = cursor.take_two(iterator).unwrap()
 
+    calls += 1
     deref first = deref first + 10
     deref second = deref second + 20
     let sum = deref first + deref second
     let _ = first
     let _ = second
 
-    sum == 33 and values[2] == 3
+    calls == 3 and sum == 33 and values[2] == 3
 }
 
 fn owned_prefix() -> bool {

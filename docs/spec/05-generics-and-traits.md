@@ -16,7 +16,7 @@ Traits declare method requirements, optional default bodies, ordinary associated
 
 - **Coherence:** An `impl Trait for Type` must live in the defining module of either `Trait` or `Type` (references and aliases are transparent when identifying the nominal head). Overlapping implementations and unconstrained type parameters reject. No specialization or negative impls.
 - **Inherited impl signatures:** Inside `impl Trait for Type`, methods may omit parameter types, result types, or method generic binders to inherit them directly from the substituted trait requirement (unlike free/inherent functions, where omitted result means `void`).
-- **Qualified projection:** `T.Item` works when declared bounds uniquely identify the member; otherwise write `type[T as Trait[Args]].Item[origin a]`.
+- **Qualified projection:** `T.Item` works when declared bounds uniquely identify the member; otherwise write `type[T as Trait[Args]].Item[origin a]`. A member type obtained from a declared bound can be used or inferred in the body even if it does not appear in the enclosing signature.
 - **Guarded bounds:** Bound intersections may include positive implications `(T: Copy => Copy)` or `(T: Send => Send)`. Producers prove the consequent under the antecedent; consumers apply it only when the antecedent is proved from public facts.
 - **Intentionally excluded from core:** Applied invocation-result reflection (`type[f as fn(...) -> _].Output`) and type/const-indexed associated families (`type Selection[T]`) are omitted to keep type normalization predictable and fast. Use ordinary generic forwarding `F`, per-type traits (`SelectorFor[T]`), nominal wrappers, or `dyn Trait` ([chapter 6](06-callables-and-erasure.md)) instead.
 
@@ -51,7 +51,21 @@ impl[I: Iterator] IntoIterator for I {
 }
 ```
 
-- `Iterator.Item` is independent of the `next` receiver borrow and works directly in `for` loops.
+- `Iterator.Item` cannot retain the temporary `next` receiver borrow, but it
+  can retain other loans. On normal return, the updated iterator and any
+  yielded item are ready together. Keeping the item does not prevent
+  another step or prevent an owner from moving or dropping the iterator.
+  The implementation must ensure that retained exclusive access is
+  compatible with continuing access, for example by splitting a mutable
+  slice before yielding its head. Shared items may alias. The item need
+  not come from existing iterator storage.
+- `None` means no item was yielded on this call. It does not imply that
+  the iterator was unchanged, exhausted for good, or released any particular
+  loan. A `for` loop stops at its first `None`; if the loop borrowed the
+  cursor the caller may step it again. Cleanup follows the actual remaining
+  values on each exit, including when a later step returns `None` while an
+  earlier item is live. The [loan retention rules](02-ownership-and-borrowing.md#loan-retention-across-interfaces)
+  apply to both the result and the updated cursor.
 - `Lender.Item[origin a]` borrows from `self` for the current step (enabling zero-copy line/buffer reuse). Generic lending selectors (like `find_lending`) quantify predicates over the full fresh domain `for[origin call where L: origin call] mut fn(ref L.Item[origin call]) -> bool` so a false predicate cannot retain a borrowed candidate across steps; rejected candidates complete cleanup before the next borrow.
 
 ### Plain and callback-fallible algorithms

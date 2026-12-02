@@ -2042,6 +2042,21 @@ usable after iterator disposal: they borrow the backing data, not the current
 invocation's self or local descriptor slots. Disposing the borrowed cursor does
 not destroy referent elements or end the returned items' loans.
 
+A generic loop need not put the iteration item in its public signature:
+
+```vero
+import std.iter.Iterator
+
+fn count[I: Iterator](iterator: I) -> int {
+    var n = 0
+    for _ in iterator { n += 1 }
+    n
+}
+```
+
+The bound supplies the local item type. The wildcard disposes each actual
+item before the next call; it does not impose `Copy` on `I.Item`.
+
 Taking out the ready remainder enables a checked split; splitting through a
 continuing slot keeps that slot's lease. Neither helper extraction nor indexing
 can lengthen a short reborrow. Implicit cleanup of a suspended plain reference

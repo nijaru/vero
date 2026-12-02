@@ -51,6 +51,13 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   descriptor; reusing the moved binding is invalid. A known exclusive input (or
   explicit `mut deref head`) lends instead, but still rejects access incompatible
   with the retained child.
+- Give `Counted` a single origin for both the counter and the data without
+  changing the caller. Its `Item` can now retain the counter loan: a valid
+  override can take a head from the remainder, install that head in `calls`
+  with `replace`, and return the old `calls` reference. The caller's
+  `calls += 1` before the items' last uses must reject even with the
+  row-only implementation. With separate origins and no bound allowing the
+  counter to supply `Item`, the write remains legal.
 - Keep the old whole remainder in self while returning an exclusive head, or
   reinstall that whole descriptor after splitting. Its overlapping capabilities
   are suspended; a local assignment cannot bypass uniform readiness.
@@ -102,6 +109,13 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   determines yields and cleanup. A mutable borrowed iterator must destroy no T.
 - Split a shorter reborrow with split_at_mut, then try to retain its result
   beyond the parent receiver lease. Splitting must preserve that incoming ancestry.
+- Return `None` while the cursor still carries a data loan in one
+  implementation; have another with the same public types first discard
+  that descriptor. Don't allow the caller to overwrite the backing just
+  because it observed `None` while keeping the cursor. A consuming
+  `finish` that returns only the separately borrowed counter lets the
+  caller reuse the data on both implementations, provided no item still
+  retains its loan.
 - Split at zero and len, and exhaust an empty iterator repeatedly. No element is
   fabricated. An out-of-bounds split traps; no normal-error rollback or unwinding
   cleanup is promised.

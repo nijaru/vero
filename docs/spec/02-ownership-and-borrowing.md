@@ -142,6 +142,24 @@ Origin variance is derived structurally from stored fields and published as part
 - Callable inputs are contravariant; outputs are covariant.
 - Associated-family projections (`L.Item[origin a]`) are invariant in opaque arguments unless normalized by an equality bound.
 
+## Loan retention across interfaces
+
+A call can transfer loans to its result or change which loans continuing
+storage carries. A caller checks access against every source a survivor could
+retain under the public contract and the actual inputs. The declared types
+and bounds can exclude a source; a callee's private choice of field or
+execution path cannot. An origin name expresses validity, not the identity
+or disjointness of a backing place. Different names alone do not exclude a
+source if the public bounds allow it to supply the surviving type.
+
+Disposing of a value ends its retention of a loan, not anyone else's. The
+loan still protects its backing if another surviving value can carry it. A tag
+such as `.None` proves absence of that result's payload, not absence of a
+loan in continuing storage. To let the caller reuse a backing while keeping
+another part of the state, return only the part that can survive under the
+new type, for example by consuming a cursor and returning its diagnostic
+handle. See [the cursor cases](../specimens/row-store/mutations.md#reject-for-the-intended-reason).
+
 ## Partial field moves and readiness
 
 Owned records without custom `Drop` support moving individual fields out, leaving the rest initialized. The whole record cannot be moved or passed to whole-owner operations until moved-out fields are repaired via assignment; normal exits clean up only the remaining initialized fields in declaration order. Extracting an affine field out of a type with custom `Drop` is rejected (use `replace` or destructuring inside a consuming method without custom `Drop`).

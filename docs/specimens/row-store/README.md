@@ -9,8 +9,9 @@ owned payloads, not the streaming protocol's two-byte decoded records.
 ## Library and caller
 
 - [cursor/lib.vro](cursor/lib.vro) implements ordinary mutable iteration from one consuming
-  slice split, initialized replacement, and direct indexed borrowing. Generic peel
-  and take_two use only Iterator; neither inspects Elements or a concrete element.
+  slice split, initialized replacement, and direct indexed borrowing. `Counted`
+  adds a counter with an origin independent of the data. Generic `peel` and
+  `take_two` use only `Iterator`; neither inspects the cursor or its element.
 - [watch/lib.vro](watch/lib.vro) owns arbitrary T and an exclusive borrowed destruction
   counter. Its hook increments the counter, then normal field cleanup destroys T.
   No Copy/static bound, shared mutable cell, global counter, or hidden clone is used.
@@ -33,7 +34,7 @@ return 0 only when all cases succeed.
 | Case | Expected | Distinct risk |
 |---|---|---|
 | `retained_rows` | Retained rows become 11 and 22; remove returns actual row 22, swap_remove returns row 11, remaining row/payload is 30 | Two mutable items remain usable across next and iterator disposal; extraction preserves payload ownership |
-| `retained_after_iterator_cleanup` | Generic take_two returns references yielding 33; untouched value remains 3 | Output depends on backing storage, not the iterator's dead descriptor slots |
+| `retained_after_iterator_cleanup` | Generic `take_two` yields references whose updated values sum to 33; the untouched value remains 3. The caller can increment the count to 3 while both references live. | The data loan survives iterator cleanup, but the separate counter loan does not. |
 | `owned_prefix` | First two owned elements remain live after tail disposal; unyielded elements belong only to that tail; all three counters end at 1 | Unknown Item moves into independent owners; dropping the iterator destroys only unyielded elements |
 | `occupied_slots` | Indexed slot becomes None; selected owner stays live; other two are destroyed with the array; each counter ends at 1 | Explicit vacancy is initialized state, not a borrowed hole or implicit affine indexed move |
 | `fallible_array` | Factory creates items 0/1, refuses actual item 2; prefix cleans up before error delivery; refused item has drop count 0 until disposal; final counters `[1,1,1]` | Repeated factory calls with retained disjoint items, protected non-Copy error, partial construction cleanup |
