@@ -481,11 +481,14 @@ a short, still-open input suspends the decoder; the same short read on closed
 input is truncation. A later call to the same decode operation can resume it.
 The [decoder guide](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/doc/std/image-decoders.md)
 also distinguishes a suspended decoder from one invalidated by a terminal error.
-This is source-only review, not a matched port or evidence of Vero suspension.
+The Wuffs side is source-only review, not a matched port.
 
-Compare on the shared P5 subset at maximum sample value 255 first. This
-Wuffs decoder also accepts P6 and 16-bit samples at maximum 65535, but does not
-accept the Vero inspector's intermediate maximum values. The useful next
+Compare on the shared P5 subset at maximum sample value 255 first. Current
+Vero at `f954362` natively reported `3x2`, minimum 10, maximum 121, zero
+highlights, and mode 10 for the six-pixel fixture at that maximum. This does
+not exercise incremental input or run Wuffs. Wuffs also accepts P6 and
+16-bit samples at maximum 65535, but not the intermediate maximum values the
+Vero inspector accepts. The useful next
 edit splits a dimension or comment across two input chunks and closes a stream
 with a truncated raster. It tests explicit cursor/state against decoder
 suspension, not language-wide safety or image throughput.

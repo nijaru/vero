@@ -58,8 +58,8 @@ count overflow.
 
 The [Rust](main.rs), [Go](main.go), [Gleam](batch.gleam) and [Elixir](batch.exs)
 programs assert these outcomes. Rust and Go keep the existing mutable policy
-adapters. Gleam's [`use` example](https://tour.gleam.run/advanced-features/use/)
-illustrates callback-based sequencing; here `result.try` follows error
+adapters. The Gleam tour's [paired `use` and callback functions](https://github.com/gleam-lang/language-tour/blob/234cb0284d91c458fa26e1b66e4b0276597d722f/src/content/chapter5_advanced_features/lesson01_use/code.gleam)
+show the same sequencing with and without the syntax. Here `result.try` follows error
 construction, so it propagates the *new* plan. Elixir's
 [`with`](https://hexdocs.pm/elixir/1.20.5/Kernel.SpecialForms.html#with/1)
 short-circuits rule evaluation and

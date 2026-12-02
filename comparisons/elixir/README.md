@@ -30,7 +30,12 @@ Elixir/BEAM runtime with two schedulers. Qualified on 2026-10-16 UTC, macOS arm6
 Python 3.15.0. All 45 shared cases, five focused ExUnit tests, warning-as-error
 compilation and format checking pass with the commands above. JSON uses OTP's
 `:json` module. The route is `elixirc` BEAM compilation and the installed BEAM JIT;
-other versions/platforms, AOT and deployment releases are not qualified.
+other platforms, AOT and deployment releases are not qualified.
+
+The full 45-case CLI rerun passed on 2026-12-02 on macOS arm64 with Elixir 1.20.5
+and OTP 29.1.3. The separate
+[interleaved report](../probes/policies/README.md#interleaved-batches-after-sum-refusal)
+tests returning the new plan on the halt branch.
 
 ## Resource model and costs
 

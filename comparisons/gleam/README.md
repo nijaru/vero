@@ -33,6 +33,11 @@ format checking. The route is Gleam's default development Erlang compilation,
 followed by the installed BEAM JIT. JavaScript, AOT, other OTP versions and other
 platforms are not qualified here.
 
+The full 45-case CLI rerun passed on 2026-12-02 on macOS arm64 with Gleam 1.19.2,
+`gleam_stdlib` 1.0.3 and OTP 29.1.3. The separate
+[interleaved report](../probes/policies/README.md#interleaved-batches-after-sum-refusal)
+tests continuing immutable state after overflow.
+
 ## Resource model and costs
 
 The pool owns one **logical** four-byte scratch resource. Each checkout creates a
