@@ -750,8 +750,9 @@ inherit qualification merely because a nearby finite case passes:
   implementation with scalar, zero-sized, and borrowed elements. The rest of the
   hosted/`try_*` migration and explicit resource completion remain unfinished.
   OS termination is not recoverable refusal.
-- Printing errors may follow partial output or failed flush after complete output,
-  without a retry offset. Progress-bearing writer contracts are not delivered.
+- Ordinary printing errors may follow partial output or failed flush after
+  complete output, without a retry offset. `ProgressWrite` is a separate route;
+  it tracks acceptance but does not qualify explicit completion.
 - Earlier Miri runs covered aligned growth, nested owner transfer, Copy slots,
   zero-sized callbacks, views and argument copies. The newer bounded-file Miri
   check below covers that runtime route only. These checks do not execute
@@ -768,6 +769,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | 5ab347d | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; exact suffix retry on a continuing progress writer |
 | Native Linux x86-64 | e211b7c | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; hosted numeric report and staged `Write` refusal |
 | Native Linux x86-64 | f3992bb | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; continuing policy over validated UTF-8 rows |
 | macOS arm64 | 39e6ef1 | Stable 1.100.1 / 23.1.6 | Required gates; named file read and the real bounded UTF-8 records CLI |
@@ -775,6 +777,16 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `5ab347d`, native Linux x86-64 passed 1,427 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and the records and
+hosted report CLI gates in both profiles. The delivery target resumes after
+partial refusal and makes no repeat offer after full acceptance with error.
+The additional trap and checker tests reject invalid counts, request retention,
+and unrelated writes through the opaque progress port, while keeping the
+actual error backing live. The focused delivery, trap, and checker tests also
+passed on macOS arm64. The runtime was unchanged; Miri, Linux arm64 and the
+full macOS suites were not rerun. Explicit completion was not tested.
 
 At `e211b7c`, native Linux x86-64 passed 1,425 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and both profiles of the
