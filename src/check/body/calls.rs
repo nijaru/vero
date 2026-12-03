@@ -106,17 +106,17 @@ impl FunctionChecker<'_> {
                     let Ty::Parameter(subject) = **referent else {
                         unreachable!("opaque bound receiver");
                     };
-                    use crate::ir::traits::{ProjectedReceiver, WritableReceiver};
-                    let effect = if let Ty::Result(ok, error) = &signature.result
-                        && **ok == Ty::Unit
-                        && let Ty::Parameter(error) = **error
+                    use crate::ir::traits::{ProjectedOutput, ProjectedReceiver, WritableReceiver};
+                    let effect = if let Some((output, Ty::Parameter(error))) =
+                        ProjectedOutput::method(&signature.result)
                     {
                         WritableReceiver::Projected(ProjectedReceiver {
                             independent_shared: None,
                             parameter: 0,
                             subject,
-                            error,
-                            error_field: None,
+                            error: *error,
+                            output,
+                            method_output: output,
                             method,
                         })
                     } else {

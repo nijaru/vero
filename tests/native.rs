@@ -108,9 +108,47 @@ fn text_records_project_preserves_policy_and_writer_refusals() {
     expect(
         &output,
         0,
-        format!("ok {0}/batches\nok {0}/output\n", tests.display()).as_bytes(),
+        format!(
+            "ok {0}/batches\nok {0}/output\nok {0}/delivery\n",
+            tests.display()
+        )
+        .as_bytes(),
         b"",
     );
+}
+
+#[test]
+fn progress_write_traps_before_using_an_invalid_count_even_on_refusal() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+import std.io.{ProgressWrite, write_all_progress}
+import std.process
+struct Sink { count: int }
+impl ProgressWrite for Sink {
+    type Error = void
+    fn write_some(self, input) {
+        (self.count, Err(()))
+    }
+}
+fn main() {
+    let args = process.args()
+    var sink = Sink {count: if args.len() == 0 { -1 } else { 2 }}
+    let _ = write_all_progress(mut sink, b"x")
+}
+"#,
+        "invalid-progress",
+    );
+    for args in [vec![], vec!["over"]] {
+        let output = Command::new(&binary).args(args).output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr,
+            "vero trap: precondition failed\n  at <std/core.vro>:3:9\n"
+        );
+    }
 }
 
 #[test]

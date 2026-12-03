@@ -65,3 +65,16 @@ plan is unaffected, and that invalid reconfiguration preserves the current plan.
 The separate [output test](tests/output/main.vro) uses a `Write`-only sink. It
 checks exact output, partial refusal in either stage, and reuse of the summary
 with a fresh sink while the document and policy remain available.
+
+## Retry only the unsent suffix
+
+The [delivery test](tests/delivery/main.vro) uses the same formatter to encode
+once into an owned byte buffer. It reserves room for the largest report before
+pairing the result with the actual writer. `std.io.write_all_progress` then
+tracks the accepted prefix, including bytes accepted on the failing offer.
+
+The test retries at the saved offset after a refusal at byte 11 and does not
+call the writer again when refusal follows full acceptance at byte 17. The
+original error survives in both cases. Short success advances the cursor;
+zero success on a nonempty offer stops. Acceptance lets the caller take the
+writer back; it does not flush or establish delivery to the underlying sink.

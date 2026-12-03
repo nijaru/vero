@@ -231,16 +231,53 @@ pub(crate) struct ProjectedReceiver {
     pub parameter: usize,
     pub subject: super::parameters::TypeParameter,
     pub error: super::parameters::TypeParameter,
-    // An optional field in the Err payload carries the whole associated error.
-    pub error_field: Option<usize>,
+    pub output: ProjectedOutput,
+    pub method_output: ProjectedOutput,
     pub method: BoundMethod,
 }
 
-impl ProjectedReceiver {
+/// The checked coordinate of one whole associated error in a public result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectedOutput {
+    Result,
+    Record(usize),
+    CountAndStatus,
+    RecordWithStop { field: usize, variant: usize },
+}
+
+impl ProjectedOutput {
+    pub fn method(result: &super::Ty) -> Option<(Self, &super::Ty)> {
+        use super::Ty;
+        let (shape, status) = match result {
+            Ty::Tuple(items) => {
+                let [Ty::Integer(super::IntegerType::Int), status] = items.as_slice() else {
+                    return None;
+                };
+                (Self::CountAndStatus, status)
+            }
+            _ => (Self::Result, result),
+        };
+        match status {
+            Ty::Result(success, error) if **success == Ty::Unit => Some((shape, error)),
+            _ => None,
+        }
+    }
+
     pub fn error_path(self) -> Vec<super::borrowing::Component> {
-        std::iter::once(super::Tag::Err.component())
-            .chain(self.error_field.map(super::borrowing::Component::Field))
-            .collect()
+        use super::{Tag, borrowing::Component};
+        let failure = Tag::Err.component();
+        match self {
+            Self::Result => vec![failure],
+            Self::Record(field) => vec![failure, Component::Field(field)],
+            Self::CountAndStatus => vec![Component::Field(1), failure],
+            Self::RecordWithStop { field, variant } => {
+                vec![
+                    failure,
+                    Component::Field(field),
+                    Component::Variant(variant),
+                ]
+            }
+        }
     }
 }
 

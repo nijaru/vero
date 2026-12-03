@@ -2527,6 +2527,27 @@ added newline. Unlike the standalone `print_int`, the caller chooses the
 stream and supplies any separator. For a sink supported by the projected
 writer interface, use [`std.io.write_i64` or `std.io.write_u64`](#bytes-and-builtins).
 
+### Exact write progress
+
+`std.io.ProgressWrite` is separate from `Write`. Its `write_some` returns
+`(int, Result[void, Self.Error])`: the exact accepted prefix of the current
+`ByteView` offer and the status, even when the offer was accepted in full.
+The request's fresh loan cannot survive in the writer or its error.
+
+`std.io.write_all_progress(mut writer, input)` skips empty input, advances on
+positive short success, and returns the cumulative accepted prefix in
+`WriteFailure.accepted`. The cause is `WriteStop.Sink(actual_error)` or
+`WriteStop.NoProgress` for zero success on a nonempty offer. An out-of-range
+count traps before changing the cursor, even if the status is an error. The
+helper neither retries an error nor completes the writer. A caller that
+chooses to retry must retain the actual writer and offer only the unsent bytes.
+
+Generic helpers can forward the original writer slot and a byte view using this
+count-and-status requirement and the finite projected-error route. The sink error
+can retain backing reached through the writer, but not through the request. This
+does not admit forwarding an opaque writer nested in another generic owner.
+`Stdout` and `Stderr` remain plain `Write` sinks.
+
 ## Bytes and builtins
 
 `std.bytes.equal(left: ByteView, right: ByteView) -> bool` compares exact byte

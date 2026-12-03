@@ -3,6 +3,40 @@ pub trait Write {
     fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
 }
 
+pub trait ProgressWrite {
+    type Error
+    fn write_some(self: mut Self, input: ByteView) -> (int, Result[void, Self.Error])
+}
+
+pub enum WriteStop[E] {
+    Sink(E),
+    NoProgress,
+}
+
+pub struct WriteFailure[E] {
+    pub accepted: int,
+    pub cause: WriteStop[E],
+}
+
+pub fn write_all_progress[W: ProgressWrite](writer: mut W, input: ByteView)
+-> Result[void, WriteFailure[W.Error]] {
+    var accepted = 0
+    let length = input.len()
+    while accepted < length {
+        let remaining = input.slice(accepted, length)
+        let (count, status) = writer.write_some(remaining)
+        assert(count >= 0 and count <= remaining.len())
+        accepted += count
+        status catch error => {
+            return Err(WriteFailure {accepted, cause: WriteStop.Sink(error)})
+        }
+        if count == 0 {
+            return Err(WriteFailure {accepted, cause: WriteStop.NoProgress})
+        }
+    }
+    Ok(())
+}
+
 # Both callers supply storage for the largest u64 decimal (20 bytes).
 fn decimal(value: u64, digits: mut Slice[u8]) -> int {
     var index = digits.len()

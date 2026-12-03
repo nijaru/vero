@@ -340,12 +340,14 @@ partial prefix and returns the sink's actual error without retry or flush.
 The [design report](specimens/numeric-report/application/output.vro) still
 needs `print_to` and joint policy-and-writer forwarding for its generic entry.
 
-Qualify the [exact-progress caller](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
-with the same formatter and an independently supplied progress sink. Preserve
-whole-report offset and actual writer on failure; distinguish a suffix retry
-from retrying explicit completion, including an error with full acceptance.
-Origin-indexed lending, runtime dispatch, owned-file close policy and accelerator
-work are not dependencies of this report.
+The [delivery test](../examples/text-records/tests/delivery/main.vro) uses the same
+formatter once, then sends the retained bytes through `std.io.ProgressWrite`.
+It checks the accepted offset and actual writer on partial and full refusal.
+Next qualify explicit completion on the extracted writer without resending any
+accepted bytes. The generic owner with a nested opaque writer, allocation-free
+inline encoding, and completion are not qualified by this test. Origin-indexed
+lending, runtime dispatch, owned-file close policy and accelerator work are not
+prerequisites for the bounded report.
 
 ### First-delivery admission
 

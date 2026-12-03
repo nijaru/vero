@@ -1220,6 +1220,69 @@ fn main() {
 }
 
 #[test]
+fn a_projected_progress_error_keeps_the_writer_backing_not_the_request() {
+    let source = r#"
+import std.io.{ProgressWrite, WriteFailure, WriteStop, write_all_progress}
+
+struct Port[origin data] { reason: ByteView[origin data] }
+impl[origin data] ProgressWrite for Port[origin data] {
+    type Error = ByteView[origin data]
+    fn write_some(self, input) { (0, Err(self.reason)) }
+}
+
+fn relay[W: ProgressWrite](input: ByteView, port: mut W) -> Result[void, WriteFailure[W.Error]] {
+    write_all_progress(port, input)
+}
+
+fn main() {
+    var backing = Bytes.new()
+    backing.extend_from_slice(b"busy").unwrap()
+    var request = Bytes.new()
+    request.extend_from_slice(b"request").unwrap()
+    let error = {
+        var port = Port {reason: backing.view()}
+        let Err(failure) = relay(request.view(), mut port) else { return }
+        let WriteStop.Sink(error) = failure.cause else { return }
+        error
+    }
+    request.push(b'!').unwrap()
+    assert(error.at(0) == b'b')
+    backing.push(b'!').unwrap()
+}
+"#;
+    vero::check_source(source).unwrap();
+    let early = source.replace(
+        "    assert(error.at(0) == b'b')\n    backing.push(b'!').unwrap()",
+        "    backing.push(b'!').unwrap()\n    assert(error.at(0) == b'b')",
+    );
+    reject(
+        &early,
+        "B002: live loan prevents conflicting storage access",
+    );
+
+    let retains_request = source.replace("(0, Err(self.reason))", "(0, Err(input))");
+    reject(&retains_request, "B003:");
+
+    let another_requirement = source
+        .replace(
+            "fn relay[",
+            "trait Reset { fn reset(self: mut Self) -> void }\nfn relay[",
+        )
+        .replace(
+            "-> Result[void, WriteFailure[W.Error]] {",
+            "-> Result[void, WriteFailure[W.Error]] where W: Reset {",
+        )
+        .replace(
+            "    write_all_progress(port, input)",
+            "    port.reset()\n    write_all_progress(port, input)",
+        );
+    reject(
+        &another_requirement,
+        "T010: a projected progress receiver only admits its selected writable requirement",
+    );
+}
+
+#[test]
 fn a_blanket_projection_requires_the_declared_trait_and_exact_item_equation() {
     let source = r#"
 trait Source { type Item }

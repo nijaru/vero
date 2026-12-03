@@ -5,7 +5,7 @@ use crate::ir::{
     loans::Access,
     origins::{Origin, Owner},
     parameters::{Substitution, TypeParameter, TypeRequirement},
-    traits::{BoundMethod, BoundRelay, ProjectedReceiver, WritableReceiver},
+    traits::{BoundMethod, BoundRelay, ProjectedOutput, ProjectedReceiver, WritableReceiver},
 };
 
 pub(in crate::check) fn relay_requirement(
@@ -62,9 +62,7 @@ pub(in crate::check) fn direct_requirement(
         && matches!(request_origin, Origin::Parameter { owner: binder, .. } if binder == owner)
         && required.parameters.origins.len() == 2
         && required.bounds.iter().next().is_none()
-        && let Ty::Result(success, error) = &required.result
-        && **success == Ty::Unit
-        && let Ty::Parameter(slot) = **error
+        && let Some((_, Ty::Parameter(slot))) = ProjectedOutput::method(&required.result)
         && slot.owner == owner
         && let Some(member) = slot.index.checked_sub(1).and_then(|index| {
             names.traits.declarations[method.trait_id]
@@ -216,7 +214,8 @@ pub(in crate::check) fn projected_method_requirement(
             types,
             effect: ProjectedReceiver {
                 parameter: 1,
-                error_field: None,
+                output: ProjectedOutput::Result,
+                method_output: ProjectedOutput::Result,
                 ..outer
             },
         },
@@ -442,44 +441,8 @@ impl Names<'_> {
             owner,
             index: slot.index,
         };
-        let Ty::Result(success, failure) = &signature.result else {
-            return None;
-        };
-        if **success != Ty::Unit {
-            return None;
-        }
-        // Extra error metadata cannot contribute a loan or arrange cleanup
-        // that touches one. The associated value is carried whole, at one
-        // checked field coordinate, not opened to inspect its storage.
         let opaque = Ty::Parameter(error);
-        let error_field = if **failure == opaque {
-            None
-        } else {
-            let Ty::Record(..) = &**failure else {
-                return None;
-            };
-            let envelope = program.destruction(failure);
-            if envelope.hook.is_some() {
-                return None;
-            }
-            let crate::ir::cleanup::Contents::Fields(fields) = envelope.contents else {
-                unreachable!("checked record fields");
-            };
-            let mut selected = None;
-            for (index, field) in fields.iter().enumerate() {
-                if *field == opaque {
-                    if selected.replace(index).is_some() {
-                        return None;
-                    }
-                } else if field.has_parameters()
-                    || program.contains_borrow(field)
-                    || program.needs_drop(field)
-                {
-                    return None;
-                }
-            }
-            Some(selected?)
-        };
+        let output = projected_output(program, &signature.result, &opaque)?;
         let extra_shared = independent_shared.is_some_and(|shared| shared.index >= inherited);
         if signature.parameters.types.len() != inherited + 2 + usize::from(extra_shared)
             || !signature.params.iter().enumerate().all(|(index, arg)| {
@@ -505,19 +468,81 @@ impl Names<'_> {
                 subject: subject.index,
             };
             let contract = direct_requirement(self, program, method, subject)?;
-            matches!(contract.result, Ty::Result(ok, err) if *ok == Ty::Unit && *err == opaque)
-                .then_some(method)
+            let (method_output, error) = ProjectedOutput::method(&contract.result)?;
+            if *error != opaque
+                || match output {
+                    ProjectedOutput::RecordWithStop { .. } | ProjectedOutput::CountAndStatus => {
+                        method_output != ProjectedOutput::CountAndStatus
+                    }
+                    _ => method_output != ProjectedOutput::Result,
+                }
+            {
+                return None;
+            }
+            Some((method, method_output))
         });
-        let method = selected.next()?;
+        let (method, method_output) = selected.next()?;
+        // Count-bearing ports need just the original opaque writer; do not
+        // extend the existing borrowed generic formatter protocol to them.
+        if method_output == ProjectedOutput::CountAndStatus
+            && (independent_shared.is_some() || implementation.is_some())
+        {
+            return None;
+        }
         selected.next().is_none().then_some(ProjectedReceiver {
             independent_shared,
             parameter,
             subject,
             error,
-            error_field,
+            output,
+            method_output,
             method,
         })
     }
+}
+
+// Extra metadata cannot contribute a loan or arrange cleanup that touches
+// one. The associated value is carried whole at one checked coordinate.
+fn projected_output(program: &CheckedProgram, result: &Ty, opaque: &Ty) -> Option<ProjectedOutput> {
+    let (shape, failure) = ProjectedOutput::method(result)?;
+    if failure == opaque {
+        return Some(shape);
+    }
+    if shape != ProjectedOutput::Result || !matches!(failure, Ty::Record(..)) {
+        return None;
+    }
+    let envelope = program.destruction(failure);
+    if envelope.hook.is_some() {
+        return None;
+    }
+    let crate::ir::cleanup::Contents::Fields(fields) = envelope.contents else {
+        unreachable!("checked record fields");
+    };
+    let mut selected = None;
+    for (field, ty) in fields.iter().enumerate() {
+        let output = if ty == opaque {
+            ProjectedOutput::Record(field)
+        } else if !ty.has_parameters() && !program.contains_borrow(ty) && !program.needs_drop(ty) {
+            continue;
+        } else {
+            let Ty::Enum(id, _) = ty else {
+                return None;
+            };
+            if program.destructor(ty).is_some() || program.enums[*id].variants.len() != 2 {
+                return None;
+            }
+            let variant = match (program.variant_type(ty, 0), program.variant_type(ty, 1)) {
+                (Some(payload), None) if payload == *opaque => 0,
+                (None, Some(payload)) if payload == *opaque => 1,
+                _ => return None,
+            };
+            ProjectedOutput::RecordWithStop { field, variant }
+        };
+        if selected.replace(output).is_some() {
+            return None;
+        }
+    }
+    selected
 }
 
 // A closed shared view receiver supplies read-only requests, not backing for

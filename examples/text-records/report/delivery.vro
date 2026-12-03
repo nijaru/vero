@@ -1,0 +1,51 @@
+import std.alloc.AllocationError
+import std.io.Write
+
+pub enum EncodeError {
+    Allocation(AllocationError),
+    Output(OutputFailure[EncodeLimit]),
+}
+
+pub enum EncodeLimit {
+    Full
+}
+
+pub struct Encoded {
+    bytes: Bytes
+}
+
+# 7 + 20 + 1 bytes for count, 5 + 20 + 1 for sum, on any supported target.
+fn encoded_limit() -> int {
+    54
+}
+
+struct Encoder {
+    bytes: Bytes
+}
+
+# Reserve explicitly before formatting; Write never grows beyond that bound.
+impl Write for Encoder {
+    type Error = EncodeLimit
+
+    fn write_all(self, input) {
+        if input.len() > encoded_limit() - self.bytes.len() {
+            return Err(.Full)
+        }
+        self.bytes.extend_from_slice(input).unwrap()
+        Ok(())
+    }
+}
+
+pub fn encode(summary: ref Summary) -> Result[Encoded, EncodeError] {
+    var bytes = Bytes.new()
+    bytes.reserve(encoded_limit()).map_err(.Allocation)?
+    var encoder = Encoder {bytes}
+    write_summary(mut encoder, summary).map_err(.Output)?
+    Ok(Encoded {bytes: encoder.bytes})
+}
+
+impl Encoded {
+    pub fn view[origin data](self: ref[data] Self) -> ByteView[origin data] {
+        self.bytes.view()
+    }
+}

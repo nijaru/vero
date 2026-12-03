@@ -12,7 +12,8 @@ directory; this fixture assumes that directory is this one. The runnable
 bounded stdout report on the same input. Its renderer uses exact byte and
 decimal writes and retains the writer's error with a stage; it does not use
 `print_to`. Separate tests exercise continuing policy and `Write` refusal.
-The acquiring policy adapter and output recovery below remain design-only.
+The acquiring policy adapter and buffered completion below remain design-only.
+The runnable project also tests exact suffix retry on a concrete progress sink.
 
 ## Loop and fold over the same report
 
@@ -115,6 +116,11 @@ than becoming unwrap traps. These source controls do not force allocator refusal
 or establish runtime allocation behavior.
 
 ## Resume the same encoded report
+
+The [runnable delivery test](../../../../examples/text-records/tests/delivery/main.vro)
+qualifies the suffix loop and actual writer reuse. It reserves a bounded `Bytes`
+owner before rendering and pairs it with a concrete writer. The generic owner,
+inline encoding, and completion shown below are not part of that qualification.
 
 [delivery.vro](delivery.vro) uses the ordinary application's `write_summary`
 to encode exactly `count: 1\nsum: 25\n`, once, into bounded inline storage.

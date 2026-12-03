@@ -4,13 +4,13 @@ use super::super::{FunctionChecker, inputs::Operand};
 use crate::{
     check::{call_header::CallHeader, traits::closed_shared_view_layout},
     ir::{
-        Passing, Tag, Ty,
+        Passing, Ty,
         borrowing::{Borrowing, Component, Exposure, Family},
         capabilities::{CallSite, Position},
         loans::Access,
         origins::Origin,
         parameters::{Parameter, TypeParameter, TypeRequirement},
-        traits::{ProjectedReceiver, WritableReceiver},
+        traits::{ProjectedOutput, ProjectedReceiver, WritableReceiver},
     },
     source::{Diagnostic, Result},
 };
@@ -86,7 +86,7 @@ impl FunctionChecker<'_> {
         }
 
         let mut result = Borrowing::default();
-        let path = effect.error_path();
+        let path = effect.output.error_path();
         result.insert_family(
             path.clone(),
             Family {
@@ -233,8 +233,9 @@ impl FunctionChecker<'_> {
         let error = self
             .inference
             .ty(&wrapper.ty(&Ty::Parameter(projection.error)));
-        let expected = Ty::Result(Box::new(Ty::Unit), Box::new(error));
-        if self.inference.ty(&method.ty(&signature.result)) != expected
+        let method_result = self.inference.ty(&method.ty(&signature.result));
+        if !ProjectedOutput::method(&method_result)
+            .is_some_and(|(shape, payload)| shape == projection.method_output && *payload == error)
             || self.inference.ty(&method.ty(&signature.params[0].ty)) != *receiver.ty
         {
             return Err(unsupported());
@@ -248,14 +249,27 @@ impl FunctionChecker<'_> {
         // a sequence cannot add a non-static source from outside it.
         let inputs = self.input_descriptors(0, Passing::Take, &signature.params[0].ty, receiver);
         let mut graph = self.function_effects_inputs(&method, &inputs, site, None, vec![])?;
-        if let Some(field) = projection.error_field {
-            // Move only the actual Err payload graph, keeping the result tag
-            // and its correlation with the receiver's continuing stores.
-            let error = Tag::Err.component();
-            let mut record = Borrowing::default();
-            record.embed(Component::Field(field), &graph.project(error.clone()));
-            graph.replace(&[error], &record);
+        if projection.output == projection.method_output {
+            return Ok(graph);
         }
-        Ok(graph)
+        let method_path = projection.method_output.error_path();
+        let error = graph.subtree(&method_path);
+        if let ProjectedOutput::Record(field) = projection.output {
+            // The plain Write envelope keeps the outer Result shape.
+            let mut record = Borrowing::default();
+            record.embed(Component::Field(field), &error);
+            graph.replace(&method_path, &record);
+            return Ok(graph);
+        }
+        // Carry the actual error graph with its positions. Do not inherit the
+        // method's surrounding tags: e.g. zero-success can construct a
+        // wrapper refusal with no sink error at all.
+        let mut result = error;
+        for component in projection.output.error_path().into_iter().rev() {
+            let mut parent = Borrowing::default();
+            parent.embed(component, &result);
+            result = parent;
+        }
+        Ok(result)
     }
 }

@@ -97,25 +97,32 @@ impl FunctionChecker<'_> {
         };
         let place = storage.descriptor();
         if let Ty::Parameter(actual) = input.actual {
-            let covered = self
-                .program
-                .traits
-                .writable_receivers
-                .get(&self.function)
-                .is_some_and(|effect| {
-                    let original = Place {
-                        root: PlaceRoot::Incoming(Incoming::new(effect.parameter(), vec![])),
-                        fields: vec![],
-                    };
-                    effect.subject() == actual
-                        && self.physical(&place) == BTreeSet::from([original])
-                        && self.exact_address(&place)
-                });
+            use crate::ir::traits::{ProjectedOutput, WritableReceiver};
+            let outer = self.program.traits.writable_receivers.get(&self.function);
+            let covered = outer.is_some_and(|port| {
+                let original = Place {
+                    root: PlaceRoot::Incoming(Incoming::new(port.parameter(), vec![])),
+                    fields: vec![],
+                };
+                port.subject() == actual
+                    && self.physical(&place) == BTreeSet::from([original])
+                    && self.exact_address(&place)
+            });
             if !covered {
                 return Err(Diagnostic::new(
                     span,
                     "T010",
                     "a writable bound call needs the original opaque receiver slot",
+                ));
+            }
+            if matches!(outer, Some(WritableReceiver::Projected(projected))
+                if projected.method_output == ProjectedOutput::CountAndStatus)
+                && matches!(effect, WritableReceiver::Direct { .. })
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "a projected progress receiver only admits its selected writable requirement",
                 ));
             }
             // The caller-facing transition owns the effects of the unknown
