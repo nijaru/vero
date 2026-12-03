@@ -78,13 +78,13 @@ impl Module {
             (Self::Process, "_argument") => Some(Builtin::Argument),
             (Self::Io, "_read_file") => Some(Builtin::ReadFile),
             (Self::Io, "_read_stdin") => Some(Builtin::ReadStdin),
+            (Self::Io, "_stdin_read_into") => Some(Builtin::StdinReadInto),
             (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
             (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),
             (Self::Io, "_stdout_write_int") => Some(Builtin::StdoutWriteInt),
             (Self::Io, "_stderr_write_int") => Some(Builtin::StderrWriteInt),
-            // A shared byte slice already has the ByteView ABI. This checked
-            // bridge stays private until the source byte aliases are unified.
-            (Self::Io, "_slice_bytes") => Some(Builtin::AsBytes),
+            // A shared byte slice already has the ByteView ABI.
+            (Self::Bytes, "_slice_bytes") => Some(Builtin::AsBytes),
             (Self::Alloc, "_bytes_new") => Some(Builtin::Bytes),
             (Self::Alloc, "_bytes_try_reserve") => Some(Builtin::TryReserveBytes),
             (Self::Alloc, "_bytes_try_extend") => Some(Builtin::TryExtendBytes),

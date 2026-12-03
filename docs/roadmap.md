@@ -298,7 +298,12 @@ owns exact source/route evidence.
    construction, invocation and output completion separate. The
    [policy comparisons](../comparisons/probes/policies/README.md) do not select
    an erasure API.
-3. **Graph traversal, if it exposes a distinct gap.** Start with fixed-topology
+3. **Incremental image inspection.** The [streaming P5 CLI](../examples/pgm-inspect/README.md#read-p5-in-chunks)
+   separates a refill buffer, the extracted scanner, and exact EOF policy.
+   It shares the formatter with the whole-file route. The stdin refill and
+   borrowed byte-slice bridge are qualified; a generic reader or broader PGM
+   support is not needed for this caller.
+4. **Graph traversal, if it exposes a distinct gap.** Start with fixed-topology
    BFS and a retained path across a helper boundary. Compare node IDs with
    reference-based access through cycles and shared subgraphs before adding
    mutation or deletion. No graph framework, new container or GC is required.

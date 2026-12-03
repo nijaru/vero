@@ -169,13 +169,27 @@ fn detection_size(limit: i64) -> Result<usize, IoError> {
 
 fn read_stdin(limit: i64) -> Result<Vec<u8>, IoError> {
     let detection_size = detection_size(limit)?;
-    // Read the descriptor directly: buffered read-ahead could consume beyond
-    // the detection byte, and Rust's global stdin masks EBADF as EOF.
-    let fd = std::io::stdin()
+    read_bounded(standard_input()?, detection_size)
+}
+
+fn standard_input() -> Result<std::fs::File, IoError> {
+    // Read the descriptor directly: no buffered read-ahead, and Rust's
+    // global stdin would mask EBADF as EOF.
+    std::io::stdin()
         .as_fd()
         .try_clone_to_owned()
-        .map_err(|_| IoError::Read)?;
-    read_bounded(std::fs::File::from(fd), detection_size)
+        .map(std::fs::File::from)
+        .map_err(|_| IoError::Read)
+}
+
+fn read_into(mut reader: impl Read, buffer: &mut [u8]) -> Result<usize, IoError> {
+    loop {
+        match reader.read(buffer) {
+            Ok(count) => return Ok(count),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(IoError::Read),
+        }
+    }
 }
 
 fn read_bounded(reader: impl Read, detection_size: usize) -> Result<Vec<u8>, IoError> {
@@ -315,6 +329,32 @@ pub unsafe extern "C" fn k_rt_read_file(
 pub unsafe extern "C" fn k_rt_read_stdin(limit: i64, out: *mut *mut c_void) -> i64 {
     // SAFETY: the caller supplies the output slot specified above.
     unsafe { read_result(out, read_stdin(limit)) }
+}
+
+/// # Safety
+/// For nonzero len, data lends that many initialized writable bytes in a
+/// single live allocation for this call. out is a disjoint writable i64 slot.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_stdin_read_into(data: *mut c_void, len: i64, out: *mut i64) -> i64 {
+    let len = usize::try_from(len).unwrap_or_else(|_| trap(6));
+    if len > isize::MAX as usize || (len != 0 && data.is_null()) || out.is_null() {
+        trap(6);
+    }
+    // SAFETY: the caller supplies exclusive writable output storage.
+    unsafe { out.write(0) };
+    if len == 0 {
+        return 0;
+    }
+    // SAFETY: the checked caller lends its initialized byte slice exclusively.
+    let buffer = unsafe { std::slice::from_raw_parts_mut(data.cast::<u8>(), len) };
+    match standard_input().and_then(|reader| read_into(reader, buffer)) {
+        Ok(count) => {
+            // SAFETY: the same output slot is still exclusively lent.
+            unsafe { out.write(length(count)) };
+            0
+        }
+        Err(error) => error.status(),
+    }
 }
 
 /// # Safety
@@ -2740,6 +2780,34 @@ mod tests {
         fn drop(&mut self) {
             std::fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn read_into_retries_interrupts_but_not_short_success_or_errors() {
+        struct Reader(u8);
+        impl Read for Reader {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                self.0 += 1;
+                match self.0 {
+                    1 => Err(std::io::ErrorKind::Interrupted.into()),
+                    2 => {
+                        buffer[0] = b'!';
+                        Ok(1)
+                    }
+                    3 => Err(std::io::ErrorKind::PermissionDenied.into()),
+                    _ => Ok(0),
+                }
+            }
+        }
+        let mut reader = Reader(0);
+        let mut buffer = [b'?'; 4];
+        assert!(matches!(read_into(&mut reader, &mut buffer), Ok(1)));
+        assert_eq!(buffer, *b"!???");
+        assert!(matches!(
+            read_into(&mut reader, &mut buffer),
+            Err(IoError::Read)
+        ));
+        assert!(matches!(read_into(&mut reader, &mut buffer), Ok(0)));
     }
 
     #[test]

@@ -62,7 +62,14 @@ Bytes are never silently treated as text, and byte offsets are never character i
   byte. Exactly the limit is allowed; a detected excess returns `.TooLarge`.
   Opening and reading can return `.Open` and `.Read` respectively. Neither call
   returns a partial input owner on failure, and the result does not borrow the path.
-- **Standard streams:** Plain `stdout()` and `stderr()` provide `Write`.
+- **Streaming standard input:** `std.io.stdin()` supplies a handle to process
+  stdin, not an owned file descriptor. `read_into(buffer: mut Slice[u8])`
+  returns `Result[int, IoError]`. The buffer is initialized and exclusively
+  borrowed for the call. A successful read replaces only the returned prefix;
+  it may be short, and zero on a nonempty offer indicates EOF. Empty offers
+  return zero without I/O. Interrupted reads are retried; other host read
+  failures return `IoError.Read`. The handle retains no buffer loan.
+- **Standard output:** Plain `stdout()` and `stderr()` provide `Write`.
   A successful write has been accepted by the host stream; Vero does not retain
   a pending standard-stream buffer for later exit cleanup. This does not
   exclude OS buffering or promise durability. For buffering across calls, use

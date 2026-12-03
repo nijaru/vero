@@ -1,0 +1,89 @@
+import raster
+import "../report" as report
+import std.bytes
+import std.io
+import std.process
+
+enum InputError {
+    Read(IoError),
+    Image(raster.StreamError),
+    Trailing(int),
+}
+
+fn inspect(input: mut io.Stdin, limit: int) -> Result[raster.Summary, InputError] {
+    var scanner = raster.Scanner.new(limit).map_err(.Image)?
+    var buffer: Array[u8, 4096] = [0; 4096]
+    var offset = 0
+    loop {
+        # Allow one detection byte beyond the image limit, never a whole
+        # extra refill. At the limit, EOF and one more byte mean different things.
+        let remaining = limit - offset
+        let offer = if remaining < buffer.len() {
+            remaining + 1
+        } else {
+            buffer.len()
+        }
+        let (window, _) = buffer.view_mut().split_at_mut(offer)
+        let count = input.read_into(window).map_err(.Read)?
+        if count == 0 {
+            return Err(.Image(scanner.end()))
+        }
+        let chunk = bytes.view(buffer.view()).slice(0, count)
+        if let .Image {used, summary} = scanner.feed(chunk).map_err(.Image)? {
+            let end = offset + used
+            if used != count {
+                return Err(.Trailing(end))
+            }
+            let (probe, _) = buffer.view_mut().split_at_mut(1)
+            if input.read_into(probe).map_err(.Read)? != 0 {
+                return Err(.Trailing(end))
+            }
+            return Ok(summary)
+        }
+        offset += count
+    }
+}
+
+fn report_error(error: InputError) -> Result[i64, IoError] {
+    let (message, offset) = match error {
+        .Read(cause) => {
+            return Err(cause)
+        },
+        .Trailing(at) => (b"trailing bytes at byte ", at),
+        .Image(cause) => match cause {
+            .Magic(at) => (b"expected binary PGM (P5) at byte ", at),
+            .Header(at) => (b"invalid header at byte ", at),
+            .Dimensions(at) => (b"invalid dimensions at byte ", at),
+            .Maximum(at) => (b"expected maximum sample 255 at byte ", at),
+            .Limit(at) => (b"image exceeds input limit at byte ", at),
+            .Truncated {phase: .Header, at} => (b"truncated header at byte ", at),
+            .Truncated {phase: .Raster, at} => (b"truncated raster at byte ", at),
+            .BadLimit(limit) => (b"invalid image byte limit ", limit),
+            .Closed => {
+                # inspect never resumes a terminal scanner.
+                assert(false)
+                return Ok(2)
+            },
+        },
+    }
+    var err = io.stderr()
+    err.write_all(message)?
+    err.write_int(offset)?
+    err.write_all(b"\n")?
+    Ok(2)
+}
+
+fn main() -> Result[i64, IoError] {
+    if process.args().len() != 0 {
+        var err = io.stderr()
+        err.write_all(b"usage: pgm-inspect-stream < FILE.pgm\n")?
+        return Ok(2)
+    }
+    var input = io.stdin()
+    let data = inspect(mut input, 1_048_576) catch error => {
+        return report_error(error)
+    }
+    var out = io.stdout()
+    report.write_summary(mut out, data)?
+    Ok(0)
+}

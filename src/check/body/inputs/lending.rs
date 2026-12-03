@@ -384,7 +384,15 @@ impl FunctionChecker<'_> {
                 .potential_applications(self.program, ty, wanted, true, bounds)
         };
         match wanted {
-            LendingTarget::ByteStorage => matches(&Ty::Bytes) || matches(&Ty::TextBacking),
+            // A sequence of bytes can lend through the shared slice bridge,
+            // including through UTF-8 validation. Retain its enclosing owner;
+            // neither the callee's slice extent nor a private body is needed.
+            LendingTarget::ByteStorage => {
+                matches(&Ty::Bytes)
+                    || matches(&Ty::TextBacking)
+                    || matches!(ty, Ty::Slice(item) | Ty::Array(item, _) | Ty::List(item)
+                        if **item == Ty::Integer(crate::ir::IntegerType::U8))
+            }
             LendingTarget::Referent(wanted) | LendingTarget::SharedSlice(wanted) => matches(wanted),
         }
     }

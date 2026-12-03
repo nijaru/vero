@@ -38,3 +38,23 @@ are private to the decoding module. The [analysis](raster/decode/analyze.vro)
 checks dimensions and sample count before scanning the pixels. It allocates at
 most 256 histogram bins, then walks a shared view with
 `for frequency in counts.view()`. The loop doesn't move the bins or copy the list.
+
+## Read P5 in chunks
+
+The [streaming CLI](stream/main.vro) reads stdin with one reusable 4 KiB array.
+It accepts the subset with maximum sample **255**, with a 1 MiB input limit.
+
+```sh
+sample=$(mktemp)
+printf 'P5\n# Six pixels\n03 2\n255\n \n#yAB' > "$sample"
+cargo run --locked -- run examples/pgm-inspect/stream < "$sample"
+rm -- "$sample"
+```
+
+Both entries share the same [summary type](raster/summary/lib.vro) and
+[formatter](report/lib.vro). This input reports `3x2`, `min 10`, `max 121`,
+`highlights 0`, and `mode 10`. The [scanner](raster/incremental/lib.vro)
+owns a fixed histogram and no input views. A complete image is not EOF:
+the CLI checks for a trailing byte before writing any summary. Truncation
+reports the phase and byte offset; a read failure is not treated as EOF.
+The whole-file entry still supports maximum sample values below 255.

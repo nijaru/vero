@@ -1,4 +1,5 @@
 import raster
+import "../report" as report
 import std.io
 import std.process
 
@@ -48,17 +49,6 @@ fn main() -> Result[i64, IoError] {
         return report_error(error)
     }
     var out = io.stdout()
-    out.write_int(data.width)?
-    out.write_all(b"x")?
-    out.write_int(data.height)?
-    out.write_all(b"\nmin ")?
-    out.write_int(int.from(data.darkest))?
-    out.write_all(b"\nmax ")?
-    out.write_int(int.from(data.brightest))?
-    out.write_all(b"\nhighlights ")?
-    out.write_int(data.highlights)?
-    out.write_all(b"\nmode ")?
-    out.write_int(data.most_common)?
-    out.write_all(b"\n")?
+    report.write_summary(mut out, data)?
     Ok(0)
 }

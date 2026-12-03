@@ -1,3 +1,5 @@
+import std.bytes
+
 pub trait Write {
     type Error
     fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
@@ -55,7 +57,7 @@ fn decimal(value: u64, digits: mut Slice[u8]) -> int {
 pub fn write_u64[W: Write](sink: mut W, value: u64) -> Result[void, W.Error] {
     var digits: Array[u8, 20] = [0; 20]
     let start = decimal(value, digits.view_mut())
-    sink.write_all(_slice_bytes(digits.view().slice(start, digits.len())))
+    sink.write_all(bytes.view(digits.view().slice(start, digits.len())))
 }
 
 pub fn write_i64[W: Write](sink: mut W, value: i64) -> Result[void, W.Error] {
@@ -72,7 +74,11 @@ pub fn write_i64[W: Write](sink: mut W, value: i64) -> Result[void, W.Error] {
         start -= 1
         digits[start] = b'-'
     }
-    sink.write_all(_slice_bytes(digits.view().slice(start, digits.len())))
+    sink.write_all(bytes.view(digits.view().slice(start, digits.len())))
+}
+
+pub struct Stdin {
+    token: void
 }
 
 pub struct Stdout {
@@ -89,6 +95,16 @@ pub fn read_file(path: ByteView, max_bytes: int) -> Result[Bytes, IoError] {
 
 pub fn read_stdin(max_bytes: int) -> Result[Bytes, IoError] {
     _read_stdin(max_bytes)
+}
+
+pub fn stdin() -> Stdin {
+    Stdin {token: ()}
+}
+
+impl Stdin {
+    pub fn read_into(self: mut Stdin, buffer: mut Slice[u8]) -> Result[int, IoError] {
+        _stdin_read_into(buffer)
+    }
 }
 
 pub fn stdout() -> Stdout {

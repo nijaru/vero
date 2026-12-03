@@ -2505,6 +2505,15 @@ consumes at most `max_bytes + 1` bytes, discards them, and returns `TooLarge`.
 A read failure returns `IoError.Read`; consumed bytes are not rewound.
 This is a bounded whole-input convenience, not a streaming reader.
 
+For incremental input, `std.io.stdin()` supplies an affine handle to process
+stdin. `read_into(buffer: mut Slice[u8]) -> Result[int, IoError]` writes into
+initialized caller storage without allocating a buffer. A short successful
+read changes only the returned prefix. On a nonempty offer, zero indicates
+EOF. An empty offer is a no-op, interrupted reads are retried, and other
+read errors return `IoError.Read`. No buffer loan escapes. The [streaming PGM
+inspector](../examples/pgm-inspect/README.md#read-p5-in-chunks) reuses one array
+and checks EOF separately from image completion.
+
 `std.io.Write` is the minimal byte-writing trait. It takes a mutable receiver
 and a `ByteView` and returns `Result[void, Self.Error]`, with no flush operation.
 `Stdout` and `Stderr` implement it with `Error = IoError`; a user-defined sink
@@ -2555,6 +2564,10 @@ acceptance nor `Drop` calls it. There is no general `std.io.Output` or scoped
 output-completion API yet.
 
 ## Bytes and builtins
+
+`std.bytes.view(input: ref Slice[u8])` returns a same-origin `ByteView`
+without allocation, copying, or validation. It keeps the actual backing bytes
+borrowed through the view's last use, including through helper calls.
 
 `std.bytes.equal(left: ByteView, right: ByteView) -> bool` compares exact byte
 contents. It does not require shared backing storage, decode UTF-8, or allocate.

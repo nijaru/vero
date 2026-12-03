@@ -107,6 +107,58 @@ fn the_raw_file_read_is_private_to_the_embedded_module() {
 }
 
 #[test]
+fn stdin_read_into_preserves_the_unread_tail_and_honors_live_views() {
+    let source = r#"
+import std.bytes
+import std.io
+
+fn borrow[origin data](buffer: ref[data] Array[u8, 4]) -> ByteView[origin data] {
+    bytes.view(buffer.view())
+}
+
+fn main() -> Result[void, IoError] {
+    var input = io.stdin()
+    var empty: Array[u8, 0] = [0; 0]
+    assert(input.read_into(empty.view_mut())? == 0)
+    var buffer: Array[u8, 4] = [b'?'; 4]
+    let count = input.read_into(buffer.view_mut())?
+    assert(count == 1)
+    let prefix = borrow(buffer).slice(0, count)
+    assert(bytes.equal(prefix, b"z"))
+    assert(buffer[1] == b'?')
+    assert(input.read_into(buffer.view_mut())? == 0)
+    Ok(())
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "stdin-refill");
+    let file = directory.write("one-byte", b"z");
+    expect(
+        &Command::new(binary)
+            .stdin(std::fs::File::open(file).unwrap())
+            .output()
+            .unwrap(),
+        0,
+        b"",
+        b"",
+    );
+    let conflict = source.replace(
+        "    assert(bytes.equal(prefix, b\"z\"))",
+        "    let _ = input.read_into(buffer.view_mut())?\n    assert(bytes.equal(prefix, b\"z\"))",
+    );
+    for conflict in [
+        conflict.clone(),
+        conflict.replace("borrow(buffer)", "bytes.view(buffer.view())"),
+    ] {
+        let error = vero::check_source(&conflict)
+            .err()
+            .expect("live input view");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert!(conflict[error.span.start..error.span.end].contains("buffer"));
+    }
+}
+
+#[test]
 fn native_negative_dynamic_io_counts_return_typed_errors() {
     let directory = Directory::new();
     let empty = directory.write("empty.txt", "");

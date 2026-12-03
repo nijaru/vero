@@ -254,6 +254,17 @@ impl BuiltinHeader {
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![Ty::Integer(ir::IntegerType::Int)],
             ),
+            Builtin::StdinReadInto => (
+                result(
+                    Ty::Integer(ir::IntegerType::Int),
+                    Ty::BuiltinEnum(ir::BuiltinEnum::Io),
+                ),
+                vec![Ty::Reference {
+                    origin: Origin::inferred(function, span, 0),
+                    access: ir::loans::Access::Exclusive,
+                    referent: Box::new(Ty::Slice(Box::new(Ty::Integer(ir::IntegerType::U8)))),
+                }],
+            ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![

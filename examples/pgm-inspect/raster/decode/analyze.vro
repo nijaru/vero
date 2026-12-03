@@ -1,3 +1,4 @@
+import ..summary.{Summary}
 import std.alloc.AllocationError
 
 pub enum Error {
@@ -9,15 +10,6 @@ pub enum Error {
     Size((int, int))
     Sample(int)
     Allocation(AllocationError)
-}
-
-pub struct Summary {
-    pub width: int
-    pub height: int
-    pub darkest: u8
-    pub brightest: u8
-    pub highlights: int
-    pub most_common: int
 }
 
 pub fn analyze(input: ByteView) -> Result[Summary, Error] {

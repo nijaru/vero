@@ -1,5 +1,9 @@
 use crate::support::{Directory, expect};
-use std::{path::Path, process::Command};
+use std::{
+    io::Write as _,
+    path::Path,
+    process::{Command, Stdio},
+};
 
 #[test]
 fn pgm_project_reports_real_rasters_and_typed_input_failures() {
@@ -102,5 +106,97 @@ fn pgm_project_reports_real_rasters_and_typed_input_failures() {
         2,
         b"",
         b"usage: pgm-inspect FILE.pgm\n",
+    );
+}
+
+#[test]
+fn streaming_pgm_refills_and_confirms_eof_before_reporting() {
+    let directory = Directory::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/pgm-inspect");
+    let build = |entry, name| {
+        let bin = directory.as_ref().join(name);
+        let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(directory.as_ref())
+            .arg("build")
+            .arg(root.join(entry))
+            .arg("-o")
+            .arg(&bin)
+            .output()
+            .unwrap();
+        expect(&result, 0, b"", b"");
+        bin
+    };
+    let stream = build("stream", "pgm-stream");
+    let whole = build("cli", "pgm-whole");
+    let run = |input: &[u8]| {
+        let mut child = Command::new(&stream)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let small = b"P5\n# Six pixels\n03 2\n255\n \n#yAB";
+    let header = b"P5 4082 1 255\n";
+    let mut aligned = header.to_vec();
+    aligned.resize(4096, 255);
+    assert_eq!(header.len() + 4082, aligned.len());
+    for image in [small.as_slice(), &aligned] {
+        let path = directory.write("matched.pgm", image);
+        let reference = Command::new(&whole).arg(path).output().unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        expect(&run(image), 0, &reference.stdout, b"");
+        let trailing = [image, b"!"].concat();
+        let error = format!("trailing bytes at byte {}\n", image.len());
+        expect(&run(&trailing), 2, b"", error.as_bytes());
+    }
+    expect(&run(&small[..30]), 2, b"", b"truncated raster at byte 30\n");
+    expect(
+        &run(b"P5\n# pending"),
+        2,
+        b"",
+        b"truncated header at byte 12\n",
+    );
+    let at_limit = [b"P5\n#".as_slice(), &vec![b'x'; 1_048_572]].concat();
+    let path = directory.write("limit.pgm", &at_limit);
+    let from_file = || {
+        Command::new(&stream)
+            .stdin(std::fs::File::open(&path).unwrap())
+            .output()
+            .unwrap()
+    };
+    expect(&from_file(), 2, b"", b"truncated header at byte 1048576\n");
+    std::fs::write(&path, [at_limit.as_slice(), b"x"].concat()).unwrap();
+    expect(
+        &from_file(),
+        2,
+        b"",
+        b"image exceeds input limit at byte 1048576\n",
+    );
+
+    let unreadable = std::fs::File::options().write(true).open(&path).unwrap();
+    expect(
+        &Command::new(&stream).stdin(unreadable).output().unwrap(),
+        1,
+        b"",
+        b"IoError.Read\n",
+    );
+    let tested = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.as_ref())
+        .args(["test", "--project"])
+        .arg(root.join("vero.toml"))
+        .output()
+        .unwrap();
+    expect(
+        &tested,
+        0,
+        format!(
+            "ok {0}/tests/summary\nok {0}/tests/incremental\n",
+            root.display()
+        )
+        .as_bytes(),
+        b"",
     );
 }

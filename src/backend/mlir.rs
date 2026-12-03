@@ -1664,7 +1664,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             _ => unreachable!("checked bytes descriptor"),
         }
     }
-    fn runtime_result(&mut self, status: &str, out: Option<&str>, ty: &Ty) -> Value {
+    fn runtime_result(&mut self, status: &str, out: Option<(&str, &str)>, ty: &Ty) -> Value {
         let value = self.slot(ty, true);
         let llvm = self.module.llvm(ty);
         let zero_value = self.op(format!("llvm.mlir.zero : {llvm}"));
@@ -1680,10 +1680,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let ok = self.cmp("eq", status, &zero);
         self.cond(&ok, &success, &error_check);
         self.mark(&success);
-        if let Some(out) = out {
-            let handle = self.load_raw(out, PTR);
+        if let Some((out, llvm)) = out {
+            let result = self.load_raw(out, llvm);
             let payload = self.offset(&value.ptr, 8);
-            self.store_raw(&payload, &handle, PTR);
+            self.store_raw(&payload, &result, llvm);
         }
         self.br(&join);
         self.mark(&error_check);
@@ -1971,7 +1971,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     )
                     .unwrap()
                 };
-                self.runtime_result(&status, Some(&out), ty)
+                self.runtime_result(&status, Some((&out, PTR)), ty)
+            }
+            Builtin::StdinReadInto => {
+                let (data, length) = self.descriptor(&args[0]);
+                let out = self.alloca("i64", 8);
+                let status = self
+                    .rt(
+                        "k_rt_stdin_read_into",
+                        &[(&data, PTR), (&length, "i64"), (&out, PTR)],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.runtime_result(&status, Some((&out, "i64")), ty)
             }
             Builtin::StdoutWriteInt | Builtin::StderrWriteInt => {
                 let stream = self.constant(i64::from(matches!(builtin, Builtin::StderrWriteInt)));
@@ -2413,6 +2425,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_argument_count(!llvm.ptr) -> i64
   llvm.func @k_rt_argument(!llvm.ptr, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_read_stdin(i64, !llvm.ptr) -> i64
+  llvm.func @k_rt_stdin_read_into(!llvm.ptr, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_write_standard(i64, !llvm.ptr, i64) -> i64

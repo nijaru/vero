@@ -1,0 +1,220 @@
+# Incremental P5 inspection for maximum sample 255. The scanner owns its
+# scalar state and histogram, not the bytes supplied to feed.
+
+import ..summary.{Summary}
+
+@derive(Copy)
+enum Field {
+    Width,
+    Height,
+    Maximum
+}
+@derive(Copy)
+pub enum Phase {
+    Header,
+    Raster
+}
+@derive(Copy)
+enum State {
+    Reading(Phase),
+    Terminal
+}
+
+pub enum Error {
+    BadLimit(int),
+    Limit(int),
+    Magic(int),
+    Header(int),
+    Dimensions(int),
+    Maximum(int),
+    Truncated {phase: Phase, at: int},
+    Closed,
+}
+
+pub enum Step {
+    NeedInput,
+    Image {used: int, summary: Summary}
+}
+
+pub struct Scanner {
+    state: State,
+    limit: int,
+    offset: int,
+    field: Field,
+    comment: bool,
+    digits: Option[int],
+    width: int,
+    height: int,
+    pending: int,
+    darkest: u8,
+    brightest: u8,
+    highlights: int,
+    counts: Array[int, 256],
+}
+
+fn whitespace(b: u8) -> bool {
+    b == 32 or b == 9 or b == 10 or b == 13
+}
+
+impl Scanner {
+    pub fn new(limit: int) -> Result[Self, Error] {
+        if limit < 0 {
+            return Err(.BadLimit(limit))
+        }
+        Ok(Self {
+                state: .Reading(.Header), limit, offset: 0, field: .Width,
+                comment: false, digits: None, width: 0, height: 0, pending: 0,
+                darkest: 255, brightest: 0, highlights: 0, counts: [0; 256],
+            })
+    }
+
+    fn header(self: mut Self, b: u8, at: int) -> Result[void, Error] {
+        if at < 3 {
+            let valid = match at {
+                0 => b == b'P',
+                1 => b == b'5',
+                _ => whitespace(b),
+            }
+            if not valid {
+                return Err(.Magic(at))
+            }
+            return Ok(())
+        }
+        if self.comment {
+            if b == 10 {
+                self.comment = false
+            }
+            return Ok(())
+        }
+        if b >= b'0' and b <= b'9' {
+            let old = match self.digits {
+                Some(n) => n,
+                .None => 0
+            }
+            let scaled = old.try_mul(10) catch _ => {
+                return Err(.Header(at))
+            }
+            let value = scaled.try_add(int.from(b - b'0')) catch _ => {
+                return Err(.Header(at))
+            }
+            self.digits = Some(value)
+            return Ok(())
+        }
+        let Some(value) = self.digits else {
+            if b == b'#' {
+                self.comment = true
+            }
+            else if not whitespace(b) {
+                return Err(.Header(at))
+            }
+            return Ok(())
+        }
+        if not whitespace(b) {
+            return Err(.Header(at))
+        }
+        self.digits = None
+        match self.field {
+            .Width => {
+                if value == 0 or value > 16_777_215 {
+                    return Err(.Dimensions(at))
+                }
+                self.width = value
+                self.field = .Height
+            },
+            .Height => {
+                if value == 0 or value > 16_777_215 {
+                    return Err(.Dimensions(at))
+                }
+                self.height = value
+                self.field = .Maximum
+            },
+            .Maximum => {
+                if value != 255 {
+                    return Err(.Maximum(at))
+                }
+                self.pending = self.width.try_mul(self.height) catch _ => {
+                    return Err(.Dimensions(at))
+                }
+                self.state = .Reading(.Raster)
+            },
+        }
+        Ok(())
+    }
+
+    fn pixel(self: mut Self, b: u8) {
+        if b < self.darkest {
+            self.darkest = b
+        }
+        if b > self.brightest {
+            self.brightest = b
+        }
+        if b > 127 {
+            self.highlights += 1
+        }
+        let bin = mut self.counts[int.from(b)]
+        deref bin += 1
+        self.pending -= 1
+    }
+
+    fn summary(self: ref Self) -> Summary {
+        var mode = 0
+        var highest = 0
+        var bin = 0
+        while bin < self.counts.len() {
+            let count = self.counts[bin]
+            if count > highest {
+                mode = bin;
+                highest = count
+            }
+            bin += 1
+        }
+        Summary {
+            width: self.width, height: self.height, darkest: self.darkest,
+            brightest: self.brightest, highlights: self.highlights, most_common: mode,
+        }
+    }
+
+    pub fn feed(self: mut Self, input: ByteView) -> Result[Step, Error] {
+        if let .Terminal = self.state {
+            return Err(.Closed)
+        }
+        var used = 0
+        while used < input.len() {
+            let at = self.offset
+            if at == self.limit {
+                self.state = .Terminal
+                return Err(.Limit(at))
+            }
+            let b = input.at(used)
+            self.offset += 1
+            used += 1
+            match self.state {
+                .Reading(.Header) => {
+                    self.header(b, at) catch error => {
+                        self.state = .Terminal
+                        return Err(error)
+                    }
+                },
+                .Reading(.Raster) => {
+                    self.pixel(b)
+                    if self.pending == 0 {
+                        self.state = .Terminal
+                        return Ok(.Image {used, summary: self.summary()})
+                    }
+                },
+                .Terminal => {
+                    return Err(.Closed)
+                },
+            }
+        }
+        Ok(.NeedInput)
+    }
+
+    # EOF after NeedInput is a terminal diagnosis, never successful completion.
+    pub fn end(self: Self) -> Error {
+        match self.state {
+            .Reading(phase) => .Truncated {phase, at: self.offset},
+            .Terminal => .Closed,
+        }
+    }
+}

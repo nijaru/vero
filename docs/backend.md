@@ -152,6 +152,10 @@ for owned results. Signless LLVM i64 carries collection lengths, offsets,
 argument indexes, and file limits as Rust i64, implementing source int on the
 hosted64 target. `k_rt_argument(ctx, index: i64, out)` and
 `k_rt_read_file(data, len: i64, limit: i64, out)` return signed i64 statuses.
+`k_rt_stdin_read_into(data, len: i64, out)` borrows initialized mutable byte
+storage and writes a successful count into a separate i64 slot. Lowering reads
+that slot only on success. The runtime temporarily duplicates process stdin
+to avoid buffered read-ahead or masking descriptor errors.
 `k_rt_print_i64(value: i64)` and `k_rt_print_u64(value: u64)` likewise return
 i64 statuses; both print exact decimal plus LF and flush on success. A Write
 failure can follow partial output or a failed flush; statuses do not report

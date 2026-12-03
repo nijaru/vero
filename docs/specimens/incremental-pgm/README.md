@@ -5,7 +5,10 @@ statistics from successive byte chunks, with no raster buffer and no loan of
 an earlier chunk. This specimen handles positive P5 dimensions up to 16,777,215,
 maximum sample value 255, and a caller-supplied byte limit. It is not a drop-in
 replacement for the [whole-buffer PGM CLI](../../../examples/pgm-inspect/README.md),
-which accepts other maximum values and has its own error priority.
+which accepts other maximum values and has its own error priority. The
+[runnable streaming CLI](../../../examples/pgm-inspect/README.md#read-p5-in-chunks)
+uses the same scanner contract on stdin. The finite sequence adapters in the
+specimen are not part of its executable API.
 
 ## Supply bytes, then signal EOF
 

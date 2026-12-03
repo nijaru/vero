@@ -1,0 +1,8 @@
+pub struct Summary {
+    pub width: int,
+    pub height: int,
+    pub darkest: u8,
+    pub brightest: u8,
+    pub highlights: int,
+    pub most_common: int,
+}
