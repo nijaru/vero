@@ -34,6 +34,31 @@ it can compute a new pixel. Two host-result calls would bring intermediate data
 back to the host. Keep that as a separate resident-pipeline test rather than
 pretending the pointwise example solves residency or scheduling.
 
+## Reuse a palette across two renders
+
+[The palette caller](palette.vro) replaces a tone formula with a runtime
+table. It snapshots 256 entries, changes the original, and renders two
+images after the original table's scope ends. The result for pixels
+`[0, 1, 127, 255]` is `[255, 254, 128, 0]`; the second image
+`[255, 0, 255]` gives `[0, 255, 0]`. The caller can choose the target
+for each render; the lookup code stays the same.
+
+`Palette.snapshot` copies the table, and each render captures its entries
+by value again. Inside the portable callback, the extracted lookup borrows
+that local table; the source does not copy a table per pixel. This says
+nothing about physical staging or caching. Capturing the host table's
+reference instead is invalid at the map boundary. A byte index widened
+without loss is in range for 256 entries, including 255. Changing the
+table to 255 entries requires checked lookup or a narrower proved index.
+
+The named palette keeps its fields private without hiding the capture from
+the call that checks transfer. Returning an opaque portable callback would
+also hide its capture eligibility. A separate, public transfer bound could
+enable that refactor, but would need to say which values can be staged
+without violating affine ownership. This caller does not need that stronger
+interface. The [Mojo and Swift/Metal controls](../../../comparisons/probes/palette/README.md)
+test the value behavior, not Vero admission or failure handling.
+
 ## Two resident stencil passes
 
 [The stencil caller](stencil.vro) applies the same wrapping three-value sum

@@ -525,13 +525,20 @@ whole-language guarantees. No backend, source port or benchmark was run in this 
 The same [tone-adjustment caller](../docs/specimens/parallel-compute/README.md#tone-adjustment-on-a-cpu-or-gpu)
 needs a host result after applying black-level correction, gain and clipping.
 The useful comparison is where each API moves data and reports completion.
-Source review only; no equivalent image port, timing or failure injection was run.
+The tone-formula review was source-only; the palette variant below has separate
+value checks. Neither comparison measures performance or injects device failure.
 
 | Reference | What the caller sees |
 |---|---|
 | Mojo 1.2.0 / MAX [`DeviceContext`](https://github.com/modular/modular/blob/527d069ee11a41ac5320af1f9402db0a66b2b868/max/mojo/max/gpu/host/device_context.mojo) | The accelerator host API uses separate host/device buffers and explicit allocation, copies, kernel enqueue and synchronization. Synchronization can raise. This is a reference for resident/device control, not a guarantee about what storage can be reused after a failed wait. |
 | Futhark 0.25.34 [C API](https://futhark.readthedocs.io/en/v0.25.34/c-api.html#entry-points) | Generated array entry points can compose without retrieving intermediates as host arrays. The caller manages array handles and requests host extraction. On GPU, successful entry-point submission can precede execution failure; the caller must also check synchronization. |
 | [Bend 2.0.37](probes/bend/README.md#native-cpu-and-metal-reduction) | The separate square/reduce probe exercised CPU and forced Metal on the same numeric program. It did not exercise a borrowed host raster, owner recovery or failed asynchronous completion. |
+
+The [palette refactor](probes/palette/README.md) adds a case with a reused
+runtime value instead of a formula: a 256-entry table snapshot. A named
+palette makes the data dependency visible without repeating CPU and GPU
+callers. The independent controls exercise the indexed values and the edited
+source table; they do not use Vero's placement or borrow rules.
 
 Vero's [host-result pointwise map](../docs/spec/08-concurrency-and-compute.md#mapping-to-a-host-result)
 uses a single explicit placement argument and may stage data. Neither a successful

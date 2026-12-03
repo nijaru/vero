@@ -103,7 +103,10 @@ the result is independently owned, contains exactly one `U` per input element,
 and preserves input order: the value at index `i` comes from `transform(input[i])`.
 This describes the value at each index, not a serial invocation order or an `Equal` bound.
 Mapping uses a shared `portable fn(T) -> U` callable with no observable
-cross-element effects. Strict numeric rules apply inside each operation.
+cross-element effects. `T` must be `Copy`: the map supplies a value per element
+without taking ownership from the borrowed input. The completed `U` values
+transfer into the result; `U` need not be `Copy` merely to be returned. Strict
+numeric rules apply inside each operation.
 
 - **Transfer eligibility.** Elements, results and by-value captures must have
   checked value representations that the path can transfer without retaining
@@ -134,10 +137,21 @@ cross-element effects. Strict numeric rules apply inside each operation.
 
 The [tone adjustment](../specimens/parallel-compute/tone.vro) composes two
 pointwise steps in one callback, without asking a compiler to fuse two
-submissions. A pipeline that needs to retain buffers across independently
-placed stages is not expressed by repeated host-result calls; use explicit
-residency where available. This contract does not select a resident bulk
-composition API or generic bound syntax for transfer eligibility.
+submissions. A [palette adjustment](../specimens/parallel-compute/palette.vro)
+captures an inline table by value. A helper may borrow the transferred table
+from target-accessible storage during invocation; that is different from
+capturing a reference to the original host table. A statically proved
+in-range array index is not a potentially trapping operation. In this case a
+losslessly widened `u8` is in range for a 256-entry array. A shorter table
+needs a proof or an explicit checked lookup, not a silent clamp or fallback.
+
+An opaque `portable fn` contract alone does not establish transfer eligibility
+of its hidden environment. A named host helper can keep the representation
+private while forming a checked capture where its type is known. A pipeline
+that needs to retain buffers across independently placed stages is not expressed
+by repeated host-result calls; use explicit residency where available. This
+contract does not select a resident bulk composition API or generic bound syntax
+for transfer eligibility.
 
 ### Level 2: Explicit GPU kernels and safe async submission
 
