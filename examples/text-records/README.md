@@ -82,7 +82,9 @@ writer back; it does not flush or establish delivery to the underlying sink.
 The test then calls `flush` explicitly on the extracted buffered writer. A
 separate downstream port first refuses after eight bytes; a second `flush`
 starts at byte 8 without a new report write. If all 17 bytes reached that port
-before it refused, a retry makes no downstream call. In the abandonment case,
-`Drop` leaves the downstream prefix unchanged and discards the unsent bytes.
+before it refused, a retry makes no downstream call. A stalled drain resumes
+from its saved offset; a sticky failure instead returns the original error
+with no new downstream attempt. Dropping before the first flush or after
+a partial drain leaves downstream unchanged and discards the pending bytes.
 These are in-memory controls, not a guarantee that other writers permit retry
 or that `flush` makes bytes durable.

@@ -122,9 +122,10 @@ The [runnable delivery test](../../../../examples/text-records/tests/delivery/ma
 qualifies the suffix loop and explicit completion on the actual buffered
 writer. It reserves bounded `Bytes` before rendering and pairs the result
 with a concrete writer. Its downstream port can accept a prefix before
-refusing a flush; retry then starts at the downstream offset. Dropping the
-writer instead leaves the downstream prefix unchanged. The generic owner
-and inline encoding below remain design-only.
+refusing or stalling a flush; a retryable drain resumes at the saved offset.
+A sticky refusal returns the original error without another downstream offer.
+Abandonment, including before the first flush, leaves downstream unchanged.
+The generic owner and inline encoding below remain design-only.
 
 [delivery.vro](delivery.vro) uses the ordinary application's `write_summary`
 to encode exactly `count: 1\nsum: 25\n`, once, into bounded inline storage.
