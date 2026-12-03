@@ -1154,6 +1154,72 @@ fn main() {}
 }
 
 #[test]
+fn a_projected_error_record_retains_the_writers_actual_backing() {
+    let source = r#"
+import std.io.Write
+
+struct Sink[origin data] { cause: ByteView[origin data] }
+impl[origin data] Write for Sink[origin data] {
+    type Error = ByteView[origin data]
+    fn write_all(self, input) { Err(self.cause) }
+}
+
+struct Metadata { stage: int }
+struct Failure[E] { stage: int, cause: E }
+fn wrapped[W: Write](metadata: ref Metadata, sink: mut W) -> Result[void, Failure[W.Error]] {
+    sink.write_all(b"request") catch cause => {
+        return Err(Failure {stage: metadata.stage, cause})
+    }
+    Ok(())
+}
+
+fn main() {
+    let meta = Metadata {stage: 1}
+    var backing = Bytes.new()
+    backing.extend_from_slice(b"refused").unwrap()
+    let error = {
+        var sink = Sink {cause: backing.view()}
+        let Err(error) = wrapped(meta, mut sink) else { return }
+        error
+    }
+    assert(error.stage == 1 and error.cause.at(0) == b'r')
+    backing.push(b'!').unwrap()
+}
+"#;
+    vero::check_source(source).unwrap();
+    let early = source.replace(
+        "    assert(error.stage == 1 and error.cause.at(0) == b'r')\n    backing.push(b'!').unwrap()",
+        "    backing.push(b'!').unwrap()\n    assert(error.stage == 1 and error.cause.at(0) == b'r')",
+    );
+    reject(
+        &early,
+        "B002: live loan prevents conflicting storage access",
+    );
+
+    // Keep the body well-typed for all candidate interfaces. It still
+    // invokes the requirement even when the error isn't returned.
+    let (headers, _) = source.split_once("    sink.write_all").unwrap();
+    let interface = format!(
+        "{headers}    let _ = sink.write_all(b\"request\")\n    Ok(())\n}}\nfn main() {{}}\n"
+    );
+    vero::check_source(&interface).unwrap();
+    for (from, to) in [
+        ("metadata: ref Metadata", "metadata: mut Metadata"),
+        (
+            "struct Metadata { stage: int }",
+            "struct Metadata { stage: int, view: ByteView[origin static] }",
+        ),
+        ("stage: int, cause: E", "stage: E, cause: E"),
+        ("stage: int, cause: E", "stage: Bytes, cause: E"),
+    ] {
+        reject(
+            &interface.replace(from, to),
+            "T010: a writable bound call needs the original opaque receiver slot",
+        );
+    }
+}
+
+#[test]
 fn a_blanket_projection_requires_the_declared_trait_and_exact_item_equation() {
     let source = r#"
 trait Source { type Item }

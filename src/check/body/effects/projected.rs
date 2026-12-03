@@ -5,7 +5,7 @@ use crate::{
     check::{call_header::CallHeader, traits::closed_shared_view_layout},
     ir::{
         Passing, Tag, Ty,
-        borrowing::{Borrowing, Exposure, Family},
+        borrowing::{Borrowing, Component, Exposure, Family},
         capabilities::{CallSite, Position},
         loans::Access,
         origins::Origin,
@@ -86,7 +86,7 @@ impl FunctionChecker<'_> {
         }
 
         let mut result = Borrowing::default();
-        let path = vec![Tag::Err.component()];
+        let path = effect.error_path();
         result.insert_family(
             path.clone(),
             Family {
@@ -176,8 +176,8 @@ impl FunctionChecker<'_> {
         let subject = self
             .inference
             .ty(&wrapper.ty(&Ty::Parameter(projection.subject)));
-        let expected = self.inference.ty(&wrapper.ty(&wrapper.signature.result));
-        if !super::finite_shared_layout(self.program, &expected) {
+        let result = self.inference.ty(&wrapper.ty(&wrapper.signature.result));
+        if !super::finite_shared_layout(self.program, &result) {
             return Err(unsupported());
         }
         let (method, types, mut origins) = projection
@@ -230,6 +230,10 @@ impl FunctionChecker<'_> {
             }),
         );
         let method = CallHeader::new(self.program, method, types, origins);
+        let error = self
+            .inference
+            .ty(&wrapper.ty(&Ty::Parameter(projection.error)));
+        let expected = Ty::Result(Box::new(Ty::Unit), Box::new(error));
         if self.inference.ty(&method.ty(&signature.result)) != expected
             || self.inference.ty(&method.ty(&signature.params[0].ty)) != *receiver.ty
         {
@@ -243,6 +247,15 @@ impl FunctionChecker<'_> {
         // before updating stores. Each possible write uses that same envelope;
         // a sequence cannot add a non-static source from outside it.
         let inputs = self.input_descriptors(0, Passing::Take, &signature.params[0].ty, receiver);
-        self.function_effects_inputs(&method, &inputs, site, None, vec![])
+        let mut graph = self.function_effects_inputs(&method, &inputs, site, None, vec![])?;
+        if let Some(field) = projection.error_field {
+            // Move only the actual Err payload graph, keeping the result tag
+            // and its correlation with the receiver's continuing stores.
+            let error = Tag::Err.component();
+            let mut record = Borrowing::default();
+            record.embed(Component::Field(field), &graph.project(error.clone()));
+            graph.replace(&[error], &record);
+        }
+        Ok(graph)
     }
 }

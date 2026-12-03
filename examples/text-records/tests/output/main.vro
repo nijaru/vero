@@ -1,0 +1,96 @@
+import "../../document"
+import "../../policy"
+import "../../report"
+import std.bytes.equal
+import std.io.Write
+
+struct Refusal[origin data] {
+    token: ByteView[origin data],
+}
+
+# No completion interface. The sink can accept part of the failing request.
+struct Sink[origin data] {
+    token: ByteView[origin data],
+    limit: int,
+    bytes: Bytes,
+    refused: bool,
+    later_calls: int,
+}
+
+impl [origin data] Write for Sink[origin data] {
+    type Error = Refusal[origin data]
+
+    fn write_all(self, input) {
+        if self.refused {
+            self.later_calls += 1
+            return Err(Refusal {token: self.token})
+        }
+        let remaining = self.limit - self.bytes.len()
+        if input.len() > remaining {
+            self.bytes.extend_from_slice(input.slice(0, remaining)).unwrap()
+            self.refused = true
+            return Err(Refusal {token: self.token})
+        }
+        self.bytes.extend_from_slice(input).unwrap()
+        Ok(())
+    }
+}
+
+fn forward[W: Write](summary: ref report.Summary, output: mut W) -> Result[void, report.OutputFailure[W.Error]] {
+    report.write_summary(output, summary)
+}
+
+fn batch(input: ByteView) -> document.Document {
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(input).unwrap()
+    document.Document.from_bytes(bytes).unwrap()
+}
+
+fn main() {
+    var rules = List[policy.Rule].new()
+    rules.try_push(policy.Rule.Minimum(20)).unwrap()
+    rules.try_push(policy.Rule.Budget(1)).unwrap()
+    var keep = policy.Plan.from_config(rules.view()).unwrap()
+    let input = batch(b"a=10\nb=25\n")
+    let summary = report.summarize_borrowed(input, mut keep).unwrap()
+
+    var backing = Bytes.new()
+    backing.extend_from_slice(b"refused").unwrap()
+    let failure = {
+        var sink = Sink {token: backing.view(), limit: 11, bytes: Bytes.new(), refused: false, later_calls: 0}
+        let Err(failure) = forward(summary, mut sink) else {
+            assert(false)
+            return
+        }
+        let report.OutputStage.Sum = failure.stage else {
+            assert(false)
+            return
+        }
+        assert(sink.refused and sink.later_calls == 0)
+        assert(equal(sink.bytes.view(), b"count: 1\nsu"))
+        failure
+    }
+    assert(equal(failure.error.token, b"refused"))
+    backing.push(b'!').unwrap()
+
+    var first = Sink {token: b"count refused", limit: 2, bytes: Bytes.new(), refused: false, later_calls: 0}
+    let Err(failure) = forward(summary, mut first) else {
+        assert(false)
+        return
+    }
+    let report.OutputStage.Count = failure.stage else {
+        assert(false)
+        return
+    }
+    assert(first.refused and first.later_calls == 0)
+    assert(equal(first.bytes.view(), b"co"))
+    assert(equal(failure.error.token, b"count refused"))
+
+    var fresh = Sink {token: b"unused", limit: 32, bytes: Bytes.new(), refused: false, later_calls: 0}
+    forward(summary, mut fresh).unwrap()
+    assert(not fresh.refused and equal(fresh.bytes.view(), b"count: 1\nsum: 25\n"))
+    assert(summary.count == 1 and summary.sum == 25)
+    assert(equal(input.find("b").unwrap().as_bytes(), b"25"))
+    let next = batch(b"c=30\n")
+    assert(report.summarize_borrowed(next, mut keep).unwrap().count == 0)
+}

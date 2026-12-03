@@ -231,7 +231,17 @@ pub(crate) struct ProjectedReceiver {
     pub parameter: usize,
     pub subject: super::parameters::TypeParameter,
     pub error: super::parameters::TypeParameter,
+    // An optional field in the Err payload carries the whole associated error.
+    pub error_field: Option<usize>,
     pub method: BoundMethod,
+}
+
+impl ProjectedReceiver {
+    pub fn error_path(self) -> Vec<super::borrowing::Component> {
+        std::iter::once(super::Tag::Err.component())
+            .chain(self.error_field.map(super::borrowing::Component::Field))
+            .collect()
+    }
 }
 
 pub(crate) struct BodyProjection {

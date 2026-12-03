@@ -384,12 +384,14 @@ dimensions, brightness range, highlight count, and most frequent pixel value.
 A separate raster library validates the header and iterates over a shared
 view of its histogram. The project includes a test for the public library API.
 
-## Load and traverse UTF-8 records
+## UTF-8 records and numeric report
 
-The [text records project](text-records/README.md) exercises bounded
-`std.io.read_file`, whole-input UTF-8 and record validation, and borrowed rows.
-Its batch test reuses independent policies across successful and refused
-summaries. It has its own record grammar and does not change the byte-oriented index below.
+The [text records project](text-records/README.md) validates a bounded UTF-8
+file and lends rows to a traversal CLI and a numeric report. The report counts
+and sums values above a threshold and writes exact totals through `Write`.
+Its tests reuse policies across batches and preserve the writer's actual
+refusal. This project has its own grammar, separate from the byte-oriented
+index below.
 
 ## Records parser and queries
 

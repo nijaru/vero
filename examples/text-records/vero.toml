@@ -1,2 +1,2 @@
 entry = "cli"
-tests = ["tests/batches"]
+tests = ["tests/batches", "tests/output"]

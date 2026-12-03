@@ -96,10 +96,10 @@ fn bounded_text_records_cli_validates_before_traversal() {
 }
 
 #[test]
-fn text_records_batches_keep_independent_policy_state_across_refusals() {
+fn text_records_project_preserves_policy_and_writer_refusals() {
     let project =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/text-records/vero.toml");
-    let test_dir = project.parent().unwrap().join("tests/batches");
+    let tests = project.parent().unwrap().join("tests");
     let output = cli()
         .args(["test", "--project"])
         .arg(project)
@@ -108,8 +108,56 @@ fn text_records_batches_keep_independent_policy_state_across_refusals() {
     expect(
         &output,
         0,
-        format!("ok {}\n", test_dir.display()).as_bytes(),
+        format!("ok {0}/batches\nok {0}/output\n", tests.display()).as_bytes(),
         b"",
+    );
+}
+
+#[test]
+fn hosted_text_report_outputs_exact_totals_and_propagates_stdout_refusal() {
+    let directory = Directory::new();
+    let entry =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/text-records/hosted");
+    let binary = directory.build_file(&entry, "text-report");
+    let run = |input| {
+        let path = directory.write("input.txt", input);
+        Command::new(&binary).arg(path).output().unwrap()
+    };
+    expect(
+        &run(b"left=19\nright=23\n" as &[u8]),
+        0,
+        b"count: 2\nsum: 42\n",
+        b"",
+    );
+    expect(
+        &run(b"below=9\nkept=18446744073709551615\n"),
+        0,
+        b"count: 1\nsum: 18446744073709551615\n",
+        b"",
+    );
+    expect(&run(b""), 0, b"count: 0\nsum: 0\n", b"");
+    expect(&run(b"a=25\nmissing\n"), 2, b"", b"invalid record\n");
+    expect(&run(b"a=25\nb=\xff\n"), 2, b"", b"invalid UTF-8\n");
+    expect(&run(b"a=25\nb=x\n"), 2, b"", b"invalid decimal value\n");
+    expect(
+        &run(b"a=18446744073709551615\nb=25\n"),
+        2,
+        b"",
+        b"sum overflow\n",
+    );
+
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    let path = directory.write("input.txt", b"a=25\n");
+    expect(
+        &Command::new(&binary)
+            .arg(path)
+            .stdout(std::os::fd::OwnedFd::from(writer))
+            .output()
+            .unwrap(),
+        1,
+        b"",
+        b"IoError.Write\n",
     );
 }
 

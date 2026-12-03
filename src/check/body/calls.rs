@@ -116,6 +116,7 @@ impl FunctionChecker<'_> {
                             parameter: 0,
                             subject,
                             error,
+                            error_field: None,
                             method,
                         })
                     } else {

@@ -1,9 +1,29 @@
-# Load and traverse UTF-8 records
+# UTF-8 records and numeric report
 
-The [CLI](cli/main.vro) reads one file with a 1 MiB limit, validates the complete
-input, then writes each value in input order followed by LF. It is the bounded
-loading and traversal part of the [intended report](../../docs/specimens/numeric-report/application/README.md),
-not the formatted report. The batch test below exercises the continuing policy.
+The [hosted report](hosted/main.vro) reads one file with a 1 MiB limit,
+validates the whole document, then counts and sums values of at least 10.
+Run it from the repository root:
+
+```sh
+cargo run --locked -- run examples/text-records/hosted -- examples/text-records/numeric.txt
+```
+
+```text
+count: 2
+sum: 42
+```
+
+Malformed records, invalid UTF-8, invalid decimals and summary overflow leave
+stdout empty. A stdout refusal returns `IoError.Write`; it can follow an accepted
+prefix. [`write_summary`](report/output.vro) needs only `Write`. It borrows an
+existing summary and returns the sink's actual error with a `Count` or `Sum`
+stage. It does not flush or retry. It uses exact byte and decimal writes rather
+than the design's variadic `print_to`.
+
+## Traverse the original values
+
+The [traversal CLI](cli/main.vro) validates the whole file under the same limit,
+then writes each value in input order followed by LF.
 
 From the repository root:
 
@@ -42,4 +62,6 @@ reach that step. A rejection skips all later steps. When a kept value would
 overflow the sum, the count is not committed, but the policy keeps the slot it
 spent. The test checks that no later row was visited, that an interleaved audit
 plan is unaffected, and that invalid reconfiguration preserves the current plan.
-It does not exercise exact report formatting or write retries.
+The separate [output test](tests/output/main.vro) uses a `Write`-only sink. It
+checks exact output, partial refusal in either stage, and reuse of the summary
+with a fresh sink while the document and policy remain available.

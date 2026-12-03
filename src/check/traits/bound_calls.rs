@@ -216,6 +216,7 @@ pub(in crate::check) fn projected_method_requirement(
             types,
             effect: ProjectedReceiver {
                 parameter: 1,
+                error_field: None,
                 ..outer
             },
         },
@@ -441,6 +442,44 @@ impl Names<'_> {
             owner,
             index: slot.index,
         };
+        let Ty::Result(success, failure) = &signature.result else {
+            return None;
+        };
+        if **success != Ty::Unit {
+            return None;
+        }
+        // Extra error metadata cannot contribute a loan or arrange cleanup
+        // that touches one. The associated value is carried whole, at one
+        // checked field coordinate, not opened to inspect its storage.
+        let opaque = Ty::Parameter(error);
+        let error_field = if **failure == opaque {
+            None
+        } else {
+            let Ty::Record(..) = &**failure else {
+                return None;
+            };
+            let envelope = program.destruction(failure);
+            if envelope.hook.is_some() {
+                return None;
+            }
+            let crate::ir::cleanup::Contents::Fields(fields) = envelope.contents else {
+                unreachable!("checked record fields");
+            };
+            let mut selected = None;
+            for (index, field) in fields.iter().enumerate() {
+                if *field == opaque {
+                    if selected.replace(index).is_some() {
+                        return None;
+                    }
+                } else if field.has_parameters()
+                    || program.contains_borrow(field)
+                    || program.needs_drop(field)
+                {
+                    return None;
+                }
+            }
+            Some(selected?)
+        };
         let extra_shared = independent_shared.is_some_and(|shared| shared.index >= inherited);
         if signature.parameters.types.len() != inherited + 2 + usize::from(extra_shared)
             || !signature.params.iter().enumerate().all(|(index, arg)| {
@@ -448,11 +487,13 @@ impl Names<'_> {
                     || (index == 0 && independent_shared.is_some())
                     || scalar(&arg.ty)
                     || matches!(arg.ty, Ty::ByteView(_) | Ty::TextView(_))
+                    || matches!(&arg.ty, Ty::Reference { access: Access::Shared, origin, referent }
+                        if !signature.bounds.outlives(*origin, writer_origin)
+                            && !referent.has_parameters() && !program.contains_borrow(referent))
                     || (index == 0
                         && signature.implementation.is_some()
                         && projected_shared_receiver(program, signature, &arg.ty, writer_origin))
             })
-            || !matches!(&signature.result, Ty::Result(ok, err) if **ok == Ty::Unit && **err == Ty::Parameter(error))
         {
             return None;
         }
@@ -464,7 +505,8 @@ impl Names<'_> {
                 subject: subject.index,
             };
             let contract = direct_requirement(self, program, method, subject)?;
-            (contract.result == signature.result).then_some(method)
+            matches!(contract.result, Ty::Result(ok, err) if *ok == Ty::Unit && *err == opaque)
+                .then_some(method)
         });
         let method = selected.next()?;
         selected.next().is_none().then_some(ProjectedReceiver {
@@ -472,6 +514,7 @@ impl Names<'_> {
             parameter,
             subject,
             error,
+            error_field,
             method,
         })
     }

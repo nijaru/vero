@@ -1,0 +1,34 @@
+import std.io.{Write, write_i64, write_u64}
+
+@derive(Copy)
+pub enum OutputStage {
+    Count,
+    Sum
+}
+
+pub struct OutputFailure[E] {
+    pub stage: OutputStage,
+    pub error: E,
+}
+
+fn write_count[W: Write](output: mut W, count: int) -> Result[void, W.Error] {
+    output.write_all(b"count: ")?
+    write_i64(output, i64.from(count))?
+    output.write_all(b"\n")
+}
+
+fn write_sum[W: Write](output: mut W, sum: u64) -> Result[void, W.Error] {
+    output.write_all(b"sum: ")?
+    write_u64(output, sum)?
+    output.write_all(b"\n")
+}
+
+pub fn write_summary[W: Write](output: mut W, summary: ref Summary) -> Result[void, OutputFailure[W.Error]] {
+    write_count(output, summary.count) catch error => {
+        return Err(OutputFailure {stage: .Count, error})
+    }
+    write_sum(output, summary.sum) catch error => {
+        return Err(OutputFailure {stage: .Sum, error})
+    }
+    Ok(())
+}

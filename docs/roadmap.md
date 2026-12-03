@@ -113,10 +113,11 @@ calls keep normal receiver preparation. Concrete trait calls use the selected
 requirement's defaults. The CSV diagnostic helper uses qualified `std.io.Write`
 calls on `Stderr`. Both standard writers and user-defined nominal sinks can
 implement the minimal trait, with their own error types and no flush requirement.
-The full report still needs exact-item transport and bound calls for its named
-stdout and explicit-writer entry points. Those routes must preserve Write-only
-sinks, actual errors and refusal cleanup without evaluating defaults at runtime.
-The continuing borrowed policy is tested separately from the acquiring and
+The bounded hosted report now uses exact byte and decimal writes through a
+borrowed `Write` sink. The design's named stdout and explicit-writer entry
+points still need `Display`/`TextSink`, formatting packs and a single helper
+that forwards both an opaque mutable policy and an opaque writer. The
+continuing borrowed policy is tested separately from the acquiring and
 fold-based variants.
 
 Extend [row-step forwarding](design-witnesses.md#fallible-collection-ownership)
@@ -332,19 +333,14 @@ public fact and its producer/consumer before choosing a representation change.
 
 #### Hosted report: qualify the plain route before retry
 
-Use the [report entry](specimens/numeric-report/application/main.vro) and its
-[borrowed writer helper](specimens/numeric-report/application/output.vro) as the
-smallest hosted target. The [runnable UTF-8 records entry](../examples/text-records/README.md)
-covers bounded loading and traversal. Its [batch control](../examples/text-records/README.md#reuse-a-policy-across-batches)
-also qualifies a continuing closed policy on validated rows. Next qualify exact
-rendering through `Write` and connect the full hosted entry.
-Use real stdout and a separate Write-only sink: exact output for two different
-inputs, no output on malformed input, stop on the first write error, and keep
-the actual Summary, Document and continuing policy where their contracts
-promise them. Closed stdout must report an error, not pass as empty output.
-The entry does not need a flush capable sink or an exit-completion fallback.
+The [runnable hosted report](../examples/text-records/README.md) combines
+bounded loading, a continuing policy over validated rows and staged exact
+`Write` output. The CLI uses stdout; the separate `Write`-only test accepts a
+partial prefix and returns the sink's actual error without retry or flush.
+The [design report](specimens/numeric-report/application/output.vro) still
+needs `print_to` and joint policy-and-writer forwarding for its generic entry.
 
-After that route runs, qualify the [exact-progress caller](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
+Qualify the [exact-progress caller](specimens/numeric-report/application/README.md#resume-the-same-encoded-report)
 with the same formatter and an independently supplied progress sink. Preserve
 whole-report offset and actual writer on failure; distinguish a suffix retry
 from retrying explicit completion, including an error with full acceptance.
