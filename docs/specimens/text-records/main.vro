@@ -668,7 +668,7 @@ fn main() -> i64 {
         and generated_output_reuse() and within_failures() and within_spare_capacity()
         and resumable_report() and fallible_preview() and observer_ownership()
         and indexed_query_keys() and affine_ordering() and partial_ordering()
-        and index_limit() and reload_with_copied_cache()) {
+        and index_limit() and reload_with_copied_cache() and lazy_preview()) {
         0
     } else {
         1

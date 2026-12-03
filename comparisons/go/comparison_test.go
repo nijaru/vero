@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"iter"
 	"testing"
 )
 
@@ -60,6 +61,61 @@ func TestIndexRecoverySharesBacking(t *testing.T) {
 	// This is an intentionally stale alias control, NOT the recover CLI's use.
 	if !entry.Value.EqualString("nld") {
 		t.Fatal("Go views do not enforce borrow-before-recovery discipline")
+	}
+}
+
+func matchingRows(index *Index, key []byte) iter.Seq[Entry] {
+	return func(yield func(Entry) bool) {
+		for i := range index.Count() {
+			row := index.Entry(i)
+			if bytes.Equal(row.Key.bytes, key) && !yield(row) {
+				return
+			}
+		}
+	}
+}
+
+func TestLazyRecordsPreview(t *testing.T) {
+	index, err := parse([]byte("level=info\nmode=slow\nlevel=warn\nlevel=error\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := []byte("level")
+	next, stop := iter.Pull(matchingRows(index, query))
+	defer stop()
+	first, okFirst := next()
+	second, okSecond := next()
+	stop()
+	frozen, stopFrozen := iter.Pull(matchingRows(index, bytes.Clone(query)))
+	defer stopFrozen()
+	query[0] = 'L'
+	if row, ok := frozen(); !ok || !row.Value.EqualString("info") {
+		t.Fatal("an owned query snapshot should survive the caller's edit")
+	}
+	stopFrozen()
+	if !okFirst || !okSecond || !first.Value.EqualString("info") || !second.Value.EqualString("warn") {
+		t.Fatal("stopping the preview and reusing the query must not alter the rows")
+	}
+
+	// Capture the query slice without a copy; Go allows the caller to change the
+	// filter's key between steps. There is no concurrent access here.
+	query[0] = 'l'
+	next, stopEarly := iter.Pull(matchingRows(index, query))
+	defer stopEarly()
+	if _, ok := next(); !ok {
+		t.Fatal("expected a first match")
+	}
+	query[0] = 'L'
+	if _, ok := next(); ok {
+		t.Fatal("the next step should see the rewritten key")
+	}
+	stopEarly()
+
+	saved := string(first.Value.bytes)
+	old := index.IntoBytes()
+	old[6] = 'I'
+	if saved != "info" || !first.Value.EqualString("Info") {
+		t.Fatal("an owned snapshot is stable; the retained view still aliases the input")
 	}
 }
 

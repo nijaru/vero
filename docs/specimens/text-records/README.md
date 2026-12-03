@@ -108,6 +108,36 @@ is still needed. The fixture does not use traits or loop syntax. The full
 specimen remains design-only; the Rust/Swift controls in the comparison have
 their own recorded native routes.
 
+## Preview matches without retaining the query in each row
+
+[The preview caller](preview.vro) passes a filtered document iterator to a
+helper that pulls two rows. It keeps `info` and `warn` without scanning the
+remaining match or collecting all rows. The factory borrows `level` from an
+editable query buffer. Its opaque return lists **both** origins, but `Item`
+is `RowView[origin doc]`: the rows borrow the document, not the query or the
+iterator's local state. The factory checks independent origins; it cannot
+substitute query text into a row that promises the document's origin.
+
+After the preview block ends, the caller can append to the query even while
+both rows remain live. Extracting the two pulls leaves that behavior intact.
+Moving the append before the second pull of a borrowed preview would conflict
+with the retained query. The `matching_snapshot` alternative copies just the
+key when it builds the filter, so callers can edit the query and still step
+that preview using the original key. Its opaque result excludes the query
+origin, and allocating the copy can fail. There is no implicit copy.
+
+Recovering the document's bytes is different: it must wait until the last use
+of each row. Copying one value lets the caller edit the recovered bytes while
+keeping the original value. Disposing of the iterator does not revoke the
+row's loan. If the query and a yielded row actually use the same backing, naming
+separate origins does not make a conflicting write safe.
+
+For a first result only, use `find`; a returned adapter earns its lifetime
+contract when traversal continues in another caller. A view into reusable
+scratch **owned by the adapter** would instead be a lending item; it would
+prevent stepping again while needed. See the [Rust and Go preview controls](../../../comparisons/contracts.md#lazy-selection-and-retained-rows).
+These Vero callers are design-only, not evidence of lazy adapter support.
+
 ## Stable metadata index
 
 Document.rows returns an ordinary iterator whose Copy items contain document-backed

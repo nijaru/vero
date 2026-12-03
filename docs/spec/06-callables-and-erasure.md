@@ -77,6 +77,16 @@ pub fn make_checker[T: Ranked](min: T)
 - **Published contract only:** Callers see only the declared bounds, guarded bounds (such as `(T: Copy => Copy)`), associated equalities, and checked origin variance—never private `Copy` or private fields.
 - **Trait method opaque returns:** Trait requirements may return `opaque[...] Trait` indexed only by enclosing trait parameters and method origins (not method type/const parameters), defining an anonymous implementation-specific result family.
 
+A hidden dependency of an opaque value is not automatically a dependency of
+a value obtained through it. Normalize the published associated equality and
+check the operation's [loan contract](02-ownership-and-borrowing.md#loan-retention-across-interfaces).
+For example, a [lazy records preview](../specimens/text-records/README.md#preview-matches-without-retaining-the-query-in-each-row)
+can retain a document and a query in its opaque iterator while publishing an
+`Item` drawn only from the document. The interface must exclude the query as
+an item supplier; spelling the origins differently does not suffice if the
+public bounds allow the query to supply it. This also does not make two actual
+inputs disjoint.
+
 ## Dynamic dispatch (`dyn Trait` and erased callables)
 
 For open provider sets, heterogeneous collections, plugin boundaries, and reduced monomorphization bloat, Vero provides first-class dynamic dispatch via **`dyn Trait`**.

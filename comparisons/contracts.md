@@ -1817,6 +1817,51 @@ controls identified below, checked on 2026-11-03. It adds no allocation measurem
 or performance ranking. It asks different questions from the borrowed-buffer corpus
 rather than requiring every alternative to reproduce Vero's selected lifetime contract.
 
+### Lazy selection and retained rows
+
+The [records preview](../docs/specimens/text-records/README.md#preview-matches-without-retaining-the-query-in-each-row)
+asks for two matches from a lazy iterator, then edits the query and eventually
+recovers the document's bytes. The edit matters: an adapter may borrow its
+query without imposing that borrow on every row it yields. A snapshot of the
+query trades a copy at construction for editing while the adapter is still live.
+
+- **Rust 1.100.1, edition 2024:** [the caller](rust/controls/lazy_preview.rs) uses
+  `impl Iterator<Item = Entry<'doc>> + use<'doc, 'query>` for the borrowed
+  adapter and `use<'doc>` for the copied query. Both ran on macOS arm64. Early
+  query mutation (E0502) and early document recovery (E0505) rejected. Tying the
+  two lifetimes also rejected the safe post-adapter edit. Removing `query` from
+  the borrowed adapter's capture list rejected (E0700); returning query text as
+  a document-backed field required an additional lifetime bound. [Rust 2024](https://doc.rust-lang.org/edition-guide/rust-2024/rpit-lifetime-capture.html)
+  captures both input lifetimes by default. In the copying version, omitting the
+  precise list makes the query edit reject even though its text was copied.
+- **Go 1.27.4:** [`iter.Seq` and `iter.Pull`](https://pkg.go.dev/iter@go1.27.4)
+  separate a push sequence from the way the preview requests two values. The
+  [test](go/comparison_test.go) stops the pull, edits the key, and keeps the same
+  rows. It also shows that editing a slice-backed key *before* stopping changes
+  the next match, and recovering and editing old input changes a retained view.
+  Both changes are legal and sequential. `bytes.Clone` snapshots the query;
+  `stop` ends traversal but does not invalidate aliases. Ran on macOS arm64.
+- **Mojo 1.2.0:** the tagged [`std.iter.map`](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/iter/__init__.mojo#L683)
+  stores the inner iterator and takes a thin compile-time callable. It does not
+  demonstrate the case of a returned adapter with a captured runtime query.
+  Source review only; no claim about what a custom Mojo adapter can express.
+
+Vero's explicit dependency list makes both factory contracts visible. Using one
+origin for the entire iterate-and-yield path would lose real composition; allowing
+implicit capture would shorten the borrowed factory but could over-retain a query
+in the copying one. Keep the explicit list separate from the published `Item`
+relationship. With owned, reusable scratch, an ordinary iterator cannot promise
+such an independent item: use a lending step or return owned data instead. No
+new Vero syntax or support is inferred from the reference runs.
+
+```sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition=2024 comparisons/rust/controls/lazy_preview.rs -o "$work/preview"
+"$work/preview"
+(cd comparisons/go && go test -run '^TestLazyRecordsPreview$')
+```
+
 ### Persistent data and document reload
 
 The [Vero document](../docs/specimens/text-records/document/lib.vro) returns borrowed
