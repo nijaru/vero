@@ -308,9 +308,11 @@ owns exact source/route evidence.
    loads a cyclic directed network and uses breadth-first search to return
    an owned path across a named helper. Node IDs keep cycles and shared
    destinations independent of reference lifetimes; the path survives a
-   second search and topology replacement. This caller needs no graph
-   mutation API, new container, or GC. Revisit reference-based graphs when
-   a caller needs richer identity or navigation.
+   second search and topology replacement. The [bike-trip extension](../examples/route-query/README.md#move-a-bike-between-stops)
+   mutates separate fleet state through two checked element borrows. The dock
+   transfer does not need the topology or indices, and the retained path does
+   not hold up the next trip. Revisit reference-based graphs when a caller
+   needs richer identity or navigation.
 
 Keep the everyday paths small; use the existing pipeline, closure and registry
 specimens for deeper pressure. Update design specimens with the contract and

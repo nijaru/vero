@@ -109,8 +109,12 @@ fn main() -> i64 {
     verify_bike(fleet, b, 42, b'Y')
 
     let saved = fleet.trip(graph, c, a).unwrap()
+    verify_bike(fleet, a, 17, b'X')
     let Err(.NoBike) = fleet.trip(graph, c, e) else {
         return 4
+    }
+    if let Some(_) = ref fleet.stops[slot(e)].parked {
+        return 5
     }
     let next = fleet.trip(graph, a, c).unwrap()
     verify_bike(fleet, c, 17, b'X')

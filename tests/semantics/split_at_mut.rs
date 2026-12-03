@@ -19,6 +19,8 @@ fn main() {
     let .None = slice.get_pair_mut(1, 1) else { assert(false); return }
     let .None = slice.get_pair_mut(int.MIN, 2) else { assert(false); return }
     let .None = slice.get_pair_mut(2, int.MAX) else { assert(false); return }
+    let .None = slice.get_pair_mut(0, -1) else { assert(false); return }
+    let .None = slice.get_pair_mut(3, 0) else { assert(false); return }
     let .None = slice.get_pair_mut(0, 3) else { assert(false); return }
     let (first, second) = slice.get_pair_mut(2, 0).unwrap()
     assert(deref first == 30 and deref second == 10)
