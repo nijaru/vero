@@ -79,7 +79,8 @@ fn scan_cases() -> bool {
     # Continue without replaying the predicate on any previous page.
     let Ok(Some(second)) = find_page(first.remaining, mut select) else { return false }
     let Err(failure) = find_page(second.remaining, mut select) else { return false }
-    let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag)) = failure.cause else { return false }
+    let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag(b'X'))) = failure.cause
+        else { return false }
     if failure.offset != 0 or calls != 3 { return false }
     let Page { contents, padding } = first.page
     if contents.len() != 2 or contents[1] != b'c' or padding != 1 { return false }
@@ -146,7 +147,8 @@ fn reuse_case() -> bool {
 
 fn decode_cases() -> bool {
     let Err(PageError.Header(header.Error.ShortHeader)) = payload(b"X") else { return false }
-    let Err(PageError.Header(header.Error.BadTag)) = payload(b"X\x00\xFF") else { return false }
+    let Err(PageError.Header(header.Error.BadTag(b'X'))) = payload(b"X\x00\xFF")
+        else { return false }
     let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return false }
     let Ok(empty) = payload(b"P\x00\x00") else { return false }
     empty.len() == 0
@@ -157,5 +159,6 @@ fn main() -> i64 {
     assert(scan_cases())
     assert(retry_selection())
     assert(reuse_case())
+    assert(diagnostic_case())
     0
 }

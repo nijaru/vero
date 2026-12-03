@@ -78,6 +78,30 @@ must borrow the image, not the local sliced descriptor or error mapper. The
 remaining-length check bounds the end offset before addition; no intermediate
 collection, payload copy, or heap allocation is required by the design.
 
+## Rendering a bad tag
+
+The [diagnostic](diagnostic.vro) discovers a bad tag at byte 12, repairs the
+page, then reports the original `0x0a`. The header error carries the actual byte;
+rendering doesn't rescan the input or keep its buffer borrowed. The same
+`Display` works in a direct write and in an owned message:
+
+```vero
+print_to(mut output, diagnostic)?
+let message = f"scan failed: {diagnostic}"
+```
+
+The first call writes `invalid page at byte 12: expected 0x50, found 0x0a\n`.
+The diagnostic emits no newline itself, so interpolation uses it inline; that
+second form assembles owned text and can allocate. The typed `fmt.hex` adapter
+pads one-digit values to two digits without truncating a longer value. The
+`0x` prefix is part of this message, not part of the number's default display.
+
+If the output accepts everything up to and including the `0` in `0x0a` and
+then refuses, retain that prefix and report the actual writer error. Don't
+retry or flush as part of display. The [formatting controls](../../../comparisons/contracts.md#padded-hex-and-deferred-formatting)
+compare this contract with format-string syntax and deferred templates. The
+Vero diagnostic remains design-only.
+
 ## Checking the parser contract
 
 Use an input with both a bad tag and a length larger than the available payload.

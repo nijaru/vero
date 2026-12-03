@@ -913,6 +913,44 @@ checker, interleaved default cleanup, UTF-8 Display or native output shutdown. R
 [design witnesses](../docs/design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).
 No whole-language soundness or measured authoring/optimization conclusion follows.
 
+#### Padded hex and deferred formatting
+
+The [bad-page diagnostic](../docs/specimens/fixed-page/README.md#rendering-a-bad-tag)
+needs two padded bytes in a sentence and must still report the original bad
+byte after its buffer is repaired. It should render to a fallible sink or into
+owned text without having two definitions for the sentence.
+
+| Route | What the program spells and what it gets |
+|---|---|
+| [Rust 1.100.1](rust/controls/page_diagnostic.rs) | `{:02x}` is shorter at each field. A `Display` impl works in both `writeln!` and `format!`. The streamed case retains exactly the accepted prefix and the sink's actual error, and does not try another write or flush after refusal. The owning case assembles the diagnostic before output. |
+| [Zig 0.17.1](zig/controls/page_diagnostic.zig) | `{x:0>2}` separates radix and zero fill in a compile-time format string. `bufPrint` produces the same line in caller storage and doesn't truncate `100` to two digits. This check does not exercise a failing writer. |
+| [Mojo 1.2.0](mojo/controls/format_capture.mojo) | `hex(value)` returns an owned `String` and permits a custom prefix. Its tagged [`String.format` helpers](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/collections/string/format.mojo) don't offer width/precision specifiers. A deferred `t` string is a different object: it reads the captured scalar after that scalar changes, while the earlier owned hex string retains the original value. |
+
+The three focused controls ran on macOS arm64 (Mojo build `2016d0cd`). Mojo's
+[reference-capture change](https://github.com/modular/modular/commit/e6aeb52d7f)
+explains why the same template used to retain some small captured values by
+copy. It changed the observed value in order to make capture behavior
+consistent. This result does not establish Mojo's writer-error or allocation
+behavior. Rust and Zig's DSL keeps a single sentence easy to scan; explicit
+Vero adapters are wordier, especially when widening bytes to `u64`.
+
+For padded unsigned hex, keep the presentation as a typed value. The Vero
+formatter can be composed without a format parser, and the actual error byte
+is captured by the diagnostic rather than left to a deferred template. This
+is not a decision against richer format strings: alignment of a prefixed
+number, precision, or columns containing user-defined text may justify a
+composable width/fill mechanism. `f` remains owned interpolation; direct
+`print_to` does not construct that string or perform a retry.
+
+```sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition=2024 comparisons/rust/controls/page_diagnostic.rs -o "$work/page"
+"$work/page"
+zig test comparisons/zig/controls/page_diagnostic.zig --cache-dir "$work/zig"
+mojo run comparisons/mojo/controls/format_capture.mojo
+```
+
 ### Naming provider results
 
 Rust's [return-type notation RFC](https://rust-lang.github.io/rfcs/3654-return-type-notation.html)

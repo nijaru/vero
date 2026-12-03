@@ -144,6 +144,19 @@ is a formatter contract, not a purity or allocation-free requirement.
 Standard `TextView` and `Text` display their exact UTF-8 bytes; integers use decimal
 without padding or a newline, and booleans use `true` and `false`.
 
+`std.fmt.hex(value: u64, min_digits: u8 = 1) -> Hex` is a presentation
+adapter, not an owned string. It stores its scalar arguments by value.
+Its `Display` emits unsigned lowercase hexadecimal without a prefix, at
+least one digit, and enough leading zeros to reach `min_digits`. Zero
+means no additional padding; padding never truncates significant digits.
+This counts ASCII digits, not display columns. Construction and the
+adapter's rendering allocate no heap storage; rendering uses bounded
+scratch independent of the padding width. It stops on the first sink
+refusal and returns that error unchanged. Fragment boundaries are not a
+public contract. An application can add a literal `0x` or implement
+`Display` for a [structured diagnostic](../specimens/fixed-page/README.md#rendering-a-bad-tag)
+without another interpolation mode.
+
 `print_to` borrows an ordinary byte writer and adapts the text fragments to
 `Write.write_all` by viewing them as bytes. `print` selects stdout; `print_or_exit`
 is the explicitly fatal stdout convenience. All three take the same shared pack

@@ -1,0 +1,48 @@
+# Design-only: render the saved tag, not the current contents of the page.
+
+import "header"
+import std.bytes
+import std.fmt
+import std.fmt.TextSink
+import std.io
+import std.text.TextBuilder
+
+struct BadTagDiagnostic { offset: int, found: u8 }
+
+impl fmt.Display for BadTagDiagnostic {
+    fn display(self, sink) {
+        sink.write_text("invalid page at byte ")?
+        fmt.Display.display(self.offset, sink)?
+        sink.write_text(": expected 0x")?
+        fmt.Display.display(fmt.hex(u64.from(header.tag), min_digits: 2), sink)?
+        sink.write_text(", found 0x")?
+        fmt.Display.display(fmt.hex(u64.from(self.found), min_digits: 2), sink)
+    }
+}
+
+fn write_bad_tag[W: io.Write](output: mut W, diagnostic: ref BadTagDiagnostic)
+    -> Result[void, W.Error] {
+    print_to(output, diagnostic)
+}
+
+fn diagnostic_case() -> bool {
+    var image: Array[u8, 18] = [
+        b'P', 0, 1, b'a', 0, 0,
+        b'P', 0, 1, b'b', 0, 0,
+        10, 0, 0, 0, 0, 0,
+    ]
+    var miss = fn(_page: ref Page) { false }
+    let Err(failure) = find_page(bytes.view(image.view()), mut miss) else { return false }
+    let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag(found))) = failure.cause
+        else { return false }
+    let diagnostic = BadTagDiagnostic { offset: failure.offset, found }
+
+    # Repair the bad tag before rendering. The diagnostic owns the old byte.
+    image[12] = header.tag
+    var text = TextBuilder.new()
+    if let Err(_) = fmt.Display.display(diagnostic, mut text) { return false }
+    let owned = f"scan failed: {diagnostic}"
+    image[12] == header.tag
+        and bytes.equal(text.as_bytes(), b"invalid page at byte 12: expected 0x50, found 0x0a")
+        and bytes.equal(owned.as_bytes(), b"scan failed: invalid page at byte 12: expected 0x50, found 0x0a")
+}
