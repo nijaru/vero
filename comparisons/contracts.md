@@ -960,6 +960,8 @@ composable width/fill mechanism. `f` remains owned interpolation; direct
 [aligned-field control](probes/fields/README.md) goes beyond digit padding:
 adding an annotation changes the width of the complete label. It compares
 bounded one-pass staging with the outer width syntax on custom formatters.
+The [text-to-byte control](probes/text-write/README.md) distinguishes direct
+streaming from assembly when a writer refuses inside a UTF-8 scalar.
 
 ```sh
 work=$(mktemp -d)

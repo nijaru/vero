@@ -163,9 +163,17 @@ follows from the value, or render once into storage and measure the result.
 The [aligned tag report](../../examples/fixed-page/aligned_tags.vro) uses a
 bounded printable ASCII field; it does not define Unicode column widths.
 
-`print_to` borrows an ordinary byte writer and adapts the text fragments to
-`Write.write_all` by viewing them as bytes. `print` selects stdout; `print_or_exit`
-is the explicitly fatal stdout convenience. All three take the same shared pack
+`print_to` borrows the caller's writer for the call and routes text through
+its `Write` implementation. It needs no `TextSink` implementation on the writer,
+and uses `Write` even if the writer also implements `TextSink`. For each
+nonempty fragment it calls `Write.write_all` with the exact UTF-8 bytes, without
+copying them into an assembly buffer. Neither that request loan nor the
+adapter's temporary writer reborrow survives the call. The result carries the
+actual `W.Error`, including any independent loans that `Write` allows. The
+caller keeps the actual updated writer whether the call succeeds or fails.
+
+`print` selects stdout; `print_or_exit` is the explicitly fatal stdout
+convenience. All three take the same shared pack
 and named-only formatting options. For example:
 
 ```vero
@@ -179,8 +187,10 @@ print_to(mut output, width, "x", height, sep: "", end: "")?
 All written arguments are prepared before rendering, in written order, just as
 for other calls. Render values left to right. After each successful value except
 the last, emit `sep` before rendering the next. Emit `end` on success, even with
-an empty pack. The byte-writer adapter skips empty fragments. It does not build an owned message, allocate for assembly, or flush.
-The first reported refusal stops rendering, with the writer's actual error.
+an empty pack. No empty fragment calls the writer. The adaptation does not
+allocate for assembly, add erased dispatch, or flush. The first refusal
+stops rendering and returns the writer's error unchanged, even if the writer
+accepted all bytes of that fragment.
 Earlier output is not rolled back, and even a prefix ending inside a UTF-8 scalar
 can survive. A fragment error is not a whole-report retry position. For resumption,
 retain an encoded owner and an exact progress cursor separately.

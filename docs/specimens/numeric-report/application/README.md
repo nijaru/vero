@@ -255,7 +255,11 @@ itself must be retained.
 | `show_twice("left", "right", sep: "/")` in [calls.vro](calls.vro) | Both spreads preserve the elements and emit `left/right\nleft/right\n` to stdout; the suffix does not become a third element. |
 | `empty_pack` | Empty `end` makes no call; nonempty `end` attempts one write and returns the sink's refusal. |
 
-These are source-level expectations under the [presentation contract](../../../spec/07-numerics-and-text.md#text-presentation-and-exact-output), not compiler or native evidence. Use the existing encoded-report variant when an accepted prefix must be resumable.
+These are source-level expectations under the [presentation contract](../../../spec/07-numerics-and-text.md#text-presentation-and-exact-output), not compiler or native evidence. The [runnable text-to-byte control](../../../../comparisons/probes/text-write/README.md)
+uses one nominal port to exercise the boundary: its write refusal leaves `[` and
+only the first byte of `é`, without extending the label's loan. It does not
+implement `print_to`. Use the existing encoded-report variant when an accepted
+prefix must be resumable.
 
 ## Additional abstraction controls
 

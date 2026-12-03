@@ -1,0 +1,89 @@
+import std.bytes
+import std.fmt.{Display, TextSink, hex}
+import std.io.Write
+import std.text.TextBuilder
+
+struct Fault[origin advice] {
+    advice: ByteView[origin advice],
+    token: int,
+}
+
+struct Port[origin advice] {
+    advice: ByteView[origin advice],
+    accepted: Array[u8, 8],
+    used: int,
+    refused: bool,
+}
+
+impl [origin advice] Write for Port[origin advice] {
+    type Error = Fault[origin advice]
+
+    fn write_all(self, input) {
+        assert(not self.refused and input.len() > 0)
+        var i = 0
+        while i < input.len() and self.used < 2 {
+            self.accepted[self.used] = input.at(i)
+            self.used += 1
+            i += 1
+        }
+        if i != input.len() {
+            self.refused = true
+            return Err(Fault {advice: self.advice, token: 19})
+        }
+        Ok(())
+    }
+}
+
+impl [origin advice] TextSink for Port[origin advice] {
+    type Error = Fault[origin advice]
+
+    fn write_text(self, text) {
+        if text.len() == 0 {
+            return Ok(())
+        }
+        Write.write_all(self, text.as_bytes())
+    }
+}
+
+struct Notice[origin label] {
+    label: TextView[origin label],
+    tag: u8,
+}
+
+impl [origin label] Display for Notice[origin label] {
+    fn display(self, sink) {
+        sink.write_text("")?
+        sink.write_text("[")?
+        sink.write_text(self.label)?
+        sink.write_text("] 0x")?
+        Display.display(hex(u64.from(self.tag), min_digits: 2), sink)
+    }
+}
+
+fn write_notice[origin advice, origin label](port: mut Port[origin advice], notice: ref Notice[origin label])
+-> Result[void, Fault[origin advice]] {
+    Display.display(notice, port)
+}
+
+fn main() {
+    var advice = [b'!', b'?']
+    var label: Array[u8, 2] = [0xc3, 0xa9]
+    var port = Port {advice: bytes.view(advice.view()), accepted: [0; 8], used: 0, refused: false}
+    let mark = TextView.validate(bytes.view(label.view())).unwrap()
+    let notice = Notice {label: mark, tag: 10}
+    var builder = TextBuilder.new()
+    Display.display(notice, mut builder).unwrap()
+    let owned = builder.freeze()
+    assert(bytes.equal(owned.as_bytes(), b"[\xc3\xa9] 0x0a"))
+    let Err(error) = write_notice(mut port, notice) else {
+        assert(false);
+        return
+    }
+    assert(port.refused and port.used == 2)
+    assert(bytes.equal(bytes.view(port.accepted.view().slice(0, 2)), b"[\xc3"))
+    label[0] = b'X'
+    assert(label[0] == b'X')
+    assert(error.token == 19 and bytes.equal(error.advice, b"!?"))
+    advice[0] = b'.'
+    assert(advice[0] == b'.')
+}

@@ -348,6 +348,10 @@ bounded loading, a continuing policy over validated rows and staged exact
 partial prefix and returns the sink's actual error without retry or flush.
 The [design report](specimens/numeric-report/application/output.vro) still
 needs `print_to` and joint policy-and-writer forwarding for its generic entry.
+The [text-to-byte control](../comparisons/probes/text-write/README.md) checks
+one `Display` relayed to a concrete writer. The ordinary generic wrapper
+attempt is blocked by guarded associated errors and forwarding through a
+stored exclusive writer loan; pack syntax alone does not address either gap.
 
 The [delivery test](../examples/text-records/tests/delivery/main.vro) formats
 once and sends the retained bytes through `std.io.ProgressWrite`. The extracted
