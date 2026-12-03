@@ -2687,9 +2687,34 @@ adding one alongside the derive is a coherence error.
 Enums use the same derive. It writes only the active variant, as
 `Type.Case`, `Type.Case(payload)`, or `Type.Case { field: value }`, without
 moving the payload. Named fields print in declaration order. A missing payload
-implementation is reported at the relevant declaration. Float formatting,
-ordinary numeric presentation of byte views, `Display`, and formatting packs are
-not implemented.
+implementation is reported at the relevant declaration. Float formatting and
+formatting packs are not implemented.
+
+### Streaming text with `Display`
+
+`std.fmt.TextSink` takes `write_text(self: mut Self, text: TextView)` and
+returns `Result[void, Self.Error]`. `std.fmt.Display.display(value, mut sink)`
+uses a shared receiver and the original mutable sink. The checked route has
+one projected writer port: a text request has its own fresh origin, not one
+that the sink may keep in an error or in continuing state. An error may
+still borrow its actual independent sink backing. This is the text counterpart
+of the finite projected `Write` route, not a general multiple-writer protocol.
+For a trait that already exposes a unique projected byte port, an otherwise
+eligible text method on the same trait does not displace that port.
+
+`std.fmt.hex(value: u64, min_digits: u8 = 1) -> Hex` constructs a copyable
+presentation value. `Display` writes lowercase hex with no prefix and no
+newline. It always writes at least one digit; `min_digits` adds zero padding
+without truncating the value. The adapter allocates nothing and uses bounded
+scratch. On refusal it returns the actual sink error without retry, flush or
+rollback. Fragment boundaries are not part of the API.
+
+`TextBuilder` implements `TextSink` using `try_append`, so one `Display` can
+stream to a custom sink or accumulate recoverable owned text. See the
+[page diagnostic](../examples/fixed-page/diagnostic.vro) for both calls and an
+explicit stdout adapter. Ordinary `Display` implementations for text and
+numbers, generic byte-writer adaptation, `print_to` and owned interpolation
+are not yet implemented.
 
 `std.io.write_i64(output, value)` and `std.io.write_u64(output, value)` format a
 signed or unsigned decimal value for any qualifying `W: Write` sink.
@@ -3267,7 +3292,7 @@ remain plain.
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
+| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, remaining standard Display implementations, generic text adaptation over Write, and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented. `vero inspect` reports declarations and checked expressions (`--at`) in text and JSON. Stable API artifacts (`--api`)/diff, declared build inputs, structured diagnostics, fix-its, origin-elision/capture hints, and inspection of published regions, Send/Share, variance and operational ceilings remain unfinished |
 

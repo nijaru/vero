@@ -197,12 +197,13 @@ impl FunctionChecker<'_> {
         else {
             return Err(unsupported());
         };
-        let Ty::ByteView(
-            request @ Origin::Parameter {
-                index: request_index,
-                ..
-            },
-        ) = request.ty
+        let (Ty::ByteView(request) | Ty::TextView(request)) = request.ty else {
+            return Err(unsupported());
+        };
+        let Origin::Parameter {
+            index: request_index,
+            ..
+        } = request
         else {
             return Err(unsupported());
         };

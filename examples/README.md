@@ -114,6 +114,16 @@ and a reusable traversal with a capturing predicate. The
 [page-parser design specimen](../docs/specimens/fixed-page/README.md) also has
 stateful predicates and a generic error type that are not part of this example.
 
+```sh
+cargo run --locked -- run examples/fixed-page/diagnostic.vro
+```
+
+The [diagnostic](fixed-page/diagnostic.vro) saves the bad tag before repairing
+the page, then renders `invalid page at 0x0c: expected 0x50, found 0x0a`.
+The same `Display` can build owned text with `TextBuilder` or write through
+a `TextSink` adapter for stdout. `fmt.hex` itself uses fixed scratch storage
+and adds neither a prefix nor a newline.
+
 ## Borrowed resources and owned recovery
 
 Start with [resources/release.vro](resources/release.vro) for the selected

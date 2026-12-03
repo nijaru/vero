@@ -99,8 +99,11 @@ pads one-digit values to two digits without truncating a longer value. The
 If the output accepts everything up to and including the `0` in `0x0a` and
 then refuses, retain that prefix and report the actual writer error. Don't
 retry or flush as part of display. The [formatting controls](../../../comparisons/contracts.md#padded-hex-and-deferred-formatting)
-compare this contract with format-string syntax and deferred templates. The
-Vero diagnostic remains design-only.
+compare this contract with format-string syntax and deferred templates.
+This variant remains design-only. The [runnable diagnostic](../../../examples/fixed-page/diagnostic.vro)
+uses the same `Display` for its stdout adapter and `TextBuilder`, with a
+hexadecimal offset and explicit calls in place of the planned `print_to`
+and interpolation.
 
 ## Checking the parser contract
 

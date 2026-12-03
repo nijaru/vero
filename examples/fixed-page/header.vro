@@ -2,6 +2,10 @@ pub fn size() -> int {
     3
 }
 
+pub fn tag() -> u8 {
+    b'P'
+}
+
 pub enum Error {
     ShortHeader,
     BadTag {found: u8}
@@ -11,7 +15,7 @@ pub fn payload_size(page: ref Slice[u8]) -> Result[int, Error] {
     if page.len() < size() {
         return Err(.ShortHeader)
     }
-    if page[0] != b'P' {
+    if page[0] != tag() {
         return Err(.BadTag {found: page[0]})
     }
 

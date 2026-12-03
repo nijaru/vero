@@ -1,0 +1,54 @@
+import "header.vro" as header
+import std.bytes
+import std.fmt.{Display, TextSink, hex}
+import std.io.{Stdout, stdout}
+import std.text.TextBuilder
+
+struct BadTag {
+    offset: u64,
+    found: u8,
+}
+
+impl Display for BadTag {
+    fn display(self, sink) {
+        sink.write_text("invalid page at 0x")?
+        Display.display(hex(self.offset, min_digits: 2), sink)?
+        sink.write_text(": expected 0x")?
+        Display.display(hex(u64.from(header.tag()), min_digits: 2), sink)?
+        sink.write_text(", found 0x")?
+        Display.display(hex(u64.from(self.found), min_digits: 2), sink)
+    }
+}
+
+struct Console {
+    writer: Stdout,
+}
+
+impl TextSink for Console {
+    type Error = IoError
+
+    fn write_text(self, text) {
+        self.writer.write_all(text.as_bytes())
+    }
+}
+
+fn main() -> Result[void, IoError] {
+    var image = [b'P', 0, 1, b'a', 0, 0, b'P', 0, 1, b'b', 0, 0, 10, 0, 0, 0, 0, 0]
+    let offset = 12
+    let Err(header.Error.BadTag {found}) = header.payload_size(image.view().slice(offset, image.len())) else {
+        assert(false);
+        return Ok(())
+    }
+    let diagnostic = BadTag {offset: u64.from(offset), found}
+    image[offset] = header.tag()
+    assert(header.payload_size(image.view().slice(offset, image.len())).unwrap() == 0)
+
+    var text = TextBuilder.new()
+    Display.display(diagnostic, mut text).unwrap()
+    let owned = text.freeze()
+    assert(bytes.equal(owned.as_bytes(), b"invalid page at 0x0c: expected 0x50, found 0x0a"))
+
+    var output = Console {writer: stdout()}
+    Display.display(diagnostic, mut output)?
+    output.write_text("\n")
+}

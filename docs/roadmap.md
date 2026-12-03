@@ -115,8 +115,9 @@ calls on `Stderr`. Both standard writers and user-defined nominal sinks can
 implement the minimal trait, with their own error types and no flush requirement.
 The bounded hosted report now uses exact byte and decimal writes through a
 borrowed `Write` sink. The design's named stdout and explicit-writer entry
-points still need `Display`/`TextSink`, formatting packs and a single helper
-that forwards both an opaque mutable policy and an opaque writer. The
+points still need the remaining standard `Display` implementations, generic
+`Write` adaptation, formatting packs and a single helper that forwards both
+an opaque mutable policy and an opaque writer. The
 continuing borrowed policy is tested separately from the acquiring and
 fold-based variants.
 
@@ -759,10 +760,12 @@ bounded shared receiver and keeps the writer's exact refusal across a relay.
 The [generic report formatter](../examples/basics/debug_list.vro) uses that
 bound while iterating over a list of affine elements. Direct nominal calls
 and two-input generic helpers can stream independent byte or text views,
-including views stored in list elements. Extend the remaining opaque input
-routes without retaining the request or losing the writer's actual error.
-Qualify the remaining generated and built-in implementations, `Display`, and
-packs with the same refusal controls.
+including views stored in list elements. The [page diagnostic](../examples/fixed-page/diagnostic.vro)
+uses the same bounded writer route for `TextSink` requests, with one `Display`
+for streaming and `TextBuilder` and a typed hex adapter. Extend the remaining
+opaque input routes without retaining the request or losing the writer's actual
+error. Qualify the remaining generated and standard implementations, generic
+`Write` adaptation and formatting packs with the same refusal controls.
 Named variant fields now carry structured parse and shape errors in the
 [CSV report](../examples/csv-report/app/main.vro). Its reporting path can bind
 only the row without discarding the expected width, actual width, or column from

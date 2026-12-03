@@ -56,13 +56,14 @@ pub(in crate::check) fn direct_requirement(
     let mut associated = None;
     if *access == Access::Exclusive
         && let [request] = rest
-        && let Ty::ByteView(request_origin) = request.ty
+        && let Ty::ByteView(request_origin) | Ty::TextView(request_origin) = request.ty
         && request_origin != *origin
         && matches!(origin, Origin::Parameter { owner: binder, .. } if *binder == owner)
         && matches!(request_origin, Origin::Parameter { owner: binder, .. } if binder == owner)
         && required.parameters.origins.len() == 2
         && required.bounds.iter().next().is_none()
-        && let Some((_, Ty::Parameter(slot))) = ProjectedOutput::method(&required.result)
+        && let Some((output, Ty::Parameter(slot))) = ProjectedOutput::method(&required.result)
+        && (output == ProjectedOutput::Result || matches!(request.ty, Ty::ByteView(_)))
         && slot.owner == owner
         && let Some(member) = slot.index.checked_sub(1).and_then(|index| {
             names.traits.declarations[method.trait_id]
@@ -461,7 +462,7 @@ impl Names<'_> {
             return None;
         }
         let declaration = &self.traits.declarations[slot.trait_id];
-        let mut selected = declaration.methods.values().filter_map(|&id| {
+        let selected = declaration.methods.values().filter_map(|&id| {
             let method = BoundMethod {
                 trait_id: slot.trait_id,
                 requirement: id,
@@ -479,9 +480,19 @@ impl Names<'_> {
             {
                 return None;
             }
-            Some((method, method_output))
+            let byte_request = matches!(contract.params.get(1), Some(Ty::ByteView(_)));
+            Some((method, method_output, byte_request))
         });
-        let (method, method_output) = selected.next()?;
+        // This checker route publishes one port. Keep an existing byte port
+        // eligible if its trait also declares a new text-shaped candidate.
+        let mut bytes = selected.clone().filter(|(_, _, byte)| *byte);
+        let (method, method_output, _) = if let Some(port) = bytes.next() {
+            bytes.next().is_none().then_some(port)?
+        } else {
+            let mut text = selected;
+            let port = text.next()?;
+            text.next().is_none().then_some(port)?
+        };
         // Count-bearing ports need just the original opaque writer; do not
         // extend the existing borrowed generic formatter protocol to them.
         if method_output == ProjectedOutput::CountAndStatus
@@ -489,7 +500,7 @@ impl Names<'_> {
         {
             return None;
         }
-        selected.next().is_none().then_some(ProjectedReceiver {
+        Some(ProjectedReceiver {
             independent_shared,
             parameter,
             subject,
