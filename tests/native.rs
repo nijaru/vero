@@ -200,6 +200,76 @@ fn hosted_text_report_outputs_exact_totals_and_propagates_stdout_refusal() {
 }
 
 #[test]
+fn reconciled_report_keeps_the_last_good_snapshot_and_keeps_trying() {
+    let directory = Directory::new();
+    let entry =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/text-records/reconcile");
+    let binary = directory.build_file(&entry, "reconcile");
+    directory.write("base.txt", b"cpu=10\ndisk=30\n");
+    directory.write("update.txt", b"cpu=25\ndisk=20\n");
+    directory.write("bad.txt", b"cpu=99\ndisk=x\n");
+    directory.write("missing-key.txt", b"disk=55\n");
+    directory.write("overflow.txt", b"cpu=18446744073709551615\ndisk=20\n");
+    directory.write("next.txt", b"cpu=00040\ncpu=99\ndisk=15\n");
+    let command = || {
+        let mut cmd = Command::new(&binary);
+        cmd.current_dir(directory.as_ref());
+        cmd
+    };
+    let run = |args: &[&str]| command().args(args).output().unwrap();
+    expect(
+        &run(&["cpu", "20", "base.txt"]),
+        0,
+        b"baseline: 10\nactive: 10\ncount: 1\nsum: 30\n",
+        b"",
+    );
+    expect(
+        &run(&["cpu", "20", "base.txt", "update.txt", "bad.txt"]),
+        2,
+        b"baseline: 10\nactive: 25\ncount: 2\nsum: 45\n",
+        b"b\"bad.txt\": invalid decimal value at row 2\n",
+    );
+    expect(
+        &run(&[
+            "cpu", "20", "base.txt", "missing-key.txt", "overflow.txt", "gone.txt", "next.txt",
+        ]),
+        2,
+        b"baseline: 10\nactive: 00040\ncount: 2\nsum: 139\n",
+        b"b\"missing-key.txt\": key not found\nb\"overflow.txt\": sum overflow at row 2\nb\"gone.txt\": cannot open input\n",
+    );
+    expect(
+        &run(&["disk", "21", "base.txt", "update.txt"]),
+        0,
+        b"baseline: 30\nactive: 20\ncount: 1\nsum: 25\n",
+        b"",
+    );
+    expect(
+        &run(&["cpu", "20", "bad.txt", "update.txt"]),
+        1,
+        b"",
+        b"b\"bad.txt\": invalid decimal value at row 2\n",
+    );
+    expect(
+        &run(&["cpu", "18446744073709551616", "base.txt"]),
+        1,
+        b"",
+        b"minimum must be an unsigned decimal fitting u64\n",
+    );
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    expect(
+        &command()
+            .args(["cpu", "20", "base.txt"])
+            .stdout(std::os::fd::OwnedFd::from(writer))
+            .output()
+            .unwrap(),
+        1,
+        b"",
+        b"IoError.Write\n",
+    );
+}
+
+#[test]
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
     let binary = directory.build(

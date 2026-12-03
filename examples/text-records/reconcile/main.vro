@@ -1,0 +1,119 @@
+import "../document" as records
+import "../report"
+import std.fmt
+import std.fmt.Debug
+import std.io
+import std.process
+
+enum InputFailure {
+    Read(IoError),
+    Records(records.Cause),
+    Snapshot(report.SnapshotError),
+}
+
+fn load(path: ByteView, key: TextView, minimum: u64) -> Result[report.Snapshot, InputFailure] {
+    let bytes = io.read_file(path, max_bytes: 1_048_576).map_err(.Read)?
+    let document = records.Document.from_bytes(bytes) catch rejected => {
+        return Err(.Records(rejected.cause))
+    }
+    report.capture(document, key, minimum).map_err(.Snapshot)
+}
+
+fn diagnose(path: ByteView, failure: InputFailure) -> Result[void, IoError] {
+    var err = io.stderr()
+    let label = fmt.bytes(path)
+    label.debug(mut err)?
+    err.write_all(b": ")?
+    let message = match failure {
+        .Read(.Open) => b"cannot open input\n",
+        .Read(.TooLarge) => b"input exceeds 1 MiB\n",
+        .Read(_) => b"cannot read input\n",
+        .Records(.Utf8(_)) => b"invalid UTF-8\n",
+        .Records(.Syntax(_)) => b"invalid record\n",
+        .Records(.Allocation(_)) => b"cannot allocate record index\n",
+        .Snapshot(.MissingKey) => b"key not found\n",
+        .Snapshot(.Allocation(_)) => b"cannot retain selected value\n",
+        .Snapshot(.Summary(failure)) => {
+            let problem = match failure.cause {
+                .Number(_) => b"invalid decimal value at row ",
+                .Count(_) => b"count overflow at row ",
+                .Sum(_) => b"sum overflow at row ",
+            }
+            err.write_all(problem)?
+            err.write_int(failure.row)?
+            b"\n"
+        },
+    }
+    err.write_all(message)
+}
+
+fn write_report(baseline: ref report.Snapshot, active: ref report.Snapshot) -> Result[void, IoError] {
+    var out = io.stdout()
+    out.write_all(b"baseline: ")?
+    out.write_all(baseline.value.as_bytes())?
+    out.write_all(b"\nactive: ")?
+    out.write_all(active.value.as_bytes())?
+    out.write_all(b"\n")?
+    report.write_summary(mut out, active.summary) catch failure => {
+        return Err(failure.error)
+    }
+    Ok(())
+}
+
+fn argument_error(message: ByteView) -> Result[i64, IoError] {
+    var err = io.stderr()
+    err.write_all(message)?
+    Ok(1)
+}
+
+fn main() -> Result[i64, IoError] {
+    let args = process.args()
+    if args.len() < 3 {
+        return argument_error(b"usage: reconcile KEY MIN BASE [UPDATE ...]\n")
+    }
+    let key_arg = args.get(0).ok_or(IoError.Argument)?
+    let key_message = b"key must be nonempty UTF-8\n"
+    let key = TextView.validate(key_arg.view()) catch _ => {
+        return argument_error(key_message)
+    }
+    if key.as_bytes().len() == 0 {
+        return argument_error(key_message)
+    }
+    let minimum_arg = args.get(1).ok_or(IoError.Argument)?
+    let minimum = report.parse_decimal(minimum_arg.view()) catch _ => {
+        return argument_error(b"minimum must be an unsigned decimal fitting u64\n")
+    }
+
+    let base = args.get(2).ok_or(IoError.Argument)?
+    let baseline = load(base.view(), key, minimum) catch failure => {
+        diagnose(base.view(), failure)?
+        return Ok(1)
+    }
+    var latest: Option[report.Snapshot] = None
+    var rejected = false
+    var index = 3
+    while index < args.len() {
+        let path = args.get(index).ok_or(IoError.Argument)?
+        match load(path.view(), key, minimum) {
+            Ok(candidate) => {
+                latest = Some(candidate)
+            },
+            Err(failure) => {
+                diagnose(path.view(), failure)?
+                rejected = true
+            },
+        }
+        index += 1
+    }
+
+    let active = match ref latest {
+        Some(snapshot) => snapshot,
+        .None => ref baseline,
+    }
+    write_report(baseline, active)?
+    Ok(if rejected {
+            2
+        } else {
+            0
+        })
+}

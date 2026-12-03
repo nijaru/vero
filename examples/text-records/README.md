@@ -20,6 +20,40 @@ existing summary and returns the sink's actual error with a `Count` or `Sum`
 stage. It does not flush or retry. It uses exact byte and decimal writes rather
 than the design's variadic `print_to`.
 
+## Report from the last usable file
+
+Use [reconcile](reconcile/main.vro) when you have a baseline and zero or more
+exports, in order from oldest to newest:
+
+```sh
+cargo run --locked -- run examples/text-records/reconcile -- left 20 examples/text-records/numeric.txt examples/text-records/numeric-update.txt
+```
+
+```text
+baseline: 19
+active: 25
+count: 2
+sum: 45
+```
+
+The first argument selects a key; the second is an inclusive unsigned decimal
+threshold. Every file is limited to 1 MiB and must contain the key and valid
+unsigned decimal values, including values below the threshold. The selected
+value comes from the first matching row; the count and sum include all qualifying
+rows, even repeated keys. The baseline and active values preserve their original
+decimal spelling.
+
+An invalid baseline or arguments exit 1 with no report. If an update cannot
+be read or validated, its path and the reason go to stderr. Later files are
+still tried. The command prints the last usable report and exits 2 if any
+update was rejected, or 0 if all files were usable. With no updates, it reports
+the baseline as active. A write failure exits 1 and does not retry a partial
+report.
+
+The [snapshot helper](report/snapshot.vro) borrows the document to prepare the
+entire report before replacement. It retains only the selected value and totals,
+so the caller does not keep old document buffers live.
+
 ## Traverse the original values
 
 The [traversal CLI](cli/main.vro) validates the whole file under the same limit,

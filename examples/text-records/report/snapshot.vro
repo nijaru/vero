@@ -1,0 +1,25 @@
+import "../document" as records
+import std.alloc.AllocationError
+import std.text.Text
+
+pub struct Snapshot {
+    pub value: Text,
+    pub summary: Summary,
+}
+
+pub enum SnapshotError {
+    MissingKey,
+    Summary(SummaryFailure),
+    Allocation(AllocationError),
+}
+
+# Retain only the selected value and the completed summary, not the document.
+pub fn capture(document: ref records.Document, key: TextView, minimum: u64) -> Result[Snapshot, SnapshotError] {
+    let selected = document.find(key).ok_or(SnapshotError.MissingKey)?
+    var keep = fn[minimum](value: u64) -> bool {
+        value >= minimum
+    }
+    let summary = summarize_borrowed(document, mut keep).map_err(.Summary)?
+    let value = Text.try_from_view(selected).map_err(.Allocation)?
+    Ok(Snapshot {value, summary})
+}

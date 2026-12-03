@@ -9,7 +9,7 @@ fn advance(value: u64, digit: u8) -> Result[u64, NumericError] {
     product.try_add(u64.from(digit))
 }
 
-fn parse_decimal(bytes: ByteView) -> Result[u64, DecimalError] {
+pub fn parse_decimal(bytes: ByteView) -> Result[u64, DecimalError] {
     if bytes.len() == 0 {
         return Err(DecimalError.Empty)
     }
