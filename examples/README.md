@@ -388,7 +388,7 @@ view of its histogram. The project includes a test for the public library API.
 
 The [text records project](text-records/README.md) validates a bounded UTF-8
 file and lends rows to a traversal CLI and a numeric report. The report counts
-and sums values above a threshold and writes exact totals through `Write`.
+and sums values at or above a threshold and writes exact totals through `Write`.
 Its tests reuse policies across batches and preserve the writer's actual
 refusal. This project has its own grammar, separate from the byte-oriented
 index below.

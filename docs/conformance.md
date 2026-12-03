@@ -767,12 +767,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | e211b7c | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; hosted numeric report and staged `Write` refusal |
 | Native Linux x86-64 | f3992bb | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; continuing policy over validated UTF-8 rows |
 | macOS arm64 | 39e6ef1 | Stable 1.100.1 / 23.1.6 | Required gates; named file read and the real bounded UTF-8 records CLI |
 | macOS arm64, earlier matrix | 53bf5b5 | Stable 1.100.1 / 23.1.6 | Required gates, body-local projection, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `e211b7c`, native Linux x86-64 passed 1,425 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles of the
+records and hosted report CLI checks. The hosted report writes exact totals
+or returns before output on document or summary failure. A `Write`-only sink
+accepts a partial prefix and returns its actual error in either output stage;
+no later write runs. The checker rejects early mutation of the error's live
+backing through a generic record wrapper. The two focused native report tests
+also passed on macOS arm64; the full macOS suites were not rerun. This route
+does not qualify general `print_to` or progress and completion APIs. Runtime
+source did not change; Miri and Linux arm64 were not rerun.
 
 At `f3992bb`, native Linux x86-64 passed 1,423 locked workspace tests per
 profile, strict formatting and Clippy (workspace and standalone runtime),
