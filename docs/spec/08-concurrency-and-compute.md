@@ -91,8 +91,42 @@ fn energy(xs: ref Slice[u32], factor: u32, on: compute.Target)
 }
 ```
 
-- Strict arithmetic remains the default: a strict parallel reduction specifies a deterministic logical tree; built-in `.WrappingSum` may regroup modulo width; relaxed floating-point policies (reassociation, flush-to-zero) must be explicitly opted into at the operation/schedule boundary.
+- Strict arithmetic remains the default. A strict parallel reduction's policy fixes its logical tree, not its launch geometry. Built-in `.WrappingSum` may regroup modulo width. Reassociation and flush-to-zero require an explicit relaxed floating-point policy at the operation/schedule boundary.
 - TPU/tensor targets lower admitted bulk and tensor operations to their native operation set without requiring GPU warp primitives. Explicit target selection never silently falls back to CPU.
+
+### Pairwise floating-point sum
+
+`compute.map_reduce(on, input, transform, .PairwiseSum)` returns a host
+`Result[F, ComputeError]` for a shared `portable fn(T) -> F` and a borrowed host
+`ref Slice[T]`, where `T: Copy` and `F` is `f32` or `f64`. Its leaves are the
+mapped values in slice-relative index order, regardless of the starting offset
+in the backing storage. At each level, add
+adjacent pairs `(0, 1), (2, 3), …`, using the lower index as the left operand,
+and carry an unpaired last node unchanged to the next level. Repeat until one
+node remains. There is no padding: an empty input yields positive zero without
+invoking the transform, and a singleton yields its mapped value without any
+addition.
+
+Each addition uses strict scalar floating-point semantics, rounded to nearest
+with ties to even in `F`. Addends are already `F` values; fusion cannot remove
+rounding required by the transform or at any node. Signed zero and gradual
+underflow still matter; there is no extra NaN payload guarantee beyond the
+scalar operations. The policy fixes the rounding order, not the error versus
+an exact sum. It is neither a serial fold nor an operation on arbitrary
+chunk totals. A backend may allocate scratch space but need not issue one
+dispatch per level or materialize a host list of leaves. It can compute
+independent subtrees wherever it can preserve the specified result.
+
+The [host-input transfer, staging and completion rules](#mapping-to-a-host-result)
+apply: success returns a completed scalar, and failure does not publish a partial
+total. A target path that cannot meet the strict operation contract must
+reject at placement when known, otherwise return a typed refusal, even on
+empty input. In particular, a tree shape alone does not make a path that
+flushes subnormals eligible. This does not require launching work or probing
+device health for an otherwise eligible empty input. The
+[calibration caller](../specimens/parallel-compute/calibration.vro) uses the
+same policy at either placement and keeps refusal distinct from its numerical
+decision.
 
 ### Mapping to a host result
 

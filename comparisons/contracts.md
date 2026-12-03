@@ -540,6 +540,14 @@ palette makes the data dependency visible without repeating CPU and GPU
 callers. The independent controls exercise the indexed values and the edited
 source table; they do not use Vero's placement or borrow rules.
 
+The [calibration reduction](probes/reduction/README.md) compares a serial
+fold, Mojo's split-half SIMD prefix, and an adjacent-pair tree. For the same
+batch the rounding order changes the pass/fail decision. The intended Vero
+caller selects the tree explicitly rather than inheriting it from the backend.
+The Swift/Metal probe also flushed subnormals in `.safe` mode on the tested
+M3 Max. Matching a tree on normal values does not establish strict arithmetic
+admission.
+
 Vero's [host-result pointwise map](../docs/spec/08-concurrency-and-compute.md#mapping-to-a-host-result)
 uses a single explicit placement argument and may stage data. Neither a successful
 submission nor a failed observation permits publishing unready pixels. Turning the

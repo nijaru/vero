@@ -6,7 +6,7 @@
 
 1. **Structured CPU concurrency (`scope` / `spawn`):** `bump_halves` splits a mutable slice into disjoint halves and spawns two `Send` closures borrowing caller stack storage directly. Both tasks are guaranteed to drain before `scope` exits, including when the second spawn returns an error.
 2. **Disjoint `region` concurrency:** `Counters` declares pairwise-disjoint `pub region`s so two tasks in a `scope` can mutate `left` and `right` concurrently without a lock or wrapper split.
-3. **Portable bulk compute:** `energy` specifies a reduction; [`tone.vro`](tone.vro) specifies an ordered image transform to an owned host list. Both use the same source algorithm regardless of the selected target.
+3. **Portable bulk compute:** `energy` uses modular addition, [`calibration.vro`](calibration.vro) fixes the floating-point addition tree, and [`tone.vro`](tone.vro) transforms an image into an ordered host list. CPU and accelerators use the same source for a supported operation.
 4. **Explicit GPU tile kernel (`kernel[gpu.workgroup]`):** `transpose_tile` stages into padded workgroup scratch and cannot read the staged tile before a uniform barrier. `transpose_device` distinguishes pre-admission refusal, which returns owned buffers, from failures after admission, which cannot return them for reuse.
 
 ## Tone adjustment on a CPU or GPU
@@ -58,6 +58,30 @@ enable that refactor, but would need to say which values can be staged
 without violating affine ownership. This caller does not need that stronger
 interface. The [Mojo and Swift/Metal controls](../../../comparisons/probes/palette/README.md)
 test the value behavior, not Vero admission or failure handling.
+
+## Keep a calibration decision when changing targets
+
+[The calibration caller](calibration.vro) scales signed residuals once and
+reports both the total and whether it lies in `[-0.5, 0.5]`. The client uses
+the same `calibrate` function after choosing a target, including when reading
+a batch from the middle of a larger buffer. `.PairwiseSum` fixes the order of
+addition from the batch's own index zero. The extracted `scale` helper still
+runs inside the map; the caller does not ask for an intermediate host list.
+
+| Case | Required outcome |
+|---|---|
+| `[2^26, 1, -2^26, 1, 0.25]` in `f32`, gain 1 | `0.25`, `.WithinLimit`; a serial fold gives `1.25` and changes the decision |
+| Same batch, gain 2 or 4 | `0.5` is `.WithinLimit`; `1` is `.OutOfLimit` |
+| Eligible empty batch vs. singleton `-0` | `+0` and `.Empty` vs. `-0` and `.WithinLimit` |
+| NaN or infinite total | `.OutOfLimit`, not `.Empty` |
+| Target cannot meet the strict policy | Placement diagnoses or the call returns a `ComputeError`; no calibration report or CPU fallback |
+
+An explicit reduction tree gives a stable decision on supported targets, not
+necessarily an accurate estimate of the mathematical sum. Separately summing
+arbitrary chunks and adding their totals need not give the same answer. The
+[reference probes](../../../comparisons/probes/reduction/README.md) compare three
+trees and show why matching the tree is insufficient: the tested Metal path
+flushes subnormals even with unsafe floating-point optimizations disabled.
 
 ## Two resident stencil passes
 
