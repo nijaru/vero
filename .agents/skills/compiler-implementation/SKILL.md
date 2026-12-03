@@ -31,6 +31,12 @@ or the result. Scale the check to the decision; do not reopen a settled contract
 without concrete evidence. If the benefit does not justify the cost, choose a
 higher-value slice instead.
 
+For everyday-use evaluation, start with the installed CLI and documented APIs
+in a separate project. Preserve the first meaningful failed attempt and the
+working refactor. Compare the same change and failure behavior with idiomatic
+references. Separate source and API friction from diagnostics and measured
+edit–run cost; fix the demonstrated obstacle, not a test count.
+
 Name the exact source route and observable success, rejection and cleanup behavior.
 Identify missing syntax, library and checker dependencies before selecting a slice.
 A smaller real caller may qualify its route without qualifying the larger specimen.
