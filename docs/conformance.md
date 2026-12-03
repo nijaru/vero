@@ -772,6 +772,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | 0a18f40 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stalled and sticky report drains |
 | Native Linux x86-64 | c77bbde | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; explicit buffered report completion |
 | Native Linux x86-64 | 5ab347d | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; exact suffix retry on a continuing progress writer |
 | Native Linux x86-64 | e211b7c | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; hosted numeric report and staged `Write` refusal |
@@ -781,6 +782,16 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `0a18f40`, native Linux x86-64 passed 1,427 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles of
+the records and report CLI gates. The delivery target resumes a stalled drain
+at byte 3, returns the latched error without another downstream attempt on
+sticky failure, and drops a fully accepted report without flushing it. The
+text-records project and hosted CLI also passed on macOS arm64. Disposable
+mutations that lost the stall offset or reread the current error token trapped
+as intended. No compiler or runtime changed. There was no full macOS,
+Linux arm64, Miri, or host-file completion run.
 
 At `c77bbde`, native Linux x86-64 passed 1,427 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and both profiles
