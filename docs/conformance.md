@@ -773,6 +773,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | 33e2724 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stdin refill and incremental P5 inspection |
 | Native Linux x86-64 | 0a18f40 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stalled and sticky report drains |
 | Native Linux x86-64 | c77bbde | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; explicit buffered report completion |
 | Native Linux x86-64 | 5ab347d | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; exact suffix retry on a continuing progress writer |
@@ -783,6 +784,17 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `33e2724`, native Linux x86-64 passed 1,429 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles of
+the records, report, and PGM CLI checks. The stream inspector matches the
+whole-file report for supported inputs, rejects bytes in the next read after
+image completion, and distinguishes actual EOF from a read error. Direct
+and extracted byte-view calls reject refills that would overwrite live views.
+The same focused PGM, borrowing, and runtime tests passed on macOS arm64.
+A focused Miri run on nightly `75a3786af` checked the runtime read loop with a
+scripted reader, not generated code or live stdin. Full macOS and Linux arm64
+suites were not rerun.
 
 At `0a18f40`, native Linux x86-64 passed 1,427 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and both profiles of
