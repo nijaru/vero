@@ -26,9 +26,18 @@
 | `view()` / `view_mut()` | `ref Slice[T]` / `mut Slice[T]` |
 | `slice(start, end)` / `try_slice(start, end)` | End-exclusive sub-view (`0 <= start <= end <= len`); trap or `Result[..., SliceError]` |
 | `split_at_mut(mid)` | Disjoint `(mut Slice[T], mut Slice[T])` for safe simultaneous mutation |
+| `get_pair_mut(first, second)` | Slice-only checked borrow of two elements. Returns `Some((mut T, mut T))` in argument order, or `None` for equal or out-of-range indices |
 | `swap(left, right)` | Slice-only bounds-checked in-place exchange; equal valid indices are a no-op |
 | `pop()` / `remove(i)` / `swap_remove(i)` | Owned extraction without allocation, cloning, or dropping the extracted element |
 | `clear()` | Destroys elements in ascending order; preserves type/origin obligations |
+
+`get_pair_mut` borrows two logically distinct element slots of one slice,
+including for zero-sized elements. It changes no element and needs no
+allocation, copy, or move of `T`. A successful pair borrows the receiver's
+storage; neither child can be used to access the other's slot. `None` carries
+no loan. This is a checked library operation, not a general rule that an
+integer inequality makes two indexed borrow expressions disjoint. See the
+[trip example](../../examples/route-query/README.md#move-a-bike-between-stops).
 
 ## Allocation policy: hosted convenience over recoverable primitives
 

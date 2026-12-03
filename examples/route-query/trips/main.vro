@@ -1,0 +1,120 @@
+import network
+
+struct Bike {
+    number: int,
+    service_tag: Bytes,
+}
+
+struct Stop {
+    parked: Option[Bike],
+}
+
+struct Fleet {
+    stops: List[Stop],
+}
+
+enum TripError {
+    SameStop,
+    Route(network.RouteError),
+    NoBike,
+    DockOccupied,
+}
+
+impl Fleet {
+    fn new() -> Fleet {
+        var stops = List[Stop].new()
+        stops.reserve(26)
+        while stops.len() < 26 {
+            stops.push(Stop {parked: None})
+        }
+        Fleet {stops}
+    }
+
+    fn park(self: mut Fleet, stop: network.Node, bike: Bike) {
+        let place = mut self.stops[slot(stop)].parked
+        if let Some(_) = ref deref place {
+            assert(false)
+        }
+        deref place = Some(bike)
+    }
+
+    fn trip(self: mut Fleet, graph: ref network.Network, from: network.Node, to: network.Node)
+    -> Result[network.Path, TripError] {
+        let start = slot(from)
+        let goal = slot(to)
+        if start == goal {
+            return Err(.SameStop)
+        }
+        let path = graph.shortest_path(from, to).map_err(.Route)?
+        # Both indices are in 0..26; the early check ruled out overlap.
+        let (departure, arrival) = self.stops.view_mut().get_pair_mut(start, goal).unwrap()
+        move_bike(departure, arrival)?
+        Ok(path)
+    }
+}
+
+fn slot(stop: network.Node) -> int {
+    int.from(stop.label() - b'A')
+}
+
+# This helper knows about bikes and docks, not graph IDs or indexing.
+fn move_bike(departure: mut Stop, arrival: mut Stop) -> Result[void, TripError] {
+    if let Some(_) = ref arrival.parked {
+        return Err(.DockOccupied)
+    }
+    let bike = replace(mut departure.parked, None).ok_or(TripError.NoBike)?
+    arrival.parked = Some(bike)
+    Ok(())
+}
+
+fn bike(number: int, tag: u8) -> Bike {
+    var service_tag = Bytes.new()
+    service_tag.push(tag).unwrap()
+    Bike {number, service_tag}
+}
+
+fn node(label: ByteView) -> network.Node {
+    network.Node.parse(label).unwrap()
+}
+
+fn verify_bike(fleet: ref Fleet, at: network.Node, number: int, tag: u8) {
+    let Some(bike) = ref fleet.stops[slot(at)].parked else {
+        assert(false);
+        return
+    }
+    assert(bike.number == number and bike.service_tag.at(0) == tag)
+}
+
+fn main() -> i64 {
+    let graph = network.Network.parse(b"A B\nB C\nC A\nC E\nD").unwrap()
+    let a = node(b"A")
+    let b = node(b"B")
+    let c = node(b"C")
+    let d = node(b"D")
+    let e = node(b"E")
+    var fleet = Fleet.new()
+    fleet.park(c, bike(17, b'X'))
+    fleet.park(b, bike(42, b'Y'))
+
+    let Err(.SameStop) = fleet.trip(graph, c, c) else {
+        return 1
+    }
+    let Err(.Route(.Unreachable)) = fleet.trip(graph, c, d) else {
+        return 2
+    }
+    let Err(.DockOccupied) = fleet.trip(graph, c, b) else {
+        return 3
+    }
+    verify_bike(fleet, c, 17, b'X')
+    verify_bike(fleet, b, 42, b'Y')
+
+    let saved = fleet.trip(graph, c, a).unwrap()
+    let Err(.NoBike) = fleet.trip(graph, c, e) else {
+        return 4
+    }
+    let next = fleet.trip(graph, a, c).unwrap()
+    verify_bike(fleet, c, 17, b'X')
+    assert(saved.len() == 2 and saved.at(0).label() == b'C' and saved.at(1).label() == b'A')
+    assert(next.len() == 3 and next.at(1).label() == b'B')
+    0
+}

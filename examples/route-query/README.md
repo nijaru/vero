@@ -28,6 +28,34 @@ fixed queue and remembers each node's first parent. A node is marked when
 queued, so even a shared destination occupies only one queue slot. This
 example does not provide a mutable graph API or safe links between graph nodes.
 
+## Move a bike between stops
+
+The [trip example](trips/main.vro) keeps bikes in a separate fleet indexed by
+stop. It finds a path first, then lends the two docks to a helper:
+
+```vero
+let (departure, arrival) = fleet.stops.view_mut().get_pair_mut(start, goal).unwrap()
+move_bike(departure, arrival)?
+```
+
+The controller has already checked that the stops differ, and stop IDs are
+bounded by the fleet's 26 slots. `get_pair_mut` checks both indices and
+returns the two references in requested order, including on a trip from C
+to A. `move_bike` works with two docks, not the fleet or its index scheme.
+It moves the bike and its owned service tag only after checking the
+arrival dock; it doesn't replace a bike parked there.
+
+The scenario checks same-stop, unreachable, occupied-dock and no-bike
+refusals. It keeps the first route across a second trip with the same bike.
+Trips update the fleet, not the topology. The [Rust control](../../comparisons/rust/controls/stop_pair.rs)
+exercises the dock update through `get_disjoint_mut`, which also supports
+larger sets and ranges. Sequential updates are fine when the caller keeps the
+transfer logic inline. Extracting this helper needs both borrows at once; a
+`start != goal` guard doesn't prove ordinary indexed borrows disjoint in Vero
+or Rust.
+
 ```sh
 cargo run --locked -- test --project examples/route-query/vero.toml
 ```
+
+Both declared tests exit zero without report output.

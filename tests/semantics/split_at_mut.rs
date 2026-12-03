@@ -9,6 +9,56 @@ const PREFIX: &str = "fn split[origin s,T](data:mut[s] Slice[T],mid:int)->(mut[s
 const ITEMS: &str = "var items:List[int]=List[_].new();items.try_push(1).unwrap();items.try_push(2).unwrap();items.try_push(3).unwrap();items.try_push(4).unwrap();";
 
 #[test]
+fn checked_element_pair_preserves_argument_order_and_reuses_the_slice() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn main() {
+    var data = [10, 20, 30]
+    let slice = data.view_mut()
+    let .None = slice.get_pair_mut(1, 1) else { assert(false); return }
+    let .None = slice.get_pair_mut(int.MIN, 2) else { assert(false); return }
+    let .None = slice.get_pair_mut(2, int.MAX) else { assert(false); return }
+    let .None = slice.get_pair_mut(0, 3) else { assert(false); return }
+    let (first, second) = slice.get_pair_mut(2, 0).unwrap()
+    assert(deref first == 30 and deref second == 10)
+    deref first = 31
+    deref second = 11
+    let (first, second) = slice.get_pair_mut(0, 2).unwrap()
+    assert(deref first == 11 and deref second == 31)
+    deref first = 12
+    deref second = 32
+    assert(slice[0] == 12 and slice[1] == 20 and slice[2] == 32)
+
+    var empty: Array[int, 0] = []
+    let .None = empty.view_mut().get_pair_mut(0, 1) else { assert(false); return }
+    var zst = List[void].new()
+    zst.push(())
+    zst.push(())
+    let (first, second) = zst.view_mut().get_pair_mut(0, 1).unwrap()
+    deref first = ()
+    deref second = ()
+    assert(zst.len() == 2)
+}
+"#,
+        "checked-element-pair",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
+fn either_surviving_pair_loan_protects_the_slice() {
+    for (child, slot) in [("first", "items[2]"), ("second", "items[0]")] {
+        let source = format!(
+            "fn main() {{{ITEMS}let (first,second)=items.view_mut().get_pair_mut(2,0).unwrap();{slot}=9;deref {child}=8;}}"
+        );
+        let error = check_source(&source).err().expect("a child is still live");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], slot);
+    }
+}
+
+#[test]
 fn native_generic_module_split_tuple_moves_nested_children_and_borrowed_rows() {
     let directory = Directory::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

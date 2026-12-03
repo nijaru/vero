@@ -1,5 +1,5 @@
 entry = "app"
-tests = ["tests/routes"]
+tests = ["tests/routes", "trips"]
 
 [dependencies]
 network = "network"

@@ -112,4 +112,18 @@ impl [T] Slice[T] {
             Some(mut self[index])
         }
     }
+
+    pub fn get_pair_mut[origin s](self: mut[s] Slice[T], first: int, second: int) -> Option[(mut[s] T, mut[s] T)] {
+        let length = self.len()
+        if first < 0 or first >= length or second < 0 or second >= length or first == second {
+            return None
+        }
+        if first < second {
+            let (low, high) = self.split_at_mut(second)
+            Some((mut low[first], mut high[0]))
+        } else {
+            let (low, high) = self.split_at_mut(first)
+            Some((mut high[0], mut low[second]))
+        }
+    }
 }

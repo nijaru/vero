@@ -2744,6 +2744,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | slice/try_slice(start,end) | Shared `Slice[T]` referent -> `ref Slice[T]` or typed bounds failure |
 | get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
+| get_pair_mut(first, second) | Exclusive Slice[T] referent -> Option[(mut T, mut T)] in argument order; None on equal or invalid indices |
 | pop() | Mutable `List[T]` -> `Option[T]`, owned tail or `None` |
 | push(value) / try_push(value) | Mutable List[T] -> void (hosted) / Result[void, alloc.PushError[T]] |
 | reserve(additional) / try_reserve(additional) | Mutable List[T], int additional count -> void (hosted) / Result[void, alloc.AllocationError] |
@@ -2799,6 +2800,15 @@ population separate the selected member's loans from its peers for literal
 indices. For dynamic indices or unknown order, the checker can partition the
 actual owner from the remaining members without identifying a single backing
 to release. An ordinary wrapper need not expose that same postcondition.
+
+`Slice.get_pair_mut(first, second)` checks both indices against the slice length
+and rejects equality before splitting. On success both mutable element borrows
+can be passed to the same helper. It doesn't move, copy or allocate an element.
+Use it for two run-time indices; an `if first != second` guard alone doesn't
+make two separate indexed borrows of the same slice legal. The
+[trip example](../examples/route-query/README.md#move-a-bike-between-stops)
+uses the pair to move a bike between stations without exposing indices to the
+transfer helper.
 
 List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
 methods. The List methods forward through a view of the same storage. They
