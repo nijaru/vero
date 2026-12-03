@@ -1139,6 +1139,26 @@ policies to Result requires changing contracts/providers or explicit adapters in
 each model; none gets implicit lifting. Partial data alongside an error is ordinary
 Go too, not evidence that only a nested Result can preserve work.
 
+The [intended Vero report](../docs/specimens/numeric-report/application/README.md#pass-a-predicate-or-lend-a-continuing-policy)
+uses one generic value input for the caller's choice of a fresh environment, a
+shared view, or an exclusive loan. Rust's tested `F: FnMut` route is close:
+pass the value or a reference with the needed callable capability. In the
+[tested Mojo 1.2 control](probes/policies/README.md#interleaved-batches-after-sum-refusal),
+the same unmarked argument syntax works for both callbacks; the capture list
+makes it clear whether the closure owns a copy or refers to the caller's state.
+Gleam instead returns the continued immutable plan in both outcomes.
+
+An exclusive-only report input makes an ordinary threshold appear to need
+writable caller storage. Separate shared and mutable entry points would avoid
+that but offer no new operation for this workload. Inferring a borrow into a
+generic value input would also shorten calls, but extraction could then change
+whether a callback transfers or remains available. The single input preserves
+the ordinary value rule; its cost is spelling a retained callback's borrow and
+explicitly reborrowing a child when forwarding an existing exclusive descriptor.
+The [sort-and-search caller](../docs/specimens/stdlib/ordered/lib.vro) already uses
+the same shape to invoke one retained comparator in both phases. This is a
+source design decision, not new Vero compiler support.
+
 Primary contracts reviewed 2026-11-17: Rust 1.85.0
 [FnMut and mutable-reference forwarding](https://doc.rust-lang.org/1.85.0/std/ops/trait.FnMut.html),
 [trait objects](https://doc.rust-lang.org/1.85.0/reference/types/trait-object.html),

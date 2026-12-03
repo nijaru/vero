@@ -42,14 +42,39 @@ fold error is repackaged; no captured policy claim escapes in that error.
 The document stays caller-owned in both forms. These are source-level
 expectations, not evidence that generated calls are inlined or equally fast.
 
-[The predecoded batch](batches.vro) exposes `keep: mut P` because the caller
-keeps and reuses both plans. The outer wrapper forwards that borrow. On sum
-overflow, the partial totals stop before the failing addition and the policy
-keeps the slot it already spent. The other plan is unchanged. This avoids
-threading policy state through both success and failure; the one-shot owning
-callable route remains useful when the caller deliberately acquires the
-environment. The [reference programs](../../../../comparisons/probes/policies/README.md#interleaved-batches-after-sum-refusal)
-contrast this with explicit immutable state.
+## Pass a predicate or lend a continuing policy
+
+Use the same `summarize_with` call when the policy changes from a threshold to a
+continuing budget:
+
+```vero
+let selected = summarize_with(document, fn[minimum](value: u64) -> bool {
+    value >= minimum
+})?
+
+let keep = fn[minimum](value: u64) -> bool { value >= minimum }
+let first = summarize_with(document, ref keep)?
+let second = summarize_with(later, ref keep)?
+
+var plan = policy.Plan.from_config([policy.Rule.Budget(2)])?
+let budgeted = summarize_with(document, mut plan)?
+```
+
+The first call acquires a fresh environment. The next two lend the same
+read-only environment; no writable local is needed. In the last call, `mut`
+says the plan can change and remains with the caller. `ref plan` cannot invoke
+a plan that requires exclusive access. Shared invocation constrains access to
+the environment, not every effect the callback may have.
+
+A helper taking `keep: mut P` can pass bare `keep` to a known `mut P` input,
+but not twice to a generic value input: the first value call would move the
+descriptor. [The predecoded batch](batches.vro) reuses one descriptor
+by passing `mut deref continuing` on both calls. Row-two overflow keeps the
+slot spent and leaves the other plan untouched; the next primary batch is
+rejected by the original exhausted plan. The same policy does not have to be
+returned in both result arms. [Rust, Mojo, and Gleam controls](../../../../comparisons/probes/policies/README.md#interleaved-batches-after-sum-refusal)
+show a similar mutable forwarding route, mutation through a captured borrow,
+and explicit immutable state respectively.
 
 ## Loading, computation and output are separate operations
 
@@ -61,10 +86,10 @@ contrast this with explicit immutable state.
   convenience; it drops the document on success and returns it on summary failure.
 - [summary.vro](summary.vro): summarize borrows the document, parses in encounter
   order, invokes its policy and commits count/sum only after both arithmetic checks
-  succeed. `summarize_with` acquires a callable for a one-shot scan (for example,
-  `keep_all`). `summarize_borrowed` is the same loop for a continuing policy: its
-  signature says the caller keeps the plan. Failure retains the partial Summary
-  and row; earlier policy effects are not rolled back.
+  succeed. `summarize_with` acquires either the callable itself or a reference
+  to an existing one. An owned callable is cleaned up even on failure; a borrowed
+  callable remains with its caller. Failure retains the partial Summary and row;
+  earlier policy effects are not rolled back.
 - [output.vro](output.vro): write_summary borrows the already-computed Summary;
   its caller keeps the owner on either result. OutputFailure carries Count/Sum
   stage and the writer's actual error. It requires only Write, not Output, and neither

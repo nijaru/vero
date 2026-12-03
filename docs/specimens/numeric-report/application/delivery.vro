@@ -98,7 +98,7 @@ fn resume_report(cut: int) -> Result[bool, DeliveryCaseError] {
     var keep = policy.Plan.from_config([
         policy.Rule.Minimum(20), policy.Rule.Budget(1),
     ]).map_err(.Configure)?
-    let summary = summarize_borrowed(document, mut keep).map_err(.Summary)?
+    let summary = summarize_with(document, mut keep).map_err(.Summary)?
     let encoded = Encoded.report(summary).map_err(.Encode)?
     let len = encoded.len
     if cut < 0 or cut > len { return Ok(false) }
@@ -120,7 +120,7 @@ fn resume_report(cut: int) -> Result[bool, DeliveryCaseError] {
     port.flush().map_err(.Flush)?
 
     let later = policy_document(b"c=30\n").map_err(.Input)?
-    let remaining = summarize_borrowed(later, mut keep).map_err(.Summary)?
+    let remaining = summarize_with(later, mut keep).map_err(.Summary)?
     Ok(port.writes == expected_writes and port.flushes == 2
         and has_second_value(document) and same_summary(summary, 1, 25)
         and same_summary(remaining, 0, 0)

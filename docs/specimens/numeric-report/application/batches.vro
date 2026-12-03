@@ -1,8 +1,8 @@
-# Design-only: one stored policy, one decoded batch, no ownership transfer.
+# Design-only: hand an acquired callback port to the batch, not the caller's plan.
 
 import "policy"
 
-fn summarize_batch[P](values: ref Slice[u64], keep: mut P)
+fn summarize_batch[P](values: ref Slice[u64], var keep: P)
     -> Result[Summary, SummaryFailure]
 where P: mut fn(u64) -> bool {
     var partial = Summary { count: 0, sum: 0 }
@@ -17,12 +17,6 @@ where P: mut fn(u64) -> bool {
     Ok(partial)
 }
 
-# A wrapper forwards its exclusive child; it never owns or replaces the plan.
-fn batch[P](values: ref Slice[u64], keep: mut P) -> Result[Summary, SummaryFailure]
-where P: mut fn(u64) -> bool {
-    summarize_batch(values, keep)
-}
-
 fn interleaved_batches() -> Result[bool, PolicyCaseError] {
     var primary = policy.Plan.from_config([
         policy.Rule.Minimum(1), policy.Rule.Budget(2),
@@ -31,12 +25,17 @@ fn interleaved_batches() -> Result[bool, PolicyCaseError] {
         policy.Rule.Budget(2), policy.Rule.Minimum(2),
     ]).map_err(.Configure)?
 
-    let rejected = batch([1u64], mut audit).map_err(.Summary)?
+    let rejected = summarize_batch([1u64], mut audit).map_err(.Summary)?
     let max = 18446744073709551615u64
-    let Err(failure) = batch([max, 1, 9], mut primary) else { return Ok(false) }
+    let (failure, primary_next) = {
+        let continuing = mut primary
+        let Err(failure) = summarize_batch([max, 1, 9], mut deref continuing)
+            else { return Ok(false) }
+        let next = summarize_batch([7u64], mut deref continuing).map_err(.Summary)?
+        (failure, next)
+    }
     let .Sum(_) = failure.cause else { return Ok(false) }
-    let primary_next = batch([7u64], mut primary).map_err(.Summary)?
-    let audit_next = batch([7u64], mut audit).map_err(.Summary)?
+    let audit_next = summarize_batch([7u64], mut audit).map_err(.Summary)?
 
     Ok(same_summary(rejected, 0, 0) and failure.row == 2
         and same_summary(failure.partial, 1, max)

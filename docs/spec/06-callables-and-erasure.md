@@ -8,7 +8,38 @@ Vero has three callable forms sharing one invocation, borrowing, and cleanup con
 - **Static generic function items:** A named generic function item (e.g., `count_ranked_with`) retains its unapplied type/const/origin binders as a zero-sized static item type and satisfies compatible universal callable bounds (`for[T: Ranked, F: mut fn(ref T) -> bool] fn(...) -> int`) via static monomorphization—without implying runtime-erased polymorphic dispatch.
 - **Callable bounds:** `fn(A) -> R` (shared environment), `mut fn(A) -> R` (exclusive environment), and `consume fn(A) -> R` (owning environment). Shared callables adapt to exclusive and either to consuming when results and cleanup permit. Reusable callable constraints may be named via `trait Name[Args] = CallableContract`.
 - **Nominal callables:** Any nominal type with a public inherent `call` method satisfies the matching callable bound (`counter(2)` elaborates to `counter.call(2)`).
-- **Reference forwarding:** `ref F` forwards shared `fn`; `mut F` forwards `fn` and `mut fn`. Passing `mut callback` to a generic helper taking `var f: F` lets callers retain stateful callbacks without duplicating environments.
+### Passing callbacks by value or by reference
+
+`ref F` forwards a shared `fn` of its referent. The forwarded callable can
+satisfy a `mut fn` bound through shared-to-exclusive callable adaptation:
+invocation still has only shared access to the referent. A shared reference to
+a mutable-only callback cannot use that callback's mutable invocation.
+`mut F` can forward either shared or mutable invocation. For nested references,
+apply the forwarding rule at each layer; a shared layer never grants exclusive
+access through an inner descriptor.
+
+A generic value parameter such as `var keep: P` can acquire an owned callable,
+a shared descriptor (`ref predicate`), or an exclusive descriptor (`mut plan`).
+Only the first acquires the environment itself. The others invoke the actual
+borrowed environment; destroying the descriptor does not destroy its target.
+`var` lets the body invoke a mutable environment when `P` provides one. It does
+not make a shared predicate mutable or add a `Copy` guarantee.
+
+If `p: mut F` is already a descriptor, passing bare `p` to an owning generic
+`P` transfers that descriptor. Pass `mut deref p` to lend a child and keep
+`p` for a later call. `mut p` instead borrows the descriptor's slot and
+requires a writable binding. A separately declared `mut F` input uses the
+[known-input reborrowing rule](02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing).
+On either normal outcome, ordinary cleanup destroys an acquired environment
+that was not transferred out, or ends the acquired descriptor's access as
+applicable. A new loan can outlive the call only if a checked result or
+another published value retains it. Borrowing does not undo effects from
+invocations before a failure.
+
+The [report application](../specimens/numeric-report/application/README.md#pass-a-predicate-or-lend-a-continuing-policy)
+uses one generic value parameter for a threshold predicate and a continuing
+budget. A separate interface can use a known borrowed input when it needs to
+promise that callers keep the callback.
 
 ## Closures and captures
 

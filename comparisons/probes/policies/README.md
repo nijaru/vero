@@ -79,6 +79,24 @@ at `f3992bb` checks the interleaved results above over validated documents. It
 also checks that overflow leaves the slot spent and skips later rows, and
 that failed reconfiguration leaves the active plan unchanged.
 
+[The Mojo caller](report.mojo) forwards both a copied threshold
+(`{var min}`) and caller-owned counters (`{mut left}`, `{mut audit}`)
+through the same generic helper. Changing the outer threshold to 30 still
+selects 25 using the captured 20. Its checked addition leaves the partial
+`(1, u64.max)` and the spent budget; a later call with 7 distinguishes the
+exhausted policy from the independent audit policy. The probe uses an
+explicit status in a tuple; it is not a comparison of Vero `Result` with Mojo
+typed errors.
+
+```sh
+mojo run comparisons/probes/policies/report.mojo
+```
+
+This passed on macOS arm64 with Mojo 1.2.0 (`2016d0cd`). The runtime helper
+accepts capturing callables. The tagged [`std.iter.map` definition](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/iter/__init__.mojo#L683)
+takes a thin compile-time callable, so the probe does not establish that
+the same captures can be passed to that adapter.
+
 ## Exact delivery and flush retry
 
 [`delivery.go`](delivery.go) takes the precomputed result `(1,25)` and encodes

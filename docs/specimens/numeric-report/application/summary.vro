@@ -46,15 +46,9 @@ where P: mut fn(u64) -> bool {
 pub fn summarize_with[P](document: ref Document, var keep: P)
     -> Result[Summary, SummaryFailure]
 where P: mut fn(u64) -> bool {
-    summarize_borrowed(document, mut keep)
-}
-
-pub fn summarize_borrowed[P](document: ref Document, keep: mut P)
-    -> Result[Summary, SummaryFailure]
-where P: mut fn(u64) -> bool {
     var scan = Scan { partial: Summary { count: 0, sum: 0 }, row: 0 }
     for row in document.rows() {
-        step(mut scan, row, keep) catch cause => {
+        step(mut scan, row, mut keep) catch cause => {
             return Err(SummaryFailure { partial: scan.partial, row: scan.row, cause })
         }
     }

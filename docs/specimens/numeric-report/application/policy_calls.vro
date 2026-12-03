@@ -92,9 +92,11 @@ fn stored_policy_batches() -> Result[bool, PolicyCaseError] {
 
 fn policy_snapshot() -> Result[bool, PolicyCaseError] {
     let document = policy_document(b"a=10\nb=25\n").map_err(.Input)?
+    let later = policy_document(b"a=19\nb=20\n").map_err(.Input)?
     var minimum = 20u64
     let keep = fn[minimum](value: u64) -> bool { value >= minimum }
     minimum = 30
-    let selected = through_policy(ref document, ref keep).map_err(.Summary)?
-    Ok(minimum == 30 and same_summary(selected, 1, 25))
+    let selected = through_policy(document, ref keep).map_err(.Summary)?
+    let next = through_policy(later, ref keep).map_err(.Summary)?
+    Ok(minimum == 30 and same_summary(selected, 1, 25) and same_summary(next, 1, 20))
 }
