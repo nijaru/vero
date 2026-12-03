@@ -1,0 +1,4 @@
+ops lint
+web build
+ops build
+data index

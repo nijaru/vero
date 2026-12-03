@@ -29,6 +29,31 @@ can fail after earlier exchanges, and into the [text index](../text-records/inde
 where a short-lived query selects metadata borrowing the document rather than the
 query. These are growth of the ordinary route, not replacement algorithms.
 
+## Sort and search by a borrowed key
+
+The [runnable job queue](../../../examples/job-queue/README.md) loads owned
+records and lets a caller select title or team at runtime. A projection
+`fnptr(ref Job) -> ByteView` lends one field of the current job, not a copied
+key. Insertion sort compares those views before exchanging the records. The
+read-only result carries the projection it actually sorted with, rather than
+asking the finder to supply a second one. It returns the first matching job;
+a match borrows the slice, not the key used to search it or the temporary
+sorted view. Resorting while either the view or a match is still in use rejects
+with B002. The view requires consistent keys while in use; borrow checking
+alone does not prove that a callback always returns the same key.
+
+In Rust 1.100.1, [`sort_by_key`](https://doc.rust-lang.org/1.100.1/src/alloc/slice.rs.html#247-254)
+returns a fixed `K` from `FnMut(&T) -> K`. Passing `Job::title` (whose borrowed
+result depends on the invocation's input lifetime) rejects; `sort_by` can
+compare two such borrows directly. The [matched Rust wrapper](../../../comparisons/rust/controls/job_queue.rs)
+uses `for<'b> fn(&'b T) -> &'b K` and retains the chosen projection for both
+phases. The matched Vero and Rust programs ran on macOS arm64 without cloning
+keys. The Vero wrapper is
+parameterized over records but deliberately fixes the output to `ByteView`.
+A trial with a generic `ref[a] K` result was blocked by the current checker’s
+origin-formation checks; it establishes no need to require static keys in
+the language. No new sort primitive or key-specific syntax is selected.
+
 ## Slice algorithm contracts
 
 `lower_bound(data, key, compare)` returns an int in `0..=data.len()`: the first

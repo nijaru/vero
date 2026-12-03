@@ -8,6 +8,15 @@ Vero has three callable forms sharing one invocation, borrowing, and cleanup con
 - **Static generic function items:** A named generic function item (e.g., `count_ranked_with`) retains its unapplied type/const/origin binders as a zero-sized static item type and satisfies compatible universal callable bounds (`for[T: Ranked, F: mut fn(ref T) -> bool] fn(...) -> int`) via static monomorphization—without implying runtime-erased polymorphic dispatch.
 - **Callable bounds:** `fn(A) -> R` (shared environment), `mut fn(A) -> R` (exclusive environment), and `consume fn(A) -> R` (owning environment). Shared callables adapt to exclusive and either to consuming when results and cleanup permit. Reusable callable constraints may be named via `trait Name[Args] = CallableContract`.
 - **Nominal callables:** Any nominal type with a public inherent `call` method satisfies the matching callable bound (`counter(2)` elaborates to `counter.call(2)`).
+
+A projection such as `fnptr(ref Row) -> ByteView` uses ordinary origin elision:
+its result may borrow the row passed to that invocation. This differs from a
+callback returning a fixed `K` independent of the invocation origin. The
+[sorted job view](../../examples/job-queue/README.md#keep-the-sort-and-search-on-the-same-key)
+uses each projected key only for comparison, before moving any row, and uses
+the same projection for lookup. Storing the function pointer stores code,
+not a loan of any row previously passed to it.
+
 ### Passing callbacks by value or by reference
 
 `ref F` forwards a shared `fn` of its referent. The forwarded callable can

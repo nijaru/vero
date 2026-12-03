@@ -1,0 +1,57 @@
+import "../catalog"
+import "../order"
+import std.bytes
+import std.io
+import std.process
+
+fn main() -> Result[i64, IoError] {
+    let args = process.args()
+    var err = io.stderr()
+    if args.len() != 3 {
+        err.write_all(b"usage: job-queue FILE team|title KEY\n")?
+        return Ok(2)
+    }
+    let file = args.get(0).ok_or(IoError.Argument)?
+    let field = args.get(1).ok_or(IoError.Argument)?
+    let query = args.get(2).ok_or(IoError.Argument)?
+    let key: order.Key[catalog.Job] = if bytes.equal(field.view(), b"title") {
+        catalog.Job.title
+    } else if bytes.equal(field.view(), b"team") {
+        catalog.Job.team
+    } else {
+        err.write_all(b"choose team or title\n")?
+        return Ok(2)
+    }
+    var jobs = {
+        let input = io.read_file(file.view(), max_bytes: 65536)?
+        catalog.load(input.view()) catch failure => {
+            match failure {
+                .InvalidLine(line) => {
+                    err.write_all(b"invalid job at line ")?
+                    err.write_int(line)?
+                    err.write_all(b"\n")?
+                },
+                .TooManyJobs => {
+                    err.write_all(b"at most 256 jobs\n")?
+                },
+                .Allocation(_) => {
+                    err.write_all(b"cannot allocate job queue\n")?
+                },
+            }
+            return Ok(2)
+        }
+    }
+    let sorted = order.sort_view(jobs.view_mut(), key)
+    let Some(job) = sorted.find(query.view()) else {
+        err.write_all(b"job not found\n")?
+        return Ok(3)
+    }
+    var out = io.stdout()
+    out.write_int(job.number)?
+    out.write_all(b" ")?
+    out.write_all(job.team())?
+    out.write_all(b" ")?
+    out.write_all(job.title())?
+    out.write_all(b"\n")?
+    Ok(0)
+}

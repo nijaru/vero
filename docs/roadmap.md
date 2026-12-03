@@ -291,7 +291,10 @@ owns exact source/route evidence.
    supports a shared observer pointer and a loan-free result, not general
    recursive family publication or stateful callbacks. Extend the sort paths to
    wider exclusive descriptor storage and stateful callbacks without exposing
-   the split or exchange inside `Slice.swap`.
+   the split or exchange inside `Slice.swap`. The [job queue](../examples/job-queue/README.md)
+   keeps the selected borrowed key with the sorted view so a later search
+   can't choose a different order. It qualifies byte-view projections on
+   owned rows without yet qualifying arbitrary borrowed-key referents.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,
    reload and report. Compare borrowed results with retained snapshots through

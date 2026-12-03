@@ -1,0 +1,47 @@
+import "../catalog"
+import "../order"
+import std.bytes
+
+fn main() {
+    var jobs = {
+        var source = Bytes.new()
+        source.extend_from_slice(b"ops lint\nweb build\nops build\ndata index").unwrap()
+        catalog.load(source.view()).unwrap()
+    }
+    let first = {
+        let by_title = order.sort_view(jobs.view_mut(), catalog.Job.title)
+        let .None = by_title.find(b"archive") else {
+            assert(false);
+            return
+        }
+        let .None = by_title.find(b"check") else {
+            assert(false);
+            return
+        }
+        let .None = by_title.find(b"scan") else {
+            assert(false);
+            return
+        }
+        var query = Bytes.new()
+        query.extend_from_slice(b"build").unwrap()
+        by_title.find(query.view()).unwrap()
+    }
+    # The match borrows the job, not the discarded view or query.
+    assert(first.number == 2 and bytes.equal(first.team(), b"web"))
+
+    # After the last use of first, reorder the same owners by another projection.
+    let by_team = order.sort_view(jobs.view_mut(), catalog.Job.team)
+    let found = by_team.find(b"ops").unwrap()
+    assert(found.number == 3 and bytes.equal(found.title(), b"build"))
+
+    let Err(.InvalidLine(2)) = catalog.load(b"ops lint\nbroken") else {
+        assert(false);
+        return
+    }
+    var empty = catalog.load(b"").unwrap()
+    let view = order.sort_view(empty.view_mut(), catalog.Job.title)
+    let .None = view.find(b"build") else {
+        assert(false);
+        return
+    }
+}

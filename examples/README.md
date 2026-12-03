@@ -410,6 +410,12 @@ returns a shortest path between two stops. The search borrows the network,
 but the returned path owns its node IDs. A caller can keep that path across
 another query or even replace the network without changing the saved result.
 
+## Find a job by a borrowed key
+
+The [job queue](job-queue/README.md) loads owned jobs, then sorts and searches
+by title or team. A shared view keeps the chosen key projection so lookup
+uses the same order without copying keys or taking a second comparator.
+
 ## UTF-8 records and numeric report
 
 The [text records project](text-records/README.md) validates a bounded UTF-8
