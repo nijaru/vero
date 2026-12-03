@@ -303,10 +303,13 @@ owns exact source/route evidence.
    It shares the formatter with the whole-file route. The stdin refill and
    borrowed byte-slice bridge are qualified; a generic reader or broader PGM
    support is not needed for this caller.
-4. **Graph traversal, if it exposes a distinct gap.** Start with fixed-topology
-   BFS and a retained path across a helper boundary. Compare node IDs with
-   reference-based access through cycles and shared subgraphs before adding
-   mutation or deletion. No graph framework, new container or GC is required.
+4. **Fixed-topology graph traversal.** The [route query](../examples/route-query/README.md)
+   loads a cyclic directed network and uses breadth-first search to return
+   an owned path across a named helper. Node IDs keep cycles and shared
+   destinations independent of reference lifetimes; the path survives a
+   second search and topology replacement. This caller needs no graph
+   mutation API, new container, or GC. Revisit reference-based graphs when
+   a caller needs richer identity or navigation.
 
 Keep the everyday paths small; use the existing pipeline, closure and registry
 specimens for deeper pressure. Update design specimens with the contract and

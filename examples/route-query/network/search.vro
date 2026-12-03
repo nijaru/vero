@@ -1,0 +1,73 @@
+pub struct Path {
+    reversed: Array[int, 26],
+    length: int,
+}
+
+impl Path {
+    pub fn len(self: ref Self) -> int {
+        self.length
+    }
+
+    pub fn at(self: ref Self, index: int) -> Node {
+        assert(index >= 0 and index < self.length)
+        Node {index: self.reversed[self.length - 1 - index]}
+    }
+}
+
+pub enum RouteError {
+    Unknown(Node),
+    Unreachable,
+}
+
+impl Network {
+    pub fn shortest_path(self: ref Self, start: Node, goal: Node) -> Result[Path, RouteError] {
+        if not self.contains(start) {
+            return Err(.Unknown(start))
+        }
+        if not self.contains(goal) {
+            return Err(.Unknown(goal))
+        }
+
+        # Parent assignment marks a node at enqueue time. Each node enters the
+        # fixed queue at most once, including those with many incoming edges.
+        var parents: Array[int, 26] = [-1; 26]
+        var queue: Array[int, 26] = [0; 26]
+        parents[start.index] = start.index
+        queue[0] = start.index
+        var head = 0
+        var tail = 1
+        while head < tail {
+            let current = queue[head]
+            head += 1
+            if current == goal.index {
+                return Ok(reconstruct(parents, current))
+            }
+            let neighbors = self.outgoing[current]
+            var next = 0
+            let one: u32 = 1
+            while next < 26 {
+                if parents[next] == -1 and (neighbors & (one << next)) != 0 {
+                    parents[next] = current
+                    queue[tail] = next
+                    tail += 1
+                }
+                next += 1
+            }
+        }
+        Err(.Unreachable)
+    }
+}
+
+fn reconstruct(parents: ref Array[int, 26], goal: int) -> Path {
+    var path = Path {reversed: [0; 26], length: 0}
+    var current = goal
+    loop {
+        path.reversed[path.length] = current
+        path.length += 1
+        let parent = parents[current]
+        if parent == current {
+            return path
+        }
+        current = parent
+    }
+}

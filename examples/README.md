@@ -384,6 +384,13 @@ dimensions, brightness range, highlight count, and most frequent pixel value.
 A separate raster library validates the header and iterates over a shared
 view of its histogram. The project includes a test for the public library API.
 
+## Find a shortest route
+
+The [route query](route-query/README.md) reads a small directed network and
+returns a shortest path between two stops. The search borrows the network,
+but the returned path owns its node IDs. A caller can keep that path across
+another query or even replace the network without changing the saved result.
+
 ## UTF-8 records and numeric report
 
 The [text records project](text-records/README.md) validates a bounded UTF-8

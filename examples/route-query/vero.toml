@@ -1,0 +1,5 @@
+entry = "app"
+tests = ["tests/routes"]
+
+[dependencies]
+network = "network"

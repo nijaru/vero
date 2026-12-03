@@ -1,0 +1,61 @@
+import network
+import std.bytes
+import std.io
+import std.process
+
+fn print_path(path: ref network.Path) -> Result[void, IoError] {
+    # One byte for each label, one separator or LF after each label.
+    var line: Array[u8, 52] = [0; 52]
+    var index = 0
+    while index < path.len() {
+        line[2 * index] = path.at(index).label()
+        line[2 * index + 1] = b' '
+        index += 1
+    }
+    line[2 * index - 1] = b'\n'
+    var out = io.stdout()
+    out.write_all(bytes.view(line.view()).slice(0, 2 * index))
+}
+
+fn main() -> Result[i64, IoError] {
+    let args = process.args()
+    var err = io.stderr()
+    if args.len() != 3 {
+        err.write_all(b"usage: route-query FILE FROM TO\n")?
+        return Ok(2)
+    }
+    let file = args.get(0).ok_or(IoError.Argument)?
+    let from = args.get(1).ok_or(IoError.Argument)?
+    let to = args.get(2).ok_or(IoError.Argument)?
+    let (Some(start), Some(goal)) = (network.Node.parse(from.view()), network.Node.parse(to.view())) else {
+        err.write_all(b"use one uppercase letter per endpoint\n")?
+        return Ok(2)
+    }
+
+    let path = {
+        let input = io.read_file(file.view(), max_bytes: 4096)?
+        let graph = network.Network.parse(input.view()) catch invalid => {
+            err.write_all(b"invalid edge list at line ")?
+            err.write_int(invalid.number)?
+            err.write_all(b"\n")?
+            return Ok(2)
+        }
+        graph.shortest_path(start, goal) catch failure => {
+            match failure {
+                .Unknown(node) => {
+                    let label: Array[u8, 1] = [node.label()]
+                    err.write_all(b"unknown node ")?
+                    err.write_all(bytes.view(label.view()))?
+                    err.write_all(b"\n")?
+                    return Ok(2)
+                },
+                .Unreachable => {
+                    err.write_all(b"no route\n")?
+                    return Ok(3)
+                },
+            }
+        }
+    }
+    print_path(path)?
+    Ok(0)
+}

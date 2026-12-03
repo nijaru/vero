@@ -255,6 +255,8 @@ mod resources_example;
 mod result_envelopes;
 #[path = "semantics/result_recovery.rs"]
 mod result_recovery;
+#[path = "semantics/route_query.rs"]
+mod route_query;
 #[path = "semantics/sized.rs"]
 mod sized;
 #[path = "semantics/sizes.rs"]

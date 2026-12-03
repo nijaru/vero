@@ -1,0 +1,69 @@
+import std.bytes
+
+@derive(Copy)
+pub struct Node {
+    index: int,
+}
+
+impl Node {
+    pub fn parse(label: ByteView) -> Option[Node] {
+        if label.len() != 1 {
+            return None
+        }
+        Node.from_byte(label.at(0))
+    }
+
+    fn from_byte(label: u8) -> Option[Node] {
+        if label < b'A' or label > b'Z' {
+            return None
+        }
+        Some(Node {index: int.from(label - b'A')})
+    }
+
+    pub fn label(self: ref Self) -> u8 {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZ".at(self.index)
+    }
+
+    fn bit(self: ref Self) -> u32 {
+        let one: u32 = 1
+        one << self.index
+    }
+}
+
+pub struct Network {
+    present: u32,
+    outgoing: Array[u32, 26],
+}
+
+pub struct InvalidLine {
+    pub number: int,
+}
+
+impl Network {
+    pub fn parse(input: ByteView) -> Result[Network, InvalidLine] {
+        var graph = Network {present: 0, outgoing: [0; 26]}
+        var number = 0
+        for line in bytes.lines(input) {
+            number += 1
+            let invalid = InvalidLine {number}
+            if line.len() != 1 and line.len() != 3 {
+                return Err(invalid)
+            }
+            let from = Node.from_byte(line.at(0)).ok_or(InvalidLine {number})?
+            graph.present |= from.bit()
+            if line.len() == 3 {
+                if line.at(1) != b' ' {
+                    return Err(invalid)
+                }
+                let to = Node.from_byte(line.at(2)).ok_or(InvalidLine {number})?
+                graph.present |= to.bit()
+                graph.outgoing[from.index] |= to.bit()
+            }
+        }
+        Ok(graph)
+    }
+
+    fn contains(self: ref Self, node: Node) -> bool {
+        (self.present & node.bit()) != 0
+    }
+}
