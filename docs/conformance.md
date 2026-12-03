@@ -775,6 +775,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | 38db97d | Stable 1.100.1 / 23.1.7 | 1,431 locked tests per profile and strict/CLI gates in Debian 13/Podman on Fedora 44; [last usable records export](../examples/text-records/README.md#report-from-the-last-usable-file) |
 | Native Linux x86-64 | 32483df | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; fixed-topology route query |
 | Native Linux x86-64 | 33e2724 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stdin refill and incremental P5 inspection |
 | Native Linux x86-64 | 0a18f40 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stalled and sticky report drains |
