@@ -779,6 +779,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | e623580 | Stable 1.100.1 / 23.1.7 | 1,436 locked tests per profile plus strict and CLI gates in Debian 13/Podman on Fedora 44; [typed page diagnostic](../examples/fixed-page/diagnostic.vro) |
 | Native Linux x86-64 | 38db97d | Stable 1.100.1 / 23.1.7 | 1,431 locked tests per profile and strict/CLI gates in Debian 13/Podman on Fedora 44; [last usable records export](../examples/text-records/README.md#report-from-the-last-usable-file) |
 | Native Linux x86-64 | 32483df | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; fixed-topology route query |
 | Native Linux x86-64 | 33e2724 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stdin refill and incremental P5 inspection |
@@ -792,6 +793,15 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `e623580` (tree `45a707db1ff312af02ead47c1cb83531aef9070a`), native
+Linux x86-64 passed 1,436 locked workspace tests per profile, strict
+workspace/runtime formatting and Clippy, and both profiles of the records,
+pipe cleanup, and fixed-page diagnostic CLI checks. A closed stdout pipe
+returned exit 1 and `IoError.Write` from the real diagnostic in both profiles.
+The focused formatting suite and CLI checks passed on macOS arm64 with
+LLVM 23.1.6; the full macOS qualification was stopped after Linux passed.
+No Miri or Linux arm64 qualification was run for this change.
 
 At `32483df`, native Linux x86-64 passed 1,430 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and both profiles of
