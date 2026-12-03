@@ -772,6 +772,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | c77bbde | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; explicit buffered report completion |
 | Native Linux x86-64 | 5ab347d | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; exact suffix retry on a continuing progress writer |
 | Native Linux x86-64 | e211b7c | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; hosted numeric report and staged `Write` refusal |
 | Native Linux x86-64 | f3992bb | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; continuing policy over validated UTF-8 rows |
@@ -780,6 +781,16 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `c77bbde`, native Linux x86-64 passed 1,427 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles
+of the records and report CLI gates. The real delivery target distinguishes
+report acceptance from downstream completion and resumes the drain without
+replaying the report. It also abandons a partially drained writer without
+another downstream offer. All three text-records targets and the hosted CLI
+passed on macOS arm64; a disposable mutation of the abandonment check trapped
+at destruction, confirming the hook ran. No compiler or runtime changed.
+There was no full macOS, Linux arm64, Miri, or host-file completion run.
 
 At `5ab347d`, native Linux x86-64 passed 1,427 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and the records and
