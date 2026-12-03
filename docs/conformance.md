@@ -784,6 +784,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | a674085 | Stable 1.100.1 / 23.1.7 | 1,438 locked tests per profile plus strict and CLI gates in Debian 13/Podman on Fedora 44; [checked element pairs and bike trips](../examples/route-query/README.md#move-a-bike-between-stops) |
 | Native Linux x86-64 | e623580 | Stable 1.100.1 / 23.1.7 | 1,436 locked tests per profile plus strict and CLI gates in Debian 13/Podman on Fedora 44; [typed page diagnostic](../examples/fixed-page/diagnostic.vro) |
 | Native Linux x86-64 | 38db97d | Stable 1.100.1 / 23.1.7 | 1,431 locked tests per profile and strict/CLI gates in Debian 13/Podman on Fedora 44; [last usable records export](../examples/text-records/README.md#report-from-the-last-usable-file) |
 | Native Linux x86-64 | 32483df | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; fixed-topology route query |
@@ -798,6 +799,16 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `a674085`, native Linux x86-64 passed 1,438 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles of
+the records, pipe-cleanup, and route-query CLI checks. The trip program and
+both declared route project tests passed. Follow-up `95e951b` adds checks for
+both invalid-index positions and intermediate dock states; the 13 slice
+splitting tests and the route project passed in both Linux profiles on that
+source. The initial focused slice suite, final route CLI, and Rust stop-pair
+control passed on macOS arm64 with Rust 1.100.1 (LLVM 23.1.6 for Vero).
+No full macOS or Linux arm64 suite or Miri was run for this change.
 
 At `e623580` (tree `45a707db1ff312af02ead47c1cb83531aef9070a`), native
 Linux x86-64 passed 1,436 locked workspace tests per profile, strict
