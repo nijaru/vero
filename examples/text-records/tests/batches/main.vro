@@ -1,0 +1,141 @@
+import "../../document"
+import "../../policy"
+import "../../report"
+import std.alloc
+
+fn batch(input: ByteView) -> document.Document {
+    var bytes = Bytes.new()
+    bytes.extend_from_slice(input).unwrap()
+    document.Document.from_bytes(bytes).unwrap()
+}
+
+fn plan(first: policy.Rule, second: policy.Rule) -> policy.Plan {
+    var rules = List[policy.Rule].new()
+    rules.try_push(first).unwrap()
+    rules.try_push(second).unwrap()
+    policy.Plan.from_config(rules.view()).unwrap()
+}
+
+fn summarize[P: mut fn(u64) -> bool](input: ref document.Document, keep: mut P)
+-> Result[report.Summary, report.SummaryFailure] {
+    report.summarize_borrowed(input, keep)
+}
+
+# A caller can observe every invocation, even a rejected value that leaves
+# an exhausted Budget unchanged. The summary code doesn't know this type.
+pub struct Observed {
+    plan: policy.Plan,
+    visits: int
+}
+
+impl Observed {
+    pub fn call(self: mut Self, value: u64) -> bool {
+        self.visits += 1
+        self.plan(value)
+    }
+}
+
+fn expect(summary: report.Summary, count: int, sum: u64) {
+    assert(summary.count == count and summary.sum == sum)
+}
+
+fn interleaved_batches() {
+    var primary = Observed {plan: plan(policy.Rule.Minimum(1), policy.Rule.Budget(2)), visits: 0}
+    var audit = plan(policy.Rule.Budget(2), policy.Rule.Minimum(2))
+    let one = batch(b"a=1\n")
+    let overflow = batch(b"a=18446744073709551615\nb=1\nc=9\n")
+    let seven = batch(b"a=7\n")
+
+    expect(summarize(one, mut audit).unwrap(), 0, 0)
+    let Err(failure) = summarize(overflow, mut primary) else {
+        assert(false);
+        return
+    }
+    let report.SummaryCause.Sum(_) = failure.cause else {
+        assert(false);
+        return
+    }
+    assert(failure.row == 2 and primary.visits == 2)
+    expect(failure.partial, 1, u64.MAX)
+
+    expect(summarize(seven, mut primary).unwrap(), 0, 0)
+    assert(primary.visits == 3)
+    expect(summarize(seven, mut audit).unwrap(), 1, 7)
+    expect(summarize(seven, mut audit).unwrap(), 0, 0)
+}
+
+fn every_nth_reconfiguration() {
+    var keep = plan(policy.Rule.EveryNth(2), policy.Rule.EveryNth(2))
+    assert(not keep(1))
+    assert(not keep(2))
+    assert(not keep(3))
+
+    var rules = List[policy.Rule].new()
+    rules.try_push(policy.Rule.Budget(1)).unwrap()
+    rules.try_push(policy.Rule.EveryNth(0)).unwrap()
+    let Err(policy.BuildError.InvalidStride {occurrence}) = keep.reconfigure(rules.view()) else {
+        assert(false)
+        return
+    }
+    assert(occurrence == 1)
+    assert(keep(4))
+    assert(not keep(5))
+
+    rules.clear()
+    rules.try_push(policy.Rule.EveryNth(2)).unwrap()
+    keep.reconfigure(rules.view()).unwrap()
+    rules.clear()
+    assert(not keep(6))
+    assert(keep(7))
+}
+
+fn invalid_numbers_do_not_invoke_policy() {
+    let invalid = batch(b"a=25\nb=x\nc=40\n")
+    var keep = Observed {plan: plan(policy.Rule.Minimum(1), policy.Rule.Budget(2)), visits: 0}
+    let Err(failure) = summarize(invalid, mut keep) else {
+        assert(false);
+        return
+    }
+    let report.SummaryCause.Number(report.DecimalError.BadDigit(offset)) = failure.cause else {
+        assert(false)
+        return
+    }
+    assert(failure.row == 2 and offset == 0 and keep.visits == 1)
+    expect(failure.partial, 1, 25)
+    let valid = batch(b"a=0007\n")
+    expect(summarize(valid, mut keep).unwrap(), 1, 7)
+
+    let too_large = batch(b"a=18446744073709551616\n")
+    let Err(failure) = summarize(too_large, mut keep) else {
+        assert(false);
+        return
+    }
+    let report.SummaryCause.Number(report.DecimalError.Overflow(offset)) = failure.cause else {
+        assert(false)
+        return
+    }
+    assert(failure.row == 1 and offset == 19 and keep.visits == 2)
+    expect(failure.partial, 0, 0)
+}
+
+fn missing_digits_do_not_invoke_policy() {
+    let empty = batch(b"a=\n")
+    var keep = Observed {plan: plan(policy.Rule.Minimum(1), policy.Rule.Budget(1)), visits: 0}
+    let Err(failure) = summarize(empty, mut keep) else {
+        assert(false);
+        return
+    }
+    let report.SummaryCause.Number(report.DecimalError.Empty) = failure.cause else {
+        assert(false)
+        return
+    }
+    assert(failure.row == 1 and keep.visits == 0)
+    expect(failure.partial, 0, 0)
+}
+
+fn main() {
+    interleaved_batches()
+    every_nth_reconfiguration()
+    invalid_numbers_do_not_invoke_policy()
+    missing_digits_do_not_invoke_policy()
+}

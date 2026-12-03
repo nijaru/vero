@@ -55,7 +55,7 @@ impl FunctionChecker<'_> {
             }
         }
         if self
-            .exposed_receiver(effect.subject, &inputs, span)?
+            .exposed_receiver(WritableReceiver::Projected(effect), &inputs, span)?
             .is_some()
         {
             return self.closed_projected_effects(header, effect, receiver, site);

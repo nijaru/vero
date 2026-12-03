@@ -200,21 +200,24 @@ pub(crate) struct BoundRelay {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WritableReceiver {
-    Scalar(super::parameters::TypeParameter),
+    Direct {
+        parameter: usize,
+        subject: super::parameters::TypeParameter,
+    },
     Projected(ProjectedReceiver),
 }
 
 impl WritableReceiver {
     pub fn parameter(self) -> usize {
         match self {
-            Self::Scalar(_) => 0,
+            Self::Direct { parameter, .. } => parameter,
             Self::Projected(effect) => effect.parameter,
         }
     }
 
     pub fn subject(self) -> super::parameters::TypeParameter {
         match self {
-            Self::Scalar(subject) => subject,
+            Self::Direct { subject, .. } => subject,
             Self::Projected(effect) => effect.subject,
         }
     }

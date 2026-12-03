@@ -117,10 +117,14 @@ impl FunctionChecker<'_> {
                 },
             )]);
             for source in &sources {
-                // This is declaration eligibility within one current opaque
-                // occurrence, not its original runtime cohort. Its actual fields
-                // and destinations retain their shared choices below.
-                if isolate_occurrences && source.coordinate.0 != destination.coordinate.0 {
+                // Consumed owners keep their exact occurrence. A direct
+                // bound receiver may use its own reachable contents, but the
+                // wrapper's independent inputs are not passed to its scalar
+                // invocation. Equal caller origins cannot add such a route.
+                if (isolate_occurrences && source.coordinate.0 != destination.coordinate.0)
+                    || (open_slot == Some(&destination.coordinate.0)
+                        && source.coordinate.0.parameter != destination.coordinate.0.parameter)
+                {
                     continue;
                 }
                 if source.value.supply.is_absent() {

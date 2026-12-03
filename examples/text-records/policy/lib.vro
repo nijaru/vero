@@ -1,0 +1,84 @@
+import std.alloc
+
+@derive(Copy)
+pub enum Rule {
+    Minimum(u64),
+    Budget(u64),
+    EveryNth(u64)
+}
+
+enum Step {
+    Minimum(u64),
+    Budget(u64),
+    EveryNth {stride: u64, cursor: u64},
+}
+
+pub enum BuildError {
+    InvalidStride {occurrence: int},
+    Allocation(alloc.AllocationError),
+}
+
+pub struct Plan {
+    steps: List[Step]
+}
+
+impl Plan {
+    pub fn from_config(configured: ref Slice[Rule]) -> Result[Self, BuildError] {
+        # Reject invalid configuration before allocating or constructing state.
+        var occurrence: int = 0
+        for rule in configured {
+            if let Rule.EveryNth(0) = deref rule {
+                return Err(.InvalidStride {occurrence})
+            }
+            occurrence += 1
+        }
+
+        var steps = List[Step].new()
+        steps.try_reserve(configured.len()).map_err(.Allocation)?
+        # The successful reservation covers every push below.
+        for rule in configured {
+            let step = match deref rule {
+                Rule.Minimum(value) => Step.Minimum(value),
+                Rule.Budget(count) => Step.Budget(count),
+                Rule.EveryNth(stride) => Step.EveryNth {stride, cursor: 0},
+            }
+            steps.push(step)
+        }
+        Ok(Self {steps})
+    }
+
+    # Refusal preserves the continuing plan; success installs fresh independent state.
+    pub fn reconfigure(self: mut Self, configured: ref Slice[Rule]) -> Result[void, BuildError] {
+        let replacement = Self.from_config(configured)?
+        deref self = replacement
+        Ok(())
+    }
+
+    pub fn call(self: mut Self, value: u64) -> bool {
+        var index: int = 0
+        while index < self.steps.len() {
+            match mut self.steps[index] {
+                Step.Minimum(minimum) => {
+                    if value < deref minimum {
+                        return false
+                    }
+                },
+                Step.Budget(remaining) => {
+                    if deref remaining == 0 {
+                        return false
+                    }
+                    deref remaining -= 1
+                },
+                Step.EveryNth {stride, cursor} => {
+                    deref cursor += 1
+                    if deref cursor != deref stride {
+                        return false
+                    }
+                    deref cursor = 0
+                },
+            }
+            index += 1
+        }
+        true
+    }
+}

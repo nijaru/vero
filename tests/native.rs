@@ -96,6 +96,24 @@ fn bounded_text_records_cli_validates_before_traversal() {
 }
 
 #[test]
+fn text_records_batches_keep_independent_policy_state_across_refusals() {
+    let project =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/text-records/vero.toml");
+    let test_dir = project.parent().unwrap().join("tests/batches");
+    let output = cli()
+        .args(["test", "--project"])
+        .arg(project)
+        .output()
+        .unwrap();
+    expect(
+        &output,
+        0,
+        format!("ok {}\n", test_dir.display()).as_bytes(),
+        b"",
+    );
+}
+
+#[test]
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
     let binary = directory.build(

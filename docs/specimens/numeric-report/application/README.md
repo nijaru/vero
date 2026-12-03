@@ -8,8 +8,10 @@ separately records implementation gaps.
 computes and writes its report to stdout. Success prints exactly
 `count: 2\nsum: 42\n`. Runtime paths use the process working
 directory; this fixture assumes that directory is this one. The runnable
-[UTF-8 records entry](../../../../examples/text-records/README.md) covers bounded
-loading and traversal only, not this policy, exact formatter, or recovery route.
+[UTF-8 records project](../../../../examples/text-records/README.md) covers
+bounded loading and traversal. Its batch test also runs the continuing policy
+over validated rows, independently of the exact formatter, acquiring policy
+adapter and recovery route.
 
 ## Loop and fold over the same report
 

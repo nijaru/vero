@@ -74,14 +74,19 @@ fn finite_shared_layout(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
 impl FunctionChecker<'_> {
     fn exposed_receiver<'a>(
         &self,
-        subject: crate::ir::parameters::TypeParameter,
+        effect: crate::ir::traits::WritableReceiver,
         inputs: &'a [super::inputs::Input],
         span: crate::source::Span,
     ) -> Result<Option<&'a crate::ir::incoming::Incoming>> {
         use crate::ir::incoming::Incoming;
+        let slot = Incoming::new(effect.parameter(), vec![]).contents(&[]);
         let input = inputs
             .iter()
-            .find(|input| input.writable && input.ty == Ty::Parameter(subject))
+            .find(|input| {
+                input.source == slot
+                    && input.writable
+                    && input.ty == Ty::Parameter(effect.subject())
+            })
             .expect("checked receiver interface has one opaque slot");
         let Some(storage) = &input.storage else {
             return Err(Diagnostic::new(
@@ -808,7 +813,7 @@ impl FunctionChecker<'_> {
         // require every T. Neither that inventory nor hook-free T is purity.
         let program = self.program;
         let open_slot = if let Some(effect) = header.writable_receiver {
-            self.exposed_receiver(effect.subject(), inputs, span)?
+            self.exposed_receiver(effect, inputs, span)?
         } else {
             None
         };

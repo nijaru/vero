@@ -113,10 +113,11 @@ calls keep normal receiver preparation. Concrete trait calls use the selected
 requirement's defaults. The CSV diagnostic helper uses qualified `std.io.Write`
 calls on `Stderr`. Both standard writers and user-defined nominal sinks can
 implement the minimal trait, with their own error types and no flush requirement.
-The full report still needs exact-item transport and general bound calls for its
-named stdout, explicit-writer and policy entry points. Those routes must preserve
-Write-only sinks, actual errors and refusal cleanup without evaluating defaults
-at runtime.
+The full report still needs exact-item transport and bound calls for its named
+stdout and explicit-writer entry points. Those routes must preserve Write-only
+sinks, actual errors and refusal cleanup without evaluating defaults at runtime.
+The continuing borrowed policy is tested separately from the acquiring and
+fold-based variants.
 
 Extend [row-step forwarding](design-witnesses.md#fallible-collection-ownership)
 into the owned fold before qualifying lending collection. The owned fold needs
@@ -334,8 +335,9 @@ public fact and its producer/consumer before choosing a representation change.
 Use the [report entry](specimens/numeric-report/application/main.vro) and its
 [borrowed writer helper](specimens/numeric-report/application/output.vro) as the
 smallest hosted target. The [runnable UTF-8 records entry](../examples/text-records/README.md)
-covers bounded loading and traversal. Next qualify the continuing closed policy
-and exact rendering through `Write`.
+covers bounded loading and traversal. Its [batch control](../examples/text-records/README.md#reuse-a-policy-across-batches)
+also qualifies a continuing closed policy on validated rows. Next qualify exact
+rendering through `Write` and connect the full hosted entry.
 Use real stdout and a separate Write-only sink: exact output for two different
 inputs, no output on malformed input, stop on the first write error, and keep
 the actual Summary, Document and continuing policy where their contracts

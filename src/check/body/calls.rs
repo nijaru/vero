@@ -119,7 +119,10 @@ impl FunctionChecker<'_> {
                             method,
                         })
                     } else {
-                        WritableReceiver::Scalar(subject)
+                        WritableReceiver::Direct {
+                            parameter: 0,
+                            subject,
+                        }
                     };
                     header.writable_receiver = Some(effect);
                 }
@@ -424,7 +427,10 @@ impl FunctionChecker<'_> {
             let Ty::Parameter(parameter) = **referent else {
                 unreachable!("checked mutable callable receiver");
             };
-            header.writable_receiver = Some(crate::ir::traits::WritableReceiver::Scalar(parameter));
+            header.writable_receiver = Some(crate::ir::traits::WritableReceiver::Direct {
+                parameter: 0,
+                subject: parameter,
+            });
         }
         self.admit_call_contract(&header, None, span)?;
         self.prepared_call(

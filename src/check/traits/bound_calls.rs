@@ -254,8 +254,8 @@ fn shared_result(required: &Signature, self_ty: &Ty, receiver: Origin) -> bool {
     }
 }
 
-// Both a requirement and a scalar wrapper have one exclusive receiver, with
-// no result or other input that could carry the opaque owner's capabilities.
+// A direct trait requirement (or its existing scalar relay) has the
+// exclusive receiver first and scalar inputs and result.
 fn scalar_receiver(signature: &Signature, owner: Owner) -> bool {
     let Some((receiver, inputs)) = signature.params.split_first() else {
         return false;
@@ -269,6 +269,50 @@ fn scalar_receiver(signature: &Signature, owner: Owner) -> bool {
         && scalar(&signature.result)
 }
 
+// A callable relay can also operate on closed data. Its peers have no
+// writable descriptor slots and its result publishes no loans. Do not
+// add a peer-to-receiver path through a separate callable or trait bound.
+fn callable_receiver(
+    program: &CheckedProgram,
+    signature: &Signature,
+    subject: TypeParameter,
+) -> Option<usize> {
+    let closed = |ty: &Ty| !ty.has_parameters() && !program.contains_borrow(ty);
+    if !closed(&signature.result) || program.has_drop_hook(&signature.result) {
+        return None;
+    }
+    for required in &signature.type_requirements {
+        match required {
+            TypeRequirement::Trait { .. }
+            | TypeRequirement::Callable {
+                access: Access::Shared,
+                ..
+            } if required.ty().has_parameters() => return None,
+            _ => {}
+        }
+    }
+
+    let mut slot = None;
+    for (index, param) in signature.params.iter().enumerate() {
+        match &param.ty {
+            Ty::Reference {
+                access: Access::Exclusive,
+                referent,
+                ..
+            } if **referent == Ty::Parameter(subject) => {
+                if slot.replace(index).is_some() {
+                    return None;
+                }
+            }
+            Ty::Reference { referent, .. } if closed(referent) => {}
+            Ty::TextView(_) | Ty::ByteView(_) => {}
+            ty if scalar(ty) => {}
+            _ => return None,
+        }
+    }
+    slot
+}
+
 impl Names<'_> {
     pub(in crate::check) fn register_writable_receivers(&self, program: &mut CheckedProgram) {
         program.traits.writable_receivers = program
@@ -280,22 +324,28 @@ impl Names<'_> {
                     return Some((function, WritableReceiver::Projected(projected)));
                 }
                 let owner = Owner::Function(function);
-                if signature.implementation.is_some()
-                    || signature.parameters.types.len() != 1
-                    || !scalar_receiver(signature, owner)
-                {
+                if signature.implementation.is_some() || signature.parameters.types.len() != 1 {
                     return None;
                 }
                 let subject = TypeParameter { owner, index: 0 };
-                let exposed = signature.type_requirements.iter().any(|requirement| {
-                    if let TypeRequirement::Callable {
+                if signature.type_requirements.iter().any(|requirement| {
+                    matches!(requirement, TypeRequirement::Callable {
                         ty: Ty::Parameter(param),
                         access: Access::Exclusive,
                         ..
-                    } = requirement
-                    {
-                        return *param == subject;
-                    }
+                    } if *param == subject)
+                }) {
+                    let parameter = if scalar_receiver(signature, owner) {
+                        0
+                    } else {
+                        callable_receiver(program, signature, subject)?
+                    };
+                    return Some((function, WritableReceiver::Direct { parameter, subject }));
+                }
+                if !scalar_receiver(signature, owner) {
+                    return None;
+                }
+                let exposed = signature.type_requirements.iter().any(|requirement| {
                     let TypeRequirement::Trait {
                         ty: Ty::Parameter(param),
                         trait_id,
@@ -314,7 +364,13 @@ impl Names<'_> {
                                 )
                             })
                 });
-                exposed.then_some((function, WritableReceiver::Scalar(subject)))
+                exposed.then_some((
+                    function,
+                    WritableReceiver::Direct {
+                        parameter: 0,
+                        subject,
+                    },
+                ))
             })
             .collect();
     }

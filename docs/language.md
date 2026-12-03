@@ -1348,17 +1348,21 @@ bound.
 ### Mutable callable bounds
 
 `F: mut fn(i64) -> i64` lets a generic helper invoke or forward a mutable
-callback. The helper takes the original `mut F` slot as its first parameter;
-its other parameters and result must be scalar or `void`. Invocation arguments
-and results must also be scalar or `void`. The receiver must have a finite
-layout with no embedded exclusive references. It can be a closure with private
+callback. The helper takes one original `mut F` slot. A helper using just
+this callback on `F` can also take scalars, references to closed borrow-free
+data, and shared `ByteView` or `TextView` values. Its result must be closed,
+borrow-free and without custom drop hooks. The callback's own arguments and
+result must still be scalar or `void`. The receiver must have a finite layout with no embedded exclusive
+references. It can be a closure with private
 writable scalar state, a public nominal `call` method with a compatible shared
 or exclusive receiver, or a compatible function pointer. This does not make a
 mutable callback eligible for a shared bound.
 
 The [indentation example](../examples/basics/indentation.vro) calls the same
 bounded helper twice, advancing one cursor without copying its captured view.
-A later argument that exits cancels preparation without invoking the callback.
+The [UTF-8 batch control](../examples/text-records/README.md#reuse-a-policy-across-batches)
+forwards a continuing plan alongside a borrowed document, shared text and
+mutable scan totals. A later argument that exits cancels preparation without invoking the callback.
 Generic adaptation from a shared callable bound, general mutable callable
 effects, affine captures, and consuming bounds remain unqualified.
 

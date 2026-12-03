@@ -100,6 +100,95 @@ fn main() -> Result[void, IoError] {
 }
 
 #[test]
+fn a_callable_relay_with_closed_context_preserves_the_actual_receiver_backings() {
+    let source = r#"
+pub struct Pair[origin source] { first: ByteView[origin source], other: ByteView[origin source] }
+impl[origin source] Pair[origin source] {
+    pub fn call(self: mut Self, value: u64) -> bool {
+        swap(mut self.first, mut self.other)
+        value == u64.from(self.first.at(0))
+    }
+}
+struct Counter { accepted: int }
+fn step[F: mut fn(u64) -> bool](state: mut Counter, input: ByteView, keep: mut F)
+    -> Result[void, IoError] {
+    if keep(u64.from(input.at(0))) { state.accepted += 1 }
+    Ok(())
+}
+fn relay[F: mut fn(u64) -> bool](input: ByteView, keep: mut F, state: mut Counter)
+    -> Result[void, IoError] {
+    step(state, input, keep)
+}
+fn main() -> Result[void, IoError] {
+    var a = Bytes.new()
+    a.push(b'A').unwrap()
+    var b = Bytes.new()
+    b.push(b'B').unwrap()
+    var pair = Pair { first: a.view(), other: b.view() }
+    var state = Counter { accepted: 0 }
+    var request = Bytes.new()
+    request.push(b'B').unwrap()
+    relay(request.view(), mut pair, mut state)?
+    assert(state.accepted == 1)
+    request.push(b'!').unwrap()
+    let Pair {first, other} = pair
+    print_view(first)?
+    print_view(other)?
+    b.push(b'b').unwrap()
+    print_view(b.view())
+}
+"#;
+    run(source, b"BABb");
+    for grow in ["a.push(b'a')", "b.push(b'b')"] {
+        let early = source.replace("    b.push(b'b').unwrap()\n", "").replace(
+            "    print_view(first)?",
+            &format!("    {grow}.unwrap()\n    print_view(first)?"),
+        );
+        let error = check_source(&early).err().expect("intended rejection");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert!(grow.starts_with(&early[error.span.start..error.span.end]));
+    }
+}
+
+#[test]
+fn closed_context_does_not_enable_a_second_opaque_slot_or_a_borrowing_result() {
+    for source in [
+        r#"
+fn relay[F: mut fn(u64) -> bool](value: u64, other: mut F, keep: mut F) -> bool {
+    keep(value)
+}
+"#,
+        r#"
+fn relay[origin data, F: mut fn(u64) -> bool](input: ByteView[origin data], keep: mut F)
+    -> ByteView[origin data] {
+    let _ = keep(1)
+    input
+}
+"#,
+        r#"
+struct Slot[origin data] { value: ByteView[origin data] }
+fn relay[origin data, F: mut fn(u64) -> bool](slot: mut Slot[origin data], keep: mut F) -> bool {
+    keep(1)
+}
+"#,
+        r#"
+fn relay[F: mut fn(u64) -> bool](input: ByteView, keep: mut F) -> bool where F: Copy {
+    var local = deref keep
+    let different = mut local
+    different(u64.from(input.at(0)))
+}
+"#,
+        r#"
+fn relay[F: mut fn(u64) -> bool](peer: fnptr(ref F) -> bool, keep: mut F) -> bool {
+    keep(1)
+}
+"#,
+    ] {
+        reject(source, "T010", "original opaque receiver slot");
+    }
+}
+
+#[test]
 fn a_mutable_bound_preserves_actual_reordered_backings() {
     let source = r#"
 pub struct Pair[origin source] { first: ByteView[origin source], other: ByteView[origin source] }

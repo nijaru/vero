@@ -1,1 +1,2 @@
 entry = "cli"
+tests = ["tests/batches"]
