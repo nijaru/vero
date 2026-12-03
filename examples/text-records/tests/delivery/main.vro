@@ -65,6 +65,42 @@ impl [origin data] ProgressWrite for Port[origin data] {
     }
 }
 
+# Acceptance is local to pending, not an offer to the downstream port.
+struct Buffered[origin data] {
+    pending: Port[origin data],
+    downstream: Port[origin data],
+    drained: int,
+    drop_check: Option[(int, int)],
+}
+
+impl [origin data] Drop for Buffered[origin data] {
+    fn drop(self: mut Self) {
+        if let Some((accepted, calls)) = self.drop_check {
+            assert(self.downstream.output.len() == accepted and self.downstream.calls == calls)
+        }
+    }
+}
+
+impl [origin data] ProgressWrite for Buffered[origin data] {
+    type Error = Refusal[origin data]
+    fn write_some(self, input) {
+        self.pending.write_some(input)
+    }
+}
+
+impl [origin data] Buffered[origin data] {
+    fn flush(self: mut Self) -> Result[void, WriteFailure[Refusal[origin data]]] {
+        let length = self.pending.output.len()
+        let suffix = self.pending.output.view().slice(self.drained, length)
+        write_all_progress(mut self.downstream, suffix) catch failure => {
+            self.drained += failure.accepted
+            return Err(failure)
+        }
+        self.drained = length
+        Ok(())
+    }
+}
+
 fn send_suffix[W: ProgressWrite](input: ByteView, writer: mut W) -> Result[void, WriteFailure[W.Error]] {
     write_all_progress(writer, input)
 }
@@ -74,7 +110,7 @@ fn send_suffix[W: ProgressWrite](input: ByteView, writer: mut W) -> Result[void,
 struct Delivery[origin data] {
     report: report.Encoded,
     sent: int,
-    writer: Port[origin data],
+    writer: Buffered[origin data],
 }
 
 impl [origin data] Delivery[origin data] {
@@ -89,7 +125,7 @@ impl [origin data] Delivery[origin data] {
         Ok(())
     }
 
-    fn into_writer(self: Self) -> Result[Port[origin data], Self] {
+    fn into_writer(self: Self) -> Result[Buffered[origin data], Self] {
         if self.sent != self.report.view().len() {
             return Err(self)
         }
@@ -103,7 +139,47 @@ fn batch(input: ByteView) -> document.Document {
     document.Document.from_bytes(bytes).unwrap()
 }
 
-fn resume(first: int, cut: int) {
+@derive(Copy)
+enum Completion {
+    RetryAt(int),
+    AbandonAfter(int),
+}
+
+fn complete[origin data](writer: mut Buffered[origin data], expected: ByteView, completion: Completion) {
+    let drain_cut = match completion {
+        .RetryAt(cut) | .AbandonAfter(cut) => cut,
+    }
+    let Err(failure) = writer.flush() else {
+        assert(false);
+        return
+    }
+    let WriteStop.Sink(cause) = failure.cause else {
+        assert(false);
+        return
+    }
+    assert(failure.accepted == drain_cut and writer.drained == drain_cut)
+    assert(writer.downstream.calls == 2)
+    assert(equal(writer.downstream.output.view(), expected.slice(0, drain_cut)))
+    if let Completion.AbandonAfter(_) = completion {
+        writer.drop_check = Some((drain_cut, 2))
+    } else {
+        writer.flush().unwrap()
+        let length = expected.len()
+        let drain_calls = if drain_cut == length {
+            2
+        } else {
+            3
+        }
+        assert(writer.drained == length and writer.downstream.calls == drain_calls)
+        assert(equal(writer.downstream.output.view(), expected))
+        writer.flush().unwrap()
+        assert(writer.downstream.calls == drain_calls)
+        writer.drop_check = Some((length, drain_calls))
+    }
+    assert(equal(cause.token, b"drain refused"))
+}
+
+fn resume(first: int, cut: int, completion: Completion) {
     var rules = List[policy.Rule].new()
     rules.try_push(policy.Rule.Minimum(20)).unwrap()
     rules.try_push(policy.Rule.Budget(1)).unwrap()
@@ -116,15 +192,23 @@ fn resume(first: int, cut: int) {
     assert(equal(encoded.view(), expected))
     var token = Bytes.new()
     token.extend_from_slice(b"busy").unwrap()
+    var flush_token = Bytes.new()
+    flush_token.extend_from_slice(b"drain refused").unwrap()
     let failure = {
-        let writer = port(token.view(), expected, .Short(first), .RefuseAfter(cut - first))
+        let pending = port(token.view(), expected, .Short(first), .RefuseAfter(cut - first))
+        let drain_cut = match completion {
+            .RetryAt(cut) | .AbandonAfter(cut) => cut,
+        }
+        let downstream = port(flush_token.view(), expected, .Short(3), .RefuseAfter(drain_cut - 3))
+        let writer = Buffered {pending, downstream, drained: 0, drop_check: None}
         var delivery = Delivery {report: encoded, sent: 0, writer}
         let Err(failure) = delivery.send() else {
             assert(false);
             return
         }
-        assert(failure.accepted == cut and delivery.sent == cut and delivery.writer.calls == 2)
-        assert(equal(delivery.writer.output.view(), expected.slice(0, cut)))
+        assert(failure.accepted == cut and delivery.sent == cut and delivery.writer.pending.calls == 2)
+        assert(equal(delivery.writer.pending.output.view(), expected.slice(0, cut)))
+        assert(delivery.writer.downstream.calls == 0)
         if cut < length {
             let Err(unfinished) = delivery.into_writer() else {
                 assert(false);
@@ -133,13 +217,22 @@ fn resume(first: int, cut: int) {
             delivery = unfinished
         }
         delivery.send().unwrap()
-        let writer = delivery.into_writer().unwrap()
-        assert(writer.calls == if cut == length {
-                2
-            } else {
-                3
-            })
-        assert(equal(writer.output.view(), expected))
+        let Ok(var writer) = delivery.into_writer() else {
+            assert(false);
+            return
+        }
+        let acceptance_calls = if cut == length {
+            2
+        } else {
+            3
+        }
+        assert(writer.pending.calls == acceptance_calls)
+        assert(equal(writer.pending.output.view(), expected))
+        assert(writer.downstream.calls == 0 and writer.downstream.output.len() == 0)
+
+        complete(mut writer, expected, completion)
+        assert(writer.pending.calls == acceptance_calls)
+        drop(writer)
         failure
     }
     let WriteStop.Sink(cause) = failure.cause else {
@@ -148,6 +241,7 @@ fn resume(first: int, cut: int) {
     }
     assert(equal(cause.token, b"busy"))
     token.push(b'!').unwrap()
+    flush_token.push(b'!').unwrap()
     assert(summary.count == 1 and summary.sum == 25)
     assert(equal(records.find("b").unwrap().as_bytes(), b"25"))
     let later = batch(b"c=30\n")
@@ -171,8 +265,8 @@ fn no_progress_after_short_success() {
 }
 
 fn main() {
-    resume(5, 5)
-    resume(5, 11)
-    resume(5, 17)
+    resume(5, 5, .AbandonAfter(8))
+    resume(5, 11, .RetryAt(8))
+    resume(5, 17, .RetryAt(17))
     no_progress_after_short_success()
 }

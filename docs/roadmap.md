@@ -340,14 +340,14 @@ partial prefix and returns the sink's actual error without retry or flush.
 The [design report](specimens/numeric-report/application/output.vro) still
 needs `print_to` and joint policy-and-writer forwarding for its generic entry.
 
-The [delivery test](../examples/text-records/tests/delivery/main.vro) uses the same
-formatter once, then sends the retained bytes through `std.io.ProgressWrite`.
-It checks the accepted offset and actual writer on partial and full refusal.
-Next qualify explicit completion on the extracted writer without resending any
-accepted bytes. The generic owner with a nested opaque writer, allocation-free
-inline encoding, and completion are not qualified by this test. Origin-indexed
-lending, runtime dispatch, owned-file close policy and accelerator work are not
-prerequisites for the bounded report.
+The [delivery test](../examples/text-records/tests/delivery/main.vro) formats
+once and sends the retained bytes through `std.io.ProgressWrite`. The extracted
+buffered writer has a separate downstream cursor: explicit `flush` retries the
+drain without re-offering accepted report bytes, and abandonment does not drain.
+It uses in-memory ports, not host file completion. The generic nested writer,
+inline encoding, `std.io.Output`, and scoped completion remain unqualified.
+Origin-indexed lending, runtime dispatch, owned-file close policy and accelerator
+work are not prerequisites for the bounded report.
 
 ### First-delivery admission
 

@@ -78,3 +78,11 @@ call the writer again when refusal follows full acceptance at byte 17. The
 original error survives in both cases. Short success advances the cursor;
 zero success on a nonempty offer stops. Acceptance lets the caller take the
 writer back; it does not flush or establish delivery to the underlying sink.
+
+The test then calls `flush` explicitly on the extracted buffered writer. A
+separate downstream port first refuses after eight bytes; a second `flush`
+starts at byte 8 without a new report write. If all 17 bytes reached that port
+before it refused, a retry makes no downstream call. In the abandonment case,
+`Drop` leaves the downstream prefix unchanged and discards the unsent bytes.
+These are in-memory controls, not a guarantee that other writers permit retry
+or that `flush` makes bytes durable.

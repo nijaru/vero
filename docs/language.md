@@ -2548,6 +2548,12 @@ can retain backing reached through the writer, but not through the request. This
 does not admit forwarding an opaque writer nested in another generic owner.
 `Stdout` and `Stderr` remain plain `Write` sinks.
 
+The [buffered report test](../examples/text-records/tests/delivery/main.vro)
+uses a concrete `flush` method on the extracted writer. That method advances
+its own downstream cursor without re-offering accepted report bytes. Neither
+acceptance nor `Drop` calls it. There is no general `std.io.Output` or scoped
+output-completion API yet.
+
 ## Bytes and builtins
 
 `std.bytes.equal(left: ByteView, right: ByteView) -> bool` compares exact byte
