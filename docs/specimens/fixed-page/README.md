@@ -103,7 +103,10 @@ compare this contract with format-string syntax and deferred templates.
 This variant remains design-only. The [runnable diagnostic](../../../examples/fixed-page/diagnostic.vro)
 uses the same `Display` for its stdout adapter and `TextBuilder`, with a
 hexadecimal offset and explicit calls in place of the planned `print_to`
-and interpolation.
+and interpolation. The [aligned report](../../../examples/fixed-page/aligned_tags.vro)
+shows why padding digits does not right-align a field when its prefix or
+annotation changes. It renders each field once into a fixed printable-ASCII
+buffer before sending the complete field to the writer.
 
 ## Checking the parser contract
 

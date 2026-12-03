@@ -149,13 +149,19 @@ adapter, not an owned string. It stores its scalar arguments by value.
 Its `Display` emits unsigned lowercase hexadecimal without a prefix, at
 least one digit, and enough leading zeros to reach `min_digits`. Zero
 means no additional padding; padding never truncates significant digits.
-This counts ASCII digits, not display columns. Construction and the
-adapter's rendering allocate no heap storage; rendering uses bounded
-scratch independent of the padding width. It stops on the first sink
+This counts ASCII digits, not the width of a field including its prefix or
+other text. Construction and rendering of `Hex` allocate no heap storage;
+rendering uses bounded scratch independent of the padding width. It stops on the first sink
 refusal and returns that error unchanged. Fragment boundaries are not a
 public contract. An application can add a literal `0x` or implement
 `Display` for a [structured diagnostic](../specimens/fixed-page/README.md#rendering-a-bad-tag)
 without another interpolation mode.
+
+`Display` does not supply a field width or promise repeatable, effect-free
+rendering. To know the width before writing, use a presentation whose size
+follows from the value, or render once into storage and measure the result.
+The [aligned tag report](../../examples/fixed-page/aligned_tags.vro) uses a
+bounded printable ASCII field; it does not define Unicode column widths.
 
 `print_to` borrows an ordinary byte writer and adapts the text fragments to
 `Write.write_all` by viewing them as bytes. `print` selects stdout; `print_or_exit`

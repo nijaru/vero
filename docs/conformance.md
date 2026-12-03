@@ -81,6 +81,10 @@ and failure after that call has already consumed its input.
 
 For the text formatting route, run `cargo run --locked -- run examples/fixed-page/diagnostic.vro`.
 It exits zero and writes `invalid page at 0x0c: expected 0x50, found 0x0a` plus LF.
+The separate [aligned tag example](../examples/fixed-page/aligned_tags.vro)
+checks fixed-width staging and refusal without publishing a rejected field.
+Its [comparison](../comparisons/probes/fields/README.md) records exact output
+and preparation controls.
 
 Documentation-only changes require review against maintained owners and the offline
 local-link/anchor check:

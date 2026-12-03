@@ -124,6 +124,15 @@ The same `Display` can build owned text with `TextBuilder` or write through
 a `TextSink` adapter for stdout. `fmt.hex` itself uses fixed scratch storage
 and adds neither a prefix nor a newline.
 
+```sh
+cargo run --locked -- run examples/fixed-page/aligned_tags.vro
+```
+
+The [aligned tag report](fixed-page/aligned_tags.vro) prints `0x0a` and
+`0x0a (fixed)` in a 12-byte field. It renders each candidate once into a
+fixed array. An oversized or non-ASCII candidate is rejected before its field
+reaches stdout; an earlier successful line remains written.
+
 ## Borrowed resources and owned recovery
 
 Start with [resources/release.vro](resources/release.vro) for the selected

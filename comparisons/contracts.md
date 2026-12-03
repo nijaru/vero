@@ -956,7 +956,10 @@ is captured by the diagnostic rather than left to a deferred template. This
 is not a decision against richer format strings: alignment of a prefixed
 number, precision, or columns containing user-defined text may justify a
 composable width/fill mechanism. `f` remains owned interpolation; direct
-`print_to` does not construct that string or perform a retry.
+`print_to` does not construct that string or perform a retry. The
+[aligned-field control](probes/fields/README.md) goes beyond digit padding:
+adding an annotation changes the width of the complete label. It compares
+bounded one-pass staging with the outer width syntax on custom formatters.
 
 ```sh
 work=$(mktemp -d)
