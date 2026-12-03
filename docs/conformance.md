@@ -766,11 +766,24 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | f3992bb | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; continuing policy over validated UTF-8 rows |
 | macOS arm64 | 39e6ef1 | Stable 1.100.1 / 23.1.6 | Required gates; named file read and the real bounded UTF-8 records CLI |
 | macOS arm64, earlier matrix | 53bf5b5 | Stable 1.100.1 / 23.1.6 | Required gates, body-local projection, associated layout at witness formation, borrowed step flow, requirement-derived cursor calls, borrowed record entry traversal, byte-line iteration, fallible CSV row and writer refactors, borrowed cursor resumption, blanket cursor conversion through checked traits, shared sequence view helpers, records, CSV and grayscale CLIs, recursive mutable collection calls, ordered ByteMap traversal in the CSV and log reports, CSV summary dependency, named cursor forwarding, dependency export-root repair, formatting affine rows, borrowed row search, checked expression inspection, guarded nominal traits, derived record and enum `Debug`, borrowed byte presentation and generic formatting preserving writer refusals, owning List iteration in the resource drain, indentation cursor with a mutable callable bound, generic line range writer with associated error, writable scalar captures in a line cursor, shared callable bounds and typed refusal with fixed-page retry, closure snapshots and shared captures with fixed lexical binders, typed decimal output through generic `Write`, inline scalar arrays, named payloads, defaults, writable scalar bound calls, captureless callbacks in free functions and methods, direct nominal invocation, generic comparator errors in shared checks and mutable sort, list operations, explicit-slot pipes, inherited override signatures, and shared and mutable slice iteration |
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `f3992bb`, native Linux x86-64 passed 1,423 locked workspace tests per
+profile, strict formatting and Clippy (workspace and standalone runtime),
+and the records CLI and declared test targets in both profiles. The
+[batch target](../examples/text-records/tests/batches/main.vro) verifies that a
+sum overflow preserves the previous count and sum, spends the policy slot for
+the failing row, and stops later visits without changing the independent audit
+plan. A separate callable relay control keeps the actual receiver backings live
+without retaining the unrelated request view. The macOS 26.7.3 arm64 debug run
+passed the native suite and both project workflows; this is not a new full
+macOS checkpoint. Runtime source did not change; Miri was not rerun. Linux
+arm64 was not rerun.
 
 At `39e6ef1`, macOS 26.7.3 arm64 passed 1,420 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and the records
