@@ -477,14 +477,17 @@ even where callbacks are plain.
 The [P5 boundary probe](probes/pgm/README.md) runs the same fixture with the
 current Vero CLI and the pinned
 [Wuffs Netpbm decoder](https://github.com/google/wuffs/blob/7f70dda95c77b10c087c0908790837b5e9c15713/std/netpbm/decode_netpbm.wuffs).
-Current Vero validates a complete file. Wuffs suspends on a short open input,
-resumes the same operation after refill, and turns the same shortage into
-terminal truncation when closed. Its reader cursor identifies unread bytes.
+Wuffs suspends on a short open input, resumes after refill, and turns the
+same shortage into terminal truncation when closed. Its reader cursor
+identifies unread bytes. The [runnable Vero scanner](../examples/pgm-inspect/README.md#read-p5-in-chunks)
+makes the same boundary explicit with a need-input result and an independent
+EOF signal. It owns a histogram, not the incoming chunk; the strict CLI
+checks for unread or subsequent bytes before reporting.
 The two routes accept different P5 subsets and return different results:
 Wuffs writes pixels, the Vero inspector returns statistics. The probe
 compares the shared max-255 fixture and the boundary, not throughput.
 
-For the [intended Vero inspector](../docs/specimens/incremental-pgm/README.md),
+In the [Vero design specimen](../docs/specimens/incremental-pgm/README.md),
 incremental numeric and comment state are small and explicit. A mutable
 scanner avoids passing the histogram back as part of every incomplete
 result. A chunk is borrowed only for one call; then it can be refilled.

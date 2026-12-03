@@ -57,6 +57,10 @@ new executable port is required for every decision.
 - Consult primary contracts or source for material claims. Pin the release/revision
   and distinguish historical rationale, a proposal, adopted policy and shipped behavior.
   A tutorial or roadmap is not proof that a facility has the claimed current semantics.
+  At a milestone decision, verify that reused observations still cover the
+  workload, refactor and release in question. Refresh changed or material
+  claims from primary sources; run the matched case when it could change the
+  decision. Keep source review, executed evidence and measurements separate.
 - When testing a specific choice, use comparable tasks and include a growth or
   refactor case where it distinguishes the alternatives. Use each model's idioms.
   Account for success, failure/recovery, actual owners and retained state, ordered

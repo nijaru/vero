@@ -14,9 +14,11 @@ qualified source/platform checkpoints. Both the language and its APIs are unstab
 - [Types, acquisition, and calls](#types-and-access)
 - [Patterns and partial ownership](#patterns-and-partial-ownership)
 - [Methods and traits](#trait-methods-and-associated-types)
+- [Function values and closures](#function-values)
 - [References and function origins](#references-and-function-origins)
 - [Expressions, control flow, and errors](#expressions-control-flow-and-errors)
 - [Numbers and conversions](#numbers-and-conversions)
+- [Standard input and output](#standard-input-and-output)
 - [Bytes and builtins](#bytes-and-builtins)
 - [Cleanup and execution limits](#cleanup-and-execution-limits)
 - [Accepted core work not yet implemented](#accepted-core-work-not-yet-implemented)
@@ -121,7 +123,9 @@ another file fails to format. A directory requires one of these two flags.
 fn write(input: ByteView) -> Result[void, IoError] { print_view(input) }
 fn main() -> Result[i64, IoError] {
     var data = Bytes.new()
-    data.push(75)
+    data.push(75) catch _ => {
+        return Ok(1)
+    }
     write(data.view())?
     Ok(0)
 }
@@ -1259,8 +1263,9 @@ without a receiver does not enable this syntax. The [budget fixture](../tests/fi
 shows an exclusive receiver, an error carrying the refused owner, and cleanup
 when a later argument exits with `?` before invocation.
 
-Captures, generic callable bounds, named pointer arguments, and general
-opaque/higher-ranked callable contracts remain unfinished.
+The sections below describe supported captures and generic callable bounds.
+Named pointer arguments and general opaque or higher-ranked callable contracts
+remain unfinished.
 
 ### Local snapshots and shared captures
 
@@ -1541,7 +1546,8 @@ Excess receiver shells may dereference to the declared type under access checks.
 Readonly paths never grant exclusive authority; borrowed affine referents cannot be
 extracted. Returned loans follow the adjusted referent, not a temporary receiver slot.
 Taking an owned receiver acquires at `value.method()`; `(move value).method()` remains
-explicit syntax. A bound method value needs a capturing closure, which is not implemented.
+explicit syntax. Dot calls do not automatically form bound method values;
+use an explicit closure on a supported capture route.
 
 ### Trait methods and associated types
 
@@ -3220,9 +3226,11 @@ The later design pass also replaces value-default inferred capture and eager suc
 pattern-head cleanup, adds shared mapped packs/recoverable printing (including
 separate stdout and explicit Write-only printing), constant parameter defaults
 and paired plain/Result callback traversal APIs, and selects
-checked BorrowCell storage plus stable API artifacts/build-input contracts. Restricted scalar const functions and dependency-root
-export boundaries are also design-only; no evaluator or root/export checker is
-claimed here. The accepted acquisition correction retains ordinary
+checked BorrowCell storage plus stable API artifacts and declared build inputs.
+Restricted scalar const functions remain design-only. The compiler already
+[checks local dependency roots and root façades](#source-and-declarations);
+that does not qualify the full build-input contract. The accepted acquisition
+correction retains ordinary
 Copy-or-Move descriptor acquisition in value positions and call-only reborrowing at
 known exclusive inputs. Some correlated returned descriptor pairs still require explicit transfer for
 joint exchange; independent exclusive operands can reborrow. Erased-object calls
@@ -3230,7 +3238,7 @@ are not implemented. The CheckedAdd capability and generic totals are also desig
 none is qualified merely by those design edits.
 
 The accepted migration replaces, rather than completes, the prior nonowning read-mode
-proposal. The following are **not current compiler capabilities**:
+proposal.
 
 The 2026-11-16 [design corrections](core-design.md) also select bounded Array/List
 slice-input views, guard-once per arm, uniform reference/carried result-origin
@@ -3254,14 +3262,14 @@ remain plain.
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is enforced on supported store and call paths, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Explicit-slot pipes use those same supported routes. Erased trait objects are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
-| Match/control | Postfix `?` supports Result and standard Option; public Try/FromResidual, multi/named-payload patterns and the complete iterator/lender for protocols remain |
+| Match/control | Postfix `?` supports Result and standard Option; named payload patterns and `let … else` are supported. Public Try/FromResidual and the complete iterator/lender protocols remain unfinished |
 | Attributes | `Equal`, conditional `Debug` derives and broader structural derives; `@derive(Copy)`, `@derive(Debug)` when stored fields already implement it, shallow `@must_use`, and the general unused-value warning are supported |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
 | Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
-| Tooling | Source excerpts, related move/borrow locations, and declaration and expression-level `vero inspect` in text and JSON are implemented. Published regions, Send/Share, derived variance and operational ceilings are not covered. Node inspection (`--at`), stable API artifacts (`--api`)/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
+| Tooling | Source excerpts and related move/borrow locations are implemented. `vero inspect` reports declarations and checked expressions (`--at`) in text and JSON. Stable API artifacts (`--api`)/diff, declared build inputs, structured diagnostics, fix-its, origin-elision/capture hints, and inspection of published regions, Send/Share, variance and operational ceilings remain unfinished |
 
 Public structural output signature witnesses and residual type/const invocation-result
 queries are superseded design plans, not compiler capabilities. Fully applied

@@ -43,8 +43,12 @@ owns agent delivery procedure.
 Start with [install and run](../README.md#install-and-run),
 [standalone basics](../examples/README.md#start-small) and the
 [ownership walkthrough](learn.md). The [example guide](../examples/README.md)
-includes borrowed resources/retry, collections, writer cleanup, and the records
-parser/query workload.
+includes borrowed resources/retry, collections, and writer cleanup. For larger
+runnable programs, try the [records index](../examples/README.md#records-parser-and-queries),
+[report and delivery tests](../examples/text-records/README.md), or
+[streaming P5 inspector](../examples/pgm-inspect/README.md#read-p5-in-chunks).
+Use [conformance](conformance.md#coverage-and-evidence-navigation) to see what
+was exercised, including which error paths and refactors were checked.
 
 The [language reference](language.md) owns exact current rules, including
 [types/acquisition](language.md#types-and-access),

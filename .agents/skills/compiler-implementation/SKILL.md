@@ -15,6 +15,15 @@ relevant [architecture](../../../docs/compiler-semantics.md) or
 [backend](../../../docs/backend.md) sections. The latter describe existing machinery,
 not language requirements to preserve.
 
+Before choosing or resuming a milestone, check the current delivery priority,
+the last verified result and the remaining gap. A roadmap example is a probe,
+not an automatic next task. If the next slice is not selected, identify the
+smallest workload or measurement that could decide between the leading gaps
+before starting implementation. For that decision, consult the relevant
+[pinned references](../../../comparisons/README.md#compare-by-workload) using
+the [comparison method](../language-contracts/SKILL.md#test-alternatives-on-comparable-programs).
+Don't require a new comparison for a routine fix to an already selected route.
+
 Before implementing a user-visible slice, check that its contract helps a real
 caller. Compare the same task and a routine refactor against a simpler option or
 existing idiom. Check whether either changes ownership, evaluation order, cleanup,
@@ -64,6 +73,9 @@ That document owns exact tools, commands and documentation-only gates.
 - Update [language](../../../docs/language.md) for actual support,
   [roadmap](../../../docs/roadmap.md) for remaining dependencies and
   [conformance](../../../docs/conformance.md) for exact source/route evidence.
-  Witnesses specify expected outcomes; they are not evidence of execution.
+  Update the affected [comparison row](../../../comparisons/README.md#compare-by-workload)
+  when it describes a route the slice changed. At milestone close, state what
+  is now runnable, what competitive gap remains, and the next discriminating
+  check. Witnesses specify expected outcomes; they are not evidence of execution.
 - Report unrun tools/platforms and retain historical gaps. Do not weaken assertions
   to qualify translated targets or advance platform checkpoints through prose.

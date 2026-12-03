@@ -9,8 +9,9 @@ checking alone does not require the native toolchain.
 
 A parameter `data: Bytes` owns a value. Passing an existing Bytes transfers it;
 the caller cannot keep using that owner. A parameter `data: ref Bytes` receives a
-shared reference: the caller lends access and retains ownership. Ordinary calls
-spell that choice explicitly.
+shared reference: the caller lends access and retains ownership. When the
+signature already calls for a shared reference, `measure(data)` can borrow
+`data` without transferring it.
 
 Save this as `ownership.vro`:
 
@@ -33,7 +34,7 @@ fn main() -> Result[i64, IoError] {
     data.push(65) catch _ => {
         return Ok(1)
     }
-    let length = measure(ref data)
+    let length = measure(data)
     let result = finish(data) catch _ => {
         return Ok(1)
     }
@@ -97,9 +98,10 @@ cloning hook. See [values and acquisition](language.md#types-and-access).
 `mut T` grants exclusive access to a referent. An immutable binding can hold an
 exclusive descriptor and use its referent without rebinding the descriptor.
 
-Only dot receivers adjust automatically: `data.len()` can borrow its receiver.
-A free or qualified call still supplies the declared argument type explicitly.
-See [methods](language.md#inherent-methods).
+A dot call such as `data.len()` can borrow its receiver. A free or qualified call
+can also borrow at a known shared input, as in `measure(data)`. To lend owned
+storage exclusively to a free function, write `edit(mut data)`.
+See [values and access](language.md#types-and-access) and [methods](language.md#inherent-methods).
 
 Pass an existing shared reference directly when that is what the function needs:
 
@@ -108,11 +110,12 @@ let borrowed = ref data
 let length = measure(borrowed)
 ```
 
-`measure(ref borrowed)` would borrow the reference's binding and produce `ref ref Bytes`,
-not the `ref Bytes` that measure expects. Nested references are useful when an API
-really needs descriptor storage: `mut ref T` can replace which T a caller's reference
-identifies; it does not permit modifying T. A Copy view such as ByteView can also
-travel by value without copying its bytes.
+The expression `ref borrowed` borrows the reference's binding, producing a
+`ref ref Bytes`. There is no need to form that extra reference to call
+`measure`. Nested references are useful when an API needs descriptor storage:
+`mut ref T` can replace which T a caller's reference identifies; it does not permit
+modifying T. A Copy view such as ByteView can also travel by value without copying
+its bytes.
 
 ## A retained view keeps its storage protected
 

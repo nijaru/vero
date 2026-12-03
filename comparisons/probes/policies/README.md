@@ -72,12 +72,12 @@ allocation behavior or destruction order.
 
 [The intended Vero batch](../../../docs/specimens/numeric-report/application/batches.vro)
 passes each plan by `mut P` through a wrapper, not by value in an error record.
-It is not runnable. At compiler source `f954362`, checking the full design
-application with `--source-root docs/specimens` rejected the range loop imported
-from `text-records/document/lib.vro`. The existing CSV CLI did natively aggregate
-`group,amount\na,10\nb,20\na,5\n` into `value,sum\n"a",15\n"b",20\n` from a
-separate input file. That is a current aggregation control, not a passed batch
-test or an inventory of compiler gaps.
+The full design application is not qualified. At `f954362` it first
+rejected a range loop in the imported document module. The
+[runnable batch test](../../../examples/text-records/README.md#reuse-a-policy-across-batches)
+at `f3992bb` checks the interleaved results above over validated documents. It
+also checks that overflow leaves the slot spent and skips later rows, and
+that failed reconfiguration leaves the active plan unchanged.
 
 ## Exact delivery and flush retry
 
@@ -104,9 +104,10 @@ and permits positive short writes.
 `go run comparisons/probes/policies/delivery.go` passed on macOS arm64 with
 Go 1.27.4. It writes and removes temporary files. It does not simulate OS
 allocation failure or prove that genuine file flush errors are retryable.
-Current Vero's [CSV CLI](../../../examples/README.md#count-csv-rows-by-column)
-passed its exact totals output and output tests at `6e904a8`; that is
-the simpler `Write` path, not native progress or flush-retry support.
+Current Vero's [delivery test](../../../examples/text-records/README.md#retry-only-the-unsent-suffix)
+qualifies exact retry after acceptance and completion refusal, including stalled
+and sticky drains. Its sink is in memory; it does not establish the same
+host-file failure behavior as this Go probe.
 
 ## Run
 

@@ -13,7 +13,8 @@ bytes from the old one and overwriting the old bytes. The exact pixels must
 match and a suffix `!` must be left unread when presented. In a second pass,
 closing the same source at any of the 31 proper prefixes must turn suspension
 into a truncation error. The decoder then refuses further use until reset.
-These checks passed on macOS arm64 with Apple Clang 21.0.0 at `-O2`.
+These checks passed again on 2026-12-02 on macOS arm64 with Apple Clang 21.0.0
+at `-O2`, using the same pinned C source below.
 
 From the repository root:
 
@@ -29,15 +30,22 @@ clang -isystem "$work" -O2 -std=c11 -Wall -Wextra -Werror \
 No third-party source is vendored. The driver uses Wuffs' generated C library;
 it does not qualify Wuffs-to-C generation, library-wide behavior, or performance.
 
-**Current Vero:** the [hosted CLI](../../../examples/pgm-inspect/README.md) built
-at `7a68473` with LLVM 23.1.6 and reported exactly
+**Whole-file control:** the [hosted CLI](../../../examples/pgm-inspect/README.md)
+built at `7a68473` with LLVM 23.1.6 and reported exactly
 `3x2\nmin 10\nmax 121\nhighlights 0\nmode 10\n` for the same complete file.
 All 31 proper prefixes and the suffixed file returned status 2 with no stdout.
 Each invocation received one complete file; this is not incremental behavior.
 The CLI distinguishes its own parse errors and accepts a different depth range;
 we did not match its diagnostics to Wuffs' status codes.
 
-**Intended Vero:** the [incremental specimen](../../../docs/specimens/incremental-pgm/README.md)
+**Current streaming Vero:** the [stdin CLI](../../../examples/pgm-inspect/README.md#read-p5-in-chunks)
+at `33e2724` agrees with the whole-file report on the fixture. The extracted
+scanner checks every split and proper prefix and returns any unread suffix
+offset. The CLI rejects a suffix before printing and uses actual EOF, not an
+empty chunk, to finish. See the [platform evidence](../../../docs/conformance.md#platform-evidence).
+This compares the input boundary, not full P5 compatibility or throughput.
+
+**Design specimen:** the [incremental specimen](../../../docs/specimens/incremental-pgm/README.md)
 folds chunks into a fixed histogram instead of writing a raster. It distinguishes
 first-image and exact-image callers without retaining a chunk borrow. It has not
 been run through Vero. The [comparison](../../contracts.md#whole-buffer-and-incremental-image-decoding)

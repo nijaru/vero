@@ -95,6 +95,8 @@ libraries; this is not a cross-compilation or portable binary packaging workflow
   after successful parsing. Formatting does not load imports.
 - build SOURCE [-o PATH] installs a native binary, default a.out.
 - run SOURCE -- ARGUMENTS builds/runs and forwards arguments and exit status.
+- inspect SOURCE shows the checked public interface; use `--decl NAME` for
+  a declaration or `--at LINE:COLUMN` on a file for a checked expression.
 - test runs the executable test modules declared by the project. Use
   `vero test --keep-going` to run all modules and see pass/fail totals, or
   `vero test --filter parser` to rerun modules with `parser` in their declared path.
@@ -109,8 +111,11 @@ internal boundaries; neither its Rust objects nor its ABI are language guarantee
 [Documentation index](docs/README.md) separates accepted design, implemented behavior,
 architecture, and qualification. The [roadmap](docs/roadmap.md) orders the breaking
 migration; [design witnesses](docs/design-witnesses.md) specify important composition
-outcomes, not delivered support or a soundness proof. CPU-first remains the records
-parser/query with bounded generic, lending, and resource witnesses. Design feedback
+outcomes, not delivered support or a soundness proof. The runnable CPU examples
+include [records and reports](examples/README.md#utf-8-records-and-numeric-report)
+and a [streaming P5 inspector](examples/pgm-inspect/README.md#read-p5-in-chunks).
+The [CPU/GPU compute specimen](docs/specimens/parallel-compute/README.md) describes
+a separate design target, not a runnable GPU workflow. Design feedback
 is most useful with a complete program, a realistic refactor, or a measured cost that
 exposes a trade-off. Neither the accepted design nor the current compiler establishes
 that Vero is optimal or superior to other languages.
