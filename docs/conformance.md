@@ -774,6 +774,7 @@ and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
+| Native Linux x86-64 | 32483df | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; fixed-topology route query |
 | Native Linux x86-64 | 33e2724 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stdin refill and incremental P5 inspection |
 | Native Linux x86-64 | 0a18f40 | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; stalled and sticky report drains |
 | Native Linux x86-64 | c77bbde | Stable 1.100.1 / 23.1.7 | Required gates in Debian 13/Podman on Fedora 44; explicit buffered report completion |
@@ -785,6 +786,16 @@ and both project workflows listed below.
 | Linux arm64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13 on OrbStack |
 | Native Linux x86-64 | 53bf5b5 | Stable 1.100.1 / 23.1.7 | Required gates and the same CLI checks in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At `32483df`, native Linux x86-64 passed 1,430 locked workspace tests per
+profile, strict workspace/runtime formatting and Clippy, and both profiles of
+the records and route-query CLI checks. The declared route test keeps its first
+path after the input ends, a second search runs, and the graph is replaced.
+The focused CLI and project test passed on macOS arm64. An independent
+exhaustive simple-path oracle matched 1,080 native CLI queries on 30 six-stop
+networks, including exact tie-breaking and unreachable status. No compiler,
+standard library, or runtime code changed. Full macOS and Linux arm64 suites
+and Miri were not rerun.
 
 At `33e2724`, native Linux x86-64 passed 1,429 locked workspace tests per
 profile, strict workspace/runtime formatting and Clippy, and both profiles of
