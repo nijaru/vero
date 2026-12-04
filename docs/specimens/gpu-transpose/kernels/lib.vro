@@ -1,0 +1,43 @@
+import std.gpu
+import std.compute.DeviceSpan
+
+pub const width: int = 5
+pub const height: int = 3
+pub const side: int = 2
+
+pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceSpan[f32]) {
+    for mut x in grid.partition(mut xs) {
+        x = x * x
+    }
+}
+
+pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceSpan[f32]) {
+    let block = grid.block()
+    let (bx, by) = block.index()
+    # Whole extra groups can leave before any collective.
+    if bx > (width - 1) / side or by > (height - 1) / side {
+        return
+    }
+    let (lx, ly) = block.lane()
+    let tile = block.tabulate(|r, c| {
+        let row = by * side + int.from(r)
+        let col = bx * side + int.from(c)
+        let index = row * width + col
+        if row < height and col < width and index < src.len() {
+            src[index]
+        } else {
+            0.0
+        }
+    })
+
+    # Every lane finishes reading the tile before the global-store phase.
+    let value = tile[lx][ly]
+    block.sync()
+
+    let row = bx * side + int.from(ly)
+    let col = by * side + int.from(lx)
+    let index = row * height + col
+    if row < width and col < height and index < dst.len() {
+        dst[index] = value
+    }
+}

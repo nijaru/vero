@@ -2,140 +2,163 @@
 
 ## Lexical structure and layout
 
-Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and underscores, not starting with a digit. Capitalization has no lookup meaning. Keywords and primitive spellings are reserved.
-`some` introduces an inline bounded parameter and `comptime` introduces a
-static branch or loop. Their rules are in [Chapter 5](05-generics-and-traits.md).
-`defer` introduces a lexical cleanup statement, defined in [Chapter 4](04-control-and-errors.md#late-use-lexical-defer).
-`ensures` is a contextual keyword in a signature after the result type and
-any `where` clause. See [transfer summaries](02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries).
+Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
+underscores. The first character must be a letter or underscore. Keywords and
+primitive type spellings are reserved. `#` starts a comment through the end of
+the line. Braces delimit blocks. Indentation is formatting.
 
-Origin tokens use an apostrophe followed by an identifier, as in `'a` or
-`'static`. In type syntax these tokens denote origins. A declaration such as
-`'outer: loop { ... }` uses the same token shape for a loop label, resolved
-in the label namespace. `'_` requests local origin inference.
+A newline or semicolon separates statements. A newline continues a statement
+when the parser still needs part of it, such as an operand after a trailing
+operator or a closing delimiter in a parenthesized expression. A newline
+before `else` continues a `let ... else` declaration. Apostrophe-prefixed
+identifiers name loop labels in declarations and labeled transfers.
 
-- **Comments:** `#` line comments only; there are no block comments.
-- **Blocks and statements:** Braces delimit blocks; indentation is purely formatting. Newlines or semicolons separate statements. A newline ends a completed expression except when continued by an incomplete trailing binary operator or a leading `|>` pipe stage on the next line. A `let ... else` declaration may span a newline immediately before `else`.
-- **Tail values:** A final expression before `}` without a trailing semicolon yields the block's value; a trailing semicolon discards it subject to `@must_use` and unused-value diagnostics.
-- **Formatting invariance:** Whitespace and line-wrapping edits that preserve statement boundaries never change evaluation order, ownership, or destruction timing.
-- **Attributes:** Closed `@name` / `@name(...)` attributes precede `pub` when present. Unknown, malformed, duplicate, or misplaced attributes diagnose. Supported baseline attributes are `@derive(...)` and `@must_use`.
+A final expression without a terminating semicolon gives its block that
+value, even when `}` is on the next line. A semicolon discards the expression
+value subject to unused-value checks. A block without a tail expression has
+value `()` on fallthrough. Formatting that preserves tokens and statement
+boundaries preserves evaluation order, ownership, and cleanup.
+
+Attributes precede the declaration's visibility modifier if present. The
+attribute set is closed. `@derive(...)` requests supported structural
+implementations and `@must_use` requires acknowledgment of a value
+when it would otherwise be discarded. Unknown, duplicate, malformed, and
+misplaced attributes are errors.
 
 ## Operator precedence
 
-From highest to lowest:
+The highest precedence is first.
 
-1. Postfix calls `f(...)`, field/tuple selection `.name` / `.0`, indexing `a[i]`, dereference `p.*`, propagation `?`
-2. Tight prefix `-`, `~`, `ref`, `mut`, `move`
-3. Multiplicative `*`, `/`, `%`
-4. Additive `+`, `-`
-5. Shifts `<<`, `>>`
-6. Bitwise `&`, `^`, `|`
-7. Comparisons `==`, `!=`, `<`, `<=`, `>`, `>=` (non-chaining)
-8. Logical `not`
-9. Short-circuit `and`
-10. Short-circuit `or`
-11. Ranges `..`, `..=`
-12. Lexical recovery `catch`
-13. Explicit-slot pipe `|>`
+| Level | Operators and forms |
+| --- | --- |
+| Postfix | Call `f(...)`, field `.name`, tuple element `.0`, index `[i]`, propagation `?` |
+| Prefix | `-`, `~`, `mut`, `take` |
+| Multiplicative | `*`, `/`, `%` |
+| Additive | `+`, `-` |
+| Shift | `<<`, `>>` |
+| Bitwise AND | `&` |
+| Bitwise XOR | `^` |
+| Bitwise OR | `\|` |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Logical negation | `not` |
+| Short-circuit conjunction | `and` |
+| Short-circuit disjunction | `or` |
+| Range | `..`, `..=` |
+| Recovery | `catch` |
 
-Postfix operations chain left to right. `self.*.next()` calls `next` on the
-selected referent, `a.* + b.*` adds the selected values, and `mut p.*` borrows
-the selected place exclusively. `.*` is one postfix operator.
-
-An ungrouped `catch` after a pipe stage handles that stage's result. To handle
-the result of the whole pipeline, group the pipeline before `catch`.
-
-`not a < b and ready` parses as `(not (a < b)) and ready`. Parenthesize `not` inside tighter operators (`a == (not b)`). Record literals in control-flow conditions/scrutinees must be parenthesized when `{` would open the control body.
+Postfix forms and repeated binary operators at the same level associate
+left to right. Prefix operators nest from the right. Comparisons and range
+operators require parentheses to combine at their own level.
+`not a < b and ready` means `(not (a < b)) and ready`.
+Parenthesize a record literal in a control head if its opening brace would
+otherwise start the body. Assignment and compound assignment are statements.
 
 ## Bindings and declarations
 
-- `let name = expr` introduces an immutable binding; `var name = expr` introduces a writable binding.
-- Local declarations require initializers. Module globals cannot be mutable.
-- Sequential shadowing creates a new binding identity after evaluating the initializer in the previous scope; it does not destroy the shadowed owner early.
-- Named functions declare parameter types and any non-`void` result type. An omitted result annotation on a free function, inherent method, or trait requirement declares `void` before body checking (never body-inferred). Trait implementation methods instead inherit omitted signature parts from their trait requirement.
-- `void` and `()` denote the same zero-sized `Copy` one-value type (`()` is its value; `return` without an operand returns `()`). `fnptr(void) -> void` takes one argument; `fnptr() -> void` takes none. `never` is the uninhabited type.
+`let x = expr` creates an immutable binding. `var x = expr` creates a
+mutable binding. Both require an initializer. A shadowing declaration
+evaluates its initializer in the previous scope and creates a new binding.
+The shadowed binding keeps its original cleanup position. The module has
+no mutable globals or executable top-level initializers.
 
-```vero
-pub const CAPACITY: int = 32
+| Declaration | Purpose |
+| --- | --- |
+| `struct`, `view struct`, `enum` | Nominal values and dependent aggregates |
+| `type` | Type alias |
+| `trait`, `impl` | Interface and implementation |
+| `fn`, `const fn` | Function and function eligible for constant evaluation |
+| `accessor` | User-defined yielding projection |
+| `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
+| `const` | Constant value |
+| `extern "C"` | C ABI declaration |
 
-pub struct Packet[T, const N: int] {
-    pub data: Array[T, N],
-}
+A named function declares its parameter types. An omitted result type
+declares `void` unless inherited from a trait requirement. `void` and
+`()` name the same one-value type, whose value is `()`. `never` is
+uninhabited. `Self` names the implementing type in a trait or impl.
+Independent bounds use `+` within a bound and commas between `where`
+predicates.
 
-pub enum Event[T] {
-    Empty,
-    One(T),
-    Named { item: T },
-}
+`accessor` declares a [yielding projection](02-ownership-and-borrowing.md#yielding-accessors).
+`yield` is contextual in accessor bodies.
 
-pub type Ref['a, T] = ref['a] T where T: 'a
+A method's first parameter is its receiver. Use `self` to read, `mut self`
+to change in place, and `take self` to consume. A receiver confined to
+named regions uses `read(r) self` or `mut(r) self`. It can declare both
+kinds of access, as in `mut(accounting) read(policy) self`.
+See [parameter intents and regions](02-ownership-and-borrowing.md).
 
-pub trait Source {
-    type Item
-    fn take(self: Self) -> Self.Item
-}
-
-pub struct Cursor['a, T] {
-    value: ref['a] T,
-}
-
-impl['a, T] Source for Cursor['a, T] {
-    type Item = ref['a] T
-    fn take(self) { self.value }
-}
-```
-
-- `pub` is optional. Struct fields have individual visibility; enum variants and their payloads inherit enum visibility; trait members inherit trait visibility.
-- `Self` names the lexical implementing type; `Env` names a closure's concrete environment type.
-- Bounds combine with `+`; independent `where` predicates are comma-separated.
-- Record construction supplies every field once; `Record { field }` abbreviates `Record { field: field }`. There is no record-update spread in the baseline.
-- Tuple/unit structs, associated constants, function overloads, nested named items, and user-defined unsized nominal structs are outside the baseline.
+Declarations are private to their module by default. `pub` exposes a
+declaration through the module's accessible import paths. Fields have
+individual visibility. Enum cases and trait members inherit the visibility
+of their declaration. Record construction supplies each field once,
+with `Record { field }` short for `Record { field: field }`.
 
 ## Modules, imports, and visibility
 
-A canonical directory is **one module**. All participating immediate `.vro` files in that directory share declarations, nominal ownership, and privacy. Subdirectories are separate modules.
-
-- **Build membership:** Ordinary `.vro` files in a module directory participate without a per-file manifest entry. Tests, target-specific sources, and generated files participate only under explicit build selection rules, never merely by appearing in the directory.
-- **File splitting:** Moving declarations between `.vro` files in the same directory preserves identity and visibility provided each file keeps its file-local imports. There are no executable top-level initializers or file-order dependencies.
+A canonical directory is one module. Participating immediate `.vro` files
+share module declarations and privacy. Subdirectories form separate
+modules. Ordinary source files participate automatically. Test,
+target-specific, and generated inputs follow explicit build selection.
+File order has no semantic effect.
 
 ```vero
 import std.io
 import std.collections.{Map, Set}
 import .records.Document as RecordDocument
 pub import .records.{Document, Rejected}
-import std.{io, io.Output}
 import "../codec" as codec
 ```
 
-- Unprefixed paths start at a declared logical root (`std`, a dependency root) or a bound module alias. One leading `.` selects the current module; each extra `.` selects its parent.
-- Quoted relative paths select source **directories** relative to the importing module directory (not the working directory and not individual `.vro` files). Their default alias is the final directory name unless `as` supplies one.
-- Ordinary `import` is file-local (or block-local inside a block). Module-level `pub import` exports an alias visible throughout the module and to external importers.
-- **Root export boundaries:** Within one build-declared source root, cooperating modules may import any directory in that root and its `pub` declarations. Across roots (e.g., external dependencies), access begins strictly at the dependency root's exported declarations and `pub import` routes; unexported internal directories cannot be imported by path.
-- Every canonical directory belongs to exactly one build root (after symlink canonicalization). Tools take root mappings from project/build configuration rather than guessing a Git root.
-- Module dependency cycles are allowed; pure alias cycles without a canonical declaration diagnose.
+An unprefixed import starts at a build-declared logical root or an imported
+module alias. One leading dot starts at the current module and each extra
+dot moves up one directory. A quoted relative import selects a directory
+relative to the importing module. Its default alias is the directory name.
+
+An ordinary import is file-local, or block-local inside a block. A
+module-level `pub import` makes the exported alias available to all files
+in the module and to importers with an accessible route to it. Moving
+a declaration to another file in the same module preserves its identity
+when its imports follow it.
+
+The build assigns each canonical directory to one source root. Within
+that root, code can import participating directories and their public
+items. Across roots, imports must enter through the dependency root's
+public declarations and re-exports. Relative imports obey the same
+boundary. Modules may import each other. Alias cycles without a
+canonical declaration are errors.
 
 ## Lookup, method resolution, and prelude
 
-- Lexical lookup selects the nearest binding, then checks its kind; wrong-kind lookup never falls back.
-- Origins have their own namespace. Bind and apply `'a` in brackets, including in `ref['a] T` and `mut['a] T`. Runtime bindings do not shadow origins.
-- Wildcard imports (`import mod.*`) are permitted but discouraged; explicit bindings beat wildcards and the prelude, and conflicting wildcard candidates diagnose on use.
-- **Method call `value.name(args)`:**
-  1. Inherent method on the receiver type wins.
-  2. Callable field on the receiver (`(value.name)(args)` forces field call).
-  3. In-scope trait method (prelude, current module, explicitly/wildcard-imported traits, declared bounds/supertraits). A module alias alone does not activate its traits.
-  - Lookup resolves before access/argument checking and never retries after a borrow or type error. Ambiguity requires qualification (`Trait.method(value, ...)`).
-- **Public reachability of private types:** Public signatures may expose values of a private nominal type. Callers may infer, carry, and use its public trait/inherent surface without gaining access to its private name, fields, or constructors. Construction checks both canonical constructor visibility and field visibility.
+Lexical lookup commits to the nearest binding before checking its kind
+and accessibility. Explicit bindings beat wildcard imports, which beat
+the prelude. Conflicting wildcard candidates are errors at use.
+
+For `value.name(args)`, lookup considers the following in order.
+
+1. An inherent method on the receiver type.
+2. A callable field. `(value.name)(args)` explicitly calls the field.
+3. A method of an in-scope trait, including declared bounds and their
+   supertraits. A module alias alone brings none of its traits into scope.
+
+Resolution commits before visibility, access intent, and argument checks.
+An error after selection cannot trigger fallback. Qualification such as
+`Trait.name(value, ...)` resolves trait ambiguity. Callers may carry
+inferred values of private nominal types and use their public interfaces.
+Naming and construction still require the relevant visibility.
 
 ### Shadowable prelude
 
-The fixed prelude exports these standard identities.
+- Traits and control: `Copy`, `Clone`, `TryClone`, `Drop`, `Each`,
+  `Control`, `Send`, `Share`, `Transfer`, `Equal`, `Order`, `Hash`,
+  `Debug`, `Display`.
+- Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
+  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Map`, `Set`, `Arena`,
+  `Pool`, `Id`, `Table`, `TableSpan`, `MutTableSpan`.
+- Sharing and synchronization: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`.
+- Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,
+  `SliceError`, `NumericError`, `AllocationError`.
+- Functions: `drop`, `replace`, `swap`, `assert`, `print`, `print_to`,
+  `print_or_exit`, and the scalar helpers `min` and `max`.
 
-- **Traits & markers:** `Copy`, `Clone`, `TryClone`, `Drop`, `Sized`, `Uninhabited`, `Send`, `Share`, `Transfer`, `Equal`, `Order`, `Hash`, `Debug`, `Display`, `Iterator`, `IntoIterator`, `Lender`
-- **Data & containers:** `Option` (`Some`, `None`), `Result` (`Ok`, `Err`), `Array`, `Box`, `List`, `Slice`, `Shared`, `Weak`, `Arc`, `BorrowCell`, `Mutex`, `Atomic`, `Bytes`, `ByteView`, `ByteViewMut`, `Text`, `TextBuilder`, `TextView`, `Utf8Error`, `SliceError`, `NumericError`, `AllocationError`
-- **Functions:** `drop`, `replace`, `swap`, `assert`, `print`, `print_to`, `print_or_exit`
-
-Operator traits (`Add`, `Try`, `FromResidual`, `ControlFlow`, `CheckedAdd`, etc.) live in `std.ops`.
-
-`Transfer` is a structural representation bound for compute boundaries. Its
-proof rules belong to [Chapter 8](08-concurrency-and-compute.md#memory-spaces-and-transfer). Standard
-library API details and naming conventions are in [the library reference](../stdlib.md).
+See [standard library APIs and conventions](../stdlib.md).

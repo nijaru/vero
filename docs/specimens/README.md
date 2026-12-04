@@ -1,0 +1,29 @@
+# Clean-Slate Vero specimens
+
+Six complete programs exercise the language and library together. Each
+directory is an entry module. Subdirectories contain the imported modules
+for that program. These are source-level design witnesses for the
+[Clean-Slate specification](../spec/README.md). The paused compiler does
+not qualify them.
+
+| Program | What it does |
+| --- | --- |
+| [Fixed page](fixed-page/README.md) | Decode a bounded binary page into a view of caller storage. |
+| [Log aggregator](log-aggregator/README.md) | Tally two files concurrently and recover from refused batch growth. |
+| [Request arena](request-arena/README.md) | Reclaim a request tree in bulk and walk a cyclic graph by ID. |
+| [Streaming processor](streaming-processor/README.md) | Scan refillable input, charge separately, and resume interrupted output. |
+| [Physics table](physics-table/README.md) | Advance columnar rows and compute velocity statistics across targets. |
+| [GPU transpose](gpu-transpose/README.md) | Tile a rectangular matrix and wait for asynchronous readback. |
+
+## Cross-module soundness gates
+
+1. [Scoped visits](streaming-processor/README.md#gate-1-scoped-visits) let a
+   continuation read a line and retain an owned projection. A visit's view
+   cannot survive the producer's next step.
+2. [Projected updates](log-aggregator/README.md#gate-2-projected-updates)
+   release the map entry exactly once when `?` leaves its body.
+3. [Regional captures](streaming-processor/README.md#gate-3-regional-captures)
+   use public method footprints to prove concurrent writes to private fields
+   are disjoint.
+4. [Device completion](gpu-transpose/README.md#gate-4-device-completion)
+   protects a borrowed host buffer until readback reaches quiescence.

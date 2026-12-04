@@ -111,8 +111,9 @@ cargo run --locked -- run examples/fixed-page/main.vro
 
 The driver exits zero with no output. It demonstrates the fixed-buffer decoder
 and a reusable traversal with a capturing predicate. The
-[page-parser design specimen](../docs/specimens/fixed-page/README.md) also has
-stateful predicates and a generic error type that are not part of this example.
+[Clean-Slate fixed-page specimen](../docs/specimens/fixed-page/README.md)
+focuses on view dependencies, validation, and the caller’s ability to reuse
+its page after the view ends.
 
 ```sh
 cargo run --locked -- run examples/fixed-page/diagnostic.vro

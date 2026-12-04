@@ -4,7 +4,7 @@ Fifteen full ports run the same records and streaming CLI observations.
 Seventeen focused probe entries isolate decisions such as lending, exact
 write progress, and device residency. Start with the program that exercises
 the behavior in question, then read the [comparative evidence](contracts.md)
-alongside the [Vero V2 specification](../docs/spec/README.md) and
+alongside the [Clean-Slate specification](../docs/spec/README.md) and
 [standard library reference](../docs/stdlib.md).
 
 ## Run the comparisons
@@ -49,9 +49,9 @@ The [records guide](../examples/README.md#records-parser-and-queries) owns
 the input grammar. The CLI adapter caps records at 1 MiB plus one sentinel
 byte and uses stderr for parse diagnostics. [Cases](cases.json) define
 bytes, exit status and JSON fields, including a closed stdout socket.
-The [streaming specimen](../docs/specimens/streaming-pipeline/README.md)
-defines the reusable scratch buffer, bounded store, short writer, actual
-refused lease identity, and separate completion retry.
+The pipeline cases track scratch reuse, refused item identity, short writes,
+and completion retry. The [streaming processor](../docs/specimens/streaming-processor/README.md)
+is a Clean-Slate design program. The cases exercise the older comparison CLI.
 
 ## Read the implementations
 
@@ -104,27 +104,29 @@ the executable or checker route, or for the source review in Clean's case.
 
 ## Compare by workload
 
-| Caller change | Where to compare |
+| Clean-Slate program | Related evidence |
 |---|---|
-| Return a selected frame, then retry after a rejection | [Returning filter](contracts.md#rust-nll-and-the-returning-filter) |
-| Reload a document or edit a query while retained results survive | [Reload](contracts.md#native-reloadcache-controls), [lazy preview](contracts.md#lazy-selection-and-retained-rows) |
-| Resume a partial write and handle a separate flush failure | [Writer invariants and schedules](contracts.md#writer-progress-invariants-and-native-schedules) |
-| Skip a rejected log file or continue an interrupted policy batch | [Batch and policy controls](contracts.md#stored-runtime-policy-composition) |
-| Open up a handler registry to independent providers | [Synchronous event composition](contracts.md#synchronous-event-composition) |
-| Keep intermediate device storage across passes | [Compute and targets](contracts.md#concurrency-compute-and-targets) |
+| [Fixed-page parser](../docs/specimens/fixed-page/README.md) | [Retained rows and source validity](contracts.md#lazy-selection-and-retained-rows) |
+| [Log aggregator](../docs/specimens/log-aggregator/README.md) | [Writer progress](contracts.md#writer-progress-invariants-and-native-schedules) and [batch recovery](contracts.md#stored-runtime-policy-composition) |
+| [Request arena](../docs/specimens/request-arena/README.md) | [Refusal and ownership](contracts.md#actual-owner-refusal) |
+| [Streaming processor](../docs/specimens/streaming-processor/README.md) | [Returning-filter controls](contracts.md#rust-nll-and-the-returning-filter) and [synchronous providers](contracts.md#synchronous-event-composition) |
+| [Physics table](../docs/specimens/physics-table/README.md) | [Generic checking and layout](contracts.md#generics-lending-callables-and-erasure) |
+| [GPU transpose](../docs/specimens/gpu-transpose/README.md) | [Placement and completion](contracts.md#concurrency-compute-and-targets) |
 
 ## Select reference models
 
-For a design question, start with the [evidence by axis](contracts.md) and
-follow its local controls and upstream sources. Use a matched caller and
-compare what it can retain, reuse or recover. [Jai](jai/README.md) adds a
-source-only Campfire review and documents the separate prebuilt binary route.
+For ownership and views, compare Hylo's scoped projections, Mojo 1.x origins,
+Rust loans, Swift 6.2 non-escapable spans, and Goose's draft root and storage
+rules. Bend 2 isolates reusable versus affine values. For runtime and target
+boundaries, compare Zig's explicit resource policy, Go's concurrency model,
+and C++/CUDA's launch and completion contracts.
+[Contract analysis and primary sources](contracts.md)
 
 ## Evidence limits
 
-A shared pass establishes adapter observations for the recorded routes.
-The runner does not inject native OOM or exercise destruction of a held success
-resource during failed completion. Focused passes apply only to their own
-routes. The full intended V2 pipeline, general soundness, durable output,
-and authoring or performance comparisons remain outside these results.
+Shared passes establish the recorded adapter observations. Focused probes
+qualify only their recorded routes. Goose is a draft source review. The Swift
+port uses a separate toolchain from the Swift 6.2 language comparison, and the
+C++23 port exercises CPU code. Native OOM and disposal of a held success
+resource during failed completion remain outside the shared cases.
 [Evidence boundaries](contracts.md#scope-and-evidence-boundaries)

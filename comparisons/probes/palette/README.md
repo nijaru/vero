@@ -2,8 +2,9 @@
 
 Both controls construct a 256-entry grayscale table, snapshot it, then change
 entry zero in the original. Indexing the snapshot must still compute `255 - x`
-for every byte, including zero and 255. The [Vero design caller](../../../docs/specimens/parallel-compute/README.md#reuse-a-palette-across-two-renders)
-keeps lookup and placement separate without publishing the callback's fields.
+for every byte, including zero and 255. Clean-Slate separates capture
+ownership from placement and transfer.
+[Memory spaces and transfer](../../../docs/spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
 
 - [Mojo 1.2.0](palette.mojo) uses a fixed `Array[UInt8, 256]`, explicit `.copy()`,
   and an ordinary read-only helper. All 256 indices and the source edit passed

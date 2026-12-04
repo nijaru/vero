@@ -1,0 +1,55 @@
+import std.collections.EachStream
+import std.io.{File, IoError}
+
+pub struct Processor {
+    scanned_bytes: int,
+    charged: int,
+    threshold: int,
+
+    region input { scanned_bytes }
+    region accounting { charged }
+    region policy { threshold }
+}
+
+impl Processor {
+    pub fn new(threshold: int) -> Processor {
+        Processor { scanned_bytes: 0, charged: 0, threshold }
+    }
+
+    pub fn scan(mut(input) read(policy) self, path: Str) -> ! IoError {
+        var file = File.open(path)?
+        defer { let _ = file.close() }
+        var lines = file.lines()
+        self.scanned_bytes = measure(mut lines, self.threshold)?
+    }
+
+    pub fn charge(mut(accounting) read(policy) self, amount: int) {
+        if amount >= self.threshold {
+            self.charged += amount
+        }
+    }
+
+    pub fn totals(self) -> (int, int) {
+        (self.scanned_bytes, self.charged)
+    }
+}
+
+pub fn measure(mut lines: some EachStream[Str, IoError], threshold: int) -> int ! IoError {
+    var retained: Str = ""
+    var first = 0
+    let _ = lines.find(
+        |line| line.as_bytes().len() >= threshold,
+        |line| {
+            first = line.as_bytes().len()
+        },
+    )?
+    let second = lines.find_map(|line| {
+        let size = line.as_bytes().len()
+        if size >= threshold { .Some(size) } else { .None }
+    })?
+    assert(retained.as_bytes().len() == 0)
+    if let .Some(size) = second {
+        return first + size
+    }
+    first
+}

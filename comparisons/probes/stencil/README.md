@@ -2,9 +2,9 @@
 
 [Current Vero](current.vro) uses two CPU arrays and a checked slice helper.
 [Swift/Metal](stencil.swift) uses the same three-neighbor sum with two device-private,
-hazard-tracked buffers. Neither program uses Vero GPU code. The
-[design specimen](../../../docs/specimens/parallel-compute/README.md#two-resident-stencil-passes)
-asks which owners a paired job carries through admission and completion.
+hazard-tracked buffers. The Clean-Slate
+[dependent-pass contract](../../../docs/stdlib.md#owned-submission-and-dependent-passes)
+defines the intended ownership and completion rules for such a sequence.
 
 The small fixture maps `[1, 2, 4, 8]` through `[3, 7, 14, 12]` to
 `[10, 24, 33, 26]`, with zero outside the row at **each** pass. The current

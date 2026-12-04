@@ -1,414 +1,415 @@
-# V2 design witnesses
+# Clean-Slate Vero design witnesses
 
-Each control changes one property of a program and checks the resulting
-acceptance, diagnostic, or observable trace. Fragments use
-[V2 syntax](spec/README.md) and assume the surrounding setup described in the
-text. The [specimens](README.md#contract-topics-and-combined-programs) provide
-complete workflows. The [specification](spec/README.md) and
-[standard library](stdlib.md) own the contracts.
+Each control states a required checker or runtime outcome. Snippets isolate
+the decisive edit. Named test helpers have the effects described alongside
+the control.
 
-## Reference acquisition and call preparation
-
-Use a fresh setup for each row. The descriptor slot is writable so both
-borrowing the slot and rebinding it can be tested.
+## Read, mutate, or transfer
 
 ```vero
-struct Stats { count: int }
-
-fn tick(stats: mut Stats) { stats.count += 1 }
-fn forward[P](value: P) -> P { value }
-
-fn twice() -> int {
-    var first = Stats { count: 0 }
-    var stats = mut first
-    tick(stats)
-    tick(stats)
-    stats.count
-}
-```
-
-| Change | Expected distinction |
-|---|---|
-| Keep both `tick(stats)` calls | Accept and return 2. Each known exclusive input temporarily lends a child. |
-| Replace the first with `tick(mut stats.*)` | Same result. The child is explicit. |
-| Use `drop(forward(mut stats.*))` before the second call | Accept. The unconstrained helper acquires the child and its disposal frees the parent. |
-| Use `drop(forward(stats))` before the second call | Reject the second call. The unconstrained input acquired the descriptor. |
-| Use `tick(mut stats)` | Reject the nested type `mut mut Stats`. At a matching nested input, a write through one `.*` can rebind the descriptor. |
-| Use `tick(move stats)` before the second call | Reject the second call. Explicit transfer overrides call-site reborrowing. |
-| Use `let saved: mut Stats = stats` before the second call | Reject the second call. A local type annotation keeps value acquisition. |
-
-For a retained-child control, return `mut stats.count` from a known exclusive
-input and keep that child live past another `tick(stats)`. Reject the overlap
-and identify the live child. End its access before the second call to accept.
-For a scalar descriptor `p: mut int`, compare `p.* += 1` with `p += 1`.
-The latter selects no referent operator.
-
-At an immediate call `update(stats, stats.count)`, a known `mut Stats`
-first input can reserve access while the second argument reads an independent
-scalar. Replace the scalar with an access the callee could retain, including
-`ref stats` at a matching input, to reject activation. If the second argument
-instead propagates an error with `?`, the callee is skipped and the abandoned
-reservation ends before a deferred access to `stats`. Any completed second-
-argument effects remain visible.
-
-[Acquisition and call preparation](spec/02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing)
-
-## Output-origin elision
-
-Give the same implementation the following two signatures in separate checks.
-The index owns bytes, and the body returns its byte view or the supplied static
-fallback. The key is used only for comparison.
-
-```vero
-fn find(index: ref Index, key: ByteView, fallback: ByteView['static])
-    -> Option[ByteView]
-
-fn find['a](index: ref['a] Index, key: ByteView, fallback: ByteView['static])
-    -> Option[ByteView['a]]
-```
-
-- Reject the first signature as ambiguous even when the body always returns
-  the fallback. The index and key supply two distinct non-static candidates.
-- Accept the second. Return the key's view instead to reject unless the
-  declared domain also lets it supply `'a`.
-- Remove the key from the first signature and accept the index's sole
-  non-static origin. Keep the static fallback in the call in both cases.
-- Hoist the caller's returned view beyond a short-lived key and verify that it
-  remains usable while the index lives. Replacing the index with a
-  full-expression temporary must prevent that escape.
-
-[Output-origin elision](spec/02-ownership-and-borrowing.md#output-origin-elision)
-
-## Named regions and whole-owner access
-
-Use an input view that remains live through a stats update, on both owned
-storage and an existing exclusive descriptor. For example:
-
-```vero
-pub struct Reader {
-    source: List[u8],
-    calls: int,
-
-    pub region input { source }
-    pub region accounting { calls }
-}
-
-impl Reader {
-    pub fn bytes['a](self: mut['a](input) Self) -> mut['a] Slice[u8] {
-        self.source.view_mut()
+fn resize(mut items: List[int], n: int) {
+    if n > 0 {
+        items.push(n)
     }
+}
 
-    pub fn count(self: mut(accounting) Self) { self.calls += 1 }
+fn dispose(take items: List[int]) {
+    drop(take items)
+}
+
+fn example() {
+    var items = List[int].new()
+    let n = items.len()
+    resize(mut items, n)
+    dispose(take items)
+    dispose(List[int].new())
 }
 ```
 
-- While the returned view has a later use, accept `reader.count()`. Reject
-  whole-owner shared and exclusive borrows, movement, replacement, and drop.
-  End the view's access and repeat the whole-owner operations.
-- Change `bytes` to a shared regional borrow. With the view still live,
-  whole-owner shared access coexists, and whole-owner exclusive access rejects.
-- Make `count` read `self.source` or pass a whole `self` to a helper. Reject
-  in the method body even when all callers currently have full authority.
-- Move accounting fields within the private representation while preserving the
-  published region and marker facts. A separately checked caller should need
-  no new rights or field knowledge.
+- **Accept** reading the length into a local and transferring a fresh list
+  without `take`. A named value with a proved `Copy` type can also fill a
+  consuming parameter without `take` and remains available to the caller.
+- **Reject** `resize(items, n)`, `dispose(items)` for a named affine list,
+  and any read after the transfer. Last use still needs `take` at the call.
+- **Reject** `resize(mut items, items.len())`. The first argument already
+  holds exclusive access. Accept `resize(n: items.len(), items: mut items)`,
+  which reads the length first. Named arguments follow written order.
+- **Accept** a later argument's `?` leaving before invocation. Release
+  acquired loans and drop prepared owners in reverse acquisition order
+  before crossed lexical cleanup. Earlier transfers stay completed.
 
-[Named disjoint regions](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing) ·
-[Streaming pipeline](specimens/streaming-pipeline/README.md)
+[Three parameter intents](spec/02-ownership-and-borrowing.md#three-parameter-intents)
 
-## Outcome-conditioned retention and public splits
-
-Force `try_push` to accept or refuse an affine descriptor into an empty
-`List[mut int]`. Keep the list live through a later append and use independent
-backing for that append. In the refusal run, match after moving the entire
-result and keep the error's actual owner observable.
+## Returned views keep their backing dependency
 
 ```vero
-var count = 0
-var other = 0
-var items: List[mut int] = List.new()
-let attempt = items.try_push(mut count)
-let moved = move attempt
-match moved {
-    .Ok(()) => {}
-    .Err(refusal) => {
-        refusal.item.* += 1
-        drop(move refusal)
-        count += 1
-        items.push(mut other)
+fn decode(bytes: Span[u8]) -> Str ! Utf8Error from bytes {
+    Str.try_from_bytes(bytes)?
+}
+
+fn suffix(text: Str) -> Str from text {
+    text.slice(1..)
+}
+```
+
+- **Accept** decoding a byte list's span, passing the result through
+  `suffix`, and using the suffix after the intermediate bindings end.
+  The span borrows the list's storage. The wrapper forwards the existing
+  dependency through the view parameter.
+- **Reject** changing the viewed bytes or clearing, replacing, moving, or
+  destroying the list before the last suffix use. Accept those operations
+  after that use if no other loan survives. A disjoint field can still change.
+- **Reject** returning a view of storage owned by a callee-local binding.
+  A `from` clause cannot extend its storage. With competing eligible inputs,
+  declare the source and verify every returning path against it.
+- **Reject** storing `Some((view, 1))` in a list, a detached task, or an
+  escaping closure. A local `view struct` can carry the dependency. Copying
+  the descriptor or forwarding it through a generic helper keeps it.
+- **Accept** using the backing owner in a `.None` arm once the only possible
+  dependent result is proved absent.
+
+[Dependent views](spec/02-ownership-and-borrowing.md#dependent-views) ·
+[Fixed-page parser](specimens/fixed-page/README.md)
+
+## Gate 1: Refillable Each visits
+
+Apply all four forms to sources implementing the trait selected by the loop head.
+
+| Loop head | Accept | Reject |
+|---|---|---|
+| `for x in xs` | Read each stable item through `Each`. | Move an affine element out of the borrowed source. |
+| `for mut x in xs` | Update the yielded place through `EachMut`. | Access an overlapping place through the source during the visit. |
+| `for x in take xs` | Use `EachTake` to keep an owned item and break. Drop each item in the unvisited suffix once. | Read the transferred source after the loop. |
+| `for x in mut reader` | Use an `EachStream` view before advancing the reader. | Save the view for an outer use across visits. |
+
+Compare searches over the same refillable line producer.
+
+- **Accept** `find(is_match, |line| { report_line(line) })` when
+  `report_line` uses the line within the visit. Accept `find_map` returning
+  `Some(Text.from(line))` on a match. Searching again starts immediately
+  after the previous match, with unread buffered lines intact. Producer
+  errors remain visible.
+- **Reject** `find_map` returning `Some(line)` or saving that view through a
+  captured outer place. Reject a returning `find(pred)` on the refillable
+  producer. A stable collection may lend the matched place from an
+  accessor or return an actual dependent view as `Option[View] from self`.
+- **Accept** a failing `?` in a loop body when its error is independent of
+  the visit. Protect the error, run visit cleanup, stop further visits, and
+  finish producer cleanup before resuming the exit. A pending stop cannot
+  be replaced by a new traversal error.
+- **Reject** continuing to `visit` or failing after a callback returns
+  `.Stop`, including by calling a helper that does either.
+
+[Scoped iteration](spec/05-generics-and-traits.md#scoped-iteration) ·
+[Streaming processor](specimens/streaming-processor/README.md)
+
+## Gate 2: Early exit through a yielded map entry
+
+Here `check_total(int) -> void ! CountError` can fail after a write.
+`Key` is a storage-eligible type implementing `Equal` and `Hash`.
+The recording helpers return `void`.
+
+```vero
+fn update(mut map: Map[Key, int], k: Key) -> void ! CountError {
+    defer record_attempt()
+    if let mut v = map.entry(k) {
+        defer record_total(v)
+        v += 1
+        check_total(v)?
     }
 }
 ```
 
-| Mutation | Expected distinction |
-|---|---|
-| Run the refusal arm as written | Accept. The matched list has its old contents and capacity. The returned item is the original and its disposal ends its access. |
-| Write `count` before the last read through `refusal.item.*` | Reject the conflicting write while the returned item remains live. |
-| Add a use of the list after a direct `count` write on success | Reject. The list can retain access. |
-| Seed the list with the tested loan before a different insertion | Refusal preserves that old loan. It cannot make the old backing writable. |
-| Discard or overwrite the unrefined result | Join the possible list states before later reuse. Disposing of the error carrier alone cannot release a possible list loan. |
-| Carry the unrefined result across a loop back edge, then test it | The next iteration uses the joined state. Its match cannot recover the expired correlation. |
-| Erase precise carrier identity through an unknown index | Use the conservative join, even if a later runtime index happens to recover the same value. |
-| Establish a pattern and then fail its guard | The failed guard alone cannot eliminate the result's variant. |
-| Add independent results whose combined histories would prove a write | Use joined facts for the interaction. Stress increasing call and loop counts without enumerating combinations. |
+- **Accept** a hit followed by failure. Preserve the increment, protect
+  the error, run the body defer with the updated value, end child loans,
+  resume accessor cleanup exactly once, and run the outer defer.
+- **Accept** a miss skipping body effects, including defer registration.
+  A successful hit also ends the projection before outer reuse.
+- **Reject** growing the map during the body or returning a view of the
+  yielded value in an outgoing payload. Repeat the control with a yielding
+  accessor and its caller in different modules.
 
-Repeat through an imported third-party `push_or_return` with this public
-signature and a body forwarding `dst.try_push(move item)`:
+Repeat the test with the accessor defined in an imported module. Here
+`record_release` returns `void` and records one release.
 
 ```vero
-pub fn push_or_return[T](dst: mut List[T], item: T)
-    -> Result[void, alloc.PushError[T]]
-ensures {
-    .Ok => retains(dst.*, old(dst.*), item)
-    .Err => retains(dst.*, old(dst.*)), returns(result.item, item)
+pub struct Slot {
+    enabled: bool,
+    value: int,
+}
+
+impl Slot {
+    pub accessor entry(mut self) -> mut int {
+        if self.enabled {
+            defer record_release()
+            yield mut self.value
+        }
+    }
 }
 ```
 
-The moved-result caller should get the same refinement. Remove the public
-summary and require the conservative interface result. Add an exit cleanup
-that changes continuing retention beyond the published bound and reject the
-promise at the definition.
-
-For disjointness, forward `split_at_mut` through a separate library:
-
 ```vero
-pub fn halves['a, T](parts: mut['a] Slice[T], mid: int)
-    -> (mut['a] Slice[T], mut['a] Slice[T])
-ensures {
-    split(parts.*, result.0, result.1)
-} {
-    parts.split_at_mut(mid)
+fn update_slot(mut slot: Slot) -> void ! CountError {
+    defer record_attempt()
+    if let mut v = slot.entry() {
+        defer record_total(v)
+        v += 1
+        check_total(v)?
+    }
 }
 ```
 
-Pass both returned children to one call that writes through both. Repeat
-after moving the pair and projecting its fields. Check a zero-length endpoint
-by passing both children to a callee that checks bounds before writing.
-Access to the whole parent remains blocked while the children retain access.
-Removing the public split loses the pair proof. Origin names alone cannot
-prove it. Separate split calls give no proof about children from different pairs.
+- **Accept** an enabled slot whose check fails after the increment.
+  The trace records the updated total, one release, then the attempt.
+  The caller can borrow the slot again and observe the increment.
+- **Accept** a disabled slot recording only the outer attempt.
+- **Reject** passing the entire slot to a mutating helper while `v`
+  is still needed or propagating a payload that borrows `v`.
 
-[Bounded analysis and summaries](spec/02-ownership-and-borrowing.md#bounded-loan-analysis) ·
-[Public splits](spec/02-ownership-and-borrowing.md#public-disjoint-splits)
+[Yielding accessors](spec/02-ownership-and-borrowing.md#yielding-accessors) ·
+[Map entries](stdlib.md#map-entries) ·
+[Log aggregator](specimens/log-aggregator/README.md)
 
-## Late-use defer
+## Gate 3: Regional access through task drain
 
 ```vero
-fn reset_at_exit(count: mut int) {
-    defer { count.* = 0 }
-    let child = mut count.*
-    child.* += 1
+struct Ledger {
+    balance: int,
+    limit: int,
+    events: int,
+
+    region accounting { balance }
+    region policy { limit }
+    region audit { events }
 }
-```
 
-- The temporary child ends before the deferred write. Return `ref count.*`
-  with the same registration to reject: the outgoing value protects the
-  referent before cleanup. Use a typed residual or loop break value carrying
-  the same access to exercise the other exits.
-- Register use of an affine owner, then move it on just one path that reaches
-  the defer. Reject against that exit. Restore the slot on every moved path
-  before cleanup to accept. An exit before registration runs no body.
-- Register with a writable owner slot, replace its value, then shadow the
-  name. Observe destruction of the old value on assignment and deferred use
-  of the replacement. The shadow is a separate binding.
-- Register two bodies around a declaration with observable destruction.
-  Fallthrough, `return`, `?`, `break`, and `continue` should all honor the same
-  reverse registration and declaration order on crossed blocks. Count a new
-  registration per iteration. Trap during the later entry stops the trace.
-- Register `defer { lease.release() }` against a live lease, then reborrow its
-  item temporarily. Accept when that child ends before exit. Keep a conflicting
-  child in the outgoing value to reject. On success the call can publish the
-  item's loan into the pool and the caller must account for that survivor.
+impl Ledger {
+    fn charge(mut(accounting) read(policy) self) {
+        if self.balance < self.limit {
+            self.balance += 1
+        }
+    }
 
-Use this scope pair with a task that keeps exclusive access until drain. A
-jointly observed trace must put task cleanup before the outer deferred write.
+    fn record(mut(audit) self) {
+        self.events += 1
+    }
+}
 
-```vero
-fn reset_after_task(count: mut u32) -> Result[void, SpawnError] {
-    defer { count.* = 0 }
+fn process(mut ledger: Ledger) -> void ! SpawnError {
     scope s {
-        let child = mut count.*
-        s.spawn(consume fn[move child]() { child.* = 1 })?
+        s.spawn(|| { ledger.charge() })?
+        s.spawn(|| { ledger.record() })?
     }
-    Ok(())
 }
 ```
 
-Move the registration inside `scope`, before spawning, to reject against the
-admitted task. Dropping an observation ticket leaves the same conflict.
-Explicitly join before the inner deferred use to accept when the join proves
-the loan has ended. Repeat on propagation out of the scope after admission.
+- **Accept** concurrent tasks over these disjoint footprints. If the second
+  spawn refuses, drain the first before the caller can reuse the ledger.
+- **Reject** omitting `read(policy)` even when a helper reads the limit on
+  `charge`'s behalf. Reject replacing `record` with a policy writer while
+  the task's policy read stays protected.
+- **Accept** another shared read of policy while the task holds a policy
+  read. Reject parent access overlapping a task write, whole-receiver
+  transfer, or conflicting scope-local cleanup. Accept reuse after drain,
+  including from an outer defer. Dropping the ticket keeps the protection.
 
-[Late-use lexical defer](spec/04-control-and-errors.md#late-use-lexical-defer) ·
-[Scope cleanup](spec/04-control-and-errors.md#interaction-with-scope)
-
-## Non-publishing Drop and explicit completion
-
-Use a lease holding `mut int` drawn from a pool. Compare these paths while the
-pool survives:
-
-| Exit | Observable distinction |
-|---|---|
-| Custom `Drop` writes only to a borrow-free counter | Accept. Observe one destruction with the counter updated. |
-| Custom `Drop` installs an item carrying the loan into the pool | Reject, including through an ordinary helper or interior mutation. |
-| Explicit consuming `lease.release()` installs the actual item | Accept. The pool can be used again, but it carries the item's loan. Directly writing the borrowed integer still conflicts. |
-| A helper saves an outcome, releases, then returns the outcome | Release occurs even on the error branch. Reject an outcome borrowing the local lease across release. |
-
-Repeat with a buffered writer and an observable sink. Drop with pending bytes
-and require no implicit flush. Inject a flush failure after an accepted prefix
-and observe the explicit error and actual sink state. Delivering the whole
-request can still leave completion pending. A completion-only retry, when
-offered by the writer, issues no duplicate request.
-
-[Destruction and completion](spec/04-control-and-errors.md#non-publishing-drop)
-
-## Ordinary iteration versus lending
-
-Use a generic caller so no concrete cursor representation can justify
-acceptance. Exercise a one-step refill lender and a cursor that splits off
-exclusive items from an externally backed remainder.
-
-| Control | Expected distinction |
-|---|---|
-| Keep a `Lender.Item['a]` from the reusable buffer across another `next` | Reject if the first item still borrows that invocation's receiver. |
-| Discard the rejected candidate before a lending selector retries | Accept with the full fresh invocation domain. Run candidate cleanup before reborrowing. |
-| Keep two disjoint `Iterator.Item` values across another step and cursor teardown | Accept and use both afterward. Their backing outlives the cursor, and neither item borrows its invocation receiver. |
-| Implement the cursor by borrowing a descriptor slot it will later destroy | Reject creation of an escaping item. The type must permit a move or drop of the cursor while a yielded item survives. |
-| Return `None` from a step that advances or destroys the remaining cursor state | Observe that effect with the old item still live. A separate test should return an item on a later call after the first `None`. |
-
-Check a caller's `for` loop against the first `None` and inspect the actual
-remaining state using a borrowed cursor. The empty result cannot prove the
-cursor retained nothing or that an earlier item's loan ended. For an owned
-loop, count cleanup of the actual remainder once on exit.
-
-[Iteration and lending](spec/05-generics-and-traits.md#iteration-and-lending-iterator-and-lender) ·
-[Row-store cursor](specimens/row-store/README.md#why-the-iterator-owns-a-remainder)
-
-## Closures and opaque adapters
+- **Reject** this forwarding helper, including when it and its caller
+  are in separate modules. The supplied callable's environment is scoped
+  to the call to `enqueue`, while the task can run through `s`'s drain.
 
 ```vero
-pub fn later(test: fn() -> bool) -> opaque[..] fn() -> bool {
-    fn[test]() { test() }
+fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
+    s.spawn(|| { callback() })?
 }
 ```
 
-Pass a closure that borrows a local and call `later` in another module.
-Inspection should show the anonymous input binder in the expanded list even
-when a different body would leave that binder unused. Replacing `opaque[..]`
-with closed `opaque` rejects the dependence. Naming the binder and publishing
-it explicitly restores the same permission. Attempting to capture a
-method-local anonymous type binder in a trait method's opaque family rejects.
-If two arms return different closure types, require a common hidden type even
-when the public callable bounds match.
+- **Accept** calling `s.spawn` at the source of the captures when they
+  survive that registrar's drain. Force admission refusal and verify
+  that the task never invokes its body, prepared owners are destroyed
+  once, and the denied capture loans introduce no conflict after the call.
 
-For `target: mut some Store[Row]`, passing an exclusive descriptor to the
-known input reborrows it. Removing the `mut` input shape in favor of an
-unconstrained value binder changes acquisition. A pair of `some` parameters
-introduces two binders, so use different implementations to check independence
-and then name a single binder to require the types to agree.
+[Named regions](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing) ·
+[Structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency) ·
+[Streaming processor](specimens/streaming-processor/README.md)
 
-[Inline bounded parameters](spec/05-generics-and-traits.md#inline-bounded-parameters) ·
-[Opaque result dependencies](spec/06-callables-and-erasure.md#return-position-opaque-types)
+## Closure escape and invocation
 
-### Erased handler errors
+- **Accept** a scoped `(int) -> void` callback that updates an outer
+  accumulator across repeated serial calls. Accept forwarding to another
+  scoped parameter. Reject storing it for use after the accepting call.
+- **Accept** returning `opaque own (int) -> int` with a closure that
+  captures a scalar offset by structural copy at formation. Reject an
+  escaping closure carrying a non-escaping view, even inside a capture.
+- **Accept** moving an affine owner into an owning capture at formation
+  and moving it back out during one `once` invocation. Reject a second
+  invocation or selection of repeated-call `own (T) -> R` for that body.
+- **Accept** dropping the uncalled single-use closure with cleanup of its
+  initialized captures. Reject moving a borrowed input into an owning capture.
 
-Use a handler whose `handle` method accepts `ByteView['a]` and returns
-`Result[void, Self.Error['a]]`. Have the implementation return a refusal
-that holds the view of the particular event.
+[Callables and captures](spec/06-callables-and-erasure.md)
+
+## Error wrapping follows the written signature
 
 ```vero
-fn dispatch['env, 'call, 'a](
-    handler: mut['call] dyn['env] Handler[Error['b] = Refusal['b]],
-    event: ByteView['a],
-) -> Result[void, Refusal['a]]
-where 'env: 'call {
-    handler.handle(event)
+enum ReadError { Empty }
+
+fn count(n: int) -> int ! ReadError {
+    if n == 0 {
+        fail .Empty
+    }
+    n
+}
+
+fn explicit(n: int) -> Result[int, ReadError] {
+    Ok(count(n)?)
+}
+
+fn id[T](take x: T) -> T {
+    x
 }
 ```
 
-Run two dispatches with different events, retain the first error, and reduce the
-second to a scalar before refilling its buffer. Accept reuse of the handler and
-second buffer. Keep the first event protected through the last access to its
-error, even after handler teardown. Omitting the associated family equation or
-supplying equality for one invocation origin loses the required public proof.
+- **Accept** `count(4)` as `Ok(4)` and `count(0)` as `Err(.Empty)`.
+  Accept propagation through `explicit` with the same error type.
+- **Reject** substituting a plain `n` in `explicit` or using `fail` under
+  an explicit `Result` or generic result signature.
+- **Accept** `id(count(0))` preserving the whole result. Under a written
+  `-> Result[int, ReadError] ! OuterError`, a normal tail `Err(.Empty)`
+  becomes `Ok(Err(.Empty))`. A failing `?` returns its matching outer
+  error directly rather than applying success wrapping.
 
-Erase a borrowed handler and compare its payload address before and after
-erasure. Then erase an explicitly boxed, non-static handler using
-`Box[dyn['env] Handler[Error['a] = Refusal['a]]]` and observe its destructor once.
-The default `Box[dyn Handler[Error['a] = Refusal['a]]]` requires a
-`'static` payload. An already-erased exclusive descriptor may reborrow to a
-shorter object origin on a known same-trait input. Move that weakening to an
-ordinary mutable value assignment to exercise the referent-invariance rejection.
+[Result-first errors](spec/04-control-and-errors.md#result-first-error-handling)
 
-[Dynamic dispatch](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) ·
-[Event refill](specimens/event-service/README.md#refuse-report-and-refill)
+## Late-use defer and non-publishing drop
 
-## Check-once comptime and placed helpers
+```vero
+fn work() -> void ! WorkError {
+    var count = 0
+    let a = tracked(1)
+    defer log_count(count)
+    let b = tracked(2)
+    count = 7
+    finish()?
+}
+```
 
-- Put a proof requiring `N == 16` in the true arm of
-  `comptime if N == 16 { ... } else { ... }`. Check the two arms with their
-  declared facts. Give the unused arm an undeclared member or an escaping
-  borrow and require rejection even if every observed invocation chooses the
-  valid arm. An unselected valid arm contributes no execution or code.
-- In `comptime for i in 0..N { ... }`, use the symbolic range to index an
-  array of length `N`. Take an affine owner and restore its slot before every
-  back edge. Add a `continue` bypassing the repair to reject. Compare zero,
-  one, and several iterations for readiness and cleanup. Unrolling should
-  reuse the checked acquisition plan and respect the expansion budget.
-- Map a portable callback capturing a scalar with
-  `compute.map_to_host`. Extract the calculation to a portable helper that
-  borrows the captured value after placement. Compare the inline and
-  extracted routes on CPU and an admitted GPU target. Replacing the scalar
-  capture with a host reference rejects through either route, even with
-  `Copy` or thread-safety evidence.
-- Return the scalar-capturing callback through an imported opaque factory
-  publishing `opaque (portable fn(u32) -> u32 + Transfer)`. Keep the
-  same accepted routes. Remove `Transfer` from that public result and
-  require rejection even if the hidden environment would satisfy it.
+- **Accept** the same cleanup trace on success and failure: drop `b`,
+  log `7`, drop `a`. Here `tracked` produces an owner with a logging
+  destructor. Registration borrows nothing and saves no snapshot of `count`.
+- **Reject** a move leaving a deferred binding uninitialized at a reachable
+  exit. Reject returning a view across a defer that clears its backing list.
+- **Reject** a destructor publishing a loan of the dying owner, including
+  through a helper or closure. A destructor cannot fail or suspend. A trap
+  aborts without unwinding.
 
+[Lexical cleanup](spec/04-control-and-errors.md#deterministic-lexical-cleanup)
+
+## Arena reclamation and pool identity
+
+- **Accept** lexical destruction of arena-backed owners before bulk
+  reclamation. Reclamation takes O(1) for the backing region regardless of
+  how many values were allocated. Refused `try_alloc` returns the actual
+  unaccepted owner.
+- **Reject** reset with a live dependent owner or an admitted task still
+  using the arena. Reject returning an arena-backed owner from that scope
+  even when its contents are plain scalars.
+- **Accept** storing a copied `Id[T]` after removing the entry or destroying
+  the pool. Lookup using a stale or wrong-pool token fails. A successful view
+  still depends on the live pool.
+- **Reject** reviving a stale token on generation wrap or pool identity
+  reuse. Retire slots before generations repeat, and refuse capacity when
+  safe tokens are exhausted.
+
+Use `ArenaVal[Tracked]` with affine payloads whose destructors record IDs.
+Allocate A, move its `ArenaVal` to a new binding, allocate B, then attempt
+C with insufficient capacity.
+
+- **Accept** refusal returning the original C for immediate destruction.
+  Ordinary exit then destroys B and the moved A, in that order if
+  their final bindings were registered in that order. Reclamation
+  follows the last live owner. Assert the ledger is exactly C, B, A.
+- **Reject** copying an `ArenaVal` or resetting before B or the new
+  binding for A ends. The moved-from binding registers no second drop.
+
+[Container contracts](spec/03-data-and-containers.md) ·
+[Request arena](specimens/request-arena/README.md)
+
+## Column layout and check-once specialization
+
+- **Accept** `rows.x[i] += rows.vx[i] * dt` through a
+  `MutTableSpan[Particle]` with a valid index. The named columns are
+  contiguous and disjoint. Reject a table shape change while a column
+  loan is live.
+- **Accept** `comptime if` arms using their respective declared facts.
+  Reject undeclared member lookup even if every instantiation tried so
+  far selects the other arm.
+- **Accept** `comptime for i in 0..N` with array bounds proved from the
+  induction range and initialized carried places on every back edge.
+  Reject carrying a moved-out place through `continue` or relying on a
+  loop to initialize a value when `N` may be zero.
+
+- **Accept** a two-column table of affine fields with one live row.
+  Force the second column's growth allocation to refuse. The first
+  staged allocation is released, the live row and its capacity remain
+  unchanged, and the returned row still owns both original fields.
+  Retry successfully with that row and destroy the table. The drop
+  ledger records the second row before the first and each row's
+  fields in reverse declaration order, exactly once per field.
+- **Reject** a staged growth path that publishes one column early,
+  destroys a moved field twice, or leaves the columns with different
+  logical row counts.
+
+[Table layout](spec/03-data-and-containers.md#struct-of-arrays-tablet) ·
 [Compile-time evaluation](spec/05-generics-and-traits.md#bounded-compile-time-evaluation) ·
-[Transfer and placement](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
+[Physics table](specimens/physics-table/README.md)
 
-## Exact write progress and batch admission
+## Gate 4: GPU access through quiescence
 
-Use one encoded request of eight bytes with a scripted writer. Record each
-offered suffix, the accepted count, and the actual sink error. Give the writer
-older buffered data to drain independently.
+- **Accept** `grid.partition(mut xs)` for a 15-element span. Include
+  groups with empty lane slices and assert that the lane slices cover
+  every element exactly once. **Reject** a claimed partition that
+  floors the per-lane length and omits the final partial slice.
+- **Accept** the three-by-two grid of two-by-two workgroups for the
+  3-by-5 transpose. The output guard excludes padding, and each valid
+  destination determines its group and lane uniquely. **Reject** a
+  three-by-three workgroup shape for the imported `Grid[2, 2]`
+  kernel. Treating it as compatible would break the two-cell stride:
+  an extra lane in one group can collide with the first lane of the
+  adjacent group. Also reject widening a kernel to `Grid[3, 3]`
+  while retaining that stride and emitting stores from all active lanes.
+- **Reject** an undersized grid as a complete transpose. For example,
+  two workgroups in the width direction skip the fifth input column.
+  When complete output coverage is a launch condition, refuse this
+  geometry before enqueueing. Add `and index != 0` to the specimen's
+  destination guard to skip the first cell. The initialized zero remains
+  valid for readback, and the host assertion expecting `1.0` fails.
+- **Accept** `block.tabulate(|r, c| ...)` supplying initialized
+  padding without an out-of-bounds load, and `block.sync()` after
+  lane-varying control reconverges. **Reject** a lane-dependent return
+  or possible individual-lane trap that bypasses either collective.
+  Repeat with the collective in an imported helper.
+- **Accept** pre-admission refusal returning actual owners unchanged.
+  After admission, release storage only at completion or proven
+  quiescence. Release exposes the actual state after completed effects.
+- **Reject** host mutation, recycle, or destruction of protected storage
+  after cancel or ticket discard. A dependent pass extends protection
+  through the last hardware access. A scope or retirement operation
+  still owes completion after observation ends.
 
-| Script for the new request | Expected trace |
-|---|---|
-| `(3, Ok(()))`, then `(2, Err(e))` | Offers lengths 8 then 5. Returns `accepted == 5` with `.Sink(e)`. Retry starts at offset 5 when allowed. |
-| `(8, Err(e))` | Returns `.Sink(e)` and `accepted == 8`. No bytes remain to resend. |
-| `(0, Ok(()))` on a nonempty request | Returns `.NoProgress` without issuing the same offer again. |
-| Count outside the offered length | Trap before using it as a cursor. |
-| Empty request | No call. |
+[GPU kernels and completion](spec/08-concurrency-and-compute.md#direct-gpu-kernels) ·
+[GPU transpose](specimens/gpu-transpose/README.md) ·
+[WGSL uniformity analysis](https://www.w3.org/TR/2026/CRD-WGSL-20260703/#uniformity)
 
-Count only acceptance from the current request, including on errors after
-draining older bytes. Run the same trace with a boundary inside a multibyte
-UTF-8 scalar. Retry operates on the original bytes at the reported offset.
-Record flush separately from the progress trace.
+## Raw pointers and C ABI
 
-For batch admission, start with a populated destination and an owned batch.
-Run the same input through these fault points:
+- **Accept** a safe wrapper invoking an imported `extern "C"` function
+  in `unsafe { ... }` when the wrapper establishes its ownership, range,
+  alignment, aliasing, and completion obligations.
+- **Reject** a raw load through `Ptr[T]` or store through `MutPtr[T]`
+  outside `unsafe`. A raw address conveys no access proof.
+- **Reject** using `unsafe` to return a safe view of a dead local.
+  Ordinary dependency and cleanup checking still applies. Foreign work
+  retaining an address needs valid storage until explicit release or
+  proven quiescence.
 
-1. **Stage.** Parse every record and prepare all fallible updates before
-   mutating the destination. A malformed late record leaves the caller's
-   published aggregate as it was before the call. Completed reads and other
-   external effects still occurred.
-2. **Reserve.** Inject storage refusal after successful staging. For a route
-   promising unchanged contents and capacity, fail the reserve without
-   publishing any staged update. A route promising to return the input owner
-   must return the actual owner.
-3. **Commit.** After successful reserve, publish the complete batch in order
-   without further fallible allocation. An incremental append with a later
-   refusal exposes a prefix and fails this batch guarantee.
-
-For an accelerator admission control, inject refusal before enqueue and then
-inject an ambiguous enqueue outcome. The first path returns unchanged owners
-on the owned submission route. The second preserves storage protection even
-if the caller drops the observation ticket. Reuse requires a fence proving
-quiescence. An error in a dependent pass cannot publish a complete host result.
-
-[Exact write progress](stdlib.md#exact-write-progress) ·
-[Batch log accumulator](../examples/README.md#skip-a-rejected-log-file) ·
-[Admission and quiescence](spec/08-concurrency-and-compute.md#admission-and-quiescence)
+[Unsafe operations and foreign interfaces](spec/09-representation-and-tooling.md#unsafe-operations)

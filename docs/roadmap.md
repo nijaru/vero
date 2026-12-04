@@ -1,128 +1,104 @@
-# Vero V2 roadmap
+# Clean-Slate Vero roadmap
 
-Vero is in a design-first phase. Finalize the [V2 language specification](spec/README.md),
-[standard library contracts](stdlib.md), and
-[complete specimens](README.md#contract-topics-and-combined-programs)
-before resuming compiler implementation. The V1 prototype is paused while V2
-design finalizes. Its [reference](language.md) and
-[conformance record](conformance.md) describe the existing implementation and
-its verified routes.
+The [language specification](spec/README.md) and [library reference](stdlib.md)
+define the selected design. The [constitution](constitution.md) governs
+trade-offs. Compiler development is paused while the design is finalized.
+The existing [V1 prototype](language.md) provides evidence for its own subset.
 
 ## Language design review
 
-Start with an end-to-end synchronous CLI that reads bounded input, parses and
-indexes records, and reports results. Include malformed input, allocation
-refusal, and interrupted output. Follow one input through ownership,
-abstraction, and cleanup in ordinary code and then after extracting a helper
-across a module boundary.
+### Phase 1 — design finalization and adversarial sign-off
 
-For each contract, check that the specimen uses the selected spellings and
-public bounds. Compare it with the closest standard API at the call site and
-on refusal. Reduce ambiguous behavior to a [design witness](design-witnesses.md)
-with a clear acceptance, rejection, or trace. Reconcile decisions at their
-[document owner](README.md#document-owners). Use disposable runnable reductions
-when implementation feasibility is itself the design question.
+Review the same revision of the specification, library, and complete
+[specimens](README.md#contract-topics-and-combined-programs). Track the exact
+reviewed inputs if the checkout is dirty. Start from intended behavior and
+trace the effects of a hostile but ordinary edit through every relevant
+module interface.
 
-Finalize the design when the contracts agree across chapters and the standard
-library, the complete programs have been reviewed against those contracts,
-and remaining evaluations have an explicit disposition for the baseline.
-Review accepted and rejected programs together, including diagnostics and
-effects callers can observe.
+| Gate | Cross-module control | What sign-off must establish |
+|---|---|---|
+| [1. Refillable traversal](design-witnesses.md#gate-1-refillable-each-visits) | Extract a search helper, then try returning a matched line or stashing it in a capture. | `EachStream` preserves visit scope, checked stop, cursor position, and error ordering. Returning an owned projection works. A refillable view cannot escape. |
+| [2. Yielded mutation](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry) | Update a map entry and an imported user-defined accessor, then cross the body boundary with `?`, and log from both body and outer defers. | Completed writes survive. Body cleanup ends child access before accessor cleanup, which runs once before outer cleanup. |
+| [3. Regional tasks](design-witnesses.md#gate-3-regional-access-through-task-drain) | Extract a method that reads policy, then race it with a policy write, refuse a later spawn, or forward an ordinary scoped callback. | Declared footprints cover direct and transitive reads. Disjoint work overlaps. Loans last through the registrar drain. Earlier admitted work drains even when a later spawn fails. Callback forwarding cannot extend its lifetime. |
+| [4. Direct GPU](design-witnesses.md#gate-4-gpu-access-through-quiescence) | Put a barrier behind a helper, add a lane-dependent exit, then try recycling host-side storage after dropping observation. | Typed geometry preserves proven destinations and required coverage. Tail cells are initialized, collectives are uniform, and storage stays protected through quiescence. |
+
+For each gate, record an accepted and a rejected edit and the precise rule
+that decides them. Walk admission, refusal, normal completion, and early
+exit where applicable. Require agreement between the owner contract and
+the witness on outgoing payloads, preserved effects, and cleanup order.
+
+Review the remaining controls for check-once generics, dependent views,
+arena and pool exhaustion, typed errors, and the unsafe boundary.
+Run `python3 tests/check_docs.py` and confirm each specimen is reachable
+from the owner map. Use a focused reduction when the published interface
+or cleanup order leaves a real ambiguity.
+
+Close Phase 1 when the four gates have adversarial sign-off, the contracts
+and specimens agree, and unresolved evaluations have a disposition for
+the first compiler slice.
 
 ## Open design evaluations
 
-These alternatives remain unchosen. Compare them on a whole workload before
-proposing changes to the baseline.
+These questions remain open. Evaluate each on a specific caller and a
+refactor that makes the trade-off observable.
 
-| Evaluation | Discriminating workload and decision |
+| Evaluation | Discriminating case |
 |---|---|
-| Parametric mutability | Extract a shared and an exclusive lookup from a record store across a module boundary. Compare paired `get` / `get_mut` APIs, an explicit abstraction, and a mutability parameter. Test whether callers can still see acquisition, clamping, origin variance, and exclusivity without multiplying API variants. |
-| Overloads | Compare named constructors with overloads in a numeric converter and a typed input API. Include unsuffixed literals, contextual enum cases, imported candidates, and taking a function value. Require a stable callable identity and useful ambiguity reports. |
-| Rich format specifications | Extend the [aligned tag report](../comparisons/probes/fields/README.md) to variable-length labels, Unicode columns, and a refusing writer. Compare typed formatting helpers with a format grammar. Measure traversal and allocation while preserving field evaluation order and exact output effects. |
-| Bounded-stack tail calls | Write a streaming parser with an affine accumulator as a loop and as direct and mutually recursive state steps. Compare optional optimization with a guaranteed tail transfer. Check pending defers, destruction order, and references into the caller frame. |
-| Stackless async | Compare scoped threads or stackful tasks with stackless tasks for many slow I/O connections under backpressure. Force cancellation at suspension, borrowed-buffer reuse, and partial output. Track suspended loans, abandonment order, memory per task, and quiescence. |
+| Parametric mutability | Factor shared and exclusive projections through one helper. Check whether inferring a mode preserves a readable public footprint, dependency, and dispatch contract. |
+| Overloads | Try a set of same-name library operations with overlapping conversions and contextual results. Test whether adding a candidate can change a previously resolved call across a module boundary. |
+| Rich format specs | Render a padded, aligned field to a fallible sink. Compare compact format syntax and explicit adapters for rendering order, temporary storage, and partial acceptance. |
+| Bounded-stack tail calls | Refactor a recursive scanner whose final call crosses `defer` and ownership transfer. Establish the conditions under which a portable bounded-stack promise could hold. |
+| Custom arena allocator hooks | Back a request arena with caller-supplied policy and inject allocation refusal. Establish hook ownership, live dependency rules, and whether bulk reclamation retains its stated cost. |
 
-Use the [comparison map](../comparisons/README.md#select-reference-models)
-for candidate countermodels and the
-[comparative findings](../comparisons/contracts.md) for evidence and its limits.
-A compiler gap leaves the selected contract in force.
+## Clean-Slate Vero implementation and qualification
 
-## Future V2 implementation and qualification
+### Phase 2 — Clean-Slate compiler and native delivery
 
-Each slice includes the source behavior, checked representation, lowering, and
-evidence needed to exercise it end to end. Keep one authoritative checked
-program through native lowering. Establish the small hosted CPU route first,
-then qualify other targets against their own admission and completion contracts.
+Deliver dependency-closed slices after Phase 1. Each slice starts with its
+source contract and rejection controls, then qualifies a real compiler
+entry point and the target execution routes it claims.
 
-### 1. Core ownership, origins, and lexical cleanup
+1. **Unified checker and first native slice.** Resolve calls and track
+   places, initialization, dependencies, regions, and cleanup in one
+   checked program. Lower through MLIR and LLVM. Qualify a synchronous
+   parser or CLI with typed failures, late-use cleanup, and useful
+   diagnostics for bad transfers and escaping views.
+2. **Scoped access and specialization.** Add yielding projections,
+   the four traversal traits, scoped and owned callables, and check-once generic
+   instantiation. Qualify Gates 1 and 2 in native execution. Inspect
+   specialized loops for the promised absence of iterator allocation,
+   virtual dispatch, clones, and intermediate collections.
+3. **Memory and layout.** Deliver `Arena`, `Pool`/`Id`, and `Table`
+   with explicit refusal and dependent views. Exercise arena cleanup
+   before reclamation, slot retirement and identity exhaustion, disjoint
+   column projections, and all-or-nothing table growth. Verify layout
+   and optimized execution on the CPU.
+4. **Hosted tasks and I/O.** Add the scoped stackful M:N fiber scheduler
+   and `io_uring` and `kqueue` backends. Qualify partial admission,
+   thread-confined state, cancellation, and scope drain before reuse
+   for Gate 3. Measure scheduler scale on named hosts and workloads.
+5. **GPU and tensor placement.** Lower explicit kernels through MLIR
+   GPU operations and portable tensor programs through a StableHLO-based
+   MLIR route. Qualify address spaces, transfers, strict numeric policy,
+   tiled scratch initialization, workgroup uniformity, and device
+   retirement for Gate 4 on each admitted target. Inspect in-place routes
+   for hidden bufferization copies.
+6. **Explicit low-level boundary.** Qualify raw `Ptr` and `MutPtr` operations
+   and `extern "C"` calls, callbacks, and layout. Exercise the safe wrapper
+   and the corresponding rejection paths for missing access, type, or
+   dependency guarantees. Verify foreign completion before storage reuse.
 
-Deliver uniform Copy-or-Move acquisition, first-class `ref` and `mut`,
-`p.*`, known-input reborrowing, and call preparation. Carry explicit `'a`
-origins through signatures and enforce output elision and regional access.
-Implement lexical `defer`, non-publishing `Drop`, and outgoing-value
-protection for fallthrough, propagation, return, and loop exits.
+### Tooling and incremental builds
 
-Qualify a bounded parser and a fixed-buffer page reader. Exercise wrong
-descriptor-layer access, a retained child, a borrowed output with an unrelated
-static input, and cleanup after early exit. Confirm execution order in the
-actual native route.
+Expose checked signatures, dependencies, regions, captures, and placement
+facts with `vero inspect`. Version public summaries from the same checked
+program used for lowering. Test changes in a dependency's public summary
+and changes confined to its implementation. Measure checker and build
+latency with pinned inputs and toolchains using the
+[measurement protocol](conformance.md#development-cost-measurements).
 
-### 2. Bounded checker and public guarantees
-
-Finish finite place and loan tracking, definite readiness, and bounded
-single-discriminant refinement. Carry checked `ensures` summaries for
-outcomes and disjoint splits across imported interfaces. Exercise faulted
-collection growth, exact write progress, and stage-reserve-commit batch
-admission so that continuing state and returned owners remain observable.
-
-Qualify moved errors, discarded and overwritten carriers, loop back edges,
-and third-party wrapper parity. Measure checker work for growing counts of
-independent results and repeating loops. Include conservative rejection
-when precise proof is lost.
-
-### 3. Generics, opacity, and erased dispatch
-
-Complete rigid checking and proof forwarding for generic algorithms,
-associated origin families, and inline `some` binders. Deliver
-`opaque[..]` dependency checking and the simplified `dyn` interface,
-including origin-indexed equations and erased destruction.
-
-Qualify generic lending and ordinary iteration across cursor teardown, a
-report adapter returning an opaque callback, and an erased handler whose
-refusal can outlive both another dispatch and handler disposal. Check the
-public result separately from the implementation body.
-
-### 4. Compile-time control and placed execution
-
-Implement check-once `comptime if` and `comptime for`, including symbolic
-refinements, loop-carried readiness, and expansion limits. Deliver the
-operational ceilings, address-space checks, and published `Transfer` proofs
-needed for ordinary helper extraction on CPU and GPU.
-
-Qualify scoped drain and deferred cleanup. Establish a CPU result and trace
-for portable map, strict pairwise reduction, and byte histograms. Then
-qualify each admitted GPU path, comparing results, staged copies, layout,
-and refusal. Include tiled transpose, dependent dispatches, and uncertain
-enqueue outcomes. Test completion and storage reclamation on the route
-that actually submitted the work.
-
-### 5. Tooling and incremental builds
-
-Expose checked public facts through inspection and diagnostics. Include
-anonymous binders, opaque dependencies, access plans, and the reason a
-move, loan, or origin fails. Carry the same checked interfaces into stable
-dependency artifacts. Add incremental checking and builds with declared
-inputs and deterministic invalidation.
-
-Compare clean and incremental results after changes to private bodies,
-public types, and published guarantees. Track wall time, checker work,
-memory, artifact size, and cache behavior on representative edit loops.
-Keep reproducible measurements with their source and platform boundaries.
-
-## Qualification paths through existing programs
-
-Use the [V2 specimen map](README.md#contract-topics-and-combined-programs) to
-select source and mutations for each slice. The [V1 examples](../examples/README.md)
-can supply runnable baselines and input/output comparisons. Record qualified
-V2 routes with their checker and backend revision, commands, tested targets,
-and actual outcomes. Advance support claims only when the relevant route runs.
+Record source revision, configuration, target, and observed outcomes for
+every implementation claim. Qualify failures and diagnostics independently
+of success cases. Use measurements for speed, latency, and allocation claims.
+The [comparison evidence](../comparisons/contracts.md) can supply controls
+for a slice. Prototype runs and external ports qualify their recorded routes.

@@ -2,9 +2,8 @@
 
 This kernel compares a closed data plan with open, stateful providers stored across
 report calls. It isolates the already-parsed reporting stage, not the full records
-CLI or a second parser. The [Vero application guide](../../../docs/specimens/numeric-report/application/README.md#stored-policy-composition)
-owns the task and exact batch outcomes; the [contract comparison](../../contracts.md#stored-runtime-policy-composition)
-owns the design judgment and primary references.
+CLI or a second parser. The [contract comparison](../../contracts.md#stored-runtime-policy-composition)
+relates this kernel to Clean-Slate recovery and admission.
 
 - [Rust](main.rs) uses a generic report/helper pair and an owning Reports wrapper.
   The closed plan captures `Vec<Step>`; the open executor owns a vector of
@@ -70,10 +69,9 @@ explicitly to the task's u64 sum domain. The BEAM ports thread immutable plans;
 retained older values remain usable. They do not promise affine state,
 allocation behavior or destruction order.
 
-[The intended Vero batch](../../../docs/specimens/numeric-report/application/batches.vro)
-passes each plan by `mut P` through a wrapper, not by value in an error record.
-The full design application is not qualified. At `f954362` it first
-rejected a range loop in the imported document module. The
+The previous Vero design passed each continuing plan by `mut P` through a
+wrapper. At `f954362` that program first rejected a range loop in the imported
+document module. The
 [runnable batch test](../../../examples/text-records/README.md#reuse-a-policy-across-batches)
 at `f3992bb` checks the interleaved results above over validated documents. It
 also checks that overflow leaves the slot spent and skips later rows, and
@@ -100,7 +98,9 @@ the same captures can be passed to that adapter.
 ## Exact delivery and flush retry
 
 [`delivery.go`](delivery.go) takes the precomputed result `(1,25)` and encodes
-the same 17 report bytes as the intended Vero [delivery caller](../../../docs/specimens/numeric-report/application/README.md#resume-the-same-encoded-report).
+a 17-byte report. The Clean-Slate
+[exact write progress contract](../../../docs/stdlib.md#exact-write-progress)
+defines the accounting needed for suffix retry.
 A wrapper accepts 11 bytes into a real file's buffered writer and reports its
 actual injected error in that call. Retry offers only the last six. A separate
 case accepts all 17 and returns an error; it makes no second write offer.

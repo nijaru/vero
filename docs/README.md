@@ -1,77 +1,71 @@
 # Vero documentation
 
-Vero is finalizing the V2 language design. The specification and library
-reference define the selected contracts. The compiler and runnable examples
-document the V1 prototype, whose implementation is paused while V2 design
-finalizes.
+Clean-Slate Vero is the selected design. Start with the specification to
+learn the language, then follow a specimen to see the contracts interact
+across calls, cleanup, and execution boundaries.
 
 ## Document owners
 
 | Question | Owner |
 |---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) |
-| What does a V2 program mean? | [V2 language specification](spec/README.md) and its [semantic invariants](spec/README.md#semantic-invariants) |
-| How are standard APIs named, and what behavior and cost do they promise? | [V2 standard library](stdlib.md), including [naming and API conventions](stdlib.md#naming-and-api-conventions) |
-| Which small changes distinguish acceptance, rejection, or observable effects? | [Design witnesses](design-witnesses.md) |
-| How do the contracts compose across an entire program? | [V2 specimens](specimens/) and the program guides below |
-| Which decisions are open, and in what order will V2 be delivered? | [Roadmap](roadmap.md) |
-| What do other languages and matched workloads establish? | [Comparison map](../comparisons/README.md) and [comparative findings](../comparisons/contracts.md) |
-
-## Develop or review the V2 design
-
-Start with the constitution, the relevant specification chapters, and the
-nearest complete program. Exercise a realistic refactor or failure path.
-Use a witness when a small change distinguishes two interpretations of the
-contract. Use [open evaluations](roadmap.md#open-design-evaluations) to find
-questions whose alternatives are still under consideration.
-
-Put changes to language rules in the specification and changes to library
-behavior in the library reference. Update the affected programs and controls
-with the decision. The [language-contracts skill](../.agents/skills/language-contracts/SKILL.md)
-describes the review procedure.
+| What does a Clean-Slate program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
+| What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
+| What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
+| Which design questions and delivery dependencies remain? | [Roadmap](roadmap.md) |
+| Which claims have cross-language evidence? | [Comparison guide](../comparisons/README.md) and [contract analysis](../comparisons/contracts.md) |
 
 ## Contract topics and combined programs
 
-These V2 specimens share a source root under `docs/specimens/`. Each guide
-describes its program and the intended outcomes, including failure and cleanup
-where relevant. They are design evidence. Compiler execution is recorded
-separately in conformance.
+The six specimens exercise the selected design in complete callers. Each
+README is the entry point for the program and its expected behavior.
 
-| Program | Interaction to inspect |
+| Specimen | Start here for |
 |---|---|
-| [Fixed-page parser](specimens/fixed-page/README.md) | Check endian fields and bounds, then borrow a result from caller storage. |
-| [Incremental P5 parser](specimens/incremental-pgm/README.md) | Distinguish partial input, a completed image, and EOF across refills. |
-| [Streaming pipeline](specimens/streaming-pipeline/README.md) | Reuse input storage, update separate state, and release leases explicitly. |
-| [Row store](specimens/row-store/README.md) | Resume an owned continuation after collection refusal and retain mutable rows across cursor teardown. |
-| [Standard library callers](specimens/stdlib/README.md) | Compose generic sort and search, lending, shared storage, and checked disjoint access. |
-| [Error composition](specimens/error-composition/README.md) | Preserve typed errors, completed effects, and actual refused owners. |
-| [Text records](specimens/text-records/README.md) | Validate bytes, retain borrowed records, and render a report. |
-| [Numeric report](specimens/numeric-report/README.md) | Check numeric inference and defaults, then deliver output with recoverable errors. |
-| [Closures](specimens/closures/README.md) and [event service](specimens/event-service/README.md) | Compare capture, opacity, and dynamic dispatch with borrowed results. |
-| [Parallel compute](specimens/parallel-compute/README.md) | Follow placement, numerical policy, admission, and completion across CPU and accelerators. |
+| [Fixed-page parser](specimens/fixed-page/README.md) | Bounds, validation, typed errors, and views backed by caller storage. |
+| [Log aggregator](specimens/log-aggregator/README.md) | Scoped file tallies, refused batch growth, and projected entry updates. |
+| [Request arena](specimens/request-arena/README.md) | Request-local allocation, cleanup, and the lifetime of arena-backed values. |
+| [Streaming processor](specimens/streaming-processor/README.md) | Refillable search, concurrent regional access, and interrupted output. |
+| [Physics table](specimens/physics-table/README.md) | Struct-of-arrays storage and checked disjoint access to simulation data. |
+| [GPU transpose](specimens/gpu-transpose/README.md) | Tiled workgroup computation, uniformity, and host completion. |
+
+For a narrow corner case, start with the [accept/reject controls](design-witnesses.md).
+For a review that crosses seams in the design, use the
+[four gates](roadmap.md#language-design-review) and trace the relevant code and
+contracts together.
+
+## Change or review a contract
+
+Put language changes in `spec/` and library promises in `stdlib.md`. Update
+any affected witnesses and specimens with the expected behavior on success,
+refusal, and ordinary early exit. Include a realistic edit such as extracting
+a helper, forwarding a view, or changing the order of cleanup.
+
+The [language-contracts skill](../.agents/skills/language-contracts/SKILL.md)
+sets out the review procedure. The [open evaluations](roadmap.md#open-design-evaluations)
+record alternatives still under consideration. Run `python3 tests/check_docs.py`
+after updating cross-references.
 
 ## V1 prototype status
 
-**Paused while V2 design finalizes.** These documents describe the existing
-compiler and its checkpoints.
+**Paused while the Clean-Slate design finalizes.** The compiler and runnable
+examples document the V1 prototype. These guides describe its supported routes.
 
 | Question | V1 prototype document |
 |---|---|
 | What source does the compiler accept? | [Implemented language subset](language.md) |
-| How does the checker represent the accepted program? | [Compiler architecture](compiler-semantics.md) |
+| How does the checker represent an accepted program? | [Compiler semantics](compiler-semantics.md) |
 | How does the compiler lower to native code? | [Native backend](backend.md) |
-| Which commands and source-specific routes were verified? | [Conformance and execution evidence](conformance.md) |
+| Which source, toolchain, and execution routes were verified? | [Conformance](conformance.md) |
 
-For a runnable program, use [install and run](../README.md#install-and-run),
-the [example guide](../examples/README.md), and the
-[ownership walkthrough](learn.md).
+To run the prototype, see [install and run](../README.md#install-and-run), the
+[ownership walkthrough](learn.md), and the [example guide](../examples/README.md).
 
-## Implement or qualify an accepted contract
+## Implementation and qualification
 
-The [V2 implementation sequence](roadmap.md#future-v2-implementation-and-qualification)
-starts after the design finalizes. Establish the contract and its witnesses
-before choosing checker or lowering changes. The
+The [delivery sequence](roadmap.md#clean-slate-vero-implementation-and-qualification)
+begins once the design gates close. The
 [compiler-implementation skill](../.agents/skills/compiler-implementation/SKILL.md)
-describes implementation and qualification procedure. Use the
-[required commands](conformance.md#required-commands) for affected prototype routes
-and record the exact source, target, and execution path qualified.
+covers implementation and qualification. Use the V1
+[required commands](conformance.md#required-commands) when checking changes
+that affect prototype routes.

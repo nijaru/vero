@@ -1,180 +1,209 @@
-# 3. Data, Containers, and Allocation Policy
+# 3. Data and Containers
+
+Examples in this chapter illustrate the language design.
 
 ## Nominal and structural data
 
-Structs have named fields. Field initializers evaluate once in written order.
-On destruction, initialized fields are destroyed in declaration order after
-any custom `Drop`. Enums support unit, positional, and named-field variants.
-Only the active variant's initialized payload is destroyed, in declaration
-order. Constructing an aggregate acquires its components under the
-[ownership rules](02-ownership-and-borrowing.md#values-storage-and-copy).
-If construction exits early, cleanup destroys the components already acquired.
+A `struct` owns its fields. A `view struct` can group views and other
+fields, with all view dependencies checked transitively. An `enum` has a
+finite set of cases, each with no payload, a positional payload, or a
+named payload. Tuples are structural products with positional fields.
+A `type` alias names an existing type without creating a distinct type.
 
 ```vero
-pub struct Page['a] {
-    pub bytes: ByteView['a],
-    pub offset: int,
+struct Point {
+    x: f32,
+    y: f32,
 }
 
-pub enum Decode[T] {
-    NeedMore,
-    Value(T),
-    Invalid { offset: int },
+view struct Words {
+    first: Str,
+    rest: Str,
 }
+
+enum Search[T] {
+    Missing,
+    Found(T),
+}
+
+type Tile = Array[Point, 64]
 ```
 
-Tuples are structural products. Write `(A, B)` for a pair type, `(x,)` for a
-singleton value, and `()` for the sole value of `void`. Decimal positional
-selectors chain left to right, so `nested.0.1` selects the second field of
-the first field. Floating-point lexing preserves this selector chain.
-
-Type aliases are transparent and preserve bounds, visibility, `Copy`,
-and cleanup. Recursive data requires a nominal struct or enum with finite
-inline layout. Indirection through `Box`, `List`, or a reference can break
-an inline layout cycle.
-
-`Array[T, N]` owns `N` inline elements, where `N` is a nonnegative constant
-of type `int`. `[a, b, c]` evaluates elements left to right. `[v; N]`
-evaluates `v` once and requires `T: Copy` even when `N == 0`.
-`Array.from_fn(f)` and `Array.try_from_fn(f)` initialize in ascending
-index order. On refusal, `try_from_fn` destroys the initialized prefix in
-ascending order before cleaning up `f`.
+`Array[T, N]` stores exactly `N` elements inline. `N` is a nonnegative
+compile-time count and the layout must fit the target. Indexing an
+array, span, or list checks bounds before accessing the element. A
+statically proved bound can eliminate the check.
 
 ## Ordinary containers and views
 
-`Slice[T]` is an unsized contiguous referent. `ref['a] Slice[T]` and
-`mut['a] Slice[T]` carry a pointer and a length of type `int`. The length is
-nonnegative and at most `int.max`. A view depends on the backing storage
-for its validity.
+- `List[T]` owns contiguous, growable storage. A span borrows initialized
+  elements. `Span[T]` permits reads and `MutSpan[T]` permits in-place
+  mutation. While an element or view is lent, conflicting element access
+  and operations that invalidate storage are forbidden.
+- `Map[K, V]` and `Set[T]` own their entries. Lookup borrows its query
+  for hashing and equality. Insertion takes the key and value for a map,
+  or the element for a set. A map's `entry(key)` lends the existing
+  value for `if let mut`. It borrows the key and skips the body on a
+  miss. Structural changes to the map wait until the projection ends.
+- `Box[T]` owns one heap allocation. An interface can lend the boxed
+  value through a dependent view or a yielding accessor, or transfer
+  it out by consuming the box. `Box[dyn Trait]` owns an erased value
+  and invokes the trait through dynamic dispatch.
+- `Str` views validated UTF-8. A text view carries the dependency of the
+  viewed bytes. Slicing checks the requested byte range and character
+  boundaries unless those checks are already proved.
 
-`List[T]` is an affine growable owner of contiguous elements. An empty
-`List[T].new()` requires neither allocation nor `T: Copy`. Destruction
-visits elements in ascending index order before freeing backing storage.
+These owners accept only storage-eligible values. Wrapping a view in an
+option, result, or tuple does not make it eligible. See
+[dependent views](02-ownership-and-borrowing.md#dependent-views).
 
-`Box[T]` owns an allocated referent, including unsized referents such as
-`dyn Trait`. Construction and `into_inner` require `T: Sized`. Use
-`.as_ref()` or `.as_mut()` to borrow its contents and `.into_inner()` to
-extract the owned value.
+## Scoped `Arena`
+
+An `Arena` is a scoped bump allocator. Its allocation methods take
+shared `self` and update internal bump metadata without an exclusive
+whole-arena loan. Each successful allocation produces fresh storage
+and leaves earlier allocations valid, so multiple `ArenaVal[T]` owners
+from the same arena can be live together.
+
+- `arena.alloc(take v)` returns `ArenaVal[T] from self` and traps on
+  allocation refusal.
+- `arena.try_alloc(take v)` returns `ArenaVal[T] ! (AllocationError, T) from self`.
+  The arena dependency applies to the successful owner. On refusal it
+  returns the allocation error and the actual unaccepted `v`, without
+  exposing any new storage.
+
+`ArenaVal[T]` is an affine owner with a dependency on the arena, even
+when `T` contains no views. A view into its value also depends on the
+owner's storage. `arena.reset()` takes `mut self` with exclusive access
+to the entire arena. Reset and arena destruction require every
+arena-backed owner, view, and outstanding operation using the region to
+have finished.
+
+The `ArenaVal[T]` owns the sole destruction obligation for its value.
+For a `T` with custom `Drop`, `T.drop` runs exactly once when the owner
+is destroyed, ordinarily at its lexical exit. Reset and arena
+destruction reclaim region memory in O(1) without visiting allocations.
+Total teardown is O(1) for `Copy` or other trivially destructible values
+and includes the cost of the destructors run for affine values that
+require destruction.
+
+## `Pool[T]` and `Id[T]`
+
+A pool owns a densely stored set of values with stable handles.
+A compact 32-bit `Id[T]` is a copyable, typed token. Graph nodes, ASTs,
+ECS components, and parent links can store these tokens as ordinary
+values. Reading a token itself requires no access to the pool.
+
+The token carries the pool identity, the slot, and its generation, in
+an implementation-defined encoding. A lookup validates the exact pool
+identity and slot generation and checks that the slot is occupied.
+A token from another pool or a removed entry fails lookup. Redeeming a
+valid token borrows or yields access under the same rules as other
+container access. A pool can move values in storage without changing
+their IDs. Removing a value invalidates its token before the slot can
+be reused.
+
+The 32-bit token space is finite. A pool must retire a slot before its
+generation would repeat. Pool identity may be recycled only if no token
+from the previous assignment could name a new entry. Lookup must
+remain safe even if a stale ID outlives its pool. Exhaustion of the
+identity, slot, or generation budget is an explicit capacity refusal.
+An `Id[T]` grants neither a loan nor thread-safety by itself.
+
+## Struct-of-arrays `Table[T]`
+
+A `Table[T]` owns a row count and one contiguous, aligned column for
+each field of `T`. An eligible `T` is a nominal struct without custom
+row `Drop`. Its fields may be affine and may have their own `Drop`.
+The table takes ownership of the fields on insertion and destroys a
+disposed row's fields in reverse declaration order. It exposes columns
+under the row's field names and visibility. All columns use the same
+row indices. The table and its views maintain a single row count. Row
+insertion and removal update the columns together.
+
+Growth preflights and reserves the required capacity across all
+columns before moving any fields, including fields of existing rows.
+If any reservation is refused, `try_push` leaves the table unchanged
+and returns the actual uninserted row.
 
 ```vero
-pub type Bytes = List[u8]
-pub type ByteView['a] = ref['a] Slice[u8]
-pub type ByteViewMut['a] = mut['a] Slice[u8]
-```
+struct Particle {
+    x: f32,
+    vx: f32,
+}
 
-### Core container operations
-
-| Operation | Contract |
-|---|---|
-| `List[T].new()` | Empty owner; zero allocation |
-| `len(self: ref Self) -> int` | O(1) element count (`0 <= len <= int.max`) |
-| `c[i]` / `c[i] = v` | Bounds-checked element place (traps out of bounds); value read requires `T: Copy`; replacement destroys displaced old element |
-| `get(i)` / `get_mut(i)` | `Option[ref T]` / `Option[mut T]` (`None` for negative or `>= len`) |
-| `view()` / `view_mut()` | `ref Slice[T]` / `mut Slice[T]` |
-| `slice(start, end)` / `try_slice(start, end)` | End-exclusive sub-view (`0 <= start <= end <= len`); trap or `Result[..., SliceError]` |
-| `split_at_mut(mid)` | Exclusive slice split at `0 <= mid <= len`. Out-of-range positions trap before either child is formed. |
-| `get_pair_mut(first, second)` | Slice-only checked borrow of two elements. Returns `Some((mut T, mut T))` in argument order, or `None` for equal or out-of-range indices |
-| `swap(left, right)` | Slice-only bounds-checked in-place exchange; equal valid indices are a no-op |
-| `pop()` / `remove(i)` / `swap_remove(i)` | Owned extraction without allocation, cloning, or dropping the extracted element |
-| `clear()` | Destroys elements in ascending order; preserves type/origin obligations |
-
-### Disjoint slice access
-
-`split_at_mut(mid)` returns the exclusive views of `[0, mid)` and
-`[mid, len)` in that order. The endpoints are valid and produce an empty
-child. The two views borrow the receiver's storage and can be used
-simultaneously, including for zero-sized elements. Their public
-[split guarantee](02-ownership-and-borrowing.md#public-disjoint-splits)
-survives a checked call through an ordinary library wrapper.
-
-```vero
-fn mark_edges(xs: mut Slice[u8], mid: int) {
-    let (left, right) = xs.split_at_mut(mid)
-    if left.len() > 0 and right.len() > 0 {
-        left[0] = 1
-        right[0] = 2
+fn advance(mut p: MutTableSpan[Particle], dt: f32) {
+    for i in 0..p.len() {
+        p.x[i] += p.vx[i] * dt
     }
+}
+
+fn example() {
+    var particles = Table[Particle].new()
+    particles.push(Particle { x: 0.0, vx: 2.0 })
+    var rows = particles.mut_span()
+    advance(mut rows, 0.5)
 }
 ```
 
-`get_pair_mut` checks bounds and distinct logical indices before granting
-exclusive access. On `Some`, each child accesses only its own element
-slot. On `None`, no child loan is formed. Neither operation allocates or
-copies or moves elements. Ordinary dynamic-index borrowing does not gain
-disjointness from an arbitrary inequality test.
+`p.span()` returns a `TableSpan[T]` for reading and `p.mut_span()`
+returns an exclusive `MutTableSpan[T]`. Field projections such as
+`p.x` and `p.vx` lend the corresponding columns within the selected
+range and carry table loans. Distinct columns are known disjoint.
+An operation that invalidates a column loan, such as a `push` that
+can grow the table, is blocked while the column view is live. Reading
+a `Copy` scalar with `let v = p.x[i]` leaves no continuing loan.
+Use columns and indices, such as `for i in 0..p.len()`, to traverse
+the data. A logical row spans separate columns and cannot be lent as a
+single `mut Row` place.
 
-### Stored keys and lookup queries
-
-A map API can accept a short borrowed query independently of its stored key
-representation. A lookup can tie its result to the entry's storage and leave the query
-independent. A stored borrowed key retains its backing loan while it can be
-used. An operation that may insert such a key requires its storage validity
-even if the particular call finds a match.
-
-An owned-key operation may probe using borrowed bytes and construct an owned
-key on absence. The caller chooses that construction explicitly or selects a
-library operation with a stated construction and allocation policy. When a borrowed query matches a stored key, their hashes must
-agree. The equality and hash contract applies independently of the query's origin.
+Unit-stride columns and known disjointness let CPU code auto-vectorize
+and accelerator lanes access consecutive rows with coalesced loads
+and stores. The type supplies the layout without hand-maintained
+parallel arrays. Vectorization and coalescing still depend on the
+loop's accesses and the target.
 
 ## Allocation policy: hosted convenience over recoverable primitives
 
-Hosted operations and recoverable primitives have distinct signatures.
-The operation chosen at the call site sets the failure policy.
+Hosted interfaces offer convenient operations that abort on allocation
+refusal and paired primitives for recovery. Allocation policy belongs
+to the owner, selected when it obtains storage. An existing collection
+can use that policy across calls without passing an allocator each time.
+Freestanding code supplies the storage and allocation policy it uses.
 
-| Hosted convenience (aborts on OOM) | Recoverable primitive (typed refusal, actual owner preserved) |
-|---|---|
-| `list.push(item)` -> `void` | `list.try_push(item)` -> `Result[void, alloc.PushError[T]]` |
-| `list.reserve(n)` -> `void` | `list.try_reserve(n)` -> `Result[void, alloc.AllocationError]` |
-| `list.extend_from_slice(xs)` -> `void` | `list.try_extend_from_slice(xs)` -> `Result[void, alloc.AllocationError]` |
-| `Box[T].new(item)` -> `Box[T]` | `Box[T].try_new(item)` -> `Result[Box[T], (T, alloc.AllocationError)]` |
-| `Text.from_view(v)` -> `Text` | `Text.try_from_view(v)` -> `Result[Text, alloc.AllocationError]` |
-| `f"count={n}"` -> `Text` | `text.try_build(body)` -> `Result[Text, alloc.AllocationError]` |
-| `x.clone()` -> `Self` | `x.try_clone()` -> `Result[Self, Self.Error]` |
+| Hosted convenience | Recoverable operation |
+| --- | --- |
+| `list.push(take x)` | `list.try_push(take x)` |
+| Capacity growth | `list.try_reserve(n)` |
+| `Box.new(take x)` | `Box.try_new(take x)` |
+| `Text.from(s)` | `Text.try_from(s)` |
+| `f"..."` | `text.try_build(...)` |
+| `x.clone()` | `x.try_clone()` |
 
 ### Allocation guarantees
 
-- **Limits.** Collection counts and object byte extents are bounded by
-  `int.max`, including logical counts of zero-sized elements. Preflight checks
-  the count and layout before overflowing or allocating. Negative capacity
-  requests violate a precondition and trap.
-- **Hosted termination.** Allocation refusal and capacity overflow terminate
-  without unwinding. Fatal interpolation stops at the first refusal without
-  evaluating any later fields.
-- **Recoverable refusal.** `try_*` growth reports allocation failure or
-  `.CapacityOverflow` without allocating to report it. On refusal
-  `try_push` preserves the receiver's contents, capacity, and existing loans.
-  It returns the actual uninserted item with its loans. `Box.try_new`
-  likewise returns the actual unaccepted item. Neither runs that item's
-  destructor on refusal.
-- **Insertion loans.** Successful `try_push` can retain both the old element
-  loans and the inserted item's loans in the list. On `.Err` only the
-  pre-call loans may remain in the list. The error carries the refused
-  item's loans. The [published transfer contract](02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries)
-  makes that distinction available to callers and wrappers.
-- **Reservation.** `try_reserve(additional)` preserves contents and capacity
-  on refusal. After success, appending up to the reserved capacity requires
-  no further backing allocation.
-- **Allocator ownership.** The owner carries the capability for allocation
-  and matching deallocation. A freestanding API can use fixed storage or
-  a supplied allocator without depending on a host heap.
+A recovery primitive reports refusal without allocating an error.
+If it takes an owner for insertion or construction, refusal returns
+the actual unaccepted value in the error payload. `try_push` leaves
+the list ready and unchanged on allocation refusal, with the actual
+item available to retry. `try_reserve` preserves the existing
+collection on refusal. Borrowing operations such as
+`Text.try_from(s)` and `x.try_clone()` leave their source with
+its caller. A fallible builder leaves its existing owner ready and
+returns any owner it refused to take. Completed work outside the
+operation's guarantee remains completed.
 
 ## Single-threaded shared ownership and interior mutability
 
-`Shared[T]` and `Weak[T]` are affine, single-thread reference-counted handles
-requiring `T: 'static`. A strong handle keeps the referent alive. A weak
-handle does not keep it alive. Retaining another strong handle is explicit
-through `.share()`. `Shared` implements neither `Copy`, `Send`, nor
-`Share`. `.as_ref()` lends a shared borrow. `.try_unwrap()` consumes a
-strong handle and returns the value if uniquely held, or the actual handle on
-refusal. Construction follows the hosted and recoverable allocation policies.
+`Shared[T]` and `Weak[T]` are affine single-threaded handles.
+`.share()` explicitly acquires another counted handle. A weak handle
+does not keep the payload alive. Upgrading it checks whether a strong
+owner remains. Dropping the last strong owner destroys the payload.
+Access through a handle obeys the same place and dependency rules.
 
-`BorrowCell[T]` checks access at runtime. Multiple shared guards or one
-exclusive guard may coexist. `.try_borrow()` and `.try_borrow_mut()` report
-conflict as a typed error. `.borrow()` and `.borrow_mut()` trap on conflict.
-Guard lifetimes are bounded by a borrow of the cell, and disposing of the
-guard releases its runtime access. The cell is not `Share`. It can transfer
-threads when `T: Send` and no guards remain live. See
-[Chapter 8](08-concurrency-and-compute.md) for cross-thread storage and access.
-
-The [standard library reference](../stdlib.md) owns full API signatures and
-naming conventions.
+`Arc[T]` uses atomic reference counts across threads. `Mutex[T]`
+provides synchronized exclusive access and `Atomic[T]` provides
+explicit atomic operations. Shared owners cannot hide dependent views.
+The [execution contracts](08-concurrency-and-compute.md) cover thread
+access, transfer, and completion. See [standard library APIs](../stdlib.md)
+for library conventions.

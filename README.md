@@ -1,28 +1,55 @@
 # Vero
 
-Vero is an experimental general-purpose programming language for humans and
-agents. It brings affine ownership, explicit reference types, and typed
-failure to ordinary application code as well as code that needs direct control
-over storage and execution.
+Vero is an experimental systems and general-purpose language for humans and
+agents. Clean-Slate Vero brings **Mutable Value Semantics and Dependent Views**
+to everyday code, with the same ownership rules for CPU and accelerator work.
 
-**V2 is in design.** The [language specification](docs/spec/README.md) and
-[standard library reference](docs/stdlib.md) define the selected contracts.
-The [whole-program specimens](docs/README.md#contract-topics-and-combined-programs)
-exercise those contracts across module boundaries, recovery, and cleanup.
-The [roadmap](docs/roadmap.md) describes open design evaluations and the
-future implementation sequence.
+Reading a value borrows it. `mut` gives a function exclusive access to change
+its caller’s data in place, and `take` transfers ownership. Views use ordinary
+field and index syntax. The checker tracks their backing storage, with zero
+`'a` lifetime annotations. The design uses zero garbage collection and zero
+hidden reference counting.
 
-**The V1 prototype is runnable.** Compiler implementation is paused while V2
-design finalizes. The [implemented subset](docs/language.md) describes the
-source accepted by the prototype, and [conformance](docs/conformance.md)
-records specific execution checkpoints. The language and APIs are unstable.
+A fallible function returns `T ! E`. Use `?` to propagate the same error type,
+`fail` to produce an error, and `defer` for deterministic cleanup on ordinary
+exits. Here a parser validates UTF-8 and returns a view into the caller’s bytes.
+The caller can use the text while the backing bytes stay borrowed.
+
+```vero
+fn heading(bytes: Span[u8]) -> Str ! Utf8Error from bytes {
+    Str.try_from_bytes(bytes)?
+}
+
+fn main() -> void ! Utf8Error {
+    let text = heading("Launch window open".as_bytes())?
+    print_or_exit(text)
+}
+```
+
+Use an `Arena` for scoped bulk reclamation, `Pool[T]` with typed `Id[T]`
+handles for individually removable objects, and `Table[T]` when named fields
+belong in contiguous columns. Hosted lightweight tasks use `scope` and
+`spawn` around ordinary functions. The design calls for direct MLIR lowering
+for CPU and GPU code, with explicit `unsafe` operations and `extern "C"`
+interfaces at the low-level boundary.
+
+## Clean-Slate design
+
+The example above illustrates the selected design. Start with the
+[language specification](docs/spec/README.md) and
+[standard library](docs/stdlib.md). The [documentation map](docs/README.md)
+links to full programs, accept/reject witnesses, and comparative evidence.
+The [roadmap](docs/roadmap.md) tracks the design gates before implementation.
 
 ## Install and run
 
-From the repository root, install the prototype with the Rust toolchain
-selected by the checkout. Checking and formatting need no LLVM tools.
-Building and running Vero programs require LLVM 23 with MLIR tools. See the
-[backend guide](docs/backend.md) for the required binaries.
+**Paused V1 prototype.** The commands below run the existing compiler and its
+examples. See the [implemented subset](docs/language.md) for accepted source
+and [conformance](docs/conformance.md) for recorded checkpoints.
+
+Install from the repository root with the Rust toolchain selected by the
+checkout. Checking and formatting need no LLVM tools. Building and running
+programs require LLVM 23 with MLIR tools. See the [backend guide](docs/backend.md).
 
 On macOS with Homebrew:
 
@@ -31,8 +58,8 @@ brew install llvm@23
 export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 ```
 
-On other hosts, put the LLVM tool directory on `PATH` or point
-`LLVM_BIN_DIR` to it. Ensure Cargo's bin directory is on `PATH`.
+On other hosts, put the LLVM tool directory on `PATH` or set `LLVM_BIN_DIR`.
+Ensure Cargo’s bin directory is on `PATH`.
 
 ```sh
 cargo install --locked --path .
@@ -40,23 +67,5 @@ vero check examples/basics/hello.vro
 vero run examples/basics/hello.vro
 ```
 
-The program prints `Hello, Vero!` followed by a newline. Try the
-[ownership walkthrough](docs/learn.md) for a small borrowing example, or the
-[example guide](examples/README.md) for runnable parsers, reports, and recovery
-cases. To run the records example with its supplied input:
-
-```sh
-vero run examples/records/list -- examples/records/input.txt
-```
-
-For a standalone project layout, see the runnable
-[room reservations example](examples/README.md#room-reservations).
-
-## Design and development
-
-The [documentation map](docs/README.md) routes readers to the
-[constitution](docs/constitution.md), the design contracts,
-[edge-case witnesses](docs/design-witnesses.md), comparative evidence, and
-the V1 implementation documents. Design feedback is most useful when a
-complete program or realistic refactor exposes a trade-off. For compiler
-changes, see the [required checks](docs/conformance.md#required-commands).
+The program prints `Hello, Vero!`. For more runnable V1 programs, see the
+[ownership walkthrough](docs/learn.md) and [example guide](examples/README.md).

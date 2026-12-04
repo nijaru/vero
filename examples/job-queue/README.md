@@ -47,4 +47,6 @@ is live rejects. Once both loans end, the same list can be sorted by team.
 cargo run --locked -- test --project examples/job-queue/vero.toml
 ```
 
-See [borrowed sort keys](../../docs/specimens/stdlib/README.md#sort-and-search-by-a-borrowed-key) for the Rust comparison and the limits of the current generic route.
+See [generic checking](../../docs/spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults)
+for the Clean-Slate contract and [V1 conformance](../../docs/conformance.md)
+for the prototype’s supported routes.

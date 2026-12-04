@@ -1,100 +1,90 @@
 # 7. Numerics, Text, and I/O
 
-Examples in this chapter use V2 specification syntax.
-
 ## Defined numerics
 
-Vero separates target-sized integers (`int`, `uint`) from fixed-width integers (`i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`) and IEEE-754 floats (`f32`, `f64`). Native types are distinct from fixed-width types even when widths match. There are no implicit numeric conversions or mixed-type arithmetic.
+`int` and `uint` have the target's native integer width and are distinct
+from `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, and `u64`.
+Lengths, capacities, indices, and index differences use `int`. Every
+length satisfies `0 <= len <= int.max`, including for zero-sized elements.
+Index arithmetic can produce negative intermediates. An invalid index traps
+through `[]` and returns `.None` through `get`.
 
-Lengths, capacities, offsets, array bounds, and index differences use signed
-`int`. Logical counts and addressable object extents cannot exceed `int.max`,
-including counts of zero-sized elements. Negative intermediates are valid
-integers. Invalid indices return `None` through `get` and trap through `[]`.
+Arithmetic has the same semantics in every build mode. Integer operations
+are checked by default. Addition, subtraction, multiplication, signed
+negation, and left shift trap if the exact result is out of range. Division
+truncates toward zero and traps on zero or signed minimum divided by
+minus one. Remainder has the dividend's sign, traps on zero, and yields
+zero for signed minimum modulo minus one. Shift counts must be in
+`0..width`. Signed right shift extends the sign bit.
 
-Unconstrained integer and float literals default to `int` and `f64` after
-local constraints resolve. Suffixes such as `0u64` and `1f32` fix types
-immediately. Scalar byte literals such as `b'A'` and `b'\xe9'` have type `u8`.
+Use `try_*` for typed arithmetic failure and `wrapping_*` or
+`saturating_*` where the operation defines that policy. Wrapping reduces
+the result modulo `2^width`, where `width` is the type width in bits.
+Saturation clamps to the type's endpoints. Neither policy defines
+division by zero.
 
-| Integer operation | Contract in every build mode |
-|---|---|
-| `+`, `-`, `*`, signed `-x` | Exact result or overflow trap |
-| `/` | Truncates toward zero. Division by zero and signed `MIN / -1` trap. |
-| `%` | Remainder follows the dividend's sign. Division by zero traps. `MIN % -1 == 0`. |
-| `&`, `\|`, `^`, `~` | Fixed-width two's-complement bit operations |
-| `<<`, `>>` | Counts outside `0 <= count < width` trap. Signed right shift sign-extends. |
+Numeric conversions are explicit. Integer destinations offer `from`
+with a range check and `try_from` for recoverable refusal. Use explicit
+wrapping or saturating conversion to change out-of-range behavior.
+Float-to-integer truncation has its own `from_trunc` and `try_from_trunc`
+operations and rejects infinities and NaNs. Floating destinations offer
+`round_from` for rounding and `try_from` for exact conversion. A literal
+takes its type from local constraints. Unconstrained integer and float
+literals default to `int` and `f64`.
 
-Integer primitives offer `try_add/sub/mul/div/rem/neg/shl/shr` as applicable,
-returning `Result[Self, NumericError]`. They also offer explicit
-`wrapping_*`, `saturating_*`, and rotations `rotate_left/right`.
-`std.ops.CheckedAdd` expresses checked addition for generic numeric code.
+`f32` and `f64` follow strict IEEE 754 semantics with round-to-nearest,
+ties-to-even at each operation. Signed zero, subnormals, infinities, and
+NaNs are preserved according to the operation. Arithmetic NaN payloads
+are unspecified. `to_bits` and `from_bits` preserve exact bits.
+`mul_add` explicitly requests a fused operation. Other fusion,
+reassociation, and numerical relaxation require an explicit policy.
+See [operational ceilings](08-concurrency-and-compute.md#operational-ceilings).
 
-Conversions are explicit. Integer destinations provide trapping `I.from`,
-recoverable `I.try_from`, `I.wrapping_from`, and `I.saturating_from`.
-`F.round_from` rounds to nearest even. `F.try_from` requires exact
-representation and reports `.OutOfRange` or `.Inexact`.
-Use `I.from_trunc` or `I.try_from_trunc` to truncate a float toward zero
-before checking range. `from_bits` and `to_bits` reinterpret the exact bits.
-
-Strict IEEE floating point rounds to nearest with ties to even in the
-result format, preserving signed zero and gradual underflow with IEEE
-infinities and NaNs. NaN payloads are unspecified for arithmetic. Use
-`mul_add` for explicit FMA. Reassociation, implicit FMA, and other
-relaxations require an explicit policy under [Chapter 8](08-concurrency-and-compute.md#operational-ceilings).
-
-`a..b`, `a..=b`, and `a..` are ascending iterable integer ranges.
-Inverted ranges are empty. Use `slice(start, end)` or `try_slice(start, end)`
-for a container sub-view.
+Ranges `a..b`, `a..=b`, and `a..` exclude the upper endpoint, include
+it, or leave it open, respectively. Bounded integer ranges ascend,
+are empty when inverted, and stop after their last element without
+overflow. Iterating an open range uses checked successors. Slicing with
+an open endpoint uses the source length.
 
 ## Bytes and validated UTF-8 text
 
-`"é"` is a `TextView['static]` of validated UTF-8. `b"é"` is a
-`ByteView['static]` of raw bytes. Both literals borrow static storage
-and allocate nothing. There is no implicit conversion from bytes to text.
+`Text` owns immutable UTF-8. `.share()` and `.clone()` retain the backing
+storage in O(1). `.compact()` explicitly compacts retained storage and
+may copy. `.try_into_bytes()` reuses storage where possible and returns
+the original text if a needed allocation is refused. `Str` is a
+zero-copy, `Copy` UTF-8 view whose validity follows its source. Text
+literals are `Str` backed by program-long storage.
 
-- `Bytes` owns raw bytes. `ByteView['a]` is a shared byte view with the
-  validity of its backing storage.
-- `TextView['a]` is a `Copy` view of validated UTF-8. Validation borrows
-  the bytes for the same origin. `.len()` counts bytes in O(1).
-  `.count_scalars()` scans Unicode scalar values. Slicing uses
-  end-exclusive byte offsets and checks both bounds and scalar boundaries.
-  `.as_bytes()` preserves the view's origin and requires no scan.
-- `Text` is an affine owner of immutable, validated UTF-8. Borrowing a
-  view is constant-time. Explicit sharing keeps the backing alive without
-  copying bytes. Constructing from an arbitrary view can allocate.
-- `TextBuilder` is an affine buffer that preserves valid UTF-8 during
-  mutation. Freeze produces immutable `Text`. Recoverable conversions
-  that take an owner return that actual owner when they refuse.
+`Bytes` is `List[u8]`. `Span[u8]` and `MutSpan[u8]` give shared and
+exclusive byte access. Validating a shared byte span yields a `Str`
+view into the same storage on success. `Str.as_bytes()` is O(1) and
+preserves that dependency. Text length and slice offsets count bytes.
+Slicing checks bounds and UTF-8 scalar boundaries. Counting scalars
+requires a scan.
 
-`f"count={count}, sum={sum}"` returns owned `Text`. It evaluates and
-renders each field through `Display` before starting the next field.
-Its hosted builder terminates at the first allocation refusal. The
-[library text contract](../stdlib.md#stdtext) specifies recoverable
-building, copying, and presentation adapters such as `fmt.hex`.
+`TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
+produces `Text`. Hosted interpolation, such as `f"count={count}"`,
+builds owned `Text`. It evaluates and renders fields left to right
+through `Display` and traps on allocation refusal. Use the
+[standard text APIs](../stdlib.md#stdtext) for recoverable construction.
 
 ## I/O and formatting
 
-### Exact write progress
+`Write` accepts byte requests. `Output` extends it with explicit
+`flush`. `ProgressWrite` additionally supports exact accounting when
+the caller needs to resume after partial acceptance. Acceptance, flush,
+and durability are distinct operations. See
+[exact write progress](../stdlib.md#exact-write-progress).
 
-`Write` accepts byte requests. `Output: Write` adds explicit `flush`.
-`ProgressWrite` separately reports the exact accepted prefix on either
-outcome. Acceptance cannot establish flush or durability. A fresh
-request loan ends with the call. Results may retain independent loans
-allowed by their declared types. See [exact progress](../stdlib.md#exact-write-progress)
-and [external completion](04-control-and-errors.md#explicit-external-completion).
+`Display` renders validated UTF-8 to a `TextSink`. `print_to`
+writes to a supplied sink through `Write`, and `print` selects stdout.
+Both stop at the first error and preserve earlier accepted output.
+`print_or_exit` is the explicit fatal convenience. See
+[printing](../stdlib.md#printing).
 
-### Text presentation and exact output
-
-`Display` borrows its value and streams validated UTF-8 fragments to
-a `TextSink`, returning the first sink error unchanged. `print_to` uses
-the supplied writer through `Write`. `print` selects stdout. Both
-prepare call arguments in written order, render values from left to
-right, stop at the first refusal, and leave earlier accepted output in
-place. Neither adds implicit flush or a retry position. The
-[library printing contract](../stdlib.md#printing) defines separators,
-terminators, presentation, and fatal printing.
-
-Hosted `main` returns `void`, `i64`, `Result[void, E]`, or
-`Result[i64, E]`. It follows normal exit cleanup. A returned `Err`
-causes an allocation-free report of the error type or variant to stderr
-and nonzero exit. Returning from `main` performs no implicit drain,
-flush, or retry of output on either outcome.
+Hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
+Successful `void` exits with status zero. Successful `i64` supplies the
+status, subject to the host's exit-status representation. A returned
+error gives a nonzero status and the hosted runner reports it through
+its error presentation contract. The entry point runs normal exit
+cleanup. There is no implicit exit flush.

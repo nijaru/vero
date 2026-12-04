@@ -1,425 +1,493 @@
-# Vero V2 standard library
-
-This document specifies library interfaces, observable behavior, and costs.
-The [language specification](spec/README.md) defines the ownership, evaluation,
-and completion rules these interfaces use. Examples use V2 specification syntax.
+# Clean-Slate Vero standard library
 
 ## Naming and API conventions
 
-Let context carry what it can and put the rest in the name. Rob Pike's
-“minimum-length but maximum-information names” is a useful test. Use `i`
-in a short indexed loop and `T` in a generic signature. Use `byte_offset`
-where the unit would otherwise be unclear. Read the name at an ordinary
-call site with the module or receiver included. [Pike's notes](https://www.cs.princeton.edu/courses/archive/fall2000/cs217/pike.html)
+Use short names that read well with their package or receiver. Name a type
+for what it represents and a method for what it does. Prefer `File.read_into`
+and `List.push` to names that repeat the receiver. Use `snake_case` for
+functions and methods and `UpperCamelCase` for types.
 
-Use `snake_case` for modules, functions, methods, fields, and bindings.
-Use `UpperCamelCase` for named types, traits, and variants. These are
-style conventions.
+Use `get` for optional lookup, `get_mut` for exclusive lookup, and
+`take` or `into_*` when the operation acquires ownership. Use `as_*` for
+views, `to_*` for owned conversions, and `try_*` when offering recoverable
+failure alongside a plain convenience. Operations that are naturally
+fallible, such as opening a file, may use a plain name and a typed error.
+Document units, allocation, effect order, refusal state, and completion
+where callers depend on them.
 
-- Use the caller's vocabulary. `map.get(key)` already identifies the
-  collection. Give analogous operations the same name, argument order,
-  ownership policy, and meaning of absence or refusal where possible.
-- Name consequential differences. `get` borrows an optional result
-  and `get_mut` grants exclusive access. An eager input and a factory
-  called on a miss have different cost and effect contracts.
-- Use `try_*` for an explicitly recoverable alternative to a plain or
-  hosted convenience. Returning `Result` alone does not require the prefix.
-- Specify what survives error. For example, `write_all` promises complete
-  acceptance on success. Flush, durability, and a retry position require
-  their own guarantees.
+Borrowed results use `from` to name their backing input. A dependent view
+can be projected and passed onward while that source is valid and
+available for the required access. A mutable view grants exclusive
+access. Obtaining another exclusive view of the same storage requires a
+checked disjoint split or release of the first view.
 
-Review an API beside its closest sibling, at a normal call site, and in
-a failure or refactor case.
+Examples use Clean-Slate Vero source.
 
 ## `std.collections`
 
-### `List`, `Slice`, and `Box`
+| Type | Contract |
+|---|---|
+| `List[T]` | Growable contiguous ownership. Length and capacity count elements. `push` adds an owner and `pop` returns the last one, if any. |
+| `Span[T]` | Shared dependent view over initialized elements. Copying the view keeps the same backing dependency. |
+| `MutSpan[T]` | Exclusive dependent view over initialized elements. Moving it transfers the access. |
+| `Map[K, V]` | Owns keys and values. Lookup uses `Equal` and `Hash`. Entry access yields the stored place. |
+| `Set[T]` | Owns unique elements under the same equality and hashing rules. |
+| `Box[T]` | Owns one separately allocated value, including an erased value when the interface permits it. |
 
-- `List[T]` owns contiguous, initialized elements. `new()` allocates
-  nothing. `len()` is O(1), and `view()` / `view_mut()` borrow the
-  current span. `pop`, `remove`, and `swap_remove` transfer the
-  extracted element. `remove` preserves the order of the remaining
-  elements. `swap_remove` fills the vacated slot with the last element
-  when there is one to move. `clear` destroys elements in ascending
-  index order and keeps capacity.
-- `Slice[T]` is a contiguous, unsized referent. `ref['a] Slice[T]` and
-  `mut['a] Slice[T]` carry an `int` length and borrow the elements.
-  Indexing traps outside `0..len`. Value reads require `Copy`.
-  `get` and `get_mut` return `None` for invalid indices.
-  `slice` and `try_slice` take end-exclusive bounds and trap or
-  report `SliceError` on invalid bounds.
-- `split_at_mut(mid)` requires `0 <= mid <= len` and gives two
-  disjoint views of `0..mid` and `mid..len`. `get_pair_mut(i, j)`
-  returns two distinct exclusive slots in argument order, or `None`
-  for equal or invalid indices. Both distinguish logical slots even for
-  zero-sized elements. The public split guarantees survive wrapper calls.
-- `Box[T]` owns a payload and allows unsized referents. `as_ref()`
-  and `as_mut()` borrow the payload. `into_inner()` transfers it out
-  and releases the backing. Construction and extraction by value require
-  `T: Sized`.
+On `Array[T, N]` and `List[T]`, these operations take constant time.
+
+```vero
+fn len(self) -> int
+fn span(self) -> Span[T] from self
+fn span_mut(mut self) -> MutSpan[T] from self
+```
+
+`Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
+counts elements, and a span covers only initialized elements. Index
+syntax traps on an invalid index. Optional access preserves the
+dependency on the source. `Span[T].slice(self, range: Range[int])
+-> Span[T] from self` checks its bounds. `try_slice` reports invalid
+bounds. `MutSpan[T].split_at(mut self, cut: int) ->
+(MutSpan[T], MutSpan[T]) from self` checks one cut and returns two
+disjoint spans, including empty halves at either endpoint. The proof
+survives wrappers that expose the same checked split.
+
+`List[T]` provides the following operations. `push` and `try_push` add
+one logical element, and `pop` transfers the last element if present.
+
+```vero
+fn new() -> List[T]
+fn push(mut self, take item: T) -> void
+fn try_push(mut self, take item: T) -> void ! (AllocationError, T)
+fn pop(mut self) -> Option[T]
+```
+
+`std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
+and `EachTake`. Arrays, lists, and spans implement the applicable stable
+[iteration traits](spec/05-generics-and-traits.md#scoped-iteration).
+Lists also implement `EachTake`. A stable lookup can yield a read or
+mutable place via an accessor, or return `Option[View] from self`
+when it produces a view. Growth or transfer that would invalidate a
+loan requires that loan to end.
+
+### Traversal search
+
+`Each[Item, E]` provides the following helpers using a shared
+receiver. `EachStream[Item, E]` provides the same signatures with
+`mut self`.
+
+```vero
+fn find(self, pred: (Item) -> bool, visit_match: (Item) -> void) -> bool ! E
+fn find_map[U](self, project: (Item) -> Option[U]) -> Option[U] ! E
+```
+
+`find` calls `visit_match` on the first match within the visit and
+returns whether it found one. `find_map` returns the first independent
+owned projection. Neither helper allows a visit loan to escape.
+On `EachStream` a match stops with the cursor immediately past that
+item and unread buffered input intact for a subsequent search.
+Traversal failure propagates unchanged.
+
+### Map entries
+
+For `Map[K, V]`, keys implement `Equal` and `Hash`. The operations
+below borrow the lookup key and take ownership of insertion arguments.
+
+```vero
+fn new() -> Map[K, V]
+fn get(self, key: K) -> Option[V]    # Requires V: Copy.
+fn insert(mut self, take key: K, take value: V) -> void
+fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
+accessor entry(mut self, key: K) -> mut V
+```
+
+`get` copies an existing `Copy` value or returns `None`. An
+`entry` yields the existing place for in-place access, including for
+affine values. In `if let mut value = map.entry(k) { ... }`, a miss
+skips the body and structural changes wait until the accessor resumes.
+Insertion replaces an equal entry and destroys the displaced key and
+value. A failed growth attempt returns both unaccepted owners. Map
+and set iteration have unspecified order.
 
 ### Allocation and refusal
 
-Hosted `push`, `reserve`, `extend_from_slice`, and `Box.new` abort
-without unwinding on OOM. Count or layout overflow traps after preflight.
-The corresponding `try_*` operations report typed refusal, including
-`.CapacityOverflow` for a count or storage extent beyond `int.max`.
-Negative reserve requests violate a precondition.
+Hosted constructors and growth methods may trap on allocation refusal.
+Recoverable variants include `Box.try_new`, `List.try_reserve`,
+`List.try_push`, and `Map.try_insert`. They preserve the original
+collection on allocation refusal and return unaccepted owners with a
+nonallocating error. Each operation checks required size before
+publishing changes. Completed user effects from preparing arguments
+still stand. An allocator supplied by the caller remains associated with
+its allocation until release. Freestanding APIs take an allocator or
+caller-provided storage where allocation is needed.
 
-- `try_push(item)` returns `Result[void, alloc.PushError[T]]`.
-  `Box.try_new(item)` returns `Result[Box[T], (T, alloc.AllocationError)]`.
-  A refusal preserves the actual acquired item and its embedded loans.
-- `try_reserve(additional)` and `try_extend_from_slice(xs)` return
-  `Result[void, alloc.AllocationError]`. Extending from a slice requires
-  `T: Copy`. On refusal, contents and capacity remain unchanged.
-  `try_push` gives the same unchanged-list guarantee. Error construction
-  needs no allocation. A successful reserve covers the requested additional
-  insertions without further backing allocation.
-- Standard collection `TryClone` routes report allocation refusal
-  without aborting or allocating an error. Any element operation must
-  satisfy the same ceiling for the library to offer that guarantee.
-  Ordinary hosted `Clone` may allocate. See [allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives).
+## `std.mem`
 
-### `Map` and `ByteMap`
+### Arena
 
-`Map[K, V, H = DefaultHasher]` owns keys and values and uses `K: Hash + Equal`
-for lookup. `ByteMap[V, H = DefaultHasher]` owns `Bytes` keys and compares
-and hashes their byte sequences. A borrowed-key `Map` retains the backing
-of any key it stores.
+```vero
+fn new(capacity: int) -> Arena
+fn alloc[T](self, take v: T) -> ArenaVal[T] from self
+fn try_alloc[T](self, take v: T) -> ArenaVal[T] ! (AllocationError, T) from self
+fn reset(mut self) -> void
+```
 
-- `Map.get` and `get_mut` query with `ref K`. The corresponding
-  `ByteMap` operations accept a `ByteView['query]`. On a hit they return
-  `Option[ref['a] V]` or `Option[mut['a] V]` with the receiver's borrow
-  origin `'a`. The query's temporary loan is independent. Lookup retains
-  no query in the result or the map and performs no insertion or key copying.
-  Hashes and equality must agree for an equivalent stored key and query.
-- `insert(key, value) -> Option[V]` takes a key of the stored type and
-  acquires the value. A miss inserts both and returns `None`. A hit keeps
-  the stored key, disposes of the incoming key, and returns the displaced
-  value. The input key must meet the map's storage requirements even on a hit.
-  To insert into `ByteMap` from a view, explicitly construct an owned key.
-- `try_insert` returns `Result[Option[V], InsertError[K, V]]` with
-  the same success contract. The error contains the actual uninserted
-  key, the actual uninserted value, and the allocation error.
-  For `ByteMap`, the error key type is `Bytes`. The map's
-  entries and capacity remain unchanged on refusal. Refusal reporting
-  requires no allocation. The hosted form uses the same preflight and
-  allocation policy as `List.push`.
+`Arena.new` reserves a scoped bump region of the given capacity in
+bytes. A negative capacity traps. Allocation through the shared
+receiver claims fresh aligned storage without invalidating previous
+allocations. `ArenaVal[T]` is an affine owner with direct field access
+to its payload and a dependency on the arena. A move transfers the
+cleanup obligation. Lexical cleanup destroys each still-owned
+payload once before bulk reclamation. Reset and destruction require all
+dependent owners, views, and admitted operations to finish. `try_alloc`
+returns the original unaccepted owner on refusal. `alloc` traps on
+refusal.
+
+### Pool
+
+```vero
+fn new() -> Pool[T]
+fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
+fn get(self, id: Id[T]) -> Option[PoolView[T]] from self
+accessor entry(mut self, id: Id[T]) -> mut T
+fn remove(mut self, id: Id[T]) -> Option[T]
+```
+
+`PoolView[T]` is the pool's read-only dependent element view and
+projects the fields of `T` directly. `entry` yields the stored place.
+`get`, `entry`, and `remove` check the token's pool, slot, and
+generation, and produce absence for a stale or wrong-pool token.
+`Id[T]` is a 32-bit token with `Copy`, `Equal`, and `Hash` independent
+of those traits on `T`. Removal returns the owner and invalidates the
+token. Reuse must never revive an old token. `PoolError` distinguishes
+allocation refusal from exhausted safe tokens. Both errors preserve the
+pool and return the unaccepted item.
+
+### Table
+
+```vero
+fn new() -> Table[T]
+fn push(mut self, take row: T) -> void
+fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
+fn span(self) -> TableSpan[T] from self
+fn mut_span(mut self) -> MutTableSpan[T] from self
+fn len(self) -> int
+```
+
+A table owns one contiguous column per eligible row field. The table
+and both range views provide `len(self) -> int` in rows. A visible
+field `f: F` projects to a `Span[F]` on a shared range or lends a
+`MutSpan[F]` from an exclusively accessed range. Distinct columns
+and checked disjoint row splits can be used concurrently. Shape
+changes require affected loans to end.
+
+Growth stages all required column storage before moving existing
+fields or publishing a new row count. On refusal, `try_push` frees
+staged storage and returns the unaccepted row with the table unchanged.
+`push` traps on refusal. Destruction walks live logical rows in reverse
+insertion order and destroys still-owned fields in reverse declaration
+order within each row. Relocating a field during growth transfers
+ownership and does not destroy the old slot as another value.
 
 ## `std.text`
 
-`Bytes`, `ByteView['a]`, and `ByteViewMut['a]` are aliases for
-`List[u8]`, `ref['a] Slice[u8]`, and `mut['a] Slice[u8]`.
-The [text and byte rules](spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text)
-define literal types and the UTF-8 invariant.
+`Text` owns immutable UTF-8 and provides `as_str() -> Str from self`.
+`Str` is a `Copy` view. Its `as_bytes() -> Span[u8] from self` is
+constant-time. `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
+validates without copying. Slicing uses byte offsets and checks UTF-8
+scalar boundaries.
 
-- `TextView.validate['a](bytes: ByteView['a]) -> Result[TextView['a], Utf8Error]`
-  scans the view without allocating or copying. `slice(start, end)` traps
-  on invalid bounds or a split UTF-8 scalar. `try_slice` reports the same
-  precondition failure as `SliceError`. Successful slicing and conversion
-  to a byte view preserve the backing loan.
-- `Text.new()` and `Text.from_static(TextView['static])` allocate nothing.
-  `from_view` copies into owned storage with hosted allocation.
-  `try_from_view` reports allocation refusal. `from_bytes` validates and
-  freezes an owned `Bytes`, returning the actual buffer in its error on
-  invalid UTF-8 or allocation refusal.
-- `Text.share()` and `Text.clone()` explicitly retain shared backing in
-  O(1) without copying bytes. Empty and static backing need no refcount
-  traffic. `range` and `try_range` give an owned subrange with the same
-  backing and the view slicing checks. `compact` and `try_compact` make
-  an independent copy. `try_into_bytes(self) -> Result[Bytes, Self]`
-  recovers the existing buffer only for unique, full-span owned backing.
-  Otherwise it returns the actual `Text`.
-- `TextBuilder.new()` starts empty without allocation. `from_bytes`
-  validates and takes over a buffer, returning it on invalid UTF-8.
-  `reserve` and `append` have recoverable `try_*` counterparts.
-  `append_within` and `try_append_within` append a copy of the specified
-  scalar-aligned byte range already in the builder, including if backing
-  moves during growth. The fallible form distinguishes a range error
-  from allocation refusal. Refusal leaves content and capacity unchanged.
-  `into_bytes` transfers the buffer. `freeze` yields an immutable `Text`
-  with hosted allocation policy, and `try_freeze` returns the actual
-  builder on refusal. `text.try_build(body)` builds and freezes with
-  recoverable allocation and returns `Result[Text, AllocationError]`.
+`Text.from(s: Str) -> Text` copies runtime-backed text into an
+independent owner and traps on allocation refusal.
+`Text.share()` and `Text.clone()` retain backing storage in O(1).
+Converting an arbitrary `Str` to owned `Text` may allocate and copy.
+A text substring can retain a larger backing allocation.
+`compact()` acquires the text and returns compact storage, copying
+only if needed. `try_into_bytes()` acquires the text, reusing uniquely
+owned compatible storage when possible. If copying is required and
+allocation is refused, it returns the original `Text` with the error.
+
+`TextBuilder` appends `Str`, Unicode scalars, and formatted values to
+a UTF-8 buffer. It freezes into `Text` by transferring storage.
+`try_push_str` refuses growth without modifying the builder. A
+fallible formatting operation can leave previously appended fragments
+in place.
 
 ### Presentation
 
 ```vero
 pub trait TextSink {
-    type Error: Sized
-    fn write_text(self: mut Self, text: TextView) -> Result[void, Self.Error]
+    type Error
+    fn write_str(mut self, text: Str) -> void ! Self.Error
 }
 
 pub trait Display {
-    fn display[S: TextSink](self: ref Self, sink: mut S) -> Result[void, S.Error]
+    fn display[S: TextSink](self, mut sink: S) -> void ! S.Error
 }
 ```
 
-`Display` and `TextSink` are defined in `std.fmt`. The sink borrows
-each fragment for the call. The formatter returns the actual sink error
-at first refusal and performs no retry. `TextBuilder` implements
-`TextSink` with `AllocationError` via `try_append`. Standard `Text`
-and `TextView` emit exact UTF-8. Integers emit decimal without padding
-or a newline. Booleans emit `true` or `false`. `Display` makes no
-general allocation, purity, repeatability, or column-width promise.
-
-`fmt.hex(value: u64, min_digits: u8 = 1)` stores the scalars by value.
-Its `Display` emits at least one lowercase hexadecimal digit without
-a prefix. Leading zeros reach the requested minimum, and significant
-digits are never truncated. Zero requests no padding. Construction
-and rendering allocate no heap storage and use bounded scratch independent
-of padding. Fragment boundaries are unspecified. `fmt.bytes(view)`
-presents raw bytes as `b"..."` with hex escapes. `Debug` is the
-diagnostic stream contract for `io.Write` described in [Chapter 5](spec/05-generics-and-traits.md#closed-structural-derives).
+A sink accepts validated UTF-8 and has scoped access to each offered
+fragment. `Display` borrows the value and streams fragments in order.
+It returns the first sink error unchanged. `fmt.hex(value)` is a
+formatting adapter for integer hexadecimal output. It uses lowercase
+digits and adds no prefix unless requested. Formatting has no implicit
+flush.
 
 ### Printing
 
 ```vero
-fn print_to[W: io.Write, ...T: fmt.Display](
-    writer: mut W, values: ...ref T, sep: TextView = " ", end: TextView = "\n",
-) -> Result[void, W.Error]
+fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
+fn print_or_exit[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
 ```
 
-`print` selects stdout. `print_or_exit` selects stdout and exits on
-refusal. All three use the same shared pack and named-only options.
-Prepare every argument in written order before rendering. Render left
-to right, emitting `sep` between values and `end` on success, including
-for an empty pack.
-
-`print_to` adapts every nonempty fragment to one `Write.write_all`
-request of its exact bytes, even when the writer also supports
-`TextSink`. The adapter needs no assembly allocation, erased dispatch,
-or flush. Neither a fragment loan nor the adapter's writer reborrow
-survives the call. The first refusal stops rendering and returns the
-actual sink error. The caller keeps the updated writer. Accepted
-output may end inside a UTF-8 scalar. For resumable delivery, encode
-once and track exact progress over those bytes.
+`print` writes to stdout and `print_to` writes through a supplied
+`Write`. Each argument in the typed value pack must
+satisfy `Display`. The optional named `sep` and `end` parameters
+default to a space and LF. An empty pack writes just the terminator.
+Arguments are prepared in written order. Rendering proceeds left to
+right and stops on the first sink failure. Earlier accepted output
+remains in the sink. `print_or_exit` explicitly takes the hosted
+failure exit if printing fails.
 
 ## `std.io`
 
 ```vero
 pub trait Write {
-    type Error: Sized
-    fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
+    type Error
+    fn write_all(mut self, input: Span[u8]) -> void ! Self.Error
 }
 
 pub trait Output: Write {
-    fn flush(self: mut Self) -> Result[void, Self.Error]
+    fn flush(mut self) -> void ! Self.Error
 }
 
 pub trait ProgressWrite {
-    type Error: Sized
-    fn write_some(self: mut Self, input: ByteView) -> (int, Result[void, Self.Error])
+    type Error
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Self.Error])
 }
-
-pub enum WriteStop[E] { Sink(E), NoProgress }
-pub struct WriteFailure[E] { pub accepted: int, pub cause: WriteStop[E] }
-
-pub fn write_all_progress[W: ProgressWrite](writer: mut W, input: ByteView)
-    -> Result[void, WriteFailure[W.Error]]
 ```
 
-`Write.write_all` promises acceptance of the whole request on success.
-On error it can leave some or all bytes accepted without a progress count.
-`Output.flush` explicitly advances buffered output according to the
-writer's completion contract. Neither acceptance nor flush guarantees
-durability. Fresh request loans end with the call, including loans in
-writer state and errors. An error may retain independent state permitted
-by its type.
+`write_all` accepts the whole request on success. Failure may leave
+some or all of the input accepted. Input loans end with the call,
+including on failure. `flush` advances buffered output to the
+writer's declared completion boundary. A durability operation has
+its own explicit contract.
 
 ### Exact write progress
 
-`write_some` reports the exact contiguous prefix accepted from this
-offer, from zero through its length. Success can be short. Failure
-can accept any prefix, including the entire offer. Draining earlier
-buffered data contributes nothing to the new request count. Acceptance
-can mean buffering in the logical writer.
+`write_some` returns the length of the contiguous prefix accepted from
+this offer, on either outcome. Success can be short. Draining previous
+buffered output adds nothing to the count. Acceptance may mean buffering.
+The count must be in `0..=input.len()`.
 
-`write_all_progress` skips empty requests and keeps offering the
-unaccepted suffix after positive short success. An out-of-range
-count traps before use as a cursor. On the first sink error it returns
-the cumulative accepted prefix and the actual error, even when the last
-offer was fully accepted. Zero progress on a nonempty offer with `Ok`
-returns `.NoProgress`. These operations perform no flush or rollback.
-When the writer permits retry, continue from its actual state with
-only the unaccepted suffix. A fully accepted request can still require
-separate error handling and completion.
+`write_all_progress` skips empty offers and retries the remaining suffix
+after positive short success. It traps on an out-of-range count before
+using it as a position. On a sink error it returns the accumulated count
+and the actual error, even if the final offer was fully accepted. Zero
+progress on a nonempty successful offer returns `.NoProgress`.
+No flush or rollback occurs. When retry is supported, resume with
+the unaccepted suffix and the writer's actual state.
 
 ### Files and standard streams
 
-- `read_file(path: ByteView, max_bytes: int) -> Result[Bytes, IoError]`
-  takes Unix path bytes without normalization. A text path can pass
-  `.as_bytes()`. After argument preparation it rejects a negative or
-  unaddressable limit with `.TooLarge`, then embedded NUL with
-  `.InvalidPath`, before opening. It reads up to the limit and at most
-  one detection byte. Exactly the limit is allowed. Excess returns
-  `.TooLarge`. Open and read failures return `.Open` and `.Read`.
-  The result retains no path loan and failure returns no partial owner.
-  `read_stdin(max_bytes)` applies the same limit and partial-owner rule.
-- `stdin()` returns a handle to process input. `read_into(buffer: mut Slice[u8])`
-  uses initialized storage and returns `Result[int, IoError]`. Success
-  replaces only the reported prefix and can be short. Zero means EOF
-  on a nonempty offer. An empty offer returns zero without I/O.
-  Interrupted reads are retried. Other host read failures return `.Read`.
-  The handle retains no buffer loan. Dropping it does not close process stdin.
-- `stdout()` and `stderr()` provide `Write`. Success means acceptance
-  by the host stream. Vero keeps no pending standard-stream buffer for
-  exit cleanup. OS buffering can still occur. Buffering across calls in
-  Vero uses an explicit writer.
-- `write_i64` and `write_u64` each take a writer and one integer.
-  They call `write_all` once with unpadded decimal bytes, with no
-  plus sign or newline. They use no heap allocation, do no flush or
-  retry, and return the sink's actual error.
+```vero
+fn open(path: Str) -> File ! IoError
+fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
+fn lines(mut self) -> opaque EachStream[Str, IoError] from self
+fn close(mut self) -> void ! IoError
+```
+
+`File.open` opens a read-mode file. `read_into` initializes no new
+slots. It fills a prefix of an initialized buffer and leaves the
+remainder untouched. A zero count on a nonempty offer means EOF.
+An empty offer performs no I/O.
+
+`lines` lends a cursor with exclusive access to the file. It validates
+UTF-8 line content and omits line terminators. Each `Str` borrows the
+refill buffer for its visit only. A read or validation error ends
+traversal. Unread buffered bytes remain with the live cursor between
+traversals.
+
+`close` relinquishes the underlying handle and leaves the `File`
+closed on either outcome. Closing an already closed file succeeds.
+Read operations on a closed file report `IoError`. A deferred close
+must handle or discard its result in the body. The file specimens use
+`defer { let _ = file.close() }`, which runs after the cursor's loan
+ends. `Drop` releases any
+remaining handle best effort without suspending or reporting success.
+
+- `read_file(path, max_bytes)` returns owned `Bytes`. It rejects
+  invalid paths or negative limits before opening. Exactly the limit
+  is allowed, with at most one additional byte read to detect excess.
+  Failure drops partial storage and releases the file.
+- `stdin()`, `stdout()`, and `stderr()` access process streams.
+  Dropping these handles leaves the process streams open. Hosted
+  standard output carries no pending Vero buffer for automatic exit
+  flushing. A buffered writer is an explicit wrapper.
+- Hosted files and sockets use asynchronous completion or nonblocking
+  readiness under a synchronous call interface. Waiting parks the
+  current fiber when the backend supports it. Interrupts are retried
+  and readiness races wait again. The call keeps the buffer protected
+  until I/O ends or cancellation has reached quiescence.
+
+## Task admission
+
+`s.spawn(task) -> TaskHandle[R] ! SpawnError` is intrinsic to
+`Scope`. It takes a single-use zero-argument callable returning
+`R`, bound to registrar `s`. Admission acquires and protects its
+captures through the scope drain. `SpawnError` reports refusal to
+register or start work. On refusal the callable never runs, its
+prepared owned captures are destroyed, and prepared loans are
+released. See [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
+for eligibility, disjointness, and cleanup.
 
 ## `std.compute` and `std.gpu`
 
-The [core compute contract](spec/08-concurrency-and-compute.md) governs
-placement proofs and quiescence. `compute.Target` selects `.Cpu`,
-`.Gpu(g)`, or `.Tensor(t)`. Explicit placement never falls back to
-CPU. A selected accelerator must support the operation and its
-numerical policy. Tensor backends may use their own operation set.
-Logical order and result residency are defined by each operation.
-
 ### Storage and views
 
-`Buffer[T, Space]` owns contiguous host or device storage.
-`Tensor[T, Rank, Space]` owns shaped storage with validated layout.
-Device owners record their device identity. `Span` and
-`Tile[T, R, C, Space, Access]` represent bounded access to validated
-layouts. Their loans preserve the backing origin and address space.
-`Read` grants shared reads and `Write` grants the checked write
-footprint. A host device handle grants no direct host reference to
-the payload. Workgroup and lane-local views remain inside their
-execution region.
+`Tensor` owns shaped storage with a declared element type, layout, and
+space. `Tile` is a bounded dependent view into shaped storage.
+`Index[N]` is a checked integer in `0..N`. Construction from an
+integer requires a bounds check or a static proof.
+`DeviceSpan[T]` names a contiguous device region. On the host it
+provides `len(self) -> int` and describes a launch or transfer region.
+Only executing device code can directly index its elements.
 
-`Index[N]` is a checked index guaranteed to be in `0..N`. A validated
-`Tile[T, R, C, Space, Access]` accepts an `Index[R]` row and an `Index[C]`
-column as `tile[row, col]`. This indexing has no bounds trap and is allowed
-inside `portable fn` subject to the tile's access and address-space rules.
+`portable fn` supplies the common scalar and tensor ceiling. GPU kernels
+add grid and workgroup operations. See
+[memory spaces and transfer](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer).
 
 ### Mapping to a host result
 
-`compute.map_to_host(on, input, transform)` takes a host
-`ref Slice[T]` and a shared `portable fn(T) -> U`. It returns
-`Result[List[U], ComputeError]`. The input is unchanged. On success
-the independently owned list has one value per input index, in input
-order, with value `transform(input[i])`. Calls may run out of order and
-must have no observable cross-element effects. `T: Copy + Transfer`,
-`U: Transfer`, and the callable environment must satisfy `Transfer`
-through its public contract. Results transfer into the list. For
-example, the [opaque scale callback](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
-publishes both the ceiling and the environment proof. These bounds
-apply even to `.Cpu`.
+```vero
+enum Target { Cpu, Gpu(GpuTarget), Tensor(TensorTarget) }
+enum ReducePolicy { FixedTree, WrappingSum }
 
-The host-result routes in this section may allocate output, scratch,
-and staging. On an accelerator they stage values into backend-owned
-storage and secure staging, environments, and result storage before
-admission. The accelerator and its transfers never borrow caller
-storage. Success publishes a complete host result free of outstanding
-access. Errors publish no partial result and retain no caller loan.
-After an observation error, the backend must still protect any
-storage possibly in flight.
+fn accelerators() -> List[Target]
+fn from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
+fn map_reduce[T: Transfer, U: Transfer](
+    target: Target, input: Tensor[T], map: (T) -> U,
+    reduce: (U, U) -> U, take seed: U, policy: ReducePolicy,
+) -> U ! Error
+fn map_to_host[T: Transfer, U: Transfer](
+    target: Target, input: Tensor[T], map: (T) -> U,
+) -> List[U] ! Error
+```
 
-Reject unsupported placement when known statically and return typed
-refusal when known only at runtime. Eligibility applies to empty inputs
-as well. Eligible empty input produces an empty list with no element calls.
-No dispatch or device health probe is required for an otherwise eligible
-empty input.
+`GpuTarget` and `TensorTarget` are opaque discovered device selectors.
+`accelerators` returns the available GPU and TPU targets. Discovery
+does not guarantee admission for a later operation. `compute.Error`
+reports storage allocation, admission, or execution failure.
+`Tensor.from_span` copies elements in order into an owned
+one-dimensional host tensor. The mapping and reduction callables must
+satisfy the portable ceiling and the selected placement's capture and
+transfer rules. An eligible owned portable closure, as well as a
+portable function, can supply a mapper. Captures for accelerator work
+are transferred as individual values.
 
-### Pairwise floating-point sum
-
-`compute.map_reduce(on, input, transform, .PairwiseSum)` returns a host
-`Result[F, ComputeError]`. The input is a borrowed host `ref Slice[T]`
-with `T: Copy + Transfer`. The callback is a transferable shared
-`portable fn(T) -> F`, where `F` is `f32` or `f64`. Map leaves in
-slice-relative index order. At each level add adjacent pairs
-`(0, 1), (2, 3), …` with the lower index on the left. Carry an unpaired
-last node unchanged. Repeat until one node remains. Empty input yields
-positive zero with no callback. A singleton yields its mapped value
-without addition.
-
-Each addition rounds to nearest with ties to even in `F`. Signed zero
-and gradual underflow follow the scalar contract. Fusion must preserve
-the transform's rounding and every node's rounding. The implementation
-may evaluate independent subtrees and use scratch. Chunking must
-preserve the logical tree. Apply the host-result staging and completion
-rules above. An unsupported strict path refuses even on empty input.
-`.WrappingSum` may regroup integer additions modulo the result width.
+`map_reduce` avoids a materialized intermediate tensor.
+`.FixedTree` preserves logical order within a fixed tree whose grouping
+is independent of worker count. `.WrappingSum` requires fixed-width
+integer addition modulo the accumulator width and permits regrouping of
+that sum. The seed combines once with the reduced value, and empty
+input returns the seed. `map_to_host` includes output allocation and
+required transfers, returning a completed host owner in logical order.
 
 ### Byte histogram
 
-`compute.histogram_u8(on, input: ByteView) -> Result[Array[int, 256], ComputeError]`
-counts exactly the occurrences of byte `k` in bin `k`. Each count is
-nonnegative and fits `int` because their sum is the view's length.
-Implementations can merge private histograms or update atomic bins.
-Counts cannot wrap or saturate. A path with narrower counters must
-prove sufficient width for each partial count and merge, or refuse
-before dispatch.
+`histogram_u8` counts every input byte in one of 256 `u64` bins.
+Empty input yields zeroed bins. The logical input length must fit the
+supported index range and the output counters. CPU and accelerator paths
+return the same counts. A device implementation may use private or
+workgroup bins followed by a dependent merge pass.
 
-Use the same host-result admission and completion rules. Staging
-copies exactly the view's bytes. Eligible empty input yields 256 zeros
-without requiring a launch. No partial bins are returned on failure.
+### GPU geometry and transfer
+
+```vero
+fn open() -> Device ! Error
+fn linear(n: int) -> Launch[1, 1]
+fn tiled[const R: int, const C: int](groups: (int, int)) -> Launch[R, C]
+
+fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
+fn allocate_zeroed[T: Transfer](self, n: int) -> DeviceBuffer[T] ! Error
+fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
+fn span(self) -> DeviceSpan[T] from self
+fn span_mut(mut self) -> DeviceSpan[T] from self
+fn len(self) -> int
+```
+
+`gpu.open` opens the default supported device. `gpu.Error` reports
+device discovery, allocation, admission, transfer, or execution failure.
+A device buffer owns initialized elements. `upload` completes a copy
+from a host span. `allocate_zeroed` requires a type with a valid
+all-zero representation. `allocate_filled` repeats a valid value by
+its transferable representation. `span` and `span_mut` belong to
+`DeviceBuffer[T]` and produce shared and exclusive loans respectively.
+`DeviceSpan[T].len` counts elements in either span. An exclusive span
+cannot be duplicated. Device operations borrow the device handle for
+reading and manage admission and allocation through it.
+
+`Launch[R, C]` is a host descriptor for a kernel taking
+`gpu.Grid[R, C]`. `linear(n)` requests `n` one-lane workgroups.
+`tiled[R, C]((gx, gy))` requests a grid of `gx` by `gy` workgroups,
+each with `R` rows and `C` columns. Empty grids do no work and are
+admissible only when the kernel's required coverage is satisfied.
+Admission checks counts, extent arithmetic, shape, device limits,
+and the kernel's destination proof before enqueueing.
+
+The device submits a checked kernel and its arguments using the
+following interface. In this signature, kernel parameters and their
+intents determine the corresponding forwarded arguments.
+
+```text
+Device.submit(self, kernel: kernel[gpu] (Grid[R, C], Args...) -> void,
+              geometry: Launch[R, C], args: Args...) -> Completion[void] ! gpu.Error
+Device.download_async[T: Transfer + Copy](self, src: DeviceSpan[T],
+    mut dst: MutSpan[T]) -> Completion[void] ! gpu.Error
+Completion[R].wait(take self) -> R ! gpu.Error
+```
+
+`download_async` checks device association and matching lengths before
+admission. It copies initialized elements and protects both spans until
+completion or proven quiescence. Consuming `wait` establishes that
+boundary even on failure. A failed admitted job can leave completed
+writes in place, and typed destinations remain initialized and valid.
 
 ### GPU tiled transpose
 
 ```vero
-kernel[gpu.workgroup] fn transpose_tile(
-    b: gpu.Block[16, 16],
-    src: Tile[u32, 16, 16, Device, Read],
-    dst: Tile[u32, 16, 16, Device, Write],
-) {
-    let pending = b.stage[17](portable fn[src](r: Index[16], c: Index[16]) {
-        src[r, c]
-    })
-    let tile = b.barrier(pending)
-    b.write(dst, portable fn[tile](r: Index[16], c: Index[16]) {
-        tile[c, r]
-    })
-}
+fn block(self) -> Block[R, C]
+fn index(self) -> (int, int)
+fn lane(self) -> (Index[C], Index[R])
+fn tabulate[T: Transfer](self, cell: (Index[R], Index[C]) -> T) -> Tile[T, R, C] from self
+fn sync(self) -> void
 ```
 
-`stage[17]` uses padded workgroup storage and yields a pending tile.
-`barrier` consumes its readiness token and makes the staged values
-visible to the workgroup. Its participation must independently be
-uniform. These callbacks capture views already addressable on the
-device.
-
-`TileGrid[16, 16].transpose(rows, cols, len)` validates nonnegative
-extents, representable product equal to `len`, and exact tiling without
-tails. The source is row-major `rows × cols` and the destination is
-row-major `cols × rows`. Source tile `(tr, tc)` writes destination
-tile `(tc, tr)`. Cell `(i, j)` within the source tile goes to
-`(j, i)` within that destination tile. Strides come from the validated
-layouts, including on rectangular grids. Tile count and element count
-are separate. Submission checks device identities, lengths, layouts,
-and disjoint destination footprints before admission.
+`block` belongs to `Grid[R, C]`. The remaining queries and collectives
+belong to `Block[R, C]`. The workgroup and lane coordinate pairs are
+ordered `(x, y)`. `int.from(Index[N]) -> int` exposes a coordinate
+for index arithmetic. `tabulate` passes `(row, column)` to its callback
+and publishes a read-only tile after initializing every cell. The
+callback supplies padding or a mask with a defined fallback for tail
+cells. Both `tabulate` and `sync` require workgroup-uniform
+participation. `grid.partition(mut xs)` provides an exclusive,
+exhaustive partition with exactly one lane per element. See
+[direct GPU kernels](spec/08-concurrency-and-compute.md#direct-gpu-kernels).
 
 ### Owned submission and dependent passes
 
-`g.submit_tiles_async(grid, transpose_tile, src, dst)` acquires both
-device buffers. A pre-admission error of the same-element-type route
-contains `RefusedTiles[T] { src, dst, error }` with the actual unchanged
-handles. Device health and suitability for retry depend on the cause.
+Asynchronous submission yields a completion handle on admission.
+Pre-admission refusal returns submitted owners unchanged. Admitted
+work owns its inputs and outputs or holds protected loans until
+completion. `wait` returns the completed state, including any
+failure and the storage that can now be used. A cancellation request
+or discarded handle does not release protected storage early.
 
-Once enqueue might have succeeded, return an observation ticket.
-The queue secures both owners before any possible access.
-`job.wait()` consumes the ticket and waits for its own job.
-Success returns the destination after valid completion and quiescence.
-The source is reclaimed according to the queue's completion contract.
-Execution or observation error yields `ComputeError` without a
-buffer for immediate reuse. Dropping a ticket abandons observation
-without waiting or cancelling. Reclamation requires a fence or
-equivalent proof even across device loss.
-
-An owned job may hold buffers and scratch across dependent passes.
-Each dispatch dependency must establish write visibility and order
-conflicting reads and writes. Later work may start before host
-observation of an earlier pass only if the dependency and safety
-proofs hold even when that pass fails. If safety depends on earlier
-success, establish it before proceeding. A final fence or the final
-pass's status alone cannot certify valid outputs from all passes.
-If no pass could have been admitted, refusal returns unchanged
-owners. A later enqueue failure after possible admission returns a
-ticket and preserves storage protection for the whole job. A borrowed
-submission instead owes the lexical scope drain before caller storage
-can be reused.
+A dependent pass consumes or borrows predecessor results through an
+explicit dependency. The runtime orders the passes and extends storage
+protection through the last hardware access, without a host copy or
+wait between passes. If a successor refuses admission, the caller
+keeps the predecessor handle and its completion obligation. If an
+admitted predecessor fails, dependent work that needs its result
+does not run. Completion still drains every admitted operation that
+can reach the storage before releasing it.

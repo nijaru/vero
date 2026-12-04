@@ -1,0 +1,77 @@
+import .processor.Processor
+import std.io.{IoError, ProgressWrite}
+
+enum RunError { Spawn, Scan(IoError), Delivery }
+enum SinkError { Interrupted, Full }
+enum DeliveryError[E] { Sink(E), NoProgress }
+
+struct Sink {
+    bytes: Array[u8, 4],
+    used: int,
+    interrupt: bool,
+}
+
+impl ProgressWrite for Sink {
+    type Error = SinkError
+
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        if input.len() == 0 { return (0, .Ok(())) }
+        if self.used == 4 { return (0, .Err(.Full)) }
+
+        var count = min(input.len(), 4 - self.used)
+        if self.interrupt { count = min(count, 2) }
+        for i in 0..count {
+            self.bytes[self.used + i] = input[i]
+        }
+        self.used += count
+        if self.interrupt {
+            self.interrupt = false
+            return (count, .Err(.Interrupted))
+        }
+        (count, .Ok(()))
+    }
+}
+
+fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
+    var offset = 0
+    var retried = false
+    while offset < data.len() {
+        let (accepted, outcome) = sink.write_some(data.slice(offset..))
+        assert(0 <= accepted and accepted <= data.len() - offset)
+        offset += accepted
+        match take outcome {
+            .Ok(()) => {
+                if accepted == 0 { fail .NoProgress }
+            },
+            .Err(err) => {
+                if retried or offset == data.len() { fail .Sink(take err) }
+                retried = true
+            },
+        }
+    }
+}
+
+fn main() -> ! RunError {
+    var processor = Processor.new(3)
+    var scanned: Result[void, IoError] = .Ok(())
+    scope workers {
+        workers.spawn(|| {
+            scanned = processor.scan("stream.log")
+        }) catch _ => { fail .Spawn }
+        workers.spawn(|| {
+            processor.charge(7)
+        }) catch _ => { fail .Spawn }
+    }
+    take scanned catch err => { fail .Scan(err) }
+    let (scanned_bytes, charged) = processor.totals()
+    assert(scanned_bytes == 9)
+    assert(charged == 7)
+
+    let report = "DONE".as_bytes()
+    var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
+    deliver(mut sink, report) catch _ => { fail .Delivery }
+    assert(sink.used == report.len())
+    for i in 0..report.len() {
+        assert(sink.bytes[i] == report[i])
+    }
+}

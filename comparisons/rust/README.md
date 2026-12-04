@@ -155,12 +155,12 @@ pairs. That result qualifies only this external experimental route. The independ
 live-frame control tries a second `next` before decoding the first; both checkers
 reject the real retained loan. Neither control executes invalid aliasing.
 
-For Vero, the [returning-filter mutation](../../docs/specimens/streaming-pipeline/mutations.md)
-is a separate check: an opaque accepted-item return must compose with rejected-item
-cleanup and retry. The processing loop itself decodes each item once and does not
-need that returning interface. Rust's successful helper,
-field-splitting and nominal-adapter paths also separate ordinary library refactors
-from that checker limitation. Writer progress is another independent contract.
+Clean-Slate scopes a refillable view to a single visit. Its search control
+retains an owned projection or processes the matching view in place. The Rust
+returning filter probes a different interface, with rejected-item cleanup and a
+returned loan. The helper, field-splitting and nominal-adapter paths isolate
+refactors the stable port supports.
+[Refillable traversal witness](../../docs/design-witnesses.md#gate-1-refillable-each-visits)
 The writer tests now enumerate every single-attempt schedule for prefixes of one
 six-byte message, plus the first buffered drain, followed by repaired-sink retries
 and one downstream flush failure. They check exact bytes, cumulative error progress,

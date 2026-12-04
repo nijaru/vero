@@ -1,0 +1,94 @@
+struct Request {
+    work: int,
+    children: Array[int, 2],
+}
+
+struct Node {
+    edges: Array[Option[Id[Node]], 2],
+    seen: bool,
+}
+
+enum RequestError { ArenaFull, PoolFull, MissingNode }
+
+fn request_work() -> int ! RequestError {
+    var arena = Arena.new(1024)
+    let root_request = Request { work: 2, children: [1, 2] }
+    let parse_request = Request { work: 3, children: [0, 0] }
+    let serve_request = Request { work: 5, children: [0, 0] }
+    let root = arena.try_alloc(take root_request) catch _ => { fail .ArenaFull }
+    let parse = arena.try_alloc(take parse_request) catch _ => { fail .ArenaFull }
+    let serve = arena.try_alloc(take serve_request) catch _ => { fail .ArenaFull }
+
+    # Zero in a child slot means no child. The root names both leaves.
+    let leaf_work: Array[int, 3] = [0, parse.work, serve.work]
+    let work = root.work + leaf_work[root.children[0]] + leaf_work[root.children[1]]
+    drop(take serve)
+    drop(take parse)
+    drop(take root)
+    arena.reset()
+    work
+}
+
+fn node(mut graph: Pool[Node]) -> Id[Node] ! RequestError {
+    graph.try_insert(Node { edges: [.None, .None], seen: false }) catch _ => { fail .PoolFull }
+}
+
+fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Node]) -> ! RequestError {
+    if let mut n = graph.entry(parent) {
+        n.edges = [.Some(first), .Some(second)]
+    } else {
+        fail .MissingNode
+    }
+}
+
+fn enqueue(mut graph: Pool[Node], mut queue: List[Id[Node]], id: Id[Node]) {
+    if let mut n = graph.entry(id) {
+        if not n.seen {
+            n.seen = true
+            queue.push(id)
+        }
+    }
+}
+
+fn breadth_first(mut graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! RequestError {
+    var queue = List[Id[Node]].new()
+    enqueue(mut graph, mut queue, start)
+    var head = 0
+    while head < queue.len() {
+        let id = queue[head]
+        head += 1
+        let .Some(n) = graph.get(id) else { fail .MissingNode }
+        let edges = n.edges
+        for edge in edges {
+            if let .Some(next) = edge {
+                enqueue(mut graph, mut queue, next)
+            }
+        }
+    }
+    queue
+}
+
+fn main() -> ! RequestError {
+    assert(request_work()? == 10)
+    var graph = Pool[Node].new()
+    let a = node(mut graph)?
+    let b = node(mut graph)?
+    let c = node(mut graph)?
+    let d = node(mut graph)?
+    link(mut graph, a, b, c)?
+    link(mut graph, b, a, d)?
+    link(mut graph, c, d, b)?
+    let order = breadth_first(mut graph, a)?
+    assert(order.len() == 4)
+    assert(order[0] == a and order[1] == b and order[2] == c and order[3] == d)
+
+    match graph.remove(d) {
+        .Some(_) => {},
+        .None => { fail .MissingNode },
+    }
+    let _ = node(mut graph)?
+    match graph.get(d) {
+        .None => {},
+        .Some(_) => { assert(false) },
+    }
+}

@@ -47,11 +47,11 @@ This compares the input boundary, not full P5 compatibility or throughput.
 The current file and streaming entries share their summary calculation and
 both accept one-byte samples; this pinned Wuffs control still uses maxval 255.
 
-**Design specimen:** the [incremental specimen](../../../docs/specimens/incremental-pgm/README.md)
-folds chunks into a fixed histogram instead of writing a raster. It distinguishes
-first-image and exact-image callers without retaining a chunk borrow. It has not
-been run through Vero. The [comparison](../../contracts.md#whole-buffer-and-incremental-image-decoding)
-explains why this is library state rather than a new language-level suspension rule.
+An earlier design used a fixed histogram as the output and carried parse
+state across refills without retaining a chunk borrow. The Clean-Slate
+[streaming processor](../../../docs/specimens/streaming-processor/README.md)
+exercises the selected scoped-access rules.
+[Image-decoding comparison](../../contracts.md#whole-buffer-and-incremental-image-decoding)
 
 ## Compare consecutive captures
 

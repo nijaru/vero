@@ -1,227 +1,134 @@
-# 6. Callables, Opacity, and Dynamic Dispatch
+# 6. Callables and Erasure
 
-Examples in this chapter use V2 specification syntax.
+Examples in this chapter specify Clean-Slate Vero source.
 
 ## Callables and function values
 
-- `fnptr(A) -> R` is an environment-free `Copy` function pointer. It may
-  quantify fresh invocation origins, as in
-  `for['a] fnptr(ref['a] Row) -> ByteView['a]`. Type and const parameters
-  must be fixed before conversion to a function pointer. A compatible
-  noncapturing closure can coerce to a function pointer.
-- A named generic function item is a zero-sized static value with its
-  unapplied binders. It can satisfy a compatible universally quantified
-  callable bound through static specialization.
-- Callable bounds `fn(A) -> R`, `mut fn(A) -> R`, and `consume fn(A) -> R`
-  require shared, exclusive, and owning environment access respectively.
-  Shared invocation can satisfy an exclusive bound. Shared or exclusive
-  invocation can satisfy an owning bound when result loans and cleanup allow
-  the consumed environment to be destroyed. Reusable callable constraints
-  can be named with `trait Name[Args] = CallableContract`.
-- A nominal value with a compatible public inherent `call` method supports
-  call syntax and satisfies the corresponding bound. `counter(2)` invokes
-  `counter.call(2)`.
+A function name such as `square` passes directly to a compatible callable
+parameter. A closure uses `|x| expr`, `|x: int| { ... }`, or `|| { ... }`
+with no parameters. Parameter types can come from the expected signature.
 
-### Callable signature contracts
+Postfix `?` propagates from any closure whose result has the same
+error type `E`, including a contextually typed closure or one with an
+explicit `Result[T, E]` return type. On `T ! never`, it extracts `T`
+in any closure. Only `fail` and automatic `Ok` wrapping require a
+written `-> T ! E` header, including its void abbreviation. For
+example, a contextually typed closure can return
+`|x| Ok(parse_page(x)?)`. A closure's own `return` exits that closure.
 
-`for[binders where predicates]` prefixes a callable signature. The `where`
-clause is optional and restricts the domain of the binders. Each call
-instantiates those binders afresh. A supplied callable must satisfy the
-signature for every substitution admitted by the declared domain.
-`fnptr` and erased callables can quantify only origins. Static callables
-can also quantify type binders such as `T` or `T: Bound` and const binders
-such as `const N: int`. Those arguments are resolved at each call, with
-specialization using the checked generic body.
+### Escape and call permissions
 
-Parameters in a callable signature may be written as `Type` or `name: Type`.
-The optional names document parameter positions and play no part in
-compatibility. Calls through an abstract callable bound, `fnptr`, or an
-erased callable such as `dyn fn` use positional arguments. Named arguments
-require a statically resolved declaration.
+Escape and invocation are independent. An unqualified `(T) -> R` parameter
+is scoped, serial, and repeatedly callable. It can be forwarded to another
+scoped parameter. Its environment stays valid through the call that accepts
+it. A callee cannot store it in surviving state, return it, or invoke it
+after that call. A scoped closure requires no heap allocation.
 
-A callable contract may append `ensures { ... }` after the result type. The
-supplied callable must prove every required predicate after substituting
-the corresponding parameters by position.
-The guarantee applies over the full declared domain and follows the
-[transfer summary rules](02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries).
+| Form | Permission |
+|---|---|
+| `(T) -> R` | Repeated serial calls, including mutation of captured places when the closure has exclusive access. |
+| `mut (T) -> R` | Repeated calls with exclusive access to callable state. The caller provides writable storage for a concrete mutable callable. |
+| `once (T) -> R` | At most one call. Invocation consumes the callable and permits moving captured owners out. |
+| `own (T) -> R` | An owned environment that supports repeated calls through shared access. |
 
-Ordinary origin elision applies to callable signatures. The result of
-`fnptr(ref Row) -> ByteView` can borrow the row from that invocation.
-Storing the pointer retains code alone.
+`own` also combines with the explicit modes as `own mut (T) -> R` and
+`own once (T) -> R`. An owned closure that updates its environment
+requires the mutable mode unless it consumes the environment. A read-callable value can adapt to a serial mutable
+call. Both repeated call modes can adapt to a single call. Adaptation
+preserves escape permission and does not duplicate captures. Independent
+concurrent use needs a separate thread-safety proof.
 
-### Passing callbacks by value or by reference
+### Registrar-bound task callables
 
-`ref F` forwards shared invocation. `mut F` forwards shared or exclusive
-invocation as supplied by `F`. Each reference layer constrains access.
-A shared layer cannot grant exclusive access through an inner descriptor.
+The intrinsic `s.spawn` accepts a zero-argument, single-use task callable
+bound to that particular `Scope` registrar. Its environment may own
+captures or borrow places whose backing storage survives through that
+registrar's drain. On admission the registrar acquires the environment
+and protects its outstanding loans through task cleanup and drain.
+An owning capture and a cross-worker exclusive capture require `Send`.
+Shared captures require `Share`. Exclusive loans must be disjoint from
+concurrent access, including the caller's.
 
-An owning generic input such as `var keep: P` acquires the value given to it.
-An owned callable carries its environment. A borrowed callable carries a
-descriptor to its continuing environment. `var` makes the parameter slot
-writable for exclusive invocation when the bound permits it.
+An ordinary scoped callback parameter is usable only within the call
+that accepts it. Forwarding it, including capturing it in another
+closure, into a task that can outlive that call rejects. The intrinsic
+checks the dependency on the actual registrar across module boundaries.
+See [structured concurrency](08-concurrency-and-compute.md#structured-concurrency).
 
-For `p: mut F`, an owning generic input acquires bare `p` by transfer.
-Pass `mut p.*` to lend the referent through a child loan and keep `p` for
-reuse once the loan ends. `mut p` borrows the descriptor slot and requires
-a writable binding. A known exclusive input follows the
-[call-site reborrowing rule](02-ownership-and-borrowing.md#borrowing-at-call-sites-and-implicit-exclusive-reborrowing).
-On either normal outcome, cleanup destroys remaining acquired owners or
-ends the acquired descriptor's access. Surviving loans follow the public
-result and continuing-storage contracts. Effects of earlier calls persist
-on failure.
+### Function pointers
+
+`fnptr(A) -> R` is a `Copy` code pointer with an empty environment.
+A function or capture-free closure can supply one when the signature and
+ABI match. Use it for homogeneous tables, or use the explicit
+[foreign ABI](09-representation-and-tooling.md#foreign-interfaces) form for
+a C callback.
 
 ## Closures and captures
 
-Closure syntax is `[for[binders where preds]] [portable] [consume] fn [[captures]] (params) [-> R] { body }`.
-An expected callable contract supplies omitted parameter and result types and
-origins. Without one, a closure can infer a monomorphic result from its tail
-and return expressions if the result exposes no unannotated origins.
-
-An omitted capture list infers the minimum access required for each free
-path. Reads and Copy reads use shared borrowing. Exclusive access through
-an immutable `mut T` descriptor uses unique-immutable borrowing and requires
-exclusive invocation. Writes to outer storage borrow exclusively. Affine
-consumption or explicit `move` transfers ownership. Captures narrow to
-used record fields and declared `region`s, including disjoint projections
-through a single exclusive reference. Narrowing stops at indexing and
-whole-`self` receivers. Construction order follows declaration and field
-order. An access conflict rejects the capture.
-
-| Explicit capture | Effect |
-|---|---|
-| `[x]`, `[move x]` | Acquire by Copy-or-Move or force transfer |
-| `[var s]`, `[var s = init]` | Acquire private writable state |
-| `[k = expr]` | Evaluate an initializer once |
-| `[ref x]`, `[mut x]` | Borrow the selected place |
-| Final `..` | Acquire remaining free variables by Copy-or-Move |
-| `[]` | Empty environment |
-
-Explicit captures evaluate in written order. For example, this closure owns a
-private counter and borrows its environment exclusively on each call.
+A scoped closure infers shared or exclusive access from the body. It can
+read and mutate disjoint outer places.
 
 ```vero
-var next = fn[var n = 0]() -> int {
-    n += 1
-    n
-}
-let first = next()
+items.each(|x| {
+    total += x
+    .More
+})
 ```
 
-Plain `fn` infers the least invocation access required by the body.
-`consume fn` forces owning invocation. An explicit environment receiver
-(`self: ref Env`, `self: mut Env`, or `self: Env`) fixes access and can
-expose ownership for recovery. Remaining captures are destroyed in reverse
-construction order on normal cleanup, including interrupted construction
-and disposal of a callable that was never invoked.
+The closure borrows a separate accumulator while the traversal borrows
+the items. Capturing an overlapping mutable place rejects at formation,
+including a conflict with an earlier argument loan or another capture.
+Consuming an outer owner requires an owning capture and a single-use
+call.
 
-## Return-position `opaque` types
+An `own` closure copies each captured `Copy` value and moves other
+captured owners when it forms. Moving out of a borrowed input rejects at
+formation. An escaping environment needs independently owned captures
+or views with program-long validity. Literal-backed views such as
+`"ok"` and `b"..."` have program-long validity, including their copies
+and subviews, and may be captured in an `own` closure. Runtime-backed
+views keep their scoped dependencies and cannot escape. See
+[dependent views](02-ownership-and-borrowing.md#dependent-views).
 
-The callee selects one hidden concrete type for each opaque result
-declaration, parameterized by its admitted dependencies. All returning
-paths must agree on that type. Opacity uses static dispatch and requires
-no boxing.
+A concrete owned closure can be stored in a field of generic type `F`.
+`Box[own (T) -> R]` explicitly allocates and erases a compatible owned
+environment.
 
-| Form | Admitted declaration dependencies |
-|---|---|
-| `opaque Trait` | None. The opaque type is closed. |
-| `opaque['a, T] Trait` | Exactly the permitted binders named in the list. Const binders can also be named. |
-| `opaque[..] Trait` | All in-scope declaration binders, including elided declaration origins and anonymous input type binders. |
+A closure that moves a capture out during invocation is `once`-callable.
+If it is dropped without being called, it destroys the initialized
+captures. After a call, cleanup destroys any remaining initialized
+captures. Borrowed access and result dependencies are checked at each
+invocation against the resolved signature. `vero inspect` shows capture
+places, inferred intents, and formation moves.
 
-The list controls which binders the hidden type and published bounds may
-mention. A dependency may be permitted and unused. `[..]` expands from the
-elaborated signature in declaration order, before the body is checked.
-Binders local to a nested callable or family equation stay local to it.
-Callers see the declared bounds, associated equalities, guarded bounds,
-and checked origin variance. Private structural markers such as `Copy` or
-`Transfer` must be published before callers can use them.
+## Return-position opaque types
 
-```vero
-pub fn constant(value: int) -> opaque fn() -> int {
-    fn[value]() { value }
-}
+`opaque Trait` in a result hides one concrete type chosen by the definition.
+Every return path uses that same type for a given instantiation. The body
+may use its generic inputs to build the type. Callers use the published
+bounds and structural guarantees, and code generation can specialize
+against the concrete representation without boxing or virtual dispatch.
 
-pub fn later(test: fn() -> bool) -> opaque[..] fn() -> bool {
-    fn[test]() { test() }
-}
+`opaque own (T) -> R` returns a closure with an owned environment.
+An opaque dependent view can use `from param` like any other view result.
+That dependency bounds the result's use. Hiding the type preserves its
+access and cleanup rules.
 
-pub fn view_later['a, T](value: ref['a] T) -> opaque['a, T] fn() -> ref['a] T {
-    fn[value]() { value }
-}
-```
+<a id="dynamic-dispatch-dyn-trait-and-erased-callables"></a>
 
-For `later`, `vero inspect --decl later` shows a fresh inference-only
-binder for `test` bounded by `fn() -> bool` and the expansion of `[..]`
-to that binder alone. Inspection gives the binder a declaration-local
-label and reports the same capture list regardless of the body.
+## Dynamic dispatch
 
-Trait-method opaque returns define an implementation-specific result
-family indexed by enclosing trait binders (including `Self`) and method
-origins. Method-local type or const binders, including anonymous inputs,
-cannot index that family. A `[..]` expansion containing an ineligible
-binder rejects. A precise list can omit it.
+`dyn Trait` gives runtime dispatch through a fixed trait interface.
+`Box[dyn Trait]` owns the erased value and destroys it through its
+runtime metadata. A borrowed parameter of type `dyn Trait` grants
+scoped dispatch without allocation. Its declaration determines shared or
+exclusive access. An erased borrowed result still follows its declared
+`from` dependency.
 
-A value produced through an opaque value retains only the loans allowed
-by the operation's published interface. For example, a preview iterator
-can retain both a document and a query while giving each item the document's
-origin, provided its public bounds exclude the query as a possible item
-supplier. Apply the [loan-retention rules](02-ownership-and-borrowing.md#loan-retention-across-interfaces)
-after normalizing the associated equality.
-
-## Dynamic dispatch (`dyn Trait` and erased callables)
-
-### Types, origin bounds, and representation
-
-`dyn Trait` is an unsized existential used behind `ref`, `mut`, or
-`Box`. These handles are sized and carry a data pointer and a vtable.
-
-| Spelling | Meaning |
-|---|---|
-| `ref['a] dyn Trait`, `mut['a] dyn Trait` | Borrow for `'a` and require object validity for `'a` |
-| `ref['a] dyn['env] Trait` | Borrow for `'a` with object validity for `'env`, requiring `'env: 'a` |
-| `Box[dyn Trait]` | Owned erasure with default object validity `'static` |
-| `Box[dyn['env] Trait]` | Owned erasure whose payload can retain loans valid for `'env` |
-| `dyn['env] (Trait + Send + Share)` | Erasure that publishes the checked thread-safety bounds |
-
-At a known erased destination, a compatible `ref T`, `mut T`, or
-`Box[T]` coerces its handle when `T: Sized` and the trait, origin, and
-marker bounds hold. Coercion preserves the payload address without
-allocating. Known exclusive inputs still reborrow. To erase an owner,
-construct the box explicitly with `Box.new` or `Box.try_new`. The core
-provides neither implicit downcasting nor trait-to-trait upcasting.
-Disposing of a borrowed handle leaves the referent alive. Disposing of a
-box invokes the checked destructor through the vtable before freeing storage.
-
-### Dyn-compatibility (object safety)
-
-After alias normalization, fix trait arguments and associated members with
-public equations. For an associated family, use binder form
-`Handler[Error['a] = Refusal['a]]`. The family index on the left binds
-`'a` universally over the equation's declared domain. Each call uses its
-own invocation origin. The equation does not equate that origin with
-object validity or independently promise a receiver loan.
-
-Dispatchable methods use `self: ref Self`, `self: mut Self`, or
-`self: Box[Self]`. They may quantify fresh invocation origins. After
-applying the equations, their signatures may use `Self` only in the
-receiver and its outlives predicates. They cannot return implementation-specific
-opaque results. Static methods, by-value receivers `self: Self`, and
-methods with type or const binders (including anonymous binders and packs)
-must be excluded from the vtable with `where Self: Sized`. A trait
-requiring `Self: Sized` is ineligible. Source impls cannot overlap the
-checked evidence that `dyn Trait` implements `Trait` and its supertraits.
-
-### Erased callables
-
-`dyn fn`, `dyn mut fn`, and `dyn consume fn` provide single-method
-erasure with shared, exclusive, and boxed owning receivers.
-
-```vero
-let check: ref dyn fn(ref Row) -> bool = ref predicate
-let update: mut dyn mut fn(ref Row) -> bool = mut stateful
-let job: Box[dyn consume fn() -> Result[void, JobError]] = Box.new(task)
-```
-
-`check(row)` shares the environment, `update(row)` borrows it exclusively,
-and `job()` consumes the box, executes the owning call, and frees the box
-after checked cleanup. Shared and exclusive boxed callables invoke through
-`.as_ref()` and `.as_mut()`.
+A dynamically dispatched method has a fixed signature after the trait's
+arguments and ordinary associated types used by that signature are
+resolved. A dispatchable method cannot introduce a type parameter or
+require the caller to know the concrete receiver's size or identity.
+Public structural guarantees used across the boundary must be part of
+the erased interface. Erased callables preserve their call mode, result
+dependencies, and ABI just as statically dispatched callables do.

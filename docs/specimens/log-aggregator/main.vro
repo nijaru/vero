@@ -1,0 +1,75 @@
+import .tally.{LogError, Tally, checked_total, scan}
+
+enum RunError { Spawn, Log(LogError) }
+
+fn check_limit(count: int) -> ! LogError {
+    if count > 2 { fail .InvalidCount }
+}
+
+fn write_then_check(mut counts: Tally, level: u8) -> ! LogError {
+    if let mut n = counts.entry_mut(level) {
+        n = checked_total(n, 1)?
+        check_limit(n)?
+    }
+}
+
+fn check_projection_cleanup() {
+    var counts = Tally.new()
+    counts.insert(69, -1)
+    let .Err(.InvalidCount) = write_then_check(mut counts, 69) else {
+        assert(false)
+        return
+    }
+
+    counts.insert(73, 2)
+    assert(counts.release_count() == 1)
+    let .Some(original) = counts.get(69) else {
+        assert(false)
+        return
+    }
+    assert(original == -1)
+
+    let .Err(.InvalidCount) = write_then_check(mut counts, 73) else {
+        assert(false)
+        return
+    }
+
+    counts.insert(68, 1)
+    assert(counts.release_count() == 2)
+    let .Some(written) = counts.get(73) else {
+        assert(false)
+        return
+    }
+    assert(written == 3)
+}
+
+fn main() -> ! RunError {
+    check_projection_cleanup()
+    var reports = List[Result[(int, int), LogError]].new()
+    reports.push(.Ok((0, 0)))
+    reports.push(.Ok((0, 0)))
+    var rows = reports.span_mut()
+    var halves = rows.split_at(1)
+
+    scope jobs {
+        jobs.spawn(|| {
+            halves.0[0] = scan("north.log")
+        }) catch _ => { fail .Spawn }
+        jobs.spawn(|| {
+            halves.1[0] = scan("south.log")
+        }) catch _ => { fail .Spawn }
+    }
+
+    let .Some(south_result) = reports.pop() else {
+        assert(false)
+        return
+    }
+    let .Some(north_result) = reports.pop() else {
+        assert(false)
+        return
+    }
+    let north = take north_result catch err => { fail .Log(err) }
+    let south = take south_result catch err => { fail .Log(err) }
+    print_or_exit("I", north.0 + south.0)
+    print_or_exit("E", north.1 + south.1)
+}

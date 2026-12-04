@@ -1,8 +1,9 @@
 # Count grayscale samples on CPU and GPU
 
-The [Vero exposure stage](../../../docs/specimens/parallel-compute/README.md#inspect-exposure-with-a-histogram)
-counts the original samples or their negatives, without producing a second
-raster. The stage is design-only. The [Swift control](histogram.swift) checks
+The [Clean-Slate histogram contract](../../../docs/stdlib.md#byte-histogram)
+defines the count and admits dependent merge passes. The earlier exposure
+workload counted original samples or their negatives without a second raster.
+The [Swift control](histogram.swift) checks
 all 256 bins against a scalar loop:
 
 - **Accelerate:** `vImageHistogramCalculation_Planar8` counts an 8-bit plane

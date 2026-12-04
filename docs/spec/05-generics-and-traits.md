@@ -1,238 +1,201 @@
-# 5. Generics, Traits, and Derives
+# 5. Generics and Traits
 
-Examples in this chapter use V2 specification syntax.
+Examples in this chapter specify Clean-Slate Vero source.
 
 ## Check-once generics, inference, and defaults
 
-Functions, structs, enums, traits, and impls can bind origins, types, and
-constants, as in `['a, T: Bound, const N: int]`. Check each generic body
-once for types, loans, and cleanup using declared bounds and published
-structural properties. Specialization substitutes in the checked program.
+Functions, types, traits, and implementations can bind types and compile-time
+constants, as in `[T: Equal, const N: int = 16]`. Check each generic body once
+using its declared bounds. That check fixes method selection, copy and move
+decisions, access, dependencies, and cleanup. Specialization substitutes into
+the checked body. It cannot discover a new member or make an invalid body valid.
 
-Owning type parameters default to `Sized`. Use `T: ?Sized` where an
-unsized referent is permitted, including behind `Box`, `ref`, and `mut`.
-Type and const parameters can declare defaults. Apply them after local
-constraints resolve. Named interfaces fix their applications from declarations.
+Type and constant defaults apply after inference from explicit arguments and
+local constraints. A named parameter can also have a declaration-checked
+constant default such as `limit: int = 100`. Only a call through a resolved
+declaration can omit that argument.
 
-Named functions and trait requirements can set scalar or static-view value
-defaults, as in `limit: int = 100` or `sep: TextView = ","`. Check defaults
-at declaration. Defaults supply no type constraints or runtime computation.
-Only a call through a statically resolved declaration can omit such inputs.
-
-A trailing `...T` binder expands pointwise over a statically sized type
-tuple. A named function can have one positional value pack, such as
-`values: ...ref T`. Fixed parameters before it fill first. The pack
-takes the remaining positional arguments. Fixed parameters after it
-are named-only, with ordinary defaults allowed. Supply pack elements
-positionally or with a spread `...values`. Empty packs are valid.
-Arguments prepare in written order. Use `for ...value in values` for
-checked pack iteration. A function pointer takes the full expanded arity
-including any fixed suffix and carries no labels or defaults.
+The typed pack `...T` lets `print` and `print_to` accept zero or more
+heterogeneous values. A trailing generic binder `...T: Display`
+introduces the pack and `values: ...T` names its parameters. Each element must satisfy the same declared bound
+independently. Prepare arguments in written order, then render the pack in
+order. The pack has no runtime container or erasure. Fixed parameters after
+the pack are named-only.
 
 ### Inline bounded parameters
 
-```vero
-fn insert(target: mut some store.Store[store.Row], row: store.Row)
-    -> Result[void, store.Refused[store.Row]] {
-    target.insert(row)
-}
-
-fn selected(row: ref Record, select: fn(ref Record) -> bool) -> bool {
-    select(row)
-}
-```
-
-Each parameter-position `some Bound` introduces a fresh inference-only type
-binder with that bound. `target: mut some store.Store[store.Row]` elaborates
-to a known exclusive input `target: mut S` with a fresh `S: store.Store[store.Row]`.
-Normal call-site borrowing applies through that input. A parameter written as
-a callable bound introduces the same kind of binder. For example,
-`var account: mut fn(ref Record) -> bool` is a writable value parameter of
-fresh type `F` bounded by `mut fn(ref Record) -> bool`. The inner `mut`
-governs invocation access. `fnptr` and `dyn` remain concrete type forms.
-
-Anonymous binders occupy no explicit type-argument slots. Each occurrence has
-its own identity, even with identical bounds. Name the binder in the generic
-list to share it across parameters, project an associated member in a return
-type, or name it in an explicit opaque capture list. `opaque[..]` can capture
-anonymous input binders when the [opaque result rules](06-callables-and-erasure.md#return-position-opaque-types)
-permit their dependencies. Method-local anonymous binders are subject to the
-same trait-method restrictions as named method type parameters.
+`mut target: some Store[Row]` introduces a fresh, inference-only binder
+`S: Store[Row]` and declares exclusive access to a target of type `S`.
+`pred: (Row) -> bool` likewise introduces a fresh binder for a scoped
+callable. Each occurrence stands on its own. Use a named binder such as
+`[T: Trait]` to share a type between parameters or project an associated type
+in a result. Inference-only binders occupy no explicit argument slots.
 
 ## Coherent traits and associated members
 
-Traits declare method requirements, optional default bodies, ordinary associated types (`type Item`), and **origin-indexed associated families** (`type Item['a] where Self: 'a`).
+A trait declares method requirements, default bodies, and ordinary associated
+types such as `type Error`. A uniquely resolved projection can be written
+`T.Error`. Use `type[T as Trait[Args]].Error` to name the trait explicitly.
 
-- **Coherence:** An `impl Trait for Type` must live in the defining module of either `Trait` or `Type` (references and aliases are transparent when identifying the nominal head). Overlapping implementations and unconstrained type parameters reject. No specialization or negative impls.
-- **Inherited impl signatures:** Inside `impl Trait for Type`, methods may omit parameter types, result types, or method generic binders to inherit them directly from the substituted trait requirement (unlike free/inherent functions, where omitted result means `void`).
-- **Qualified projection:** `T.Item` works when declared bounds uniquely identify the member. Use the qualified form `type[T as Trait[Args]].Item['a]`. A member type obtained from a declared bound can be used or inferred in the body even if it does not appear in the enclosing signature.
-- **Guarded bounds:** Bound intersections may include positive implications `(T: Copy => Copy)` or `(T: Send => Send)`. Producers prove the consequent under the antecedent. Consumers apply it only when the antecedent is proved from public facts.
-- **Intentionally excluded from core:** Applied invocation-result reflection (`type[f as fn(...) -> _].Output`) and type/const-indexed associated families (`type Selection[T]`) are omitted to keep type normalization predictable and fast. Use ordinary generic forwarding `F`, per-type traits (`SelectorFor[T]`), nominal wrappers, or `dyn Trait` ([chapter 6](06-callables-and-erasure.md)) instead.
+An implementation belongs in the defining module of the trait or the nominal
+type. Aliases do not change ownership of an implementation. Implementations
+must be disjoint for all allowed substitutions, and their binders must be
+determined by the trait and implementing type. An implementation method can
+inherit omitted parameters, binders, and result annotations from the
+substituted trait signature. Any explicit annotations must agree, including
+call permissions, result dependencies, and the error type.
 
-### Iteration and lending (`Iterator` and `Lender`)
+<a id="public-proof-forwarding"></a>
+
+Across module boundaries, callers use the declared access modes, `from`
+dependencies, and checked disjoint projections. A wrapper can forward these
+guarantees when its own body establishes them.
+
+## Scoped iteration
+
+The core loop rules use `Each` as the name of the scoped visitation
+protocol. The loop head selects exactly one trait requirement.
 
 ```vero
-pub trait Iterator {
-    type Item
-    fn next(self: mut Self) -> Option[Self.Item]
+pub enum Control { More, Stop }
+
+pub trait Each[Item, E = never] {
+    fn each(self, visit: (Item) -> Control) -> void ! E
 }
 
-pub trait IntoIterator {
-    type Item
-    type Iter: Iterator[Item = Self.Item]
-    fn into_iter(self: Self) -> Self.Iter
+pub trait EachStream[Item, E = never] {
+    fn each_stream(mut self, visit: (Item) -> Control) -> void ! E
 }
 
-pub trait Lender {
-    type Item['a] where Self: 'a
-    fn next['a](self: mut['a] Self) -> Option[Self.Item['a]]
+pub trait EachMut[Item, E = never] {
+    fn each_mut(mut self, visit: (mut Item) -> Control) -> void ! E
 }
 
-impl['d, I: Iterator] Iterator for mut['d] I {
-    type Item = I.Item
-    fn next(self: mut Self) -> Option[Self.Item] { Iterator.next(mut self.*.*) }
-}
-
-impl[I: Iterator] IntoIterator for I {
-    type Item = type[I as Iterator].Item
-    type Iter = I
-    fn into_iter(self: Self) -> Self.Iter { self }
+pub trait EachTake[Item, E = never] {
+    fn each_take(take self, visit: (take Item) -> Control) -> void ! E
 }
 ```
 
-- `Iterator.Item` cannot retain the temporary `next` receiver borrow, but it
-  can retain other loans. On normal return, the updated iterator and any
-  yielded item are ready together. Keeping the item does not prevent
-  another step or prevent an owner from moving or dropping the iterator.
-  The implementation must ensure that retained exclusive access is
-  compatible with continuing access, for example by splitting a mutable
-  slice before yielding its head. Shared items may alias. The item need
-  not come from existing iterator storage.
-- `None` means no item was yielded on this call. It does not imply that
-  the iterator was unchanged, exhausted for good, or released any particular
-  loan. A `for` loop stops at its first `None`. The caller may step the cursor again if the loop borrowed it. Cleanup follows the actual remaining
-  values on each exit, including when a later step returns `None` while an
-  earlier item is live. The [loan retention rules](02-ownership-and-borrowing.md#loan-retention-across-interfaces)
-  apply to both the result and the updated cursor.
-- `Lender.Item['a]` can borrow from `self` for the current step (enabling
-  zero-copy line/buffer reuse). Generic lending selectors like `find_lending`
-  quantify predicates over the full fresh domain
-  `for['call where L: 'call] mut fn(ref L.Item['call]) -> bool`
-  so a false predicate cannot retain a borrowed candidate across steps. A generic
-  selector destroys rejected candidates before the next borrow. If continuing requires returning a
-  checked-out owner, use an explicit release or a release-aware API.
+| Loop | Required trait | Access and traversal |
+|---|---|---|
+| `for x in xs` | `Each` | Borrow a stable source and read its items. |
+| `for x in mut reader` | `EachStream` | Borrow an advancing producer exclusively and read each offered item. |
+| `for mut x in xs` | `EachMut` | Borrow a stable source exclusively and update each yielded place in situ. |
+| `for x in take xs` | `EachTake` | Acquire the source and transfer ownership of each visited item. |
 
-### Plain and callback-fallible algorithms
+The checker rejects a missing or ambiguous witness for the selected trait.
+Traversal never copies or acquires a source to supply a missing entry.
+In a consuming loop, `break` preserves items already transferred out of
+the body. Body cleanup disposes of any item still owned there, and the
+producer destroys the unvisited suffix exactly once.
 
-The pairs `find` / `try_find`, `fold` / `try_fold`, and `sort` /
-`try_sort` expose plain and callback-fallible forms of the same algorithm.
-Each pair shares a `Result` engine. The plain facade adapts the callback to
-return `Ok` with error type `never` and extracts success with infallible `?`.
-This keeps acquisition, callback order, cleanup, and partial effects aligned
-while giving common callers a plain return type. The fallible form stops at
-the first callback error. The algorithm's interface defines what survives
-that error. An unconstrained `map` keeps `Result` as ordinary data.
+Each visit finishes before another begins. A dependent item such as
+`Str`, `Span[u8]`, or a `view struct` carries a fresh scoped loan.
+The visitor may read, reborrow, or project during the visit and may save
+an independent owned value. Any value that still depends on the visit
+must die before control returns to the producer. The producer may then
+reuse its buffer.
 
-### Public proof forwarding
+The loop prepares its source once. Fallthrough and `continue` yield
+`.More`. A `break` yields `.Stop`. A `return`, `fail`, failing `?`, or
+transfer to an outer loop saves any outgoing payload and yields `.Stop`.
+The outgoing value cannot depend on the visit. Visit cleanup runs before
+producer cleanup, then the saved transfer resumes. A directly supplied
+visitor closure has its own return boundary.
 
-Ordinary libraries can declare and forward Chapter 2's
-[outcome-conditioned transfer summaries](02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries)
-with `ensures`. For example, a wrapper around `List.try_push` can publish
-`returns(result.item, item)` and `retains(dst.*, old(dst.*))` on `.Err`.
-It proves the clauses from the callee's public summary, including any
-additional cleanup on the wrapper's exit paths. Each promise must hold
-on every return producing its variant. Refinement tracks one outer
-result discriminant at a time.
+The checker requires the producer to handle every result from `visit`
+before another invocation or a fallible step. After `.Stop`, the only
+permitted path is local cleanup followed by `Ok(())`. A reachable
+subsequent visit, failure, or other traversal work on that path rejects,
+including through helpers and deferred cleanup. A helper receiving
+`visit` must preserve this contract in its checked interface. Reject
+when the checker cannot establish the required behavior.
 
-A wrapper can also forward a checked `split` guarantee or prove one from
-known disjoint projections. It can express structural eligibility with
-a `Transfer` bound and publish that proof on a wrapper or opaque result.
-Third-party and standard library functions use the same contracts.
-Callers need only the published interface, including when the contract
-is carried by an abstract callable. See
-[public splits](02-ownership-and-borrowing.md#public-disjoint-splits)
-and [memory-space transfer](08-concurrency-and-compute.md#memory-spaces-and-transfer).
+### Fallible loops
+
+A loop propagates an error returned by its traversal requirement before
+any stop, with the same rule as postfix `?`. If `E` is other than `never`,
+the enclosing function or closure must have a result with that same
+error type. A traversal with `E = never` is valid in any enclosing
+result type. For explicit recovery or conversion, call the selected
+traversal method and handle its result with `catch`. A `?` on a
+source expression extracts the source before traversal begins.
+
+```vero
+fn print_lines(mut file: File) -> void ! IoError {
+    for line in mut file.lines() {
+        print(line)?
+    }
+}
+```
+
+### Traversal helpers
+
+- `find(pred, visit_match)` calls the continuation on the first match
+  during its visit. `find_map(project)` stops at the first `Some` and
+  returns that independently owned result. Both distinguish absence
+  from a producer error. On `EachStream`, either helper leaves the cursor
+  immediately after the matched item. Unread buffered input stays intact
+  for the next traversal.
+- A stable collection can offer a yielding read or mutable `accessor`
+  for an arbitrary element type. The place is available only within
+  the accessor body. An API returning an actual view may instead use
+  `Option[View] from self`. A pull cursor can offer
+  `next(mut self) -> Option[Item]` for lookahead, resumption, and `zip`.
+  A dependent view returned by `next` declares `from self` and its
+  loan must end before the cursor advances again.
+- `fold` and `map` use plain callbacks. `try_fold` and `try_map` add typed
+  callback failure. The plain form uses the same engine with callback error
+  `never`. Producer errors remain visible in both forms. If both errors
+  are possible, the helper exposes their source in its result. The first
+  failure stops traversal and preserves completed effects.
+- A statically dispatched `filter`–`map`–`fold` chain specializes into the
+  producer's loop. It adds no heap iterator, clone, intermediate collection,
+  or virtual call. A mapped view stays within the downstream visit. The
+  pipeline retains an owned projection only when the selected operation
+  explicitly collects or returns it.
 
 ## Closed structural derives
 
-Nominal structs and enums accept any nonempty, distinct subset of **`@derive(Copy, Clone, Equal, Order, Hash, Debug)`**. Names resolve to standard prelude identities independent of local imports. Requirements are generated solely from **stored field types** (never phantom generic parameters), checked once in the defining module.
-
-```vero
-pub trait Copy where Self: Sized {}
-pub trait Clone { fn clone(self: ref Self) -> Self }
-pub trait TryClone {
-    type Error
-    fn try_clone(self: ref Self) -> Result[Self, Self.Error]
-}
-pub trait Order: PartialOrder {
-    fn compare(self: ref Self, right: ref Self) -> Ordering
-}
-pub trait Hasher {
-    fn write(self: mut Self, bytes: ByteView)
-    fn finish(self: ref Self) -> u64
-}
-pub trait Hash: Equal {
-    fn hash(self: ref Self, state: mut dyn Hasher)
-}
-pub trait Debug {
-    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[void, W.Error]
-}
-```
+`@derive(Copy, Clone, Equal, Order, Hash, Debug)` selects from a fixed set.
+Generated bounds follow fields and enum payloads. Derivation checks those
+requirements at the type declaration, using conditional bounds for generic
+fields where needed.
 
 | Derive | Generated behavior |
 |---|---|
-| `Copy` | Structural bit/descriptor duplication. Custom `Drop` forbids this derive. |
-| `Clone` | Clones active fields in declaration order (hosted containers allocate with abort-on-OOM, while immutable `Text.clone()` shares backing in O(1)). Rejected on custom-`Drop` types (implement manually when valid). |
-| `Equal` | Compares variant tag then active fields left-to-right, short-circuiting on mismatch. |
-| `Order` | Requires `Equal` in the same derive set. Compares variant ordinal then active fields lexicographically and generates matching `PartialOrder`. Floats are excluded (`PartialOrder` only). |
-| `Hash` | Requires `Equal` in the same derive set. Hashes variant ordinal (8-byte LE) then active fields in declaration order. Equal values produce identical byte streams. Floats are excluded. |
-| `Debug` | Streams compact UTF-8 representation (`Type { field: val }`, `Type.Case`, `Type.Case(payload)`, `Type.Case { field: val }`) to any `io.Write` sink with zero heap allocation. Use a manual impl to redact private fields. |
+| `Copy` | Copies each component and preserves any dependencies. Requires every component to be `Copy` and the type to have trivial destruction. |
+| `Clone` | Explicitly clones components in declaration order. |
+| `Equal` | Compares the case and active fields in declaration order. |
+| `Order` | Requires `Equal`. Orders cases by declaration order and fields lexicographically. |
+| `Hash` | Requires `Equal`. Hashes the case and active fields in declaration order. Equal values hash alike. |
+| `Debug` | Streams the case or type name and active fields to a text sink. |
 
-`Default` and `TryClone` are intentionally excluded from `@derive`: default values are domain choices, and fallible error aggregation is API policy. Standard container `TryClone` implementations (`List`, `Box`, `Text`) guarantee non-aborting OOM refusal without allocating the error. A bare generic `T: TryClone` bound alone specifies only the fallible signature unless paired with an operational guarantee.
+## Fixed operator traits and scalar const fn
 
-## Fixed operator traits and scalar `const fn`
-
-Arithmetic (`Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `BitAnd`,
-`BitOr`, `BitXor`, `BitNot`, `Shl`, `Shr`), compound assignment,
-equality (`Equal`), ordering (`PartialOrder`, `Order`), and checked addition
-(`CheckedAdd`) use fixed traits in `std.ops`. Short-circuit `and` and `or`,
-plain assignment, borrowing, and postfix `.*` are intrinsic operations.
+`std.ops` defines the fixed operator traits. Arithmetic uses `Add`,
+`Sub`, `Mul`, `Div`, `Rem`, and `Neg`. Bit operations use
+`BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, and `Shr`.
+Compound assignment requires exclusive access to its left place. `Equal`, `PartialOrder`, and `Order` declare
+their respective comparison laws. Floats have partial ordering. Assignment
+and short-circuit boolean operations are built in.
 
 ### Bounded compile-time evaluation
 
-A scalar `const fn` supports integers, booleans, and bounded scalar control
-flow. It uses the same target arithmetic at compile time and at runtime.
-Evaluation for constants, array lengths, and defaults has deterministic work
-and depth limits. Symbolic const expressions compare structurally with
-declared equalities such as `where N = M`.
+A `const fn` can run in a constant expression or at runtime. Constant
+evaluation admits deterministic scalar operations, bounded control flow, and
+calls within the same ceiling. It uses the selected target's arithmetic.
 
-#### Static branches
+`comptime if` checks both arms once under their respective predicates and
+capabilities. Each arm must satisfy the surrounding access and result
+contract. Only the selected arm executes or contributes code. Branch
+selection uses declared facts.
 
-`comptime if cond { ... } else { ... }` selects an arm using a compile-time
-boolean. Resolve names and type- and borrow-check both arms once against the
-declared bounds. Each arm may use the narrow static facts established for it,
-such as `N == 16` in the true arm or a capability entailed by a declared
-target profile. Refinements use bounded rules over declared constants and
-capabilities. Both arms must satisfy the surrounding result and continuation
-contract for their reachable paths. Only the selected arm executes or
-contributes code. Selection cannot probe for undeclared members, rescue a
-missing bound, or trigger speculative checking at instantiation.
+`comptime for i in 0..N` checks the body once with `0 <= i < N` and an
+inductive invariant on loop-carried ownership, initialization, and loans.
+The invariant holds at entry and on every back edge, including `continue`.
+The continuation accounts for every exit, including zero iterations.
 
-#### Static loops
-
-`comptime for i in 0..N { ... }` requires a finite compile-time iteration
-count. Check the body once with the symbolic bound `0 <= i < N` and an
-inductive invariant on loop-carried owners, place readiness, and loans.
-Establish the invariant before entry and reestablish it on every reachable
-back edge, including `continue`. Moving an outer affine owner requires repair
-before the back edge unless the public facts prove at most one iteration.
-Check exits against the corresponding post-loop obligations, including the
-zero-iteration path. Iteration-specific loans cannot cross an edge unless the
-invariant permits them.
-
-Source-level `comptime` work and expansion limits are deterministic and
-independent of build mode and optimization settings. Exceeding a source limit
-produces a diagnostic. The backend may substitute indices and unroll the
-checked body using its refinements, access plans, and cleanup schedules.
-Exhausting an optional lowering or unrolling budget skips that optimization
-and preserves source acceptance.
+Deterministic source limits bound evaluation depth, work, and required
+expansion in every build mode. Exceeding one produces an implementation-limit
+diagnostic. Exhausting an optional unrolling budget skips that optimization.

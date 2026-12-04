@@ -1,0 +1,46 @@
+import std.gpu
+import .kernels.{width, height, side, square, transpose}
+
+const cells: int = width * height
+
+fn check(host: Span[f32]) {
+    for row in 0..height {
+        for col in 0..width {
+            let original = f32.round_from(row * width + col + 1)
+            assert(host[col * height + row] == original * original)
+        }
+    }
+}
+
+fn main() -> ! gpu.Error {
+    let input: Array[f32, cells] = [
+        1.0, 2.0, 3.0, 4.0, 5.0,
+        6.0, 7.0, 8.0, 9.0, 10.0,
+        11.0, 12.0, 13.0, 14.0, 15.0,
+    ]
+    let device = gpu.open()?
+    var source = device.upload(input.span())?
+    var output = device.allocate_zeroed[f32](cells)?
+
+    var xs = source.span_mut()
+    let squared = device.submit(square, gpu.linear(cells), mut xs)?
+    (take squared).wait()?
+
+    let src = source.span()
+    var dst = output.span_mut()
+    let groups = ((width + side - 1) / side, (height + side - 1) / side)
+    let transposed = device.submit(transpose, gpu.tiled[2, 2](groups), src, mut dst)?
+    (take transposed).wait()?
+
+    var host: Array[f32, cells] = [
+        0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0, 0.0,
+    ]
+    var destination = host.span_mut()
+    let downloaded = device.download_async(output.span(), mut destination)?
+    (take downloaded).wait()?
+
+    check(host.span())
+    host[0] = 0.0
+}

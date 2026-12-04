@@ -1,107 +1,132 @@
-# 9. Checked Representation, Optimization, and Tooling
+# 9. Representation and Tooling
 
 ## One authoritative checked program
 
-The frontend produces one checked program shared by inspection and lowering.
-It records the facts needed to preserve source behavior across backends.
+One checker resolves names, types, and calls, then tracks initialized
+places, active access, view dependencies, and cleanup together. The
+checked program records ownership acquisition, capture intents,
+disjointness, result dependencies, task and launch obligations, and
+target capabilities. Separate compilation exports the public facts
+callers can use without exposing private bodies.
 
-- **Declarations and types.** Resolved identities, symbolic types, origins,
-  bounds, associated equations, and published properties including
-  `Copy`, `Send`, `Share`, `Transfer`, variance, `Uninhabited`, and
-  `Drop`. Inline `some` and callable parameters have elaborated,
-  inference-only binder identities. Opaque results carry their expanded
-  capture lists, including the signature-derived expansion of `opaque[..]`.
-- **Calls and access.** Argument preparation in source order, shared input
-  borrows, exclusive reborrows and reservations, defaults, and `dyn`
-  coercions. Place projections, readiness, origin and loan proofs, closure
-  capture order, public disjoint splits, and bounded outcome-conditioned
-  transfer summaries with their refinement and invalidation points.
-- **Control and cleanup.** Outgoing values, lexical exit schedules,
-  reached `defer` bodies and their late-use slot access, destruction of
-  initialized owners, and required scope drain. The checked schedules
-  identify when each action runs on every applicable exit.
-- **Staging and placement.** Checked scalar intrinsics, symbolic bounds and
-  refinements for `comptime` branches and loops, operational ceilings,
-  memory spaces, and structural transfer proofs for values and environments.
-
-Lowering may introduce internal IR stages, substitute concrete types and
-consts, and expand checked static control within its budgets. It consumes
-resolved facts without recovering semantics from source or checking a
-generic body again. Runtime layouts erase origins while preserving the
-access, representation, and cleanup obligations they justified. Build
-mode, optimization flags, and cache hits preserve source acceptance and
-observable behavior.
+CPU, GPU, and tensor lowering consume this checked program directly
+through MLIR, with LLVM lowering where appropriate for the target.
+Generic instantiation substitutes types and constants and applies
+already-checked refinements. Lowering never rescans source to recover
+meaning or rechecks a specialized body. It preserves evaluation order,
+moves, typed failures, cleanup, and declared numerical policy.
 
 ## Operational aliasing and optimization boundaries
 
-Optimizer attributes such as LLVM `noalias` and `readonly` require
-proof from the checked contract, representation, and runtime together.
-Reservations, interior mutation, and foreign access can invalidate
-assumptions based on a reference type alone.
+An exclusive `mut` access excludes overlapping access outside its
+checked loan tree. The checker can use that fact to mark the precise
+place and duration for which a backend `noalias` claim holds. A field,
+region, or split span grants authority only over its proven footprint.
+Copies of views preserve dependencies, and synchronized or foreign
+access needs its own facts. Optimization must respect these limits.
 
-Read-only access, `Copy`, and an uninhabited error do not establish
-purity or safe speculation. Checked arithmetic can trap. For example,
-`(MAX + 1) - 1` cannot fold to `MAX` when the addition overflows.
-Relaxed numerics, fusion, recomputation, and parallel execution must
-respect the operation's published permissions, effects, and observation
-order. See [operational ceilings](08-concurrency-and-compute.md#operational-ceilings).
+Mutable value semantics permit copy elision and scalar replacement
+when they preserve observable identity and destruction. Checked
+disjointness can justify structure-of-arrays layout for unexposed
+storage, SIMD vectorization, or parallel partitioning. Static `Each`
+chains inline through the producer's loop. GPU and tensor lowering
+honor explicit in-place APIs without hidden bufferization copies.
+This guarantee covers storage passed for in-place update. Separate
+scratch and data transfers must follow the operation's declared
+storage and placement contract.
 
-Hosted allocations may be elided, combined, or stack-placed while
-preserving checked borrowing, value semantics, and observable destruction
-order. Contingent OOM on remaining allocations may change. Deterministic
-overflow refusals and negative-input traps remain, as does the guarantee
-that a covered insertion needs no new backing allocation.
+## Unsafe operations
 
-Safe references, raw pointers, uninitialized storage, foreign memory,
-and MMIO have separate access and representation contracts. Portable
-Vero types acquire a C or Rust ABI only through an explicit representation
-contract.
+`unsafe { ... }` permits unsafe operations within its lexical boundary.
+An `unsafe fn` publishes caller obligations and requires an unsafe call
+site. Its implementation uses an unsafe block where it exercises those
+obligations. Both forms keep ordinary type, initialization, access,
+dependency, and cleanup checking active. A safe wrapper must establish
+the contract of every unsafe operation it invokes.
 
-## Bounded checking and diagnostics
+`Ptr[T]` and `MutPtr[T]` carry storable raw addresses. They confer no
+bounds, validity, or exclusive access. The caller of a raw operation
+establishes provenance, range, alignment, initialization state, and
+compatible aliasing for the entire access. A read of initialized
+storage requires a valid representation of `T`, including its
+discriminant, active payload, and scalar validity constraints.
 
-Use finite published bounds and the polynomial loan analysis in
-[Chapter 2](02-ownership-and-borrowing.md#bounded-loan-analysis).
-Keep place projections finite and outcome refinements flat, tracking one
-result discriminant per summary without enumerating products of cases.
-Check each generic or static loop body once. Bound constant evaluation,
-type normalization, and generated code with separate deterministic
-limits. Report limit exhaustion distinctly from invalid source.
-Unsupported language features and toolchain or target failures also
-have distinct diagnostics.
+| Unsafe operation | Ownership and initialization |
+|---|---|
+| `Ptr[T].read_copy(self) -> T` | Requires `T: Copy` and an initialized source. Leaves the source initialized. Also available on `MutPtr[T]`. |
+| `MutPtr[T].read_move(self) -> T` | Transfers the initialized owner. The caller vouches that the source is now uninitialized, including any separate cleanup bookkeeping, and prevents further reads or destruction until reinitialized. |
+| `MutPtr[T].write_init(self, take v: T) -> void` | Requires an uninitialized destination. Transfers `v` into the slot and makes it initialized. |
+| `MutPtr[T].write_replace(self, take v: T) -> T` | Requires an initialized destination. Installs `v` and returns ownership of the old value. Discarding the returned owner destroys it normally. |
 
-Give the relevant spans, checked operation, and earliest actionable
-conflict. Diagnostics should explain these cases directly.
+A safe view made from an address additionally needs backing storage
+and a checked dependency covering every use. Raw storage, custom
+allocators, OS and hardware operations, and SIMD or vendor intrinsics
+expose their obligations at this boundary.
 
-- **Reference operand.** Identify whether bare `p` acquires the descriptor,
-  `mut p.*` reborrows its referent, or `mut p` borrows the writable
-  descriptor slot. Name the selected input contract and any loan that
-  prevents the intended operation.
-- **Deferred readiness.** Point to registration, the deferred use and its
-  cleanup position, and the exit path with the incompatible move, missing
-  initialization, or outstanding loan. Include an outgoing loan or
-  outstanding task when it keeps the conflict live.
-- **Ambiguous origin.** List the competing input origins and the affected
-  output. Show where to name the intended origin and explain any missing
-  outlives bound. A static input does not break a tie between non-static
-  candidates.
-- **Placement or expansion.** Identify the first unsatisfied public
-  capability or proof. For a budget failure, name the exceeded limit
-  and the expression, declaration, or expansion responsible.
+Volatile and MMIO operations use explicit access primitives. Their
+contracts specify access width, alignment, ordering, and permitted
+addresses. Volatile access alone provides neither thread
+synchronization nor device completion.
+
+## Foreign interfaces
+
+`extern "C"` declares the target's C calling convention for imports,
+exports, and foreign code pointers. Permitted ABI types are
+target-supported C-compatible scalars, raw pointers, matching
+`extern "C"` function pointers, and `@repr(C)` structs whose fields
+are themselves permitted and whose by-value ABI the target supports.
+`void` is permitted as a result. Pass native enums, dependent views,
+owning containers, and closures through explicit C-compatible
+representations and validate before constructing safe values.
+
+`@repr(C)` selects the target's C field order, alignment, and padding.
+A layout annotation alone grants neither `Transfer` nor permission
+to read padding. At the boundary, each imported value must satisfy
+the validity constraints of its declared Vero type. If C can return
+a bit pattern outside those constraints, import it through an
+ABI-compatible raw type that can represent that pattern and validate
+it in the wrapper.
+
+The importer vouches for the foreign declaration, including calling
+convention and signature, ownership and destruction, valid ranges,
+nullability, and thread access. Callback contracts cover the callable
+ABI, environment lifetime, retention, and how release or quiescence
+is established. A callback retained beyond the call requires an
+independently valid environment and an explicit release protocol.
+Unwinding cannot cross the C boundary. Imported calls with
+obligations the checker cannot establish require `unsafe`. A safe
+wrapper establishes access and checks inputs and results, and keeps
+storage protected until every retaining callback or external agent has
+stopped accessing it.
+
+## Diagnostics
+
+Diagnostics identify the primary use and the causal spans, such as
+a move and later read, a capture and conflicting loan, the
+origin of a dependent result, or a lane-varying exit and the barrier
+it bypasses. Report the failure class explicitly.
+
+| Class | Meaning |
+|---|---|
+| Invalid source | The program violates a language or declared API rule. |
+| Unsupported | The requested construct or target capability is outside the implementation's supported subset. |
+| Implementation limit | Checking or required compile-time evaluation exceeds a documented bound. |
+| Toolchain/target failure | An admitted compilation cannot complete because of a backend, tool, or target environment failure. |
 
 ## Checked-interface inspection (`vero inspect`)
 
-`vero inspect SOURCE` reads checked facts without native lowering or a
-`main` declaration.
+`vero inspect` can render checked interfaces and selected operations
+as readable text or structured JSON. It reports resolved signatures,
+`from` dependencies, public regions, inferred closure moves and access
+intents, `Send`/`Share`/`Transfer` facts, and `comptime` and placement
+ceilings. Selected-operation inspection may include private details
+from the source being inspected.
 
-| Selection | Output |
-|---|---|
-| Default | Public declarations, public regions, exported aliases, and published structural, transfer, and operational facts |
-| `--decl NAME` | One declaration, including its bounds, binder order and inference-only status, expanded opaque captures, and public summaries. Accepts `Type.method`. Private declarations are visible within the current root only. |
-| `--at LINE:COLUMN` | Innermost checked source node, including applicable inferred types, method or constructor selection, access and erasure plans, capture order, static refinements, and cleanup facts |
-| `--json` | The same inspection facts as machine-readable structured data |
-| `--api` | Deterministic, span-free, versioned JSON public interface for API diffing, separate compilation, and invalidation. Exclusive with `--decl`, `--at`, and `--json`. |
-
-Use declaration-local labels for anonymous binders, with the same labels
-in their bounds and capture lists. Interface output omits private body
-facts and solver identities. Inspection reports the symbolic contract
-independently of any favorable concrete instantiation.
+`vero inspect --api` emits a versioned public interface artifact from
+the same checked program. It includes public resolved signatures and
+the dependencies, regions, markers, and ceilings that consumers can
+rely on, including the checked `may_suspend` fact for calls.
+Inferred capture and access details appear there only where they
+are part of the public contract. Private field layouts, bodies,
+and hidden concrete types stay private. A failed check does not
+produce a partial successful artifact.

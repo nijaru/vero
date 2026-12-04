@@ -67,8 +67,10 @@ origin-polymorphic code pointer and separate caller-owned visit state.
 The narrower control ran natively; moving either overwrite before a live
 view's last use rejects with B002. It does not store a closure environment,
 own a provider registry, or dispatch through a vtable. At `90fc3b9`,
-the full [intended event service](../../../docs/specimens/event-service/README.md#refuse-report-and-refill)
-rejected the indexed associated-type equation in its first implementation.
+the previous event-service design rejected the indexed associated-type
+equation in its first implementation. See the Clean-Slate
+[callables and erasure chapter](../../../docs/spec/06-callables-and-erasure.md)
+for the selected interface rules.
 
 [The Go control](scanner.go) exercises the same reuse cost in the standard
 [`Scanner.Bytes`](https://pkg.go.dev/bufio@go1.27.4#Scanner.Bytes) API.

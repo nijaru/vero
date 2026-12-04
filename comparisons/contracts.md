@@ -1,6 +1,6 @@
-# Comparative evidence for Vero V2
+# Comparative evidence for Clean-Slate Vero
 
-The [V2 specification](../docs/spec/README.md) defines language semantics.
+The [Clean-Slate Vero specification](../docs/spec/README.md) defines language semantics.
 The [standard library reference](../docs/stdlib.md) defines API behavior and
 costs. This page connects those contracts to observed behavior and competing
 designs. The [comparison index](README.md) owns commands and project navigation.
@@ -15,7 +15,7 @@ representations. For example, immutable retention and exclusive access can
 produce the same bytes with different guarantees about aliasing and reuse.
 
 The 17 focused probe entries include compiler-rejection and source-only
-controls. The corpus gives no full intended V2 execution, general soundness
+controls. The corpus gives no Clean-Slate execution, general soundness
 result, or wall-clock, allocation, or authoring benchmark.
 [Compiler qualification](../docs/conformance.md#coverage-and-evidence-navigation)
 tracks the Vero routes separately.
@@ -43,74 +43,71 @@ and decode error, and still rejects a second read while the first frame remains
 live. The stable port's inline loop passes independently of that interface.
 [Rust returning-filter and live-frame controls](rust/README.md#returning-filter-boundary-and-results)
 
-Vero's bounded checker tracks retained loans and readiness. A public transfer
-summary can distinguish outcomes of one result discriminant, and a wrapper
-can forward the guarantee. The comparison isolates the precision required by
-a returning API. It leaves Vero's checker, reservation and wrapper behavior
-to its own witnesses. [Bounded loan analysis](../docs/spec/02-ownership-and-borrowing.md#bounded-loan-analysis),
-[outcome-conditioned summaries](../docs/spec/02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries),
-[returning-filter mutation](../docs/specimens/streaming-pipeline/mutations.md)
+Clean-Slate uses scoped `Each` for the refillable case. A `find` continuation
+can examine a match within the visit. A returning `find_map` must produce an
+independent owner. A stable collection can lend a match with `from self`.
+The Rust result isolates the extra precision that a returning refillable
+interface would demand. The Clean-Slate control instead tests that
+retention rejects even after helper extraction.
+[Scoped iteration](../docs/spec/05-generics-and-traits.md#scoped-iteration),
+[streaming processor](../docs/specimens/streaming-processor/README.md)
 
 ### Scoped projections and transparent references
 
-- **Hylo.** Mutable value semantics (MVS) uses scoped accesses to whole values
-  and their parts. A yielding subscript exposes a projection for the duration of
-  its access. The native kernel rejects conflicting parent access. Its generic
-  refusal carrier checks in the frontend and fails native lowering.
-  [Hylo subscripts](https://hylo-lang.org/docs/user/language-tour/subscripts/),
-  [projection probe](probes/hylo/README.md)
-- **Swift.** MVS and exclusivity support scoped mutation through accessors.
-  `Span` uses `~Escapable` to express backing-dependent validity, independently of
-  copyability. The full port uses noncopyable resources with ARC/COW storage and
-  runtime view checks. Swift's shipped `MutableRef` also illustrates a distinct
-  choice: its mutating accessor needs a writable descriptor binding.
-  [Non-escapable types](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0446-non-escapable.md),
-  [Swift reference types](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0519-ref-mutableref-types.md),
+- **Hylo.** Mutable value semantics uses scoped accesses to whole values and
+  their parts. A yielding subscript projects a place for the duration of an
+  access. The local kernel runs natively and its overlap control rejects.
+  The generic refusal carrier passes frontend checking and fails native
+  lowering at the pinned revision. [Hylo subscripts](https://hylo-lang.org/docs/user/language-tour/subscripts/),
+  [local probe](probes/hylo/README.md)
+- **Swift 6.2.** `Span` gives checked access to contiguous storage using
+  non-escapable values. The standard library exposes lifetime-dependent
+  properties. Custom lifetime annotations were offered experimentally in
+  that release. The local CLI runs on Swift 6.4.2 and uses different
+  machinery, including noncopyable resources, ARC/COW backing and runtime
+  view guards. [Swift 6.2 release](https://www.swift.org/blog/swift-6.2-released/),
+  [lifetime-dependency status](https://forums.swift.org/t/experimental-support-for-lifetime-dependencies-in-swift-6-2-and-beyond/78638),
   [local port](swift/README.md)
-- **Mojo 1.x.** Transparent `ref` argument, local and result forms let callers
-  work directly with the target. An origin tracks the borrowed place and its
-  mutability. Parametric mutability lets one projection preserve either shared
-  or exclusive access. The full port uses origins and movable resources with
-  runtime pool exclusion. It also records a separate optimized owned-capture
-  failure. [Mojo lifetimes and origins](https://mojolang.org/docs/manual/values/lifetimes/),
+- **Mojo 1.x.** Origins describe what a reference borrows and encode
+  mutability. Transparent `ref` access and origin parameters let APIs carry
+  this information through helper calls. The local CPU port uses origins
+  and movable resources with runtime pool exclusion, and records an optimized
+  owned-capture failure. [Mojo lifetimes and origins](https://mojolang.org/docs/manual/values/lifetimes/),
   [local port](mojo/README.md)
+- **Goose.** The v4 draft uses flat storage, size classes, and reference
+  roots whose depth bounds their escape. It permits mutable aliasing under
+  its storage and concurrency rules. The compiler model specializes by
+  call-site roots. This is a draft-level comparison with no local port.
+  [Goose v4 draft](https://aardappel.github.io/goose/docs/goose_spec.html)
 
-V2 uses first-class `ref T` and `mut T` descriptors in every position.
-Descriptor replacement or transport remains an ordinary value operation.
-`p.*` selects one referent, and field, index and borrowed method access can
-project automatically. A fixed binding can hold exclusive access without
-allowing descriptor replacement. An independently known exclusive input can
-reborrow a descriptor, which preserves repeated use through ordinary helper calls.
-[V2 references and borrowing](../docs/spec/02-ownership-and-borrowing.md#unified-first-class-references)
-
-An origin such as `'a` bounds validity. A named receiver `region` identifies a
-disjoint part, so a live input loan can coexist with updates to accounting.
-Keeping those facts separate lets a reader tell what survives and which places
-can still change. General parametric mutability is deferred. One access-preserving
-projection could reduce duplication, but the corpus has no control showing how
-such a parameter should interact with descriptor acquisition, reborrowing and
-public split guarantees. [Origins](../docs/spec/02-ownership-and-borrowing.md#origins-elision-and-variance),
-[named regions](../docs/spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing)
+Clean-Slate names access in the signature and at ordinary `mut` and
+affine `take` argument sites. A `from` result describes backing storage
+or forwards an existing dependency. A region instead declares which
+fields a receiver operation may read or change. The distinction lets a
+public method lend a view while a separately checked regional update
+uses disjoint fields. Gate 2 exercises a yielded place on a failing
+exit, and Gate 3 tests a declared regional read against a concurrent
+writer. Mojo's origin parameters motivate the open parametric-mutability
+evaluation. [Ownership and borrowing](../docs/spec/02-ownership-and-borrowing.md),
+[fixed-page parser](../docs/specimens/fixed-page/README.md),
+[design gates](../docs/roadmap.md#language-design-review)
 
 ### Modes, linear owners, and shared mutation
 
-- **OxCaml** separates locality (whether a value can escape), uniqueness
-  (aliasing) and affinity (single use) as modes alongside the type.
-  This offers a different way to publish storage and use guarantees while
-  accommodating existing OCaml code. The OCaml port supplies no OxCaml mode
-  execution evidence. [OxCaml modes](https://oxcaml.org/documentation/modes/intro/)
-- **Austral** couples linear ownership with explicit consumption and
-  region-scoped borrowing. Its kernel exercises actual-owner refusal and
-  explicit cleanup through separate generic carriers for the `Type` and
-  `Linear` universes. The unified carrier remains a recorded compiler failure.
-  [Austral probe](probes/austral/README.md)
-- **Vale and Ante** are source-level countermodels here. Vale describes
-  generational reference checks and planned regions. Ante explores statically
-  checked patterns for shared mutation within an ownership-and-borrowing
-  language. The Valen successor kernel exercises owned refusal and progress
-  only. [Vale generational references](https://vale.dev/vision/safety-generational-references),
-  [Ante shared mutation](https://antelang.org/blog/safe_cyclic_mutability/),
-  [Valen probe](probes/valen/README.md)
+**Bend 2** separates reusable `Data` from affine `Type`. The local kernel
+consumes an affine slot to inspect it and returns the actual rejected value for
+retry in its refusal control. This tests ownership transfer without borrowing
+or a destructor hook. The quantified refusal laws passed the frontend proof
+check. Independent verdict validation was outside the recorded run.
+[Bend 2 probe](probes/bend/README.md)
+
+**Rust** can split a mutable slice through an API with a checked implementation
+and carry both returned borrows. **Go** leaves the aliases of a slice to the
+programmer and provides synchronization separately. Clean-Slate tracks the
+two disjoint child loans and the restricted parent as checked facts through
+wrappers. The different guarantees matter when moved into task captures.
+[Disjoint views](../docs/spec/02-ownership-and-borrowing.md#disjoint-views),
+[Rust port](rust/README.md), [Go port](go/README.md)
 
 <a id="storage-staging-and-optimization-review"></a>
 
@@ -142,23 +139,26 @@ explicitly consuming variant uses `copy`. Suppressing that requirement admits
 affine values and rejects the unproved duplication. [Rust controls](rust/README.md),
 [Swift controls](swift/README.md)
 
-V2 exposes compact copy, borrowed text views, and owning ranges as distinct
-operations. Owning text and managed handles use explicit sharing to retain a
-second owner. A small owning range can retain a large backing. A short map
-query likewise has an independent lifetime from the map result, whereas
-inserting a key must satisfy the map's storage requirements.
-[V2 text APIs](../docs/stdlib.md#stdtext), [map and byte map](../docs/stdlib.md#map-and-bytemap),
-[managed ownership](../docs/spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability)
+Clean-Slate makes sharing explicit. `Text.share()` retains backing,
+`as_str()` lends a view, and `Text.from(str)` may copy and allocate.
+A view of a small range can still keep its original owner borrowed. An
+independent compact value lets a caller replace the owner immediately.
+[Text APIs](../docs/stdlib.md#stdtext),
+[shared ownership](../docs/spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability)
 
 ### Actual-owner refusal
 
-Policy refusal in the bounded stores returns the supplied item or handle and
-leaves the accepted prefix in place. In a GC model, same-handle identity proves
-the dataflow without proving exclusive ownership. In V2, `try_push(item)`
-preserves the actual acquired item and its embedded loans, plus the unchanged
-list on refusal. The hosted `push` can abort on OOM. The `try_*` operation
-reports typed refusal without allocating the error. The shared cases exercise
-the identity obligation under policy refusal. [Collection refusal](../docs/stdlib.md#allocation-and-refusal)
+The ports check that a bounded store returns the actual rejected item or
+handle and preserves the accepted prefix. In a GC model, same-handle
+identity establishes dataflow. Clean-Slate `try_push(take item)` also
+preserves the acquired owner and leaves the list unchanged on allocation
+refusal. Its ordinary heap containers require storage-eligible items.
+Arena allocation returns the actual owner on refusal. Pool insertion
+can refuse when no safe ID remains, and reusing a slot cannot revive an
+old identity. These are selected contracts beyond the runner's injected
+policy refusal. [Collection refusal](../docs/stdlib.md#allocation-and-refusal),
+[pool IDs](../docs/spec/03-data-and-containers.md#poolt-and-idt),
+[request arena](../docs/specimens/request-arena/README.md)
 
 ### Lazy selection and retained rows
 
@@ -171,11 +171,12 @@ editing a slice-backed key before stopping changes the next match. Stopping
 the pull leaves existing aliases valid. [Rust preview](rust/controls/lazy_preview.rs),
 [Go preview test](go/comparison_test.go)
 
-The V2 interface exposes the opaque adapter's dependency on the query
-independently of the yielded row's dependency on the document.
-An adapter backed by reusable internal scratch needs a lending step or owned
-rows instead. [Text preview specimen](../docs/specimens/text-records/README.md#preview-matches-without-retaining-the-query-in-each-row),
-[opaque dependencies](../docs/spec/06-callables-and-erasure.md#return-position-opaque-types)
+Under Clean-Slate, a stable `find(pred) -> Option[T] from self` can
+lend an element from its collection without tying the result to the
+predicate. A refillable source can offer a scoped visit or a pull
+result that blocks the next advance until released. Copying a view
+keeps its dependency. An independent retained row requires owned
+storage. [Traversal helpers](../docs/spec/05-generics-and-traits.md#traversal-helpers)
 
 ## Errors, cleanup, and exact write progress
 
@@ -183,28 +184,26 @@ rows instead. [Text preview specimen](../docs/specimens/text-records/README.md#p
 
 ### Result, cleanup, and suspension
 
-V2 uses ordinary `Result`, postfix `?` and lexical `catch`. Failure can carry
-an affine payload and preserves effects already performed. Late-use `defer`
-resolves the slots at registration and checks access where cleanup runs.
-Normal exits protect outgoing values before cleanup. `Drop` cannot publish
-loans into surviving storage, and traps do not unwind.
-[Result handling](../docs/spec/04-control-and-errors.md#result-first-error-handling),
+Clean-Slate `T ! E` is `Result[T, E]` with automatic success wrapping and
+`fail` enabled by the written signature. Postfix `?` propagates an identical
+error type. Late-use `defer` accesses the binding at exit and interleaves
+with non-publishing `Drop` in one cleanup stack. Normal exits protect
+outgoing values first. [Result handling](../docs/spec/04-control-and-errors.md#result-first-error-handling),
 [cleanup](../docs/spec/04-control-and-errors.md#cleanup-non-publishing-drop-and-explicit-completion)
 
-Swift typed throws puts an abortive failure type on the callable. Zig's
-`errdefer` schedules error-path cleanup with error unions and explicit allocator
-handling. Koka's algebraic handlers can also resume or change control flow,
-which matters for choice or scoped state. The local Koka port exercises scoped
-cleanup and effect-polymorphic callbacks. General resumption would carry the
-suspended loans and pending cleanup and would need an abandonment protocol.
-[Swift typed throws](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md),
-[Zig port](zig/README.md), [Koka port](koka/README.md),
-[Koka effect handlers](https://koka-lang.github.io/koka/doc/book.html)
+Swift typed throws gives a call a declared failure type. Zig combines error
+unions with error-path `errdefer` and explicit allocator handling. Go often
+returns an ordinary value and error together, and deferred call arguments
+are evaluated when registered. C++ RAII and the move-only local port show
+lexical resource cleanup in a model with explicit checked or conventional
+boundaries for view validity. [Swift typed throws](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md),
+[Zig port](zig/README.md), [Go defer](https://go.dev/ref/spec#Defer_statements),
+[C++ port](cpp/README.md)
 
 ### Writer progress invariants and native schedules
 
 The strongest repeated result is exact write accounting. For a fixed message
-and the same continuing logical writer, the invariant is:
+and the same continuing logical writer, maintain this equality.
 
 ```text
 downstream-accepted bytes ++ this buffer's pending bytes
@@ -214,10 +213,10 @@ downstream-accepted bytes ++ this buffer's pending bytes
 A call reports the exact prefix accepted from its own offer, even on error.
 Old pending bytes drained during the call do not count again. Acceptance can
 mean buffering. Flush is a separate operation, and durability needs its own
-contract. V2's `write_all_progress` returns the cumulative count on failure
+contract. Clean-Slate Vero's `write_all_progress` returns the cumulative count on failure
 and stops on zero-progress success. Several terminal port adapters discard
 the count. A resumable caller needs it and the continuing writer.
-[Shared cases](cases.json), [V2 exact write progress](../docs/stdlib.md#exact-write-progress)
+[Shared cases](cases.json), [Clean-Slate Vero exact write progress](../docs/stdlib.md#exact-write-progress)
 
 - **SMT.** Eight symbolic obligations cover initialization, prefix and count
   accumulation, loop rank, suffix selection, buffering, splitting pending bytes,
@@ -241,13 +240,22 @@ the count. A resumable caller needs it and the continuing writer.
 
 ### Stored runtime policy composition
 
-A batch that promises unchanged totals on admission refusal stages scalar
-updates and copies only new keys, reserves for all additional insertions, then
-commits. Per-entry publication followed by catch-and-continue can leave counts
-and consume capacity for a rejected file. Keeping staging private ties its
-indexes to the state it examined. The log example demonstrates this policy.
-[Batch admission example](../examples/README.md#skip-a-rejected-log-file),
-[reservation guarantees](../docs/stdlib.md#allocation-and-refusal)
+The V1 log batch CLI promises unchanged totals when it rejects a file.
+It stages scalar updates, copies only new keys, and reserves for all
+additional insertions before committing. Private staging keeps its
+indexes tied to the state it examined. Per-entry publication could
+leave counts or consume capacity for a rejected file.
+[V1 batch admission example](../examples/README.md#skip-a-rejected-log-file)
+
+The Clean-Slate log aggregator tallies two files in scoped tasks, each
+with its own count map and report slot. It buffers level bytes in small
+batches. If `try_push` refuses growth, the returned byte goes directly
+to the tally. The exported tally accessor releases its projection
+exactly once on either tested error path. A failure before the write
+preserves the old count, and a failure after the write preserves the
+new count. The caller can insert another key after either exit.
+[Clean-Slate log aggregator](../docs/specimens/log-aggregator/README.md) ·
+[Allocation and refusal](../docs/stdlib.md#allocation-and-refusal)
 
 The interleaved-policy probe has a different recovery contract. It carries a
 partial summary and lets the caller continue using two distinct policies after
@@ -257,12 +265,11 @@ Elixir return it explicitly. [Interleaved batch controls](probes/policies/README
 ### Whole-buffer and incremental image decoding
 
 The Wuffs P5 probe tests every split of one image, resumes with a different
-backing buffer, preserves the unread suffix and checks all truncated prefixes.
-The state machine distinguishes open shortage, completed image, and closed
-truncation. An ordinary incremental V2 decoder can keep partial parse state and
-return a summary independent of the next refill, without coroutine machinery.
-The current Vero comparison checks whole input. The incremental caller is a
-design specimen. [Wuffs and PGM controls](probes/pgm/README.md)
+backing buffer, preserves the unread suffix, and checks all truncated prefixes.
+The state machine distinguishes shortage, completion, and truncation.
+This is useful reference evidence for carrying independent parse state
+across refill. The existing Vero PGM control checks whole input.
+[Wuffs and PGM controls](probes/pgm/README.md)
 
 ### Padded hex and deferred formatting
 
@@ -271,45 +278,37 @@ complete rendered field, especially once a prefix or annotation is present.
 The text-write control also shows that a byte sink can stop inside a UTF-8
 scalar, so retry coordinates are byte counts even when presentation starts
 from validated text. [Field formatting](probes/fields/README.md),
-[text-write probe](probes/text-write/README.md), [V2 presentation](../docs/stdlib.md#presentation)
+[text-write probe](probes/text-write/README.md), [Clean-Slate Vero presentation](../docs/stdlib.md#presentation)
 
 ## Generics, lending, callables, and erasure
 
-V2 checks generic bodies once against declared bounds, as Rust does. Zig's
-structural `comptime` specialization can use operations available on the
-concrete argument, at the cost of discovering missing requirements during
-instantiation. Specializing checked code can still optimize representation and dispatch.
-[V2 generics](../docs/spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults),
+Clean-Slate checks generic bodies once against declared bounds, as Rust does.
+Zig's structural `comptime` specialization can use operations available on
+the concrete argument. That places the discovery of missing operations at
+instantiation. Clean-Slate checks both `comptime if` arms under their declared
+facts and checks a `comptime for` body once against its loop invariant. This
+lets lowering optimize a known column layout without changing source meaning.
+[Generic checking](../docs/spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults),
+[physics table](../docs/specimens/physics-table/README.md),
 [Rust port](rust/README.md), [Zig port](zig/README.md)
-
-An `Iterator` can yield items with independent backing, as in the lazy preview.
-A `Lender` indexes its item by the current step's borrow, allowing reusable
-scratch while a live item blocks a conflicting next step. The returning-filter
-control tests the harder combination: a generic adapter returns a live item on
-one path and ends the loan before retrying on the other.
-[Iteration and lending](../docs/spec/05-generics-and-traits.md#iteration-and-lending-iterator-and-lender)
 
 ### Synchronous event composition
 
-A closed enum gives exhaustive dispatch over the known handler set. An owned
-`Box[dyn Handler[Error['a] = OpenRefusal['a]]]` allows independent providers
-through a dyn-compatible interface, with allocation and indirect dispatch.
-Both Rust registry controls return the actual owner on refused admission and
-exercise removal and cleanup.
-The refill control separates a stored provider from a failure view into the
-current input. A result that must survive reuse needs independent backing.
-[Callback and refill probe](probes/callbacks/README.md#refill-a-callers-scratch-buffer),
-[V2 dynamic dispatch](../docs/spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables)
-
-Return-position `opaque` hides one producer-selected type behind published
-bounds. A named dependency list admits only those binders. `opaque[..]`
-admits all in-scope declaration binders, subject to the position's restrictions.
-These permissions are independent of the associated item type. Opacity uses
-static dispatch without boxing. [V2 opaque types](../docs/spec/06-callables-and-erasure.md#return-position-opaque-types)
+The Rust probe compares an exhaustive enum registry with a boxed dynamic
+registry of independently provided handlers. Both paths test removal,
+cleanup, and actual-owner admission refusal. The refill case separates
+the lifetime of a stored provider from that of a result backed by the
+current input. Clean-Slate supports `Box[dyn Trait]` where the resolved
+interface is dispatchable, and `opaque Trait` where the producer selects
+one implementation. A result's `from` dependency survives abstraction.
+A scoped callback may borrow a local accumulator, and a callback stored
+for later use needs a suitable owned environment.
+[Callback probe](probes/callbacks/README.md),
+[callables and erasure](../docs/spec/06-callables-and-erasure.md)
 
 ## Concurrency, compute, and targets
 
-V2 `scope` and `spawn` protect transferred owners and captured loans before
+Clean-Slate Vero `scope` and `spawn` protect transferred owners and captured loans before
 launch. Normal scope exits run local cleanup with task loans protected, then
 join admitted tasks before outer cleanup or storage reuse. Ticket drop abandons
 observation. Device submission similarly requires quiescence after possible
@@ -318,63 +317,50 @@ admission, even when enqueue, cancellation or observation fails. Thread
 independent proofs. [Structured concurrency](../docs/spec/08-concurrency-and-compute.md#structured-concurrency),
 [admission and quiescence](../docs/spec/08-concurrency-and-compute.md#admission-and-quiescence)
 
-- **Mojo/MAX and Futhark.** Explicit device contexts separate copies, enqueue
-  and synchronization. Generated array entry points can compose device-side
-  results before host extraction. In both models, submission and successful
-  execution are distinct observations.
-  [Mojo/MAX device context](https://github.com/modular/modular/blob/527d069ee11a41ac5320af1f9402db0a66b2b868/max/mojo/max/gpu/host/device_context.mojo),
-  [Futhark C API](https://futhark.readthedocs.io/en/v0.25.34/c-api.html#entry-points)
-- **Slang and CUDA.** Slang exposes target capabilities at compilation.
-  CUDA makes spaces, asynchronous streams and synchronization explicit.
-  These source contracts motivate a ceiling that covers calls, captures and
-  cleanup, plus explicit dispatch dependencies. [Slang capabilities](https://shader-slang.org/slang/user-guide/capabilities),
-  [CUDA programming guide](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html)
-- **Swift/Metal.** On M3 Max, one upload feeds two ordered passes over private
-  buffers, `A → B → A`, with one readback after successful completion. The
-  result matches the CPU control with no intermediate host readback. It
-  exercises dependency and residency on the successful path. It supplies no
-  evidence for recovery from failed admission or wait, discrete-device transfer
-  costs, or Vero GPU lowering. [Two-pass stencil](probes/stencil/README.md),
-  [V2 dependent passes](../docs/stdlib.md#owned-submission-and-dependent-passes)
+Go goroutines supply ordinary-call concurrency with explicit synchronization
+and cancellation conventions in the caller. Clean-Slate's hosted `scope`
+establishes a lexical drain and checks regional loans while the task is
+outstanding. The Go port supplies synchronous adapter observations.
+[Go concurrency](https://go.dev/ref/spec#Go_statements),
+[Go port](go/README.md), [structured concurrency](../docs/spec/08-concurrency-and-compute.md#structured-concurrency)
 
-V2 checks both `comptime if` arms against public bounds and branch refinements,
-and checks a `comptime for` body once against its loop invariant. Selection and
-unrolling reuse that checked meaning. `Transfer` permits eligible value data
-to cross spaces without retaining a host address, loan or cleanup obligation.
-A placed helper may then borrow target-local data. The palette probe compares
-an ordinary CPU lookup and an explicit Metal upload, with separate source for
-the Metal kernel. [Compile-time evaluation](../docs/spec/05-generics-and-traits.md#bounded-compile-time-evaluation),
-[memory spaces and transfer](../docs/spec/08-concurrency-and-compute.md#memory-spaces-and-transfer),
-[palette probe](probes/palette/README.md)
+- **Mojo/MAX.** The device context separates copies, enqueue, and
+  synchronization. The local Mojo CLI and palette routes qualify CPU
+  behavior. [Device context source](https://github.com/modular/modular/blob/527d069ee11a41ac5320af1f9402db0a66b2b868/max/mojo/max/gpu/host/device_context.mojo),
+  [palette probe](probes/palette/README.md)
+- **Bend 2.** The native square reduction prints the same checked modular
+  sum on CPU and Metal from one recursive source. The inputs are generated
+  inside the workload. Borrowing, shared mutable arrays, and a CUDA route
+  are outside the observation. [Bend native reduction](probes/bend/README.md#native-cpu-and-metal-reduction)
+- **C++/CUDA.** CUDA exposes launch geometry, address spaces, barriers, and
+  asynchronous streams. C++ RAII can carry a buffer or event owner, while
+  the interface semantics must establish when other agents finish using
+  storage. The local C++23 CLI is a CPU port. [CUDA programming guide](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html),
+  [C++ port](cpp/README.md)
+- **Swift/Metal.** The local two-pass stencil keeps intermediate storage
+  device-private and matches the CPU control with one upload and readback.
+  It exercises successful dependency ordering on one M3 Max.
+  [Two-pass stencil](probes/stencil/README.md)
+
+Clean-Slate's direct kernels express lane disjointness with `grid.partition`
+and initialized workgroup scratch with `block.tabulate`. Its checker must
+establish a uniform dynamic barrier sequence and preserve device loans until
+quiescence. Portable tensor and direct GPU operations reuse the same checked
+ownership and numeric facts in MLIR. Device residency, barrier convergence,
+and safe host reuse are distinct claims. The controls above exercise
+individual routes. [GPU transpose](../docs/specimens/gpu-transpose/README.md),
+[direct GPU kernels](../docs/spec/08-concurrency-and-compute.md#direct-gpu-kernels),
+[dependent passes](../docs/stdlib.md#owned-submission-and-dependent-passes)
 
 ## Build and module organization
 
-V2 assigns each canonical directory one module. Splitting a private helper
-across ordinary files preserves identity and privacy. Imports are file-local
-unless publicly re-exported. Cross-root access goes through deliberate root
-exports. Go's same-directory packages and Rust's explicit module tree provide
-contrasting organization models. [V2 modules](../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility),
+A canonical directory owns its declarations. Ordinary file splitting preserves
+module identity when imports follow the declarations. Go also discovers ordinary
+package files. Rust's module tree can leave an undeclared scratch file outside the
+build. Clean-Slate makes participation explicit for test, target-specific and
+generated inputs. Rerun discovery and generation controls separately from the
+prototype CLI's project selection tests.
+[Modules](../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility),
 [Go organization](https://go.dev/doc/code),
-[Rust module tree](https://doc.rust-lang.org/reference/items/modules.html)
-
-### Source participation is separate from module identity
-
-Disposable Go and Cargo probes exercised test and target selection. Go
-discovers ordinary helpers. Rust can exclude an undeclared scratch file.
-A stale generated output can still build if the generator leaves it in place.
-V2 discovers ordinary files and requires explicit build selection for test,
-generated and target-specific sources. This keeps routine file splitting
-cheap and exposes active inputs. [Go build selection](https://pkg.go.dev/cmd/go#hdr-Build_constraints),
-[Cargo build outputs](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
-
-### Project selection without a root flag on every command
-
-Cargo discovery starts from the invocation directory unless given a manifest,
-and Go can distinguish nested module roots. Vero also accepts a source target.
-Target-based discovery lets an editor and terminal select the same project
-from different working directories. Commands without a target can start from
-the working directory. Explicit selection should diagnose a target outside the
-declared roots. The spec assigns root mappings to build configuration, while
-the CLI's project-discovery tests record implemented behavior.
-[Cargo discovery](https://doc.rust-lang.org/cargo/commands/cargo-locate-project.html),
-[Vero CLI verification](../docs/conformance.md#required-commands)
+[Rust module tree](https://doc.rust-lang.org/reference/items/modules.html),
+[V1 CLI checks](../docs/conformance.md#required-commands)

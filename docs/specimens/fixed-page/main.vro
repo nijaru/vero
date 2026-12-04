@@ -1,164 +1,50 @@
-# Design-only source; not executable compiler qualification.
+const header_size: int = 3
+const page_size: int = 8
 
-import "header"
+enum PageError { WrongSize, BadTag, ShortPayload }
 
-enum PageError { Header(header.Error), ShortPayload }
-
-fn payload(input: ByteView) -> Result[ByteView, PageError] {
-    let length = header.payload_size(input).map_err(.Header)?
-    if length > input.len() - header.size { return Err(.ShortPayload) }
-    Ok(input.slice(header.size, header.size + length))
-}
-
-struct Page['backing] {
-    contents: ByteView['backing],
+view struct Page {
+    payload: Span[u8],
     padding: int,
 }
 
-fn decode(input: ByteView) -> Result[Page, PageError] {
-    let contents = payload(input)?
-    Ok(Page { contents, padding: input.len() - header.size - contents.len() })
+fn decode(input: Span[u8]) -> Page ! PageError from input {
+    if input.len() != page_size {
+        fail .WrongSize
+    }
+    if input[0] != 80 {
+        fail .BadTag
+    }
+    let size = 256 * u32.from(input[1]) + u32.from(input[2])
+    if size > u32.from(page_size - header_size) {
+        fail .ShortPayload
+    }
+    let end = header_size + int.from(size)
+    Page {
+        payload: input.slice(header_size..end),
+        padding: page_size - end,
+    }
 }
 
-const page_size: int = 6
-
-enum ScanCause[E] { PartialPage, InvalidPage(PageError), Selection(E) }
-struct ScanError[E = never] { offset: int, cause: ScanCause[E] }
-
-struct FoundPage['image] {
-    page: Page['image],
-    remaining: ByteView['image],
+fn inspect(input: Span[u8]) -> u8 ! PageError {
+    let page = decode(input)?
+    assert(page.padding == 3)
+    assert(page.payload.len() == 2)
+    page.payload[0]
 }
 
-# The first match wins. A malformed page before it is an error, not a miss.
-fn try_find_page['image, F, E](input: ByteView['image], select: mut F)
-    -> Result[Option[FoundPage['image]], ScanError[E]]
-where F: mut fn(ref Page) -> Result[bool, E] {
-    var offset = 0
-    while offset < input.len() {
-        if input.len() - offset < page_size {
-            return Err(ScanError { offset, cause: .PartialPage })
+fn main() {
+    var bytes: Array[u8, page_size] = [80, 0, 2, 65, 66, 0, 0, 0]
+    let first = inspect(bytes.span()) catch _ => { 0 }
+    assert(first == 65)
+
+    bytes[2] = 6
+    let fallback = inspect(bytes.span()) catch err => {
+        let .ShortPayload = err else {
+            assert(false)
+            return
         }
-        let end = offset + page_size
-        let page = decode(input.slice(offset, end)).map_err(fn(cause) {
-            ScanError { offset, cause: .InvalidPage(cause) }
-        })?
-        let matched = select(page).map_err(fn(cause) {
-            ScanError { offset, cause: .Selection(cause) }
-        })?
-        if matched {
-            return Ok(Some(FoundPage { page, remaining: input.slice(end, input.len()) }))
-        }
-        offset = end
+        255
     }
-    Ok(None)
-}
-
-fn find_page['image, F](input: ByteView['image], select: mut F)
-    -> Result[Option[FoundPage['image]], ScanError]
-where F: mut fn(ref Page) -> bool {
-    var checked = fn(page: ref Page) -> Result[bool, never] {
-        Ok(select(page))
-    }
-    try_find_page(input, mut checked)
-}
-
-fn starts_with(page: ref Page, key: u8) -> bool {
-    page.contents.len() != 0 and page.contents[0] == key
-}
-
-fn scan_cases() -> bool {
-    let input = b"P\x00\x00...P\x00\x02bc!P\x00\x01b..X\x00\x00..."
-    var calls = 0
-    var select = fn(page: ref Page) {
-        calls += 1
-        starts_with(page, b'b')
-    }
-    let Ok(Some(first)) = find_page(input, mut select) else { return false }
-
-    # Continue without replaying the predicate on any previous page.
-    let Ok(Some(second)) = find_page(first.remaining, mut select) else { return false }
-    let Err(failure) = find_page(second.remaining, mut select) else { return false }
-    let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag(b'X'))) = failure.cause
-        else { return false }
-    if failure.offset != 0 or calls != 3 { return false }
-    let Page { contents, padding } = first.page
-    if contents.len() != 2 or contents[1] != b'c' or padding != 1 { return false }
-    if second.page.contents.len() != 1 or second.page.padding != 2 { return false }
-
-    var miss = fn(page: ref Page) { starts_with(page, b'z') }
-    let Err(late) = find_page(input, mut miss) else { return false }
-    if late.offset != 18 { return false }
-    let Ok(None) = find_page(input.slice(0, 12), mut miss) else { return false }
-    let Err(short) = find_page(b"P\x00\x00...P", mut miss) else { return false }
-    let ScanCause.PartialPage = short.cause else { return false }
-    short.offset == page_size
-}
-
-enum Refusal { BudgetExhausted }
-
-fn retry_selection() -> bool {
-    let input = b"P\x00\x00...P\x00\x01b..X\x00\x00..."
-    var budget = 1
-    var choose = fn(page: ref Page) -> Result[bool, Refusal] {
-        if budget == 0 { return Err(.BudgetExhausted) }
-        budget -= 1
-        Ok(starts_with(page, b'b'))
-    }
-    let Err(ScanError { offset, cause: ScanCause.Selection(Refusal.BudgetExhausted) }) =
-        try_find_page(input, mut choose) else { return false }
-    if offset != page_size or budget != 0 { return false }
-
-    # Switch to an unrestricted policy at the refused page, not at the start.
-    var visits = 0
-    var retry = fn(page: ref Page) {
-        visits += 1
-        starts_with(page, b'b')
-    }
-    let Ok(Some(found)) = find_page(input.slice(offset, input.len()), mut retry)
-        else { return false }
-    visits == 1 and found.page.contents.len() == 1 and found.page.contents[0] == b'b'
-}
-
-# Separate interface control: the view borrows input, not the output slot.
-fn inspect['backing](input: ByteView['backing], padding: mut int)
-    -> Result[ByteView['backing], PageError] {
-    let Page { contents, padding: count } = decode(input)?
-    padding.* = count
-    Ok(contents)
-}
-
-fn reuse_case() -> bool {
-    var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
-    var padding = 0
-    let Ok(first) = inspect(page.view(), mut padding) else { return false }
-    if padding != 1 or first.len() != 2 or first[0] != b'a' or first[1] != b'b' {
-        return false
-    }
-
-    # The first view is no longer used. Reuse the actual backing.
-    page[3] = b'c'
-    let Ok(second) = payload(page.view()) else { return false }
-    if second[0] != b'c' { return false }
-
-    let Err(PageError.ShortPayload) = inspect(b"P\x00\x02a", mut padding) else { return false }
-    padding == 1
-}
-
-fn decode_cases() -> bool {
-    let Err(PageError.Header(header.Error.ShortHeader)) = payload(b"X") else { return false }
-    let Err(PageError.Header(header.Error.BadTag(b'X'))) = payload(b"X\x00\xFF")
-        else { return false }
-    let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return false }
-    let Ok(empty) = payload(b"P\x00\x00") else { return false }
-    empty.len() == 0
-}
-
-fn main() -> i64 {
-    assert(decode_cases())
-    assert(scan_cases())
-    assert(retry_selection())
-    assert(reuse_case())
-    assert(diagnostic_case())
-    0
+    assert(fallback == 255)
 }

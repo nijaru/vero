@@ -1,138 +1,117 @@
 # Language constitution
 
-Vero is a general-purpose language for humans and agents. Ordinary code should
-read naturally, and demanding code should be able to control representation,
-allocation, and execution within the same language.
+Vero is a general-purpose and systems programming language for humans and
+agents. It gives CPUs, GPUs, and TPUs one programming model. Ordinary code
+should be easy to read and change, and performance-sensitive code should
+control its data layout and execution in the same language.
 
-The [language specification](spec/README.md) defines accepted semantics.
-The [language reference](language.md) describes compiler support.
-The [roadmap](roadmap.md) sequences delivery, and
-[conformance](conformance.md) records verification requirements and evidence.
+Vero is built on **Mutable Value Semantics and Dependent Views**. A value
+can be read, changed in place through exclusive access, or transferred to
+a new owner. A dependent view can lend access to part of a value while
+the compiler keeps its backing storage valid. Both use ordinary field and
+element syntax.
+
+The [language specification](spec/README.md) defines program meaning.
+The [standard library](stdlib.md) defines API behavior and cost.
 
 ## Decision priorities
 
-- Choose memory safety, type safety, and defined failure behavior first.
-- Balance modular reasoning, ordinary composition, readable source and
-  diagnostics, predictable runtime costs, and responsive checking.
-- Judge changes on useful programs and realistic refactors. Account for source
-  effort, reasoning burden, runtime cost, and implementation complexity.
-- Treat compiler latency, memory, and disk use as product requirements.
-- Preserve freestanding use without imposing freestanding ceremony on ordinary
-  hosted code. Keep systems control available across application domains.
+- Require memory safety, type safety, and defined failure behavior in safe code.
+- Prefer rules that users can apply from the source and published interfaces.
+- Judge designs on complete programs, including changes that extract helpers,
+  recover from refusal, or move work across a module or execution boundary.
+- Keep checking responsive and diagnostics specific enough to guide a repair.
+- Give hosted programs useful defaults and freestanding programs control of
+  the runtime, memory, and facilities they bring.
 
 ## Source and abstraction
 
-Prefer one canonical spelling for each construct. Preserve evaluation, ownership,
-and destruction timing across formatting edits that keep statement boundaries.
+A parameter reads by default. Mark in-place mutation and ownership transfer
+where they change what the caller may do. A call acquires arguments in written
+order. Routine reading never clones data, increments a reference count, or
+changes its owner.
 
-Support imperative mutation, expression-oriented control, higher-order functions,
-and data-oriented compute within one model. Require visible operations when
-owning, aliasing, or cost would otherwise be surprising. Infer locally determined
-types and origins without introducing cloning, boxing, lifetime extension, error
-conversion, or a different capture policy.
+Views carry checked dependencies in the compiler. Source needs zero lifetime
+annotations and zero dereference operations for safe access. A signature
+can name the input that backs a returned view. Callers can use that signature
+without inspecting the implementation, and a view stays within the scope its
+backing storage can support.
 
-Affine ownership applies equally to locals, aggregate fields, captures, and
-generic parameters. Proved structural Copy duplicates a value and preserves any
-embedded loans. Retaining a managed owner or cloning an allocation is explicit.
-An unconstrained generic value supports ordinary movement and disposal.
+Use one scoped protocol for iteration over owners, views, and cursors. A
+yielded mutable projection gives the caller direct access to the element
+for a bounded body. Scoped closures may borrow their surroundings. Owned
+closures carry the values they need to survive independently.
 
-Binding writability, referent access, and validity are separate. Use the same
-reference types in all positions. Concise access preserves the distinction between
-using a referent, reborrowing it, and transferring or rebinding its descriptor.
-Explicit origins name validity relationships. Checked projections and public
-split contracts establish disjointness.
-
-Check abstractions against published contracts. A caller's permissions follow
-declared types, bounds, and checked guarantees. Private implementation choices
-may improve optimization. Generic checking remains valid for every admitted
-substitution. Public effects and structural facts survive helper extraction and
-independent compilation.
-
-Require bounded, polynomial static loan analysis. Track retained loans through
-values and surviving storage. Expose useful bounded outcome and disjointness
-guarantees to ordinary library authors through checked interfaces, including
-wrappers. Keep routine code free of checker-specific proof scaffolding.
-
-Libraries own collection, text, I/O, and application policy. Compiler-known
-operations have explicit contracts that compose with ordinary functions and
-wrappers. Standard library APIs use consistent names and document their costs.
-See [standard library APIs and conventions](stdlib.md).
+Infer facts that follow from local code and public contracts. Preserve
+evaluation order, ownership, and cleanup across formatting changes and
+helper extraction. Keep the checker polynomial in the size of the checked
+program and its interface summaries.
 
 ## Memory, failure, and cost
 
-Recoverable failure is an ordinary typed outcome. Construction, propagation, and
-recovery preserve resource identity and specify the state available for retry.
-Completed assignments and external effects survive a later failure unless an
-operation promises a specific unchanged-on-refusal state.
+Vero uses zero garbage collection and zero hidden reference counting.
+Ownership gives storage and resources a deterministic cleanup path.
+Sharing, synchronization, allocation, and cloning are explicit operations.
+Keep allocator policy with the owner. Scoped arenas provide bulk storage
+reclamation, and tables give named fields a contiguous column layout.
 
-Normal control exits protect outgoing values, then perform deterministic lexical
-cleanup. Late-use `defer` acts on the slots visible at registration and checks
-access where it runs. Custom `Drop` cannot publish loans into surviving storage.
-Last borrow use and owner destruction are distinct. Traps terminate without
-unwinding.
+Recoverable failure is a typed value. A caller can inspect, propagate,
+or handle it locally. Completed effects survive a later failure. A
+recoverable operation that refuses an owner returns that same value so
+the caller can decide whether to retry, retain, or drop it.
 
-Explicit completion establishes flush, close, commit, durability, or external
-quiescence according to its contract. Dropping a handle or requesting
-cancellation cannot authorize reuse while an external agent can still access
-storage. Callers can distinguish completion failure from work already performed.
+On ordinary exits, protect the outgoing value, then perform lexical cleanup
+in reverse registration order. Late-use `defer` runs with the access proved
+at the exit. `Drop` cannot fail, suspend, or publish a loan from the dying
+value. Traps terminate without unwinding.
 
-Hosted conveniences may allocate and terminate on allocation refusal. Offer
-recoverable primitives that report refusal without allocating an error or
-discarding an unaccepted owner. Keep allocator policy with the owner and make
-allocation, duplication, dispatch, scanning, and completion costs predictable.
-
-Shared ownership, interior mutation, and dynamic dispatch are explicit
-abstractions. Each preserves the access, validity, and cleanup obligations of
-values it stores or exposes.
+Closing, flushing, and committing are explicit fallible operations.
+Their contracts establish completion. Reuse of externally accessed
+storage requires proof that the external agent has stopped accessing it.
 
 ## Numbers, representation, and trust
 
-Distinguish native indices and counts from fixed-width data. Define evaluation
-order, bounds, overflow, shifts, rounding, and conversions independently of build
-mode. Relaxed numerical behavior requires an explicit contract.
+Define bounds, overflow, rounding, and conversions independently of build
+mode. State the units of text and numeric indices. Require an explicit
+contract for relaxed numerical behavior.
 
-Distinguish raw bytes from validated text. Expose the units of positions and
-lengths. Keep validation, copying, and the costs of constructing views visible
-in the relevant API contracts.
+Exclusive mutation excludes competing access by construction. No stored
+pointer in safe value data can alias the exclusive place. Disjoint fields,
+regions, and columns give MLIR and LLVM the facts needed for valid
+`noalias` assumptions, scalar replacement, and vectorization. Apply these
+facts within the access and representation guarantees that justify them.
 
-Keep portable value semantics separate from ABI and storage layout. Safe
-references, raw addresses, foreign memory, uninitialized storage, interior
-mutation, and MMIO each require a defined access contract. Derive optimization
-assumptions from checked semantics, target representation, and trusted runtime
-guarantees.
+Keep the trust boundary small. Use explicit `unsafe` where hardware access
+or foreign memory requires obligations beyond static checking, and
+`extern "C"` where a C ABI is required. Document the obligations at the
+boundary and preserve them in safe interfaces.
 
 ## Concurrency and compute
 
-Preserve ordinary functions, structured data, generics, and helper composition
-across CPUs and accelerators where their contracts permit. Target capabilities
-include transitive calls, captures, and cleanup. Make specialized control
-available while keeping launch geometry, transfers, and synchronization out of
-routine code where a library policy can specify them.
+Ordinary functions compose across placement targets when their operations
+fit the target. A CPU helper and a GPU or TPU kernel use the same rules for
+ownership, mutation, typed errors, and cleanup. Placement checks also
+account for thread safety, address spaces, and device capabilities.
 
-Track thread access, memory spaces, representation eligibility, and asynchronous
-completion separately. Ownership or a protected loan must cover every agent
-that can still access storage. Placement preserves declared effects, numerics,
-failure, and completion boundaries.
+Hosted programs can use lightweight tasks with zero `async`/`await`
+function coloring. Freestanding programs supply any execution facilities
+they use. A task or device operation owns its storage or holds protected
+access until it has stopped accessing it. Scope exit must establish that
+completion before dependent storage is reused or destroyed.
 
-## Delivery and evidence
+## Design and evidence
 
-Use complete examples with ordinary use, recovery, and realistic refactors to
-test language choices together. Check public interfaces, evaluation, ownership,
-failure, cleanup, and exposed cost at the point where users rely on them.
+Settle the language and library contracts and exercise them in complete
+programs before implementing them. Include successful execution,
+recoverable failures, and examples the checker must reject. Keep the
+public contract readable on its own.
 
-Keep one authoritative checked program through lowering. Preserve its semantic
-facts through internal representations. Do not recover meaning by rescanning
-source or rechecking specialized bodies under favorable substitutions.
+Carry one authoritative checked program through lowering. Preserve its
+types, access proofs, evaluation order, and cleanup decisions through
+every representation. Check generic bodies against their declared
+contracts.
 
-Use prototypes to test feasibility and benchmarks to substantiate costs. Use
-adversarial controls, diagnostics review, and native execution to qualify the
-routes actually exercised. Distinguish an invalid program, an implementation
-gap, and a deliberately unsupported facility.
-
-Delivery order bounds qualification. CPU-first delivery leaves the concurrency,
-foreign-memory, and accelerator contracts accountable to their own concrete
-evidence. Early workloads guide sequencing while the language remains general.
-
-Revisit adopted decisions when evidence exposes a safety, composition,
-readability, or cost problem. Correct the governing contract explicitly, then
-migrate affected callers, implementation, and qualification evidence.
+Qualify supported routes with execution and diagnostics. Use measurements
+for performance claims. When evidence exposes a safety, composition,
+readability, or cost problem, revise the governing contract and bring the
+implementation and qualification evidence into alignment.
