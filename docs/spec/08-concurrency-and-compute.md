@@ -187,6 +187,38 @@ by repeated host-result calls; use explicit residency where available. This
 contract does not select a resident bulk composition API or generic bound syntax
 for transfer eligibility.
 
+### Count byte frequencies
+
+`compute.histogram_u8(on, input)` borrows a host `ByteView` and returns
+`Result[Array[int, 256], ComputeError]`. Bin `k` counts exactly the occurrences
+of byte `k` in the supplied view. The caller passes no shared accumulator
+or callback.
+
+Counts are nonnegative and sum to `input.len()`, so each count fits `int`,
+including when every sample selects one bin. The implementation may merge
+private histograms or use atomic updates in any order. It must not wrap or
+saturate counts or expose intermediate bins. A backend with narrower counters
+can use `input.len()` as the worst-case bin bound, or prove smaller bounds for
+partial histograms and merge them into wider totals. If it cannot establish
+that its counters suffice, it may refuse before dispatch even when the actual
+distribution would fit. Backend scratch allocation is allowed.
+
+The [host-result admission and completion rules](#mapping-to-a-host-result)
+apply. Accelerator staging copies only the bytes in the supplied view, not the
+view descriptor or its backing outside that range. The operation retains no
+caller loan on success or failure. An eligible empty slice yields 256 zeros
+without requiring a launch; it does not make an unsupported target legal.
+No partial histogram is returned on preparation, execution, or observation
+failure.
+
+For a value-only mapping of bytes to bytes, the host can redistribute each
+input count to its mapped bin and add counts that collide. This is equivalent
+to mapping every sample and counting, but processes only 256 input bins. The
+[PGM exposure example](../specimens/parallel-compute/README.md#inspect-exposure-with-a-histogram)
+uses that property; it does not need a callback at the placement boundary.
+This operation does not define custom scatter reducers or a device-resident
+histogram API.
+
 ### Level 2: Explicit GPU kernels and safe async submission
 
 When low-level hardware control matters, the same language expresses tiled GPU kernels with checked layouts and convergent barriers:

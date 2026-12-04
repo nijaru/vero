@@ -1,0 +1,68 @@
+# Design-only. Inspect a P5 raster after the host checks its dimensions,
+# byte count and maximum of 255. This stage accepts an empty slice too.
+
+import std.compute
+import std.compute.ComputeError
+import std.bytes
+
+pub struct Exposure {
+    pub darkest: u8,
+    pub brightest: u8,
+    pub highlights: int,
+    pub mode: u8,
+}
+
+fn summarize(bins: ref Array[int, 256], invert: bool) -> Option[Exposure] {
+    var darkest: Option[u8] = None
+    var brightest: u8 = 0
+    var mode: u8 = 0
+    var peak = 0
+    var highlights = 0
+    for i in 0..256 {
+        let count = bins[if invert { 255 - i } else { i }]
+        if count > 0 {
+            let value = u8.from(i)
+            if let .None = darkest {
+                darkest = Some(value)
+            }
+            brightest = value
+            if count > peak {
+                mode = value
+                peak = count
+            }
+            if i > 127 {
+                highlights += count
+            }
+        }
+    }
+    let first = darkest?
+    Some(Exposure {darkest: first, brightest, highlights, mode})
+}
+
+pub fn inspect(on: compute.Target, pixels: ByteView)
+    -> Result[(Option[Exposure], Option[Exposure]), ComputeError] {
+    let bins = compute.histogram_u8(on, pixels)?
+    Ok((summarize(bins, false), summarize(bins, true)))
+}
+
+pub fn check_histogram(on: compute.Target) -> Result[bool, ComputeError] {
+    let framed = b"!\x20\x0a\x23\x79\x41\x42!"
+    let pixels = framed.slice(1, 7)
+    let counts = compute.histogram_u8(on, pixels)?
+    for i in 0..256 {
+        let expected = match i {
+            10 => 1, 32 => 1, 35 => 1, 65 => 1, 66 => 1, 121 => 1,
+            _ => 0,
+        }
+        if counts[i] != expected { return Ok(false) }
+    }
+    let (Some(regular), Some(inverted)) = inspect(on, pixels)? else { return Ok(false) }
+    let (.None, .None) = inspect(on, pixels.slice(0, 0))? else { return Ok(false) }
+    let (Some(repeated), _) = inspect(on, b"\xff\xff\x00")? else { return Ok(false) }
+    Ok(regular.darkest == 10 and regular.brightest == 121
+        and regular.highlights == 0 and regular.mode == 10
+        and inverted.darkest == 134 and inverted.brightest == 245
+        and inverted.highlights == 6 and inverted.mode == 134
+        and repeated.mode == 255 and repeated.highlights == 2
+        and bytes.equal(pixels, b"\x20\x0a\x23\x79\x41\x42"))
+}

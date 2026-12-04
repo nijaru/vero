@@ -34,6 +34,36 @@ it can compute a new pixel. Two host-result calls would bring intermediate data
 back to the host. Keep that as a separate resident-pipeline test rather than
 pretending the pointwise example solves residency or scheduling.
 
+## Inspect exposure with a histogram
+
+[This design-only raster stage](histogram.vro) takes the same 8-bit samples as
+[PGM inspect](../../../examples/pgm-inspect/README.md) with a maximum of 255.
+The host still checks the file header, dimensions, and exact raster length.
+The caller can inspect the original samples or a negative. The
+[byte-frequency operation](../../spec/08-concurrency-and-compute.md#count-byte-frequencies)
+counts the original samples. The host reads bin `255 - i` to get the count
+for inverted value `i`. This works on the 256 counts without a second image
+or another device operation. The same host loop derives min, max, highlights,
+and mode in both cases. It visits output bins in ascending order to choose
+the lower bin on ties; this is report policy, not a GPU update order.
+
+| Input or change | Required outcome |
+|---|---|
+| `[32, 10, 35, 121, 65, 66]` | Min 10, max 121, no highlights, mode 10 |
+| Inspect the negative of those samples | Min 134, max 245, six highlights, mode 134; original bytes unchanged |
+| `[255, 255, 0]` | Min 0, max 255, two highlights, mode 255 |
+| Empty raster-stage input | Zero bins, no exposure report; this does not admit an empty PGM file |
+| Target cannot count exactly or observation fails | Typed refusal, no partial exposure or quiet CPU rerun |
+
+An ordinary host loop remains the simplest implementation for small inputs
+and reusable stream chunks. A reduction over one-hot arrays or 256 independent
+scalar reductions can express the same counts, but neither gives a direct
+way to say “one sample, one bin.” The [Metal controls](../../../comparisons/probes/histogram/README.md)
+compute the same bins with direct atomics and with private workgroup totals.
+The operation leaves that choice to the backend. A fused bin selector could
+also produce the same results, but this caller doesn't need to run one per
+pixel. It doesn't need a general scatter API or automatic residency either.
+
 ## Reuse a palette across two renders
 
 [The palette caller](palette.vro) replaces a tone formula with a runtime
