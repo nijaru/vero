@@ -1903,8 +1903,17 @@ owned storage. It copies a level only on a miss across the whole batch.
 Keeping all input owners would avoid key copies but retain the logs; building
 an owned key before every probe would copy even on hits. The runnable refactor
 uses a linear merge over at most 256 distinct levels, not a general hash map.
-The merge is per-level, not a transaction across the file: a parse error
-precedes all writes, while a later merge refusal preserves earlier updates.
+At `84d374c` the merge committed one level at a time. Adding only a catch and
+continue to that version left an increment from a refused file and filled spare
+slots with that file's keys, so a later valid file could not add its level.
+The current [recovery mode](../examples/README.md#skip-a-rejected-log-file)
+requires the file, not the level, to be the unit of admission. It stages scalar
+counts and only the new owned keys under the same exclusive call. A successful
+`try_reserve` then lets commit move the new owners without another allocation.
+Cloning the whole table would also isolate the update but would copy all
+existing keys. A staged update costs bounded scratch and temporary allocations
+on new keys; discarding it after refusal does not undo those allocation attempts.
+The plan stays private so its indexes cannot be applied to a changed table.
 
 Rust's [hashbrown 0.16.1 `EntryRef`](https://docs.rs/hashbrown/0.16.1/hashbrown/hash_map/enum.EntryRef.html)
 separates the map and query lifetimes: only the vacant case carries the query

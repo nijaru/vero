@@ -25,9 +25,14 @@ pub struct Totals {
     max_levels: int,
 }
 
+struct Change {
+    updated: Array[int, 256],
+    added: List[Count],
+}
+
 impl Totals {
     pub fn new(max_levels: int = 256) -> Self {
-        assert(max_levels >= 0)
+        assert(0 <= max_levels and max_levels <= 256)
         Self {counts: List[Count].new(), max_levels}
     }
 
@@ -35,32 +40,18 @@ impl Totals {
         self.counts.view()
     }
 
-    fn add(self: mut Self, level: ByteView, count: int) -> Result[void, Error] {
+    fn find(self: ref Self, level: ByteView) -> Option[int] {
         var index = 0
         while index < self.counts.len() {
-            let existing = self.counts[index].level()
-            if equal(existing, level) {
-                self.counts[index].total = self.counts[index].total.try_add(count) catch _ => {
-                    return Err(.CountOverflow)
-                }
-                return Ok(())
+            if equal(self.counts[index].level(), level) {
+                return Some(index)
             }
             index += 1
         }
-        if index == self.max_levels {
-            return Err(.TooManyLevels)
-        }
-        var owned = Bytes.new()
-        owned.extend_from_slice(level).map_err(.Allocation)?
-        self.counts.try_push(Count {key: owned, total: count}) catch refusal => {
-            return Err(.Allocation(refusal.error))
-        }
-        Ok(())
+        None
     }
 
-    # Validate the entire batch before touching the totals. If adding a level
-    # fails afterward, earlier updates from this batch remain committed.
-    pub fn add_file(self: mut Self, input: ByteView) -> Result[void, Error] {
+    fn prepare(self: ref Self, input: ByteView) -> Result[Change, Error] {
         let counts = levels.summarize(input) catch failure => {
             let error: Error = match failure {
                 .InvalidLine(line) => .InvalidLine(line),
@@ -68,8 +59,46 @@ impl Totals {
             }
             return Err(error)
         }
+        var updated: Array[int, 256] = [0; 256]
+        var index = 0
+        while index < self.counts.len() {
+            updated[index] = self.counts[index].total
+            index += 1
+        }
+        var added = List[Count].new()
+        # The per-file map yields each level once, in first-seen order.
         for (level, count) in counts.items() {
-            self.add(level, deref count)?
+            if let Some(index) = self.find(level) {
+                let total = self.counts[index].total.try_add(deref count) catch _ => {
+                    return Err(.CountOverflow)
+                }
+                updated[index] = total
+            } else {
+                if self.counts.len() + added.len() == self.max_levels {
+                    return Err(.TooManyLevels)
+                }
+                var owned = Bytes.new()
+                owned.extend_from_slice(level).map_err(.Allocation)?
+                added.try_push(Count {key: owned, total: deref count}) catch refusal => {
+                    return Err(.Allocation(refusal.error))
+                }
+            }
+        }
+        Ok(Change {updated, added})
+    }
+
+    # On refusal, the totals and their order are unchanged. No key is
+    # copied for a hit, and no step of commit needs to allocate.
+    pub fn add_file(self: mut Self, input: ByteView) -> Result[void, Error] {
+        let Change {updated, added} = self.prepare(input)?
+        self.counts.try_reserve(added.len()).map_err(.Allocation)?
+        var index = 0
+        while index < self.counts.len() {
+            self.counts[index].total = updated[index]
+            index += 1
+        }
+        for entry in added {
+            self.counts.push(entry)
         }
         Ok(())
     }

@@ -320,12 +320,23 @@ to 256 distinct levels. Each new level is copied once; later occurrences
 update its count without copying the key. The single-input CLI above still
 uses a borrowed map and does not copy level names.
 
-A malformed file contributes nothing. The [accumulator](log-summary/batches/lib.vro)
-validates and tallies the file before merging it. If merging fails later
-(for example, at the distinct-level limit), earlier updates from that file
-remain in the accumulator. The CLI reports the failing file number and
-writes no report on either kind of failure. The [project test](log-summary/tests/main.vro)
-exercises both boundaries and reuses the accumulator after refusal.
+### Skip a rejected log file
+
+By default, the batch CLI diagnoses the first rejected file and writes no
+report. Pass `--skip-rejected` before the file names to diagnose malformed or
+unmergeable files, continue with later files, and report only accepted ones.
+The exit status is 2 if any file was rejected. Read and write errors still
+stop the command rather than being treated as bad log data.
+
+A rejected file contributes no counts or names, even if the distinct-level
+limit is hit after processing some levels. The
+[accumulator](log-summary/batches/lib.vro) validates the file, prepares the
+new counts in a fixed-size array, and copies only new keys into a staging
+list. It reserves space for all staged keys before changing any totals.
+Commit then moves those keys in without further allocation. This does not
+roll back input reads, diagnostics, or temporary allocation attempts.
+The [project test](log-summary/tests/main.vro) checks that a later file can
+use a slot that an earlier rejected file tried to claim.
 
 ## Count CSV rows by column
 

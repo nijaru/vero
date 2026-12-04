@@ -1,5 +1,6 @@
 import "../batches"
 import "../report"
+import std.bytes.equal
 import std.io
 import std.process
 
@@ -23,25 +24,43 @@ fn diagnose(number: int, failure: batches.Error) -> Result[void, IoError] {
 
 fn main() -> Result[i64, IoError] {
     let args = process.args()
-    if args.len() == 0 {
+    let skip_rejected = if let Some(first) = args.get(0) {
+        equal(first.view(), b"--skip-rejected")
+    } else {
+        false
+    }
+    let first_file = if skip_rejected {
+        1
+    } else {
+        0
+    }
+    if args.len() == first_file {
         var out = io.stderr()
-        out.write_all(b"usage: log-summary-batch FILE...\n")?
+        out.write_all(b"usage: log-summary-batch [--skip-rejected] FILE...\n")?
         return Ok(2)
     }
     var totals = batches.Totals.new()
-    var index = 0
+    var rejected = false
+    var index = first_file
     while index < args.len() {
         let path = args.get(index).ok_or(IoError.Argument)?
         let input = io.read_file(path.view(), max_bytes: 1_048_576)?
-        totals.add_file(input.view()) catch failure => {
-            diagnose(index + 1, failure)?
-            return Ok(2)
-        }
         index += 1
+        totals.add_file(input.view()) catch failure => {
+            diagnose(index - first_file, failure)?
+            if not skip_rejected {
+                return Ok(2)
+            }
+            rejected = true
+            continue
+        }
     }
     var out = io.stdout()
     for entry in totals.entries() {
         report.write_count(mut out, entry.level(), entry.total)?
+    }
+    if rejected {
+        return Ok(2)
     }
     Ok(0)
 }

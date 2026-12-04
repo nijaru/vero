@@ -21,14 +21,24 @@ fn main() {
     }
     assert(totals.entries()[0].total == 3)
 
-    # Existing levels can still advance at capacity. Failure stops before
-    # either publishing the new level or visiting the next one.
-    let Err(.TooManyLevels) = totals.add_file(b"INFO counted\nDEBUG refused\nWARN not added\n") else {
+    # Even an existing level encountered before the refusal is unchanged.
+    let Err(.TooManyLevels) = totals.add_file(b"INFO staged\nDEBUG refused\nWARN not added\n") else {
         assert(false)
         return
     }
     assert(totals.entries().len() == 2)
-    assert(totals.entries()[0].total == 4 and totals.entries()[1].total == 2)
+    assert(totals.entries()[0].total == 3 and totals.entries()[1].total == 2)
     totals.add_file(b"WARN retried\n").unwrap()
     assert(totals.entries()[1].total == 3)
+
+    var with_room = batches.Totals.new(max_levels: 2)
+    with_room.add_file(b"INFO accepted\n").unwrap()
+    let Err(.TooManyLevels) = with_room.add_file(b"WARN staged\nINFO staged\nDEBUG refused\n") else {
+        assert(false)
+        return
+    }
+    assert(with_room.entries().len() == 1 and with_room.entries()[0].total == 1)
+    with_room.add_file(b"DEBUG accepted\nINFO accepted again\n").unwrap()
+    assert(with_room.entries().len() == 2 and with_room.entries()[0].total == 2)
+    assert(equal(with_room.entries()[1].level(), b"DEBUG"))
 }

@@ -29,6 +29,14 @@ let summary = report_document(document, keep, output) catch failure => {
 
 `expr catch pat => { handler }` evaluates `expr`; on `Ok(v)` it yields `v` (preserving `expr`'s expression region); on `Err(e)` it finishes failed-operand cleanup, binds `e` via an irrefutable pattern `pat` (identifier, wildcard, tuple, or single-variant/struct destructuring), and evaluates `handler` in the enclosing scope. `return` and `?` target the enclosing function or closure; `break` and `continue` can target its enclosing loop. A `?` inside the operand still propagates before `catch` can see a result; `catch` does not introduce a new propagation boundary.
 
+Returning `Err`, propagating with `?`, and handling with `catch` do not undo
+completed assignments, calls, or I/O. Cleanup disposes of owners still in
+scope; it does not restore earlier state. An operation can offer its own
+unchanged-on-refusal contract, for example by preparing updates and reserving
+space before publishing them. Such a guarantee applies only to the state the
+operation names, not to all effects of the enclosing expression. See the
+[batch log accumulator](../../examples/README.md#skip-a-rejected-log-file).
+
 ## Named arguments and explicit-slot pipes
 
 - **Named arguments:** Calls accept a positional prefix followed by unique `name: expr` arguments matching declared public labels. Expressions evaluate strictly in **written source order**, then deliver to parameter positions. Parameters with constant defaults may be omitted on statically identified declarations. After a positional pack, fixed parameters must be named; see [typed packs and defaults](05-generics-and-traits.md#check-once-generics-inference-and-defaults).

@@ -2369,7 +2369,8 @@ fn log_summary_batches_release_input_and_keep_first_seen_order() {
             )
         })
         .collect();
-    directory.write("many.log", many);
+    directory.write("many.log", &many);
+    directory.write("over-limit.log", "WARN ignored\n".to_owned() + &many);
     let run = |files: &[&str]| {
         Command::new(&executable)
             .current_dir(directory.as_ref())
@@ -2395,7 +2396,32 @@ fn log_summary_batches_release_input_and_keep_first_seen_order() {
         b"",
         b"input 2: too many distinct levels\n",
     );
-    expect(&run(&[]), 2, b"", b"usage: log-summary-batch FILE...\n");
+    expect(
+        &run(&[
+            "--skip-rejected",
+            "first.log",
+            "bad.log",
+            "over-limit.log",
+            "second.log",
+        ]),
+        2,
+        b"WARN\t2\nINFO\t2\nERROR\t1\n",
+        b"input 2: invalid log record on line 2\ninput 3: too many distinct levels\n",
+    );
+    expect(
+        &run(&["--skip-rejected", "first.log", "missing.log", "second.log"]),
+        1,
+        b"",
+        b"IoError.Open\n",
+    );
+    for files in [&[][..], &["--skip-rejected"][..]] {
+        expect(
+            &run(files),
+            2,
+            b"",
+            b"usage: log-summary-batch [--skip-rejected] FILE...\n",
+        );
+    }
 }
 
 #[test]
