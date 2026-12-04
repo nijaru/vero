@@ -14,6 +14,16 @@ With the fixture above, `find` stops on `"four"` and leaves the cursor
 immediately after that line. `find_map` resumes at `"y"`, skips it,
 and returns the owned length of `"seven"`. The total is `4 + 5 = 9`.
 
+To check the fixture's remaining input, insert this loop after the
+`find_map` call in `measure`. The cursor is at EOF, so the body has no
+visits. The suffix `?` propagates a traversal error from the loop.
+
+```vero
+for _ in mut lines {
+    assert(false)
+}?
+```
+
 To check the visit lifetime, insert this assignment inside the first
 match continuation, before it returns.
 
@@ -40,14 +50,15 @@ public receiver footprints. Replace `processor.charge(7)` in the second task.
 let _ = processor.scan("stream.log")
 ```
 
-Both tasks would acquire exclusive access to the same private input region. A failure to admit either task still drains
-any admitted work before cleanup can reuse the processor.
+Both tasks would acquire exclusive access to the same private input
+region. The admitted tasks return `void`, and scope exit drains them
+before the processor can be reused, including if the second spawn fails.
 
 ## Cost and lowering
 
 Each scan visit reads the refill buffer directly. After traversal
-releases it, `defer { let _ = file.close() }` attempts close and
-discards the result, producing `void`. The mock `ProgressWrite` sink accepts
-`DO` and reports interruption in the same call. The retry offers only
+releases the cursor, `File` attempts a best-effort close in `Drop`.
+The mock `ProgressWrite` sink accepts `DO` and reports interruption in
+the same call. The retry offers only
 `NE`, and the resulting accepted bytes are exactly `DONE`. No retry
 allocates or copies an intermediate suffix. [Exact write progress](../../stdlib.md#exact-write-progress)

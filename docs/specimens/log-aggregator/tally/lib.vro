@@ -16,7 +16,7 @@ impl Tally {
         self.counts.insert(key, count)
     }
 
-    pub fn get(self, key: u8) -> Option[int] {
+    pub fn get(self, key: u8) -> int? {
         self.counts.get(key)
     }
 
@@ -47,54 +47,39 @@ fn add(mut counts: Tally, level: u8, amount: int) -> ! LogError {
     }
 }
 
-fn level_of(line: Str) -> Option[u8] {
-    let bytes = line.as_bytes()
-    if bytes.len() == 0 {
-        return .None
+fn level_of(line: Str) -> u8? {
+    if line.is_empty() {
+        return None
     }
-    let level = bytes[0]
-    if level == 69 or level == 73 {
-        return .Some(level)
+    let level = line.as_bytes()[0]
+    if level == b'E' or level == b'I' {
+        return Some(level)
     }
-    .None
+    None
 }
 
 fn flush(mut batch: List[u8], mut counts: Tally) -> ! LogError {
-    while let .Some(level) = batch.pop() {
+    while let Some(level) = batch.pop() {
         add(mut counts, level, 1)?
     }
 }
 
-fn collect(mut file: File, mut batch: List[u8], mut counts: Tally) -> bool ! IoError {
-    for line in mut file.lines() {
-        if let .Some(level) = level_of(line) {
-            batch.try_push(level) catch refused => {
-                add(mut counts, refused.1, 1) catch _ => { return false }
-            }
-            if batch.len() == 64 {
-                flush(mut batch, mut counts) catch _ => { return false }
-            }
-        }
-    }
-    true
-}
-
 pub fn scan(path: Str) -> (int, int) ! LogError {
-    var file = File.open(path) catch err => { fail .File(err) }
-    defer { let _ = file.close() }
-
+    var file = File.open(path) catch e => fail .File(e)
     var counts = Tally.new()
     var batch = List[u8].new()
-    let complete = collect(mut file, mut batch, mut counts) catch err => {
-        fail .File(err)
-    }
-    if not complete { fail .InvalidCount }
+
+    for line in mut file.lines() {
+        if let Some(level) = level_of(line) {
+            batch.try_push(level) catch refused => add(mut counts, refused.1, 1)?
+            if batch.len() == 64 {
+                flush(mut batch, mut counts)?
+            }
+        }
+    } catch e => fail .File(e)
 
     flush(mut batch, mut counts)?
-
-    var info = 0
-    var errors = 0
-    if let .Some(n) = counts.get(73) { info = n }
-    if let .Some(n) = counts.get(69) { errors = n }
+    let info = counts.get(b'I') ?? 0
+    let errors = counts.get(b'E') ?? 0
     (info, errors)
 }

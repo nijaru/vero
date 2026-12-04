@@ -7,7 +7,7 @@ from `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, and `u64`.
 Lengths, capacities, indices, and index differences use `int`. Every
 length satisfies `0 <= len <= int.max`, including for zero-sized elements.
 Index arithmetic can produce negative intermediates. An invalid index traps
-through `[]` and returns `.None` through `get`.
+through `[]` and returns `None` through `get`.
 
 Arithmetic has the same semantics in every build mode. Integer operations
 are checked by default. Addition, subtraction, multiplication, signed
@@ -23,7 +23,13 @@ the result modulo `2^width`, where `width` is the type width in bits.
 Saturation clamps to the type's endpoints. Neither policy defines
 division by zero.
 
-Numeric conversions are explicit. Integer destinations offer `from`
+An `Index[N]` widens losslessly to `int` where an integer expression
+uses an `int` operand, as in `by * side + r` with `r: Index[N]`.
+Two `Index` operands in ordinary integer arithmetic compute an `int`
+result. Arithmetic still uses the usual checked `int` rules.
+`Tile` indexing uses the original `Index[R]` and `Index[C]` types.
+
+Other numeric conversions are explicit. Integer destinations offer `from`
 with a range check and `try_from` for recoverable refusal. Use explicit
 wrapping or saturating conversion to change out-of-range behavior.
 Float-to-integer truncation has its own `from_trunc` and `try_from_trunc`
@@ -41,7 +47,9 @@ reassociation, and numerical relaxation require an explicit policy.
 See [operational ceilings](08-concurrency-and-compute.md#operational-ceilings).
 
 Ranges `a..b`, `a..=b`, and `a..` exclude the upper endpoint, include
-it, or leave it open, respectively. Bounded integer ranges ascend,
+it, or leave it open, respectively. In range construction, `Index[N]`
+endpoints widen to `int`; the other endpoint must be `int`, widen from
+`Index`, or infer as `int` from a literal. Bounded integer ranges ascend,
 are empty when inverted, and stop after their last element without
 overflow. Iterating an open range uses checked successors. Slicing with
 an open endpoint uses the source length.
@@ -81,9 +89,10 @@ literals are `Str` backed by program-long storage.
 `Bytes` is `List[u8]`. `Span[u8]` and `MutSpan[u8]` give shared and
 exclusive byte access. Validating a shared byte span yields a `Str`
 view into the same storage on success. `Str.as_bytes()` is O(1) and
-preserves that dependency. Text length and slice offsets count bytes.
-Slicing checks bounds and UTF-8 scalar boundaries. Counting scalars
-requires a scan.
+preserves that dependency. `Str.len()` returns the byte length as an
+`int` and `Str.is_empty()` tests for zero bytes. Both take constant
+time. Slice offsets also count bytes. Slicing checks bounds and UTF-8
+scalar boundaries. Counting scalars requires a scan.
 
 `TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
 produces `Text`. Hosted interpolation, such as `f"count={count}"`,

@@ -19,28 +19,23 @@ fn main() -> ! gpu.Error {
         11.0, 12.0, 13.0, 14.0, 15.0,
     ]
     let device = gpu.open()?
-    var source = device.upload(input.span())?
+    var source = device.upload[f32](input)?
     var output = device.allocate_zeroed[f32](cells)?
 
     var xs = source.span_mut()
     let squared = device.submit(square, gpu.linear(cells), mut xs)?
-    (take squared).wait()?
+    squared.wait()?
 
     let src = source.span()
     var dst = output.span_mut()
     let groups = ((width + side - 1) / side, (height + side - 1) / side)
     let transposed = device.submit(transpose, gpu.tiled[2, 2](groups), src, mut dst)?
-    (take transposed).wait()?
+    transposed.wait()?
 
-    var host: Array[f32, cells] = [
-        0.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.0, 0.0,
-    ]
-    var destination = host.span_mut()
-    let downloaded = device.download_async(output.span(), mut destination)?
-    (take downloaded).wait()?
+    var host: Array[f32, cells] = [0.0; cells]
+    let downloaded = device.download_async(output.span(), mut host)?
+    downloaded.wait()?
 
-    check(host.span())
+    check(host)
     host[0] = 0.0
 }

@@ -40,6 +40,9 @@ statically proved bound can eliminate the check.
   elements. `Span[T]` permits reads and `MutSpan[T]` permits in-place
   mutation. While an element or view is lent, conflicting element access
   and operations that invalidate storage are forbidden.
+  Arrays and lists support [call-site span views](02-ownership-and-borrowing.md#call-site-span-views).
+  `List[T].split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`
+  checks the cut and lends two disjoint views of the initialized elements.
 - `Map[K, V]` and `Set[T]` own their entries. Lookup borrows its query
   for hashing and equality. Insertion takes the key and value for a map,
   or the element for a set. A map's `entry(key)` lends the existing
@@ -56,6 +59,11 @@ statically proved bound can eliminate the check.
 These owners accept only storage-eligible values. Wrapping a view in an
 option, result, or tuple does not make it eligible. See
 [dependent views](02-ownership-and-borrowing.md#dependent-views).
+
+`List.of(a, b)` constructs a list in argument order. `Map.of((k, v), ...)`
+constructs a map from key-value pairs using ordinary insertion semantics.
+Both are hosted conveniences with ordinary ownership acquisition and
+trapping allocation refusal. See [constructor contracts](../stdlib.md#list-and-map-constructors).
 
 ## Scoped `Arena`
 
@@ -75,17 +83,21 @@ from the same arena can be live together.
 `ArenaVal[T]` is an affine owner with a dependency on the arena, even
 when `T` contains no views. A view into its value also depends on the
 owner's storage. `arena.reset()` takes `mut self` with exclusive access
-to the entire arena. Reset and arena destruction require every
-arena-backed owner, view, and outstanding operation using the region to
-have finished.
+to the entire arena. Reset and arena destruction require all surviving
+owner and view loans and outstanding operations using the region to finish.
 
-The `ArenaVal[T]` owns the sole destruction obligation for its value.
-For a `T` with custom `Drop`, `T.drop` runs exactly once when the owner
-is destroyed, ordinarily at its lexical exit. Reset and arena
-destruction reclaim region memory in O(1) without visiting allocations.
-Total teardown is O(1) for `Copy` or other trivially destructible values
-and includes the cost of the destructors run for affine values that
-require destruction.
+`ArenaVal[T]` is trivially destructible when `T` and all its contents
+need no destruction. When the checker can prove this, the arena loan
+ends at last use, including any use through a derived view or a deferred
+expression. The wrapper remains affine. If `T` needs destruction, its sole
+destruction obligation travels with the owner. Custom `Drop` and
+structural field cleanup run exactly once when the owner reaches its
+lexical cleanup or is explicitly destroyed with `drop(take x)`. The
+loan stays live through that cleanup.
+
+Reset and arena destruction reclaim region memory in O(1) without
+visiting allocations. Total teardown adds the cost of any required
+payload destruction.
 
 ## `Pool[T]` and `Id[T]`
 

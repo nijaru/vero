@@ -40,6 +40,11 @@ portable fn add(a: f32, b: f32) -> f32 {
     a + b
 }
 
+fn check_mapping(samples: Span[f32]) {
+    assert(samples.len() == 2)
+    assert(samples[0] == 4.0 and samples[1] == 8.0)
+}
+
 fn verify[T: VelocityTransform + Copy + Transfer](
     target: compute.Target, velocities: Span[f32], transform: T,
 ) -> ! compute.Error {
@@ -49,7 +54,7 @@ fn verify[T: VelocityTransform + Copy + Transfer](
     )?
     let mapped = compute.map_to_host(target, input, own |v| transform.apply(v))?
     assert(total == 10.0)
-    assert(mapped[0] == 4.0 and mapped[1] == 8.0)
+    check_mapping(mapped)
 }
 
 fn main() -> ! compute.Error {
@@ -65,7 +70,7 @@ fn main() -> ! compute.Error {
     let rows = particles.span()
     let velocities = rows.vx
     let twice = gain(2.0)
-    verify(.Cpu, velocities, twice)?
+    verify(.Cpu, velocities, twice) catch e => fail e
     for target in compute.accelerators() {
         verify(target, velocities, twice)?
     }

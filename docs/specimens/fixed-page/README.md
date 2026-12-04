@@ -15,19 +15,24 @@ The program exits successfully without output.
 
 ## Rejection
 
-Add this one declaration at module scope.
+Add this declaration at module scope.
 
 ```vero
-fn escape() -> Page ! PageError { let local: Array[u8, 8] = [80, 0, 2, 65, 66, 0, 0, 0]; decode(local.span())? }
+fn escape() -> Page ! PageError {
+    let local: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    decode(local)?
+}
 ```
 
-The success payload would still borrow the dying local array. A result
-wrapper and propagation preserve that dependency.
+The implicit span, the result wrapper, and propagation all preserve the
+success payload's dependency on the local array. Returning it would
+outlive that array.
 
 ## Cost and lowering
 
 The caller supplies inline storage. Decoding performs bounded scalar work
 and constructs a span in constant time, with zero heap allocation and
-zero payload copies. Size and payload checks establish the slice bounds.
-The program needs no hosted I/O or scheduler. The source uses `Array.span()`
-for the inline array's shared span projection. [Dependent views](../../spec/02-ownership-and-borrowing.md#dependent-views)
+zero payload copies. A checked big-endian read decodes the length, and the
+size and payload checks establish the slice bounds. The array coerces to
+a shared span at the call to `inspect`. The program needs no hosted I/O
+or scheduler. [Dependent views](../../spec/02-ownership-and-borrowing.md#dependent-views)

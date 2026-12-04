@@ -15,8 +15,8 @@ impl ProgressWrite for Sink {
     type Error = SinkError
 
     fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
-        if input.len() == 0 { return (0, .Ok(())) }
-        if self.used == 4 { return (0, .Err(.Full)) }
+        if input.len() == 0 { return (0, Ok(())) }
+        if self.used == 4 { return (0, Err(.Full)) }
 
         var count = min(input.len(), 4 - self.used)
         if self.interrupt { count = min(count, 2) }
@@ -26,9 +26,9 @@ impl ProgressWrite for Sink {
         self.used += count
         if self.interrupt {
             self.interrupt = false
-            return (count, .Err(.Interrupted))
+            return (count, Err(.Interrupted))
         }
-        (count, .Ok(()))
+        (count, Ok(()))
     }
 }
 
@@ -40,10 +40,10 @@ fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.E
         assert(0 <= accepted and accepted <= data.len() - offset)
         offset += accepted
         match take outcome {
-            .Ok(()) => {
+            Ok(()) => {
                 if accepted == 0 { fail .NoProgress }
             },
-            .Err(err) => {
+            Err(err) => {
                 if retried or offset == data.len() { fail .Sink(take err) }
                 retried = true
             },
@@ -53,23 +53,23 @@ fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.E
 
 fn main() -> ! RunError {
     var processor = Processor.new(3)
-    var scanned: Result[void, IoError] = .Ok(())
+    var scanned: Result[void, IoError] = Ok(())
     scope workers {
-        let _ = workers.spawn(|| {
+        workers.spawn(|| {
             scanned = processor.scan("stream.log")
-        }) catch _ => { fail .Spawn }
-        let _ = workers.spawn(|| {
+        }) catch _ => fail .Spawn
+        workers.spawn(|| {
             processor.charge(7)
-        }) catch _ => { fail .Spawn }
+        }) catch _ => fail .Spawn;
     }
-    take scanned catch err => { fail .Scan(err) }
+    take scanned catch e => fail .Scan(e)
     let (scanned_bytes, charged) = processor.totals()
     assert(scanned_bytes == 9)
     assert(charged == 7)
 
     let report = "DONE".as_bytes()
     var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
-    deliver(mut sink, report) catch _ => { fail .Delivery }
+    deliver(mut sink, report) catch _ => fail .Delivery
     assert(sink.used == report.len())
     for i in 0..report.len() {
         assert(sink.bytes[i] == report[i])

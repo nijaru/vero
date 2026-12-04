@@ -18,7 +18,6 @@ impl Processor {
 
     pub fn scan(mut(input) read(policy) self, path: Str) -> ! IoError {
         var file = File.open(path)?
-        defer { let _ = file.close() }
         var lines = file.lines()
         self.scanned_bytes = measure(mut lines, self.threshold)?
     }
@@ -38,18 +37,15 @@ pub fn measure(mut lines: some EachStream[Str, IoError], threshold: int) -> int 
     var retained: Str = ""
     var first = 0
     let _ = lines.find(
-        |line| line.as_bytes().len() >= threshold,
+        |line| line.len() >= threshold,
         |line| {
-            first = line.as_bytes().len()
+            first = line.len()
         },
     )?
     let second = lines.find_map(|line| {
-        let size = line.as_bytes().len()
-        if size >= threshold { .Some(size) } else { .None }
+        let size = line.len()
+        if size >= threshold { Some(size) } else { None }
     })?
-    assert(retained.as_bytes().len() == 0)
-    if let .Some(size) = second {
-        return first + size
-    }
-    first
+    assert(retained.is_empty())
+    first + (second ?? 0)
 }

@@ -10,19 +10,24 @@ field and index syntax. The checker tracks their backing storage, with zero
 `'a` lifetime annotations. The design uses zero garbage collection and zero
 hidden reference counting.
 
-A fallible function returns `T ! E`. Use `?` to propagate the same error type,
-`fail` to produce an error, and `defer` for deterministic cleanup on ordinary
-exits. Here a parser validates UTF-8 and returns a view into the caller’s bytes.
-The caller can use the text while the backing bytes stay borrowed.
+A fallible function returns `T ! E`. Use `?` to propagate an error and
+`catch` to handle it locally. Here a parser validates UTF-8 and returns an
+optional heading as a view into the caller’s byte list. The caller supplies
+a default with `??`.
 
 ```vero
-fn heading(bytes: Span[u8]) -> Str ! Utf8Error from bytes {
-    Str.try_from_bytes(bytes)?
+fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
+    let text = Str.try_from_bytes(bytes)?
+    if text.is_empty() {
+        return None
+    }
+    Some(text)
 }
 
-fn main() -> void ! Utf8Error {
-    let text = heading("Launch window open".as_bytes())?
-    print_or_exit(text)
+fn main() {
+    let bytes = List[u8].of(86, 101, 114, 111)
+    let title = heading(bytes) catch _ => None
+    print_or_exit(title ?? "Untitled")
 }
 ```
 

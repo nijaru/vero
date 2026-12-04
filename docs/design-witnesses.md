@@ -52,10 +52,10 @@ fn suffix(text: Str) -> Str from text {
 }
 ```
 
-- **Accept** decoding a byte list's span, passing the result through
-  `suffix`, and using the suffix after the intermediate bindings end.
-  The span borrows the list's storage. The wrapper forwards the existing
-  dependency through the view parameter.
+- **Accept** calling `decode(bytes)?` directly with a byte list or array,
+  passing the result through `suffix`, and using the suffix after the
+  intermediate bindings end. The coerced span borrows the original
+  storage. The wrapper forwards that dependency through the view parameter.
 - **Reject** changing the viewed bytes or clearing, replacing, moving, or
   destroying the list before the last suffix use. Accept those operations
   after that use if no other loan survives. A disjoint field can still change.
@@ -65,11 +65,36 @@ fn suffix(text: Str) -> Str from text {
 - **Reject** storing `Some((view, 1))` in a list, a detached task, or an
   escaping closure. A local `view struct` can carry the dependency. Copying
   the descriptor or forwarding it through a generic helper keeps it.
-- **Accept** using the backing owner in a `.None` arm once the only possible
+- **Accept** using the backing owner in a `None` arm once the only possible
   dependent result is proved absent.
 
 [Dependent views](spec/02-ownership-and-borrowing.md#dependent-views) ·
 [Fixed-page parser](specimens/fixed-page/README.md)
+
+## Mutable span calls and list splits
+
+```vero
+fn bump_first(mut xs: MutSpan[int]) {
+    xs[0] += 1
+}
+
+fn bump_two() {
+    var items = List.of(10, 20)
+    var (left, right) = items.split_at(1)
+    bump_first(mut left)
+    bump_first(mut right)
+    bump_first(mut items)
+}
+```
+
+- **Accept** both halves as separately writable bindings. After their
+  last uses, the final call borrows the list as a whole. Its elements
+  are then `12` and `21`.
+- **Reject** moving the final call before the last use of either split
+  view. Reject `bump_first(items)` without explicit `mut`.
+
+[Call-site span views](spec/02-ownership-and-borrowing.md#call-site-span-views) ·
+[Collection APIs](stdlib.md#stdcollections)
 
 ## Gate 1: Refillable Each visits
 
@@ -80,7 +105,7 @@ Apply all four forms to sources implementing the trait selected by the loop head
 | `for x in xs` | Read each stable item through `Each`. | Move an affine element out of the borrowed source. |
 | `for mut x in xs` | Update the yielded place through `EachMut`. | Access an overlapping place through the source during the visit. |
 | `for x in take xs` | Use `EachTake` to keep an owned item and break. Drop each item in the unvisited suffix once. | Read the transferred source after the loop. |
-| `for x in mut reader` | Use an `EachStream` view before advancing the reader. | Save the view for an outer use across visits. |
+| `for x in mut reader` | Use an `EachStream` view before advancing the reader and handle a fallible traversal's result. | Save the view for an outer use across visits. |
 
 Compare searches over the same refillable line producer.
 
@@ -99,6 +124,13 @@ Compare searches over the same refillable line producer.
   be replaced by a new traversal error.
 - **Reject** continuing to `visit` or failing after a callback returns
   `.Stop`, including by calling a helper that does either.
+- **Accept** `for line in mut file.lines() { report_line(line) }?` under
+  an `IoError` result signature, or the same loop followed by
+  `catch e => fail .File(e)` under a domain error signature. In both
+  cases the cursor finishes cleanup before the error handler runs or
+  propagation exits. A local `break` yields `Ok(())`.
+- **Reject** discarding the result of the fallible loop, including under
+  a signature with the same error type. An infallible loop yields `()`.
 
 [Scoped iteration](spec/05-generics-and-traits.md#scoped-iteration) ·
 [Streaming processor](specimens/streaming-processor/README.md)
@@ -197,21 +229,25 @@ impl Ledger {
 
 fn process(mut ledger: Ledger) -> void ! SpawnError {
     scope s {
-        let _ = s.spawn(|| { ledger.charge() })?
-        let _ = s.spawn(|| { ledger.record() })?
+        s.spawn(|| { ledger.charge() })?
+        s.spawn(|| { ledger.record() })?;
     }
 }
 ```
 
 - **Accept** concurrent tasks over these disjoint footprints. If the second
   spawn refuses, drain the first before the caller can reuse the ledger.
+- **Accept** discarding either successful `TaskHandle[void]` after
+  propagation or recovery, including `s.spawn(|| { ledger.charge() })
+  catch _ => fail .Spawn` with a domain error signature. **Reject**
+  discarding the unhandled spawn result or an extracted non-`void` handle.
 - **Reject** omitting `read(policy)` even when a helper reads the limit on
   `charge`'s behalf. Reject replacing `record` with a policy writer while
   the task's policy read stays protected.
 - **Accept** another shared read of policy while the task holds a policy
   read. Reject parent access overlapping a task write, whole-receiver
   transfer, or conflicting scope-local cleanup. Accept reuse after drain,
-  including from an outer defer. Dropping the ticket keeps the protection.
+  including from an outer defer. Dropping the handle keeps the protection.
 
 - **Reject** this forwarding helper, including when it and its caller
   are in separate modules. The supplied callable's environment is scoped
@@ -219,7 +255,7 @@ fn process(mut ledger: Ledger) -> void ! SpawnError {
 
 ```vero
 fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
-    let _ = s.spawn(|| { callback() })?
+    s.spawn(|| { callback() })?
 }
 ```
 
@@ -227,7 +263,7 @@ fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
   survive that registrar's drain. Force admission refusal and verify
   that the task never invokes its body, prepared owners are destroyed
   once, and the denied capture loans introduce no conflict after the call.
-- **Accept** `(take handle).join()` within its registrar's scope. A view
+- **Accept** `handle.join()` within its registrar's scope. A view
   in the delivered result keeps its backing dependency through last use.
   **Reject** joining the same handle again, letting the handle escape
   the registrar, or invalidating storage while the returned view is live.
@@ -286,6 +322,43 @@ fn id[T](take x: T) -> T {
 
 [Result-first errors](spec/04-control-and-errors.md#result-first-error-handling)
 
+## Propagation and lazy fallback preserve the outer wrapper
+
+```vero
+fn payload(packet: Span[u8]) -> Span[u8]? from packet {
+    let size = packet.try_read_u16_be(0) catch _ => return None
+    let count = int.try_from(size) catch _ => return None
+    if count > packet.len() - 2 {
+        return None
+    }
+    Some(packet.slice(2..2 + count))
+}
+
+fn payload_size(packet: Span[u8]) -> int? {
+    let bytes = payload(packet)?
+    Some(bytes.len())
+}
+
+fn require_payload(packet: Span[u8]) -> Span[u8] ! PacketError from packet {
+    payload(packet) ?? fail .MissingPayload
+}
+```
+
+- **Accept** returning `None` for a truncated packet in both `payload`
+  and `payload_size`. With a one-byte packet the reader returns
+  `SliceError` before accessing any bytes. The plain `read_u16_be`
+  would trap at that same offset.
+- **Accept** `require_payload` returning the packet-backed view on
+  `Some` and running the diverging fallback only on `None`. An enclosing
+  loop may use `?? break` or `?? continue` with the same cleanup as
+  the corresponding match.
+- **Reject** replacing the coalescing expression in `require_payload`
+  with `payload(packet)?`. Its outer return wrapper is `Result` and
+  cannot propagate `None`.
+
+[Option coalescing](spec/04-control-and-errors.md#option-coalescing) ·
+[Endian byte reads](stdlib.md#endian-byte-reads)
+
 ## Late-use defer and non-publishing drop
 
 ```vero
@@ -307,15 +380,34 @@ fn work() -> void ! WorkError {
 - **Reject** a destructor publishing a loan of the dying owner, including
   through a helper or closure. A destructor cannot fail or suspend. A trap
   aborts without unwinding.
+- **Accept** letting an open `File` reach lexical cleanup for silent
+  best-effort close. If the caller needs the close outcome, call
+  `file.close()?` after the last cursor use. An injected close error
+  propagates and the file stays closed.
 
-[Lexical cleanup](spec/04-control-and-errors.md#deterministic-lexical-cleanup)
+[Lexical cleanup](spec/04-control-and-errors.md#deterministic-lexical-cleanup) ·
+[Files](stdlib.md#files-and-standard-streams)
 
 ## Arena reclamation and pool identity
 
-- **Accept** lexical destruction of arena-backed owners before bulk
-  reclamation. Reclamation takes O(1) for the backing region regardless of
-  how many values were allocated. Refused `try_alloc` returns the actual
-  unaccepted owner.
+```vero
+fn use_then_reset(mut arena: Arena) -> int {
+    let point = arena.alloc(Point { x: 7 })
+    let x = point.x
+    arena.reset()
+    x
+}
+```
+
+`Point` here has one `int` field and trivial destruction.
+
+- **Accept** resetting in the same scope after the last use of
+  `ArenaVal[Point]`. Reject moving reset before reading `point.x` or
+  before the last use of any view into `point`.
+- **Accept** lexical destruction of payloads that need cleanup before
+  bulk reclamation. Reclamation takes O(1) for the backing region
+  regardless of how many values were allocated. Refused `try_alloc`
+  returns the actual unaccepted owner.
 - **Reject** reset with a live dependent owner or an admitted task still
   using the arena. Reject returning an arena-backed owner from that scope
   even when its contents are plain scalars.
@@ -336,6 +428,8 @@ C with insufficient capacity.
   follows the last live owner. Assert the ledger is exactly C, B, A.
 - **Reject** copying an `ArenaVal` or resetting before B or the new
   binding for A ends. The moved-from binding registers no second drop.
+- **Accept** explicitly dropping B and the moved A in that order before
+  reset, with the same ledger and no repeat at lexical exit.
 
 [Container contracts](spec/03-data-and-containers.md) ·
 [Request arena](specimens/request-arena/README.md)
@@ -398,6 +492,9 @@ C with insufficient capacity.
   lane-varying control reconverges. **Reject** a lane-dependent return
   or possible individual-lane trap that bypasses either collective.
   Repeat with the collective in an imported helper.
+- **Accept** `by * side + r` with `r: Index[R]` in a tabulation
+  callback. Reject replacing a tile's typed row coordinate with that
+  widened `int` expression without establishing an `Index[R]`.
 - **Accept** pre-admission refusal returning actual owners unchanged.
   After admission, release storage only at completion or proven
   quiescence. Release exposes the actual state after completed effects.

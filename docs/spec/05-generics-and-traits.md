@@ -113,19 +113,19 @@ when the checker cannot establish the required behavior.
 
 ### Fallible loops
 
-A loop propagates an error returned by its traversal requirement before
-any stop, with the same rule as postfix `?`. If `E` is other than `never`,
-the enclosing function or closure must have a result with that same
-error type. A traversal with `E = never` is valid in any enclosing
-result type. For explicit recovery or conversion, call the selected
-traversal method and handle its result with `catch`. A `?` on a
-source expression extracts the source before traversal begins.
+The selected traversal requirement determines the loop's result type.
+With `E` known to be `never`, the loop yields `()`. Otherwise it yields `void ! E`,
+preserving the producer's result after cleanup. Apply `?` or `catch` to
+the completed loop expression to propagate or handle its error. A `?`
+on the source expression extracts the source before traversal begins.
+An outgoing transfer from inside the body resumes after producer
+cleanup, before either operator can act on a loop result.
 
 ```vero
 fn print_lines(mut file: File) -> void ! IoError {
     for line in mut file.lines() {
         print(line)?
-    }
+    }?
 }
 ```
 

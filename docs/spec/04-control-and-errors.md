@@ -6,9 +6,9 @@ Examples in this chapter illustrate the language design.
 
 A `match` must cover every possible input. Patterns decompose enums,
 tuples, structs, and scalar values, including integer ranges. Only
-unguarded patterns establish exhaustiveness. Scrutinees are evaluated
-once. Arms are tested in
-source order, and only the first selected body runs.
+unguarded patterns establish exhaustiveness. The scrutinee is evaluated
+once. Arms are tested in source order, and only the first selected body
+runs. An arm body can be a single expression or a block.
 
 A pattern on a read place borrows its bindings. A fresh owned scrutinee
 or an explicit `take` supplies an owner for decomposition. Ownership
@@ -19,6 +19,8 @@ A false guard leaves the scrutinee ready for the next arm.
 `.Case`, `.Case(args)`, and `.Case { fields }` select a case
 using an independently known contextual enum type. They work in
 patterns and expressions. Missing or ambiguous context is an error.
+Use the prelude names `Some`, `None`, `Ok`, and `Err` for the standard
+wrappers.
 
 `if let Pat = expr { ... }` binds the matched places or values in the
 successful arm. An optional `else` runs on mismatch. For a
@@ -34,7 +36,7 @@ cleaned up before `else`. On success, ignored owned fields are
 disposed of when the pattern completes.
 
 ```vero
-let .Some(port) = settings.port()
+let Some(port) = settings.port()
 else {
     fail .MissingPort
 }
@@ -44,13 +46,15 @@ else {
 
 `opt ?? fallback` requires a left operand of type `Option[T]`. It
 evaluates that operand once and evaluates the fallback only for
-`.None`. Type checking, acquisition, dependencies, and cleanup follow
-the equivalent match, with a fresh payload binding.
+`None`. The fallback can be any expression, including a diverging
+expression of type `never` such as `fail .MissingNode`, `return`,
+`break`, or `continue`. Type checking, acquisition, view dependencies,
+and cleanup follow the equivalent match, with a fresh payload binding.
 
 ```vero
 match opt {
-    .Some(value) => value,
-    .None => fallback,
+    Some(value) => value,
+    None => fallback,
 }
 ```
 
@@ -87,12 +91,24 @@ loop disposes of any owned elements it still holds.
 `break` leaves a loop. `continue` starts its next iteration. A
 label names the loop to the transfer, as in `'outer: loop { ... }`
 and `break 'outer`. A `loop` expression can yield a value from
-`break value` or `break 'outer value`. `while` and `for` have
-value `()` on ordinary completion.
+`break value` or `break 'outer value`. A `while` or infallible `for`
+has type `void` and yields `()` on completion.
+
+When the selected traversal's `E` is known to be `never`, the loop is
+infallible. Otherwise the `for` expression has type `void ! E`.
+Exhaustion or a local `break` yields `Ok(())`. A producer failure yields
+`Err(e)` after iteration cleanup. Use postfix `?` to propagate the error
+or `catch` to recover or map it.
+
+```vero
+for line in mut file.lines() {
+    inspect(line)
+} catch e => fail .File(e)
+```
 
 ## Result-first error handling
 
-`T ! E` is the type `Result[T, E]`. It is an ordinary value that can
+`T?` is `Option[T]`, and `T ! E` is `Result[T, E]`. A result can
 be stored when its payloads permit storage, passed to a function,
 matched, propagated with `?`, or recovered with `catch`.
 
@@ -111,6 +127,7 @@ construction. It does not enable `fail` or success wrapping, even
 if its return type resolves to a result. A signature written as
 `-> Result[A, B] ! C` wraps exactly one outer layer, so `Err(b)`
 in a normal return becomes `Ok(Err(b))`.
+An option signature uses explicit construction with `Some` or `None`.
 
 ```vero
 fn id[T](take x: T) -> T {
@@ -118,9 +135,7 @@ fn id[T](take x: T) -> T {
 }
 
 fn port(s: Str) -> int ! ConfigError {
-    let n = parse_port(s) catch err => {
-        fail .BadPort(err)
-    }
+    let n = parse_port(s) catch err => fail .BadPort(err)
     if n == 0 {
         fail .ZeroPort
     }
@@ -128,27 +143,32 @@ fn port(s: Str) -> int ! ConfigError {
 }
 ```
 
-Postfix `?` evaluates its result operand once and acquires it under
-the ordinary move and read rules. A fresh or moved result supplies
-owned payloads. A read-borrowed result permits copying a `Copy`
-payload, but `?` cannot move an owned `Box[T]` out of a read-borrowed
-`Result[Box[T], E]` or extract an affine error for propagation from
-such a borrow. On `Ok`, `?` yields the acquired success payload.
-On `Err`, it returns the acquired error payload from the enclosing
-function or closure, whose result must have the same
-`E`. Propagation returns the outer `Err` directly, irrespective of the
-spelling of the result signature. Conversion requires explicit code.
-For `T ! never`, `?` extracts `T` in any function or closure because
-an error payload cannot exist.
+Postfix `?` evaluates its `Result` or `Option` operand once and acquires it
+under the ordinary move and read rules. A fresh or moved wrapper supplies
+owned payloads. A read-borrowed wrapper permits copying a `Copy` payload.
+Extracting an affine payload as an owner requires a fresh wrapper or
+explicit `take`. Extracted views retain their backing dependencies.
 
-`expr catch err => { ... }` evaluates `expr` once. On success it yields
-the success payload. On failure it cleans up abandoned operand
-temporaries, binds the error payload, and evaluates the handler for
-a replacement success value or an exit. The handler has the enclosing
-control scope. `return`, `fail`, and `?` target the enclosing
-function or closure, and `break` and `continue` can target the
-enclosing loop. A `?` inside the operand propagates before recovery
-can inspect an outcome.
+On `Ok`, `?` yields the acquired success payload.
+On `Err`, it returns the acquired error payload from the enclosing
+function or closure as an outer `Err`. The enclosing return type must
+resolve to `Result[U, E]` with the same `E`. On `Some`, `?` yields the
+acquired payload. On `None`, it returns `None` directly from the enclosing
+function or closure, whose return type must resolve to `Option[U]` (`U?`).
+Propagation uses the outermost wrapper and bypasses success wrapping.
+Conversion requires explicit code. For `T ! never`, `?` extracts `T`
+in any function or closure because an error payload cannot exist.
+
+`expr catch pat => handler` evaluates its result operand once. On `Ok` it
+yields the acquired success payload. On `Err` it cleans up abandoned operand
+temporaries, binds the error payload with an irrefutable pattern (including
+`_`), and evaluates the handler. The handler can be a single expression or a
+block. Its value replaces the success payload, or it can diverge, as in
+`File.open(path) catch e => fail .File(e)`. Payload acquisition follows
+the same rules as match. The handler has the enclosing control scope.
+`return`, `fail`, and `?` target the enclosing function or closure.
+`break` and `continue` can target the enclosing loop. A `?` inside the
+operand propagates before recovery can inspect an outcome.
 
 Assignments and external effects completed before a failure remain
 in effect. Operation-specific refusal guarantees apply to the state

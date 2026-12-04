@@ -1,8 +1,8 @@
 # Log aggregator
 
-[main.vro](main.vro) gives one report slot to each of two scoped tasks.
-Each task calls [the tally module](tally/lib.vro) to stream a file and
-count lines whose first byte marks info (`I`) or error (`E`).
+[main.vro](main.vro) spawns two scoped tasks and joins their handles for
+the results. Each task calls [the tally module](tally/lib.vro) to stream a
+file and count lines whose first byte marks info (`I`) or error (`E`).
 
 ## Expected behavior
 
@@ -13,10 +13,10 @@ printf 'I boot\nE timeout\nI retry\n' > north.log
 printf 'E refused\nI ready\n' > south.log
 ```
 
-After both workers drain, stdout contains `I 3` and `E 2` on separate lines.
-The tally module attempts explicit close on normal and error exits and
-discards the close result in a void defer. Open and traversal failures
-propagate as typed errors.
+After both joins, stdout contains `I 3` and `E 2` on separate lines.
+`File` attempts a best-effort close in `Drop` after the line cursor ends.
+Open failures and traversal failures become `.File` errors. If admission
+or a join fails, scope exit still drains any remaining admitted work.
 
 Both final totals are checked before either line is printed. A merged
 total of `int.max + 1` in either category returns `.Log(.InvalidCount)`
@@ -50,6 +50,5 @@ The structural update conflicts with the projection still needed by `n`.
 Line views borrow the refill buffer for one visit. The small batch buffer
 stores one byte per accepted record and flushes every 64 records. If
 `try_push` refuses growth, the returned byte takes the immediate tally path.
-The report list uses hosted `push`, which traps on allocation refusal.
 The source uses a read-mode `File.open(path)` and `(error, item)` for push
 refusal. [Allocation and refusal](../../stdlib.md#allocation-and-refusal)

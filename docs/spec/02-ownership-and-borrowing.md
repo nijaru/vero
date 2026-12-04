@@ -58,12 +58,14 @@ child loan is carried by a returned view. A `mut` parameter must be fully
 initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
-Method calls apply the selected receiver's intent automatically to reads
-and in-place updates. A consuming receiver follows the same explicit
-transfer rule as an ordinary argument, as in `(take resource).finish()`.
-A named affine place requires `take` at a consuming call even on its last
-use. Within a body, an owned affine result can leave through a tail or
-`return`.
+Method calls apply the selected receiver's intent automatically across
+all three receiver forms: `self`, `mut self`, and `take self` (so
+`handle.join()`, `job.wait()?`, and `resource.finish()` consume the
+receiver directly without extra parentheses). Using the consumed receiver
+afterward is rejected immediately. A named affine place still requires
+explicit `take` at non-receiver consuming argument positions (`f(take x)`,
+`list.push(take item)`), even on its last use. Within a body, an owned
+affine result can leave through a tail or `return`.
 
 The receiver or callee is evaluated first. Each supplied argument is
 evaluated and its access or ownership acquired strictly left to right in
@@ -80,6 +82,23 @@ usable stored pointer in safe value data aliases an exclusive place. A
 parent loan suspended by a reborrow provides no competing access. This
 gives MLIR and LLVM the access facts for `noalias` where valid, scalar
 replacement, and vectorization.
+
+### Call-site span views
+
+At a read parameter whose type is independently known to be `Span[T]`,
+an argument of type `Array[T, N]` or `List[T]` supplies the same view
+as `arg.span()`. At a `mut` parameter independently known to have type
+`MutSpan[T]`, `mut arg` borrows a writable array or list exclusively,
+as if the caller formed a local descriptor with `arg.span_mut()` and
+passed that descriptor with `mut`. Reassigning the descriptor changes
+only that local, while element writes change the original storage.
+
+The conversion applies after parameter selection, with the same element
+type on both sides. It acquires the view in written argument order and
+has no cost beyond forming the explicit span. It allocates and copies no
+elements. The view carries the exact backing dependency of the explicit
+view, including through a dependent return. The ordinary lifetime rules
+still apply to temporary sources.
 
 <a id="origins-elision-and-variance"></a>
 <a id="unified-first-class-references"></a>
@@ -139,7 +158,7 @@ eligible input supplies borrowed storage or an existing view dependency
 that can survive the call. A function may select a narrower declared
 source only if every returning path satisfies it. At the call site a
 possible dependency remains protected until the value carrying it is
-used for the last time or is proved absent, for example in a `.None` arm.
+used for the last time or is proved absent, for example in a `None` arm.
 
 Borrowing storage and forwarding a dependency have different effects.
 `bytes(owner)` borrows the storage of `owner`. Returning a slice of
@@ -189,7 +208,7 @@ after assignment, because completed writes remain in effect.
 
 Read-only views such as `Str` and `Span[T]` are `Copy`. Mutable views
 such as `MutSpan[T]` and `MutTableSpan[T]` are affine. Reborrow a mutable
-view to narrow access. A checked `split_at` on a mutable span yields two
+view to narrow access. A checked `split_at` on a list or mutable span yields two
 disjoint child views on success. The checker preserves their established
 disjointness while restricting the parent. A failed split yields no
 child loans. Two arbitrary runtime indices give no disjointness proof.

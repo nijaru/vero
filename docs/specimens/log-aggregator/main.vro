@@ -15,28 +15,28 @@ fn write_then_check(mut counts: Tally, level: u8) -> ! LogError {
 
 fn check_projection_cleanup() {
     var counts = Tally.new()
-    counts.insert(69, -1)
-    let .Err(.InvalidCount) = write_then_check(mut counts, 69) else {
+    counts.insert(b'E', -1)
+    let Err(.InvalidCount) = write_then_check(mut counts, b'E') else {
         assert(false)
         return
     }
 
-    counts.insert(73, 2)
+    counts.insert(b'I', 2)
     assert(counts.release_count() == 1)
-    let .Some(original) = counts.get(69) else {
+    let Some(original) = counts.get(b'E') else {
         assert(false)
         return
     }
     assert(original == -1)
 
-    let .Err(.InvalidCount) = write_then_check(mut counts, 73) else {
+    let Err(.InvalidCount) = write_then_check(mut counts, b'I') else {
         assert(false)
         return
     }
 
-    counts.insert(68, 1)
+    counts.insert(b'D', 1)
     assert(counts.release_count() == 2)
-    let .Some(written) = counts.get(73) else {
+    let Some(written) = counts.get(b'I') else {
         assert(false)
         return
     }
@@ -45,33 +45,15 @@ fn check_projection_cleanup() {
 
 fn main() -> ! RunError {
     check_projection_cleanup()
-    var reports = List[Result[(int, int), LogError]].new()
-    reports.push(.Ok((0, 0)))
-    reports.push(.Ok((0, 0)))
-    var rows = reports.span_mut()
-    var halves = rows.split_at(1)
-
     scope jobs {
-        let _ = jobs.spawn(|| {
-            halves.0[0] = scan("north.log")
-        }) catch _ => { fail .Spawn }
-        let _ = jobs.spawn(|| {
-            halves.1[0] = scan("south.log")
-        }) catch _ => { fail .Spawn }
-    }
+        let north_task = jobs.spawn(|| scan("north.log")) catch _ => fail .Spawn
+        let south_task = jobs.spawn(|| scan("south.log")) catch _ => fail .Spawn
+        let north = north_task.join() catch e => fail .Log(e)
+        let south = south_task.join() catch e => fail .Log(e)
 
-    let .Some(south_result) = reports.pop() else {
-        assert(false)
-        return
+        let info = checked_total(north.0, south.0) catch e => fail .Log(e)
+        let errors = checked_total(north.1, south.1) catch e => fail .Log(e)
+        print_or_exit("I", info)
+        print_or_exit("E", errors)
     }
-    let .Some(north_result) = reports.pop() else {
-        assert(false)
-        return
-    }
-    let north = take north_result catch err => { fail .Log(err) }
-    let south = take south_result catch err => { fail .Log(err) }
-    let info = checked_total(north.0, south.0) catch err => { fail .Log(err) }
-    let errors = checked_total(north.1, south.1) catch err => { fail .Log(err) }
-    print_or_exit("I", info)
-    print_or_exit("E", errors)
 }

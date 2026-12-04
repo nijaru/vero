@@ -4,7 +4,7 @@ struct Request {
 }
 
 struct Node {
-    edges: Array[Option[Id[Node]], 2],
+    edges: Array[Id[Node]?, 2],
     seen: bool,
 }
 
@@ -12,30 +12,24 @@ enum RequestError { ArenaFull, PoolFull, MissingNode }
 
 fn request_work() -> int ! RequestError {
     var arena = Arena.new(1024)
-    let root_request = Request { work: 2, children: [1, 2] }
-    let parse_request = Request { work: 3, children: [0, 0] }
-    let serve_request = Request { work: 5, children: [0, 0] }
-    let root = arena.try_alloc(take root_request) catch _ => { fail .ArenaFull }
-    let parse = arena.try_alloc(take parse_request) catch _ => { fail .ArenaFull }
-    let serve = arena.try_alloc(take serve_request) catch _ => { fail .ArenaFull }
+    let root = arena.try_alloc(Request { work: 2, children: [1, 2] }) catch _ => fail .ArenaFull
+    let parse = arena.try_alloc(Request { work: 3, children: [0, 0] }) catch _ => fail .ArenaFull
+    let serve = arena.try_alloc(Request { work: 5, children: [0, 0] }) catch _ => fail .ArenaFull
 
     # Zero in a child slot means no child. The root names both leaves.
     let leaf_work: Array[int, 3] = [0, parse.work, serve.work]
     let work = root.work + leaf_work[root.children[0]] + leaf_work[root.children[1]]
-    drop(take serve)
-    drop(take parse)
-    drop(take root)
     arena.reset()
     work
 }
 
 fn node(mut graph: Pool[Node]) -> Id[Node] ! RequestError {
-    graph.try_insert(Node { edges: [.None, .None], seen: false }) catch _ => { fail .PoolFull }
+    graph.try_insert(Node { edges: [None, None], seen: false }) catch _ => fail .PoolFull
 }
 
 fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Node]) -> ! RequestError {
     if let mut n = graph.entry(parent) {
-        n.edges = [.Some(first), .Some(second)]
+        n.edges = [Some(first), Some(second)]
     } else {
         fail .MissingNode
     }
@@ -57,12 +51,11 @@ fn breadth_first(mut graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! Req
     while head < queue.len() {
         let id = queue[head]
         head += 1
-        let .Some(n) = graph.get(id) else { fail .MissingNode }
+        let n = graph.get(id) ?? fail .MissingNode
         let edges = n.edges
         for edge in edges {
-            if let .Some(next) = edge {
-                enqueue(mut graph, mut queue, next)
-            }
+            let next = edge ?? continue
+            enqueue(mut graph, mut queue, next)
         }
     }
     queue
@@ -83,12 +76,12 @@ fn main() -> ! RequestError {
     assert(order[0] == a and order[1] == b and order[2] == c and order[3] == d)
 
     match graph.remove(d) {
-        .Some(_) => {},
-        .None => { fail .MissingNode },
+        Some(_) => {},
+        None => { fail .MissingNode },
     }
     let _ = node(mut graph)?
     match graph.get(d) {
-        .None => {},
-        .Some(_) => { assert(false) },
+        None => {},
+        Some(_) => { assert(false) },
     }
 }

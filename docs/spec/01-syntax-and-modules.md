@@ -45,7 +45,7 @@ The highest precedence is first.
 | Short-circuit disjunction | `or` |
 | Range | `..`, `..=` |
 | Option coalescing | `??` |
-| Recovery | `catch` |
+| Recovery | `expr catch pat => handler` |
 
 Postfix forms and repeated binary operators at the same level associate
 left to right. Prefix operators nest from the right. Comparisons and range
@@ -54,6 +54,16 @@ operators require parentheses to combine at their own level.
 Parenthesize a record literal in a control head if its opening brace would
 otherwise start the body. Assignment and compound assignment are statements.
 
+The right operand of `??` can be any expression, including an exit such as
+`fail .MissingNode`, `return`, `break`, or `continue`. When `return`,
+`fail`, or `break` has a payload, it consumes a full expression up to the
+enclosing delimiter, control-head boundary, or statement boundary. It runs
+only on `None`, under the [equivalent match rules](04-control-and-errors.md#option-coalescing).
+A `catch` handler takes a full expression or block after `=>`, like a
+match arm. For example, `inspect(bytes) catch _ => 0` supplies a fallback.
+Parenthesize the whole recovery expression to apply a following operator
+to its result.
+
 ## Bindings and declarations
 
 `let x = expr` creates an immutable binding. `var x = expr` creates a
@@ -61,6 +71,11 @@ mutable binding. Both require an initializer. A shadowing declaration
 evaluates its initializer in the previous scope and creates a new binding.
 The shadowed binding keeps its original cleanup position. The module has
 no mutable globals or executable top-level initializers.
+
+Both forms accept irrefutable tuple and struct patterns. `var (a, b) = expr`
+and `var Point { x, y } = expr` introduce separately mutable bindings.
+The initializer is evaluated once. Each binding acquires its part under the
+ordinary copy and move rules. The bindings register cleanup in pattern order.
 
 | Declaration | Purpose |
 | --- | --- |
@@ -81,8 +96,17 @@ uninhabited. `Self` names the implementing type in a trait or impl.
 Independent bounds use `+` within a bound and commas between `where`
 predicates.
 
-`accessor` declares a [yielding projection](02-ownership-and-borrowing.md#yielding-accessors).
-`yield` is contextual in accessor bodies.
+In a type, postfix `T?` is shorthand for `Option[T]` and `T ! E` denotes
+`Result[T, E]`. Postfix `?` binds more tightly than `!`, so `T? ! E` means
+`Result[Option[T], E]` and `(T ! E)?` means `Option[Result[T, E]]`.
+Adjacent `??` is always one token and is invalid in a type; write
+`Option[T?]` for a nested option.
+In an expression, postfix `?` is [propagation](04-control-and-errors.md#result-first-error-handling).
+
+The contextual keywords are `accessor` in
+[yielding projection declarations](02-ownership-and-borrowing.md#yielding-accessors),
+`yield` in accessor bodies, and `requires` in
+[kernel headers](08-concurrency-and-compute.md#direct-gpu-kernels).
 
 A method's first parameter is its receiver. Use `self` to read, `mut self`
 to change in place, and `take self` to consume. A receiver confined to
@@ -157,6 +181,11 @@ An error after selection cannot trigger fallback. Qualification such as
 inferred values of private nominal types and use their public interfaces.
 Naming and construction still require the relevant visibility.
 
+At an independently known span parameter, `f(array)` and `f(list)` can
+pass a `Span[T]`, and `f(mut array)` and `f(mut list)` can pass a
+`MutSpan[T]`. See [call-site span views](02-ownership-and-borrowing.md#call-site-span-views)
+for access and dependency rules.
+
 ### Shadowable prelude
 
 - Traits and control: `Copy`, `Clone`, `TryClone`, `Drop`, `Each`,
@@ -170,5 +199,9 @@ Naming and construction still require the relevant visibility.
   `SliceError`, `NumericError`, `AllocationError`.
 - Functions: `drop`, `replace`, `swap`, `assert`, `print`, `print_to`,
   `print_or_exit`, and the scalar helpers `min` and `max`.
+
+Use the prelude constructors `Some(x)`, `None`, `Ok(x)`, and `Err(e)`
+directly in expressions and patterns. Contextual `.Case` spelling is for
+domain enum cases.
 
 See [standard library APIs and conventions](../stdlib.md).

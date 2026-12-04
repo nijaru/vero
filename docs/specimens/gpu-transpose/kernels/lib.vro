@@ -23,8 +23,8 @@ pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst
     }
     let (lx, ly) = block.lane()
     let tile = block.tabulate(|r, c| {
-        let row = by * side + int.from(r)
-        let col = bx * side + int.from(c)
+        let row = by * side + r
+        let col = bx * side + c
         let index = row * width + col
         if row < height and col < width and index < src.len() {
             src[index]
@@ -37,8 +37,8 @@ pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst
     let value = tile[lx][ly]
     block.sync()
 
-    let row = bx * side + int.from(ly)
-    let col = by * side + int.from(lx)
+    let row = bx * side + ly
+    let col = by * side + lx
     let index = row * height + col
     if row < width and col < height and index < dst.len() {
         dst[index] = value

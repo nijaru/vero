@@ -23,6 +23,12 @@ checked disjoint split or release of the first view.
 
 Examples use Clean-Slate Vero source.
 
+`Option[T]` (also `T?`) has prelude constructors `Some(x)` and `None`.
+`Result[T, E]` (also `T ! E`) has prelude constructors `Ok(x)` and
+`Err(e)` and is `@must_use`. Postfix `?` propagates absence or error
+to the corresponding outer wrapper. See
+[typed propagation](spec/04-control-and-errors.md#result-first-error-handling).
+
 ## `std.collections`
 
 | Type | Contract |
@@ -42,14 +48,21 @@ fn span(self) -> Span[T] from self
 fn span_mut(mut self) -> MutSpan[T] from self
 ```
 
+Calls at independently known span parameters can
+[form these views automatically](spec/02-ownership-and-borrowing.md#call-site-span-views),
+with `mut` for exclusive access. Both forms preserve the backing
+dependency and allocate no storage.
+
 `Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
 counts elements, and a span covers only initialized elements. Index
 syntax traps on an invalid index. Optional access preserves the
 dependency on the source. `Span[T].slice(self, range: Range[int])
 -> Span[T] from self` checks its bounds. `try_slice` reports invalid
-bounds. `MutSpan[T].split_at(mut self, cut: int) ->
-(MutSpan[T], MutSpan[T]) from self` checks one cut and returns two
-disjoint spans, including empty halves at either endpoint. The proof
+bounds. Both `List[T]` and `MutSpan[T]` provide
+`split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`.
+It traps unless `0 <= mid <= len()`. It returns disjoint views of
+`0..mid` and `mid..len()` in constant time, allowing an empty half
+at either endpoint. Both views keep the source dependency. The proof
 survives wrappers that expose the same checked split.
 
 `List[T]` provides the following operations. `push` and `try_push` add
@@ -69,6 +82,18 @@ Lists also implement `EachTake`. A stable lookup can yield a read or
 mutable place via an accessor, or return `Option[View] from self`
 when it produces a view. Growth or transfer that would invalidate a
 loan requires that loan to end.
+
+### List and map constructors
+
+`List.of(a, b)` takes one item per argument and stores them in written
+order. `Map.of((k1, v1), (k2, v2))` takes one owned key-value pair per
+argument and inserts the pairs in written order. Equal keys follow
+`insert` semantics, so the last pair for a key wins. These homogeneous
+constructors accept any number of arguments, including zero when the
+type is known. Use `List[T].of(...)` or `Map[K, V].of(...)` to supply
+the types explicitly. Ordinary consuming-argument rules apply to each
+item or pair. Construction takes the cost of storing or inserting the
+entries and traps on allocation refusal.
 
 ### Traversal search
 
@@ -137,11 +162,14 @@ bytes. A negative capacity traps. Allocation through the shared
 receiver claims fresh aligned storage without invalidating previous
 allocations. `ArenaVal[T]` is an affine owner with direct field access
 to its payload and a dependency on the arena. A move transfers the
-cleanup obligation. Lexical cleanup destroys each still-owned
-payload once before bulk reclamation. Reset and destruction require all
-dependent owners, views, and admitted operations to finish. `try_alloc`
-returns the original unaccepted owner on refusal. `alloc` traps on
-refusal.
+cleanup obligation. If the payload has trivial destruction, so does
+`ArenaVal[T]`. The arena loan then ends at last use, allowing reset
+without an explicit drop once derived views and outstanding operations
+also finish. If the payload needs destruction, the loan lasts through
+lexical cleanup or explicit `drop(take x)`, which destroys it exactly
+once. Reset and arena destruction reclaim the region in constant time
+after all dependent loans and admitted operations end. `try_alloc`
+returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 
 ### Pool
 
@@ -194,8 +222,27 @@ ownership and does not destroy the old slot as another value.
 `Text` owns immutable UTF-8 and provides `as_str() -> Str from self`.
 `Str` is a `Copy` view. Its `as_bytes() -> Span[u8] from self` is
 constant-time. `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
-validates without copying. Slicing uses byte offsets and checks UTF-8
-scalar boundaries.
+validates without copying. `Str.len() -> int` counts UTF-8 bytes and
+`Str.is_empty() -> bool` tests for zero bytes. Both are constant-time.
+Slicing uses byte offsets and checks UTF-8 scalar boundaries.
+
+### Endian byte reads
+
+`Span[u8]` provides these read-only methods. Each takes `offset: int`
+in bytes.
+
+| Traps on invalid bounds | Returns a typed bounds error | Value type |
+|---|---|---|
+| `read_u16_be`, `read_u16_le` | `try_read_u16_be`, `try_read_u16_le` | `u16` |
+| `read_u32_be`, `read_u32_le` | `try_read_u32_be`, `try_read_u32_le` | `u32` |
+| `read_u64_be`, `read_u64_le` | `try_read_u64_be`, `try_read_u64_le` | `u64` |
+
+As with `slice` and `try_slice`, the plain form returns the value and
+the `try_` form returns `ValueType ! SliceError`. A read of width `W`
+bytes requires `0 <= offset <= self.len() - W`, checked before accessing
+any bytes. The methods decode big-endian (`be`) or little-endian (`le`)
+independently of host byte order. They support unaligned offsets, take
+constant time, allocate nothing, and return an independent scalar.
 
 `Text.from(s: Str) -> Text` copies runtime-backed text into an
 independent owner and traps on allocation refusal.
@@ -305,16 +352,16 @@ An empty offer performs no I/O.
 `lines` lends a cursor with exclusive access to the file. It validates
 UTF-8 line content and omits line terminators. Each `Str` borrows the
 refill buffer for its visit only. A read or validation error ends
-traversal. Unread buffered bytes remain with the live cursor between
-traversals.
+traversal. A `for line in mut file.lines() { ... }` therefore returns
+`void ! IoError` for explicit propagation or recovery. Unread buffered
+bytes remain with the live cursor between traversals.
 
 `close` relinquishes the underlying handle and leaves the `File`
 closed on either outcome. Closing an already closed file succeeds.
-Read operations on a closed file report `IoError`. A deferred close
-must handle or discard its result in the body. The file specimens use
-`defer { let _ = file.close() }`, which runs after the cursor's loan
-ends. `Drop` releases any
-remaining handle best effort without suspending or reporting success.
+Read operations on a closed file report `IoError`. `Drop` silently
+performs best-effort OS close on any remaining handle without
+suspending. Call `file.close()?` when the caller needs to observe
+close errors, including any flush error the close operation reports.
 
 - `read_file(path, max_bytes)` returns owned `Bytes`. It rejects
   invalid paths or negative limits before opening. Exactly the limit
@@ -344,8 +391,10 @@ admission. On refusal the callable never runs, its prepared owned captures
 are destroyed, and prepared loans are released. Recovering a specific
 moved owner requires a retry API that returns it explicitly.
 
-The affine `TaskHandle[R] from s` exposes `join(take self) -> R`
-inside `s`. It may suspend while waiting for task cleanup and delivers
+The spawn result is `@must_use`. A successful `TaskHandle[void]` can be
+discarded without a binding once admission has been handled. Non-`void`
+handles are `@must_use`. Inside `s`, the affine `TaskHandle[R] from s`
+exposes `join(take self) -> R`. It may suspend while waiting for task cleanup and delivers
 the result once. The delivered result's dependencies stay protected
 through its last use. Drain destroys an unobserved result before
 `s` exits.
@@ -388,7 +437,7 @@ item once or reports `.Cancelled` before taking it.
 
 Closing is idempotent, prevents further sends from committing, and
 wakes waiters. Buffered items remain available in FIFO order, and a
-receive that has not been cancelled reports `.None` after the closed
+receive that has not been cancelled reports `None` after the closed
 queue empties. Dropping either endpoint closes the channel. Dropping
 the receiver also destroys any remaining buffered owners once.
 Endpoint destruction and `close` are non-suspending.
@@ -419,7 +468,9 @@ The operations allocate no storage and carry no span loan beyond the call.
 `Tensor` owns shaped storage with a declared element type, layout, and
 space. `Tile` is a bounded dependent view into shaped storage.
 `Index[N]` is a checked integer in `0..N`. Construction from an
-integer requires a bounds check or a static proof.
+integer requires a bounds check or a static proof. It widens losslessly
+to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
+its row and `Index[C]` for its column.
 `DeviceSpan[T]` names a contiguous device region. On the host it
 provides `len(self) -> int` and describes a launch or transfer region.
 Only executing device code can directly index its elements.
@@ -539,8 +590,8 @@ fn sync(self) -> void
 
 `block` belongs to `Grid[R, C]`. The remaining queries and collectives
 belong to `Block[R, C]`. The workgroup and lane coordinate pairs are
-ordered `(x, y)`. `int.from(Index[N]) -> int` exposes a coordinate
-for index arithmetic. `tabulate` passes `(row, column)` to its callback
+ordered `(x, y)`. Coordinates widen directly in expressions such as
+`by * side + r`. `tabulate` passes `(row, column)` to its callback
 and publishes a read-only tile after initializing every cell. The
 callback supplies padding or a mask with a defined fallback for tail
 cells. Both `tabulate` and `sync` require workgroup-uniform

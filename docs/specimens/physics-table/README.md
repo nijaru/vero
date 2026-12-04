@@ -12,6 +12,17 @@ The CPU always runs. The program repeats the same checks on each
 available GPU or TPU target returned by discovery. An admission or
 execution failure propagates to the entry point.
 
+To run the same fixture on the CPU and at most one accelerator, replace
+the accelerator loop with a single optional target check.
+
+```vero
+var targets = compute.accelerators()
+match targets.pop() {
+    Some(target) => verify(target, velocities, twice) catch e => fail e,
+    None => {},
+}
+```
+
 ## Rejection
 
 Insert this line in `main` immediately after the `velocities` binding.
@@ -35,7 +46,6 @@ The portable energy function specializes its compile-time branch and loop.
 The fixed-tree map-reduce needs no intermediate tensor. The opaque gain
 has a single transferable scalar field and can specialize without boxing
 or virtual dispatch. Mapping to a host result accounts for allocation,
-transfer and completion. The sample uses `Table.span()`,
-`Tensor.from_span`, `Target`, `accelerators`, and the shown compute call
-signatures for the interfaces described in the library contract.
+transfer and completion. The returned list coerces to a shared span at
+`check_mapping`, and `Table.span()` exposes the named columns.
 [Mapping to a host result](../../stdlib.md#mapping-to-a-host-result)

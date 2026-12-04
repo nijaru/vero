@@ -41,10 +41,10 @@ parent. Checked splits of `MutSpan` and disjoint named struct
 
 ```vero
 fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
-    var halves = xs.split_at(1)
+    var (left, right) = xs.split_at(1)
     scope s {
-        let _ = s.spawn(|| { halves.0[0] = halves.0[0].wrapping_add(1) })?
-        let _ = s.spawn(|| { halves.1[0] = halves.1[0].wrapping_add(1) })?
+        s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
+        s.spawn(|| { right[0] = right[0].wrapping_add(1) })?;
     }
 }
 ```
@@ -67,6 +67,9 @@ admitted tasks and their outstanding I/O. Anything a task borrows must
 survive that drain. Outer cleanup and reuse follow it.
 
 `TaskHandle[R] from s` is affine and confined to its registrar's lifetime.
+The spawn result is `@must_use`. After handling admission, a caller may
+discard a `TaskHandle[void]` directly and let the scope drain the task.
+Handles with non-`void` result types are `@must_use`.
 Inside `s`, `join(take self) -> R` consumes the handle, waits through task
 cleanup, and delivers the result exactly once. Delivery to a different
 thread requires `R: Send`. Any backing dependency carried by `R` must

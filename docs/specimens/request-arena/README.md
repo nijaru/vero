@@ -7,7 +7,8 @@ dense pool and traverses it with a queue of compact node IDs.
 ## Expected behavior
 
 The request tree totals ten units of work. All three allocations are
-live together, then the caller drops them and resets the arena.
+live together. Each releases its arena loan at its last use, so the
+caller can reset the arena after computing the total.
 The graph has edges from A to B and C, B to A and D, and C to D and B.
 Breadth-first discovery visits A, B, C, D in that order. Marking nodes
 when enqueued keeps both cycles and the second path to D from adding
@@ -15,11 +16,13 @@ duplicates. Removing D makes its ID fail lookup even after another insertion.
 
 ## Allocation, refusal, and cleanup
 
-`arena.try_alloc(take v)` uses a shared receiver and returns
-`ArenaVal[T] ! (AllocationError, T) from arena`. Each successful
-allocation occupies fresh storage, allowing it to coexist with earlier
-allocations. `arena.reset()` requires `mut self`, so all dependent
-owners, views, and operations must end first.
+`arena.try_alloc(Request { ... })` transfers a fresh value. The method
+borrows the arena for reading and returns
+`ArenaVal[T] ! (AllocationError, T) from arena`. Each successful allocation
+occupies fresh storage, allowing it to coexist with earlier allocations.
+`arena.reset()` requires `mut self`, so all dependent loans and
+outstanding operations must end first. `ArenaVal[Request]` has trivial
+drop, so its loan can end at last use while the binding is still in scope.
 
 For an observable cleanup check, use this affine value with a
 test hook `record_drop(id)` that records an ID without failing or suspending.
@@ -48,7 +51,9 @@ destruction of the arena then frees the backing region in O(1) and
 records no further events. With zero capacity, allocation returns the
 actual unaccepted handle alongside `AllocationError`. The trace stays
 empty while the caller keeps that handle and becomes `[1]` when the
-caller drops it.
+caller drops it. If the caller allocates a `CountedHandle` in a local
+arena, a reset after the last read of the successful
+`ArenaVal[CountedHandle]` still rejects while its destructor is pending.
 
 ## Rejection
 
@@ -59,9 +64,8 @@ the code reads the three allocated requests.
 arena.reset()
 ```
 
-The three allocations still depend on the arena's storage. Moving the
-reset after the last field read but before the drops also rejects
-because the arena-backed owners are still live.
+The three allocations still depend on the arena's storage at that
+point. The existing reset after the last field read is accepted.
 
 ## Cost and lowering
 

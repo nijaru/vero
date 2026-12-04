@@ -12,14 +12,14 @@ fn decode(input: Span[u8]) -> Page ! PageError from input {
     if input.len() != page_size {
         fail .WrongSize
     }
-    if input[0] != 80 {
+    if input[0] != b'P' {
         fail .BadTag
     }
-    let size = 256 * u32.from(input[1]) + u32.from(input[2])
-    if size > u32.from(page_size - header_size) {
+    let size = int.from(input.read_u16_be(1))
+    if size > page_size - header_size {
         fail .ShortPayload
     }
-    let end = header_size + int.from(size)
+    let end = header_size + size
     Page {
         payload: input.slice(header_size..end),
         padding: page_size - end,
@@ -34,12 +34,12 @@ fn inspect(input: Span[u8]) -> u8 ! PageError {
 }
 
 fn main() {
-    var bytes: Array[u8, page_size] = [80, 0, 2, 65, 66, 0, 0, 0]
-    let first = inspect(bytes.span()) catch _ => { 0 }
-    assert(first == 65)
+    var bytes: Array[u8, page_size] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    let first = inspect(bytes) catch _ => 0
+    assert(first == b'A')
 
     bytes[2] = 6
-    let fallback = inspect(bytes.span()) catch err => {
+    let fallback = inspect(bytes) catch err => {
         let .ShortPayload = err else {
             assert(false)
             return
