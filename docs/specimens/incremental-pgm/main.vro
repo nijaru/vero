@@ -144,7 +144,7 @@ impl Scanner {
                 self.state = .Terminal
                 return Err(.Limit(at))
             }
-            let b = input.at(used)
+            let b = input[used]
             self.offset += 1
             used += 1
             match self.state {

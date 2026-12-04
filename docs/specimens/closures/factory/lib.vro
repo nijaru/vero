@@ -3,19 +3,19 @@
 pub trait Predicate {
     fn includes(self: ref Self, value: i64) -> bool
 
-    fn borrowed[origin view](self: ref[view] Self)
-        -> opaque[origin view, Self] fn(value: i64) -> bool {
+    fn borrowed['view](self: ref['view] Self)
+        -> opaque[..] fn(value: i64) -> bool {
         fn[self](value) { self.includes(value) }
     }
 }
 
 pub trait SelectorFactory where Self: Predicate {
-    fn make(self: Self) -> opaque fn(value: i64) -> bool
+    fn make(self: Self) -> opaque[..] fn(value: i64) -> bool
 }
 
 # The type parameter G belongs to a free function, not a trait's opaque result family.
 pub fn both[F: SelectorFactory, G: SelectorFactory](first: F, second: G)
-    -> opaque[F, G] fn(value: i64) -> bool {
+    -> opaque[..] fn(value: i64) -> bool {
     let left = first.make()
     let right = second.make()
     fn[left, right](value) { left(value) and right(value) }

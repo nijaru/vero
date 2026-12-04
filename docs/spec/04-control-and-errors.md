@@ -4,6 +4,11 @@
 
 `match` is exhaustive over enums, booleans, tuples, structs, and integer ranges (`0..=9`).
 
+`if let Pat = expr { ... }` may have an `else { ... }` arm. It evaluates
+`expr` once and applies ordinary pattern matching. Pattern bindings are
+scoped to the successful arm. Ordinary `match` cleanup applies, so exclusive
+payload loans local to the arm end by the time that arm exits.
+
 - **Reference matching:** Matching on `ref T` or `mut T` adjusts automatically so binding leaves receive `ref Field` or `mut Field` descriptors without copying or moving affine payloads.
 - **Contextual enum cases:** `.Case`, `.Case(args)`, and `.Case { fields }` resolve from an independently known contextual enum type in patterns, expressions, and constructor function values (e.g., `result.map_err(.Read)`, `let .Ok(v) = res else { ... }`). Ambiguous or unconstrained `.Case` diagnoses; it never searches all visible enums or falls back to the prelude.
 - **Pattern guards:** `pat if cond => body` evaluates `cond` under shared access to matched bindings. Guard failure preserves the scrutinee without moving affine fields; each arm's guard runs at most once.
@@ -54,38 +59,146 @@ The LHS evaluates and prepares once *before* any RHS subexpression, under the re
 
 ### Deterministic lexical cleanup
 
-- Local bindings destroy in **reverse declaration order** at block exit (after protecting any outgoing return/break/tail value).
-- Call parameters destroy in **reverse parameter-position order** after callee exit.
-- Temporary owners created during an expression destroy at the end of the enclosing full expression (or immediately after a boolean/guard condition).
-- Last use of a borrow ends the **loan**, never the lexical destruction of the owning variable.
-- Traps abort without unwinding; cleanup hooks do not run on a trap.
+For fallthrough and control transfers, determine the destination and prepare
+and protect any outgoing tail, return, residual, or break value before
+crossing a cleanup boundary. Cancel abandoned call reservations before
+crossed lexical cleanup begins. Then leave crossed blocks from innermost to
+outermost.
+
+- Each block has a cleanup order. A successful declaration adds its
+  initialized bindings and a reached `defer` adds its body. On exit, process
+  these entries in reverse declaration or registration order. Dispose of only
+  the initialized parts of owners still in the block.
+- A function cleans its body before destroying remaining parameter owners in
+  reverse parameter-position order.
+- Temporary owners end at the enclosing full expression, including at
+  completion of a boolean condition or guard. On early exit, dispose of
+  abandoned temporaries at the crossed expression boundary. The outgoing
+  value has already been separated from those temporaries.
+- A loop's iteration block exits on each fallthrough or `continue`.
+  A labeled transfer cleans only the blocks it crosses.
+- Last use may end a loan earlier than the owner's lexical destruction.
+  An outstanding use in a deferred body counts as a use at exit.
+- A trap terminates without unwinding. If a trap occurs during cleanup,
+  later cleanup entries and any pending scope drain do not run.
+
+### Late-use lexical `defer`
+
+`defer { body }` registers a block for the current lexical block.
+`defer expr` registers one expression with the same semantics. Registration
+resolves names to the lexical bindings visible at that statement and checks
+types in that context. Registration takes no borrow, moves no value, and
+evaluates no part of the body, including calls and index expressions.
+Shadowing later creates a new binding. The registration still refers to the
+original binding.
+
+A reached registration executes once on each exit that crosses its block,
+including fallthrough, `return`, failure propagation by `?`, `break`, and
+`continue`. Earlier exits that never reach it and traps do not execute it.
+Its cleanup position interleaves with destruction. Owners declared later
+are cleaned up first, then the deferred body runs, then earlier owners
+are cleaned up. Each completed iteration executes its own registrations.
+
+A deferred body must have type `void`. Control cannot leave it through
+`return`, `break`, `continue`, or a propagating `?`. A loop declared inside
+the body can use its own `break` and `continue`. An infallible `?` is ordinary
+extraction. A nested function or closure has its own control boundary.
+To handle a fallible operation at cleanup, handle its outcome inside the body.
+
+Check each deferred use in the state at its cleanup position on every
+reachable registered exit, including the effects of entries that ran
+earlier in cleanup order.
+
+- **Intervening access.** A temporary borrow after registration is permitted
+  if its conflicting access has ended when the deferred access occurs.
+  If the body will use an existing reference descriptor, that future use
+  participates in ordinary loan liveness between registration and cleanup.
+- **Readiness.** A deferred read, borrow, or acquisition requires the entire
+  accessed place to be initialized and ready at that use on every reachable
+  exit. A conditional move or suspended child on even one such exit prevents
+  that use. A whole-record use requires every field to be ready. A use of a
+  disjoint ready field can proceed after a partial move of another field.
+  Repair before every affected exit can restore readiness.
+- **Reassignment.** A deferred use sees the value currently in its resolved
+  slot. Ordinary assignment destroys the previous value according to
+  [Chapter 2](02-ownership-and-borrowing.md#partial-field-moves-and-readiness).
+  Cleanup uses the replacement, including any loans carried by it.
+- **Outgoing borrows.** Check the deferred body with the outgoing value's
+  access already protected. Reject if cleanup would move, destroy, replace,
+  or otherwise access a place incompatibly with a borrow in that value.
+  The restriction also applies to a returned error or a loop break value.
+- **Calls at exit.** `defer { lease.release() }` consumes the lease at exit
+  and checks the call's ordinary loan transfers at that point. Loans installed
+  into surviving storage remain live according to the public call contract.
+  The non-publication rule for custom `Drop` does not restrict an ordinary
+  deferred call. A defer *inside* a custom destructor is still subject to
+  that destructor's restrictions.
+
+```vero
+fn reset_at_exit(count: mut int) {
+    defer { count.* = 0 }
+    let child = mut count.*
+    child.* += 1
+}
+```
+
+The child's access ends before the deferred write. In contrast, returning
+`ref count.*` with that same registration would protect a shared loan across
+the write and fail the exit check.
+
+#### Interaction with `scope`
+
+A `scope` body cleans its local declarations and defers before draining its
+tasks. An internal defer checks against task loans still live at its cleanup
+position. It cannot rely on the upcoming drain to unlock a place. Any
+intervening explicit join can end task access according to its own contract.
+Crossing the scope on fallthrough, `return`, `?`, `break`, or `continue`
+drains all remaining tasks before outer cleanup proceeds. A defer registered
+in an enclosing block therefore runs after that drain, with completed task
+loans released. See [structured concurrency](08-concurrency-and-compute.md#structured-concurrency).
+
+`errdefer` is omitted because an error is an ordinary value. A block can
+yield, handle, translate, or store an `.Err` without an error-specific exit
+channel. Use `match` or `catch` when cleanup depends on a particular outcome
+and `defer` for work required on every lexical exit.
 
 ### Non-publishing `Drop`
 
-Custom destructors implement `trait Drop { fn drop(self: mut Self) }`. Custom `Drop` runs before automatic field destruction (in declaration order). **`Drop.drop` is never directly callable in source and cannot be converted to a callable value**—explicit early disposal uses the consuming prelude function `drop(value)`.
+Custom destructors implement `trait Drop { fn drop(self: mut Self) }` and
+run before automatic destruction of fields in declaration order. Source can
+neither call `Drop.drop` directly nor turn it into a callable value. Use the
+consuming prelude function `drop(value)` for early disposal.
 
-**Non-publication invariant:** A `Drop` implementation **cannot install or retarget a loan-bearing value into storage that survives the destruction.**
+Custom `Drop` cannot install or retarget a loan-bearing value into storage
+that survives the destruction. It can mutate the dying subtree and its
+locals, read external storage, and write to proven borrow-free external
+slots such as counters. Check the restriction transitively for calls,
+including access through owned arguments with embedded references, interior
+mutability, and indirect calls. Reject a call when its surviving writable
+reach cannot be bounded as borrow-free. This keeps destruction from
+introducing new cross-slot loan correlations after its carrier dies.
 
-- Inside `drop`, code may mutate its own dying subtree and local variables, read external storage, and mutate proven borrow-free external slots (such as counters, flags, or `int` metrics).
-- Every call from `drop` is checked transitively across all surviving writable reach—including `mut` references, owned arguments with embedded `mut` fields, interior-mutability handles (`BorrowCell`/`Mutex`), and indirect/erased calls (`dyn`/closures). If surviving writable reach cannot be statically bounded as borrow-free, the call rejects.
-- **Why:** Eliminating arbitrary loan publication from `Drop` keeps the borrow checker modular and fast—destruction never invents new cross-slot loan correlations after a carrier dies.
-- **Pool/lease pattern and ordinary call loan retention:** Returning a resource to a pool is an explicit operation (`lease.release()` or a scoped helper `pool.with_lease(...)`), reinforced with `@must_use` on `Lease` (or resident-buffer lending where the pool retains ownership). For ordinary calls—including consuming receivers such as `Lease.release(self: Self) -> void`—the caller conservatively retains loans of any inputs that could have been written into surviving writable reach (e.g., releasing a `Lease` carrying `mut b` into `Pool[mut int]` releases the loan on the pool while retaining `b`'s loan inside the pool). Returning `void` or consuming a carrier never erases loans stored in surviving state.
-- **Scoped release:** A library helper can hold the owner, lend it to a body, save
-  the body's outcome, release the owner, then deliver that outcome. A returned
-  `Err` is an ordinary outcome: release occurs before the caller propagates it.
-  The outcome cannot retain access incompatible with release, such as a fresh
-  borrow of the helper's local owner. A recovery API that returns the actual
-  still-held owner on failure must leave it uncompleted on that path. A trap
-  still does not unwind.
+Use a consuming `lease.release()` call to return a loan-bearing item to a
+pool. When a lease returns an item of type `mut int`, the loan on the pool
+can end while the pool retains the loan carried by that item. Returning
+`void` does not erase a loan written into a survivor. The caller accounts
+for those effects under [Chapter 2](02-ownership-and-borrowing.md#loan-retention-across-interfaces).
+
+A scoped helper can own a lease, lend it to a body, save the outcome,
+release the lease, and deliver the outcome. Release happens before the
+caller can propagate an `Err`. The outcome cannot retain access
+incompatible with release, including a fresh borrow of the helper's local
+owner. A refusal that promises to return the still-held owner must leave it
+uncompleted on that path.
 
 ```vero
 @must_use
-pub struct Lease[origin p, T] {
-    pool: mut[p] Pool[T],
+pub struct Lease['p, T] {
+    pool: mut['p] Pool[T],
     item: T,
 }
 
-impl[origin p, T] Lease[origin p, T] {
+impl['p, T] Lease['p, T] {
     pub fn release(self: Self) {
         let Lease { pool, item } = move self
         pool.free = Some(item)
@@ -99,5 +212,5 @@ impl[origin p, T] Lease[origin p, T] {
 `Drop` is best-effort local resource release, **never** a completion or durability proof. `flush`, `finish`, `close`, and `commit` are explicit fallible operations:
 
 - Buffered writers discard unflushed bytes on `Drop` without flushing or hiding I/O errors.
-- Scoped completion helpers (`with_output(writer, body)`) execute `body`, then drain, flush, and explicitly close, reporting body, drain, flush, and secondary release errors distinctly in a typed `OutputError`.
+- A scoped completion helper can run a body and complete its output within one call. Each helper defines which steps run on each outcome and how it reports their failures.
 - Retrying failed completion operates on the continuing output handle without replaying already-executed body effects.

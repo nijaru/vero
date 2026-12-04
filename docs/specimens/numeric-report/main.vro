@@ -137,7 +137,7 @@ fn concrete_and_generic() -> bool {
         and generic.count == direct.count and generic.sum == direct.sum)
 }
 
-fn add_watched[origin counter](state: mut watch.Watched[origin counter, totals.Totals], item: u64)
+fn add_watched['counter](state: mut watch.Watched['counter, totals.Totals], item: u64)
     -> Result[void, totals.AddError] { state.value.add(item) }
 
 fn fold_recovers_borrowing_state() -> bool {
@@ -162,9 +162,9 @@ fn fold_recovers_borrowing_state() -> bool {
     sum_failed and tail and ended and held and drops == 1
 }
 
-fn keep_failed[origin counter](state: mut u64, item: watch.Watched[origin counter, u64])
-    -> Result[void, watch.Watched[origin counter, u64]] {
-    deref state += 1
+fn keep_failed['counter](state: mut u64, item: watch.Watched['counter, u64])
+    -> Result[void, watch.Watched['counter, u64]] {
+    state.* += 1
     Err(item)
 }
 
@@ -188,7 +188,7 @@ fn fold_returns_mutated_state() -> bool {
 }
 
 fn save_then_fail[T](state: mut Option[T], item: T) -> Result[void, int] {
-    deref state = Some(item)
+    state.* = Some(item)
     Err(7)
 }
 
@@ -472,8 +472,8 @@ fn consumed_environment() -> bool {
     var first_drops: int = 0
     var second_drops: int = 0
     let held = operators.Number.new(7, mut held_drops)
-    let release = for[origin a, origin b] consume fn[held](
-        first: operators.Number[origin a], second: operators.Number[origin b]) -> u64 {
+    let release = for['a, 'b] consume fn[held](
+        first: operators.Number['a], second: operators.Number['b]) -> u64 {
         first.value + second.value + held.value
     }
     let value = release(second: operators.Number.new(23, mut second_drops),
@@ -492,10 +492,10 @@ impl ops.CheckedAdd for AffineCount {
 }
 
 struct NumberLog { calls: int, len: int, order: Array[int, 3] }
-struct CountedNumber[origin log] {
-    value: u64, serial: int, log: ref[log] cell.BorrowCell[NumberLog],
+struct CountedNumber['log] {
+    value: u64, serial: int, log: ref['log] cell.BorrowCell[NumberLog],
 }
-impl[origin log] ops.CheckedAdd for CountedNumber[origin log] {
+impl['log] ops.CheckedAdd for CountedNumber['log] {
     fn try_add(self: ref Self, right: ref Self) -> Result[Self, NumericError] {
         {
             var writer = self.log.try_borrow_mut().unwrap()
@@ -506,7 +506,7 @@ impl[origin log] ops.CheckedAdd for CountedNumber[origin log] {
         Ok(Self { value, serial: 30, log: self.log })
     }
 }
-impl[origin log] Drop for CountedNumber[origin log] {
+impl['log] Drop for CountedNumber['log] {
     fn drop(self: mut Self) {
         var writer = self.log.try_borrow_mut().unwrap()
         let state = writer.get_mut()

@@ -11,23 +11,31 @@
 
 ## Tone adjustment on a CPU or GPU
 
-The same [caller](tone.vro) takes `.Cpu` or `.Gpu(g)`, without rewriting the
-algorithm or returning a different type. For a grayscale row-major raster with
+The [caller](tone.vro) takes `.Cpu` or `.Gpu(g)`. The `tone_transform` factory
+captures `Tone` by value and publishes `opaque (portable fn(u8) -> u8 + Transfer)`.
+`map_to_host` can check both placement and environment transfer through that
+signature. For a grayscale row-major raster with
 samples `[0, 3, 10, 20, 121, 255]`, black level 10, gain 3, and ceiling 200,
 the output is `[0, 0, 0, 30, 200, 200]`. Subtraction floors at 0 and multiplication
 saturates at 255 before applying the ceiling. The result is consumed after the
 input array's scope ends. This is the raster step, not another PGM parser.
 
+`energy` in [main.vro](main.vro) uses a checked `comptime if` to select the
+squared term. Its two-iteration `comptime for` keeps one initialized `u32`
+accumulator and uses wrapping multiplication. The static branch and loop
+are checked from their declared bounds before expansion.
+[Bounded compile-time evaluation](../../spec/05-generics-and-traits.md#bounded-compile-time-evaluation)
+
 | Case | Required outcome |
 |---|---|
 | CPU or supported GPU | Same length, element values and index order; input unchanged |
 | Extract the lift and clip into helpers instead of spelling them inline | One logical map, same result, no intermediate host list |
-| Capture a `ref Tone` with `[tone]` and call `adjust(pixel, deref tone)` | Reject at the bulk boundary even if the descriptor is `Copy`; use a by-value `Tone` snapshot |
+| Capture a `ref Tone` with `[tone]` and call `adjust(pixel, tone.*)` | Reject at the bulk boundary even if the descriptor is `Copy`; use a by-value `Tone` snapshot |
 | Empty, eligible input | Empty output; no element calls. No guarantee of enqueue or device health |
 | Unsupported runtime target | Typed error, no CPU fallback, including on empty input |
 | Allocation, transfer, execution or observation error | No returned list; the caller can use or drop the original input. Backend storage remains protected if work might still access it |
 
-`map_to_host` is a [host-result boundary](../../spec/08-concurrency-and-compute.md#mapping-to-a-host-result),
+`map_to_host` is a [host-result boundary](../../stdlib.md#mapping-to-a-host-result),
 not a free placement conversion. Two pointwise functions can call one another
 inside one operation, but a histogram-based remap needs aggregate counts before
 it can compute a new pixel. Two host-result calls would bring intermediate data
@@ -40,7 +48,7 @@ pretending the pointwise example solves residency or scheduling.
 [PGM inspect](../../../examples/pgm-inspect/README.md) with a maximum of 255.
 The host still checks the file header, dimensions, and exact raster length.
 The caller can inspect the original samples or a negative. The
-[byte-frequency operation](../../spec/08-concurrency-and-compute.md#count-byte-frequencies)
+[byte-frequency operation](../../stdlib.md#byte-histogram)
 counts the original samples. The host reads bin `255 - i` to get the count
 for inverted value `i`. This works on the 256 counts without a second image
 or another device operation. The same host loop derives min, max, highlights,
@@ -81,13 +89,10 @@ reference instead is invalid at the map boundary. A byte index widened
 without loss is in range for 256 entries, including 255. Changing the
 table to 255 entries requires checked lookup or a narrower proved index.
 
-The named palette keeps its fields private without hiding the capture from
-the call that checks transfer. Returning an opaque portable callback would
-also hide its capture eligibility. A separate, public transfer bound could
-enable that refactor, but would need to say which values can be staged
-without violating affine ownership. This caller does not need that stronger
-interface. The [Mojo and Swift/Metal controls](../../../comparisons/probes/palette/README.md)
-test the value behavior, not Vero admission or failure handling.
+The named palette keeps its fields private. A separate factory could publish
+the same `Transfer` bound as `tone_transform`. The
+[Mojo and Swift/Metal controls](../../../comparisons/probes/palette/README.md)
+exercise the table lookup and value behavior.
 
 ## Keep a calibration decision when changing targets
 
@@ -123,11 +128,11 @@ left-to-right loop instead gives `[3, 9, 21, 29]` on its first pass.
 Each pass reads a complete old generation and writes distinct positions in
 the other buffer.
 
-The specimen's `submit_stencil3_pair_async` is a fixed library operation, not
-a standard graph API. Validate two distinct initialized `u32` buffers with
-equal nonzero length on the selected device. Acquire both owners, run
-`image → scratch` and then `scratch → image`, and return the original owners
-as `StencilPair { image, scratch }` only on successful quiescent completion.
+`StencilQueue.submit_pair` is the specimen's library interface for a backend.
+It validates two distinct initialized `u32` buffers of equal nonzero length
+on the selected device. It acquires both owners, runs `image → scratch` and
+then `scratch → image`, and returns the original owners as
+`StencilPair { image, scratch }` on successful quiescent completion.
 `image` then holds the second generation and `scratch` the first. A later
 pair can reuse both allocations. The host convenience downloads only the
 final image and drops scratch after the wait.
@@ -156,7 +161,7 @@ driver failure recovery, or the proposed library operation.
 
 ## A rectangular transpose, not six independent square transposes
 
-Read the [device-resident caller](main.vro) with the [tile contract](../../spec/08-concurrency-and-compute.md#level-2-explicit-gpu-kernels-and-safe-async-submission).
+Read the [device-resident caller](main.vro) with the [tile contract](../../stdlib.md#gpu-tiled-transpose).
 For a row-major `32×48` input filled with its own linear offsets, the result is
 `48×32`. Each input `(r, c)` at offset `r * 48 + c` reaches `(c, r)` at offset
 `c * 32 + r`. For example, input `(17, 34)` is `850`, which must appear at
@@ -166,7 +171,7 @@ destination tiles by swapping tile coordinates. The kernel only swaps coordinate
 
 ## Who owns the buffers?
 
-The [owned completion contract](../../spec/08-concurrency-and-compute.md#owned-tile-submission-and-completion)
+The [owned completion contract](../../stdlib.md#owned-submission-and-dependent-passes)
 separates the following outcomes. These are design cases, not test results.
 
 | Event | What the caller gets | What can happen to the buffers |

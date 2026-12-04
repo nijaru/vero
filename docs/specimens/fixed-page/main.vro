@@ -10,8 +10,8 @@ fn payload(input: ByteView) -> Result[ByteView, PageError] {
     Ok(input.slice(header.size, header.size + length))
 }
 
-struct Page[origin backing] {
-    contents: ByteView[origin backing],
+struct Page['backing] {
+    contents: ByteView['backing],
     padding: int,
 }
 
@@ -25,14 +25,14 @@ const page_size: int = 6
 enum ScanCause[E] { PartialPage, InvalidPage(PageError), Selection(E) }
 struct ScanError[E = never] { offset: int, cause: ScanCause[E] }
 
-struct FoundPage[origin image] {
-    page: Page[origin image],
-    remaining: ByteView[origin image],
+struct FoundPage['image] {
+    page: Page['image],
+    remaining: ByteView['image],
 }
 
 # The first match wins. A malformed page before it is an error, not a miss.
-fn try_find_page[origin image, F, E](input: ByteView[origin image], select: mut F)
-    -> Result[Option[FoundPage[origin image]], ScanError[E]]
+fn try_find_page['image, F, E](input: ByteView['image], select: mut F)
+    -> Result[Option[FoundPage['image]], ScanError[E]]
 where F: mut fn(ref Page) -> Result[bool, E] {
     var offset = 0
     while offset < input.len() {
@@ -54,8 +54,8 @@ where F: mut fn(ref Page) -> Result[bool, E] {
     Ok(None)
 }
 
-fn find_page[origin image, F](input: ByteView[origin image], select: mut F)
-    -> Result[Option[FoundPage[origin image]], ScanError]
+fn find_page['image, F](input: ByteView['image], select: mut F)
+    -> Result[Option[FoundPage['image]], ScanError]
 where F: mut fn(ref Page) -> bool {
     var checked = fn(page: ref Page) -> Result[bool, never] {
         Ok(select(page))
@@ -121,10 +121,10 @@ fn retry_selection() -> bool {
 }
 
 # Separate interface control: the view borrows input, not the output slot.
-fn inspect[origin backing](input: ByteView[origin backing], padding: mut int)
-    -> Result[ByteView[origin backing], PageError] {
+fn inspect['backing](input: ByteView['backing], padding: mut int)
+    -> Result[ByteView['backing], PageError] {
     let Page { contents, padding: count } = decode(input)?
-    deref padding = count
+    padding.* = count
     Ok(contents)
 }
 

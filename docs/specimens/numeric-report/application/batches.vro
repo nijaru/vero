@@ -29,9 +29,9 @@ fn interleaved_batches() -> Result[bool, PolicyCaseError] {
     let max = 18446744073709551615u64
     let (failure, primary_next) = {
         let continuing = mut primary
-        let Err(failure) = summarize_batch([max, 1, 9], mut deref continuing)
+        let Err(failure) = summarize_batch([max, 1, 9], mut continuing.*)
             else { return Ok(false) }
-        let next = summarize_batch([7u64], mut deref continuing).map_err(.Summary)?
+        let next = summarize_batch([7u64], mut continuing.*).map_err(.Summary)?
         (failure, next)
     }
     let .Sum(_) = failure.cause else { return Ok(false) }

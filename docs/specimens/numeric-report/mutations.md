@@ -32,7 +32,7 @@ These are design expectations, not compiler results.
 ## Bounded file input
 
 Use [the application loader and path control](application/README.md) with the
-[filesystem contract](../../spec/07-numerics-and-text.md#io-and-formatting).
+[filesystem contract](../../stdlib.md#files-and-standard-streams).
 
 - Project the same ObservedPath twice to size then open. Its counter would be two,
   not one; metadata convenience does not grant permission to replay projection.
@@ -67,7 +67,7 @@ Use [the application loader and path control](application/README.md) with the
   Unicode/octal escapes or a suffix. Reject at the scalar byte literal; do not
   select a codepoint, first UTF-8 byte, replacement or contextual integer type.
   `b'\xe9'` remains one raw byte; `b"é"` is the different two-byte view.
-- Borrow `b'0'` into a retained static-origin result. It is an ordinary temporary
+- Borrow `b'0'` into a result requiring `'static`. It is an ordinary temporary
   u8, not static descriptor backing. Existing temporary/loan rules must reject an
   escape that would also fail for a numerically spelled u8 value.
 
@@ -77,7 +77,7 @@ Use [the application loader and path control](application/README.md) with the
   or a nominal callable with the same public call contract. Do not add Copy, static,
   CheckedAdd or a private-body permission summary to make the wrapper work.
 - Materialize add_watched or keep_failed as a function value. Fix their declared
-  counter origin from the state/item type while keeping the outer state borrow
+  the counter's lifetime from the state/item type while keeping the outer state borrow
   fresh. Do not skip that origin's explicit argument slot with a type argument,
   identify it with the fresh call origin, or promote a fixed instance to universal.
 - Install count before attempting sum. Failure then leaves an incremented count;
@@ -128,7 +128,7 @@ Use [the application loader and path control](application/README.md) with the
   do not import the trait's binder spelling instead.
   Rename the declaration's writer binder independently of Out. Acceptance must not
   change. An enclosing W remains that outer W, not an alias for a hidden method W.
-- Turn the universal fnptr call origin into a single fixed invocation borrow.
+- Turn the universally quantified invocation lifetime into a single fixed invocation borrow.
   Taking one type instantiation does not make its invocation origins monomorphic;
   fragment emission must remain callable through distinct short writer reborrows.
 - Complete an annotation's omitted origins using free-function defaults instead of
@@ -151,7 +151,7 @@ Use [the application loader and path control](application/README.md) with the
 ## Shared diagnostic derivation
 
 - Infer a Debug requirement from every generic parameter rather than actual stored
-  field types. Phantom arguments add none; Envelope[T]origin s T requirement belongs to
+  field types. Phantom arguments add none; `Envelope[T]: 's` requirement belongs to
   its formatter impl, not every construction. Known unsupported concrete fields
   diagnose, as do conditional requirements that cannot be published without private
   identities. A manual formatter can choose explicit redaction instead.
@@ -258,7 +258,7 @@ For [exact text output](application/README.md#exact-text-on-an-ordinary-writer):
 - Inline required-field lookup into the parsing loop so the left value is parsed
   before checking that right exists. Malformed left plus missing right must still
   report Missing("right"); helper extraction does not change error precedence.
-- Treat required's static name as a competing result origin or make a descriptor's
+- Treat required's static name as a candidate for result elision or make a descriptor's
   local storage static because its data is static. The returned value follows the
   document, while the error's retained name is explicitly static.
 
@@ -280,7 +280,7 @@ For [exact text output](application/README.md#exact-text-on-an-ordinary-writer):
 - Ban eager nested receiving calls and split the last pipe_argument_slots case into
   two stages. Its input/outer-callable/outer-argument/inner-argument trace changes
   from 1,2,3,4 to 1,4,2,3 despite returning 7. Do not call that a preserved refactor.
-  On refusal before invocation, also preserve the [prepared-owner order](../../design-witnesses.md#pipe-argument-slots):
+  On refusal before invocation, also preserve the [prepared-owner order](../../spec/04-control-and-errors.md#named-arguments-and-explicit-slot-pipes):
   passing the marker does not move the input into a nested preparation region.
 - Put the selected call inside a conditional, short-circuit operand, or deferred
   body. One textual slot does not guarantee eager, once-only delivery. Ordinary
@@ -296,7 +296,7 @@ For [exact text output](application/README.md#exact-text-on-an-ordinary-writer):
   activates its own input before returning; a second acquires the returned value.
 - Pipe move parent, then reuse parent in the factory/arguments: the forced transfer
   invalidates it. A plain descriptor place at a known exclusive input reserves
-  a child, as does explicit `mut deref parent`. Temporary shared reads can finish
+  a child, as does explicit `mut parent.*`. Temporary shared reads can finish
   before activation. No failed-access retry or
   retroactive reservation of a returned reference is permitted.
 - Pipe a temporary Digits.view() through identity and bind the returned view beyond

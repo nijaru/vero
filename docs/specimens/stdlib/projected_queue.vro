@@ -5,35 +5,35 @@ import std.bytes
 import std.ops
 import std.text.Text
 
-struct Rank[origin table] {
+struct Rank['table] {
     priority: int,
-    team: ByteView[origin table],
+    team: ByteView['table],
 }
 
-struct RankQuery[origin query] {
+struct RankQuery['query] {
     priority: int,
-    team: ByteView[origin query],
+    team: ByteView['query],
 }
 
-struct Job[origin table] {
+struct Job['table] {
     number: int,
     title: Text,
-    rank: Rank[origin table],
+    rank: Rank['table],
 }
 
-fn title[origin table](job: ref Job[origin table]) -> ref Text {
+fn title['table](job: ref Job['table]) -> ref Text {
     ref job.title
 }
 
-fn rank[origin row, origin table](job: ref[row] Job[origin table]) -> ref[row] Rank[origin table] {
+fn rank['row, 'table](job: ref['row] Job['table]) -> ref['row] Rank['table] {
     ref job.rank
 }
 
 fn byte_order(left: ByteView, right: ByteView) -> ops.Ordering {
     var i = 0
     while i < left.len() and i < right.len() {
-        if left.at(i) < right.at(i) { return .Less }
-        if left.at(i) > right.at(i) { return .Greater }
+        if left[i] < right[i] { return .Less }
+        if left[i] > right[i] { return .Greater }
         i += 1
     }
     if left.len() < right.len() { return .Less }
@@ -51,26 +51,26 @@ fn rank_parts(left: int, left_team: ByteView, right: int, right_team: ByteView) 
     byte_order(left_team, right_team)
 }
 
-fn rank_order[origin table](left: ref Rank[origin table], right: ref Rank[origin table]) -> ops.Ordering {
+fn rank_order['table](left: ref Rank['table], right: ref Rank['table]) -> ops.Ordering {
     rank_parts(left.priority, left.team, right.priority, right.team)
 }
 
-fn rank_query_order[origin table, origin query](left: ref Rank[origin table], right: ref RankQuery[origin query]) -> ops.Ordering {
+fn rank_query_order['table, 'query](left: ref Rank['table], right: ref RankQuery['query]) -> ops.Ordering {
     rank_parts(left.priority, left.team, right.priority, right.team)
 }
 
-fn lookup_rank[origin rows, origin table](sorted: ref order.Sorted[origin rows, Job[origin table], Rank[origin table]], priority: int, team_byte: u8)
-    -> ref[rows] Slice[Job[origin table]]
-where origin table: rows {
+fn lookup_rank['rows, 'table](sorted: ref order.Sorted['rows, Job['table], Rank['table]], priority: int, team_byte: u8)
+    -> ref['rows] Slice[Job['table]]
+where 'table: 'rows {
     let team = [team_byte]
-    let query = RankQuery {priority, team: bytes.view(team.view())}
+    let query = RankQuery { priority, team: team.view() }
     sorted.matches_by(query, rank_query_order)
 }
 
-fn main() -> i64 {
+fn check_projected_queue() -> bool {
     var teams: Array[u8, 2] = [b'w', b'o']
     {
-        let table = bytes.view(teams.view())
+        let table = teams.view()
         let web = table.slice(0, 1)
         let ops_team = table.slice(1, 2)
         var jobs = List.new()
@@ -93,5 +93,5 @@ fn main() -> i64 {
         assert(lookup_rank(by_rank, 3, b'o').len() == 0)
     }
     teams[1] = b'x'
-    0
+    teams[1] == b'x'
 }

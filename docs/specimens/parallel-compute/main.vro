@@ -1,7 +1,7 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.compute
-import std.compute.gpu
+import std.gpu
 import std.compute.{Buffer, ComputeError, Device, Host, Index, Read, Tile, Write}
 import std.thread.SpawnError
 
@@ -44,9 +44,17 @@ pub fn bump_both(c: mut Counters) -> Result[void, SpawnError] {
 }
 
 # 3. Portable bulk algorithm running on CPU or GPU without rewriting logic
-portable fn square_scaled(x: u32, factor: u32) -> u32 {
-    let y = x.wrapping_mul(factor)
-    y.wrapping_mul(y)
+portable fn scaled_term[const SQUARED: bool](x: u32, factor: u32) -> u32 {
+    let scaled = x.wrapping_mul(factor)
+    comptime if SQUARED {
+        var power = 1u32
+        comptime for _exponent in 0..2 {
+            power = power.wrapping_mul(scaled)
+        }
+        power
+    } else {
+        scaled
+    }
 }
 
 pub fn energy(xs: ref Slice[u32], factor: u32, on: compute.Target)
@@ -54,7 +62,7 @@ pub fn energy(xs: ref Slice[u32], factor: u32, on: compute.Target)
     compute.map_reduce(
         on,
         xs,
-        portable fn[factor](x: u32) -> u32 { square_scaled(x, factor) },
+        portable fn[factor](x: u32) -> u32 { scaled_term[true](x, factor) },
         .WrappingSum,
     )
 }

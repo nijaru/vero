@@ -48,7 +48,7 @@ pub fn report_document[F, W: io.Write](
     document: ref records.Document, keep: mut F, output: mut W,
 ) -> Result[Summary, ReportFailure[W.Error]]
 where F: mut fn(u64) -> bool {
-    let summary = summarize_with(document, mut deref keep).map_err(.Summary)?
+    let summary = summarize_with(document, mut keep.*).map_err(.Summary)?
     write_summary(output, summary) catch failure => {
         return Err(.Output { summary, failure })
     }

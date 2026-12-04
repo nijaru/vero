@@ -40,16 +40,16 @@ pub fn write_all[W: Writer](writer: mut W, input: ByteView)
     Ok(())
 }
 
-pub struct Memory[origin a] {
-    output: ByteViewMut[origin a],
+pub struct Memory['a] {
+    output: ByteViewMut['a],
     written: int,
     allowance: Option[int],
     flush_failures: int,
     flush_calls: int,
 }
 
-impl[origin a] Memory[origin a] {
-    pub fn new(output: ByteViewMut[origin a], allowance: Option[int], flush_failures: int)
+impl['a] Memory['a] {
+    pub fn new(output: ByteViewMut['a], allowance: Option[int], flush_failures: int)
         -> Self {
         if let Some(count) = allowance { assert(count >= 0) }
         assert(flush_failures >= 0)
@@ -61,7 +61,7 @@ impl[origin a] Memory[origin a] {
     pub fn flush_calls(self: ref Self) -> int { self.flush_calls }
 }
 
-impl[origin a] Writer for Memory[origin a] {
+impl['a] Writer for Memory['a] {
     type FlushFailure = MemoryFlushError
     fn write(self, input) {
         if input.len() == 0 { return Ok(0) }
@@ -200,7 +200,7 @@ pub enum OutputError[W: Writer, E] {
 
 pub fn with_buffer[W: Writer, U, E, F](var output: Buffered[W], body: F)
     -> Result[Completed[U, W], OutputError[W, E]]
-where F: for[origin w] consume fn(writer: mut[w] Buffered[W]) -> Result[U, E] {
+where F: for['w] consume fn(writer: mut['w] Buffered[W]) -> Result[U, E] {
     let value = body(mut output).map_err(OutputError.Body)?
     let sink = output.into_flushed().map_err(OutputError.Completion)?
 

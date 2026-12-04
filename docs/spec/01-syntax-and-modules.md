@@ -2,20 +2,30 @@
 
 ## Lexical structure and layout
 
-Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and underscores, not starting with a digit. Capitalization has no lookup meaning; keywords and primitive spellings are reserved.
+Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and underscores, not starting with a digit. Capitalization has no lookup meaning. Keywords and primitive spellings are reserved.
+`some` introduces an inline bounded parameter and `comptime` introduces a
+static branch or loop. Their rules are in [Chapter 5](05-generics-and-traits.md).
+`defer` introduces a lexical cleanup statement, defined in [Chapter 4](04-control-and-errors.md#late-use-lexical-defer).
+`ensures` is a contextual keyword in a signature after the result type and
+any `where` clause. See [transfer summaries](02-ownership-and-borrowing.md#outcome-conditioned-transfer-summaries).
+
+Origin tokens use an apostrophe followed by an identifier, as in `'a` or
+`'static`. In type syntax these tokens denote origins. A declaration such as
+`'outer: loop { ... }` uses the same token shape for a loop label, resolved
+in the label namespace. `'_` requests local origin inference.
 
 - **Comments:** `#` line comments only; there are no block comments.
-- **Blocks and statements:** Braces delimit blocks; indentation is purely formatting. Newlines or semicolons separate statements. A newline ends a completed expression except when continued by an incomplete trailing binary operator or a leading `|>` pipe stage on the next line.
+- **Blocks and statements:** Braces delimit blocks; indentation is purely formatting. Newlines or semicolons separate statements. A newline ends a completed expression except when continued by an incomplete trailing binary operator or a leading `|>` pipe stage on the next line. A `let ... else` declaration may span a newline immediately before `else`.
 - **Tail values:** A final expression before `}` without a trailing semicolon yields the block's value; a trailing semicolon discards it subject to `@must_use` and unused-value diagnostics.
 - **Formatting invariance:** Whitespace and line-wrapping edits that preserve statement boundaries never change evaluation order, ownership, or destruction timing.
-- **Attributes:** Closed `@name` / `@name(...)` attributes precede `pub` when present. Unknown, malformed, duplicate, or misplaced attributes diagnose (including retired `#[...]` syntax). Supported baseline attributes are `@derive(...)` and `@must_use`.
+- **Attributes:** Closed `@name` / `@name(...)` attributes precede `pub` when present. Unknown, malformed, duplicate, or misplaced attributes diagnose. Supported baseline attributes are `@derive(...)` and `@must_use`.
 
 ## Operator precedence
 
 From highest to lowest:
 
-1. Postfix calls `f(...)`, field/tuple selection `.name` / `.0`, indexing `a[i]`, propagation `?`
-2. Tight prefix `-`, `~`, `deref`, `ref`, `mut`, `move`
+1. Postfix calls `f(...)`, field/tuple selection `.name` / `.0`, indexing `a[i]`, dereference `p.*`, propagation `?`
+2. Tight prefix `-`, `~`, `ref`, `mut`, `move`
 3. Multiplicative `*`, `/`, `%`
 4. Additive `+`, `-`
 5. Shifts `<<`, `>>`
@@ -28,6 +38,10 @@ From highest to lowest:
 12. Lexical recovery `catch`
 13. Explicit-slot pipe `|>`
 
+Postfix operations chain left to right. `self.*.next()` calls `next` on the
+selected referent, `a.* + b.*` adds the selected values, and `mut p.*` borrows
+the selected place exclusively. `.*` is one postfix operator.
+
 An ungrouped `catch` after a pipe stage handles that stage's result. To handle
 the result of the whole pipeline, group the pipeline before `catch`.
 
@@ -36,22 +50,39 @@ the result of the whole pipeline, group the pipeline before `catch`.
 ## Bindings and declarations
 
 - `let name = expr` introduces an immutable binding; `var name = expr` introduces a writable binding.
-- Bindings are always initialized; there are no uninitialized locals or mutable module globals.
+- Local declarations require initializers. Module globals cannot be mutable.
 - Sequential shadowing creates a new binding identity after evaluating the initializer in the previous scope; it does not destroy the shadowed owner early.
 - Named functions declare parameter types and any non-`void` result type. An omitted result annotation on a free function, inherent method, or trait requirement declares `void` before body checking (never body-inferred). Trait implementation methods instead inherit omitted signature parts from their trait requirement.
 - `void` and `()` denote the same zero-sized `Copy` one-value type (`()` is its value; `return` without an operand returns `()`). `fnptr(void) -> void` takes one argument; `fnptr() -> void` takes none. `never` is the uninhabited type.
 
 ```vero
-pub struct Packet[T, const N: int] where T: Piece {
+pub const CAPACITY: int = 32
+
+pub struct Packet[T, const N: int] {
     pub data: Array[T, N],
 }
-pub enum Event[T] { Empty, One(T), Pair(T, T), Named { item: T } }
-pub type Ref[origin a, T] = ref[a] T where T: origin a
-pub trait Source: Parent where Self: Requirement { ... }
-impl[origin d, T] Source for Cursor[origin d, T] where T: Piece { ... }
-impl[origin d, T] Cursor[origin d, T] where T: Piece { ... }
-pub fn apply[T: Piece](value: T) where T: Other { ... }
-pub const CAPACITY: int = 32
+
+pub enum Event[T] {
+    Empty,
+    One(T),
+    Named { item: T },
+}
+
+pub type Ref['a, T] = ref['a] T where T: 'a
+
+pub trait Source {
+    type Item
+    fn take(self: Self) -> Self.Item
+}
+
+pub struct Cursor['a, T] {
+    value: ref['a] T,
+}
+
+impl['a, T] Source for Cursor['a, T] {
+    type Item = ref['a] T
+    fn take(self) { self.value }
+}
 ```
 
 - `pub` is optional. Struct fields have individual visibility; enum variants and their payloads inherit enum visibility; trait members inherit trait visibility.
@@ -73,7 +104,7 @@ import std.collections.{Map, Set}
 import .records.Document as RecordDocument
 pub import .records.{Document, Rejected}
 import std.{io, io.Output}
-import "../text-records/document" as records
+import "../codec" as codec
 ```
 
 - Unprefixed paths start at a declared logical root (`std`, a dependency root) or a bound module alias. One leading `.` selects the current module; each extra `.` selects its parent.
@@ -86,7 +117,7 @@ import "../text-records/document" as records
 ## Lookup, method resolution, and prelude
 
 - Lexical lookup selects the nearest binding, then checks its kind; wrong-kind lookup never falls back.
-- Origins live in their own namespace (`origin a` in binders/applications, `a` in `ref[a] T`/`mut[a] T`). Runtime names never shadow origins.
+- Origins have their own namespace. Bind and apply `'a` in brackets, including in `ref['a] T` and `mut['a] T`. Runtime bindings do not shadow origins.
 - Wildcard imports (`import mod.*`) are permitted but discouraged; explicit bindings beat wildcards and the prelude, and conflicting wildcard candidates diagnose on use.
 - **Method call `value.name(args)`:**
   1. Inherent method on the receiver type wins.
@@ -97,9 +128,14 @@ import "../text-records/document" as records
 
 ### Shadowable prelude
 
-The fixed prelude exports standard resolved identities:
-- **Traits & markers:** `Copy`, `Clone`, `TryClone`, `Drop`, `Sized`, `Uninhabited`, `Send`, `Share`, `Equal`, `Order`, `Hash`, `Debug`, `Display`, `Iterator`, `IntoIterator`, `Lender`
+The fixed prelude exports these standard identities.
+
+- **Traits & markers:** `Copy`, `Clone`, `TryClone`, `Drop`, `Sized`, `Uninhabited`, `Send`, `Share`, `Transfer`, `Equal`, `Order`, `Hash`, `Debug`, `Display`, `Iterator`, `IntoIterator`, `Lender`
 - **Data & containers:** `Option` (`Some`, `None`), `Result` (`Ok`, `Err`), `Array`, `Box`, `List`, `Slice`, `Shared`, `Weak`, `Arc`, `BorrowCell`, `Mutex`, `Atomic`, `Bytes`, `ByteView`, `ByteViewMut`, `Text`, `TextBuilder`, `TextView`, `Utf8Error`, `SliceError`, `NumericError`, `AllocationError`
 - **Functions:** `drop`, `replace`, `swap`, `assert`, `print`, `print_to`, `print_or_exit`
 
 Operator traits (`Add`, `Try`, `FromResidual`, `ControlFlow`, `CheckedAdd`, etc.) live in `std.ops`.
+
+`Transfer` is a structural representation bound for compute boundaries. Its
+proof rules belong to [Chapter 8](08-concurrency-and-compute.md#memory-spaces-and-transfer). Standard
+library API details and naming conventions are in [the library reference](../stdlib.md).

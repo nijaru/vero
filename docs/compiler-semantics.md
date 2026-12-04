@@ -1,8 +1,11 @@
 # Compiler architecture
 
+> **V1 prototype status.** Compiler implementation is paused while the
+> [V2 design](spec/README.md) finalizes.
+
 The checker produces one `CheckedProgram` for source checking and native
 execution. This document describes the current implementation;
-[core-design.md](core-design.md) specifies the accepted language beyond it.
+[the V2 specification](spec/README.md) specifies the accepted language beyond it.
 
 ## Navigation
 

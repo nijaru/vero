@@ -80,6 +80,6 @@ need neither copying nor a reconstructed error payload. Returning the buffer own
 also makes selected-item helpers straightforward without a borrowed-family type.
 The cost is a different pool protocol and explicit return calls on every failure
 edge. These are concrete alternatives for Vero's [ownership and completion
-contracts](../../docs/core-design.md), not evidence that Vero's design-only streaming
+contracts](../../docs/spec/README.md), not evidence that Vero's design-only streaming
 program executes, or that either interface is universally better. No performance,
 native-OOM, general soundness or external durability claim follows from these runs.

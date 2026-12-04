@@ -21,7 +21,7 @@ impl[const N: int] Table[N] {
 }
 
 impl[const N: int] stream.Source for Table[N] {
-    type Item[origin a] = Pair where Self: origin a
+    type Item['a] = Pair where Self: 'a
     type Error = never
 
     fn next(self) {

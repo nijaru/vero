@@ -1,12 +1,12 @@
 # Design-only lexical handlers; see ../README.md. Not currently runnable.
 
-struct Guard[origin a] { count: mut[a] int, value: int }
+struct Guard['a] { count: mut['a] int, value: int }
 
-impl[origin a] Drop for Guard[origin a] {
-    fn drop(self: mut Self) { deref self.count += 1 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Self) { self.count.* += 1 }
 }
 
-impl[origin a] Guard[origin a] {
+impl['a] Guard['a] {
     fn attempt(self: ref Self, fail: bool) -> Result[int, void] {
         if fail { Err(()) } else { Ok(self.value) }
     }
@@ -16,7 +16,7 @@ impl[origin a] Guard[origin a] {
     fn checked(self: ref Self) -> Result[ref int, void] { Ok(ref self.value) }
 }
 
-fn observe(value: int, count: ref int) -> int { value + deref count }
+fn observe(value: int, count: ref int) -> int { value + count.* }
 
 fn error_head_cleanup() -> int {
     var cleaned: int = 0
@@ -28,20 +28,20 @@ fn error_head_cleanup() -> int {
 
 fn successful_view() -> Result[int, void] {
     var cleaned: int = 0
-    let value = deref (
+    let value = (
         (Guard { count: mut cleaned, value: 7 }).checked() catch _ => { return Err(()) }
-    )
+    ).*
     Ok(value + cleaned)
 }
 
 fn accept(earlier: Guard, value: int) -> int {
-    if deref earlier.count != 0 { return -1 }
+    if earlier.count.* != 0 { return -1 }
     value
 }
 
 fn accept_view(earlier: Guard, value: ref int) -> int {
-    if deref earlier.count != 0 { return -1 }
-    deref value
+    if earlier.count.* != 0 { return -1 }
+    value.*
 }
 
 fn nested_head() -> bool {
@@ -61,7 +61,7 @@ fn successful_arguments() -> Result[bool, void] {
 }
 
 fn reject_after(value: ref int) -> Result[never, void] {
-    let _ = deref value
+    let _ = value.*
     Err(())
 }
 

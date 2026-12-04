@@ -15,13 +15,13 @@ where T: ops.PartialOrder[R] {
     (ops.Equal[R].equal(left, right), ops.PartialOrder[R].partial_compare(left, right))
 }
 
-pub struct Number[origin counter] { pub value: u64, counter: mut[counter] int }
+pub struct Number['counter] { pub value: u64, counter: mut['counter] int }
 
-impl[origin counter] Number[origin counter] {
-    pub fn new(value: u64, counter: mut[counter] int) -> Self {
+impl['counter] Number['counter] {
+    pub fn new(value: u64, counter: mut['counter] int) -> Self {
         Self { value, counter }
     }
-    pub fn drop_count(self: ref Self) -> int { deref self.counter }
+    pub fn drop_count(self: ref Self) -> int { self.counter.* }
     pub fn try_add_assign(self: mut Self, right: u64) -> Result[void, NumericError] {
         let next = self.value.try_add(right)?
         self.value = next
@@ -29,15 +29,15 @@ impl[origin counter] Number[origin counter] {
     }
 }
 
-impl[origin counter] Drop for Number[origin counter] {
-    fn drop(self) { deref self.counter = deref self.counter + 1 }
+impl['counter] Drop for Number['counter] {
+    fn drop(self) { self.counter.* = self.counter.* + 1 }
 }
 
 # Diagnostic policy deliberately omits the private borrowed counter.
-impl[origin counter] fmt.Debug for Number[origin counter] {
+impl['counter] fmt.Debug for Number['counter] {
     fn debug[Out: stdio.Write](self: ref Self, writer: mut Out) {
-        let emit: for[origin call, origin data where Out: origin call]
-            fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[void, Out.Error]
+        let emit: for['call, 'data where Out: 'call]
+            fnptr(self: mut['call] Out, input: ByteView['data]) -> Result[void, Out.Error]
             = stdio.Write.write_all
         emit(writer, b"Number { value: ")?
         self.value.debug(writer)?
@@ -46,10 +46,10 @@ impl[origin counter] fmt.Debug for Number[origin counter] {
 }
 
 @derive(Debug)
-pub struct Refused[origin counter] { pub number: Number[origin counter], pub error: NumericError }
+pub struct Refused['counter] { pub number: Number['counter], pub error: NumericError }
 
-impl[origin counter] ops.Add[u64] for Number[origin counter] {
-    type Output = Result[Self, Refused[origin counter]]
+impl['counter] ops.Add[u64] for Number['counter] {
+    type Output = Result[Self, Refused['counter]]
 
     fn add(var self, right) {
         let sum = match self.value.try_add(right) {
@@ -61,17 +61,17 @@ impl[origin counter] ops.Add[u64] for Number[origin counter] {
     }
 }
 
-impl[origin counter] ops.AddAssign[u64] for Number[origin counter] {
+impl['counter] ops.AddAssign[u64] for Number['counter] {
     fn add_assign(self, right) { self.value += right }
 }
 
-impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[origin left] {
+impl['left, 'right] ops.AddAssign[Number['right]] for Number['left] {
     fn add_assign(self, right) {
         self.value += right.value
     }
 }
 
-impl[origin a, origin b, origin left, origin right] ops.Add[ref[b] Number[origin right]] for ref[a] Number[origin left] {
+impl['a, 'b, 'left, 'right] ops.Add[ref['b] Number['right]] for ref['a] Number['left] {
     type Output = Result[u64, NumericError]
 
     fn add(self, right) {
@@ -79,20 +79,20 @@ impl[origin a, origin b, origin left, origin right] ops.Add[ref[b] Number[origin
     }
 }
 
-impl[origin left, origin right] ops.Equal[Number[origin right]] for Number[origin left] {
+impl['left, 'right] ops.Equal[Number['right]] for Number['left] {
     fn equal(self: ref Self, right) {
         self.value == right.value
     }
 }
 
-impl[origin counter] ops.Equal[u64] for Number[origin counter] {
-    fn equal(self, right) { self.value == deref right }
+impl['counter] ops.Equal[u64] for Number['counter] {
+    fn equal(self, right) { self.value == right.* }
 }
 
-impl[origin counter] ops.PartialOrder[u64] for Number[origin counter] {
+impl['counter] ops.PartialOrder[u64] for Number['counter] {
     fn partial_compare(self, right) {
-        if self.value < deref right { return Some(ops.Ordering.Less) }
-        if self.value > deref right { return Some(ops.Ordering.Greater) }
+        if self.value < right.* { return Some(ops.Ordering.Less) }
+        if self.value > right.* { return Some(ops.Ordering.Greater) }
         Some(ops.Ordering.Equal)
     }
 }

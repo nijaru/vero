@@ -1,7 +1,7 @@
 # Runnable examples
 
-These sources target the **current compiler**, which is partway through the
-[value/reference redesign](../docs/core-design.md). They use owning parameters and
+These sources target the **V1 prototype compiler** (paused during V2 design
+finalization; see the [V2 language specification](../docs/spec/README.md)). They use owning parameters and
 explicit reference types and ordinary Copy-or-transfer matching. The
 [language reference](../docs/language.md) owns the remaining migration gaps;
 these programs target current APIs, not still-unimplemented design facilities.

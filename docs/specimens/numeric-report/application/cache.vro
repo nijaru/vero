@@ -4,24 +4,24 @@
 import std.alloc
 import std.text.Text
 
-type Selection[origin env, T] = Box[dyn[origin env] fn(ref T) -> bool]
-type InstallHook[origin env] = Box[dyn[origin env] mut fn() -> void]
+type Selection['env, T] = Box[dyn['env] fn(ref T) -> bool]
+type InstallHook['env] = Box[dyn['env] mut fn() -> void]
 
-struct PolicyCache[origin env, T] {
+struct PolicyCache['env, T] {
     # Selection destroys before its installation hook.
-    selected: Option[Selection[origin env, T]],
-    policy: InstallHook[origin env],
+    selected: Option[Selection['env, T]],
+    policy: InstallHook['env],
 }
 
-impl[origin env, T] PolicyCache[origin env, T] {
-    fn new(policy: InstallHook[origin env]) -> Self {
+impl['env, T] PolicyCache['env, T] {
+    fn new(policy: InstallHook['env]) -> Self {
         Self { selected: None, policy }
     }
 
     # Hosted convenience: aborts on OOM, runs policy before dropping the old selection.
     fn install[F](self: mut Self, candidate: F)
-    where F: fn(ref T) -> bool + origin env {
-        let next: Selection[origin env, T] = Box.new(candidate)
+    where F: fn(ref T) -> bool + 'env {
+        let next: Selection['env, T] = Box.new(candidate)
         let hook = self.policy.as_mut()
         hook()
         let _ = replace(mut self.selected, Some(next))
@@ -31,8 +31,8 @@ impl[origin env, T] PolicyCache[origin env, T] {
     # without running `policy` or disturbing the installed selection.
     fn try_install[F](self: mut Self, candidate: F)
         -> Result[void, (F, alloc.AllocationError)]
-    where F: fn(ref T) -> bool + origin env {
-        let next: Selection[origin env, T] = Box[F].try_new(candidate)?
+    where F: fn(ref T) -> bool + 'env {
+        let next: Selection['env, T] = Box[F].try_new(candidate)?
         let hook = self.policy.as_mut()
         hook()
         let _ = replace(mut self.selected, Some(next))
@@ -52,7 +52,7 @@ impl[origin env, T] PolicyCache[origin env, T] {
 
 fn cache_scalars() -> bool {
     var calls: int = 0
-    var cache = PolicyCache[origin _, u64].new(Box.new(fn[mut calls]() { deref calls += 1 }))
+    var cache = PolicyCache['_, u64].new(Box.new(fn[calls = mut calls]() { calls.* += 1 }))
     if cache.accepts(30u64) { return false }
 
     # Any matching provider fits the open erased slot — no producer-family plumbing.
@@ -60,25 +60,25 @@ fn cache_scalars() -> bool {
     if not cache.accepts(30u64) { return false }
 
     # Unrelated closure literal installs cleanly into the exact same cache.
-    cache.install(fn(v: ref u64) -> bool { deref v >= 50u64 })
+    cache.install(fn(v: ref u64) -> bool { v.* >= 50u64 })
     let ok = not cache.accepts(49u64) and cache.accepts(50u64)
     let _ = cache
     ok and calls == 2
 }
 
-struct CachedEntry[origin counter] {
+struct CachedEntry['counter] {
     score: u64,
     label: Text,
-    drops: mut[counter] int,
+    drops: mut['counter] int,
 }
 
-impl[origin counter] Ranked for CachedEntry[origin counter] {
+impl['counter] Ranked for CachedEntry['counter] {
     fn rank(self: ref Self) -> u64 { self.score }
 }
 
-impl[origin counter] Drop for CachedEntry[origin counter] {
+impl['counter] Drop for CachedEntry['counter] {
     fn drop(self: mut Self) {
-        deref self.drops += 1
+        self.drops.* += 1
         print_or_exit("drop:", self.label)
     }
 }
@@ -93,8 +93,8 @@ fn cache_affine_try_install() -> bool {
     let row = CachedEntry {
         score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
     }
-    var cache = PolicyCache[origin _, CachedEntry[origin _]].new(
-        Box.new(fn[mut calls]() { deref calls += 1 })
+    var cache = PolicyCache['_, CachedEntry['_]].new(
+        Box.new(fn[calls = mut calls]() { calls.* += 1 })
     )
     let first = make_selector(CachedEntry {
         score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,

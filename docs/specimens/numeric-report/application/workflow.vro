@@ -22,12 +22,12 @@ impl[W: memory.Writer] stdio.Output for TestOutput[W] {
 
 struct WriteOnlyError { accepted: int }
 
-struct WriteOnly[origin storage] {
-    storage: mut[storage] Slice[u8],
+struct WriteOnly['storage] {
+    storage: mut['storage] Slice[u8],
     written: int,
 }
 
-impl[origin storage] stdio.Write for WriteOnly[origin storage] {
+impl['storage] stdio.Write for WriteOnly['storage] {
     type Error = WriteOnlyError
     fn write_all(self, input) {
         if input.len() > self.storage.len() - self.written {
@@ -78,7 +78,7 @@ fn image_report() -> Result[bool, WriteOnlyError] {
 }
 
 fn note[T](value: T, step: int, trace: mut int) -> T {
-    deref trace = (deref trace) * 10 + step
+    trace.* = (trace.*) * 10 + step
     value
 }
 

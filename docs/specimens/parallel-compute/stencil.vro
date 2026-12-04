@@ -2,7 +2,7 @@
 # not a general queue, graph, or standard operator API.
 
 import std.compute.{Buffer, ComputeError, Device, Host}
-import std.compute.gpu
+import std.gpu
 
 portable fn sum_three(left: u32, center: u32, right: u32) -> u32 {
     left.wrapping_add(center).wrapping_add(right)
@@ -19,26 +19,48 @@ fn stencil_step(input: ref Slice[u32], output: mut Slice[u32]) {
     }
 }
 
-pub enum StencilError { Refused(gpu.RefusedStencilPair), Wait(ComputeError) }
+pub struct StencilPair {
+    pub image: Buffer[u32, Device],
+    pub scratch: Buffer[u32, Device],
+}
 
-pub fn stencil_device(
+pub struct RefusedStencilPair { pub pair: StencilPair, pub error: ComputeError }
+
+pub trait StencilJob {
+    # Return both buffers only after successful completion and quiescence.
+    fn wait(self: Self) -> Result[StencilPair, ComputeError]
+}
+
+pub trait StencilQueue {
+    type Job: StencilJob + Sized
+
+    # Refusal returns the unchanged pair only before possible admission.
+    fn submit_pair[F](self: ref Self, g: ref gpu.Gpu, pair: StencilPair, combine: F)
+        -> Result[Self.Job, RefusedStencilPair]
+    where F: portable fn(u32, u32, u32) -> u32 + Transfer
+}
+
+pub enum StencilError { Refused(RefusedStencilPair), Wait(ComputeError) }
+
+pub fn stencil_device[Q: StencilQueue](
+    queue: ref Q,
     g: ref gpu.Gpu, image: Buffer[u32, Device], scratch: Buffer[u32, Device],
-) -> Result[gpu.StencilPair, StencilError] {
-    let job = g.submit_stencil3_pair_async(image, scratch, sum_three).map_err(.Refused)?
+) -> Result[StencilPair, StencilError] {
+    let job = queue.submit_pair(g, StencilPair { image, scratch }, sum_three).map_err(.Refused)?
     job.wait().map_err(.Wait)
 }
 
-pub fn stencil_host(g: ref gpu.Gpu, input: Buffer[u32, Host])
+pub fn stencil_host[Q: StencilQueue](queue: ref Q, g: ref gpu.Gpu, input: Buffer[u32, Host])
     -> Result[Buffer[u32, Host], ComputeError] {
     let scratch = g.alloc_filled[u32](input.len(), 0)?
     let image = g.upload_async(input)?.wait()?
-    let result = stencil_device(g, image, scratch) catch error => {
+    let result = stencil_device(queue, g, image, scratch) catch error => {
         return Err(match error {
             .Refused(refused) => refused.error,
             .Wait(cause) => cause,
         })
     }
-    let gpu.StencilPair { image, scratch } = result
+    let StencilPair { image, scratch } = result
     drop(scratch)
     g.download_async(image)?.wait()
 }

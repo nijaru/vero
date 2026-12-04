@@ -46,7 +46,7 @@ impl Plan {
     # Refusal preserves the continuing plan; success installs fresh independent state.
     pub fn reconfigure(self: mut Self, configured: ref Slice[Rule]) -> Result[void, BuildError] {
         let replacement = Self.from_config(configured)?
-        deref self = replacement
+        self.* = replacement
         Ok(())
     }
 
@@ -55,16 +55,16 @@ impl Plan {
         while index < self.steps.len() {
             match mut self.steps[index] {
                 Step.Minimum(minimum) => {
-                    if value < deref minimum { return false }
+                    if value < minimum.* { return false }
                 },
                 Step.Budget(remaining) => {
-                    if deref remaining == 0 { return false }
-                    deref remaining -= 1
+                    if remaining.* == 0 { return false }
+                    remaining.* -= 1
                 },
                 Step.EveryNth { stride, cursor } => {
-                    deref cursor += 1
-                    if deref cursor != deref stride { return false }
-                    deref cursor = 0
+                    cursor.* += 1
+                    if cursor.* != stride.* { return false }
+                    cursor.* = 0
                 },
             }
             index += 1

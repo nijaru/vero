@@ -7,7 +7,7 @@ pub struct Pool[T] { free: Option[T] }
 impl[T] Pool[T] {
     pub fn new(item: T) -> Self { Self { free: Some(item) } }
 
-    pub fn checkout[origin p](self: mut[p] Self) -> Option[Lease[origin p, T]] {
+    pub fn checkout['p](self: mut['p] Self) -> Option[Lease['p, T]] {
         match replace(mut self.free, None) {
             Some(item) => Some(Lease { pool: self, item }),
             .None => None,
@@ -17,7 +17,7 @@ impl[T] Pool[T] {
     # Scoped checkout ensures the actual resource returns even when `work`
     # returns an ordinary `Result.Err`.
     pub fn with_lease[R, F](self: mut Self, var work: F) -> Option[R]
-    where F: for[origin call where T: origin call] mut fn(mut[call] T) -> R {
+    where F: for['call where T: 'call] mut fn(mut['call] T) -> R {
         let Some(var lease) = self.checkout() else { return None }
         let outcome = work(lease.get_mut())
         lease.release()
@@ -26,12 +26,12 @@ impl[T] Pool[T] {
 }
 
 @must_use
-pub struct Lease[origin p, T] {
-    pool: mut[p] Pool[T],
+pub struct Lease['p, T] {
+    pool: mut['p] Pool[T],
     item: T,
 }
 
-impl[origin p, T] Lease[origin p, T] {
+impl['p, T] Lease['p, T] {
     pub fn get(self: ref Self) -> ref T { ref self.item }
 
     pub fn get_mut(self: mut Self) -> mut T { mut self.item }

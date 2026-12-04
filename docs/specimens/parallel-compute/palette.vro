@@ -9,7 +9,7 @@ pub struct Palette {
 
 impl Palette {
     pub fn snapshot(entries: ref Array[u8, 256]) -> Self {
-        Self { entries: deref entries }
+        Self { entries: entries.* }
     }
 
     pub fn render(self: ref Self, on: compute.Target, pixels: ref Slice[u8])

@@ -8,7 +8,7 @@ heap storage or host I/O; its design driver returns 0 on success.
 [Header decoding](header/lib.vro) is a separate module. It returns a scalar, so
 the caller does not keep its borrow alive merely by retaining the length. This
 split preserves failure priority: missing header before bad tag, bad tag before
-missing payload. It keeps the output origin tied to the page, not the decoder
+missing payload. It keeps the result tied to the page, not the decoder
 or a local descriptor.
 
 `decode` is the ordinary interface: return the borrowed bytes and a scalar
@@ -16,7 +16,7 @@ padding count together. `payload` and `decode` take one borrowed input, so their
 result types need [no repeated origin](../../spec/02-ownership-and-borrowing.md#origins-elision-and-variance).
 
 `reuse_case` separately exercises `inspect`, an adapter with two borrowed inputs.
-Here the origin is explicit: the result borrows the page, not the padding slot.
+Here the signature names the origin: the result borrows the page, not the padding slot.
 The view must outlive the local decoded record, and the caller reads the padding
 slot before its last use of that view. A short payload leaves the slot unchanged.
 
@@ -26,7 +26,7 @@ Returning a payload from a function-local page also rejects. A checked view
 borrows the original bytes; the language does not need a packed-record cast,
 native-endian load, or separate allocation-free parser syntax.
 
-At the checked-program boundary, carry the selected page origin across the
+At the checked-program boundary, preserve the selected lifetime across the
 module call and into the successful result. The header length check precedes
 indexing; the payload length is compared against the remaining bytes before the
 end offset is added. A lowering may remove redundant bounds checks only if it
@@ -115,7 +115,7 @@ A decoder that validates length first still rejects, so a law about successful
 payloads alone cannot distinguish it. The error must be the bad tag. Conversely,
 with a valid tag and trailing padding, a success law must name the exact byte
 range, not just its length. Even byte-for-byte equality would accept a copy; the
-output-origin control above is separately necessary.
+output-elision example above is separately necessary.
 
 Compare a pure specification over a logical byte sequence with a verified
 implementation that reads the caller's page. The model can state the priority

@@ -2,8 +2,8 @@
 # This is an advanced generic consumer, not extra syntax required by main.
 
 pub fn visit_lending[L: Lender, E, F](source: mut L, var visit: F) -> Result[void, E]
-where F: for[origin call where L: origin call]
-    mut fn(L.Item[origin call]) -> Result[void, E] {
+where F: for['call where L: 'call]
+    mut fn(L.Item['call]) -> Result[void, E] {
     while let Some(item) = source.next() {
         visit(item)?
     }

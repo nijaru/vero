@@ -25,21 +25,21 @@ pub trait Ranked {
 }
 
 impl Ranked for u64 {
-    fn rank(self: ref Self) -> u64 { deref self }
+    fn rank(self: ref Self) -> u64 { self.* }
 }
 
-struct CounterEntry[origin counter] {
+struct CounterEntry['counter] {
     score: u64,
     label: Text,
-    drops: mut[counter] int,
+    drops: mut['counter] int,
 }
 
-impl[origin counter] Ranked for CounterEntry[origin counter] {
+impl['counter] Ranked for CounterEntry['counter] {
     fn rank(self: ref Self) -> u64 { self.score }
 }
 
-impl[origin counter] Drop for CounterEntry[origin counter] {
-    fn drop(self: mut Self) { deref self.drops += 1 }
+impl['counter] Drop for CounterEntry['counter] {
+    fn drop(self: mut Self) { self.drops.* += 1 }
 }
 
 fn count_ranked[T: Ranked](values: ref Slice[T], minimum: T) -> int {
@@ -88,8 +88,8 @@ fn through_counter[C](counter: C) where C: CounterCall {
     })) == 0)
     assert(minimum_drops == 2)
     var calls: int = 0
-    assert(counter(rows, fn[mut calls](value: ref CounterEntry) -> bool {
-        deref calls += 1
+    assert(counter(rows, fn[calls = mut calls](value: ref CounterEntry) -> bool {
+        calls.* += 1
         value.score >= 30
     }) == 1)
     assert(calls == 2 and minimum_drops == 2 and rows.len() == 2)

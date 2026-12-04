@@ -23,7 +23,7 @@ pub struct SummaryFailure {
 fn add(state: mut Summary, value: u64) -> Result[void, SummaryCause] {
     let count = state.count.try_add(1).map_err(.Count)?
     let sum = state.sum.try_add(value).map_err(.Sum)?
-    deref state = Summary { count, sum }
+    state.* = Summary { count, sum }
     Ok(())
 }
 

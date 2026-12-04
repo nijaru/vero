@@ -12,8 +12,8 @@ pub enum Error[R, I, E] {
     Insert(E),
 }
 
-pub fn run[origin s, S: stream.Source, F, E](source: mut[s] S, var insert: F)
-    -> Result[void, Error[S.Error, S.Item[origin s], E]]
+pub fn run['s, S: stream.Source, F, E](source: mut['s] S, var insert: F)
+    -> Result[void, Error[S.Error, S.Item['s], E]]
 where F: mut fn(store.Row) -> Result[void, E] {
     while let Some(item) = source.next().map_err(.Read)? {
         let record = item.decode() catch cause => {

@@ -45,7 +45,7 @@ enum RenderError[E = never] {
 }
 
 fn render_with[P, E](doc: ref document.Document, var observe: P) -> Result[text.Text, RenderError[E]]
-where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
+where P: for['prefix] mut fn(TextView['prefix]) -> Result[void, E] {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
@@ -84,7 +84,7 @@ fn text_constructor_recovery() -> bool {
 }
 
 fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
-    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> Result[void, never] {
+    render_with(doc, for['prefix] fn[](prefix: TextView['prefix]) -> Result[void, never] {
         let _ = prefix
         Ok(())
     })
@@ -115,7 +115,7 @@ enum GeneratedError {
 
 fn append_amp_escaped(output: mut text.TextBuilder, input: TextView, calls: mut int)
     -> Result[void, alloc.AllocationError] {
-    deref calls += 1
+    calls.* += 1
     let bytes = input.as_bytes()
     var start: int = 0
     var index: int = 0
@@ -156,7 +156,7 @@ fn report_and_temporary_key() -> bool {
         Option.None => { return false }
     }
     let query = document.lookup
-    # Hosted setup creates an owned temporary for the key-origin control.
+    # Hosted setup creates an owned temporary for the independent-query control.
     let found = query(ref data, text.Text.from_view("name").view()).unwrap()
     let exact = (document.equal(found.as_bytes(), b"é") and found.len() == 2
         and found.count_scalars() == 1
@@ -167,11 +167,11 @@ fn report_and_temporary_key() -> bool {
     var byte_sum: int = 0
     var scalar_sum: int = 0
     let report = match render_with(ref data,
-        for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix])
+        for['prefix] fn[calls = mut calls, byte_sum = mut byte_sum, scalar_sum = mut scalar_sum](prefix: TextView['prefix])
             -> Result[void, never] {
-            deref calls += 1
-            deref byte_sum += prefix.len()
-            deref scalar_sum += prefix.count_scalars()
+            calls.* += 1
+            byte_sum.* += prefix.len()
+            scalar_sum.* += prefix.count_scalars()
             Ok(())
         }) {
         Ok(report) => { report },
@@ -199,9 +199,9 @@ fn fallible_preview() -> bool {
     let length = {
         var writer = io.Memory.new(storage.view_mut(), Some(11), 0)
         let error = match render_with(ref data,
-            for[origin prefix] fn[mut writer, mut calls](prefix: TextView[origin prefix])
+            for['prefix] fn[mut writer, calls = mut calls](prefix: TextView['prefix])
                 -> Result[void, io.WriteError] {
-                deref calls += 1
+                calls.* += 1
                 io.write_all(writer, prefix.as_bytes())
             }) {
             Err(RenderError.Observe(error)) => { error },
@@ -231,7 +231,7 @@ fn observer_ownership() -> bool {
         let guard = watch.Watched.new((), mut observer_drops)
         let saved = Some(watch.Watched.new(9, mut error_drops))
         let outcome = render_with(ref data,
-            for[origin prefix] fn[guard, var saved](prefix: TextView[origin prefix]) {
+            for['prefix] fn[guard, var saved](prefix: TextView['prefix]) {
                 assert(guard.drop_count() == 0)
                 let _ = prefix
                 Err(replace(mut saved, None).unwrap())
@@ -599,12 +599,12 @@ fn integer_order(left: i64, right: i64) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn watched_order[origin left, origin right](left: ref watch.Watched[origin left, Keyed],
-    right: ref watch.Watched[origin right, Keyed])
+fn watched_order['left, 'right](left: ref watch.Watched['left, Keyed],
+    right: ref watch.Watched['right, Keyed])
     -> ops.Ordering { integer_order(left.value.key, right.value.key) }
 
-fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], right: ref i64)
-    -> ops.Ordering { integer_order(left.value.key, deref right) }
+fn watched_key['counter](left: ref watch.Watched['counter, Keyed], right: ref i64)
+    -> ops.Ordering { integer_order(left.value.key, right.*) }
 
 fn affine_ordering() -> bool {
     var a: int = 0
@@ -625,9 +625,9 @@ fn affine_ordering() -> bool {
 enum CompareError { Unordered }
 
 fn float_order(left: ref f64, right: ref f64) -> Result[ops.Ordering, CompareError] {
-    if deref left < deref right { return Ok(ops.Ordering.Less) }
-    if deref left > deref right { return Ok(ops.Ordering.Greater) }
-    if deref left == deref right { return Ok(ops.Ordering.Equal) }
+    if left.* < right.* { return Ok(ops.Ordering.Less) }
+    if left.* > right.* { return Ok(ops.Ordering.Greater) }
+    if left.* == right.* { return Ok(ops.Ordering.Equal) }
     Err(CompareError.Unordered)
 }
 

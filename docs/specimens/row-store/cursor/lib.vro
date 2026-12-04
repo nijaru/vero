@@ -1,17 +1,17 @@
 # Design-only source; see ../README.md. Not currently runnable.
 
-pub struct Elements[origin data, T] where T: origin data {
-    remaining: Option[mut[data] Slice[T]],
+pub struct Elements['data, T] where T: 'data {
+    remaining: Option[mut['data] Slice[T]],
 }
 
-impl[origin data, T] Elements[origin data, T] where T: origin data {
-    pub fn new(data: mut[data] Slice[T]) -> Self {
+impl['data, T] Elements['data, T] where T: 'data {
+    pub fn new(data: mut['data] Slice[T]) -> Self {
         Self { remaining: Some(data) }
     }
 }
 
-impl[origin data, T] Iterator for Elements[origin data, T] where T: origin data {
-    type Item = mut[data] T
+impl['data, T] Iterator for Elements['data, T] where T: 'data {
+    type Item = mut['data] T
 
     fn next(self: mut Self) -> Option[Self.Item] {
         let rest = match replace(mut self.remaining, None) {
@@ -29,22 +29,22 @@ impl[origin data, T] Iterator for Elements[origin data, T] where T: origin data 
     }
 }
 
-pub struct Counted[origin side, origin data] {
-    calls: mut[side] i64,
-    remaining: Elements[origin data, i64],
+pub struct Counted['side, 'data] {
+    calls: mut['side] i64,
+    remaining: Elements['data, i64],
 }
 
-impl[origin side, origin data] Counted[origin side, origin data] {
-    pub fn new(calls: mut[side] i64, data: mut[data] Slice[i64]) -> Self {
+impl['side, 'data] Counted['side, 'data] {
+    pub fn new(calls: mut['side] i64, data: mut['data] Slice[i64]) -> Self {
         Self {calls, remaining: Elements.new(move data)}
     }
 }
 
-impl[origin side, origin data] Iterator for Counted[origin side, origin data] {
-    type Item = mut[data] i64
+impl['side, 'data] Iterator for Counted['side, 'data] {
+    type Item = mut['data] i64
 
     fn next(self: mut Self) -> Option[Self.Item] {
-        deref self.calls += 1
+        self.calls.* += 1
         self.remaining.next()
     }
 }

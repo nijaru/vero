@@ -26,12 +26,12 @@ fn body_failure_retains_document() -> bool {
     var output: Array[u8, 8] = [0; 8]
     let sink = io.Memory.new(output.view_mut(), Some(0), 0)
     let Err(retained.RunError.Body((actual, write))) = retained.run(io.Buffered.new(sink),
-        consume fn [document](writer) {
-            io.write_all(mut deref writer, b"++") catch write => { return Err((document, write)) }
+        consume fn[document](writer) {
+            io.write_all(mut writer.*, b"++") catch write => { return Err((document, write)) }
             write_loaded(writer, document)
         }
     ) else { return false }
-    let live = actual.value == 42 and deref actual.state.drops == 0
+    let live = actual.value == 42 and actual.state.drops.* == 0
     let _ = actual
     live and drops == 1 and write.accepted == 0 and output[0] == 0
 }
@@ -56,12 +56,12 @@ fn diagnostic_recovery(abandon: bool) -> bool {
     var output: Array[u8, 8] = [0; 8]
     let sink = io.Memory.new(output.view_mut(), if abandon { Some(0) } else { None }, 2)
     let Err(retained.RunError.Incomplete(pending)) = retained.run(io.Buffered.new(sink),
-        consume fn [document, mut body_calls](writer) {
+        consume fn[document, mut body_calls](writer) {
             body_calls += 1
             write_loaded(writer, document)
         }
     ) else { return false }
-    let held = (pending.value.value == 42 and deref pending.value.state.drops == 0
+    let held = (pending.value.value == 42 and pending.value.state.drops.* == 0
         and body_calls == 1)
     if abandon {
         let unsent = (pending.failure.output.pending() == 2
@@ -75,7 +75,7 @@ fn diagnostic_recovery(abandon: bool) -> bool {
         and pending.failure.output.sink().written() == 2
         and pending.failure.output.sink().flush_calls() == 1)
     let Err(pending) = retained.retry(pending) else { return false }
-    let retained_value = (pending.value.value == 42 and deref pending.value.state.drops == 0
+    let retained_value = (pending.value.value == 42 and pending.value.state.drops.* == 0
         and pending.failure.output.sink().flush_calls() == 2 and body_calls == 1)
     let Ok(io.Completed { value, sink }) = retained.retry(pending) else { return false }
     let completed = value.value == 42 and sink.written() == 2 and sink.flush_calls() == 3

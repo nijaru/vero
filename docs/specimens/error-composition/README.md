@@ -9,9 +9,8 @@ owns current support. The [runnable `ok_or` control](../../../tests/fixtures/opt
 is the smaller eager-conversion case; it does not exercise the deferred callback
 or the combined loader.
 
-The [core error contract](../../spec/04-control-and-errors.md#result-first-error-handling) owns
-meaning; [design witnesses](../../design-witnesses.md#error-composition-and-infallible-extraction)
-own the rejection and refactoring controls.
+The [error contract](../../spec/04-control-and-errors.md#result-first-error-handling)
+defines propagation, lexical recovery, and infallible extraction.
 
 | Case | Required observation |
 |---|---|

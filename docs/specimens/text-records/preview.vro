@@ -5,20 +5,20 @@ import "../stdlib/iter"
 import std.alloc.AllocationError
 import std.text.{Text, TextBuilder}
 
-pub fn matching_rows[origin doc, origin query](
-    records: ref[doc] document.Document, key: TextView[origin query],
-) -> opaque[origin doc, origin query] Iterator[Item = document.RowView[origin doc]] {
-    iter.filter(records.rows(), fn[key](row: ref document.RowView[origin doc]) -> bool {
+pub fn matching_rows['doc, 'query](
+    records: ref['doc] document.Document, key: TextView['query],
+) -> opaque[..] Iterator[Item = document.RowView['doc]] {
+    iter.filter(records.rows(), fn[key](row: ref document.RowView['doc]) -> bool {
         document.equal(row.key.as_bytes(), key.as_bytes())
     })
 }
 
 # Use this when the query editor has to resume before the preview ends.
-pub fn matching_snapshot[origin doc](
-    records: ref[doc] document.Document, key: TextView,
-) -> Result[opaque[origin doc] Iterator[Item = document.RowView[origin doc]], AllocationError] {
+pub fn matching_snapshot['doc](
+    records: ref['doc] document.Document, key: TextView,
+) -> Result[opaque['doc] Iterator[Item = document.RowView['doc]], AllocationError] {
     let saved_key = Text.try_from_view(key)?
-    Ok(iter.filter(records.rows(), fn[saved_key](row: ref document.RowView[origin doc]) -> bool {
+    Ok(iter.filter(records.rows(), fn[saved_key](row: ref document.RowView['doc]) -> bool {
         document.equal(row.key.as_bytes(), saved_key.as_bytes())
     }))
 }
@@ -56,6 +56,6 @@ fn lazy_preview() -> bool {
     # Keeping a row past input recovery requires an independent snapshot.
     let Ok(saved) = Text.try_from_view(first.value) else { return false }
     var recovered = records.into_bytes()
-    recovered.set(6, b'I')
+    recovered[6] = b'I'
     recovered[6] == b'I' and document.equal(saved.as_bytes(), b"info")
 }

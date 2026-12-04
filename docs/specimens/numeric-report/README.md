@@ -3,16 +3,16 @@
 **Design-only source, not runnable or compiler-qualified.** The
 [everyday application](application/README.md) gives the ordinary readable route;
 the controls below retain distinct arithmetic, ownership and resumable-output risks.
- The complete caller in
+The complete caller in
 [main.vro](main.vro) combines the existing
 [document loader](../text-records/document/lib.vro), [decimal library](decimal/lib.vro),
 [aggregation](totals/lib.vro), [generic fold alternative](fold/lib.vro), and
 [owned report](output/lib.vro), with [ordinary operator implementations](operators/lib.vro),
 [compound updates](updates/lib.vro), [diagnostic formatting](debug/lib.vro) and
 [call-sequencing helpers](calls/lib.vro).
-Numeric meaning belongs to [core §9](../../spec/07-numerics-and-text.md#defined-numerics);
+Numeric meaning belongs to [Chapter 7](../../spec/07-numerics-and-text.md#defined-numerics);
 the [fixed interfaces](../../spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn)
-belong to std.ops; [diagnostic formatting](../../spec/07-numerics-and-text.md#io-and-formatting)
+belong to std.ops; [diagnostic formatting](../../stdlib.md#presentation)
 belongs to std.fmt. The source adds no application numeric traits, casts, format-string
 language, transaction effects or standard fold APIs.
 
@@ -33,12 +33,12 @@ available compiler command yet. Its required declaration view for required is:
 ```text
 private required
 explicit declaration arguments: none
-implicit invocation origins: origin p0 from doc
-parameters: doc: ref[p0] document.Document; name: TextView[origin static]
-result: Result[(TextView[origin static], TextView[origin p0]), ReadError]
+implicit invocation origins: 'p0 from doc
+parameters: doc: ref['p0] document.Document; name: TextView['static]
+result: Result[(TextView['static], TextView['p0]), ReadError]
 ```
 
-This is a contract view, not a replacement header adding an explicit origin argument.
+This is a contract view, not a replacement header adding an explicit binder.
 A node view at `.Missing` must identify ReadError.Missing; `.Count` identifies
 AddError.Count, even without their qualifiers in source. Changing helper bounds or
 elision can change this view; a body-only optimization cannot grant a different
@@ -110,12 +110,10 @@ each step. Owned callback state is not returned for continuation. Keeping it req
 borrowing the callback or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.
-The elided mut state origin in the callback bound is fresh per call; naming a
-for[origin s] binder there would add no relationship. The watched-state callback explicitly
-names its counter origin in Watched[origin counter,T]. Forming its function value can fix
-that origin from S while preserving the independent fresh state borrow; keep_failed
-likewise fixes the item's/error's counter origin instead of pretending that it is
-fresh for every use of an invariant owned state. The
+Each callback invocation takes a fresh state borrow. The watched-state
+callback separately names `'counter` in `Watched['counter, T]`. Forming the
+function value fixes that lifetime from `S`. Likewise, `keep_failed` fixes
+the lifetime of the counter carried by the item or error. The
 [row-store collection case](../row-store/README.md#fallible-collection-and-continuation)
 reuses this same fold for affine list insertion, refusal and continuation; it adds
 neither a standard collect protocol nor another fold implementation.
@@ -236,7 +234,7 @@ Refused then follows that public formatter. Redaction changes presentation, not 
 whole shared-access permission required to call it. Number names its method
 writer binder Out to extract Write.write_all into a local fnptr with fresh call/data
 origins, while inheriting the remaining header contract. This is one type instantiation,
-not one fixed invocation origin or body specialization.
+not one fixed invocation lifetime or body specialization.
 
 The minimal std.io.Write contract has an associated Error and write_all, not a
 flush/completion obligation or universal error type. Sink is an ordinary local
@@ -298,7 +296,7 @@ activation waits for both the callable and every argument. The second reserved-i
 call has no remaining arguments, but its opaque predicate factory still reads the
 old sum before activation. Its explicit owned scalar capture is independent of the
 factory's stack. A plain descriptor place at a known exclusive pipe input reserves an exclusive
-child, just as an explicit `mut deref` request can. A block
+child, just as an explicit `mut p.*` can. A block
 result or previous call's returned reference instead forwards an already active
 value, not a transported reservation. Move forces transfer; pipe syntax adds no
 borrowing rule beyond its ordinary receiving input.

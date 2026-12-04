@@ -11,10 +11,10 @@ pub enum ReadError {
 
 pub enum ParseError { WrongLength }
 
-pub struct Record[origin a] {
+pub struct Record['a] {
     pub kind: u8,
     pub value: u8,
-    pub payload: ByteView[origin a],
+    pub payload: ByteView['a],
 }
 
 pub trait Message {
@@ -25,19 +25,19 @@ pub trait Message {
 }
 
 pub trait Source {
-    type Item[origin a]: Message where Self: origin a
+    type Item['a]: Message where Self: 'a
     type Error: Sized
 
-    fn next[origin a](self: mut[a] Self) -> Result[Option[Self.Item[origin a]], Self.Error]
+    fn next['a](self: mut['a] Self) -> Result[Option[Self.Item['a]], Self.Error]
 }
 
 @must_use
-pub struct Frame[origin call, origin data] where origin data: call {
-    lease: buffers.Lease[origin call, ByteViewMut[origin data]],
+pub struct Frame['call, 'data] where 'data: 'call {
+    lease: buffers.Lease['call, ByteViewMut['data]],
     length: int,
 }
 
-impl[origin call, origin data] Message for Frame[origin call, origin data] where origin data: call {
+impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
     fn decode(self: ref Self) {
         let bytes = self.lease.get().view().slice(0, self.length)
         if bytes.len() != 2 { return Err(ParseError.WrongLength) }
@@ -50,15 +50,15 @@ impl[origin call, origin data] Message for Frame[origin call, origin data] where
     }
 }
 
-pub struct Framed[origin input, origin pool, origin data] where origin data: pool {
-    input: ByteView[origin input],
+pub struct Framed['input, 'pool, 'data] where 'data: 'pool {
+    input: ByteView['input],
     cursor: int,
-    pool: mut[pool] buffers.Pool[ByteViewMut[origin data]],
+    pool: mut['pool] buffers.Pool[ByteViewMut['data]],
     frames: int,
 }
 
-impl[origin input, origin pool, origin data] Framed[origin input, origin pool, origin data] where origin data: pool {
-    pub fn new(input: ByteView[origin input], pool: mut[pool] buffers.Pool[ByteViewMut[origin data]])
+impl['input, 'pool, 'data] Framed['input, 'pool, 'data] where 'data: 'pool {
+    pub fn new(input: ByteView['input], pool: mut['pool] buffers.Pool[ByteViewMut['data]])
         -> Self {
         Self { input, cursor: 0, pool, frames: 0 }
     }
@@ -66,9 +66,9 @@ impl[origin input, origin pool, origin data] Framed[origin input, origin pool, o
     pub fn frames(self: ref Self) -> int { self.frames }
 }
 
-impl[origin input, origin pool, origin data] Source for Framed[origin input, origin pool, origin data]
-where origin data: pool {
-    type Item[origin a] = Frame[origin a, origin data] where Self: origin a
+impl['input, 'pool, 'data] Source for Framed['input, 'pool, 'data]
+where 'data: 'pool {
+    type Item['a] = Frame['a, 'data] where Self: 'a
     type Error = ReadError
 
     fn next(self) {
@@ -92,7 +92,7 @@ where origin data: pool {
         }
 
         for index in 0..length {
-            (deref target)[index] = self.input[start + index]
+            target.*[index] = self.input[start + index]
         }
 
         self.cursor = start + length

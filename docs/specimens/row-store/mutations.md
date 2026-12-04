@@ -7,12 +7,12 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 ## Preserve the contract
 
 - Extract the iterator's head borrowing into a free function accepting
-  mut[data] Slice[T] and returning an explicitly data-origin reference. get_mut
+  mut['data] Slice[T] and returning a reference with explicit origin `'data`. get_mut
   and indexed borrowing must preserve that relationship; neither borrows an
   independent local reference slot. A temporary backing array is different.
 - Replace head.get_mut(0).unwrap() with indexed borrowing
-  `let item: mut[data] T = mut head[0]` and plain implicit head cleanup. Preserve
-  the element origin and incoming ancestry; acquiring head after that borrow is
+  `let item: mut['data] T = mut head[0]` and plain implicit head cleanup. Preserve
+  the element's lifetime and incoming ancestry; acquiring head after that borrow is
   not equivalent to leaving it for cleanup.
 - Route Elements through generic peel/take_two or a nominal wrapper with the same
   Iterator.Item. Keep the first item across the second next and dispose the iterator
@@ -26,7 +26,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   Disclose the List allocation rather than calling this a cost-preserving rewrite.
   Already yielded owners must not be destroyed by remainder cleanup.
 - In occupied_slots, refill None through initialized replacement and extract again.
-  The array stays fully initialized with the same type/origin obligations throughout.
+  The array stays fully initialized with the same type and lifetime obligations throughout.
   None does not retype invariant mutable storage to accept shorter elements. Reusing
   an extracted suspended descriptor is still invalid; Option is not a transport exemption.
 - Change remove to swap_remove only where the caller permits the changed order.
@@ -34,7 +34,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   destroyed twice. No allocation or element destructor runs inside either removal.
 - Move fallible insertion between a named generic step and a local closure. Fix
   the item/store types once while keeping the mutable state borrow fresh per call.
-  The item's captured counter origin is not a new invocation binder.
+  The item retains the existing counter loan.
 - Choose a borrowed iterator/target loop when they remain caller-owned. It can return
   only Refused; that changes ownership handoff, not the obligation to preserve actual
   items and cursor progress. An owned error bundle is not a language requirement.
@@ -42,16 +42,16 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 ## Reject for the intended reason
 
 - Keep the remainder installed and split through a continuing
-  mut[slot] mut[data] Slice[T], then export a child for origin data. This attempts to
+  mut['slot] mut['data] Slice[T], then export a child for 'data. This attempts to
   erase its actual reference-storage lease; longer-lived backing does not grant it.
 - In the owned-indexing alternative, explicitly acquire head after borrowing its
   element: use drop(head), let _ = head, an identity call or an owning capture before
   returning item. Plain implicit cleanup does not acquire a suspended reference.
   An unfixed owning generic input or explicit `move head` transfers only a ready
   descriptor; reusing the moved binding is invalid. A known exclusive input (or
-  explicit `mut deref head`) lends instead, but still rejects access incompatible
+  explicit `mut head.*`) lends instead, but still rejects access incompatible
   with the retained child.
-- Give `Counted` a single origin for both the counter and the data without
+- Give `Counted` one lifetime for both the counter and the data without
   changing the caller. Its `Item` can now retain the counter loan: a valid
   override can take a head from the remainder, install that head in `calls`
   with `replace`, and return the old `calls` reference. The caller's
@@ -62,7 +62,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   reinstall that whole descriptor after splitting. Its overlapping capabilities
   are suspended; a local assignment cannot bypass uniform readiness.
 - Derive two mutable children from unrelated dynamic indexes and infer separation
-  merely from index inequality or shared origin names. Use the checked region split.
+  merely from index inequality or shared named origins. Use the checked region split.
 - Move/destroy/reallocate the row backing while first or second remains needed.
   Iterator disposal alone does not end the retained element loans. Keep an element
   reference across reserve/push: even already-covered capacity does not

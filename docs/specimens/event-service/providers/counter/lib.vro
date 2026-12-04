@@ -2,16 +2,16 @@
 
 import "../../host"
 
-pub struct Counter[origin audit] {
+pub struct Counter['audit] {
     limit: int,
     bytes: int,
     visits: int,
-    audit: mut[audit] int,
+    audit: mut['audit] int,
 }
 pub enum Refusal { VisitLimit, ByteOverflow }
 
-impl[origin audit] Counter[origin audit] {
-    pub fn new(limit: int, audit: mut[audit] int) -> Self {
+impl['audit] Counter['audit] {
+    pub fn new(limit: int, audit: mut['audit] int) -> Self {
         assert(limit >= 0)
         Self { limit, bytes: 0, visits: 0, audit }
     }
@@ -27,15 +27,15 @@ impl[origin audit] Counter[origin audit] {
     pub fn totals(self: ref Self) -> (int, int) { (self.visits, self.bytes) }
 }
 
-impl[origin audit] Drop for Counter[origin audit] {
-    fn drop(self: mut Self) { deref self.audit += 1 }
+impl['audit] Drop for Counter['audit] {
+    fn drop(self: mut Self) { self.audit.* += 1 }
 }
 
-impl[origin audit] host.Handler for Counter[origin audit] {
-    type Error[origin input] = host.OpenRefusal[origin input]
+impl['audit] host.Handler for Counter['audit] {
+    type Error['input] = host.OpenRefusal['input]
 
-    fn handle[origin input](self: mut Self, event: ByteView[origin input])
-        -> Result[void, Self.Error[origin input]] {
+    fn handle['input](self: mut Self, event: ByteView['input])
+        -> Result[void, Self.Error['input]] {
         self.observe(event).map_err(fn(cause) {
             match cause {
                 .VisitLimit => host.OpenRefusal.VisitLimit,

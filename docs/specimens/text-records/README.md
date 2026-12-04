@@ -1,10 +1,8 @@
 # Owned text, borrowed queries, and report edits
 
-**Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro),
-[document/lib.vro](document/lib.vro) and [index/lib.vro](index/lib.vro) with the
-[chosen text contract](../../spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text).
-This is a separate UTF-8 workload, not a change to the runnable records example or
-the comparison corpus's ASCII protocol.
+**Design-only source.** Start with the [driver](main.vro), [document owner](document/lib.vro),
+and [borrowed index](index/lib.vro).
+[Text API](../../stdlib.md#stdtext)
 
 ## Document and caller
 
@@ -113,18 +111,17 @@ their own recorded native routes.
 [The preview caller](preview.vro) passes a filtered document iterator to a
 helper that pulls two rows. It keeps `info` and `warn` without scanning the
 remaining match or collecting all rows. The factory borrows `level` from an
-editable query buffer. Its opaque return lists **both** origins, but `Item`
-is `RowView[origin doc]`: the rows borrow the document, not the query or the
-iterator's local state. The factory checks independent origins; it cannot
-substitute query text into a row that promises the document's origin.
+editable query buffer. Its `opaque[..]` return captures both `'doc` and
+`'query`. The item equation `Item = RowView['doc]` ties yielded rows to
+the document.
 
 After the preview block ends, the caller can append to the query even while
 both rows remain live. Extracting the two pulls leaves that behavior intact.
 Moving the append before the second pull of a borrowed preview would conflict
 with the retained query. The `matching_snapshot` alternative copies just the
 key when it builds the filter, so callers can edit the query and still step
-that preview using the original key. Its opaque result excludes the query
-origin, and allocating the copy can fail. There is no implicit copy.
+that preview using the original key. Its `opaque['doc]` result captures only
+the document binder. Allocating the key copy can fail.
 
 Recovering the document's bytes is different: it must wait until the last use
 of each row. Copying one value lets the caller edit the recovered bytes while
@@ -196,7 +193,7 @@ that refusal without another validation pass.
 
 render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
 observer, then appends further text. The driver retains only the totals: two calls, 19 bytes
-and 16 scalars. A fresh higher-ranked prefix origin prevents the callback's fixed
+and 16 scalars. A fresh higher-ranked prefix borrow prevents the callback's fixed
 state or error E from retaining those views, including in delayed cleanup.
 Invocation cleanup ends before the next edit. render supplies a no-op observer for
 the ordinary complete-report path; no formatting framework or streaming state machine
@@ -233,7 +230,7 @@ uses its own current backing and preserves the existing no-overlapping-view rule
 No borrowed output descriptor survives growth; offsets are ordinary ints, not
 owner-identity tokens, snapshots or permissions for later destructive edits.
 
-The [standard API contract](../../spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text) owns validation,
+The [standard text API](../../stdlib.md#stdtext) owns validation,
 reservation, refusal and complexity. within_failures keeps a pure error across later
 editing and tests bounds before scalar boundaries, including empty ranges.
 within_spare_capacity reserves additional bytes on the initialized TextBuilder

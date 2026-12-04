@@ -79,7 +79,7 @@ pub fn equal(left: ByteView, right: ByteView) -> bool {
 }
 
 @derive(Copy)
-pub struct RowView[origin doc] { pub key: TextView[origin doc], pub value: TextView[origin doc] }
+pub struct RowView['doc] { pub key: TextView['doc], pub value: TextView['doc] }
 
 pub struct Document { source: text.TextBuilder, lines: List[Line] }
 
@@ -100,8 +100,8 @@ impl Document {
         Ok(Self { source, lines })
     }
 
-    pub fn find[origin doc, origin key](self: ref[doc] Self, key: TextView[origin key])
-        -> Option[TextView[origin doc]] {
+    pub fn find['doc, 'key](self: ref['doc] Self, key: TextView['key])
+        -> Option[TextView['doc]] {
         let input = self.source.as_bytes()
         for index in 0..self.lines.len() {
             let line = ref self.lines[index]
@@ -112,22 +112,22 @@ impl Document {
         None
     }
 
-    pub fn rows[origin doc](self: ref[doc] Self) -> Rows[origin doc] {
+    pub fn rows['doc](self: ref['doc] Self) -> Rows['doc] {
         Rows { source: self.source.view(), lines: self.lines.view(), cursor: 0 }
     }
 
     pub fn into_bytes(self: Self) -> Bytes { self.source.into_bytes() }
 }
 
-pub fn lookup[origin doc, origin key](document: ref[doc] Document, key: TextView[origin key])
-    -> Option[TextView[origin doc]] {
+pub fn lookup['doc, 'key](document: ref['doc] Document, key: TextView['key])
+    -> Option[TextView['doc]] {
     document.find(key)
 }
 
-pub struct Rows[origin doc] { source: TextView[origin doc], lines: ref[doc] Slice[Line], cursor: int }
+pub struct Rows['doc] { source: TextView['doc], lines: ref['doc] Slice[Line], cursor: int }
 
-impl[origin doc] Iterator for Rows[origin doc] {
-    type Item = RowView[origin doc]
+impl['doc] Iterator for Rows['doc] {
+    type Item = RowView['doc]
 
     fn next(self: mut Self) -> Option[Self.Item] {
         if self.cursor == self.lines.len() { return None }

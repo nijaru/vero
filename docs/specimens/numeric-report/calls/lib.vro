@@ -42,21 +42,21 @@ pub fn expect_sum(value: u64) -> opaque fn(destination: mut totals.Totals) -> bo
     fn[value](destination: mut totals.Totals) -> bool { destination.sum == value }
 }
 
-fn commit[origin counter](destination: mut totals.Totals,
-    token: operators.Number[origin counter], amount: u64) -> Result[void, NumericError] {
+fn commit['counter](destination: mut totals.Totals,
+    token: operators.Number['counter], amount: u64) -> Result[void, NumericError] {
     let amount = token.value.try_add(amount)?
     add_into(destination, amount)
 }
 
-struct OnDrop[origin state, origin drops] {
-    target: mut[state] totals.Totals,
-    drops: mut[drops] int,
+struct OnDrop['state, 'drops] {
+    target: mut['state] totals.Totals,
+    drops: mut['drops] int,
 }
 
-impl[origin state, origin drops] Drop for OnDrop[origin state, origin drops] {
+impl['state, 'drops] Drop for OnDrop['state, 'drops] {
     fn drop(self: mut Self) -> void {
         self.target.count = self.target.count + 1
-        deref self.drops = deref self.drops + 1
+        self.drops.* = self.drops.* + 1
     }
 }
 
@@ -65,16 +65,16 @@ fn refuse[T]() -> Result[T, NumericError] { Err(NumericError.Overflow) }
 pub fn interrupted(target: mut totals.Totals, number_drops: mut int,
     guard_drops: mut int, trace: mut Trace) -> Result[void, NumericError] {
     var guard = OnDrop { target, drops: guard_drops }
-    commit(destination: mut deref guard.target,
-        token: trace.mark(1, operators.Number.new(9, mut deref number_drops)),
+    commit(destination: mut guard.target.*,
+        token: trace.mark(1, operators.Number.new(9, mut number_drops.*)),
         amount: trace.mark(2, refuse())?)
 }
 
 pub fn abandoned_callable(held_drops: mut int, first_drops: mut int,
     trace: mut Trace) -> Result[u64, NumericError] {
     let held = operators.Number.new(7, held_drops)
-    let release = for[origin a, origin b] consume fn[held](
-        first: operators.Number[origin a], second: operators.Number[origin b]) -> u64 {
+    let release = for['a, 'b] consume fn[held](
+        first: operators.Number['a], second: operators.Number['b]) -> u64 {
         first.value + second.value + held.value
     }
     Ok(release(first: trace.mark(1, operators.Number.new(19, first_drops)),

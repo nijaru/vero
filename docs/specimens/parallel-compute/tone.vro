@@ -15,11 +15,13 @@ portable fn adjust(pixel: u8, tone: Tone) -> u8 {
     if lifted > tone.ceiling { tone.ceiling } else { lifted }
 }
 
+pub fn tone_transform(tone: Tone) -> opaque (portable fn(u8) -> u8 + Transfer) {
+    portable fn[tone](pixel: u8) { adjust(pixel, tone) }
+}
+
 pub fn render(on: compute.Target, pixels: ref Slice[u8], tone: Tone)
     -> Result[List[u8], ComputeError] {
-    compute.map_to_host(on, pixels, portable fn[tone](pixel: u8) -> u8 {
-        adjust(pixel, tone)
-    })
+    compute.map_to_host(on, pixels, tone_transform(tone))
 }
 
 pub fn check(on: compute.Target) -> Result[bool, ComputeError] {

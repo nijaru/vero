@@ -34,7 +34,7 @@ impl[T] Bounded[T] {
 
     pub fn items(self: ref Self) -> ref List[T] { ref self.items }
 
-    pub fn view_mut[origin s](self: mut[s] Self) -> mut[s] Slice[T] {
+    pub fn view_mut['s](self: mut['s] Self) -> mut['s] Slice[T] {
         self.items.view_mut()
     }
 

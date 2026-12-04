@@ -2,7 +2,7 @@
 
 import std.ops
 
-pub fn lower_bound[origin data, T, K, C](data: ref[data] Slice[T], key: ref K, var compare: C)
+pub fn lower_bound['data, T, K, C](data: ref['data] Slice[T], key: ref K, var compare: C)
     -> int
 where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
     try_lower_bound(data, key,
@@ -11,7 +11,7 @@ where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
         })?
 }
 
-pub fn try_lower_bound[origin data, T, K, C, E](data: ref[data] Slice[T], key: ref K, var compare: C)
+pub fn try_lower_bound['data, T, K, C, E](data: ref['data] Slice[T], key: ref K, var compare: C)
     -> Result[int, E]
 where C: mut fn(left: ref T, right: ref K) -> Result[ops.Ordering, E] {
     var low: int = 0

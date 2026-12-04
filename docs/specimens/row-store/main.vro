@@ -55,8 +55,8 @@ fn fallible_collection(retry: bool) -> bool {
     if let Err(_) = items.try_reserve(2) { return false }
     items.push(item)
     var resumed: int = 0
-    let items = fold.run(remaining, items, fn[mut resumed](state, item) {
-        deref resumed += 1
+    let items = fold.run(remaining, items, fn[resumed = mut resumed](state, item) {
+        resumed.* += 1
         state.push(item)
     })
     var valid = held and resumed == 1 and items.len() == 3
@@ -112,9 +112,9 @@ fn retained_after_iterator_cleanup() -> bool {
     let (first, second) = cursor.take_two(iterator).unwrap()
 
     calls += 1
-    deref first = deref first + 10
-    deref second = deref second + 20
-    let sum = deref first + deref second
+    first.* = first.* + 10
+    second.* = second.* + 20
+    let sum = first.* + second.*
     let _ = first
     let _ = second
 
@@ -167,8 +167,8 @@ fn occupied_slots() -> bool {
 fn fallible_array() -> bool {
     var drops: Array[int, 3] = [0; 3]
     var counters = cursor.Elements.new(drops.view_mut())
-    let result = Array[watch.Watched[origin _, int], 3].try_from_fn(
-        fn [mut counters](index: int) {
+    let result = Array[watch.Watched['_, int], 3].try_from_fn(
+        fn[mut counters](index: int) {
             let item = watch.Watched.new(index, counters.next().unwrap())
             if index == 2 {
                 return Err(store.Refused { item, cause: store.Cause.Policy })
@@ -191,8 +191,8 @@ fn fallible_array() -> bool {
 fn empty_factory() -> bool {
     var drops: int = 0
     let saved = Some(watch.Watched.new(7, mut drops))
-    let empty = Array[watch.Watched[origin _, i64], 0].from_fn(
-        fn [var saved](_index: int) { replace(mut saved, None).unwrap() })
+    let empty = Array[watch.Watched['_, i64], 0].from_fn(
+        fn[var saved](_index: int) { replace(mut saved, None).unwrap() })
     let _ = empty
 
     drops == 1

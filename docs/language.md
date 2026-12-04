@@ -1,9 +1,10 @@
 # Implemented language subset
 
-**The compiler is partway through the value/reference migration.** The accepted
-[value/reference design](core-design.md) includes contracts not yet implemented.
-This reference describes current compiler behavior; design acceptance alone does
-not establish compiler support.
+> **V1 prototype status.** Compiler implementation is paused while the
+> [V2 design](spec/README.md) finalizes.
+
+This reference describes the implemented subset of the V1 prototype. The
+[V2 specification](spec/README.md) defines the selected language design.
 [Roadmap](roadmap.md) owns replacement order; [conformance](conformance.md) owns exact
 qualified source/platform checkpoints. Both the language and its APIs are unstable.
 
@@ -3275,7 +3276,7 @@ none is qualified merely by those design edits.
 The accepted migration replaces, rather than completes, the prior nonowning read-mode
 proposal.
 
-The 2026-11-16 [design corrections](core-design.md) also select bounded Array/List
+The 2026-11-16 [design corrections](spec/README.md) also select bounded Array/List
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not

@@ -10,18 +10,24 @@ fn save[P](selected: P) -> Saved[P] { Saved { selected } }
 
 fn fork[P: Copy](selected: P) -> (P, P) { (selected, selected) }
 
-# The trait declares a reference result; a helper can name its origin directly.
+# The trait declares a reference result; a helper can name its validity explicitly.
 trait Field { fn minimum(self: ref Self) -> ref i64 }
 impl Field for factory.Threshold {
     fn minimum(self) { ref self.minimum }
 }
-fn field_view[origin a, F: Field](source: ref[a] F) -> ref[a] i64 {
+fn field_view['a, F: Field](source: ref['a] F) -> ref['a] i64 {
     Field.minimum(source)
 }
 
-struct HeldView[origin a] { view: ByteView[origin a] }
+fn select_live['a, T: Predicate](source: ref['a] T, label: ByteView)
+    -> opaque['a, T] fn(i64) -> bool {
+    let enabled = label.len() > 0
+    fn[source, enabled](value) { enabled and source.includes(value) }
+}
 
-fn hold_view[origin a, C](source: ref[a] C) -> HeldView[origin a]
+struct HeldView['a] { view: ByteView['a] }
+
+fn hold_view['a, C](source: ref['a] C) -> HeldView['a]
 where C: fn() -> ByteView {
     HeldView { view: source() }
 }
@@ -84,9 +90,12 @@ pub fn check() -> bool {
     let _ = live
     threshold.minimum = 8
     let field = field_view(ref threshold)
-    if deref field != 8 { return false }
+    if field.* != 8 { return false }
     let _ = field
-    let updated = save_live(ref threshold)
+    let updated = {
+        let label = [b'x']
+        save(select_live(ref threshold, label.view()))
+    }
     let changed = not updated.selected(7) and updated.selected(8)
     let _ = updated
 

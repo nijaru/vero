@@ -4,14 +4,14 @@ import "host"
 import "providers/counter"
 import "providers/gate"
 
-enum Route[origin audit] { Count(counter.Counter[origin audit]), Gate(gate.Gate) }
-enum RouteError[origin input] { Count(counter.Refusal), Gate(gate.Refusal[origin input]) }
+enum Route['audit] { Count(counter.Counter['audit]), Gate(gate.Gate) }
+enum RouteError['input] { Count(counter.Refusal), Gate(gate.Refusal['input]) }
 
-impl[origin audit] host.Handler for Route[origin audit] {
-    type Error[origin input] = RouteError[origin input]
+impl['audit] host.Handler for Route['audit] {
+    type Error['input] = RouteError['input]
 
-    fn handle[origin input](self: mut Self, event: ByteView[origin input])
-        -> Result[void, Self.Error[origin input]] {
+    fn handle['input](self: mut Self, event: ByteView['input])
+        -> Result[void, Self.Error['input]] {
         match self {
             .Count(handler) => handler.observe(event).map_err(.Count),
             .Gate(handler) => handler.check(event).map_err(.Gate),

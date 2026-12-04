@@ -69,7 +69,7 @@ the environment, not every effect the callback may have.
 A helper taking `keep: mut P` can pass bare `keep` to a known `mut P` input,
 but not twice to a generic value input: the first value call would move the
 descriptor. [The predecoded batch](batches.vro) reuses one descriptor
-by passing `mut deref continuing` on both calls. Row-two overflow keeps the
+by passing `mut continuing.*` on both calls. Row-two overflow keeps the
 slot spent and leaves the other plan untouched; the next primary batch is
 rejected by the original exhausted plan. The same policy does not have to be
 returned in both result arms. [Rust, Mojo, and Gleam controls](../../../../comparisons/probes/policies/README.md#interleaved-batches-after-sum-refusal)
@@ -81,7 +81,7 @@ and explicit immutable state respectively.
 - [load.vro](load.vro): load_document returns the actual Document. InputError
   distinguishes bounded filesystem failure from rejected records, whose error
   owns the actual input bytes. The 1 MiB limit uses Core's
-  [filesystem contract](../../../spec/07-numerics-and-text.md#io-and-formatting), not
+  [filesystem contract](../../../stdlib.md#files-and-standard-streams), not
   an assumed runtime implementation. load_summary remains a small threshold-only
   convenience; it drops the document on success and returns it on summary failure.
 - [summary.vro](summary.vro): summarize borrows the document, parses in encounter
@@ -157,7 +157,7 @@ to encode exactly `count: 1\nsum: 25\n`, once, into bounded inline storage.
 It then pairs the encoded owner, cursor, and actual live writer. Fallible
 encoding happens **before** this pairing, so an encoding refusal doesn't
 acquire or dispose of the writer. Sending needs only
-[`io.ProgressWrite`](../../../spec/07-numerics-and-text.md#exact-write-progress),
+[`io.ProgressWrite`](../../../stdlib.md#exact-write-progress),
 not a flush method. The ordinary `main` still uses the simpler write interface.
 
 | Control | Required observation |
@@ -255,7 +255,7 @@ itself must be retained.
 | `show_twice("left", "right", sep: "/")` in [calls.vro](calls.vro) | Both spreads preserve the elements and emit `left/right\nleft/right\n` to stdout; the suffix does not become a third element. |
 | `empty_pack` | Empty `end` makes no call; nonempty `end` attempts one write and returns the sink's refusal. |
 
-These are source-level expectations under the [presentation contract](../../../spec/07-numerics-and-text.md#text-presentation-and-exact-output), not compiler or native evidence. The [runnable text-to-byte control](../../../../comparisons/probes/text-write/README.md)
+These are source-level expectations under the [presentation contract](../../../stdlib.md#printing), not compiler or native evidence. The [runnable text-to-byte control](../../../../comparisons/probes/text-write/README.md)
 uses one nominal port to exercise the boundary: its write refusal leaves `[` and
 only the first byte of `é`, without extending the label's loan. It does not
 implement `print_to`. Use the existing encoded-report variant when an accepted
@@ -322,10 +322,14 @@ supplies the constant scale, not a type argument or executable preparation. To
 choose a policy at runtime, select wrappers of the same complete signature after
 each wrapper has chosen its policy; a common signature does not recover omission.
 
-These are source expectations, not execution evidence. See the
-[standalone controls](../../../design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).
+These cases apply the
+[generic and default-argument rules](../../../spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults).
 
 ## Factory and cache observations
+
+`make_selector` captures all declaration binders with `opaque[..]`.
+`SnapshotMaker.call` uses `opaque[T]` so the stored selector can outlive
+the maker's receiver borrow.
 
 If `cache_shapes()` succeeds, the scalar cache installs two unrelated callable
 types and its hook runs twice. The affine cache also installs twice on the

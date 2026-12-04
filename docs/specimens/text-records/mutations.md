@@ -14,7 +14,7 @@ outcomes, not results from the current compiler.
   Compare values from the returned rows, and retain the index's explicit eight-row
   construction limit rather than claiming equivalence for all document sizes.
 - Extract exact byte comparison and input slicing into helpers accepting Copy views
-  by value, with explicit data-origin outputs where returned. Do not add a reference
+  by value, with explicit document-backed outputs where returned. Do not add a reference
   to a descriptor slot or a hidden independent copy.
 - Copy a found TextView descriptor and keep the copy after discarding the original.
 - Give the resumable report and a deferred reader independent owners: take
@@ -68,9 +68,8 @@ outcomes, not results from the current compiler.
   wrapping the view in Err. A detached owned capture is different.
 - Treat RenderError[never] as wholly uninhabited and extract render with `?` in a
   plain-returning function. Missing and Allocation still require a Result destination.
-- Dereference writer inside the `[mut writer]` capture. That name binds the Memory
-  target place; pass `mut writer`, not `mut deref writer`. A plain descriptor binding
-  would be a different interface.
+- Try `mut writer.*` inside the `[mut writer]` capture. Reject because the
+  capture binds the Memory place itself. Borrow it with `mut writer`.
 - Keep an unrefined validation Result that may contain a successful input view, mutate
   the input owner, then inspect that result. Selecting Err is what exposes the pure,
   nonborrowing Utf8Error payload; an unknown tag does not erase the success loan.
@@ -108,7 +107,7 @@ outcomes, not results from the current compiler.
 - Use another text owner's coordinates or stale offsets. They select the current input
   under bounds/boundary checks, not an owner-identity or Unicode/grapheme proof.
 - Retain an observed prefix beyond its invocation in continuing callback state,
-  a stored closure or delayed Drop. The fresh input origin cannot escape into fixed P;
+  a stored closure or delayed Drop. The fresh input loan cannot escape into fixed `P`;
   invocation-local guards may still inspect it before returning. Explicit independent
   Text copies or scalar counts are different.
 - Refuse growth after the first observer call. Its counters remain changed, no
@@ -164,7 +163,7 @@ outcomes, not results from the current compiler.
 ## Ordering and indexed lookup
 
 - Retain a RowView across another next call or iterator destruction. Its document
-  origin remains, not a loan into reusable iterator storage. A receiver-bound item
+  loan remains tied to the document. A receiver-bound item
   would be a different lending interface, not equivalent helper extraction.
 - Add a custom IntoIterator for Rows after implementing Iterator. It overlaps the
   standard self-conversion blanket and rejects. A wrapper is needed for a distinct
@@ -190,7 +189,7 @@ outcomes, not results from the current compiler.
   progress for returning calls and preserves owners, but sorted/search meaning is
   not promised. Do not use purity/transitivity as backend assumptions.
 - Replace the final shared Slice.get with explicitly checked indexing. Preserve
-  the same data-origin result and comparison count; neither form borrows the local
+  the same document-backed result and comparison count; neither form borrows the local
   reference slot. Shared/exclusive getters borrow the sequence referent; using a
   continuing stored exclusive reference still retains its actual outer storage lease.
 - Keep a generic ref RowView across index destruction. It still borrows metadata;

@@ -92,7 +92,7 @@ pub fn reentrant_cleanup() -> bool {
     trace.count == 4
 }
 
-fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {
+fn recover_actual[T: 'static](value: Shared[T]) -> Result[T, Shared[T]] {
     value.try_unwrap()
 }
 

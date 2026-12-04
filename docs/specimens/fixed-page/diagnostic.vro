@@ -32,7 +32,7 @@ fn diagnostic_case() -> bool {
         10, 0, 0, 0, 0, 0,
     ]
     var miss = fn(_page: ref Page) { false }
-    let Err(failure) = find_page(bytes.view(image.view()), mut miss) else { return false }
+    let Err(failure) = find_page(image.view(), mut miss) else { return false }
     let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag(found))) = failure.cause
         else { return false }
     let diagnostic = BadTagDiagnostic { offset: failure.offset, found }

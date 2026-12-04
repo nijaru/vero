@@ -3,19 +3,19 @@
 import std.io
 import std.cell
 
-struct ObservedPath[origin path, origin counter] {
-    text: TextView[origin path],
-    calls: ref[counter] cell.BorrowCell[int],
+struct ObservedPath['path, 'counter] {
+    text: TextView['path],
+    calls: ref['counter] cell.BorrowCell[int],
 }
 
 trait PathSource {
-    fn path_view[origin p](self: ref[p] Self) -> TextView[origin p]
+    fn path_view['p](self: ref['p] Self) -> TextView['p]
 }
 
-impl[origin path, origin counter] PathSource for ObservedPath[origin path, origin counter] {
-    fn path_view[origin p](self: ref[p] Self) -> TextView[origin p] {
+impl['path, 'counter] PathSource for ObservedPath['path, 'counter] {
+    fn path_view['p](self: ref['p] Self) -> TextView['p] {
         var writer = self.calls.try_borrow_mut().unwrap()
-        deref writer.get_mut() += 1
+        writer.get_mut().* += 1
         self.text
     }
 }
@@ -34,5 +34,5 @@ fn filesystem_input_controls() -> bool {
     }
     let Err(IoError.InvalidPath) = result else { return false }
     let reader = calls.try_borrow().unwrap()
-    deref reader.get() == 1
+    reader.get().* == 1
 }

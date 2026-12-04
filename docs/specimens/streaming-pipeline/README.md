@@ -1,10 +1,8 @@
 # Borrowed-buffer pipeline stress test
 
-**Design-only source, not runnable or compiler-qualified.** This stresses the
-[chosen core](../../core-design.md) with complete libraries and failure paths, not
-a feature showcase or a second specification. No `vero check/run` command is currently
-expected to succeed. Composition failures may reopen the core; expected outcomes must
-not be weakened merely to fit the compiler.
+**Design-only source.** This pipeline exercises the
+[V2 specification](../../spec/README.md) with borrowed frames, fallible insertion,
+short writes, and explicit completion.
 
 ## Read the program
 
@@ -37,16 +35,21 @@ The concrete writer and frame/source implementations use
 Their omitted results keep the same error/progress types and origin-indexed item
 families; no body inference chooses a more convenient owning or static result.
 
-The processor's loop acquires one item, calls `process_frame` with a shared borrow,
-finishes the item, then propagates the saved outcome. The helper decodes once and
-returns a checksum contribution or the actual error, neither borrowing the frame.
-The payload is still live through both accounting calls. Filter rejection contributes
-zero; the item still finishes before the next read. Exhaustion is distinct from a
-read failure, which occurs before there is an item to finish. Each `Source` supplies
-its own error type. The processor and collector preserve it in their `Read` case;
-only `Framed` selects the scratch
-buffer and truncation errors. Neither consumer needs to know that a source uses
-a buffer. The [inline table source](table/lib.vro) exercises the other end of that
+The processor registers `defer { item.finish() }` after acquiring each item and
+uses `?` directly on `process_frame`. Registration leaves the item available
+for decoding and both accounting calls. The helper returns a checksum or an
+error independent of the frame, so cleanup can release the item before the next
+read or before the error reaches the caller.
+[Late-use defer](../../spec/04-control-and-errors.md#late-use-lexical-defer) also
+covers filter rejection, which contributes zero.
+
+`process` keeps `S` and `W` named for its error and buffered output types.
+It uses `mut some store.Store[store.Row]` for the target and inline callable
+bounds for accounting and selection.
+[Inline bounded parameters](../../spec/05-generics-and-traits.md#inline-bounded-parameters)
+
+Each `Source` supplies its own error type, preserved by both consumers in
+`Read`. The [inline table source](table/lib.vro) exercises the other end of that
 interface: it yields owned two-byte records and has `Error = never`. The same
 processor filters the first record and writes the second without an adapter or
 scratch pool. This makes reading from the table infallible, not processing it:
@@ -80,9 +83,9 @@ Capture construction and invocation access remain distinct. The run adapter owns
 its acquired descriptors, not Processor storage; no whole-Self acquisition occurs
 while a frame survives.
 
-This concrete path needs no Work wrapper or split factory. The separate [opaque Parts
-witness](../../design-witnesses.md#numeric-layout-and-authoring-checks) still qualifies
-public decomposition when callers cannot see an owner's fields.
+For an open abstraction across a trait boundary, the
+[region rules](../../spec/02-ownership-and-borrowing.md#region-rules) describe
+returning a record of borrowed facet handles.
 
 Checkout removes the actual buffer from the pool. Only an explicit release puts
 it back; dropping a lease or frame leaves the pool empty. Release makes the pool
@@ -136,7 +139,7 @@ The collection error distinguishes the stage that still owns the current work:
 | Error | Current work retained | Caller recovery boundary |
 |---|---|---|
 | Read(cause) | No acquired candidate | No generic retry promise; the concrete `Framed` source leaves its cursor at the length prefix |
-| Parse { item, cause } | Actual opaque S.Item[origin s] | Inspect the current candidate; its source/storage loans remain until it and any retained views end |
+| Parse { item, cause } | Actual opaque S.Item['s] | Inspect the current candidate; its source/storage loans remain until it and any retained views end |
 | Own { item, cause } | Actual candidate, no partial owned row | Retry copying that candidate without calling next again, or finish it to continue |
 | Insert(error) | Exactly what the fixed E retains | The concrete Refused[Row] carries an independent row; arbitrary E need not |
 
@@ -166,11 +169,8 @@ Both overwrite the recycled buffer through a fresh lease after source cleanup, r
 owned payloads. Direct scratch observations follow disposal of that lease and pool.
 The deterministic Parse and Policy paths do not exercise Own's native allocator
 refusal; that branch still needs injected native allocation failure and checking of
-actual candidate/prefix preservation. The terminal processor is simpler when no
-candidate needs to escape. A one-shot callback could also hold the outcome across
-finish, but the named helper keeps the work and completion separate without a
-capture list. Unconditional release would consume the candidate the collector
-promises to return.
+actual candidate/prefix preservation. The collector finishes only candidates
+whose ownership does not escape in an error.
 
 ## Completion policy
 
@@ -202,7 +202,7 @@ an exception/transaction mechanism or implicit error conversion.
 Retrying the returned buffer cannot recover the destroyed success value. An
 application requiring both completion retry and that actual value must choose an
 explicit retained-result policy. [retained/lib.vro](retained/lib.vro) implements the
-[witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result)
+[completion contract](../../spec/04-control-and-errors.md#explicit-external-completion)
 with an ordinary Pending owning both U and FinishError. Its lexical handler moves
 value into Pending only on failure; success moves it into Completed. `retry`
 attempts only completion and replaces the old diagnostic with the new outcome.
@@ -254,7 +254,7 @@ The source relies on ordinary accepted standard operations rather than implement
 allocation or raw slice formation here:
 
 - Array/list/slice indexing, view/view_mut, len, slice, empty construction and fallible
-  list insertion follow [the container contract](../../spec/03-data-and-containers.md).
+  list insertion follow [the container contract](../../stdlib.md#stdcollections).
 - `replace` moves the initialized old owner; it does not destroy it or permit acquiring
   an otherwise suspended value. Direct-call reservations retain
   the core's capture/activation/cancellation distinction.
@@ -270,7 +270,7 @@ Pool, lender, filter, mutable callback, refusal ownership, buffering and complet
 are not left behind an abstract boundary. Source and the local Writer are ordinary traits; the specimen supplies concrete
 implementations. The local Writer combines progress and flush with fixed error
 types for these fault controls; it is not the standard `io.Write` or
-[`io.ProgressWrite`](../../spec/04-control-and-errors.md#explicit-external-completion).
+[`io.ProgressWrite`](../../stdlib.md#exact-write-progress).
 When PrefixError offers its inner writer one byte, a reported count of two traps
 before translation even if two would fit the outer input. Standard allocation/slice primitives
 are the trusted boundary, not a second interpreter or inferred private-body authority.
@@ -322,7 +322,7 @@ competing borrowed input requires a named carried-result relation. Independently
 valid shared data can instead use an explicit data origin; defaults never consult
 the body.
 
-Additional risks are fixed-origin callback substitution and cleanup that tries to
+Additional risks are substitution with a fixed-lifetime callback and cleanup that tries to
 reinstall a suspended parent. Returning a ready borrowed descriptor to a pool is
 legal and retains its backing loan. Physically safe suspended relocation still
 rejects, deliberately. The mutations distinguish these cases.

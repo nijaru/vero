@@ -39,7 +39,7 @@ The increment literal mutates only the target of its `slot: mut int` parameter,
 so its empty environment remains shared-callable. Callers write `mut parameter`
 for an owned slot; forwarding an existing exclusive descriptor to that same
 known input implicitly reborrows it. Matching `mut number` lends its `Some(item)`
-payload by reference; `deref item` writes the integer.
+payload by reference; `item.*` writes the integer.
 
 Without a capture list, checked operations infer shared borrowing, exclusive borrowing
 or actual affine ownership demand. Inspection no longer takes ownership merely because
@@ -85,22 +85,22 @@ Only this case needs an owning receiver name. finish infers owning invocation fr
 moving its guard. consuming_cleanup explicitly forces consuming invocation even
 though its body only reads; construction already transferred the affine guard.
 
-external_view and external_labeled write ByteView without origin names inside the
-literal. Expected public bounds preserve their fixed external-data relationships;
-annotations must not tie results to metadata. bounded_viewer similarly states the
-receiver/result relation once despite its unrelated Limits input.
+`external_view` and `external_labeled` use `opaque[..]` to capture their
+external data binder. The closure literals infer that relationship from
+the result contract. `bounded_viewer` ties its returned view to the
+receiver, independently of the `Limits` input.
 
 ## Trait factories
 
 Predicate's borrowed factory duplicates its shared input descriptor, not Self or
-the parameter slot. Its output lists `origin view, Self`, retaining the actual
+the parameter slot. Its `opaque[..]` result captures `'view` and `Self`, retaining the actual
 borrow without imposing Sized Self. The consumer ends the first selector before
 changing threshold from 4 to 8, then observes rejection at 7 and acceptance at 8.
 
 SelectorFactory's owning `make` returns scalar snapshots. The free generic
 `both` helper owns the two outputs, then borrows them under their public shared-call
 contracts. A threshold of 4 combined with [2,6) accepts 4 and 5. This helper declares
-`opaque[F, G]` on a free function; a trait method's opaque result cannot depend on
+`opaque[..]` on a free function; a trait method's opaque result cannot depend on
 a method type parameter.
 
 Two Interval calls share a result type despite differing runtime limits. At 5 and 9,
@@ -110,11 +110,12 @@ have distinct opaque results despite the same callable signature. The concrete
 `Threshold.make_copyable` entry point publishes Copy; the trait requirement does
 not, and neither does Interval's implementation merely because its captures are scalars.
 
-`save[P]` and `fork[P: Copy]` take the selected callable itself, with no applied
-output query. The same storage helper retains a borrowed predicate until its
-last use, then the caller can change the threshold. `field_view` names the
-method's declared receiver/result relationship as `ref[a] i64`; `hold_view` names
-the environment view as `ByteView[origin a]`. HeldView must end before its Bytes-owning
+`save[P]` and `fork[P: Copy]` take the selected callable itself. The stored
+predicate borrows the threshold through its last use. `select_live` returns
+`opaque['a, T]`: it keeps the predicate borrow and reads the label length
+up front, allowing the label's local array to end before invocation. `field_view` names the
+method's declared receiver/result relationship as `ref['a] i64`; `hold_view` names
+the environment view as `ByteView['a]`. HeldView must end before its Bytes-owning
 viewer. That viewer receives the buffer from TextBuilder, without assuming
 infallible extraction from managed Text. The setup uses hosted append; the
 admission example's budget refusal still returns the actual callback and its data.
@@ -128,7 +129,7 @@ is then wrapped into the outer OutputError by the ordinary helper; no nonlocal
 return is inferred to remove braces. Name the helper's result when caller code
 must continue afterward.
 
-Both callback parameters use `name: mut T`. Inner `[writer = mut deref writer]`
+Both callback parameters use `name: mut T`. Inner `[writer = mut writer.*]`
 explicitly captures a child of the writer target, not the Buffered value or the
 outer descriptor slot. `write_all(writer, ...)` reborrows that child at each call.
 Its loan ends before output completion. Scratch is helper-owned; its higher-ranked

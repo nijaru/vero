@@ -15,6 +15,20 @@ checked interior storage and reentrant resource cleanup through ordinary helpers
 comparator; [audit/lib.vro](audit/lib.vro) forwards any result without interpreting it.
 All callers share the driver, not a separate test protocol.
 
+## Third-party library wrapper parity
+
+[The wrapper module](wrappers/lib.vro) publishes three guarantees using
+ordinary library declarations.
+
+| Wrapper | What the caller can rely on |
+|---|---|
+| `push_or_return` | `ensures` forwards retention on `.Ok` and returns the actual refused item on `.Err`. After ending that item's loan, the caller can read its backing while the list stays live. |
+| `split_halves` | `ensures` forwards the disjointness of the two slice views. The caller writes through both and keeps both views live. |
+| `placed_transform` | `opaque[..]` carries the input callable type and publishes `Transfer` alongside its portable callable bound. The caller passes it to `compute.map_to_host`. |
+
+[Public proof forwarding](../../spec/05-generics-and-traits.md#public-proof-forwarding)
+and [standard-library contracts](../../stdlib.md).
+
 ## Start with ordinary sort and search
 
 Read `search_and_sort` and `find_sorted` in [main.vro](main.vro) first. The caller
@@ -43,7 +57,7 @@ the view or a result is still in use rejects
 with B002. The view requires consistent keys while in use; borrow checking
 alone does not prove that a callback always returns the same key.
 
-In Rust 1.100.1, [`sort_by_key`](https://doc.rust-lang.org/1.100.1/src/alloc/slice.rs.html#247-254)
+In Rust 1.100.1, [`sort_by_key`](https://doc.rust-lang.org/stable/std/primitive.slice.html#method.sort_by_key)
 returns a fixed `K` from `FnMut(&T) -> K`. Passing `Job::title` (whose borrowed
 result depends on the invocation's input lifetime) rejects; `sort_by` can
 compare two such borrows directly. The [matched Rust wrapper](../../../comparisons/rust/controls/job_queue.rs)
@@ -62,9 +76,9 @@ The [design-only queue refactor](projected_queue.vro) uses one [sorted view](ord
 for a title (`Text`) and a rank (`priority` plus team bytes borrowed from a
 local table). Callers pass `title` or `rank` as an ordinary function and
 supply the key ordering once. The generic library names the relationship in
-`Key[T, K]`: each projection returns `ref[a] K` for the row's current borrow
-`a`. The input supplies `T: origin a`; for an arbitrary result key type, the
-extra `K: origin a` belongs on the callback binder. `K: origin data` at the
+`Key[T, K]`: each projection returns `ref['a] K` for the row's current borrow
+`a`. The input supplies `T: 'a`; for an arbitrary result key type, the
+extra `K: 'a` belongs on the callback binder. `K: 'data` at the
 sort and lookup boundaries proves key validity for their shorter row
 borrows. It doesn't keep those borrows live across swaps, or require a
 `static` key. In the caller, switching from title to rank changes only the
@@ -73,7 +87,7 @@ projection and ordering supplied to the sort.
 The rank lookup takes a team byte at runtime. Its extracted helper must be
 able to build a query using local scratch and return a slice borrowing the
 queue. With an already-typed view, `matches(ref K)` fixes the query's inner
-origin as well as its type: a callback stored for `Rank[origin table]`
+origins and types: a callback stored for `Rank['table]`
 needn't accept a rank borrowing the helper's scratch. `matches_by` lets that
 caller supply a separate query and its comparison to the stored key, just as
 `find_by` does for one row. Both rank comparisons delegate to the same
@@ -176,7 +190,7 @@ local slot. Known shared slice inputs accept Array/List views; borrowing owned
 storage exclusively still needs `mut values`. Explicit view methods remain useful
 when storing or returning descriptors.
 
-The boundary is the [existing container and split contract](../../spec/03-data-and-containers.md),
+The boundary is the [existing container and split contract](../../stdlib.md#stdcollections),
 [initialized swap](../../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness), and ordinary
 int arithmetic. Length/index address formation and disjoint splitting still need
 trusted storage operations. The convenience adds no raw pointer, indexed hole,
@@ -272,10 +286,9 @@ cycle and suppress final cleanup; reference counting does not collect it. Explic
 cycle breaking is a different workflow, not an implicit final-root fallback.
 
 No payload callback runs during Busy refusal or guard release. Resource cleanup is
-explicitly before or after release, with no transactional rollback. A real guard
-child would still prevent releasing/moving that guard while needed. These complete
-callers supplement the [primitive rejection controls](../../design-witnesses.md#checked-interior-storage);
-they establish no Vero execution, concurrent payload permission or allocator result.
+explicitly before or after release. A live child loan prevents releasing or
+moving its guard.
+[Shared storage and interior mutability](../../spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability)
 
 ## Iterator adapters and lending selection
 
@@ -321,15 +334,15 @@ themselves own allocations. No adapter allocation or cloning is introduced here.
 
 Filter/find inspect ref I.Item, retaining affine candidates until the decision.
 For Item = mut T this is genuinely ref mut T, not a flattened associated item.
-The filter writes `item: ref mut i64`; `deref deref item` selects the scalar
+The filter writes `item: ref mut i64`; `item.*.*` selects the scalar
 place, with access still clamped by the outer shared descriptor. A known shared
 input can borrow that place without acquiring the exclusive item. The caller's
-selected item remains affine and writing its scalar target uses `deref selected`.
+selected item remains affine and writing its scalar target uses `selected.*`.
 
 `reference_inputs` explicitly projects through three descriptor layers, lends an
 exclusive descriptor to a known shared input, and forwards the shared projection
 through pointer, generic and pipe calls. Ordinary snapshots and arithmetic read
-the scalar with `deref`. Its unfixed `carry` acquires the original exclusive
+the scalar with `.*`. Its unfixed `carry` acquires the original exclusive
 descriptor instead of reborrowing. `repeated_call_inputs` exercises implicit
 exclusive reborrows in direct, pointer, generic and pipe calls; a returned child
 suspends the parent until its last use. Passing `move parent` transfers the
@@ -343,16 +356,16 @@ explicit slice view both preserve the actual backing.
 
 `find_lending` accepts bool predicates and returns Option[Item]; `try_find_lending`
 accepts Result[bool,E] and returns Result[Option[Item],(E,Item)]. Both borrow one
-mut[s] L input and require their predicate at fresh family origins over the full
-L: origin call domain.
-A fixed Item[origin s] predicate is insufficient: mutable callback state could save a
+mut['s] L input and require their predicate at fresh family origins over the full
+L: 'call domain.
+A fixed Item['s] predicate is insufficient: mutable callback state could save a
 source view, return false, and leave the source borrowed at retry. Fresh outer ref Item
 inspection alone prevents candidate-slot escape, not copying carried source data.
 The higher-ranked family contract prevents retaining a new invocation-dependent
 view in fixed predicate storage; independent data publication keeps its real loans.
 It does not require static sources or configuration that outlives the selected item.
 
-On predicate error, try_find_lending returns `(E, L.Item[origin s])`, the actual cause and
+On predicate error, try_find_lending returns `(E, L.Item['s])`, the actual cause and
 candidate, rather than destroying the candidate or demanding a borrowed-error family
 from the predicate. The caller can inspect that owner, discard it to release the
 source, or copy independently carried shared data and keep the source suspended
@@ -366,7 +379,7 @@ operation. These selectors suit the resident scratch lenders here: dropping a lo
 ends access to storage the lender still owns. A source that checks ownership out
 of a pool needs an explicit completion policy, like the streaming pipeline.
 Exclusive-inner data inspected through ref Loan
-does not acquire a longer origin merely because the outer item can be returned.
+does not acquire a longer validity domain just because the outer item can be returned.
 
 A persistent filtered Lender has different requirements: its predicate must work
 at fresh invocation origins, and items retain its actual wrapper/storage lease.
@@ -382,20 +395,20 @@ is not replaced with a pure Lender or a count loop.
 The [image report's modal scan](../numeric-report/application/image_report.vro)
 needs the bin index for its result. Iterating those indexes and reading
 `let frequency = counts[bin]` takes one scalar snapshot; it removes the separate
-index counter and repeated `deref` of the reference-yielding loop. Both scans
+index counter and repeated `.*` of the reference-yielding loop. Both scans
 choose the lowest bin on a tie. This works because the elements are `int`, not
 because indexing copies arbitrary borrowed values.
 
 The [log counter](../../../examples/log-summary/levels/lib.vro) instead obtains a
-borrow of the actual entry. `deref count += 1` changes that entry, not a snapshot.
+borrow of the actual entry. `count.* += 1` changes that entry, not a snapshot.
 The [CSV sum](../../../examples/csv-report/summary/report.vro) reads the old value
-and commits the checked result only on success. A repeated `deref` there buys a
+and commits the checked result only on success. A repeated `.*` there buys a
 visible distinction between reading and committing; it is not required to make
 an owning `int` value writable.
 
 `edit_checked_out_reference` grows the release example into a pool of
-exclusive descriptors. With `slot: mut mut int`, `deref slot = mut second`
-changes what the pool will lend next. `deref deref slot += 3` updates the current
+exclusive descriptors. With `slot: mut mut int`, `slot.* = mut second`
+changes what the pool will lend next. `slot.*.* += 3` updates the current
 integer instead. Changing only `get_mut()` to `get()` must reject either write:
 walking another layer cannot undo shared access. Replacing the slot with a
 reference to an inner block's integer also rejects if that integer dies before
@@ -442,12 +455,12 @@ The existing [PieceSource witness](../../design-witnesses.md#ordinary-iteration-
 separately protects associated-family trait bounds and their complete domain.
 
 For example, inserting this mutation into iteration/lib.vro must reject at the capture
-assignment: the fresh call origin does not outlive the fixed origin s slot. With a fixed
-Item[origin s] predicate instead, the assignment would type-check and obstruct retry.
+assignment: the fresh invocation cannot outlive the fixed `'s` slot. With a fixed
+Item['s] predicate instead, the assignment would type-check and obstruct retry.
 
 ```vero
-fn stash_rejected[origin s](source: mut[s] SharedReplay) -> void {
-    let first: Option[ByteView[origin s]] = None
+fn stash_rejected['s](source: mut['s] SharedReplay) -> void {
+    let first: Option[ByteView['s]] = None
     let _ = iter.find_lending(source, fn[var first](item) {
         if let Some(previous) = ref first { return previous[0] == item.bytes[0] }
         first = Some(item.bytes)

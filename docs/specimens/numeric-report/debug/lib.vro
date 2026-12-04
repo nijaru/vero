@@ -84,7 +84,7 @@ fn byte_aliases_and_explicit_presentation() -> bool {
         var sink = Sink { writer: io.Memory.new(storage.view_mut(), None, 0) }
         let Ok(()) = view.debug(mut sink) else { return false }
         let Ok(()) = sink.write_all(input: b"|") else { return false }
-        let Ok(()) = fmt.bytes(view).debug(mut sink) else { return false }
+        let Ok(()) = print_to(mut sink, fmt.bytes(view), end: "") else { return false }
         sink.writer.written()
     }
     document.equal(storage.view().slice(0, length), b"[65, 255]|b\"A\\xff\"") and data[1] == 255

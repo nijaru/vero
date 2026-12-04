@@ -1,7 +1,7 @@
 # Learn the current language
 
 This short walkthrough uses the **current compiler**, not every facility in the
-[accepted design](core-design.md). The [language reference](language.md) owns exact
+[V2 specification](spec/README.md). The [language reference](language.md) owns exact
 rules and limits. Start with [install and run](../README.md#install-and-run); source
 checking alone does not require the native toolchain.
 

@@ -4,13 +4,13 @@
 import std.text.Text
 
 fn make_selector[T: Ranked + Sized](minimum: T)
-    -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
+    -> opaque[..] (fn(ref T) -> bool + (T: Copy => Copy)) {
     fn[minimum](value: ref T) -> bool { value.rank() >= minimum.rank() }
 }
 
 struct SnapshotMaker { adjustment: u64 }
 impl SnapshotMaker {
-    pub fn call[origin a, T: Ranked + Sized](self: ref[a] Self, minimum: T)
+    pub fn call['a, T: Ranked + Sized](self: ref['a] Self, minimum: T)
         -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
         fn[minimum, extra = self.adjustment](value: ref T) -> bool {
             let actual = value.rank()
@@ -36,7 +36,7 @@ where C: fn(T) -> F, F: fn(ref T) -> bool + Copy {
 }
 
 # Declaration opacity hides Copy even for a scalar instantiation.
-fn hidden_selector[T: Ranked](minimum: T) -> opaque[T] fn(ref T) -> bool {
+fn hidden_selector[T: Ranked](minimum: T) -> opaque[..] fn(ref T) -> bool {
     fn[minimum](value: ref T) -> bool { value.rank() >= minimum.rank() }
 }
 

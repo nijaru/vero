@@ -7,10 +7,10 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
 
 ## Select a dependency-closed slice
 
-Read the affected [core contracts](../../../docs/core-design.md) and
+Read the affected [specification chapters](../../../docs/spec/README.md) and
 [witness outcomes](../../../docs/design-witnesses.md), then
 [current support](../../../docs/language.md),
-[sequencing](../../../docs/roadmap.md#readiness-and-qualification-focus), and the
+[sequencing](../../../docs/roadmap.md), and the
 relevant [architecture](../../../docs/compiler-semantics.md) or
 [backend](../../../docs/backend.md) sections. The latter describe existing machinery,
 not language requirements to preserve.

@@ -7,8 +7,8 @@ import "../ordered"
 import "../audit"
 import "../../numeric-report/fold"
 
-struct Row[origin data] {
-    key: ByteView[origin data],
+struct Row['data] {
+    key: ByteView['data],
     serial: int,
 }
 
@@ -24,14 +24,14 @@ fn byte_order(left: ByteView, right: ByteView) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn row_order[origin counter, origin data](left: ref watch.Watched[origin counter, Row[origin data]],
-    right: ref watch.Watched[origin counter, Row[origin data]]) -> ops.Ordering {
+fn row_order['counter, 'data](left: ref watch.Watched['counter, Row['data]],
+    right: ref watch.Watched['counter, Row['data]]) -> ops.Ordering {
     byte_order(left.value.key, right.value.key)
 }
 
-fn row_key[origin counter, origin data](left: ref watch.Watched[origin counter, Row[origin data]],
+fn row_key['counter, 'data](left: ref watch.Watched['counter, Row['data]],
     right: ref ByteView) -> ops.Ordering {
-    byte_order(left.value.key, deref right)
+    byte_order(left.value.key, right.*)
 }
 
 struct CompareError { call: int }
@@ -44,7 +44,7 @@ fn plain_fold_ownership() -> bool {
     let live = state.value == 3 and state.drop_count() == 0
     let _ = state
     let scalar = fold.run([1, 2].into_iter(), 0, fn(state: mut int, item: int) {
-        deref state += item
+        state.* += item
     })
     live and drops == 1 and scalar == 3
 }
@@ -92,9 +92,9 @@ pub fn check() -> bool {
     var key_drops: int = 0
     let error = {
         let key = watch.Watched.new(Row { key: b"a", serial: -1 }, mut key_drops)
-        var compare = fn[mut calls](left, right) -> Result[ops.Ordering, CompareError] {
-            deref calls += 1
-            if deref calls == 2 { return Err(CompareError { call: deref calls }) }
+        var compare = fn[calls = mut calls](left, right) -> Result[ops.Ordering, CompareError] {
+            calls.* += 1
+            if calls.* == 2 { return Err(CompareError { call: calls.* }) }
             Ok(row_order(left, right))
         }
         match audit.call(fn[mut rows, ref key, mut compare]() {

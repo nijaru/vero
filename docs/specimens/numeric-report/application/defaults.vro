@@ -58,20 +58,20 @@ fn default_transport() -> bool {
 fn default_event(log: ref cell.BorrowCell[int], digit: int) {
     var writer = log.try_borrow_mut().unwrap()
     let value = writer.get_mut()
-    deref value = deref value * 10 + digit
+    value.* = value.* * 10 + digit
 }
 
 fn default_observed(log: ref cell.BorrowCell[int]) -> int {
     let reader = log.try_borrow().unwrap()
-    deref reader.get()
+    reader.get().*
 }
 
-struct DefaultGuard[origin log] { log: ref[log] cell.BorrowCell[int], digit: int }
-impl[origin log] Drop for DefaultGuard[origin log] {
+struct DefaultGuard['log] { log: ref['log] cell.BorrowCell[int], digit: int }
+impl['log] Drop for DefaultGuard['log] {
     fn drop(self: mut Self) { default_event(self.log, self.digit) }
 }
 
-fn default_owner[origin log](log: ref[log] cell.BorrowCell[int]) -> DefaultGuard[origin log] {
+fn default_owner['log](log: ref['log] cell.BorrowCell[int]) -> DefaultGuard['log] {
     default_event(log, 1)
     DefaultGuard { log, digit: 5 }
 }
@@ -93,29 +93,29 @@ fn default_supplied(log: ref cell.BorrowCell[int], digit: int, value: int) -> in
     value
 }
 
-fn default_run[origin log](log: ref[log] cell.BorrowCell[int], checked: int, after: int,
-    owner: DefaultGuard[origin log]) -> Result[int, DefaultFailure] {
+fn default_run['log](log: ref['log] cell.BorrowCell[int], checked: int, after: int,
+    owner: DefaultGuard['log]) -> Result[int, DefaultFailure] {
     default_event(log, 4)
     Ok(checked + after)
 }
 
-fn default_run_prepared[origin log](log: ref[log] cell.BorrowCell[int], refuse: bool,
-    owner: DefaultGuard[origin log]) -> Result[int, DefaultFailure] {
+fn default_run_prepared['log](log: ref['log] cell.BorrowCell[int], refuse: bool,
+    owner: DefaultGuard['log]) -> Result[int, DefaultFailure] {
     let checked = default_check(log, refuse)?
     let after = default_after(log)
     default_run(log, checked, after, owner)
 }
 
-struct DefaultPolicy[origin log] { guard: DefaultGuard[origin log] }
-impl[origin log] DefaultPolicy[origin log] {
+struct DefaultPolicy['log] { guard: DefaultGuard['log] }
+impl['log] DefaultPolicy['log] {
     pub fn call(self: mut Self, value: u64) -> bool {
         default_event(self.guard.log, 4)
         value >= 20
     }
 }
 
-fn default_policy[origin log](log: ref[log] cell.BorrowCell[int], refuse: bool)
-    -> Result[DefaultPolicy[origin log], DefaultFailure] {
+fn default_policy['log](log: ref['log] cell.BorrowCell[int], refuse: bool)
+    -> Result[DefaultPolicy['log], DefaultFailure] {
     let guard = default_owner(log)
     let _ = default_check(log, refuse)?
     Ok(DefaultPolicy { guard })
@@ -133,7 +133,7 @@ fn summary_with_policy[P](document: ref records.Document, log: ref cell.BorrowCe
     keep: mut P) -> Result[Summary, DefaultPolicyFailure]
 where P: mut fn(u64) -> bool {
     default_event(log, 3)
-    summarize_with(document, mut deref keep).map_err(.Summary)
+    summarize_with(document, mut keep.*).map_err(.Summary)
 }
 
 fn default_factory_effects() -> Result[bool, FixtureError] {
@@ -155,9 +155,9 @@ fn default_factory_effects() -> Result[bool, FixtureError] {
     }
     let supplied = cell.BorrowCell.new(0)
     var visits: int = 0
-    var keep = fn[ref supplied, mut visits](value: u64) -> bool {
+    var keep = fn[ref supplied, visits = mut visits](value: u64) -> bool {
         default_event(supplied, 4)
-        deref visits += 1
+        visits.* += 1
         value >= 30
     }
     # Supplying a policy bypasses preparation entirely.

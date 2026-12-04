@@ -1,16 +1,15 @@
 # Row ownership and iteration
 
-**Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro)
-with the [chosen collection contract](../../spec/03-data-and-containers.md).
-This extends the [streaming store](../streaming-pipeline/store/lib.vro), rather than
-inventing another row or bounded-insertion abstraction. The new caller uses one-byte
-owned payloads, not the streaming protocol's two-byte decoded records.
+**Design-only source.** The [driver](main.vro) uses the
+[streaming store](../streaming-pipeline/store/lib.vro) with one-byte owned
+payloads to exercise mutable iteration, fallible insertion, and cleanup.
+[Collection API](../../stdlib.md#stdcollections)
 
 ## Library and caller
 
 - [cursor/lib.vro](cursor/lib.vro) implements ordinary mutable iteration from one consuming
   slice split, initialized replacement, and direct indexed borrowing. `Counted`
-  adds a counter with an origin independent of the data. Generic `peel` and
+  adds a counter with a lifetime independent of the data. Generic `peel` and
   `take_two` use only `Iterator`; neither inspects the cursor or its element.
 - [watch/lib.vro](watch/lib.vro) owns arbitrary T and an exclusive borrowed destruction
   counter. Its hook increments the counter, then normal field cleanup destroys T.
@@ -112,9 +111,9 @@ Elements.next replaces its optional remainder with None, then reborrows the read
 old sequence through split_at_mut(1). The head's get_mut(0) returns the element;
 only the disjoint tail is reinstalled. Both methods borrow sequence referents,
 not local reference slots, so no consuming getter or writable metadata binding is
-needed. The returned reference retains its data origin and incoming ancestry.
+needed. The returned reference retains the data's lifetime and incoming ancestry.
 
-Direct indexing `mut head[0]` has the same element-origin relationship. The suspended
+Direct indexing `mut head[0]` has the same element lifetime. The suspended
 plain head and old whole reference may undergo implicit cleanup, which does not read
 their referents. Explicit drop(head), let _ = head, an identity call or packaging
 head would acquire it and must reject while its child remains needed.
@@ -127,7 +126,7 @@ head would acquire it and must reject while its child remains needed.
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
 A borrowed dot receiver reborrows its target. A free helper with a known exclusive
-input likewise reborrows on `helper(window)`; `helper(mut deref window)` spells out
+input likewise reborrows on `helper(window)`; `helper(mut window.*)` spells out
 the child. `helper(move window)` transfers the descriptor, as does passing it to
 an unfixed owning generic input. None extends an incoming short origin.
 Some(data), Some(tail) and Some(item) transfer the actual descriptors into the

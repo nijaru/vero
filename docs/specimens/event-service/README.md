@@ -35,7 +35,7 @@ Removing the enabled gate and registering the returned disabled gate allows an
 empty event. The design driver returns zero.
 
 The host checks against its public handler contract, not against either
-provider. Each call gets a fresh event origin. `Error[origin input]` permits a
+provider. Each call gets a fresh event origin. `Error['input]` permits a
 refusal to borrow the event, not the handler slot; the counter's error still
 owns all its data. In `inspect_after_shutdown`, the gate returns rejected bytes
 without copying them, and the caller reads them after the host is destroyed.
@@ -68,16 +68,16 @@ so dispatching the entire event again may repeat work.
 
 ## Open providers through `dyn Handler`
 
-[open.vro](open.vro) uses the same Host with `Box[dyn Handler[...]]` slots. The
-public equation fixes `Error[origin input] = OpenRefusal[origin input]` for every
-input origin. Providers implement that interface in their own modules; adding
+[open.vro](open.vro) uses the same Host with `dyn['env]` behind `Box`.
+`Handler[Error['a] = OpenRefusal['a]]` binds `'a` for each event independently
+of the erased provider's `'env`. Providers implement that interface in their own modules; adding
 one requires no new host arm or provider discriminant. The shared refusal
 vocabulary is part of the interface. A provider with different errors must map
 them explicitly, not hide them behind a downcast. The Box implementation
 forwards to a borrowed erased receiver; no handler ownership crosses dispatch.
 
 The fixture uses hosted `Box.new`, then coerces at the known erased destination.
-The non-static object origin retains the counter's actual audit loan. Erasure
+The explicit object lifetime preserves the counter's actual audit loan. Erasure
 adds no allocation, but unlike the inline enum this assembly boxes provider
 state and dispatches through a vtable. An application that must recover from
 boxing refusal uses `Box.try_new` before erasure, which returns the actual
@@ -113,7 +113,7 @@ roll back earlier provider effects.
 
 Negative controls: overwrite `first[1]` before reading the retained refusal;
 keep the scratch refusal and use it after the scratch write; or give a provider
-a field of fixed origin and try to save the incoming event there. Each must
+a field with a fixed lifetime and try to save the incoming event there. Each must
 reject. Removing the host while the raw refusal is live must *not* reject.
 None of these checks can be justified from the provider's private body at the
 call site.

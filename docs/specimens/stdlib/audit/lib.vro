@@ -3,8 +3,8 @@
 # Instrumentation is infallible caller-owned state; R is never interpreted.
 pub fn call[F, R](var operation: F, started: mut int, completed: mut int) -> R
 where F: mut fn() -> R {
-    deref started += 1
+    started.* += 1
     let result = operation()
-    deref completed += 1
+    completed.* += 1
     result
 }

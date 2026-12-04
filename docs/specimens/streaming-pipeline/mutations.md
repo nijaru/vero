@@ -6,8 +6,8 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 
 ## Refactors that must preserve behavior
 
-- Extract Frame.decode's byte parsing into a free helper taking `ByteView[origin a]` and
-  returning `Result[Record[origin a], ParseError]`. Its output retains the view's data,
+- Extract Frame.decode's byte parsing into a free helper taking `ByteView['a]` and
+  returning `Result[Record['a], ParseError]`. Its output retains the view's data,
   not a helper-local descriptor slot. No private-body privilege is needed.
 - Extract the post-accounting checksum into a function taking ByteView by value.
   Do not add a needless reference-to-descriptor layer or clone the payload.
@@ -23,10 +23,10 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 - Invoke process through a named generic wrapper, preserving Source/Message,
   Store and callback bounds. Both rejection and acceptance must release the
   current item before reacquisition, without inspecting Framed or Lease.
-- Inline `process_frame` back into `process`. Finish on success, filter rejection,
-  decode/copy/insert/write failure, always after the last use of the decoded payload
-  and before another read or giving the error to the caller. Do not move `?` onto
-  the call to `process_frame`: its error would leave before explicit finish.
+- Inline `process_frame` into the loop body, keeping its `defer` at acquisition.
+  Use `continue` for filter rejection and `?` for failure. Each exit must finish
+  the item after the last use of the payload. Moving the item into a returned
+  error would leave the registered cleanup without an initialized item.
 - Try extracting selection into a helper that returns the actual accepted item.
   This is a separate lending interface: qualify that opaque family-item return
   independently. Do not claim it preserves the pipeline's effects if the caller
@@ -74,7 +74,7 @@ family binder or Copy/static bound merely to admit this callback.
 
 In process, acquire another source item and then decode the first item again before
 ending it. The first lease still retains the receiver/storage loan. Runtime indexes,
-only one checkout actually succeeding, or a declared common origin cannot prove
+only one checkout actually succeeding, or a shared lifetime cannot prove
 permission for that second whole-source borrow. Finish the first item before
 borrowing again to recover the original streaming behavior. Dropping a concrete
 Frame instead can end the loan but leaves its pool empty; the next valid read
@@ -104,10 +104,10 @@ restriction, not an assertion of physical memory unsafety.
 ### Use initialized exchange as a transport escape
 
 ```vero
-fn bad[origin a](var parent: mut[a] i64, var spare: mut[a] i64) -> void {
-    let child = mut deref parent
+fn bad['a](var parent: mut['a] i64, var spare: mut['a] i64) -> void {
+    let child = mut parent.*
     swap(mut parent, mut spare)
-    deref child = 7
+    child.* = 7
 }
 ```
 
@@ -118,12 +118,12 @@ Likewise `let parked = parent` or `replace(mut parent, spare)` cannot acquire th
 suspended descriptor. Merely reserving an address does not grant readiness.
 
 In contrast, direct `parent = spare` does not acquire the old descriptor: its plain
-cleanup need not dereference it. That overwrite can accept while child continues to
+cleanup need not read its referent. That overwrite can accept while child continues to
 refer to the original i64. It must not retarget child to the replacement.
 
-### Export the buffer's embedded origin through a borrowed frame
+### Export the buffer's embedded lifetime through a borrowed frame
 
-Change Frame.decode to return Record[origin data] instead of Record tied to its receiver
+Change Frame.decode to return Record['data] instead of Record tied to its receiver
 borrow. Loading an exclusive buffer descriptor through a borrowed Lease does not
 supply that long authority. The short slot/storage lease remains relevant even if
 the backing array lives longer. Do not use runtime address stability as permission.
@@ -168,9 +168,9 @@ custom-Drop rules; capture syntax must not bypass them.
 
 ### Substitute a narrower callback domain
 
-An accounting callable whose receiver is fixed to an enclosing long origin cannot
+An accounting callable whose receiver is fixed to an enclosing lifetime cannot
 supply the generic fresh-receiver mut-fn contract. A Source implementation may not
-add an inverse origin bound to its Item family or next method to make a stored
+add an inverse outlives bound to its Item family or next method to make a stored
 fresh child look long-lived. Validate the full invocation domain, including implied
 well-formedness constraints, not just the printed input/output shapes or one call.
 

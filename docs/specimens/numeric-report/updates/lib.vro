@@ -7,7 +7,7 @@ import "../operators"
 import std.ops.Equal
 
 pub fn accumulate[T, R](target: mut T, right: R) -> void
-where T: ops.AddAssign[R] { deref target += right }
+where T: ops.AddAssign[R] { target.* += right }
 
 struct Counter { value: u64 }
 impl ops.AddAssign[u64] for Counter {
@@ -45,8 +45,8 @@ fn places() -> bool {
     var first: u64 = 7
     var second: u64 = 9
     var selected = mut first
-    deref selected += { selected = mut second; deref selected }
-    let rebound = first == 16 and deref selected == 9
+    selected.* += { selected = mut second; selected.* }
+    let rebound = first == 16 and selected.* == 9
     indexed and rebound
 }
 
@@ -76,22 +76,22 @@ fn resources() -> bool {
         and maximum_drops == 1 and counter.value == 1)
 }
 
-struct OnDrop[origin target, origin counter, origin drops] {
-    target: mut[target] operators.Number[origin counter],
-    drops: mut[drops] int,
+struct OnDrop['target, 'counter, 'drops] {
+    target: mut['target] operators.Number['counter],
+    drops: mut['drops] int,
 }
 
-impl[origin target, origin counter, origin drops] Drop for OnDrop[origin target, origin counter, origin drops] {
+impl['target, 'counter, 'drops] Drop for OnDrop['target, 'counter, 'drops] {
     fn drop(self: mut Self) -> void {
         self.target.value += 1
-        deref self.drops += 1
+        self.drops.* += 1
     }
 }
 
 fn interrupted(target: mut operators.Number, token_drops: mut int,
     guard_drops: mut int, trace: mut calls.Trace) -> Result[void, NumericError] {
     var guard = OnDrop { target, drops: guard_drops }
-    deref guard.target += {
+    guard.target.* += {
         let token = trace.mark(1, operators.Number.new(7, token_drops))
         let refused: Result[u64, NumericError] = Err(NumericError.Overflow)
         trace.mark(2, refused)?

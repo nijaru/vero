@@ -1,8 +1,11 @@
 # Verification
 
+> **V1 prototype status.** Compiler implementation is paused while the
+> [V2 design](spec/README.md) finalizes.
+
 This document owns commands, current test-evidence navigation, and exact platform
 checkpoints for the [implemented subset](language.md). The accepted
-[value/reference redesign](core-design.md) is **not qualified in full by subset runs**.
+[V2 specification](spec/README.md) is **not qualified in full by subset runs**.
 [Design witnesses](design-witnesses.md) define required future relationships, not
 execution evidence. Documentation adoption does not advance a platform checkpoint,
 prove soundness, or establish a stability milestone.
@@ -107,7 +110,7 @@ not passes; no capability status changes merely to match a documentation patch.
 ## Development-cost measurements
 
 Use this protocol when qualifying a compiler-cost change; it does not add a timing
-gate to every semantic edit. The [roadmap](roadmap.md#development-feedback-throughout-migration)
+gate to every semantic edit. The [roadmap](roadmap.md#5-tooling-and-incremental-builds)
 owns the planned implementation work. Measurements below qualify only their named
 workloads.
 

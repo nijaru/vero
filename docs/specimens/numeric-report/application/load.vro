@@ -21,7 +21,7 @@ pub enum LoadError {
 pub fn load_summary(path: TextView, minimum: u64 = 0)
     -> Result[Summary, LoadError] {
     let document = load_document(path).map_err(.Input)?
-    let summary = summarize_with(ref document, fn [minimum](value: u64) -> bool {
+    let summary = summarize_with(ref document, fn[minimum](value: u64) -> bool {
         value >= minimum
     }) catch failure => {
         return Err(.Summary { document, failure })

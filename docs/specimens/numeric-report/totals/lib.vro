@@ -13,29 +13,29 @@ impl[T: ops.CheckedAdd] Totals[T] {
     pub fn add(self: mut Self, value: T) -> Result[void, AddError[T.Error]] {
         let count = self.count.try_add(1).map_err(.Count)?
         let sum = self.sum.try_add(value).map_err(.Sum)?
-        deref self = Self { count, sum }
+        self.* = Self { count, sum }
         Ok(())
     }
 }
 
 pub enum ReadError {
-    Missing(TextView[origin static]),
-    Parse { field: TextView[origin static], error: decimal.ParseError },
+    Missing(TextView['static]),
+    Parse { field: TextView['static], error: decimal.ParseError },
     Add(AddError),
 }
 
-fn required(doc: ref document.Document, name: TextView[origin static])
-    -> Result[(TextView[origin static], TextView), ReadError] {
+fn required(doc: ref document.Document, name: TextView['static])
+    -> Result[(TextView['static], TextView), ReadError] {
     let value = doc.find(name).ok_or(.Missing(name))?
     Ok((name, value))
 }
 
 fn fields(doc: ref document.Document)
-    -> Result[Array[(TextView[origin static], TextView), 2], ReadError] {
+    -> Result[Array[(TextView['static], TextView), 2], ReadError] {
     Ok([required(doc, "left")?, required(doc, "right")?])
 }
 
-fn add_field[origin d](state: mut Totals, item: (TextView[origin static], TextView[origin d]))
+fn add_field['d](state: mut Totals, item: (TextView['static], TextView['d]))
     -> Result[void, ReadError] {
     let (field, input) = item
     let value = decimal.parse(input).map_err(fn(error: decimal.ParseError) -> ReadError {

@@ -1,7 +1,10 @@
 # Native backend
 
+> **V1 prototype status.** Compiler implementation is paused while the
+> [V2 design](spec/README.md) finalizes.
+
 This describes the current native implementation, internal ABI and target limits,
-not additional source-language restrictions. [Core design](core-design.md) owns
+not additional source-language restrictions. [The V2 specification](spec/README.md) owns
 intended meaning, [language](language.md) current support, and
 [conformance](conformance.md) source-specific qualification. Use the
 [implementation route](README.md#implement-or-qualify-an-accepted-contract) when

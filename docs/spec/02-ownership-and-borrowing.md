@@ -21,49 +21,66 @@ Vero has **one canonical reference syntax** across parameters, locals, structs, 
 |---|---|
 | `x: T` | Owns `T` in an immutable slot |
 | `var x: T` | Owns `T` in a writable slot |
-| `x: ref T` | Owns a `Copy` shared reference descriptor (`ref[a] T`) |
-| `x: mut T` | Owns an affine exclusive reference descriptor (`mut[a] T`) |
+| `x: ref T` | Owns a `Copy` shared reference descriptor (`ref['a] T`) |
+| `x: mut T` | Owns an affine exclusive reference descriptor (`mut['a] T`) |
 
-There are no separate `ref x: T` / `mut x: T` parameter-mode spellings and no non-owning default parameter convention. `var` governs only whether the local slot itself may be reassigned; an immutable `x: mut T` may mutate its referent (`x.count += 1` or `deref x = 5`), while reassigning `x = other_ref` requires `var x: mut T`.
+There are no separate `ref x: T` / `mut x: T` parameter-mode spellings and no non-owning default parameter convention. `var` governs only whether the local slot itself may be reassigned; an immutable `x: mut T` may mutate its referent (`x.count += 1` or `x.* = 5`), while reassigning `x = other_ref` requires `var x: mut T`.
 
-- `ref place` and `mut place` form one reference layer; `deref r` accesses one referent layer.
+- `ref place` and `mut place` form one reference layer; `r.*` accesses one referent layer.
 - Borrowing a non-place expression (`ref make_value()`, `mut make_value()`) stores it in an anonymous owner scoped to the enclosing full expression, then borrows that owner.
-- **Auto-projection:** Field access (`r.field`), built-in indexing (`xs[i]`), and borrowed method receivers (`r.len()`, `r.push(v)`) automatically follow safe reference layers without explicit `deref`. They preserve shared clamping (never granting exclusive access through a `ref` shell) and never extract affine values out of borrowed storage.
-- Whole-referent scalar operations use explicit `deref` (`deref count += 1`,
-  `deref a + deref b`). A bare reference operand still has its reference type;
+- **Auto-projection:** Field access (`r.field`), built-in indexing (`xs[i]`), and borrowed method receivers (`r.len()`, `r.push(v)`) automatically follow safe reference layers without explicit `.*`. They preserve shared clamping (never granting exclusive access through a `ref` shell) and never extract affine values out of borrowed storage.
+- Whole-referent scalar operations use explicit `.*` (`count.* += 1`,
+  `a.* + b.*`). A bare reference operand still has its reference type;
   operator selection does not search for a referent operator after a type or
-  access failure. A value read of `deref p` needs Copy on the selected target
+  access failure. A value read of `p.*` needs Copy on the selected target
   and preserves any loans that target itself carries. Assignment to a writable
-  descriptor slot (`var p: mut T; p = q`) rebinds the descriptor; `deref p = value`
+  descriptor slot (`var p: mut T; p = q`) rebinds the descriptor; `p.* = value`
   overwrites one referent layer.
 
 ## Borrowing at call sites and implicit exclusive reborrowing
 
 To keep ordinary calls ergonomic without making value positions ambiguous, Vero applies two bounded, type-directed **call-site rules** (for direct, qualified, generic, named, piped, and indirect calls) before access checking:
 
-1. **Bounded shared-input borrowing:** When a parameter has an independently known `ref T` (or `ref Slice[T]`) type, passing an owned place, value, or full-expression temporary/literal of type `T` (or `Array[T, N]` / `List[T]`) automatically borrows `ref ...` (or projects its shared slice view) for the enclosing full expression. Passing an existing `ref T` copies the descriptor. Passing `mut T` lends a shared child for the call.
+1. **Bounded shared-input borrowing:** When a parameter has an independently known `ref T` (or `ref Slice[T]`) type, passing an owned place, value, or full-expression temporary/literal of type `T` (or `Array[T, N]` / `List[T]`) automatically borrows the value (or projects its shared slice view). A temporary supplies a loan valid through its enclosing full expression. Passing an existing `ref T` copies the descriptor. Passing `mut T` lends a shared child for the call.
 2. **Call-only implicit exclusive reborrowing:** When a parameter has an independently known `mut T` (or `mut Slice[T]`, or `mut dyn Trait`) type:
-   - Passing an existing `mut T` descriptor **place** `p` automatically lends an exclusive child (`mut deref p`) for the call, leaving `p` usable afterward once any returned loan ends.
-   - For an already-erased `p: mut[b] dyn[origin b] Trait` passed to `mut[a] dyn[origin a] Trait` with `origin b: a`, call-site exclusive reborrowing permits **same-trait object-origin weakening** (`b` → `a`) without weakening ordinary mutable referent invariance.
+   - Passing an existing `mut T` descriptor **place** `p` automatically lends an exclusive child (`mut p.*`) for the call, leaving `p` usable afterward once any retained child access ends.
+   - For an already-erased `p: mut['b] dyn['b] Trait` passed to `mut['a] dyn['a] Trait` with `'b: 'a`, call-site exclusive reborrowing permits **same-trait object-origin weakening** (`'b` to `'a`) without weakening ordinary mutable referent invariance.
    - Write `move p` to transfer the descriptor instead of reborrowing.
    - Passing a computed `mut T` expression forwards it directly.
    - Borrowing **owned storage** `var x: T` exclusively still requires an explicit `mut x` at the call site (outside dot-method receivers, which adjust automatically from the method's `self: ref Self` / `self: mut Self` signature).
 
-**Value positions never implicitly reborrow or auto-borrow.** `let q = p`, `let q: mut T = p`, explicit value capture `[p]`, `return p`, and calls to an unfixed generic `fn identity[T](x: T) -> T` always perform ordinary Copy-or-Move acquisition. `mut p` on a descriptor place borrows the descriptor slot itself (`mut mut T`); write `mut deref p` to explicitly lend a target child outside a known-input call.
+**Value positions never implicitly reborrow or auto-borrow.** `let q = p`, `let q: mut T = p`, explicit value capture `[p]`, `return p`, and calls to an unfixed generic `fn identity[T](x: T) -> T` always perform ordinary Copy-or-Move acquisition. `mut p` on a descriptor place borrows the descriptor slot itself (`mut mut T`); write `mut p.*` to explicitly lend a target child outside a known-input call.
 
 ```vero
-fn increment(count: mut int) { deref count += 1 }
-fn total(values: ref Slice[int]) -> int { ... }
-fn forward(stats: mut Stats, config: ref Config) {
-    record_before(stats, config)   # Implicit reborrow of `stats`; `stats` remains live!
-    record_after(stats, config)    # Still usable here.
-}
+fn increment(count: mut int) { count.* += 1 }
+fn first(values: ref Slice[int]) -> int { values[0] }
 
-var n: int = 0
-increment(mut n)                   # Owned storage requires explicit `mut`.
-var xs: Array[int, 3] = [1, 2, 3]
-let s = total(xs)                  # Known shared slice input borrows automatically.
+fn example() -> int {
+    var n: int = 0
+    let count = mut n
+    increment(count)
+    increment(count)
+    first([count.*, 3])
+}
 ```
+
+For a writable descriptor slot `var stats: mut Stats`, these four forms request
+different operations:
+
+| Argument | Operation |
+|---|---|
+| `stats` at a known `mut Stats` input | Lend an exclusive child for the call. The parent is suspended while any returned or otherwise retained child access remains live. |
+| `mut stats.*` | Explicitly lend the referent. This also works at an unconstrained generic input `P`, which receives the child as an owned descriptor. |
+| `mut stats` | Borrow the descriptor slot as `mut mut Stats`. The slot itself must permit exclusive access. |
+| `move stats` | Transfer the descriptor and invalidate its slot. |
+
+At an unconstrained `P` input, plain `stats` moves. The checker selects the
+input plan before checking access and does not retry another plan on failure.
+A diagnostic for a consumed descriptor should identify the acquisition and
+suggest `mut stats.*` when a child can meet the required type and validity.
+A nested-reference mismatch should distinguish borrowing the slot from borrowing
+the referent. A diagnostic for a conflicting reborrow should identify the live
+child or survivor that prevents it.
 
 ## Call preparation and exclusive reservations
 
@@ -78,7 +95,7 @@ An eligible direct exclusive borrow at an immediate call or aggregate constructi
 
 ## Named disjoint `region`s (partial-self borrowing)
 
-To solve whole-`self` borrow conflicts without exposing private fields or requiring whole-type restructuring, a nominal struct may declare **pairwise-disjoint named `region`s** partitioning its fields:
+To solve whole-`self` borrow conflicts without exposing private fields or requiring whole-type restructuring, a nominal struct may declare **pairwise-disjoint named `region`s** grouping its fields:
 
 ```vero
 pub struct Processor[S: stream.Source] {
@@ -93,8 +110,8 @@ pub struct Processor[S: stream.Source] {
 }
 
 impl[S: stream.Source] Processor[S] {
-    pub fn next_item[origin a](self: mut[a](input) Self)
-        -> Result[Option[S.Item[origin a]], S.Error] {
+    pub fn next_item['a](self: mut['a](input) Self)
+        -> Result[Option[S.Item['a']], S.Error] {
         self.source.next()
     }
 
@@ -124,48 +141,231 @@ impl[S: stream.Source] Processor[S] {
 
 ## Origins, elision, and variance
 
-Origins name validity domains in their own namespace:
-- Bind with `[origin a, T]`; apply with `Type[origin a, T]`; write references as `ref[a] T` / `mut[a] T` (or `ref[_] T` / `origin _` for local inference).
-- Outlives bounds: `origin a: b` (`a` outlives `b`), `T: origin a` (embedded borrows in `T` are valid throughout `a`). `origin static` denotes static validity.
-- Forming `ref[a] T` or `mut[a] T` requires `T: origin a`. Nominal structs publish these formation bounds structurally from their fields. Input well-formedness also supplies these facts, including in the domain of a higher-ranked callable. An extra outlives requirement needed only to form a result must be proved from that domain or written as an explicit bound; the result type does not silently narrow the domain.
-- Outlives facts apply to shorter origins: from `T: origin data` and `origin data: call`, infer `T: origin call`. This proves that `T` can be borrowed for the call. It does not prolong the actual borrow or identify its backing place.
+Origins name validity domains in a separate namespace. Bind them in
+`struct Page['a]` or `fn find['a](...)`, apply them in `Page['a]`, and write
+reference types as `ref['a] T` and `mut['a] T`. Use `'_` for local inference
+(for example, `ref['_] T`). `'static` names static validity.
+
+- `'a: 'b` means that `'a` outlives `'b`. `T: 'a` means that all borrowed
+  dependencies of `T` are valid throughout `'a`.
+- Forming `ref['a] T` or `mut['a] T` requires `T: 'a`. Nominal types publish
+  the formation bounds implied by their fields. Input well-formedness supplies
+  those bounds, including within the domain of a higher-ranked callable. A bound
+  required only by the result must follow from the declared domain or appear
+  explicitly in it.
+- From `T: 'data` and `'data: 'call`, infer `T: 'call`. This permits borrowing
+  `T` for the call. The actual backing storage and access still govern the loan.
+- Borrowing a temporary cannot extend its full-expression lifetime or promote
+  it to static storage.
 
 ### Output-origin elision
 
-In function and method signatures, each omitted input origin introduces a fresh invocation binder. For omitted output origins (whether on `ref T`, `mut T`, or a borrowed view like `ByteView`), filter out input candidates statically proved equivalent to `origin static`, then:
+Each omitted input origin in a signature introduces a fresh invocation binder.
+Expand aliases and use the public type and bound information. Merge candidates
+proved equivalent and set aside candidates proved equivalent to `'static`.
+Resolve each omitted output origin in this order.
 
-1. If exactly one input parameter contributes non-static origins and has a sole outer borrow origin (including `self: ref Self` / `self: mut Self`), use that outer borrow origin.
-2. Otherwise, if all expanded input types contribute exactly one distinct non-static origin, use it.
-3. For a closure with an implicit shared/exclusive environment receiver and no non-static explicit input candidates, use the environment receiver's invocation origin.
-4. Otherwise, if a static input candidate existed, use `origin static`; else require an explicit named origin.
+1. If exactly one input parameter contributes non-static origins and it has
+   a sole non-static outer borrow origin, the outer origin is that parameter's
+   only candidate. This includes borrowed receivers.
+2. Select the sole distinct non-static candidate if there is exactly one.
+3. If multiple distinct non-static candidates compete, diagnose ambiguity
+   and require an explicit origin. An unrelated `'static` input cannot
+   resolve the ambiguity.
+4. With no non-static candidates, use the implicit environment receiver's
+   invocation origin for a shared or exclusive closure. Otherwise use `'static`
+   if there was a static input candidate. If neither applies, require an
+   explicit origin.
 
-Elision never inspects function bodies or guesses between competing input origins (`find(index: ref Index, key: ByteView) -> Option[ByteView]` requires naming `origin a` on `index` and the result).
+For example, `index: ref Index` and `key: ByteView` contribute distinct
+non-static candidates. Adding a `fallback: ByteView['static]` leaves an
+elided `Option[ByteView]` result ambiguous. This signature selects the index's
+origin explicitly.
+
+```vero
+struct Index {
+    bytes: Bytes,
+}
+
+fn find['a](index: ref['a] Index, key: ByteView, fallback: ByteView['static])
+    -> Option[ByteView['a]] {
+    let bytes = index.bytes.view()
+    if bytes.len() == key.len() {
+        Some(bytes)
+    } else if fallback.len() == key.len() {
+        Some(fallback)
+    } else {
+        None
+    }
+}
+```
+
+Elision uses only the signature. The checker separately verifies that the returned
+view can be supplied for the selected origin.
 
 ### Origin variance
 
-Origin variance is derived structurally from stored fields and published as part of a type's checked interface:
-- `ref[a] T` is covariant in `a` and covariant in `T` (as `T` permits).
-- `mut[a] T` is covariant in `a` and **invariant** in `T`.
-- Callable inputs are contravariant; outputs are covariant.
-- Associated-family projections (`L.Item[origin a]`) are invariant in opaque arguments unless normalized by an equality bound.
+- `ref['a] T` is covariant in `'a` and in `T` to the extent that `T` permits.
+- `mut['a] T` is covariant in `'a` and invariant in `T`.
+- Nominal types publish structural variance from their stored fields. Callable
+  inputs are contravariant and outputs are covariant.
+- Associated-family projections such as `L.Item['a]` are invariant in opaque
+  arguments unless normalized by a public equality bound.
+
+## Bounded loan analysis
+
+The minimum acceptance model is finite-domain, Polonius-style origin and loan
+analysis over the control-flow graph. Implementations can use an equivalent
+representation. The analysis propagates loan membership and outlives/subset
+relations at each point, tracks which places carry loans, and uses liveness of
+reachable access, including potential destructor use. A loan identifies the
+backing place, access kind, and relevant reborrow relationship. Copying or
+moving a carrier propagates its loans. Exclusive children suspend overlapping
+parent access until the children cease to protect that storage.
+
+- Track initialized and ready place components separately from possible loans.
+  At a join, union possible loans and intersect definite readiness. Derive
+  accesses and conflicts with those facts, including loans retained indirectly
+  by a live value or by destruction.
+- Distinguish finite known projections such as fields, active variants, and
+  proved disjoint regions or split children. Summarize unknown indices and
+  recursive storage with finite overlapping place abstractions. An opaque index
+  or recursively reachable slot cannot be assumed to identify a unique place.
+- Strongly update a place, killing its previous carrier facts, only when the
+  write is proved to replace that entire uniquely identified place. A weak
+  update retains all possible old facts and adds the new possibilities. An
+  update to one carrier never kills a loan still carried elsewhere.
+- Iterate finite dataflow to a fixed point at loops. For a checked body and its
+  finite public interfaces, the fact domain and analysis cost are polynomial
+  in the size of those inputs. Keep per-discriminant alternatives flat. The
+  checker need not enumerate path histories or products of outcomes.
 
 ## Loan retention across interfaces
 
-A call can transfer loans to its result or change which loans continuing
-storage carries. A caller checks access against every source a survivor could
-retain under the public contract and the actual inputs. The declared types
-and bounds can exclude a source; a callee's private choice of field or
-execution path cannot. An origin name expresses validity, not the identity
-or disjointness of a backing place. Different names alone do not exclude a
-source if the public bounds allow it to supply the surviving type.
+Check a call against its declared inputs, results, bounds, and public loan
+guarantees. The ordinary call rule propagates every input loan that the public
+interface permits a surviving result component or writable place to retain.
+It includes continuing writable reach through owned inputs containing
+references and through interior mutability. Private implementation choices
+give callers no extra facts. A distinct origin name does not establish a
+distinct source or disjoint place.
 
-Disposing of a value ends its retention of a loan, not anyone else's. The
-loan still protects its backing if another surviving value can carry it. A tag
-such as `.None` proves absence of that result's payload, not absence of a
-loan in continuing storage. To let the caller reuse a backing while keeping
-another part of the state, return only the part that can survive under the
-new type, for example by consuming a cursor and returning its diagnostic
-handle. See [the cursor cases](../specimens/row-store/mutations.md#reject-for-the-intended-reason).
+Disposing of one carrier ends that carrier's retention. A loan still protects
+its backing while a live result, continuing slot, or any other survivor can
+carry it. An empty payload alone provides no fact about continuing storage.
+
+### Outcome-conditioned transfer summaries
+
+A checked signature may publish a transfer summary in an optional
+`ensures { ... }` clause after the result type and any `where` bounds.
+Any result type can carry unconditional predicates, such as
+`split(parts.*, result.0, result.1)` for a tuple result. Entries of the form
+`.Variant => predicate(...), predicate(...)` require an outer enum result
+type. Each named variant must belong to that enum and occur at most once in
+the clause. Separate entries with newlines or semicolons. A predicate uses
+fixed projection paths into parameters or the result. Public clauses can name
+only projections visible to callers. In a variant entry, `result` denotes
+that variant's payload.
+`old(place)` denotes the pre-call contents of a continuing place.
+
+- `retains(place, sources...)` bounds the loans that the continuing place can
+  carry by the incoming loans of the listed sources. At the caller, keep all
+  those possible loans, including `old(place)` when listed. Apply a replacement
+  of the caller's facts only where a strong update is justified.
+- `returns(path, input)` guarantees that the result component receives the
+  actual acquired input value by transfer, carrying its embedded loans. It
+  requires checking value flow even for an input whose loans alone would not
+  distinguish it from a replacement.
+- An omitted variant, place, or result relationship uses the ordinary interface
+  rule for that part. A retained loan bound supplies no new readiness. It
+  cannot erase another carrier's facts or discharge the continuing place's
+  type and validity requirements. Check each guarantee after exit cleanup on
+  every normal return where it applies. Checking a body can use declared facts
+  and its callees' published summaries.
+
+For example, `List.try_push` has the following transfer contract, where
+`PushError[T].item` holds the refused input. A third-party wrapper can declare
+the same contract and prove it by forwarding the call:
+
+```vero
+import std.alloc
+
+pub fn push_or_return[T](dst: mut List[T], item: T)
+    -> Result[void, alloc.PushError[T]]
+ensures {
+    .Ok => retains(dst.*, old(dst.*), item)
+    .Err => retains(dst.*, old(dst.*)), returns(result.item, item)
+} {
+    dst.try_push(move item)
+}
+```
+
+After an `.Ok` the receiver may carry the inserted item's loans as well as
+its pre-call loans. After an `.Err` the receiver retains only its pre-call loans,
+and the refused item itself remains available in the error. Reusing the item's
+backing on `.Err` still requires ending that item's access and any other
+retention of the same loan.
+
+### Discriminant refinement and invalidation
+
+Each tracked call result has one abstract discriminant identity. A move of the
+result, including through a wrapper or an exactly tracked projection, carries
+that identity. A `match` on the result refines the alternatives on paths where
+its variant is established, including when matching by reference. Propagation
+and recovery refine the alternatives when they select a variant. A guard can
+use the fact established by its pattern. Failure of the guard alone eliminates
+no variant. At a join, retain the union of still possible effects and intersect
+readiness.
+
+Discarding the discriminant joins its remaining alternatives. Overwriting it
+or a place on which its refinement depends invalidates the affected relation.
+Check and apply the write to the conservative state for all alternatives
+still possible at that point. Loss of precise carrier identity,
+including storage through an unknown index, also joins the possibilities. A
+copy need not preserve a refinement relation. At loop back edges, invalidate
+outstanding call-result correlations and propagate the joined facts before the
+next iteration. These operations do not clear loans still carried by survivors
+or restore readiness lost on a possible path.
+
+Summaries relate continuing state to one result discriminant at a time.
+When an operation depends jointly on independent discriminants, use the
+conservative joined facts for their interaction. The minimum model excludes
+path-sensitive correlations between independent results, correlations with
+unrelated Boolean tests, and products of result alternatives. Forwarding an outcome or explicitly matching and
+reconstructing it can prove a wrapper's own summary, provided every
+corresponding exit satisfies its promises.
+
+### Public disjoint splits
+
+The fixed predicate `split(parent, left, right)` relates two returned
+exclusive references to an input place. A variant entry names children of
+that variant's payload. An unconditional entry uses paths from the whole
+result and applies on every normal return. The entry proves that the two
+exclusive child references derive from `parent`, cover only its authority,
+and designate pairwise-disjoint subplaces for their live access. This is a footprint guarantee and supplies neither a coverage
+promise nor an arithmetic relationship between their extents.
+
+```vero
+pub fn halves['a, T](parts: mut['a] Slice[T], mid: int)
+    -> (mut['a] Slice[T], mut['a] Slice[T])
+ensures {
+    split(parts.*, result.0, result.1)
+} {
+    parts.split_at_mut(mid)
+}
+```
+
+Each call gives the two projected children separate footprints under the
+parent. Tracking moves and projections preserves those footprints. Conflicts
+with the parent and with aliases outside that pair still follow the ordinary
+overlap rules. Shared origins, distinct origin names, and results from separate
+calls cannot establish a split on their own.
+
+A library author can prove a split with known disjoint projections or by
+forwarding a checked split. The same contract is available to third-party
+functions as to standard library functions. Function values and abstract
+interfaces carry these guarantees only when their checked public contracts
+expose them. Erasing a guarantee falls back to conservative checking.
 
 ## Partial field moves and readiness
 
@@ -178,6 +378,6 @@ initialized value, and install the prepared value. If the destination exits
 instead, the prepared value is cleaned up normally. Compound assignments
 instead prepare and reserve the place before evaluating the right-hand side.
 
-Owned records without custom `Drop` support moving individual fields out, leaving the rest initialized. The whole record cannot be moved or passed to whole-owner operations until moved-out fields are repaired via assignment; normal exits clean up only the remaining initialized fields in declaration order. Extracting an affine field out of a type with custom `Drop` is rejected (use `replace` or destructuring inside a consuming method without custom `Drop`).
+Owned records without custom `Drop` support moving individual fields out, leaving the rest initialized. The whole record cannot be moved or passed to whole-owner operations until moved-out fields are repaired via assignment; normal exits clean up only the remaining initialized fields in declaration order. Extracting an affine field out of a type with custom `Drop` is rejected (use `replace` to leave a replacement field for destruction).
 
 Every acquisition (local binding, call, aggregate, return, exchange) checks **complete readiness**: a suspended exclusive descriptor cannot be moved or parked in a container until its child loans end.

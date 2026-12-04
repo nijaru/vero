@@ -13,7 +13,7 @@ fn local_predicate() -> bool {
 }
 
 fn above(limit: i64) -> opaque fn(value: i64) -> bool {
-    fn [limit](value) { value > limit }
+    fn[limit](value) { value > limit }
 }
 
 fn borrowed_default() -> bool {
@@ -26,8 +26,8 @@ fn borrowed_default() -> bool {
     count == 2
 }
 
-fn increment_reference(value: mut int) { deref value += 1 }
-fn inspect_descriptor(slot: ref mut int) -> int { deref deref slot }
+fn increment_reference(value: mut int) { value.* += 1 }
+fn inspect_descriptor(slot: ref mut int) -> int { slot.*.* }
 
 struct CaptureStats { calls: int, unrelated: int }
 
@@ -38,7 +38,7 @@ fn borrowed_descriptor_callback() -> bool {
     {
         var run = fn() {
             increment_reference(parent)
-            stats.deref calls += 1
+            stats.calls += 1
             assert(inspect_descriptor(ref parent) == stats.calls)
         }
         stats.unrelated = 7
@@ -46,11 +46,11 @@ fn borrowed_descriptor_callback() -> bool {
         run()
     }
     increment_reference(parent)
-    deref parent == 3 and stats.calls == 2 and stats.unrelated == 7
+    parent.* == 3 and stats.calls == 2 and stats.unrelated == 7
 }
 
-struct ArrayWindow[origin data] { items: mut[data] Array[int, 2], length: int }
-struct Window[origin data] { items: mut[data] Slice[int], length: int }
+struct ArrayWindow['data] { items: mut['data] Array[int, 2], length: int }
+struct Window['data] { items: mut['data] Slice[int], length: int }
 
 fn construction_preparation() -> bool {
     var values: Array[int, 2] = [1, 2]
@@ -99,7 +99,7 @@ fn returned_predicate() -> bool {
 }
 
 fn counter(start: int, step: int) -> opaque mut fn() -> int {
-    fn [var count = start, step]() -> int {
+    fn[var count = start, step]() -> int {
         count = count + step
         count
     }
@@ -116,11 +116,11 @@ fn stateful_callbacks() -> bool {
     let third = owned()
 
     var total: int = 0
-    let (fourth, fifth) = twice(fn [mut total]() -> int {
-        deref total += 1
-        deref total
+    let (fourth, fifth) = twice(fn[total = mut total]() -> int {
+        total.* += 1
+        total.*
     })
-    let increment = fn[](slot: mut int) { deref slot += 1 }
+    let increment = fn[](slot: mut int) { slot.* += 1 }
     var parameter: int = 0
     increment(slot: mut parameter)
     (first == 1 and second == 2 and third == 3
@@ -138,13 +138,13 @@ fn install_target[T](target: mut T, value: T) -> T { replace(target, value) }
 
 fn place_bindings() -> bool {
     var count: int = 0
-    let bump: fnptr(mut int) -> void = fn[](count) { deref count += 1 }
+    let bump: fnptr(mut int) -> void = fn[](count) { count.* += 1 }
     apply_twice(mut count, bump)
 
     var calls: int = 0
     {
-        var tracked = fn [bump, mut calls](count: mut int) -> void {
-            deref calls += 1
+        var tracked = fn[bump, calls = mut calls](count: mut int) -> void {
+            calls.* += 1
             bump(count)
         }
         apply_twice(mut count, mut tracked)
@@ -156,7 +156,7 @@ fn place_bindings() -> bool {
 
     var number = Some(3)
     match mut number {
-        Some(item) => { deref item += 1 },
+        Some(item) => { item.* += 1 },
         Option.None => { return false },
     }
     let pattern_ok = match number {
@@ -170,7 +170,7 @@ fn place_bindings() -> bool {
 
 fn capture_initializers() -> bool {
     var sequence: int = 0
-    let ordered = fn [
+    let ordered = fn[
         first = { sequence = sequence * 10 + 1; sequence },
         second = { sequence = sequence * 10 + 2; sequence }
     ]() -> (int, int) { (first, second) }
@@ -178,15 +178,15 @@ fn capture_initializers() -> bool {
 
     let first: int = 7
     let one: int = 1
-    let scoped = fn [first = one, second = first]() -> (int, int) {
+    let scoped = fn[first = one, second = first]() -> (int, int) {
         (first, second)
     }
     let names = scoped()
 
     var constructions: int = 0
-    let inspect = for[origin call] fn[
+    let inspect = for['call] fn[
         ticket = { constructions += 1; constructions }
-    ](bytes: ByteView[origin call]) -> bool {
+    ](bytes: ByteView['call]) -> bool {
         ticket == 1 and bytes.len() != 0
     }
     let first_call = {
@@ -200,9 +200,9 @@ fn capture_initializers() -> bool {
     var references: int = 0
     var borrowed: int = 0
     {
-        var increment = fn [value = { references += 1; mut borrowed }]() -> int {
-            deref value += 1
-            deref value
+        var increment = fn[value = { references += 1; mut borrowed }]() -> int {
+            value.* += 1
+            value.*
         }
         let first = increment()
         let second = increment()
@@ -213,13 +213,13 @@ fn capture_initializers() -> bool {
         and constructions == 1 and references == 1 and borrowed == 2)
 }
 
-struct Guard[origin drops] {
+struct Guard['drops] {
     value: i64,
-    drops: mut[drops] int,
+    drops: mut['drops] int,
 }
 
-impl[origin drops] Drop for Guard[origin drops] {
-    fn drop(self: mut Self) -> void { deref self.drops = deref self.drops + 1 }
+impl['drops] Drop for Guard['drops] {
+    fn drop(self: mut Self) -> void { self.drops.* = self.drops.* + 1 }
 }
 
 fn capture_remainder() -> bool {
@@ -249,7 +249,7 @@ fn consuming_cleanup() -> bool {
     var drops: int = 0
     let guard = Guard { value: 7, drops: mut drops }
     # The body only reads. Consuming invocation still destroys the environment.
-    let release = consume fn [guard]() -> i64 { guard.value }
+    let release = consume fn[guard]() -> i64 { guard.value }
     let value = release()
     value == 7 and drops == 1
 }
@@ -263,9 +263,9 @@ where F: consume fn() -> Result[U, E] {
     Ok(value)
 }
 
-fn finish[origin drops](guard: Guard[origin drops], completes: bool)
-    -> Result[Guard[origin drops], CompletionError[bool]] {
-    with_completion(fn [guard]() -> Result[Guard[origin drops], bool] {
+fn finish['drops](guard: Guard['drops], completes: bool)
+    -> Result[Guard['drops], CompletionError[bool]] {
+    with_completion(fn[guard]() -> Result[Guard['drops], bool] {
         Ok(guard)
     }, completes)
 }
@@ -288,9 +288,9 @@ fn completion_ownership() -> bool {
 }
 
 fn admitted[F](data: Bytes, work: F)
-    -> opaque[F] consume fn(budget: int) -> Result[int, Env]
+    -> opaque[..] consume fn(budget: int) -> Result[int, Env]
 where F: consume fn(Bytes) -> int {
-    fn [data, work](self: Env, budget: int) -> Result[int, Env] {
+    fn[data, work](self: Env, budget: int) -> Result[int, Env] {
         if data.len() > budget {
             Err(self)
         } else {
@@ -305,7 +305,7 @@ fn admission_retry() -> bool {
     var data = Bytes.new()
     data.push(65)
     data.push(66)
-    let pending = admitted(data, consume fn [guard](data: Bytes) -> int {
+    let pending = admitted(data, consume fn[guard](data: Bytes) -> int {
         let _ = guard.value
         data.len()
     })
@@ -320,7 +320,7 @@ fn admission_retry() -> bool {
 }
 
 fn viewer(data: Bytes) -> opaque fn() -> ByteView {
-    fn [data]() -> ByteView { data.view() }
+    fn[data]() -> ByteView { data.view() }
 }
 
 fn peek[F](callback: ref F) -> ByteView
@@ -328,34 +328,34 @@ where F: fn() -> ByteView {
     callback()
 }
 
-fn labeled_viewer(data: Bytes) -> opaque fn(label: ByteView[origin static]) -> ByteView {
-    fn [data](label: ByteView[origin static]) -> ByteView {
+fn labeled_viewer(data: Bytes) -> opaque fn(label: ByteView['static]) -> ByteView {
+    fn[data](label: ByteView['static]) -> ByteView {
         let _ = label.len()
         data.view()
     }
 }
 
-fn peek_labeled[F](callback: ref F, label: ByteView[origin static]) -> ByteView
-where F: fn(label: ByteView[origin static]) -> ByteView {
+fn peek_labeled[F](callback: ref F, label: ByteView['static]) -> ByteView
+where F: fn(label: ByteView['static]) -> ByteView {
     callback(label)
 }
 
 struct Limits { end: int }
 
 fn bounded_viewer(data: Bytes)
-    -> opaque for[origin call] fn(self: ref[call] Env, limits: ref Limits) -> ByteView[origin call] {
-    fn [data](limits: ref Limits) -> ByteView {
+    -> opaque for['call] fn(self: ref['call] Env, limits: ref Limits) -> ByteView['call] {
+    fn[data](limits: ref Limits) -> ByteView {
         data.view().slice(0, limits.end)
     }
 }
 
-fn peek_bounded[origin view, F](callback: ref[view] F, limits: ref Limits) -> ByteView[origin view]
-where F: for[origin call] fn(self: ref[call] Env, limits: ref Limits) -> ByteView[origin call] {
+fn peek_bounded['view, F](callback: ref['view] F, limits: ref Limits) -> ByteView['view]
+where F: for['call] fn(self: ref['call] Env, limits: ref Limits) -> ByteView['call] {
     callback(limits)
 }
 
 fn lending_counter(start: i64) -> opaque mut fn() -> ref i64 {
-    fn [var start]() -> ref i64 {
+    fn[var start]() -> ref i64 {
         start = start + 1
         ref start
     }
@@ -366,14 +366,14 @@ where F: mut fn() -> ref i64 {
     callback()
 }
 
-fn external_view[origin data](data: ByteView[origin data])
-    -> opaque[origin data] fn() -> ByteView[origin data] {
-    fn [data]() -> ByteView { data }
+fn external_view['data](data: ByteView['data])
+    -> opaque[..] fn() -> ByteView['data] {
+    fn[data]() -> ByteView { data }
 }
 
-fn external_labeled[origin data](data: ByteView[origin data])
-    -> opaque[origin data] fn(label: ByteView[origin data]) -> ByteView[origin data] {
-    fn [data](label: ByteView) -> ByteView {
+fn external_labeled['data](data: ByteView['data])
+    -> opaque[..] fn(label: ByteView['data]) -> ByteView['data] {
+    fn[data](label: ByteView) -> ByteView {
         let _ = label.len()
         data
     }
@@ -410,8 +410,8 @@ fn lending_callbacks() -> bool {
     }
 
     var next = lending_counter(0)
-    let first = deref tick(mut next)
-    let second = deref tick(mut next)
+    let first = tick(mut next).*
+    let second = tick(mut next).*
 
     var backing = Bytes.new()
     backing.push(67)

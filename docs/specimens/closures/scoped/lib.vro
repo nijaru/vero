@@ -3,25 +3,25 @@
 import "../../streaming-pipeline/io"
 import io.{Writer}
 
-struct Receipt[origin drops] { value: u8, drops: mut[drops] int }
-impl[origin drops] Drop for Receipt[origin drops] {
-    fn drop(self: mut Self) -> void { deref self.drops += 1 }
+struct Receipt['drops] { value: u8, drops: mut['drops] int }
+impl['drops] Drop for Receipt['drops] {
+    fn drop(self: mut Self) -> void { self.drops.* += 1 }
 }
 
 enum WorkError { Write(io.WriteError), Refused }
 
 fn with_scratch[U, E, F](body: F) -> Result[U, E]
-where F: for[origin s] consume fn(scratch: mut[s] Array[u8, 2]) -> Result[U, E] {
+where F: for['s] consume fn(scratch: mut['s] Array[u8, 2]) -> Result[U, E] {
     var scratch: Array[u8, 2] = [0; 2]
     body(mut scratch)
 }
 
-fn nested[origin drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt[origin drops], refuse: bool)
-    -> Result[io.Completed[Receipt[origin drops], W], io.OutputError[W, WorkError]] {
-    io.with_buffer(output, fn [receipt, refuse](writer: mut io.Buffered[W])
-        -> Result[Receipt[origin drops], WorkError] {
-        with_scratch(fn [receipt, writer = mut deref writer, refuse](scratch: mut Array[u8, 2])
-            -> Result[Receipt[origin drops], WorkError] {
+fn nested['drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt['drops], refuse: bool)
+    -> Result[io.Completed[Receipt['drops], W], io.OutputError[W, WorkError]] {
+    io.with_buffer(output, fn[receipt, refuse](writer: mut io.Buffered[W])
+        -> Result[Receipt['drops], WorkError] {
+        with_scratch(fn[receipt, writer = mut writer.*, refuse](scratch: mut Array[u8, 2])
+            -> Result[Receipt['drops], WorkError] {
             scratch[0] = 65
             scratch[1] = 66
             io.write_all(writer, scratch.view().slice(0, 1)).map_err(.Write)?
@@ -43,7 +43,7 @@ fn output_case(refuse: bool, flush_failure: bool) -> bool {
         Ok(io.Completed { value, sink }) => {
             let written = sink.written()
             let flushed = sink.flush_calls()
-            let live = value.value == 42 and deref value.drops == 0
+            let live = value.value == 42 and value.drops.* == 0
             let _ = sink
             let _ = value
             (not refuse and not flush_failure and live and drops == 1
@@ -67,11 +67,11 @@ fn output_case(refuse: bool, flush_failure: bool) -> bool {
 fn skip[F](body: F) -> bool where F: consume fn() -> void { false }
 
 fn skipped(drops: mut int) -> bool {
-    let receipt = Receipt { value: 7, drops: mut deref drops }
+    let receipt = Receipt { value: 7, drops: mut drops.* }
     let observed = skip(consume fn() { let _ = receipt.value })
-    let still_owned = receipt.value == 7 and deref receipt.drops == 0
+    let still_owned = receipt.value == 7 and receipt.drops.* == 0
     let consumed = skip(fn() { let _ = receipt })
-    not observed and still_owned and not consumed and deref drops == 1
+    not observed and still_owned and not consumed and drops.* == 1
 }
 
 fn repeat[F](var body: F) -> (int, int) where F: mut fn() -> int {

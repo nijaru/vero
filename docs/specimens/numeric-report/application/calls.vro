@@ -15,7 +15,7 @@ fn compare_routes(document: ref Document) -> Result[void, SummaryFailure] {
     let indirect = compute(document)?
     assert(direct.count == indirect.count and direct.sum == indirect.sum)
     let minimum = 20u64
-    let selected = summarize_with(document, fn [minimum](value: u64) -> bool {
+    let selected = summarize_with(document, fn[minimum](value: u64) -> bool {
         value >= minimum
     })?
     print_or_exit("selected:", selected.count, "sum:", selected.sum)
@@ -77,7 +77,7 @@ fn parse_locally(input: TextView) -> Result[u64, NumberError] {
     parse_number(input)
 }
 
-fn transfer[origin a, T](pointer: mut[a] T) -> mut[a] T {
+fn transfer['a, T](pointer: mut['a] T) -> mut['a] T {
     move pointer
 }
 

@@ -58,8 +58,8 @@ impl Digits {
 
 pub enum LimitError { Representation(NumericError), Bounds }
 
-pub fn take[origin data](input: ByteView[origin data], wire: u64)
-    -> Result[ByteView[origin data], LimitError] {
+pub fn take['data](input: ByteView['data], wire: u64)
+    -> Result[ByteView['data], LimitError] {
     let length = int.try_from(wire).map_err(LimitError.Representation)?
     if length > input.len() { return Err(LimitError.Bounds) }
     Ok(input.slice(0, length))

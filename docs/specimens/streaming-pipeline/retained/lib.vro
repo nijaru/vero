@@ -23,7 +23,7 @@ fn finish[U, W: io.Writer](value: U, output: io.Buffered[W])
 
 pub fn run[U, W: io.Writer, E, F](var output: io.Buffered[W], body: F)
     -> Result[io.Completed[U, W], RunError[U, W, E]]
-where F: for[origin w] consume fn(writer: mut[w] io.Buffered[W]) -> Result[U, E] {
+where F: for['w] consume fn(writer: mut['w] io.Buffered[W]) -> Result[U, E] {
     let value = body(mut output).map_err(RunError.Body)?
     finish(value, output).map_err(RunError.Incomplete)
 }
