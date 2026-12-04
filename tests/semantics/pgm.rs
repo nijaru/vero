@@ -139,20 +139,58 @@ fn streaming_pgm_refills_and_confirms_eof_before_reporting() {
         child.wait_with_output().unwrap()
     };
     let small = b"P5\n# Six pixels\n03 2\n255\n \n#yAB";
+    let low_max = b"P5\x0b# Six pixels\r03# width\r2\x0c127\n \n#yAB";
+    let minimum_max = b"P5 1 1 1 \x01";
     let header = b"P5 4082 1 255\n";
     let mut aligned = header.to_vec();
     aligned.resize(4096, 255);
     assert_eq!(header.len() + 4082, aligned.len());
-    for image in [small.as_slice(), &aligned] {
+    for (image, stdout) in [
+        (
+            small.as_slice(),
+            b"3x2\nmin 10\nmax 121\nhighlights 0\nmode 10\n".as_slice(),
+        ),
+        (
+            low_max.as_slice(),
+            b"3x2\nmin 10\nmax 121\nhighlights 3\nmode 10\n",
+        ),
+        (
+            minimum_max.as_slice(),
+            b"1x1\nmin 1\nmax 1\nhighlights 1\nmode 1\n",
+        ),
+        (
+            aligned.as_slice(),
+            b"4082x1\nmin 255\nmax 255\nhighlights 4082\nmode 255\n",
+        ),
+    ] {
         let path = directory.write("matched.pgm", image);
-        let reference = Command::new(&whole).arg(path).output().unwrap();
-        assert!(reference.status.success(), "{reference:?}");
-        expect(&run(image), 0, &reference.stdout, b"");
+        expect(
+            &Command::new(&whole).arg(path).output().unwrap(),
+            0,
+            stdout,
+            b"",
+        );
+        expect(&run(image), 0, stdout, b"");
         let trailing = [image, b"!"].concat();
         let error = format!("trailing bytes at byte {}\n", image.len());
         expect(&run(&trailing), 2, b"", error.as_bytes());
     }
     expect(&run(&small[..30]), 2, b"", b"truncated raster at byte 30\n");
+    for (image, stderr) in [
+        (
+            b"P5 1 1 0\n\x00".as_slice(),
+            b"maxval must be 1..255 at byte 8\n".as_slice(),
+        ),
+        (
+            b"P5 1 1 256\n\x01\x00",
+            b"maxval must be 1..255 at byte 10\n",
+        ),
+        (b"P5 2 1 127\nA\x80", b"pixel exceeds maxval at byte 12\n"),
+        (b"P5 1 1 1\r\n", b"pixel exceeds maxval at byte 9\n"),
+        (b"P5 1 1 1#\n\x00", b"invalid header at byte 8\n"),
+    ] {
+        expect(&run(image), 2, b"", stderr);
+    }
     expect(
         &run(b"P5\n# pending"),
         2,

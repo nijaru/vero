@@ -1,0 +1,7 @@
+pub fn whitespace(byte: u8) -> bool {
+    byte == 32 or (byte >= 9 and byte <= 13)
+}
+
+pub fn comment_end(byte: u8) -> bool {
+    byte == 10 or byte == 13
+}

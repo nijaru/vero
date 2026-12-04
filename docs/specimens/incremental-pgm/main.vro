@@ -1,4 +1,4 @@
-# Design-only shared P5 subset (max sample 255), not the hosted inspector CLI.
+# Design-only chunk sequence adapters for max sample 255, not the hosted inspector CLI.
 
 @derive(Copy)
 enum Field { Width, Height, Maximum }
@@ -46,7 +46,7 @@ pub struct Scanner {
     counts: Array[int, 256],
 }
 
-fn whitespace(b: u8) -> bool { b == 32 or b == 9 or b == 10 or b == 13 }
+fn whitespace(b: u8) -> bool { b == 32 or (b >= 9 and b <= 13) }
 
 impl Scanner {
     pub fn new(limit: int) -> Result[Self, Error] {
@@ -69,7 +69,7 @@ impl Scanner {
             return Ok(())
         }
         if self.comment {
-            if b == 10 { self.comment = false }
+            if b == 10 or b == 13 { self.comment = false }
             return Ok(())
         }
         if b >= b'0' and b <= b'9' {
@@ -86,7 +86,11 @@ impl Scanner {
             else if not whitespace(b) { return Err(.Header(at)) }
             return Ok(())
         }
-        if not whitespace(b) { return Err(.Header(at)) }
+        if not whitespace(b) {
+            if b != b'#' { return Err(.Header(at)) }
+            if let .Maximum = self.field { return Err(.Header(at)) }
+            self.comment = true
+        }
         self.digits = None
         match self.field {
             .Width => {

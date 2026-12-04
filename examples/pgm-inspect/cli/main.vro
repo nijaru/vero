@@ -30,7 +30,6 @@ fn report_error(error: raster.Error) -> Result[i64, IoError] {
             err.write_all(b"pixel exceeds maxval at index ")?
             err.write_int(at)?
         },
-        .Allocation(_) => err.write_all(b"cannot allocate histogram")?,
     }
     err.write_all(b"\n")?
     Ok(2)

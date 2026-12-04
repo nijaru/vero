@@ -35,15 +35,17 @@ built at `7a68473` with LLVM 23.1.6 and reported exactly
 `3x2\nmin 10\nmax 121\nhighlights 0\nmode 10\n` for the same complete file.
 All 31 proper prefixes and the suffixed file returned status 2 with no stdout.
 Each invocation received one complete file; this is not incremental behavior.
-The CLI distinguishes its own parse errors and accepts a different depth range;
-we did not match its diagnostics to Wuffs' status codes.
+The CLI distinguishes its own parse errors; we did not match its diagnostics
+or accepted depth range to Wuffs.
 
-**Current streaming Vero:** the [stdin CLI](../../../examples/pgm-inspect/README.md#read-p5-in-chunks)
+**Streaming Vero control:** the [stdin CLI](../../../examples/pgm-inspect/README.md#read-p5-in-chunks)
 at `33e2724` agrees with the whole-file report on the fixture. The extracted
 scanner checks every split and proper prefix and returns any unread suffix
 offset. The CLI rejects a suffix before printing and uses actual EOF, not an
 empty chunk, to finish. See the [platform evidence](../../../docs/conformance.md#platform-evidence).
 This compares the input boundary, not full P5 compatibility or throughput.
+The current file and streaming entries share their summary calculation and
+both accept one-byte samples; this pinned Wuffs control still uses maxval 255.
 
 **Design specimen:** the [incremental specimen](../../../docs/specimens/incremental-pgm/README.md)
 folds chunks into a fixed histogram instead of writing a raster. It distinguishes

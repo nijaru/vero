@@ -1,5 +1,5 @@
-import ..summary.{Summary}
-import std.alloc.AllocationError
+import ..header.{whitespace}
+import ..summary.{Histogram, Summary}
 
 pub enum Error {
     Magic
@@ -9,7 +9,6 @@ pub enum Error {
     Separator(int)
     Size((int, int))
     Sample(int)
-    Allocation(AllocationError)
 }
 
 pub fn analyze(input: ByteView) -> Result[Summary, Error] {
@@ -39,43 +38,15 @@ pub fn analyze(input: ByteView) -> Result[Summary, Error] {
         return Err(.Size((count, available)))
     }
     let pixels = input.slice(start, input.len())
-    let threshold = depth / 2
-    var darkest: u8 = 255
-    var brightest: u8 = 0
-    var highlights = 0
-    var counts = List[int].new()
-    counts.try_reserve(depth + 1).map_err(.Allocation)?
-    while counts.len() <= depth {
-        counts.push(0)
-    }
+    var histogram = Histogram.new()
     var index = 0
     while index < count {
-        let value = pixels.at(index)
-        let bin = int.from(value)
-        if bin > depth {
+        let sample = pixels.at(index)
+        if int.from(sample) > depth {
             return Err(.Sample(index))
         }
-        if value < darkest {
-            darkest = value
-        }
-        if value > brightest {
-            brightest = value
-        }
-        if bin > threshold {
-            highlights += 1
-        }
-        counts[bin] += 1
+        histogram.add(sample)
         index += 1
     }
-    var bin = 0
-    var most_common = 0
-    var largest_count = 0
-    for frequency in counts.view() {
-        if deref frequency > largest_count {
-            most_common = bin
-            largest_count = deref frequency
-        }
-        bin += 1
-    }
-    Ok(Summary {width, height, darkest, brightest, highlights, most_common})
+    Ok(histogram.summarize(width, height, depth))
 }

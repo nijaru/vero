@@ -1,7 +1,8 @@
-# Incremental P5 inspection for maximum sample 255. The scanner owns its
+# Incremental P5 inspection for one-byte samples. The scanner owns its
 # scalar state and histogram, not the bytes supplied to feed.
 
-import ..summary.{Summary}
+import ..header.{comment_end, whitespace}
+import ..summary.{Histogram, Summary}
 
 @derive(Copy)
 enum Field {
@@ -27,6 +28,7 @@ pub enum Error {
     Header(int),
     Dimensions(int),
     Maximum(int),
+    Sample(int),
     Truncated {phase: Phase, at: int},
     Closed,
 }
@@ -45,15 +47,9 @@ pub struct Scanner {
     digits: Option[int],
     width: int,
     height: int,
+    maximum: int,
     pending: int,
-    darkest: u8,
-    brightest: u8,
-    highlights: int,
-    counts: Array[int, 256],
-}
-
-fn whitespace(b: u8) -> bool {
-    b == 32 or b == 9 or b == 10 or b == 13
+    histogram: Histogram,
 }
 
 impl Scanner {
@@ -63,8 +59,8 @@ impl Scanner {
         }
         Ok(Self {
                 state: .Reading(.Header), limit, offset: 0, field: .Width,
-                comment: false, digits: None, width: 0, height: 0, pending: 0,
-                darkest: 255, brightest: 0, highlights: 0, counts: [0; 256],
+                comment: false, digits: None, width: 0, height: 0, maximum: 0,
+                pending: 0, histogram: Histogram.new(),
             })
     }
 
@@ -81,7 +77,7 @@ impl Scanner {
             return Ok(())
         }
         if self.comment {
-            if b == 10 {
+            if comment_end(b) {
                 self.comment = false
             }
             return Ok(())
@@ -110,7 +106,13 @@ impl Scanner {
             return Ok(())
         }
         if not whitespace(b) {
-            return Err(.Header(at))
+            if b != b'#' {
+                return Err(.Header(at))
+            }
+            if let .Maximum = self.field {
+                return Err(.Header(at))
+            }
+            self.comment = true
         }
         self.digits = None
         match self.field {
@@ -129,9 +131,10 @@ impl Scanner {
                 self.field = .Maximum
             },
             .Maximum => {
-                if value != 255 {
+                if value == 0 or value > 255 {
                     return Err(.Maximum(at))
                 }
+                self.maximum = value
                 self.pending = self.width.try_mul(self.height) catch _ => {
                     return Err(.Dimensions(at))
                 }
@@ -139,39 +142,6 @@ impl Scanner {
             },
         }
         Ok(())
-    }
-
-    fn pixel(self: mut Self, b: u8) {
-        if b < self.darkest {
-            self.darkest = b
-        }
-        if b > self.brightest {
-            self.brightest = b
-        }
-        if b > 127 {
-            self.highlights += 1
-        }
-        let bin = mut self.counts[int.from(b)]
-        deref bin += 1
-        self.pending -= 1
-    }
-
-    fn summary(self: ref Self) -> Summary {
-        var mode = 0
-        var highest = 0
-        var bin = 0
-        while bin < self.counts.len() {
-            let count = self.counts[bin]
-            if count > highest {
-                mode = bin;
-                highest = count
-            }
-            bin += 1
-        }
-        Summary {
-            width: self.width, height: self.height, darkest: self.darkest,
-            brightest: self.brightest, highlights: self.highlights, most_common: mode,
-        }
     }
 
     pub fn feed(self: mut Self, input: ByteView) -> Result[Step, Error] {
@@ -196,10 +166,16 @@ impl Scanner {
                     }
                 },
                 .Reading(.Raster) => {
-                    self.pixel(b)
+                    if int.from(b) > self.maximum {
+                        self.state = .Terminal
+                        return Err(.Sample(at))
+                    }
+                    self.histogram.add(b)
+                    self.pending -= 1
                     if self.pending == 0 {
                         self.state = .Terminal
-                        return Ok(.Image {used, summary: self.summary()})
+                        let summary = self.histogram.summarize(self.width, self.height, self.maximum)
+                        return Ok(.Image {used, summary})
                     }
                 },
                 .Terminal => {

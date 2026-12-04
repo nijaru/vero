@@ -14,14 +14,13 @@ fn feed(scanner: mut raster.Scanner, scratch: mut Array[u8, 64], packet: ByteVie
     scanner.feed(bytes.view(scratch.view()).slice(0, packet.len())).unwrap()
 }
 
-fn stats(summary: ref raster.Summary) {
+fn stats(summary: ref raster.Summary, highlights: int) {
     assert(summary.width == 3 and summary.height == 2)
     assert(summary.darkest == 10 and summary.brightest == 121)
-    assert(summary.highlights == 0 and summary.most_common == 10)
+    assert(summary.highlights == highlights and summary.most_common == 10)
 }
 
-fn every_split() {
-    let input = sample()
+fn every_split(input: ByteView, highlights: int) {
     let end = input.len()
     var scratch: Array[u8, 64] = [0; 64]
     var cut = 0
@@ -51,7 +50,7 @@ fn every_split() {
                 end - cut
             })
         scratch[0] = b'!'
-        stats(summary)
+        stats(summary, highlights)
         let Err(.Closed) = scanner.feed(bytes.view(scratch.view())) else {
             assert(false);
             return
@@ -109,7 +108,7 @@ fn bytewise_and_suffix() {
     }
     assert(used == 1 and scratch[1] == b'!')
     scratch[0] = b'?'
-    stats(summary)
+    stats(summary, 0)
 
     var limited = raster.Scanner.new(end - 1).unwrap()
     let Ok(.NeedInput) = limited.feed(input.slice(0, end - 1)) else {
@@ -127,8 +126,27 @@ fn bytewise_and_suffix() {
     }
 }
 
+fn sample_refusal_closes_the_scanner() {
+    var scanner = raster.Scanner.new(64).unwrap()
+    let Ok(.NeedInput) = scanner.feed(b"P5 2 1 4\n\x02") else {
+        assert(false)
+        return
+    }
+    let Err(.Sample(at)) = scanner.feed(b"\x05!") else {
+        assert(false)
+        return
+    }
+    assert(at == 10)
+    let Err(.Closed) = scanner.feed(b"\x03") else {
+        assert(false)
+        return
+    }
+}
+
 fn main() {
-    every_split()
+    every_split(sample(), 0)
+    every_split(b"P5\x0b# Six pixels\r03# width\r2\x0c127\n \n#yAB", 3)
+    sample_refusal_closes_the_scanner()
     every_proper_prefix()
     bytewise_and_suffix()
 }

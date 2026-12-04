@@ -306,8 +306,8 @@ owns exact source/route evidence.
    an erasure API.
 3. **Incremental image inspection.** The [streaming P5 CLI](../examples/pgm-inspect/README.md#read-p5-in-chunks)
    separates a refill buffer, the extracted scanner, and exact EOF policy.
-   It shares the formatter with the whole-file route. The stdin refill and
-   borrowed byte-slice bridge are qualified; a generic reader or broader PGM
+   It shares the histogram and formatter with the whole-file route. The stdin
+   refill and borrowed byte-slice bridge are qualified; a generic reader or broader PGM
    support is not needed for this caller.
 4. **Fixed-topology graph traversal.** The [route query](../examples/route-query/README.md)
    loads a cyclic directed network and uses breadth-first search to return
@@ -428,7 +428,7 @@ Use the records project to walk first use from a clean source tree: format, chec
 build, run, and extract the parser into a reusable library without changing behavior.
 Check both the library by itself and its callers. The
 [grayscale analyzer](../examples/pgm-inspect/README.md) also exercises a named
-local dependency and typed errors, with binary input and an allocated histogram
+local dependency and typed errors, with binary input and a fixed histogram
 instead of text queries. Use both projects for clean authoring, refactoring
 and development-cost checks; their success does not establish general readiness.
 
