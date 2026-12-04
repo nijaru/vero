@@ -494,8 +494,18 @@ result. A chunk is borrowed only for one call; then it can be refilled.
 Distinguish three observations: need more bytes, complete image with an unread
 suffix, and terminal failure. Completion can occur exactly at a read boundary
 without proving EOF. A strict wrapper must wait for EOF, whereas a first-image
-caller need not. A reader adapter can compose outside the scanner and preserve
-any unread suffix; this example does not choose a general `Read` contract.
+caller need not. The [stdin adapter](../examples/pgm-inspect/README.md#compare-consecutive-captures)
+now implements both policies without changing the scanner. Like Rust
+1.96.0's [`BufRead::fill_buf` and `consume`](https://doc.rust-lang.org/1.96.0/std/io/trait.BufRead.html#tymethod.fill_buf),
+it keeps a buffer window and consumes only the prefix used. Here the window
+is private: callers want an owned summary and need neither a lending step
+nor a borrow of the unread bytes.
+
+The adapter keeps read/decode failure outside `Option`: a successful `None`
+means clean EOF, not a skipped image or a prior failure. A matched
+[`Iterator[Item = Result[Frame, Error]]` variant](probes/pgm/README.md#compare-consecutive-captures)
+also handles the workload. Use ordinary `while let` for the concrete input
+operation; this does not select a general reader or fallible-iterator trait.
 
 A coroutine could make the header read more linear, but the caller still needs
 the same byte boundary, terminal semantics, and rule against retaining a

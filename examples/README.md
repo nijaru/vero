@@ -401,7 +401,9 @@ it needs no import or manifest change.
 The [PGM inspector](pgm-inspect/README.md) reads a binary image and reports its
 dimensions, brightness range, highlight count, and most frequent pixel value.
 A separate raster library validates the header and iterates over a shared
-view of its histogram. The project includes a test for the public library API.
+view of its histogram. The [stdin entries](pgm-inspect/README.md#read-p5-in-chunks)
+use one refill buffer for either an exact image or a series that compares
+successive captures.
 
 ## Find a shortest route
 

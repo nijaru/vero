@@ -1,0 +1,37 @@
+import "../input" as input
+import std.io
+
+pub fn input_error(error: input.Error) -> Result[i64, IoError] {
+    let (message, offset) = match error {
+        .Read(cause) => {
+            return Err(cause)
+        },
+        .Trailing(at) => (b"trailing bytes at byte ", at),
+        .Image(cause) => match cause {
+            .Magic(at) => (b"expected binary PGM (P5) at byte ", at),
+            .Header(at) => (b"invalid header at byte ", at),
+            .Dimensions(at) => (b"invalid dimensions at byte ", at),
+            .Maximum(at) => (b"maxval must be 1..255 at byte ", at),
+            .Sample(at) => (b"pixel exceeds maxval at byte ", at),
+            .Limit(at) => (b"image exceeds input limit at byte ", at),
+            .Truncated {phase: .Header, at} => (b"truncated header at byte ", at),
+            .Truncated {phase: .Raster, at} => (b"truncated raster at byte ", at),
+            .BadLimit(limit) => (b"invalid image byte limit ", limit),
+            .Closed => {
+                # The adapter never resumes a terminal scanner.
+                assert(false)
+                return Ok(2)
+            },
+        },
+        .Closed => {
+            var err = io.stderr()
+            err.write_all(b"image stream is closed after a failure\n")?
+            return Ok(2)
+        },
+    }
+    var err = io.stderr()
+    err.write_all(message)?
+    err.write_int(offset)?
+    err.write_all(b"\n")?
+    Ok(2)
+}

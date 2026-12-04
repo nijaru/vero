@@ -52,3 +52,28 @@ folds chunks into a fixed histogram instead of writing a raster. It distinguishe
 first-image and exact-image callers without retaining a chunk borrow. It has not
 been run through Vero. The [comparison](../../contracts.md#whole-buffer-and-incremental-image-decoding)
 explains why this is library state rather than a new language-level suspension rule.
+
+## Compare consecutive captures
+
+The [series CLI](../../../examples/pgm-inspect/README.md#compare-consecutive-captures)
+keeps its previous owned report while the adapter scans and refills for the next
+image. It calls an inherent `next() -> Result[Option[Frame], Error]` and handles
+EOF with `while let` and refusal with `catch`. An exact-image caller uses the
+same adapter but rejects any suffix without attempting the next header.
+
+A disposable Vero variant kept the same scanner and buffer but implemented
+`Iterator` with `type Item = Result[Frame, Error]`. It yielded the terminal
+error once and then `None`; the series caller used `for result in images`
+and recovered inside the body. The exact caller first unwrapped the optional
+item and then the result. Both series variants matched exit status and output
+on 88 inputs, including incomplete headers, a truncated second image, and inputs
+at and beyond the byte limit. Both exact-image variants also matched the
+pre-refactor CLI at `2e75783` on those inputs (macOS arm64, Rust 1.100.1,
+LLVM 23.1.6).
+
+The shipped shape leaves `None` for successful EOF and reports an attempted
+step after failure as `.Closed`. The result-item shape is useful when generic
+iterator composition matters; it need not be a second iteration protocol.
+Neither shape exposes a refill-buffer view or implies recovery after invalid
+input. The [native project tests](../../../tests/semantics/pgm.rs) also check
+that a producer can receive a series report before closing stdin.

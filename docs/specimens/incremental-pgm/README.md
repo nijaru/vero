@@ -19,8 +19,9 @@ caller can refill its storage immediately, provided it has no other live views.
 No result, error, or scanner state contains the chunk view.
 
 `Image { used, summary }` arrives on the last pixel, even if `used` is exactly
-the chunk length. `used` is local to that call. Bytes after `used` have not been
-read and do not count against the image limit. The summary owns its fields;
+the chunk length. `used` is local to that call. The scanner has not examined
+bytes after `used`; they do not count against the image limit, even if a reader
+has fetched them into its buffer. The summary owns its fields;
 the scanner shuts down and cannot emit it twice. On failure the scanner also
 shuts down. A diagnostic offset is not a continuation or a promise about what a
 shared reader can rewind. `end` consumes the scanner at actual EOF; after
@@ -31,9 +32,10 @@ offset. It cannot be the operation that first finds a complete image.
 `exact_image` treats the finite chunk sequence as a closed source: it rejects a
 suffix in the completion chunk or any later nonempty chunk, but accepts empty
 chunks beyond completion. Over a live input source it would wait for explicit
-EOF rather than return when a read happened to end at the image boundary. A
-pull adapter may own its refill and EOF policy; the scanner does not require a
-new standard `Read` trait, coroutine, or stream-specific borrowing syntax.
+EOF rather than return when a read happened to end at the image boundary. The
+[runnable series and exact-image adapters](../../../examples/pgm-inspect/README.md#compare-consecutive-captures)
+reuse that boundary in two policies. The scanner itself does not require a new
+standard `Read` trait, coroutine, or stream-specific borrowing syntax.
 
 ## Pressure cases
 

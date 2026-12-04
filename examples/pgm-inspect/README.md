@@ -4,7 +4,8 @@
 of pixels above half the maximum allowed value, and the most frequent sample.
 On ties it reports the lower sample value. It accepts a single binary PGM (`P5`)
 with a maximum sample value from 1 to 255 and reads files up to 1 MiB. It does
-not support ASCII `P2`, 16-bit samples, or concatenated images.
+not support ASCII `P2` or 16-bit samples. For concatenated images, use the
+[series entry](#compare-consecutive-captures).
 
 From the repository root, with the [native toolchain](../../README.md#install-and-run):
 
@@ -60,3 +61,31 @@ It rejects an out-of-range sample at its absolute byte offset; the file entry
 reports a pixel index after checking the file length. A complete image is not
 EOF: the streaming entry checks for a trailing byte before writing any summary.
 Truncation reports the phase and byte offset. A read failure is not EOF.
+
+## Compare consecutive captures
+
+[The series entry](series/main.vro) prints each summary as the image completes.
+With equal dimensions, it also prints the change in highlight count from the
+previous image. There is no delimiter or padding between images:
+
+```sh
+printf 'P5 2 1 4\n\002\003P5 2 1 127\n\177\177' | cargo run --locked -- run examples/pgm-inspect/series
+```
+
+The highlight counts are 1 and 2, so the final line is `highlights change 1`.
+A bad or truncated later image stops the series without retracting earlier
+reports. Its error offset is relative to that image. The limit is 1 MiB per
+image, not per series.
+
+Both stdin entries use [the same input adapter](input/lib.vro). It owns the
+read buffer and keeps the unread suffix as two indices; it neither copies that
+suffix nor refills while unread bytes remain. `next()` returns an owned frame
+and its byte size, `Ok(None)` at clean EOF between images, or `Err` on read or
+image failure. A saved summary can survive any later refill. A failure closes
+the adapter; it does not skip bytes to look for another header. Dropping the
+adapter discards any prefetched suffix rather than putting it back on stdin.
+
+For a single exact image, `only()` consumes the adapter. It requires one
+complete frame followed by EOF. If the buffer contains a suffix, it refuses
+immediately; otherwise it offers a one-byte read to distinguish EOF from
+trailing data. It never tries to decode a second image.

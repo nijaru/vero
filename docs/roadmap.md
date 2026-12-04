@@ -305,10 +305,10 @@ owns exact source/route evidence.
    [policy comparisons](../comparisons/probes/policies/README.md) do not select
    an erasure API.
 3. **Incremental image inspection.** The [streaming P5 CLI](../examples/pgm-inspect/README.md#read-p5-in-chunks)
-   separates a refill buffer, the extracted scanner, and exact EOF policy.
-   It shares the histogram and formatter with the whole-file route. The stdin
-   refill and borrowed byte-slice bridge are qualified; a generic reader or broader PGM
-   support is not needed for this caller.
+   separates the scanner from the refill buffer it borrows per call. The same
+   [stdin adapter](../examples/pgm-inspect/README.md#compare-consecutive-captures)
+   serves exact-image and successive-image callers, without lending the buffer
+   to either. A generic reader or broader PGM support is not needed for these callers.
 4. **Fixed-topology graph traversal.** The [route query](../examples/route-query/README.md)
    loads a cyclic directed network and uses breadth-first search to return
    an owned path across a named helper. Node IDs keep cycles and shared

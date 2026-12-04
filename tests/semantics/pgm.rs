@@ -1,24 +1,34 @@
 use crate::support::{Directory, expect};
 use std::{
-    io::Write as _,
-    path::Path,
+    io::{Read as _, Write as _},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::Duration,
 };
 
-#[test]
-fn pgm_project_reports_real_rasters_and_typed_input_failures() {
-    let directory = Directory::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/pgm-inspect");
-    let bin = directory.as_ref().join("pgm-inspect");
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/pgm-inspect")
+}
+
+fn build(directory: &Directory, entry: &str) -> PathBuf {
+    let bin = directory.as_ref().join(entry);
     let built = Command::new(env!("CARGO_BIN_EXE_vero"))
         .current_dir(directory.as_ref())
         .arg("build")
-        .arg(root.join("cli"))
+        .arg(root().join(entry))
         .arg("-o")
         .arg(&bin)
         .output()
         .unwrap();
     expect(&built, 0, b"", b"");
+    bin
+}
+
+#[test]
+fn pgm_project_reports_real_rasters_and_typed_input_failures() {
+    let directory = Directory::new();
+    let bin = build(&directory, "cli");
 
     for (file, raster, stdout) in [
         (
@@ -112,22 +122,9 @@ fn pgm_project_reports_real_rasters_and_typed_input_failures() {
 #[test]
 fn streaming_pgm_refills_and_confirms_eof_before_reporting() {
     let directory = Directory::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/pgm-inspect");
-    let build = |entry, name| {
-        let bin = directory.as_ref().join(name);
-        let result = Command::new(env!("CARGO_BIN_EXE_vero"))
-            .current_dir(directory.as_ref())
-            .arg("build")
-            .arg(root.join(entry))
-            .arg("-o")
-            .arg(&bin)
-            .output()
-            .unwrap();
-        expect(&result, 0, b"", b"");
-        bin
-    };
-    let stream = build("stream", "pgm-stream");
-    let whole = build("cli", "pgm-whole");
+    let root = root();
+    let stream = build(&directory, "stream");
+    let whole = build(&directory, "cli");
     let run = |input: &[u8]| {
         let mut child = Command::new(&stream)
             .stdin(Stdio::piped())
@@ -175,6 +172,7 @@ fn streaming_pgm_refills_and_confirms_eof_before_reporting() {
         let error = format!("trailing bytes at byte {}\n", image.len());
         expect(&run(&trailing), 2, b"", error.as_bytes());
     }
+    expect(&run(b""), 2, b"", b"truncated header at byte 0\n");
     expect(&run(&small[..30]), 2, b"", b"truncated raster at byte 30\n");
     for (image, stderr) in [
         (
@@ -233,6 +231,81 @@ fn streaming_pgm_refills_and_confirms_eof_before_reporting() {
         format!(
             "ok {0}/tests/summary\nok {0}/tests/incremental\n",
             root.display()
+        )
+        .as_bytes(),
+        b"",
+    );
+}
+
+#[test]
+fn pgm_series_keeps_the_unread_suffix_and_retains_the_previous_summary() {
+    let directory = Directory::new();
+    let series = build(&directory, "series");
+    let run = |bytes: &[u8]| {
+        let path = directory.write("captures.pgm", bytes);
+        Command::new(&series)
+            .stdin(std::fs::File::open(path).unwrap())
+            .output()
+            .unwrap()
+    };
+    let first = b"P5 2 1 4\n\x02\x03";
+    let second = b"P5 2 1 127\n\x7f\x7f";
+    let first_report = b"2x1\nmin 2\nmax 3\nhighlights 1\nmode 2\n";
+    let second_report = b"2x1\nmin 127\nmax 127\nhighlights 2\nmode 127\nhighlights change 1\n";
+    expect(&run(b""), 0, b"", b"");
+
+    // A producer may wait for a report before sending the next image or EOF.
+    let (mut reader, writer) = UnixStream::pair().unwrap();
+    reader
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut child = Command::new(&series)
+        .stdin(Stdio::piped())
+        .stdout(std::os::fd::OwnedFd::from(writer))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(first).unwrap();
+    let mut before_eof = vec![0; first_report.len()];
+    let read = reader.read_exact(&mut before_eof);
+    drop(stdin);
+    expect(&child.wait_with_output().unwrap(), 0, b"", b"");
+    read.unwrap();
+    assert_eq!(before_eof, first_report);
+
+    expect(
+        &run(&[first.as_slice(), second].concat()),
+        0,
+        &[first_report.as_slice(), second_report].concat(),
+        b"",
+    );
+    expect(
+        &run(&[first.as_slice(), b"P5 2 1 4\n\x02"].concat()),
+        2,
+        first_report,
+        b"truncated raster at byte 10\n",
+    );
+    expect(
+        &run(&[first.as_slice(), b"\n", second].concat()),
+        2,
+        first_report,
+        b"expected binary PGM (P5) at byte 0\n",
+    );
+
+    // One refill contains the end of the first frame and the next header;
+    // completing the second frame overwrites the scratch while the first
+    // summary is still needed for the comparison.
+    let mut across_refill = b"P5 4096 1 255\n".to_vec();
+    across_refill.extend([255; 4096]);
+    across_refill.extend(b"P5 4096 1 255\n");
+    across_refill.extend([0; 4096]);
+    expect(
+        &run(&across_refill),
+        0,
+        concat!(
+            "4096x1\nmin 255\nmax 255\nhighlights 4096\nmode 255\n",
+            "4096x1\nmin 0\nmax 0\nhighlights 0\nmode 0\nhighlights change -4096\n",
         )
         .as_bytes(),
         b"",
