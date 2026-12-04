@@ -45,7 +45,10 @@ decimal spelling.
 
 An invalid baseline or arguments exit 1 with no report. If an update cannot
 be read or validated, its path and the reason go to stderr. Later files are
-still tried. The command prints the last usable report and exits 2 if any
+still tried. The update loop catches refusal before assigning the new
+snapshot: the handler diagnoses it and `continue` skips replacement. A
+failure to write the diagnostic propagates rather than being treated as an
+unusable input. The command prints the last usable report and exits 2 if any
 update was rejected, or 0 if all files were usable. With no updates, it reports
 the baseline as active. A write failure exits 1 and does not retry a partial
 report.

@@ -27,7 +27,7 @@ let summary = report_document(document, keep, output) catch failure => {
 }
 ```
 
-`expr catch pat => { handler }` evaluates `expr`; on `Ok(v)` it yields `v` (preserving `expr`'s expression region); on `Err(e)` it finishes failed-operand cleanup, binds `e` via an irrefutable pattern `pat` (identifier, wildcard, tuple, or single-variant/struct destructuring), and evaluates `handler` in the enclosing function scope (`return`, `?`, and `break` target the enclosing function/loop).
+`expr catch pat => { handler }` evaluates `expr`; on `Ok(v)` it yields `v` (preserving `expr`'s expression region); on `Err(e)` it finishes failed-operand cleanup, binds `e` via an irrefutable pattern `pat` (identifier, wildcard, tuple, or single-variant/struct destructuring), and evaluates `handler` in the enclosing scope. `return` and `?` target the enclosing function or closure; `break` and `continue` can target its enclosing loop. A `?` inside the operand still propagates before `catch` can see a result; `catch` does not introduce a new propagation boundary.
 
 ## Named arguments and explicit-slot pipes
 

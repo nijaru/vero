@@ -3322,7 +3322,9 @@ Required controls:
   success type has the same property. Merely unknown T, a known Err tag or a
   favorable specialization does not supply that proof. Source-check malformed
   impossible handlers, and never infer an unresolved E as never because it is ignored.
-- Handle a whole piped Result with `input |> parse(_) catch error => { fallback }`.
+- Handle a stage's Result with `input |> parse(_) catch error => { fallback }`.
+  Use `(input |> parse(_) |> check(_)) catch error => { fallback }` to make
+  the whole pipeline the operand. This does not recover an earlier `?` exit.
   To consume the recovered result, group it before the next pipe, operator, call or
   projection. A second catch needs a returned Result; it is not a handler for exits
   from the first body. Parentheses add no lifetime extension. Pipe markers cannot

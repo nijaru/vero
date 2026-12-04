@@ -169,6 +169,15 @@ handle. See [the cursor cases](../specimens/row-store/mutations.md#reject-for-th
 
 ## Partial field moves and readiness
 
+Plain assignment prepares the entire right-hand value before evaluating the
+place to be written. If preparation exits early (`?`, `return`, `break`, or
+`continue`), it neither evaluates that destination nor destroys its old value.
+This doesn't undo effects the right-hand expression has already performed.
+On the continuing path, evaluate the destination once, dispose of its old
+initialized value, and install the prepared value. If the destination exits
+instead, the prepared value is cleaned up normally. Compound assignments
+instead prepare and reserve the place before evaluating the right-hand side.
+
 Owned records without custom `Drop` support moving individual fields out, leaving the rest initialized. The whole record cannot be moved or passed to whole-owner operations until moved-out fields are repaired via assignment; normal exits clean up only the remaining initialized fields in declaration order. Extracting an affine field out of a type with custom `Drop` is rejected (use `replace` or destructuring inside a consuming method without custom `Drop`).
 
 Every acquisition (local binding, call, aggregate, return, exchange) checks **complete readiness**: a suspended exclusive descriptor cannot be moved or parked in a container until its child loans end.

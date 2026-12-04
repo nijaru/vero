@@ -25,8 +25,11 @@ From highest to lowest:
 9. Short-circuit `and`
 10. Short-circuit `or`
 11. Ranges `..`, `..=`
-12. Explicit-slot pipe `|>`
-13. Lexical recovery `catch`
+12. Lexical recovery `catch`
+13. Explicit-slot pipe `|>`
+
+An ungrouped `catch` after a pipe stage handles that stage's result. To handle
+the result of the whole pipeline, group the pipeline before `catch`.
 
 `not a < b and ready` parses as `(not (a < b)) and ready`. Parenthesize `not` inside tighter operators (`a == (not b)`). Record literals in control-flow conditions/scrutinees must be parenthesized when `{` would open the control body.
 

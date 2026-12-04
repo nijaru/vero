@@ -12,11 +12,11 @@ enum InputFailure {
 }
 
 fn load(path: ByteView, key: TextView, minimum: u64) -> Result[report.Snapshot, InputFailure] {
-    let bytes = io.read_file(path, max_bytes: 1_048_576).map_err(.Read)?
-    let document = records.Document.from_bytes(bytes) catch rejected => {
+    io.read_file(path, max_bytes: 1_048_576).map_err(.Read)?
+    |> records.Document.from_bytes(_) catch rejected => {
         return Err(.Records(rejected.cause))
     }
-    report.capture(document, key, minimum).map_err(.Snapshot)
+    |> report.capture(_, key, minimum).map_err(.Snapshot)
 }
 
 fn diagnose(path: ByteView, failure: InputFailure) -> Result[void, IoError] {
@@ -94,16 +94,13 @@ fn main() -> Result[i64, IoError] {
     var index = 3
     while index < args.len() {
         let path = args.get(index).ok_or(IoError.Argument)?
-        match load(path.view(), key, minimum) {
-            Ok(candidate) => {
-                latest = Some(candidate)
-            },
-            Err(failure) => {
-                diagnose(path.view(), failure)?
-                rejected = true
-            },
-        }
         index += 1
+        let candidate = load(path.view(), key, minimum) catch failure => {
+            diagnose(path.view(), failure)?
+            rejected = true
+            continue
+        }
+        latest = Some(candidate)
     }
 
     let active = match ref latest {
