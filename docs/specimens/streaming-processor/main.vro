@@ -55,10 +55,10 @@ fn main() -> ! RunError {
     var processor = Processor.new(3)
     var scanned: Result[void, IoError] = .Ok(())
     scope workers {
-        workers.spawn(|| {
+        let _ = workers.spawn(|| {
             scanned = processor.scan("stream.log")
         }) catch _ => { fail .Spawn }
-        workers.spawn(|| {
+        let _ = workers.spawn(|| {
             processor.charge(7)
         }) catch _ => { fail .Spawn }
     }

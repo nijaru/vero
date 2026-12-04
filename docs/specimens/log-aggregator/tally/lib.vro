@@ -33,7 +33,7 @@ impl Tally {
 }
 
 pub fn checked_total(n: int, amount: int) -> int ! LogError {
-    if n < 0 or amount <= 0 or n > int.max - amount {
+    if n < 0 or amount < 0 or n > int.max - amount {
         fail .InvalidCount
     }
     n + amount

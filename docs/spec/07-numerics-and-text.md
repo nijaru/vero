@@ -46,6 +46,29 @@ are empty when inverted, and stop after their last element without
 overflow. Iterating an open range uses checked successors. Slicing with
 an open endpoint uses the source length.
 
+## Portable SIMD
+
+`std.simd.Simd[T, N]` admits only `i8`, `i16`, `i32`, `i64`,
+`u8`, `u16`, `u32`, `u64`, `f32`, and `f64` lanes, with a
+compile-time `N` in `1..=64`. Lane zero is stored first. For a
+scalar byte width `W`, lane `i` starts at byte `i * W`, the vector
+has size `N * W` and alignment `W`, and its representation has no
+padding. All bytes are initialized, so vectors satisfy `Transfer`
+and `Zeroable`.
+
+Arithmetic applies the scalar rules independently to each lane.
+Checked arithmetic traps if any lane violates its scalar precondition.
+Floats use strict IEEE semantics, with the same explicit relaxation
+policy as scalars. Portable kernels use total operations such as
+`wrapping_add` or prove that every active lane meets the preconditions
+of an operation that could trap.
+
+Masked loads and stores perform no address calculation or memory access
+for masked-off lanes. Active lanes retain the ordinary bounds and
+access checks. Scalar lowering is permitted. Native register width
+and C ABI compatibility are outside this representation contract.
+See [standard SIMD APIs](../stdlib.md#stdsimd).
+
 ## Bytes and validated UTF-8 text
 
 `Text` owns immutable UTF-8. `.share()` and `.clone()` retain the backing

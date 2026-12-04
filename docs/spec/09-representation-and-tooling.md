@@ -106,6 +106,14 @@ a move and later read, a capture and conflicting loan, the
 origin of a dependent result, or a lane-varying exit and the barrier
 it bypasses. Report the failure class explicitly.
 
+For a target capability violation, report the required profile or ceiling,
+the missing capability, and the transitive call chain from the constrained
+entry point through helpers to the offending operation. Export causal
+spans for known requirements so traces continue through imported helpers
+without exposing their bodies. If checking stops at an interface with
+insufficient guarantees, identify the interface and the missing guarantee.
+[Slang capability checking](https://docs.shader-slang.org/en/stable/external/slang/docs/user-guide/05-capabilities.html)
+
 | Class | Meaning |
 |---|---|
 | Invalid source | The program violates a language or declared API rule. |
@@ -118,7 +126,7 @@ it bypasses. Report the failure class explicitly.
 `vero inspect` can render checked interfaces and selected operations
 as readable text or structured JSON. It reports resolved signatures,
 `from` dependencies, public regions, inferred closure moves and access
-intents, `Send`/`Share`/`Transfer` facts, and `comptime` and placement
+intents, `Send`/`Share`/`Transfer`/`Zeroable` facts, and `comptime` and placement
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.
 
@@ -130,3 +138,18 @@ Inferred capture and access details appear there only where they
 are part of the public contract. Private field layouts, bodies,
 and hidden concrete types stay private. A failed check does not
 produce a partial successful artifact.
+
+## Test runner (`vero test`)
+
+`vero test` builds the selected modules in test mode using the ordinary
+frontend and runs their [test declarations](01-syntax-and-modules.md#bindings-and-declarations)
+by module-qualified ID. Each test runs in its own process. A trapping
+assertion fails that test and leaves the runner able to report its ID and
+run the others. The command exits nonzero if the build or any test fails.
+
+## Formatter (`vero fmt`)
+
+`vero fmt` rewrites selected source files to canonical layout. It is
+idempotent and preserves comments, statement boundaries, and each
+block's tail-expression versus discard semantics. `vero fmt --check`
+reports formatting drift with a nonzero exit status and writes no files.

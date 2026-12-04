@@ -44,6 +44,7 @@ The highest precedence is first.
 | Short-circuit conjunction | `and` |
 | Short-circuit disjunction | `or` |
 | Range | `..`, `..=` |
+| Option coalescing | `??` |
 | Recovery | `catch` |
 
 Postfix forms and repeated binary operators at the same level associate
@@ -67,6 +68,7 @@ no mutable globals or executable top-level initializers.
 | `type` | Type alias |
 | `trait`, `impl` | Interface and implementation |
 | `fn`, `const fn` | Function and function eligible for constant evaluation |
+| `test "name" { ... }` | Private test case in a test build |
 | `accessor` | User-defined yielding projection |
 | `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
 | `const` | Constant value |
@@ -93,6 +95,14 @@ declaration through the module's accessible import paths. Fields have
 individual visibility. Enum cases and trait members inherit the visibility
 of their declaration. Record construction supplies each field once,
 with `Record { field }` short for `Record { field: field }`.
+
+A module-level `test "name" { ... }` declares a private test case with a
+zero-argument `void` body. The ordinary frontend checks the body under
+the declaring module's privacy rules in test builds only. A test name
+is a string literal. Its stable ID is the canonical module identity
+paired with the decoded name, so moving it within the module leaves
+the ID unchanged. Duplicate names within a module are errors. See
+[`vero test`](09-representation-and-tooling.md#test-runner-vero-test).
 
 ## Modules, imports, and visibility
 
@@ -150,7 +160,7 @@ Naming and construction still require the relevant visibility.
 ### Shadowable prelude
 
 - Traits and control: `Copy`, `Clone`, `TryClone`, `Drop`, `Each`,
-  `Control`, `Send`, `Share`, `Transfer`, `Equal`, `Order`, `Hash`,
+  `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `Order`, `Hash`,
   `Debug`, `Display`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
   `Array`, `Box`, `List`, `Span`, `MutSpan`, `Map`, `Set`, `Arena`,

@@ -28,11 +28,17 @@ Apply each change independently.
    overlapping stores at nine valid destination cells. The typed
    admission interface rejects `Launch[3, 3]` for `gpu.Grid[2, 2]`
    before enqueueing.
-2. Add `and index != 0` to the destination store guard. The skipped cell
+2. Submit the unchanged transpose with `gpu.tiled[2, 2]((2, 2))` for
+   the 15-element matrix. Its published `requires` predicate checks
+   `groups.x * 2 >= width and groups.y * 2 >= height` and both span
+   lengths before enqueueing. The width extent is four and admission
+   refuses because the fifth column would be missed.
+3. Add `and index != 0` to the destination store guard. This sparse
+   variant remains legal with the original grid. The skipped cell
    retains its initialized zero, so checked readback yields zero and the
    host's first assertion fails (it expects `1.0`). Omitting a store
    cannot expose uninitialized data.
-3. Insert `if int.from(lx) == 0 { return }` before `block.tabulate(...)`
+4. Insert `if int.from(lx) == 0 { return }` before `block.tabulate(...)`
    or, independently, before `block.sync()`. Each change lets some lanes
    bypass a collective and rejects under workgroup uniformity checking.
 

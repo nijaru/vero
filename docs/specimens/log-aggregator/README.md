@@ -18,6 +18,10 @@ The tally module attempts explicit close on normal and error exits and
 discards the close result in a void defer. Open and traversal failures
 propagate as typed errors.
 
+Both final totals are checked before either line is printed. A merged
+total of `int.max + 1` in either category returns `.Log(.InvalidCount)`
+without printing a partial report. An empty category can contribute zero.
+
 ## Gate 2: projected updates
 
 The tally module's exported `Tally.entry_mut` accessor forwards a map

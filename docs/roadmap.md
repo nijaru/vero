@@ -20,7 +20,7 @@ module interface.
 | [1. Refillable traversal](design-witnesses.md#gate-1-refillable-each-visits) | Extract a search helper, then try returning a matched line or stashing it in a capture. | `EachStream` preserves visit scope, checked stop, cursor position, and error ordering. Returning an owned projection works. A refillable view cannot escape. |
 | [2. Yielded mutation](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry) | Update a map entry and an imported user-defined accessor, then cross the body boundary with `?`, and log from both body and outer defers. | Completed writes survive. Body cleanup ends child access before accessor cleanup, which runs once before outer cleanup. |
 | [3. Regional tasks](design-witnesses.md#gate-3-regional-access-through-task-drain) | Extract a method that reads policy, then race it with a policy write, refuse a later spawn, or forward an ordinary scoped callback. | Declared footprints cover direct and transitive reads. Disjoint work overlaps. Loans last through the registrar drain. Earlier admitted work drains even when a later spawn fails. Callback forwarding cannot extend its lifetime. |
-| [4. Direct GPU](design-witnesses.md#gate-4-gpu-access-through-quiescence) | Put a barrier behind a helper, add a lane-dependent exit, then try recycling host-side storage after dropping observation. | Typed geometry preserves proven destinations and required coverage. Tail cells are initialized, collectives are uniform, and storage stays protected through quiescence. |
+| [4. Direct GPU](design-witnesses.md#gate-4-gpu-access-through-quiescence) | Hide a cross-lane read or collective behind a helper, shrink a full-coverage grid, and try recycling host storage after dropping observation. | Admission enforces published coverage. Unordered read/write and write/write conflicts reject, sparse output stays initialized, collectives are uniform, and storage stays protected through quiescence. |
 
 For each gate, record an accepted and a rejected edit and the precise rule
 that decides them. Walk admission, refusal, normal completion, and early
@@ -49,6 +49,9 @@ refactor that makes the trade-off observable.
 | Rich format specs | Render a padded, aligned field to a fallible sink. Compare compact format syntax and explicit adapters for rendering order, temporary storage, and partial acceptance. |
 | Bounded-stack tail calls | Refactor a recursive scanner whose final call crosses `defer` and ownership transfer. Establish the conditions under which a portable bounded-stack promise could hold. |
 | Custom arena allocator hooks | Back a request arena with caller-supplied policy and inject allocation refusal. Establish hook ownership, live dependency rules, and whether bulk reclamation retains its stated cost. |
+| General multi-send `select` | Defer until a concrete server workload needs two affine sends in one selection. Check that only the winner transfers ownership and that the loser returns the actual unaccepted item. |
+| Checked serialization derives | Evaluate opt-in `@derive(Serialize, Deserialize)` on nested records and enums across modules. Check field bounds, privacy, wire compatibility, and validation of refused input with a closed derive set. Exclude Zig-style duck-typed field reflection and Rust proc macros. |
+| Struct update | Compare `..take base` and `..base` across a helper boundary. Check which fields move or copy, privacy, and destruction of overridden affine fields. |
 
 ## Clean-Slate Vero implementation and qualification
 
@@ -75,7 +78,8 @@ entry point and the target execution routes it claims.
    and optimized execution on the CPU.
 4. **Hosted tasks and I/O.** Add the scoped stackful M:N fiber scheduler
    and `io_uring` and `kqueue` backends. Qualify partial admission,
-   thread-confined state, cancellation, and scope drain before reuse
+   thread-confined state, cancellation, bounded channel admission races,
+   and scope drain before reuse
    for Gate 3. Measure scheduler scale on named hosts and workloads.
 5. **GPU and tensor placement.** Lower explicit kernels through MLIR
    GPU operations and portable tensor programs through a StableHLO-based
@@ -90,6 +94,8 @@ entry point and the target execution routes it claims.
 
 ### Tooling and incremental builds
 
+Qualify `vero test` process isolation and `vero fmt --check` alongside
+tests of formatting idempotence and statement and tail preservation.
 Expose checked signatures, dependencies, regions, captures, and placement
 facts with `vero inspect`. Version public summaries from the same checked
 program used for lowering. Test changes in a dependency's public summary

@@ -40,6 +40,25 @@ else {
 }
 ```
 
+### Option coalescing
+
+`opt ?? fallback` requires a left operand of type `Option[T]`. It
+evaluates that operand once and evaluates the fallback only for
+`.None`. Type checking, acquisition, dependencies, and cleanup follow
+the equivalent match, with a fresh payload binding.
+
+```vero
+match opt {
+    .Some(value) => value,
+    .None => fallback,
+}
+```
+
+Extracting an affine payload as an owner requires a fresh option or
+`take opt`. A copied view retains its backing dependency, and the
+result must satisfy the same lifetime rules as the match across both
+arms. The fallback has the same enclosing control scope as a match arm.
+
 ## Loops and scoped iteration
 
 `loop` repeats its block. `while condition` retests its condition

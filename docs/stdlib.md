@@ -328,18 +328,89 @@ remaining handle best effort without suspending or reporting success.
   readiness under a synchronous call interface. Waiting parks the
   current fiber when the backend supports it. Interrupts are retried
   and readiness races wait again. The call keeps the buffer protected
-  until I/O ends or cancellation has reached quiescence.
+  until I/O ends or cancellation has reached quiescence. A wait interrupted
+  by scope cancellation reports `IoError.Cancelled`. A completed operation
+  keeps its ordinary outcome, and progress-reporting writes still report
+  the exact accepted prefix.
 
 ## Task admission
 
-`s.spawn(task) -> TaskHandle[R] ! SpawnError` is intrinsic to
+`s.spawn(task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
 `Scope`. It takes a single-use zero-argument callable returning
-`R`, bound to registrar `s`. Admission acquires and protects its
-captures through the scope drain. `SpawnError` reports refusal to
-register or start work. On refusal the callable never runs, its
-prepared owned captures are destroyed, and prepared loans are
-released. See [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
-for eligibility, disjointness, and cleanup.
+`R`, bound to registrar `s`. Preparation acquires its captures.
+Admission holds the prepared capture loans through the scope drain.
+`SpawnError` reports scheduling refusal, including cancellation before
+admission. On refusal the callable never runs, its prepared owned captures
+are destroyed, and prepared loans are released. Recovering a specific
+moved owner requires a retry API that returns it explicitly.
+
+The affine `TaskHandle[R] from s` exposes `join(take self) -> R`
+inside `s`. It may suspend while waiting for task cleanup and delivers
+the result once. The delivered result's dependencies stay protected
+through its last use. Drain destroys an unobserved result before
+`s` exits.
+
+Hosted `s.cancel() -> void` requests cancellation and
+`s.is_cancelled() -> bool` queries it. `scope s(deadline: instant)`
+accepts a monotonic `std.time.Instant`, obtained from `Instant.now()`
+and the same clock's duration arithmetic. Nested scopes inherit
+cancellation and any earlier deadline. The body and admitted tasks
+observe the scope's cancellation in cancellation-aware waits, including
+through ordinary helper calls. Cancellation wakes those waits and
+leaves scope exit responsible for draining admitted tasks and I/O.
+See [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency).
+
+## Bounded channels
+
+`std.sync.Channel[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
+reserves an empty FIFO with fixed positive capacity. Creation can fail
+on invalid capacity or allocation refusal. The affine endpoints are
+`Send` and `Share` when `T: Send`. A queued value's dependencies
+must remain valid wherever either endpoint could retain the item,
+under ordinary storage and thread-crossing rules.
+
+```vero
+fn send(self, take item: T) -> void ! (SendError, T)
+fn receive(self) -> Option[T] ! ReceiveError
+fn close(self) -> void
+```
+
+`send` belongs to `Sender`, `receive` to `Receiver`, and either
+endpoint can close the channel. A full queue parks senders. An empty,
+open queue parks receivers. Both waits are `may_suspend` and preserve
+worker pinning. They observe cancellation of the current hosted scope.
+Each send has one commit point when the queue or receiver accepts
+ownership. If close or cancellation wins before commit, return
+`(.Closed, item)` or `(.Cancelled, item)` with the actual unaccepted
+owner. Once committed, the send succeeds and later cancellation cannot
+reclaim the item. A receive likewise either takes the next committed
+item once or reports `.Cancelled` before taking it.
+
+Closing is idempotent, prevents further sends from committing, and
+wakes waiters. Buffered items remain available in FIFO order, and a
+receive that has not been cancelled reports `.None` after the closed
+queue empties. Dropping either endpoint closes the channel. Dropping
+the receiver also destroys any remaining buffered owners once.
+Endpoint destruction and `close` are non-suspending.
+
+## `std.simd`
+
+`Simd[T, N]` is an inline value with compile-time lane count
+`1 <= N <= 64`. Its lane types, representation, and arithmetic follow
+[portable SIMD](spec/07-numerics-and-text.md#portable-simd). It is
+`Copy`, `Transfer`, and `Zeroable`.
+
+```vero
+fn splat(value: T) -> Simd[T, N]
+fn masked_load(src: Span[T], base: int, mask: Array[bool, N],
+    fallback: Simd[T, N]) -> Simd[T, N]
+fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Array[bool, N])
+```
+
+Active lane `i` accesses element `base + i` with ordinary checked
+indexing. Inactive lanes evaluate no address, load the corresponding
+fallback lane, and leave destination memory untouched on store.
+The operations allocate no storage and carry no span loan beyond the call.
 
 ## `std.compute` and `std.gpu`
 
@@ -409,7 +480,7 @@ fn linear(n: int) -> Launch[1, 1]
 fn tiled[const R: int, const C: int](groups: (int, int)) -> Launch[R, C]
 
 fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
-fn allocate_zeroed[T: Transfer](self, n: int) -> DeviceBuffer[T] ! Error
+fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
 fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
 fn span(self) -> DeviceSpan[T] from self
 fn span_mut(mut self) -> DeviceSpan[T] from self
@@ -419,8 +490,10 @@ fn len(self) -> int
 `gpu.open` opens the default supported device. `gpu.Error` reports
 device discovery, allocation, admission, transfer, or execution failure.
 A device buffer owns initialized elements. `upload` completes a copy
-from a host span. `allocate_zeroed` requires a type with a valid
-all-zero representation. `allocate_filled` repeats a valid value by
+from a host span. `allocate_zeroed` uses the compiler-checked
+[`Zeroable` marker](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
+to initialize every element with its valid all-zero representation.
+`allocate_filled` repeats a valid value by
 its transferable representation. `span` and `span_mut` belong to
 `DeviceBuffer[T]` and produce shared and exclusive loans respectively.
 `DeviceSpan[T].len` counts elements in either span. An exclusive span
@@ -433,7 +506,8 @@ reading and manage admission and allocation through it.
 each with `R` rows and `C` columns. Empty grids do no work and are
 admissible only when the kernel's required coverage is satisfied.
 Admission checks counts, extent arithmetic, shape, device limits,
-and the kernel's destination proof before enqueueing.
+the kernel's published requirements, and the conditions for its checked
+access proof before enqueueing.
 
 The device submits a checked kernel and its arguments using the
 following interface. In this signature, kernel parameters and their

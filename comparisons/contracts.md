@@ -364,3 +364,31 @@ prototype CLI's project selection tests.
 [Go organization](https://go.dev/doc/code),
 [Rust module tree](https://doc.rust-lang.org/reference/items/modules.html),
 [V1 CLI checks](../docs/conformance.md#required-commands)
+
+## Competitive design lessons
+
+- Go's bounded channels make backpressure explicit, cancellable contexts
+  let waits observe a deadline, and shared test and format commands reduce
+  project-specific setup. Vero combines these lessons with lexical task
+  drain and refusal that returns the unaccepted owner.
+  [Go channels](https://go.dev/ref/spec#Channel_types),
+  [Go cancellation](https://go.dev/doc/database/cancel-operations),
+  [Go commands](https://go.dev/doc/cmd)
+- Odin and Zig make lane-wise code expressible with portable vector types
+  and make allocation behavior observable with test allocators. Zig's
+  explicit I/O interface also illustrates an injectable test seam for busy
+  or failing I/O. Vero's SIMD contract specifies its own representation
+  and scalar semantics.
+  [Odin SIMD](https://pkg.odin-lang.org/core/simd/),
+  [Odin test allocator](https://odin-lang.org/docs/testing/),
+  [Zig vectors and test allocator](https://ziglang.org/documentation/0.16.0/),
+  [Zig 0.16 I/O interface](https://ziglang.org/download/0.16.0/release-notes.html#IO-as-an-Interface)
+- MoonBit's inline `test` blocks and bounded, closed set of built-in
+  derives illustrate small, compiler-checked facilities. Vero adopts
+  test declarations and is evaluating checked serialization derives.
+  [MoonBit tests](https://docs.moonbitlang.com/en/latest/language/tests.html),
+  [MoonBit derives](https://docs.moonbitlang.com/en/stable/language/derive.html)
+
+Vero excludes Zig-style general `comptime`, Rust proc macros, Odin
+implicit context, full Koka and OxCaml effect or mode lattices, and Bend
+implicit parallelism. [Design evaluations](../docs/roadmap.md#open-design-evaluations)

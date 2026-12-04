@@ -52,10 +52,10 @@ fn main() -> ! RunError {
     var halves = rows.split_at(1)
 
     scope jobs {
-        jobs.spawn(|| {
+        let _ = jobs.spawn(|| {
             halves.0[0] = scan("north.log")
         }) catch _ => { fail .Spawn }
-        jobs.spawn(|| {
+        let _ = jobs.spawn(|| {
             halves.1[0] = scan("south.log")
         }) catch _ => { fail .Spawn }
     }
@@ -70,6 +70,8 @@ fn main() -> ! RunError {
     }
     let north = take north_result catch err => { fail .Log(err) }
     let south = take south_result catch err => { fail .Log(err) }
-    print_or_exit("I", north.0 + south.0)
-    print_or_exit("E", north.1 + south.1)
+    let info = checked_total(north.0, south.0) catch err => { fail .Log(err) }
+    let errors = checked_total(north.1, south.1) catch err => { fail .Log(err) }
+    print_or_exit("I", info)
+    print_or_exit("E", errors)
 }

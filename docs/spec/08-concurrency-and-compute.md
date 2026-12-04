@@ -29,12 +29,13 @@ markers its callers can rely on.
 ## Structured concurrency
 
 `scope s { ... }` registers work with a lexical scope.
-`s.spawn(task) -> TaskHandle[R] ! SpawnError` accepts a
+`s.spawn(task) -> TaskHandle[R] ! SpawnError from s` accepts a
 [registrar-bound task callable](06-callables-and-erasure.md#registrar-bound-task-callables)
 returning `R`. It can run at most once. The checker proves that borrowed
-storage survives the drain of this particular `s`. Owned captures and values accessed exclusively across
-workers require `Send`. Shared captures require `Share`. Exclusive
-loans must be disjoint from concurrent access, including access by the
+storage survives the drain of this particular `s`. Owned captures and
+values accessed exclusively across workers require `Send`. Shared
+captures require `Share`. Exclusive loans must be disjoint from
+concurrent access, including access by the
 parent. Checked splits of `MutSpan` and disjoint named struct
 `region`s can establish disjointness.
 
@@ -42,28 +43,66 @@ parent. Checked splits of `MutSpan` and disjoint named struct
 fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
     var halves = xs.split_at(1)
     scope s {
-        s.spawn(|| { halves.0[0] = halves.0[0].wrapping_add(1) })?
-        s.spawn(|| { halves.1[0] = halves.1[0].wrapping_add(1) })?
+        let _ = s.spawn(|| { halves.0[0] = halves.0[0].wrapping_add(1) })?
+        let _ = s.spawn(|| { halves.1[0] = halves.1[0].wrapping_add(1) })?
     }
 }
 ```
 
 For two or more elements, each task can update its half while both
 loans are active. Argument preparation follows ordinary acquisition
-order. On admission the registrar acquires the prepared callable and
-protects its captures before any task code executes. Admitted capture
+order, including acquiring owned captures by moving affine values into
+the prepared environment. On admission the registrar takes that environment
+and protects its captures before any task code executes. Admitted capture
 loans are held through the drain of `s`, including task cleanup.
 `SpawnError` reports admission refusal. On refusal no task code runs,
 the prepared environment's initialized owned captures are dropped, and
 prepared capture loans are released. Moves already completed during
-preparation remain completed.
+preparation remain completed. A retry API that needs to preserve a
+specific moved owner must explicitly return it on refusal.
 
 On every ordinary exit from the scope, save any outgoing payload, then
 run scope-local cleanup with task loans still protected and drain all
-admitted tasks. Anything a task borrows must survive that drain. Outer
-cleanup and reuse follow it. A result delivered to a different thread
-requires `Send`. Unobserved results are destroyed before drain completes.
-Dropping a `TaskHandle` only abandons observation.
+admitted tasks and their outstanding I/O. Anything a task borrows must
+survive that drain. Outer cleanup and reuse follow it.
+
+`TaskHandle[R] from s` is affine and confined to its registrar's lifetime.
+Inside `s`, `join(take self) -> R` consumes the handle, waits through task
+cleanup, and delivers the result exactly once. Delivery to a different
+thread requires `R: Send`. Any backing dependency carried by `R` must
+survive delivery and remains protected through its last use, even past
+the drain if ordinary dependency checking permits the result to leave
+`s`. A result cannot borrow storage destroyed by the task's cleanup.
+Dropping a handle abandons observation. Drain destroys any unobserved
+result with its dependencies protected before `s` exits. A result
+that is worker-confined must be delivered or destroyed on its owning
+worker.
+
+### Cooperative cancellation and deadlines
+
+Hosted scopes expose `s.cancel()`, an idempotent request, and
+`s.is_cancelled()`, a query. A scope inherits its parent's cancellation
+and effective deadline. `scope s(deadline: instant) { ... }` evaluates
+the deadline once before entering and uses the earlier of that monotonic
+instant and any inherited deadline. Reaching the effective deadline
+requests cancellation for that scope and its descendants. Cancellation
+of a child leaves its parent and siblings active.
+
+Tasks observe cancellation at explicit queries and cancellation-aware
+waits. A request wakes parked cancellation-aware waits with an explicit
+cancellation outcome if the operation can still be interrupted. Each API
+defines its completion race and any effects that survive. A running task
+keeps its normal control flow and cleanup obligations. Cancellation closes
+the registrar to new admissions through `SpawnError`. Admission that wins
+the race with cancellation still runs and must drain. Neither cancellation
+nor a deadline shortens the completion wait in `join` or scope drain.
+
+Bounded [channels](../stdlib.md#bounded-channels) support backpressure
+and cancellation-aware send and receive. A send transfers its item
+exactly once at acceptance by the queue or receiver. If closure or
+cancellation wins first, the sender gets the actual unaccepted item back.
+Close wakes waiters and leaves buffered items available to receive.
+Parking on a channel preserves worker affinity.
 
 ### Suspension and worker affinity
 
@@ -99,10 +138,11 @@ Compute placement checks these facts independently.
 
 | Fact | What checking establishes |
 |---|---|
-| Ownership and disjointness | Each place is initialized and each access has the required authority. Parallel writes are disjoint or use supported synchronization. |
+| Ownership and disjointness | Each place is initialized and each access has the required authority. Conflicting parallel accesses use supported synchronization or are proven disjoint. |
 | `Send` and `Share` | Thread crossings and concurrent reads satisfy the corresponding structural marker. |
 | `Space` | Every access can address its storage from the executing context. |
 | `Transfer` | Values crossing spaces have a defined representation. |
+| `Zeroable` | The complete all-zero representation is a valid value of a `Transfer` type. |
 | Operational ceiling | Every executed operation fits the target profile. |
 
 `Space` distinguishes `Host`, `Device`, `Workgroup`, and `Local`.
@@ -121,6 +161,15 @@ checked device storage descriptor through the launch interface. A
 specialized portable closure can execute there with individually
 transferred owned capture values. Neither operation transfers a host
 closure or loan as bytes.
+
+`Zeroable` is a compiler-checked structural marker refining `Transfer`.
+Numeric scalars and `bool` qualify. Arrays and structs qualify when
+their elements or fields qualify and zero is valid for every explicit
+padding byte in the defined representation. An enum qualifies only
+when its representation guarantees a valid zero discriminant and a
+valid all-zero representation of the selected case, including its
+payload and padding. Generic code uses the declared `Zeroable` bound
+without rechecking the body for concrete types.
 
 ## Operational ceilings
 
@@ -162,14 +211,30 @@ kernel[gpu] fn square_all(grid: gpu.Grid[1, 1], mut xs: DeviceSpan[f32]) {
 A two-by-two transpose kernel, for example, declares
 `grid: gpu.Grid[2, 2]`. Admission checks the supplied geometry against
 the kernel's typed shape and device limits before enqueueing. It also
-checks the geometry and span facts required by the kernel's checked
-proof of destination injectivity for ordinary parallel stores. Admit
-only if every active store is in bounds and distinct lanes cannot
-write the same destination. A proof may use checked partitions or an
-injective index mapping over the admitted geometry. Reject unproved
-kernels statically when the required facts cannot be expressed as
-checked admission conditions. Refuse incompatible launches before any
-device work starts.
+checks the geometry and span facts required by the kernel's access
+proof. Every ordinary store must be in bounds and disjoint from every
+unordered read or write by another lane. This includes accesses in
+imported helpers, using their checked effects. For example, two lanes
+with `i` equal to zero and one may not execute `xs[i] = xs[1 - i]`
+without ordering, even though their destinations differ. A proof may
+use checked partitions, injective index mappings, or synchronization
+with the required scope and memory ordering. Reject a kernel statically
+if its access proof fails under its checked admission conditions.
+
+Sparse kernels can leave cells untouched, retaining their initialized
+values. A kernel that requires full coverage publishes the geometry and
+span facts it needs, checked by submission before enqueueing. A kernel
+header may declare a `requires` predicate before the body, on the same
+line or a new line. The predicate may use launch geometry,
+span lengths, and constants. The predicate is pure host-evaluable
+admission metadata, exported and checked with the kernel interface.
+`grid.groups()` in the predicate yields the workgroup counts `(x, y)`
+as tuple elements `.0` and `.1`.
+Admission refuses a false predicate or unrepresentable extent
+arithmetic without starting device work. The tiled transpose requires
+`groups.x * 2 >= width and groups.y * 2 >= height`, where `x` and `y`
+denote the two group counts. A `(2, 2)` grid for its 15-element
+matrix fails admission even though it would have disjoint stores.
 
 `grid.partition(mut xs)` borrows a launch-owned device span or
 launch-local mutable span exclusively. Its lane slices form an exact
@@ -197,14 +262,14 @@ cannot prove disjoint writes or synchronize separate workgroups.
 
 Typed device storage is initialized before it can be read or exposed
 to a kernel. `upload` transfers valid initialized elements.
-`allocate_zeroed` requires a `Transfer` type whose all-zero
-representation is valid. `allocate_filled` initializes every
+`allocate_zeroed[T: Zeroable]` initializes elements with the all-zero
+representation. `allocate_filled` initializes every
 element from a valid supplied value. Typed readback preserves the
 validity of each element, including enum discriminants and payloads.
 
 ## Admission and quiescence
 
-Submission checks representation, target features, geometry, and
+Compute submission checks representation, target features, geometry, and
 resource availability before admission. Pre-admission refusal returns
 the actual owners and their unchanged contents. A rejected borrowed
 submission releases its prepared loans. Admission transfers owners

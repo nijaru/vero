@@ -43,7 +43,8 @@ concurrent use needs a separate thread-safety proof.
 The intrinsic `s.spawn` accepts a zero-argument, single-use task callable
 bound to that particular `Scope` registrar. Its environment may own
 captures or borrow places whose backing storage survives through that
-registrar's drain. On admission the registrar acquires the environment
+registrar's drain. Preparing the environment acquires its owned captures.
+On admission the registrar takes the prepared environment
 and protects its outstanding loans through task cleanup and drain.
 An owning capture and a cross-worker exclusive capture require `Send`.
 Shared captures require `Share`. Exclusive loans must be disjoint from

@@ -197,8 +197,8 @@ impl Ledger {
 
 fn process(mut ledger: Ledger) -> void ! SpawnError {
     scope s {
-        s.spawn(|| { ledger.charge() })?
-        s.spawn(|| { ledger.record() })?
+        let _ = s.spawn(|| { ledger.charge() })?
+        let _ = s.spawn(|| { ledger.record() })?
     }
 }
 ```
@@ -219,7 +219,7 @@ fn process(mut ledger: Ledger) -> void ! SpawnError {
 
 ```vero
 fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
-    s.spawn(|| { callback() })?
+    let _ = s.spawn(|| { callback() })?
 }
 ```
 
@@ -227,6 +227,12 @@ fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
   survive that registrar's drain. Force admission refusal and verify
   that the task never invokes its body, prepared owners are destroyed
   once, and the denied capture loans introduce no conflict after the call.
+- **Accept** `(take handle).join()` within its registrar's scope. A view
+  in the delivered result keeps its backing dependency through last use.
+  **Reject** joining the same handle again, letting the handle escape
+  the registrar, or invalidating storage while the returned view is live.
+  If the caller drops the handle instead, drain destroys the unobserved
+  result while its dependencies are still protected.
 
 [Named regions](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing) ·
 [Structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency) ·
@@ -377,12 +383,16 @@ C with insufficient capacity.
   an extra lane in one group can collide with the first lane of the
   adjacent group. Also reject widening a kernel to `Grid[3, 3]`
   while retaining that stride and emitting stores from all active lanes.
-- **Reject** an undersized grid as a complete transpose. For example,
-  two workgroups in the width direction skip the fifth input column.
-  When complete output coverage is a launch condition, refuse this
-  geometry before enqueueing. Add `and index != 0` to the specimen's
-  destination guard to skip the first cell. The initialized zero remains
-  valid for readback, and the host assertion expecting `1.0` fails.
+- **Refuse** a `(2, 2)` grid for the 15-element transpose before
+  enqueueing. The imported kernel publishes
+  `groups.x * 2 >= width and groups.y * 2 >= height` as an admission
+  requirement. Two workgroups in the width direction miss the fifth
+  input column. **Accept** the sparse variant with the original grid
+  and `and index != 0` added to the destination guard. The skipped cell
+  retains its initialized zero, and the host assertion expecting `1.0` fails.
+- **Reject** two lanes executing `xs[i] = xs[1 - i]` for indices zero
+  and one. Each store overlaps the other lane's unordered read, even
+  if the load is factored into an imported helper.
 - **Accept** `block.tabulate(|r, c| ...)` supplying initialized
   padding without an out-of-bounds load, and `block.sync()` after
   lane-varying control reconverges. **Reject** a lane-dependent return

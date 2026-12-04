@@ -11,7 +11,10 @@ pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceSpan[f32]) {
     }
 }
 
-pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceSpan[f32]) {
+pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceSpan[f32])
+    requires grid.groups().0 * side >= width and grid.groups().1 * side >= height and
+        src.len() >= width * height and dst.len() >= width * height
+{
     let block = grid.block()
     let (bx, by) = block.index()
     # Whole extra groups can leave before any collective.
