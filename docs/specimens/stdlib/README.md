@@ -36,9 +36,10 @@ records and lets a caller select title or team at runtime. A projection
 `fnptr(ref Job) -> ByteView` lends one field of the current job, not a copied
 key. Insertion sort compares those views before exchanging the records. The
 read-only result carries the projection it actually sorted with, rather than
-asking the finder to supply a second one. It returns the first matching job;
-a match borrows the slice, not the key used to search it or the temporary
-sorted view. Resorting while either the view or a match is still in use rejects
+asking the finder to supply a second one. `find` gives the first matching job;
+`matches` gives a shared slice of all exact matches in stable order. Both borrow
+job storage, not the query or the temporary sorted view. Resorting while either
+the view or a result is still in use rejects
 with B002. The view requires consistent keys while in use; borrow checking
 alone does not prove that a callback always returns the same key.
 
@@ -48,7 +49,12 @@ result depends on the invocation's input lifetime) rejects; `sort_by` can
 compare two such borrows directly. The [matched Rust wrapper](../../../comparisons/rust/controls/job_queue.rs)
 uses `for<'b> fn(&'b T) -> &'b K` and retains the chosen projection for both
 phases. The matched Vero and Rust programs ran on macOS arm64 without cloning
-keys. The runnable Vero wrapper fixes the projection result to `ByteView`.
+keys. The Rust control uses two `partition_point` calls for the interval; both
+programs reuse one query buffer before visiting the first result. Returning an
+index pair would leave callers responsible for not applying old bounds to a
+reordered queue; a lazy filter would have to keep the query (or a copy) if it
+made key comparisons during iteration. The runnable Vero wrapper fixes the
+projection result to `ByteView`.
 
 ### Generalize the projection, not the key's lifetime
 
@@ -65,21 +71,25 @@ borrows. It doesn't keep those borrows live across swaps, or require a
 projection and ordering supplied to the sort.
 
 The rank lookup takes a team byte at runtime. Its extracted helper must be
-able to build a query using local scratch and return a job borrowing the
-queue. With an already-typed view, `find(ref K)` fixes the query's inner
+able to build a query using local scratch and return a slice borrowing the
+queue. With an already-typed view, `matches(ref K)` fixes the query's inner
 origin as well as its type: a callback stored for `Rank[origin table]`
-needn't accept a rank borrowing the helper's scratch. `find_by` lets that
-caller supply a separate query and its comparison to the stored key. Both
-rank comparisons delegate to the same priority-then-team order. The adapter
-must give a Less prefix, then any Equal matches, then Greater for that
-query; the view cannot check agreement by inspecting an opaque callback.
-When the query already fits `K`, ordinary `find` uses the stored comparison
-and needs no adapter.
+needn't accept a rank borrowing the helper's scratch. `matches_by` lets that
+caller supply a separate query and its comparison to the stored key, just as
+`find_by` does for one row. Both rank comparisons delegate to the same
+priority-then-team order. For each search the comparison must give a Less
+prefix, then any Equal matches, then Greater; the view cannot check agreement
+by inspecting an opaque callback. The start is the first not-Less position,
+while the end is the first Greater. Both use the same key-to-query comparison;
+no reverse comparison is required. With no matches the slice is empty.
+Both boundaries are determined immediately, in logarithmically many comparisons
+and constant index storage. Queries that already fit `K` use the stored order.
 
 The [Rust rank control](../../../comparisons/rust/controls/job_queue_rank.rs)
 ran with a locally borrowed key, a temporary query, stable ties and misses.
-With the comparator stored in that view, replacing `find_by` with `find`
-rejected the short query (E0597). A concrete Vero rank prototype likewise
+The earlier first-match control rejected the short query (E0597) when it used
+`find` instead of `find_by` with the comparator stored in the view. A concrete
+Vero rank prototype likewise
 rejected a short query forced into the table origin (B003), and ran with
 separate query typing. The generic Vero library is **design-only**: the
 current checker rejects the generic projection call even with the explicit

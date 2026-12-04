@@ -37,6 +37,13 @@ impl<'a, T, K: Ord + ?Sized> Sorted<'a, T, K> {
         let i = self.data.partition_point(|row| key(row) < query);
         self.data.get(i).filter(|row| key(row) == query)
     }
+
+    fn matches(&self, query: &K) -> &'a [T] {
+        let key = self.key;
+        let start = self.data.partition_point(|row| key(row) < query);
+        let len = self.data[start..].partition_point(|row| key(row) <= query);
+        &self.data[start..start + len]
+    }
 }
 
 fn main() {
@@ -49,15 +56,30 @@ fn main() {
             divider: line.find(' ').unwrap(),
         })
         .collect();
-    let found = {
+    let (found, builds, indexes) = {
         let by_title = Sorted::new(&mut jobs, Job::title);
         assert!(by_title.find(b"archive").is_none());
         assert!(by_title.find(b"scan").is_none());
-        let query = b"build".to_vec();
-        by_title.find(&query).unwrap()
+        let mut query = *b"build";
+        let found = by_title.find(&query).unwrap();
+        let builds = by_title.matches(&query);
+        query.copy_from_slice(b"index");
+        (found, builds, by_title.matches(&query))
     };
     assert_eq!((found.number, found.team()), (2, b"web".as_slice()));
+    let [first, second] = builds else {
+        panic!("expected two build jobs");
+    };
+    assert_eq!((first.number, second.number), (2, 3));
+    assert_eq!(indexes.len(), 1);
+    assert_eq!(indexes[0].number, 4);
     let by_team = Sorted::new(&mut jobs, Job::team);
     let found = by_team.find(b"ops").unwrap();
     assert_eq!((found.number, found.title()), (3, b"build".as_slice()));
+    let [first, second] = by_team.matches(b"ops") else {
+        panic!("expected two ops jobs");
+    };
+    assert_eq!((first.number, second.number), (3, 1));
+    assert!(by_team.matches(b"op").is_empty());
+    assert!(by_team.matches(b"ops2").is_empty());
 }

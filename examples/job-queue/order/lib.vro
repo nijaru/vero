@@ -39,7 +39,7 @@ pub fn sort_view[origin data, T](data: mut[data] Slice[T], key: Key[T]) -> Sorte
 }
 
 impl [origin data, T] SortedByBytes[origin data, T] {
-    pub fn find(self: ref Self, query: ByteView) -> Option[ref[data] T] {
+    fn lower_bound(self: ref Self, query: ByteView) -> int {
         let key = self.key
         var lo = 0
         var hi = self.data.len()
@@ -51,9 +51,34 @@ impl [origin data, T] SortedByBytes[origin data, T] {
                 hi = mid
             }
         }
-        if lo < self.data.len() and bytes.equal(key(ref self.data[lo]), query) {
-            return Some(ref self.data[lo])
+        lo
+    }
+
+    pub fn find(self: ref Self, query: ByteView) -> Option[ref[data] T] {
+        let first = self.lower_bound(query)
+        let key = self.key
+        if first < self.data.len() and bytes.equal(key(ref self.data[first]), query) {
+            return Some(ref self.data[first])
         }
         None
+    }
+
+    pub fn matches(self: ref Self, query: ByteView) -> ref[data] Slice[T] {
+        let first = self.lower_bound(query)
+        let key = self.key
+        if first == self.data.len() or not bytes.equal(key(ref self.data[first]), query) {
+            return self.data.slice(first, first)
+        }
+        var lo = first + 1
+        var hi = self.data.len()
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if before(query, key(ref self.data[mid])) {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
+        }
+        self.data.slice(first, lo)
     }
 }

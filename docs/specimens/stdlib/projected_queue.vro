@@ -60,11 +60,11 @@ fn rank_query_order[origin table, origin query](left: ref Rank[origin table], ri
 }
 
 fn lookup_rank[origin rows, origin table](sorted: ref order.Sorted[origin rows, Job[origin table], Rank[origin table]], priority: int, team_byte: u8)
-    -> Option[ref[rows] Job[origin table]]
+    -> ref[rows] Slice[Job[origin table]]
 where origin table: rows {
     let team = [team_byte]
     let query = RankQuery {priority, team: bytes.view(team.view())}
-    sorted.find_by(query, rank_query_order)
+    sorted.matches_by(query, rank_query_order)
 }
 
 fn main() -> i64 {
@@ -86,10 +86,11 @@ fn main() -> i64 {
         assert(found.number == 2)
 
         let by_rank = order.sort_view(jobs.view_mut(), rank, rank_order)
-        let found_rank = lookup_rank(by_rank, 1, b'o').unwrap()
+        let found_rank = lookup_rank(by_rank, 1, b'o')
         # The two equal-ranked jobs keep their order from the title sort.
-        assert(found_rank.number == 3 and bytes.equal(found_rank.rank.team, b"o"))
-        let .None = lookup_rank(by_rank, 3, b'o') else { return 1 }
+        assert(found_rank.len() == 2 and found_rank[0].number == 3 and found_rank[1].number == 1)
+        assert(bytes.equal(found_rank[0].rank.team, b"o"))
+        assert(lookup_rank(by_rank, 3, b'o').len() == 0)
     }
     teams[1] = b'x'
     0

@@ -40,25 +40,49 @@ impl[origin data, T, K] Sorted[origin data, T, K] where K: origin data {
         self.find_by(query, self.compare)
     }
 
-    # Compare the stored key to a separate query type. The comparison must
-    # agree with the stored order: Less*, Equal*, Greater* for this query.
-    pub fn find_by[Q](self: ref Self, query: ref Q, compare: fnptr(ref K, ref Q) -> ops.Ordering)
-        -> Option[ref[data] T] {
+    pub fn matches(self: ref Self, query: ref K) -> ref[data] Slice[T] {
+        self.matches_by(query, self.compare)
+    }
+
+    fn bound_by[Q](self: ref Self, query: ref Q, compare: fnptr(ref K, ref Q) -> ops.Ordering,
+        var lo: int, after_equal: bool) -> int {
         let key = self.key
         let rows = self.data
-        var lo = 0
         var hi = rows.len()
         while lo < hi {
             let mid = lo + (hi - lo) / 2
-            if compare(key(ref rows[mid]), query) == ops.Ordering.Less {
+            let order = compare(key(ref rows[mid]), query)
+            if order == ops.Ordering.Less or (after_equal and order == ops.Ordering.Equal) {
                 lo = mid + 1
             } else {
                 hi = mid
             }
         }
-        if lo < rows.len() and compare(key(ref rows[lo]), query) == ops.Ordering.Equal {
-            return Some(ref rows[lo])
+        lo
+    }
+
+    # Compare the stored key to a separate query type. The comparison must
+    # agree with the stored order: Less*, Equal*, Greater* for this query.
+    pub fn find_by[Q](self: ref Self, query: ref Q, compare: fnptr(ref K, ref Q) -> ops.Ordering)
+        -> Option[ref[data] T] {
+        let first = self.bound_by(query, compare, 0, false)
+        let key = self.key
+        let rows = self.data
+        if first < rows.len() and compare(key(ref rows[first]), query) == ops.Ordering.Equal {
+            return Some(ref rows[first])
         }
         None
+    }
+
+    pub fn matches_by[Q](self: ref Self, query: ref Q, compare: fnptr(ref K, ref Q) -> ops.Ordering)
+        -> ref[data] Slice[T] {
+        let first = self.bound_by(query, compare, 0, false)
+        let key = self.key
+        let rows = self.data
+        if first == rows.len() or compare(key(ref rows[first]), query) != ops.Ordering.Equal {
+            return rows.slice(first, first)
+        }
+        let end = self.bound_by(query, compare, first + 1, true)
+        rows.slice(first, end)
     }
 }

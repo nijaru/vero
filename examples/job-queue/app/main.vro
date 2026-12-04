@@ -4,11 +4,27 @@ import std.bytes
 import std.io
 import std.process
 
+fn print_job(out: mut io.Stdout, job: ref catalog.Job) -> Result[void, IoError] {
+    out.write_int(job.number)?
+    out.write_all(b" ")?
+    out.write_all(job.team())?
+    out.write_all(b" ")?
+    out.write_all(job.title())?
+    out.write_all(b"\n")
+}
+
 fn main() -> Result[i64, IoError] {
     let args = process.args()
     var err = io.stderr()
-    if args.len() != 3 {
-        err.write_all(b"usage: job-queue FILE team|title KEY\n")?
+    let all = args.len() == 4
+    let valid_args = if all {
+        let flag = args.get(3).ok_or(IoError.Argument)?
+        bytes.equal(flag.view(), b"--all")
+    } else {
+        args.len() == 3
+    }
+    if not valid_args {
+        err.write_all(b"usage: job-queue FILE team|title KEY [--all]\n")?
         return Ok(2)
     }
     let file = args.get(0).ok_or(IoError.Argument)?
@@ -42,16 +58,22 @@ fn main() -> Result[i64, IoError] {
         }
     }
     let sorted = order.sort_view(jobs.view_mut(), key)
-    let Some(job) = sorted.find(query.view()) else {
+    var out = io.stdout()
+    let found = if all {
+        let matches = sorted.matches(query.view())
+        for job in matches {
+            print_job(mut out, job)?
+        }
+        matches.len() != 0
+    } else if let Some(job) = sorted.find(query.view()) {
+        print_job(mut out, job)?
+        true
+    } else {
+        false
+    }
+    if not found {
         err.write_all(b"job not found\n")?
         return Ok(3)
     }
-    var out = io.stdout()
-    out.write_int(job.number)?
-    out.write_all(b" ")?
-    out.write_all(job.team())?
-    out.write_all(b" ")?
-    out.write_all(job.title())?
-    out.write_all(b"\n")?
     Ok(0)
 }

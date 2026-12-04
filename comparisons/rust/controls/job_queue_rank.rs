@@ -42,19 +42,32 @@ impl<'rows, T, K: Ord + ?Sized> Sorted<'rows, T, K> {
             .get(at)
             .filter(|row| compare(key(row), needle).is_eq())
     }
+
+    fn matches_by<Q: ?Sized>(
+        &self,
+        needle: &Q,
+        compare: impl Fn(&K, &Q) -> Ordering,
+    ) -> &'rows [T] {
+        let key = self.key;
+        let start = self
+            .rows
+            .partition_point(|row| compare(key(row), needle).is_lt());
+        let len = self.rows[start..].partition_point(|row| !compare(key(row), needle).is_gt());
+        &self.rows[start..start + len]
+    }
 }
 
 fn lookup_rank<'rows, 'table>(
     sorted: &Sorted<'rows, Job<'table>, Rank<'table>>,
     priority: u8,
     team_byte: u8,
-) -> Option<&'rows Job<'table>> {
+) -> &'rows [Job<'table>] {
     let team = [team_byte];
     let query = Rank {
         priority,
         team: &team,
     };
-    sorted.find_by(&query, |stored, query| {
+    sorted.matches_by(&query, |stored, query| {
         (stored.priority, stored.team).cmp(&(query.priority, query.team))
     })
 }
@@ -78,9 +91,12 @@ fn main() {
     };
     assert_eq!(found.number, 2);
     let by_rank = Sorted::new(&mut jobs, |job| &job.rank);
-    let found = lookup_rank(&by_rank, 1, b'o').unwrap();
-    assert_eq!((found.number, found.rank.team), (3, b"o".as_slice()));
-    assert!(lookup_rank(&by_rank, 3, b'o').is_none());
+    let [first, second] = lookup_rank(&by_rank, 1, b'o') else {
+        panic!("expected two rank matches");
+    };
+    assert_eq!((first.number, second.number), (3, 1));
+    assert_eq!(first.rank.team, b"o");
+    assert!(lookup_rank(&by_rank, 3, b'o').is_empty());
     drop(jobs);
     teams[1] = b'x';
     assert_eq!(teams, *b"wx");

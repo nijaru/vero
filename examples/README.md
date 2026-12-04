@@ -417,6 +417,8 @@ another query or even replace the network without changing the saved result.
 The [job queue](job-queue/README.md) loads owned jobs, then sorts and searches
 by title or team. A shared view keeps the chosen key projection so lookup
 uses the same order without copying keys or taking a second comparator.
+It can return one job or the entire equal-key range; neither result keeps
+its query buffer borrowed.
 
 ## UTF-8 records and numeric report
 
