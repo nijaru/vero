@@ -127,7 +127,8 @@ impl[S: stream.Source] Processor[S] {
 Origins name validity domains in their own namespace:
 - Bind with `[origin a, T]`; apply with `Type[origin a, T]`; write references as `ref[a] T` / `mut[a] T` (or `ref[_] T` / `origin _` for local inference).
 - Outlives bounds: `origin a: b` (`a` outlives `b`), `T: origin a` (embedded borrows in `T` are valid throughout `a`). `origin static` denotes static validity.
-- Forming `ref[a] T` or `mut[a] T` requires `T: origin a`. Nominal structs publish these formation bounds structurally from their fields; input well-formedness implies them without repeating boilerplate `where` clauses (including restricting the admissible domain of higher-ranked `for[origin a]` callable binders; explicit `for[origin a where T: origin a]` remains valid for clarity).
+- Forming `ref[a] T` or `mut[a] T` requires `T: origin a`. Nominal structs publish these formation bounds structurally from their fields. Input well-formedness also supplies these facts, including in the domain of a higher-ranked callable. An extra outlives requirement needed only to form a result must be proved from that domain or written as an explicit bound; the result type does not silently narrow the domain.
+- Outlives facts apply to shorter origins: from `T: origin data` and `origin data: call`, infer `T: origin call`. This proves that `T` can be borrowed for the call. It does not prolong the actual borrow or identify its backing place.
 
 ### Output-origin elision
 

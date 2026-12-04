@@ -294,7 +294,9 @@ owns exact source/route evidence.
    the split or exchange inside `Slice.swap`. The [job queue](../examples/job-queue/README.md)
    keeps the selected borrowed key with the sorted view so a later search
    can't choose a different order. It qualifies byte-view projections on
-   owned rows without yet qualifying arbitrary borrowed-key referents.
+   owned rows. The [generic refactor](specimens/stdlib/README.md#generalize-the-projection-not-the-keys-lifetime)
+   separates key validity from the short query's origin; qualification needs
+   the generic outlives proof at each projected element borrow.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,
    reload and report. Compare borrowed results with retained snapshots through

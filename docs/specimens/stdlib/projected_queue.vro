@@ -1,0 +1,96 @@
+# Design-only driver for the generic sorted view; see README.md.
+
+import "ordered" as order
+import std.bytes
+import std.ops
+import std.text.Text
+
+struct Rank[origin table] {
+    priority: int,
+    team: ByteView[origin table],
+}
+
+struct RankQuery[origin query] {
+    priority: int,
+    team: ByteView[origin query],
+}
+
+struct Job[origin table] {
+    number: int,
+    title: Text,
+    rank: Rank[origin table],
+}
+
+fn title[origin table](job: ref Job[origin table]) -> ref Text {
+    ref job.title
+}
+
+fn rank[origin row, origin table](job: ref[row] Job[origin table]) -> ref[row] Rank[origin table] {
+    ref job.rank
+}
+
+fn byte_order(left: ByteView, right: ByteView) -> ops.Ordering {
+    var i = 0
+    while i < left.len() and i < right.len() {
+        if left.at(i) < right.at(i) { return .Less }
+        if left.at(i) > right.at(i) { return .Greater }
+        i += 1
+    }
+    if left.len() < right.len() { return .Less }
+    if left.len() > right.len() { return .Greater }
+    .Equal
+}
+
+fn title_order(left: ref Text, right: ref Text) -> ops.Ordering {
+    byte_order(left.as_bytes(), right.as_bytes())
+}
+
+fn rank_parts(left: int, left_team: ByteView, right: int, right_team: ByteView) -> ops.Ordering {
+    if left < right { return .Less }
+    if left > right { return .Greater }
+    byte_order(left_team, right_team)
+}
+
+fn rank_order[origin table](left: ref Rank[origin table], right: ref Rank[origin table]) -> ops.Ordering {
+    rank_parts(left.priority, left.team, right.priority, right.team)
+}
+
+fn rank_query_order[origin table, origin query](left: ref Rank[origin table], right: ref RankQuery[origin query]) -> ops.Ordering {
+    rank_parts(left.priority, left.team, right.priority, right.team)
+}
+
+fn lookup_rank[origin rows, origin table](sorted: ref order.Sorted[origin rows, Job[origin table], Rank[origin table]], priority: int, team_byte: u8)
+    -> Option[ref[rows] Job[origin table]]
+where origin table: rows {
+    let team = [team_byte]
+    let query = RankQuery {priority, team: bytes.view(team.view())}
+    sorted.find_by(query, rank_query_order)
+}
+
+fn main() -> i64 {
+    var teams: Array[u8, 2] = [b'w', b'o']
+    {
+        let table = bytes.view(teams.view())
+        let web = table.slice(0, 1)
+        let ops_team = table.slice(1, 2)
+        var jobs = List.new()
+        jobs.push(Job {number: 1, title: Text.from_view("lint"), rank: Rank {priority: 1, team: ops_team}})
+        jobs.push(Job {number: 2, title: Text.from_view("build"), rank: Rank {priority: 2, team: web}})
+        jobs.push(Job {number: 3, title: Text.from_view("build"), rank: Rank {priority: 1, team: ops_team}})
+
+        let found = {
+            let by_title = order.sort_view(jobs.view_mut(), title, title_order)
+            let query = Text.from_view("build")
+            by_title.find(query).unwrap()
+        }
+        assert(found.number == 2)
+
+        let by_rank = order.sort_view(jobs.view_mut(), rank, rank_order)
+        let found_rank = lookup_rank(by_rank, 1, b'o').unwrap()
+        # The two equal-ranked jobs keep their order from the title sort.
+        assert(found_rank.number == 3 and bytes.equal(found_rank.rank.team, b"o"))
+        let .None = lookup_rank(by_rank, 3, b'o') else { return 1 }
+    }
+    teams[1] = b'x'
+    0
+}

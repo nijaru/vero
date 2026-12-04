@@ -48,11 +48,45 @@ result depends on the invocation's input lifetime) rejects; `sort_by` can
 compare two such borrows directly. The [matched Rust wrapper](../../../comparisons/rust/controls/job_queue.rs)
 uses `for<'b> fn(&'b T) -> &'b K` and retains the chosen projection for both
 phases. The matched Vero and Rust programs ran on macOS arm64 without cloning
-keys. The Vero wrapper is
-parameterized over records but deliberately fixes the output to `ByteView`.
-A trial with a generic `ref[a] K` result was blocked by the current checker’s
-origin-formation checks; it establishes no need to require static keys in
-the language. No new sort primitive or key-specific syntax is selected.
+keys. The runnable Vero wrapper fixes the projection result to `ByteView`.
+
+### Generalize the projection, not the key's lifetime
+
+The [design-only queue refactor](projected_queue.vro) uses one [sorted view](ordered/projected.vro)
+for a title (`Text`) and a rank (`priority` plus team bytes borrowed from a
+local table). Callers pass `title` or `rank` as an ordinary function and
+supply the key ordering once. The generic library names the relationship in
+`Key[T, K]`: each projection returns `ref[a] K` for the row's current borrow
+`a`. The input supplies `T: origin a`; for an arbitrary result key type, the
+extra `K: origin a` belongs on the callback binder. `K: origin data` at the
+sort and lookup boundaries proves key validity for their shorter row
+borrows. It doesn't keep those borrows live across swaps, or require a
+`static` key. In the caller, switching from title to rank changes only the
+projection and ordering supplied to the sort.
+
+The rank lookup takes a team byte at runtime. Its extracted helper must be
+able to build a query using local scratch and return a job borrowing the
+queue. With an already-typed view, `find(ref K)` fixes the query's inner
+origin as well as its type: a callback stored for `Rank[origin table]`
+needn't accept a rank borrowing the helper's scratch. `find_by` lets that
+caller supply a separate query and its comparison to the stored key. Both
+rank comparisons delegate to the same priority-then-team order. The adapter
+must give a Less prefix, then any Equal matches, then Greater for that
+query; the view cannot check agreement by inspecting an opaque callback.
+When the query already fits `K`, ordinary `find` uses the stored comparison
+and needs no adapter.
+
+The [Rust rank control](../../../comparisons/rust/controls/job_queue_rank.rs)
+ran with a locally borrowed key, a temporary query, stable ties and misses.
+With the comparator stored in that view, replacing `find_by` with `find`
+rejected the short query (E0597). A concrete Vero rank prototype likewise
+rejected a short query forced into the table origin (B003), and ran with
+separate query typing. The generic Vero library is **design-only**: the
+current checker rejects the generic projection call even with the explicit
+outlives bound, when it needs the fact for a shortened element borrow.
+Neither workaround changes what the generic contract should mean.
+No key-specific syntax, implicit copy, or implicit narrowing of a callback's
+domain is needed.
 
 ## Slice algorithm contracts
 

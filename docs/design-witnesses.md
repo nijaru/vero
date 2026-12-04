@@ -1971,6 +1971,15 @@ A higher-ranked source callback relying on `origin short: call` implied by its i
 must not adapt to a destination that admits calls with only `origin long: call`.
 Endpoint well-formedness and ordinary variance polarity alone are insufficient.
 
+The [projected job queue](specimens/stdlib/README.md#generalize-the-projection-not-the-keys-lifetime)
+places an unrelated result type's `K: origin a` requirement on the callback
+binder. Removing it from `for[origin a where K: origin a] fnptr(ref[a] T) -> ref[a] K`
+must reject: input formation establishes the corresponding fact for `T`, not
+for arbitrary `K`. For the well-formed type, the sorter can use the public
+`K: origin data` bound at a shorter element borrow. Keeping a projected key
+in use across a swap of its row must still reject. The type validity fact
+is not permission to move borrowed storage.
+
 ## Uniform acquisition and retained borrowing
 
 ```vero

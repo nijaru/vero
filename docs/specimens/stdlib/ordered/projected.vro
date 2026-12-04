@@ -1,0 +1,64 @@
+# Accepted-design specimen. Result-lending calls on a generic key referent are
+# not qualified by the current compiler. See ../README.md.
+
+import std.ops
+
+# The row argument implies T: origin a. The result requires K: origin a;
+# say so because arbitrary T and K need not have the same validity.
+pub type Key[T, K] = for[origin a where K: origin a] fnptr(ref[a] T) -> ref[a] K
+
+pub type Compare[K] = fnptr(ref K, ref K) -> ops.Ordering
+
+pub struct Sorted[origin data, T, K] where K: origin data {
+    data: ref[data] Slice[T],
+    key: Key[T, K],
+    compare: Compare[K],
+}
+
+pub fn sort_view[origin data, T, K](data: mut[data] Slice[T], key: Key[T, K], compare: Compare[K])
+    -> Sorted[origin data, T, K]
+where K: origin data {
+    var i = 1
+    while i < data.len() {
+        var j = i
+        while j > 0 {
+            let current = key(ref data[j])
+            let previous = key(ref data[j - 1])
+            if compare(current, previous) != ops.Ordering.Less {
+                break
+            }
+            data.swap(j, j - 1)
+            j -= 1
+        }
+        i += 1
+    }
+    Sorted {data: ref deref data, key, compare}
+}
+
+impl[origin data, T, K] Sorted[origin data, T, K] where K: origin data {
+    pub fn find(self: ref Self, query: ref K) -> Option[ref[data] T] {
+        self.find_by(query, self.compare)
+    }
+
+    # Compare the stored key to a separate query type. The comparison must
+    # agree with the stored order: Less*, Equal*, Greater* for this query.
+    pub fn find_by[Q](self: ref Self, query: ref Q, compare: fnptr(ref K, ref Q) -> ops.Ordering)
+        -> Option[ref[data] T] {
+        let key = self.key
+        let rows = self.data
+        var lo = 0
+        var hi = rows.len()
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if compare(key(ref rows[mid]), query) == ops.Ordering.Less {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        if lo < rows.len() and compare(key(ref rows[lo]), query) == ops.Ordering.Equal {
+            return Some(ref rows[lo])
+        }
+        None
+    }
+}
