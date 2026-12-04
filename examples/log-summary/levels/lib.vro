@@ -1,0 +1,40 @@
+import byte_map.ByteMap
+import std.alloc.AllocationError
+import std.bytes.{lines, split_once}
+
+pub enum Error {
+    InvalidLine(int),
+    Allocation(AllocationError)
+}
+
+fn valid_level(level: ByteView) -> bool {
+    if level.len() == 0 {
+        return false
+    }
+    var i: int = 0
+    while i < level.len() {
+        let byte = level.at(i)
+        if byte < b'A' or byte > b'Z' {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+pub fn summarize[origin a](input: ByteView[origin a]) -> Result[ByteMap[origin a, int], Error] {
+    var counts: ByteMap[origin a, int] = ByteMap.empty()
+    var line_number: int = 1
+    for line in lines(input) {
+        let (level, _) = split_once(line, b' ').ok_or(Error.InvalidLine(line_number))?
+        if not valid_level(level) {
+            return Err(.InvalidLine(line_number))
+        }
+        let count = counts.try_get_or_insert(level, 0) catch refusal => {
+            return Err(.Allocation(refusal.error))
+        }
+        deref count += 1
+        line_number += 1
+    }
+    Ok(counts)
+}

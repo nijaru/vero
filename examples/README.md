@@ -303,6 +303,30 @@ records report a one-based line number on stderr and exit 2 without a partial re
 The parser loops over `std.bytes.lines(input)`. Each line and the map's keys
 borrow from the input; neither splitting nor grouping copies the keys.
 
+### Combine several log files
+
+```sh
+work=$(mktemp -d)
+printf 'WARN slow\nINFO connected\n' > "$work/first.log"
+printf 'INFO sent\nERROR closed\nWARN retry\n' > "$work/second.log"
+vero run examples/log-summary/batch -- "$work/first.log" "$work/second.log"
+rm -r -- "$work"
+```
+
+The [batch CLI](log-summary/batch/main.vro) prints `WARN`, `INFO`, and `ERROR`
+with counts 2, 2, and 1. The 1 MiB limit applies per file. The CLI releases
+one file before it reads the next, keeping only the names and counts of up
+to 256 distinct levels. Each new level is copied once; later occurrences
+update its count without copying the key. The single-input CLI above still
+uses a borrowed map and does not copy level names.
+
+A malformed file contributes nothing. The [accumulator](log-summary/batches/lib.vro)
+validates and tallies the file before merging it. If merging fails later
+(for example, at the distinct-level limit), earlier updates from that file
+remain in the accumulator. The CLI reports the failing file number and
+writes no report on either kind of failure. The [project test](log-summary/tests/main.vro)
+exercises both boundaries and reuses the accumulator after refusal.
+
 ## Count CSV rows by column
 
 The [CSV report](csv-report/app/main.vro) reads a CSV with a header and counts

@@ -1,0 +1,47 @@
+import "../batches"
+import "../report"
+import std.io
+import std.process
+
+fn diagnose(number: int, failure: batches.Error) -> Result[void, IoError] {
+    var out = io.stderr()
+    out.write_all(b"input ")?
+    out.write_int(number)?
+    out.write_all(b": ")?
+    match failure {
+        .InvalidLine(line) => {
+            out.write_all(b"invalid log record on line ")?
+            out.write_int(line)?
+            out.write_all(b"\n")?
+        },
+        .Allocation(_) => out.write_all(b"cannot allocate level counts\n")?,
+        .TooManyLevels => out.write_all(b"too many distinct levels\n")?,
+        .CountOverflow => out.write_all(b"level count overflow\n")?,
+    }
+    Ok(())
+}
+
+fn main() -> Result[i64, IoError] {
+    let args = process.args()
+    if args.len() == 0 {
+        var out = io.stderr()
+        out.write_all(b"usage: log-summary-batch FILE...\n")?
+        return Ok(2)
+    }
+    var totals = batches.Totals.new()
+    var index = 0
+    while index < args.len() {
+        let path = args.get(index).ok_or(IoError.Argument)?
+        let input = io.read_file(path.view(), max_bytes: 1_048_576)?
+        totals.add_file(input.view()) catch failure => {
+            diagnose(index + 1, failure)?
+            return Ok(2)
+        }
+        index += 1
+    }
+    var out = io.stdout()
+    for entry in totals.entries() {
+        report.write_count(mut out, entry.level(), entry.total)?
+    }
+    Ok(0)
+}

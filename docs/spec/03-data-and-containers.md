@@ -39,6 +39,24 @@ no loan. This is a checked library operation, not a general rule that an
 integer inequality makes two indexed borrow expressions disjoint. See the
 [trip example](../../examples/route-query/README.md#move-a-bike-between-stops).
 
+### Stored keys and lookup queries
+
+A map API can accept a short borrowed query independently of its stored key
+representation. A lookup returning a reference to an existing entry borrows
+that entry, not the query. Inserting a borrowed key is different: the stored
+key retains its backing loan for as long as it can be used. An operation that
+may insert such a key must require its storage validity even if this particular
+call would find a match.
+
+An owned-key operation may probe using borrowed bytes and construct an owned
+key on absence. The caller chooses that construction explicitly or selects a
+library operation with a stated construction and allocation policy. It is not
+an implicit copy or lifetime extension triggered by a failed borrow check.
+A borrowed query used for hashing must agree with the stored-key equality and
+hash; neither relation follows from the query's lifetime. This does not select
+a standard map type or entry API. See the
+[log summary across files](../../examples/README.md#combine-several-log-files).
+
 ## Allocation policy: hosted convenience over recoverable primitives
 
 Vero separates **everyday hosted convenience** from **recoverable systems allocation**, without ambient modes or hidden flags that change return types:

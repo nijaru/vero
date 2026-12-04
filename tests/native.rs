@@ -2336,6 +2336,69 @@ fn log_summary_counts_levels_and_reports_invalid_lines() {
 }
 
 #[test]
+fn log_summary_batches_release_input_and_keep_first_seen_order() {
+    let directory = Directory::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/log-summary");
+    let executable = directory.build_file(&root.join("batch"), "log-summary-batch");
+    let tested = cli()
+        .args(["test", "--project"])
+        .arg(root.join("vero.toml"))
+        .current_dir(directory.as_ref())
+        .output()
+        .unwrap();
+    expect(
+        &tested,
+        0,
+        format!(
+            "ok {}\n",
+            root.join("tests").canonicalize().unwrap().display()
+        )
+        .as_bytes(),
+        b"",
+    );
+    directory.write("first.log", "WARN one\nINFO two\n");
+    directory.write("second.log", "INFO three\nERROR four\nWARN five");
+    directory.write("bad.log", "WARN six\ninvalid\n");
+    directory.write("new.log", "ZZ new\n");
+    let many: String = (0..256)
+        .map(|n| {
+            format!(
+                "{}{} record\n",
+                char::from(b'A' + (n / 26) as u8),
+                char::from(b'A' + (n % 26) as u8)
+            )
+        })
+        .collect();
+    directory.write("many.log", many);
+    let run = |files: &[&str]| {
+        Command::new(&executable)
+            .current_dir(directory.as_ref())
+            .args(files)
+            .output()
+            .unwrap()
+    };
+    expect(
+        &run(&["first.log", "second.log"]),
+        0,
+        b"WARN\t2\nINFO\t2\nERROR\t1\n",
+        b"",
+    );
+    expect(
+        &run(&["first.log", "bad.log"]),
+        2,
+        b"",
+        b"input 2: invalid log record on line 2\n",
+    );
+    expect(
+        &run(&["many.log", "new.log"]),
+        2,
+        b"",
+        b"input 2: too many distinct levels\n",
+    );
+    expect(&run(&[]), 2, b"", b"usage: log-summary-batch FILE...\n");
+}
+
+#[test]
 fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/csv-report");
     let directory = Directory::new();

@@ -1,0 +1,34 @@
+import "../batches"
+import std.bytes.equal
+
+fn main() {
+    var totals = batches.Totals.new(max_levels: 2)
+    {
+        var input = Bytes.new()
+        input.extend_from_slice(b"INFO start\nWARN wait\nINFO done").unwrap()
+        totals.add_file(input.view()).unwrap()
+        input = Bytes.new()
+        input.extend_from_slice(b"WARN more\nINFO end").unwrap()
+        totals.add_file(input.view()).unwrap()
+    }
+    assert(totals.entries().len() == 2)
+    assert(equal(totals.entries()[0].level(), b"INFO") and totals.entries()[0].total == 3)
+    assert(equal(totals.entries()[1].level(), b"WARN") and totals.entries()[1].total == 2)
+
+    let Err(.InvalidLine(2)) = totals.add_file(b"INFO ignored\nbad\n") else {
+        assert(false)
+        return
+    }
+    assert(totals.entries()[0].total == 3)
+
+    # Existing levels can still advance at capacity. Failure stops before
+    # either publishing the new level or visiting the next one.
+    let Err(.TooManyLevels) = totals.add_file(b"INFO counted\nDEBUG refused\nWARN not added\n") else {
+        assert(false)
+        return
+    }
+    assert(totals.entries().len() == 2)
+    assert(totals.entries()[0].total == 4 and totals.entries()[1].total == 2)
+    totals.add_file(b"WARN retried\n").unwrap()
+    assert(totals.entries()[1].total == 3)
+}

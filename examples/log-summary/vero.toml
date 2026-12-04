@@ -1,4 +1,5 @@
 entry = "app"
+tests = ["tests"]
 
 [dependencies]
 byte_map = "../byte-map"

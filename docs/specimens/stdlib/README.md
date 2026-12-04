@@ -386,7 +386,7 @@ index counter and repeated `deref` of the reference-yielding loop. Both scans
 choose the lowest bin on a tie. This works because the elements are `int`, not
 because indexing copies arbitrary borrowed values.
 
-The [log counter](../../../examples/log-summary/app/main.vro) instead obtains a
+The [log counter](../../../examples/log-summary/levels/lib.vro) instead obtains a
 borrow of the actual entry. `deref count += 1` changes that entry, not a snapshot.
 The [CSV sum](../../../examples/csv-report/summary/report.vro) reads the old value
 and commits the checked result only on success. A repeated `deref` there buys a

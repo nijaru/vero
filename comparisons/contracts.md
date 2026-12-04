@@ -1886,6 +1886,36 @@ controls identified below, checked on 2026-11-03. It adds no allocation measurem
 or performance ranking. It asks different questions from the borrowed-buffer corpus
 rather than requiring every alternative to reproduce Vero's selected lifetime contract.
 
+### Short queries and stored log keys
+
+The [single-file log summary](../examples/README.md#summarize-a-log-by-level)
+can borrow level names from the input. Keeping that map across files would
+keep backing buffers alive, even for a few short keys. In a checker control,
+`totals.try_get_or_insert(file.view(), 0)` on `ByteMap[origin static, int]`
+rejected with B003 even when `INFO` was already present: the contract permits
+retaining that key on a miss. `get_mut(file.view())` accepted in the same
+program. The caller replaced `file` before incrementing the returned entry.
+This agrees with the [stored-key contract](../docs/spec/03-data-and-containers.md#stored-keys-and-lookup-queries).
+
+The [batch refactor](../examples/README.md#combine-several-log-files) keeps the
+borrowed hash table local to each file and merges its counts into bounded
+owned storage. It copies a level only on a miss across the whole batch.
+Keeping all input owners would avoid key copies but retain the logs; building
+an owned key before every probe would copy even on hits. The runnable refactor
+uses a linear merge over at most 256 distinct levels, not a general hash map.
+The merge is per-level, not a transaction across the file: a parse error
+precedes all writes, while a later merge refusal preserves earlier updates.
+
+Rust's [hashbrown 0.16.1 `EntryRef`](https://docs.rs/hashbrown/0.16.1/hashbrown/hash_map/enum.EntryRef.html)
+separates the map and query lifetimes: only the vacant case carries the query
+borrow. [`insert_with_key`](https://docs.rs/hashbrown/0.16.1/hashbrown/hash_map/struct.VacantEntryRef.html#method.insert_with_key)
+lets the caller materialize a key without a `From` bound; it requires the
+owned key to be equivalent to the query. This is a source comparison, not a
+Rust allocation or throughput measurement. A Vero hashed version would need
+an equivalent explicit construction and refusal policy, not a rule to acquire
+ownership after a rejected loan. Neither the hash API nor its entry-token
+shape is selected by this workload.
+
 ### Lazy selection and retained rows
 
 The [records preview](../docs/specimens/text-records/README.md#preview-matches-without-retaining-the-query-in-each-row)

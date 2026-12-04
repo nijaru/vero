@@ -1,45 +1,8 @@
-import byte_map.ByteMap
-import std.alloc.AllocationError
-import std.bytes.{equal, lines, split_once}
+import "../levels"
+import "../report"
+import std.bytes.equal
 import std.io.{read_file, read_stdin, stderr, stdout}
 import std.process
-
-enum SummaryError {
-    InvalidLine(int),
-    Allocation(AllocationError)
-}
-
-fn valid_level(level: ByteView) -> bool {
-    if level.len() == 0 {
-        return false
-    }
-    var i: int = 0
-    while i < level.len() {
-        let byte = level.at(i)
-        if byte < b'A' or byte > b'Z' {
-            return false
-        }
-        i += 1
-    }
-    true
-}
-
-fn summarize[origin a](input: ByteView[origin a]) -> Result[ByteMap[origin a, int], SummaryError] {
-    var counts: ByteMap[origin a, int] = ByteMap.empty()
-    var line_number: int = 1
-    for line in lines(input) {
-        let (level, _) = split_once(line, b' ').ok_or(SummaryError.InvalidLine(line_number))?
-        if not valid_level(level) {
-            return Err(SummaryError.InvalidLine(line_number))
-        }
-        let count = counts.try_get_or_insert(level, 0) catch refusal => {
-            return Err(SummaryError.Allocation(refusal.error))
-        }
-        deref count += 1
-        line_number += 1
-    }
-    Ok(counts)
-}
 
 fn main() -> Result[i64, IoError] {
     let args = process.args()
@@ -54,24 +17,21 @@ fn main() -> Result[i64, IoError] {
     } else {
         read_file(path.view(), 1048576)?
     }
-    let counts = summarize(input.view()) catch error => {
+    let counts = levels.summarize(input.view()) catch error => {
         var output = stderr()
         match error {
-            SummaryError.InvalidLine(line) => {
+            .InvalidLine(line) => {
                 output.write_all(b"invalid log record on line ")?
                 output.write_int(line)?
                 output.write_all(b"\n")?
             },
-            SummaryError.Allocation(_) => output.write_all(b"cannot allocate level counts\n")?,
+            .Allocation(_) => output.write_all(b"cannot allocate level counts\n")?,
         }
         return Ok(2)
     }
     var output = stdout()
     for (key, value) in counts.items() {
-        output.write_all(key)?
-        output.write_all(b"\t")?
-        output.write_int(deref value)?
-        output.write_all(b"\n")?
+        report.write_count(mut output, key, deref value)?
     }
     Ok(0)
 }
