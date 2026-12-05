@@ -63,6 +63,7 @@ pub(super) fn check(
         &mut block,
         exit,
         &BTreeMap::new(),
+        &[],
     )?;
     Ok((body.locals, block))
 }
@@ -304,6 +305,10 @@ impl Body<'_, '_> {
             )
             .at(expr.span));
         }
+        if matches!(expr.kind, C::Project(..)) && !self.is_copy(&expr.ty) {
+            self.check_project_move(&expr)?;
+            expr.acquisition = Some(Acquisition::Move);
+        }
         if expr.acquisition == Some(Acquisition::Move)
             && let Some(place) = expr.place()
             && self.guard_bindings.contains(&place.root)
@@ -315,6 +320,17 @@ impl Body<'_, '_> {
             .at(expr.span));
         }
         Ok(expr)
+    }
+
+    fn check_project_move(&self, expr: &CheckedExpr) -> Result<()> {
+        let mut ancestor = expr;
+        while let C::Project(base, _) = &ancestor.kind {
+            if ownership::may_have_custom_drop(self.program(), &self.env.generics, &base.ty) {
+                return Err(ownership::partial_drop_move(expr.span));
+            }
+            ancestor = base;
+        }
+        Ok(())
     }
 
     fn writable_expr(&self, expr: &CheckedExpr) -> Result<()> {
@@ -399,8 +415,34 @@ impl Body<'_, '_> {
                 self.locals[index].borrowed = borrowed;
                 self.locals[index].mutable &= !borrowed;
             }
+        } else {
+            self.check_drop_pattern(&pattern)?;
         }
         Ok(pattern)
+    }
+
+    fn check_drop_pattern(&self, pattern: &CheckedPattern) -> Result<bool> {
+        let mut moves_field = false;
+        match &pattern.kind {
+            CheckedPatternKind::Bind(_) => return Ok(!self.is_copy(&pattern.ty)),
+            CheckedPatternKind::Tuple(fields) => {
+                for field in fields {
+                    moves_field |= self.check_drop_pattern(field)?;
+                }
+            }
+            CheckedPatternKind::Record(_, fields) | CheckedPatternKind::Variant(_, fields) => {
+                for (_, field) in fields {
+                    moves_field |= self.check_drop_pattern(field)?;
+                }
+            }
+            _ => {}
+        }
+        if moves_field
+            && ownership::may_have_custom_drop(self.program(), &self.env.generics, &pattern.ty)
+        {
+            return Err(ownership::partial_drop_move(pattern.span));
+        }
+        Ok(moves_field)
     }
 
     fn block(
@@ -547,6 +589,15 @@ impl Body<'_, '_> {
                 return self.closure(span, *mode, parameters, result.as_ref(), body, expected);
             }
             E::Field(base, field) => {
+                if field == "drop"
+                    && matches!(self.type_head_expr(base)?, Some((Declaration::Trait(id), _)) if id == self.program().builtins.drop_trait)
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1011",
+                        "Drop.drop cannot be used as a function value; use drop(take x)",
+                    )
+                    .at(span));
+                }
                 match self.lookup(expr)? {
                     Some(Binding::Declaration(id))
                         if matches!(
@@ -562,7 +613,23 @@ impl Body<'_, '_> {
                     return self.construct_variant(expr, Vec::new(), expected);
                 }
                 let base = self.expr(base, None)?;
-                let (field, ty) = self.field(&base.ty, field, span)?;
+                let (field, ty) = match self.field(&base.ty, field, span) {
+                    Err(_)
+                        if field == "drop"
+                            && ownership::may_have_custom_drop(
+                                self.program(),
+                                &self.env.generics,
+                                &base.ty,
+                            ) =>
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1011",
+                            "Drop.drop cannot be used as a function value; use drop(take x)",
+                        )
+                        .at(span));
+                    }
+                    result => result?,
+                };
                 return self.project(base, Projection::Field(field), ty, span, expected);
             }
             E::Index(base, args) => {
@@ -1386,7 +1453,11 @@ impl Body<'_, '_> {
         let start = self.locals.len();
         let pattern = match source {
             Some(source) => self.pattern_for_value(&arm.pattern, ty, source, false)?,
-            None => self.pattern(&arm.pattern, ty, false)?,
+            None => {
+                let pattern = self.pattern(&arm.pattern, ty, false)?;
+                self.check_drop_pattern(&pattern)?;
+                pattern
+            }
         };
         let guard_bindings: Vec<_> = (start..self.locals.len())
             .map(LocalId)
@@ -2074,6 +2145,7 @@ impl Body<'_, '_> {
                 {
                     return Err(Diagnostic::invalid("V1002", "cannot consume a callable through an indexed span or a guarded pattern binding").at(value.span));
                 }
+                self.check_project_move(value)?;
             }
             Acquisition::Mut => {
                 let place = value.place().ok_or_else(|| {
@@ -2248,6 +2320,7 @@ impl Body<'_, '_> {
         };
         let mut params = Vec::new();
         let mut sources = Vec::new();
+        let mut once_captures = Vec::new();
         let mut bindings = BTreeMap::new();
         for (capture, (intent, site)) in ownership::captures(
             child.program(),
@@ -2305,12 +2378,6 @@ impl Body<'_, '_> {
             } else {
                 Acquisition::Read
             };
-            if formation == Acquisition::Move && child.needs_capture_drop(&ty) {
-                return Err(unsupported(
-                    site,
-                    "owning capture with nontrivial destruction",
-                ));
-            }
             if child.guard_bindings.contains(&root)
                 && matches!(formation, Acquisition::Move | Acquisition::Mut)
             {
@@ -2320,6 +2387,9 @@ impl Body<'_, '_> {
                 ));
             }
             let local = LocalId(child.locals.len());
+            if mode == CallableMode::Once && formation == Acquisition::Move {
+                once_captures.push(local);
+            }
             child.locals.push(CheckedLocal {
                 name: original.name.clone(),
                 ty: ty.clone(),
@@ -2366,6 +2436,7 @@ impl Body<'_, '_> {
             &mut body,
             exit,
             &bindings,
+            &once_captures,
         )?;
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
@@ -2394,6 +2465,7 @@ impl Body<'_, '_> {
             locals: child.locals,
             body,
             may_suspend: false,
+            once_captures,
             span: source.span,
         });
         if matches!(expected, Some(Type::FnPointer(_))) {
@@ -2429,40 +2501,6 @@ impl Body<'_, '_> {
         }));
         self.expect(span, &ty, expected)?;
         Ok(self.node(span, ty, C::Closure(captures)))
-    }
-
-    // Native lowering still has no destructor hook dispatch. Plain affine
-    // values can be transferred into an environment, but must not silently
-    // lose user-defined cleanup when a once callable is abandoned or dropped.
-    fn needs_capture_drop(&self, ty: &Type) -> bool {
-        let program = self.program();
-        let env = &self.env.generics;
-        let drop = TraitRef {
-            trait_id: program.builtins.drop_trait,
-            args: vec![],
-        };
-        if ty.implements_trait(program, env, &drop) {
-            return true;
-        }
-        match ty {
-            Type::Struct(id, args) => program.structs[id.0].fields.iter().any(|f| {
-                self.needs_capture_drop(&f.ty.substitute_and_normalize(program, env, args))
-            }),
-            Type::Enum(id, args) => program.enums[id.0].variants.iter().any(|variant| {
-                let check = |ty: &Type| {
-                    self.needs_capture_drop(&ty.substitute_and_normalize(program, env, args))
-                };
-                match &variant.payload {
-                    VariantPayload::Unit => false,
-                    VariantPayload::Tuple(types) => types.iter().any(check),
-                    VariantPayload::Record(fields) => fields.iter().any(|f| check(&f.ty)),
-                }
-            }),
-            Type::Array { elem, .. } | Type::Option(elem) => self.needs_capture_drop(elem),
-            Type::Result { ok, err } => self.needs_capture_drop(ok) || self.needs_capture_drop(err),
-            Type::Tuple(types) => types.iter().any(|ty| self.needs_capture_drop(ty)),
-            _ => false,
-        }
     }
 
     fn call(

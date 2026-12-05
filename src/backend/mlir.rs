@@ -2,6 +2,7 @@
 
 mod builtins;
 mod debug;
+mod drop;
 mod numeric;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
@@ -9,10 +10,12 @@ use crate::checked::{
     Acquisition, BinaryOp, CallTarget, CheckedArgument, CheckedArm, CheckedBlock, CheckedCondition,
     CheckedExpr, CheckedExprKind as Expr, CheckedLocal, CheckedLoopHead, CheckedParam,
     CheckedPattern, CheckedPatternKind as Pattern, CheckedPlace, CheckedProgram, CheckedStmt,
-    CleanupStep, Constant, DeferId, Exit, FnId, LoopId, ParamIntent, Projection, Type, UnaryOp,
-    VariantId,
+    CleanupStep, Constant, DeferId, Exit, ExprId, FnId, LoopId, ParamIntent, Projection, Type,
+    UnaryOp, VariantId,
 };
-use crate::diag::{SourceMap, Span};
+use crate::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
+use crate::lower::NativeProgram;
+use drop::Temporary;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -24,14 +27,19 @@ pub(super) enum Entry<'a> {
 }
 
 pub(super) fn lower(
-    program: &CheckedProgram,
+    native: &NativeProgram,
     sources: &SourceMap,
     entry: Entry<'_>,
     triple: &str,
     data_layout: &str,
-) -> Option<String> {
+) -> Result<String> {
+    let program = &native.checked;
     let mut module = Module {
         program,
+        drop_hooks: &native.drop_hooks,
+        drop_ids: BTreeMap::new(),
+        drop_worklist: Vec::new(),
+        unsupported_drop: None,
         sources,
         globals: BTreeMap::new(),
         functions: String::new(),
@@ -43,7 +51,7 @@ pub(super) fn lower(
         }
         let ret = function.call_type();
         let mut emitter = Function::new(&mut module, ret);
-        emitter.locals(&function.locals, &function.params);
+        emitter.locals(&function.locals, &function.params, &function.once_captures);
         emitter.block(&function.body);
         let linkage = if function.is_pub && matches!(entry, Entry::Library) {
             ""
@@ -57,8 +65,16 @@ pub(super) fn lower(
         Entry::Library => {}
         Entry::Tests(tests) => module.test_harness(tests),
     }
+    module.emit_drop_glue();
+    if let Some(diagnostic) = module.unsupported_drop {
+        return Err(diagnostic);
+    }
     if module.oversized.get() {
-        return None;
+        return Err(Diagnostic::new(
+            "V0607",
+            DiagClass::ImplementationLimit,
+            "native layout exceeds the addressable object size",
+        ));
     }
     let mut text = format!(
         "module attributes {{llvm.target_triple = {triple:?}, llvm.data_layout = {data_layout:?}}} {{\n"
@@ -92,11 +108,15 @@ pub(super) fn lower(
     }
     text.push_str(&module.functions);
     text.push_str("}\n");
-    Some(text)
+    Ok(text)
 }
 
 struct Module<'p> {
     program: &'p CheckedProgram,
+    drop_hooks: &'p BTreeMap<Type, FnId>,
+    drop_ids: BTreeMap<Type, Option<usize>>,
+    drop_worklist: Vec<Type>,
+    unsupported_drop: Option<Diagnostic>,
     sources: &'p SourceMap,
     globals: BTreeMap<Vec<u8>, usize>,
     functions: String,
@@ -114,6 +134,7 @@ struct LoopTarget {
     next: usize,
     end: usize,
     result: Option<Value>,
+    temporary_depth: usize,
 }
 
 struct Function<'m, 'p> {
@@ -137,8 +158,17 @@ struct Frame<'p> {
     loops: BTreeMap<LoopId, LoopTarget>,
     suspension: Option<Suspension>,
     projections: Vec<ProjectionContinuation>,
+    live_flags: Vec<Option<Value>>,
+    temporaries: Vec<Temporary>,
+    guard_inputs: BTreeMap<ExprId, std::ops::Range<usize>>,
 }
 
+struct PatternInput {
+    value: Value,
+    borrowed: Option<Value>,
+    owned: Option<Value>,
+    temporary: Option<usize>,
+}
 struct Suspension {
     binding_ptr: Value,
     body: usize,
@@ -151,6 +181,7 @@ struct ProjectionContinuation {
     binding: crate::checked::LocalId,
     selector: Value,
     resume: usize,
+    arg_temporaries: std::ops::Range<usize>,
     // Each ordinary early exit has a static continuation containing the
     // remainder of that exit's checked cleanup and its original transfer.
     early: Vec<usize>,
@@ -198,25 +229,30 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn finish(self, symbol: &str, params: &[CheckedParam]) {
-        assert!(!self.live, "checked function must terminate");
         let args = params
             .iter()
             .enumerate()
             .map(|(i, p)| format!("%arg{i}: {}", parameter_abi(self.module.program, p)))
             .collect::<Vec<_>>()
             .join(", ");
-        let result = self.ty(&self.ret);
-        let result = abi_type(&result).map_or(String::new(), |ty| format!(" -> {ty}"));
-        writeln!(
-            self.module.functions,
-            "  llvm.func {symbol}({args}){result} {{\n{}{}  }}",
-            self.prologue, self.code
-        )
-        .unwrap();
+        self.finish_abi(symbol, &args);
     }
 
     fn allocate_locals(&mut self, locals: &'p [CheckedLocal]) {
         self.frame.local_types = locals;
+        self.frame.live_flags = locals
+            .iter()
+            .enumerate()
+            .map(|(index, local)| {
+                (!local.borrowed
+                    && !self
+                        .frame
+                        .indirect_slots
+                        .contains(&crate::checked::LocalId(index))
+                    && self.module.drop_id(&local.ty).is_some())
+                .then(|| self.flag())
+            })
+            .collect();
         for (index, local) in locals.iter().enumerate() {
             let ir = if local.borrowed
                 || self
@@ -233,7 +269,12 @@ impl<'m, 'p> Function<'m, 'p> {
         }
     }
 
-    fn locals(&mut self, locals: &'p [CheckedLocal], params: &[CheckedParam]) {
+    fn locals(
+        &mut self,
+        locals: &'p [CheckedLocal],
+        params: &[CheckedParam],
+        once_captures: &[crate::checked::LocalId],
+    ) {
         self.allocate_locals(locals);
         for (i, param) in params.iter().enumerate() {
             let arg = Value {
@@ -244,6 +285,13 @@ impl<'m, 'p> Function<'m, 'p> {
                 self.frame.locals[param.local.0] = arg;
             } else {
                 self.store(&self.frame.locals[param.local.0].clone(), &arg);
+            }
+        }
+        for param in params {
+            if param.intent != ParamIntent::Take && !once_captures.contains(&param.local) {
+                self.frame.live_flags[param.local.0] = None;
+            } else {
+                self.set_local_live(param.local, true);
             }
         }
     }
@@ -569,11 +617,31 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn address(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
-        if let Expr::Place(place) = &expr.kind {
-            self.place(place)
-        } else {
-            let value = self.expr(expr)?;
-            Some(self.spill(&value))
+        match &expr.kind {
+            Expr::Place(place) if expr.acquisition != Some(Acquisition::Move) => self.place(place),
+            Expr::Project(base, projection) => {
+                if expr.acquisition == Some(Acquisition::Move) {
+                    let mut ancestor = base.as_ref();
+                    loop {
+                        if self.module.drop_id(&ancestor.ty).is_some() {
+                            self.partial_drop_limit(expr.span);
+                            break;
+                        }
+                        let Expr::Project(parent, _) = &ancestor.kind else {
+                            break;
+                        };
+                        ancestor = parent;
+                    }
+                }
+                let ptr = self.address(base)?;
+                Some(self.project_ptr(ptr, &base.ty, projection, expr.span)?.0)
+            }
+            _ => {
+                let value = self.expr(expr)?;
+                let ptr = self.spill(&value);
+                self.own_temporary(&ptr, &expr.ty);
+                Some(ptr)
+            }
         }
     }
 
@@ -631,9 +699,10 @@ impl<'m, 'p> Function<'m, 'p> {
         &mut self,
         params: &[CheckedParam],
         args: &'p [CheckedArgument],
-    ) -> Option<Vec<Value>> {
+    ) -> Option<(Vec<Value>, Vec<Option<usize>>)> {
         // Checked arguments are in evaluation order and carry their ABI parameter index.
         let mut ordered = Vec::with_capacity(args.len());
+        let mut owners = Vec::new();
         for arg in args {
             let value = match (&arg.value.ty, arg.acquisition) {
                 (Type::Array { len, .. }, Acquisition::Span | Acquisition::MutSpan) => {
@@ -649,15 +718,24 @@ impl<'m, 'p> Function<'m, 'p> {
                 }
                 _ => self.expr(&arg.value)?,
             };
+            if arg.acquisition == Acquisition::Move {
+                owners.push(self.prepare_owner(&value, &arg.value.ty));
+            }
             ordered.push((arg.parameter, value));
         }
         ordered.sort_unstable_by_key(|(parameter, _)| *parameter);
-        Some(ordered.into_iter().map(|(_, value)| value).collect())
+        Some((
+            ordered.into_iter().map(|(_, value)| value).collect(),
+            owners,
+        ))
     }
 
     fn function_call(&mut self, id: FnId, args: &'p [CheckedArgument]) -> Option<Value> {
         let callee = &self.module.program.functions[id.0];
-        let args = self.prepare_arguments(&callee.params, args)?;
+        let (args, owners) = self.prepare_arguments(&callee.params, args)?;
+        for owner in owners {
+            self.relinquish(owner);
+        }
         let ret = callee.call_type();
         let value = self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(&ret));
         self.call_result(value, &ret)
@@ -670,9 +748,9 @@ impl<'m, 'p> Function<'m, 'p> {
     ) -> Option<Value> {
         let CallTarget::Callable {
             callee,
+            acquisition,
             signature,
             direct,
-            ..
         } = target
         else {
             unreachable!()
@@ -682,8 +760,17 @@ impl<'m, 'p> Function<'m, 'p> {
             let Type::Tuple(fields) = &callee.ty else {
                 unreachable!("specialized callable environment")
             };
-            let params = &self.module.program.functions[id.0].params;
-            let env = self.address(callee)?;
+            let function = &self.module.program.functions[id.0];
+            let params = &function.params;
+            let consuming = *acquisition == Acquisition::Move;
+            let (env, owner) = if consuming {
+                let moved = self.expr(callee)?;
+                let env = self.spill(&moved);
+                let owner = self.own_temporary(&env, &callee.ty);
+                (env, owner)
+            } else {
+                (self.address(callee)?, None)
+            };
             let mut operands = Vec::new();
             for (i, (field, param)) in fields.iter().zip(params).enumerate() {
                 let slot = self.gep(&env, &self.ty(&callee.ty), &format!("0, {i}"), "");
@@ -698,8 +785,25 @@ impl<'m, 'p> Function<'m, 'p> {
                     self.load(&address, &self.ty(&param.ty))
                 });
             }
-            operands.extend(self.prepare_arguments(&params[fields.len()..], args)?);
-            self.call(&format!("vero_fn_{}", id.0), &operands, &self.ty(ret))
+            let (args, owners) = self.prepare_arguments(&params[fields.len()..], args)?;
+            operands.extend(args);
+            for owner in owners {
+                self.relinquish(owner);
+            }
+            self.relinquish(owner);
+            let result = self.call(&format!("vero_fn_{}", id.0), &operands, &self.ty(ret));
+            if consuming && *ret != Type::Never {
+                // A reusable environment can be passed to a once interface.
+                // Its body still borrows the captures; this caller destroys them.
+                for i in (0..fields.len()).rev() {
+                    if params[i].intent != ParamIntent::Take
+                        && !function.once_captures.contains(&params[i].local)
+                    {
+                        self.drop_field(&env, &callee.ty, i);
+                    }
+                }
+            }
+            result
         } else {
             let pointer = self.expr(callee)?;
             let params: Vec<_> = signature
@@ -714,7 +818,10 @@ impl<'m, 'p> Function<'m, 'p> {
                     span: callee.span,
                 })
                 .collect();
-            let operands = self.prepare_arguments(&params, args)?;
+            let (operands, owners) = self.prepare_arguments(&params, args)?;
+            for owner in owners {
+                self.relinquish(owner);
+            }
             self.emit_call(&pointer.name, "!llvm.ptr, ", &operands, &self.ty(ret))
         };
         self.call_result(value, ret)
@@ -728,15 +835,27 @@ impl<'m, 'p> Function<'m, 'p> {
             Some(value)
         }
     }
+
+    fn finish_abi(self, symbol: &str, args: &str) {
+        assert!(!self.live, "checked function must terminate");
+        let result = self.ty(&self.ret);
+        let result = abi_type(&result).map_or(String::new(), |ty| format!(" -> {ty}"));
+        writeln!(
+            self.module.functions,
+            "  llvm.func {symbol}({args}){result} {{\n{}{}  }}",
+            self.prologue, self.code
+        )
+        .unwrap();
+    }
 }
 
 impl<'p> Function<'_, 'p> {
     fn block(&mut self, block: &'p CheckedBlock) -> Option<Value> {
         for statement in &block.statements {
-            self.statement(statement)?;
+            self.full_expression(|this| this.statement(statement))?;
         }
         let value = match &block.tail {
-            Some(tail) => self.expr(tail)?,
+            Some(tail) => self.full_expression(|this| this.expr(tail))?,
             None => self.unit(),
         };
         self.cleanup(&block.cleanup)?;
@@ -755,11 +874,13 @@ impl<'p> Function<'_, 'p> {
                 value,
                 otherwise,
             } => {
-                let (value, address) = self.pattern_input(value)?;
+                let depth = self.frame.temporaries.len();
+                let input = self.pattern_input(value)?;
                 let yes = self.label();
                 let no = self.label();
-                self.pattern(pattern, &value, address.as_ref(), yes, no);
+                self.pattern(pattern, &input.value, input.borrowed.as_ref(), yes, no);
                 if self.begin(no) {
+                    self.drop_temporaries(depth);
                     if let Some(otherwise) = otherwise {
                         self.block(otherwise);
                         assert!(!self.live, "checked let-else must diverge");
@@ -768,17 +889,39 @@ impl<'p> Function<'_, 'p> {
                     }
                 }
                 self.begin(yes).then_some(())?;
+                self.commit_pattern(pattern, &input);
             }
             CheckedStmt::Assign { place, op, value } => {
-                let value = self.expr(value)?;
+                if self
+                    .module
+                    .program
+                    .partial_initializations
+                    .contains(&value.id)
+                    && self.frame.live_flags[place.root.0].is_some()
+                {
+                    self.partial_drop_limit(place.span);
+                }
+                let rhs = self.expr(value)?;
+                let owner = self.prepare_owner(&rhs, &value.ty);
                 let ptr = self.place(place)?;
+                let value = rhs;
                 let value = if let Some(op) = op {
                     let previous = self.load(&ptr, &value.ir);
                     self.binary(*op, &place.ty, &previous, &value, place.span)
                 } else {
+                    if place.projections.is_empty() && self.frame.live_flags[place.root.0].is_some()
+                    {
+                        self.drop_local(place.root);
+                    } else {
+                        self.drop_ptr(&ptr, &place.ty);
+                    }
                     value
                 };
+                self.relinquish(owner);
                 self.store(&ptr, &value);
+                if place.projections.is_empty() {
+                    self.set_local_live(place.root, true);
+                }
             }
             CheckedStmt::Defer(id, body) => {
                 self.frame.defers.insert(*id, body);
@@ -787,7 +930,7 @@ impl<'p> Function<'_, 'p> {
                 let Expr::Place(place) = &value.kind else {
                     unreachable!("checked yield must lend a direct place");
                 };
-                let address = self.place(place)?;
+                let address = self.full_expression(|this| this.place(place))?;
                 let resume = self.label();
                 let suspension = self.frame.suspension.as_mut().unwrap();
                 let (body, binding_ptr, selector) = (
@@ -807,7 +950,11 @@ impl<'p> Function<'_, 'p> {
                 self.begin(resume);
             }
             CheckedStmt::Expression(expr) => {
-                self.expr(expr)?;
+                let value = self.expr(expr)?;
+                if drop::owns_value(expr) {
+                    // Register last, so the discarded result drops before its operand temporaries.
+                    self.prepare_owner(&value, &expr.ty);
+                }
             }
         }
         Some(())
@@ -828,7 +975,12 @@ impl<'p> Function<'_, 'p> {
             unreachable!("checked accessor receiver must be a direct place");
         };
         let receiver = self.place(receiver)?;
-        let arguments = self.prepare_arguments(&function.params, &args[1..])?;
+        let arg_depth = self.frame.temporaries.len();
+        let (arguments, owners) = self.prepare_arguments(&function.params, &args[1..])?;
+        for owner in owners {
+            self.relinquish(owner);
+        }
+        let arg_temporaries = arg_depth..self.frame.temporaries.len();
         let select = self.slot("i64");
         let site_selector = self.slot("i64");
         let miss_tag = self.int("i64", 0);
@@ -858,6 +1010,13 @@ impl<'p> Function<'_, 'p> {
         {
             self.store(&self.frame.locals[param.local.0].clone(), &argument);
         }
+        for (i, param) in function.params.iter().enumerate() {
+            if i == 0 || param.intent != ParamIntent::Take {
+                self.frame.live_flags[param.local.0] = None;
+            } else {
+                self.set_local_live(param.local, true);
+            }
+        }
         self.frame.suspension = Some(Suspension {
             binding_ptr,
             body: caller_body,
@@ -876,6 +1035,7 @@ impl<'p> Function<'_, 'p> {
                 binding,
                 selector: select.clone(),
                 resume,
+                arg_temporaries: arg_temporaries.clone(),
                 early: Vec::new(),
             });
             if self.block(body).is_some() {
@@ -913,6 +1073,7 @@ impl<'p> Function<'_, 'p> {
             self.conditional(&matches, destination, next);
             self.begin(next);
         }
+        self.drop_temporary_range(arg_temporaries);
         if normal_hit {
             let hit = self.label();
             let miss = self.label();
@@ -920,14 +1081,14 @@ impl<'p> Function<'_, 'p> {
             let did_miss = self.icmp("eq", &tag, &zero);
             self.conditional(&did_miss, miss, hit);
             self.begin(miss);
-            if otherwise.is_none_or(|expr| self.expr(expr).is_some()) {
+            if otherwise.is_none_or(|expr| self.full_expression(|this| this.expr(expr)).is_some()) {
                 self.jump(hit);
             }
             self.begin(hit);
             Some(self.unit())
         } else {
             if let Some(otherwise) = otherwise {
-                self.expr(otherwise)?;
+                self.full_expression(|this| this.expr(otherwise))?;
             }
             Some(self.unit())
         }
@@ -936,13 +1097,18 @@ impl<'p> Function<'_, 'p> {
     fn cleanup(&mut self, steps: &[CleanupStep]) -> Option<()> {
         for step in steps {
             match step {
-                // Outgoing SSA values have already been captured. Current checked
-                // affine types have structural storage only, with no destructor.
-                CleanupStep::ProtectOutgoing
-                | CleanupStep::DropInitialized(_)
-                | CleanupStep::ReleaseArgument(_) => {}
+                // Outgoing values are already acquired. Abandoned expression
+                // owners were destroyed before entering lexical cleanup.
+                CleanupStep::ProtectOutgoing | CleanupStep::ReleaseArgument(_) => {}
+                CleanupStep::DropInitialized(local) => self.drop_local(*local),
+                CleanupStep::ReleaseGuardInput(id) => {
+                    if let Some(range) = self.frame.guard_inputs.get(id).cloned() {
+                        self.drop_temporary_range(range);
+                    }
+                }
                 CleanupStep::RunDefer(id) => {
-                    self.expr(self.frame.defers[id])?;
+                    let body = self.frame.defers[id];
+                    self.full_expression(|this| this.expr(body))?;
                 }
                 CleanupStep::ResumeAccessor(binding) => {
                     let destination = self.label();
@@ -956,12 +1122,14 @@ impl<'p> Function<'_, 'p> {
                     projection.early.push(destination);
                     let selector = projection.selector.clone();
                     let resume = projection.resume;
+                    let arg_temporaries = projection.arg_temporaries.clone();
                     let index = projection.early.len() + 1;
                     let index = self.int("i64", index);
                     self.store(&selector, &index);
                     self.jump(resume);
                     self.incoming.insert(destination);
                     self.begin(destination);
+                    self.drop_temporary_range(arg_temporaries);
                 }
             }
         }
@@ -977,6 +1145,11 @@ impl<'p> Function<'_, 'p> {
                 .iter()
                 .any(|s| matches!(s, CleanupStep::ResumeAccessor(_))))
         .then(|| self.spill(&value));
+        let depth = match exit {
+            Exit::Break(id) | Exit::Continue(id) => self.frame.loops[&id].temporary_depth,
+            _ => 0,
+        };
+        self.drop_abandoned_temporaries(depth);
         if self.cleanup(steps).is_some() {
             let payload = saved.map_or_else(|| value.clone(), |ptr| self.load(&ptr, &value.ir));
             self.transfer(exit, payload);
@@ -1021,19 +1194,39 @@ impl<'p> Function<'_, 'p> {
             Expr::Const(id) => self.literal(&self.module.program.consts[id.0].value, ty),
             Expr::Place(place) => {
                 let ptr = self.place(place)?;
+                if expr.acquisition == Some(Acquisition::Move) {
+                    if place.projections.is_empty() {
+                        self.set_local_live(place.root, false);
+                    } else if self
+                        .module
+                        .drop_id(&self.frame.local_types[place.root.0].ty)
+                        .is_some()
+                    {
+                        self.partial_drop_limit(expr.span);
+                    }
+                }
                 self.load(&ptr, &ir)
             }
             Expr::Block(block) => return self.block(block),
             Expr::Tuple(items) | Expr::Array(items) => {
                 let mut aggregate = self.zero(&ir);
+                let mut owners = Vec::new();
                 for (index, item) in items.iter().enumerate() {
-                    let item = self.expr(item)?;
-                    aggregate = self.insert(&aggregate, index, &item);
+                    let value = self.expr(item)?;
+                    owners.push(self.prepare_owner(&value, &item.ty));
+                    aggregate = self.insert(&aggregate, index, &value);
+                }
+                for owner in owners {
+                    self.relinquish(owner);
                 }
                 aggregate
             }
             Expr::Repeat(item, len) => {
-                let item = self.expr(item)?;
+                let value = self.expr(item)?;
+                if *len == 0 {
+                    self.prepare_owner(&value, &item.ty);
+                }
+                let item = value;
                 let count = self.int("i64", len);
                 let result = self.slot(&ir);
                 self.counted(&count, |this, index| {
@@ -1044,22 +1237,32 @@ impl<'p> Function<'_, 'p> {
             }
             Expr::Record(_, items) => {
                 let mut aggregate = self.zero(&ir);
+                let mut owners = Vec::new();
                 for (index, item) in items {
-                    let item = self.expr(item)?;
-                    aggregate = self.insert(&aggregate, *index, &item);
+                    let value = self.expr(item)?;
+                    owners.push(self.prepare_owner(&value, &item.ty));
+                    aggregate = self.insert(&aggregate, *index, &value);
+                }
+                for owner in owners {
+                    self.relinquish(owner);
                 }
                 aggregate
             }
             Expr::Variant(variant, fields) => {
                 let mut payload = Vec::with_capacity(fields.len());
+                let mut owners = Vec::new();
                 for (index, field) in fields {
-                    payload.push((*index, self.expr(field)?));
+                    let value = self.expr(field)?;
+                    owners.push(self.prepare_owner(&value, &field.ty));
+                    payload.push((*index, value));
+                }
+                for owner in owners {
+                    self.relinquish(owner);
                 }
                 self.sum(ty, *variant, &payload)
             }
-            Expr::Project(value, projection) => {
-                let ptr = self.address(value)?;
-                let (ptr, _) = self.project_ptr(ptr, &value.ty, projection, span)?;
+            Expr::Project(..) => {
+                let ptr = self.address(expr)?;
                 self.load(&ptr, &ir)
             }
             Expr::Call(CallTarget::Function(id, _), args) => return self.function_call(*id, args),
@@ -1072,14 +1275,20 @@ impl<'p> Function<'_, 'p> {
             ),
             Expr::Closure(captures) => {
                 let mut env = self.zero(&ir);
+                let mut owners = Vec::new();
                 for (i, capture) in captures.iter().enumerate() {
                     let field = if matches!(capture.formation, Acquisition::Read | Acquisition::Mut)
                     {
                         self.address(&capture.value)?
                     } else {
-                        self.expr(&capture.value)?
+                        let value = self.expr(&capture.value)?;
+                        owners.push(self.prepare_owner(&value, &capture.value.ty));
+                        value
                     };
                     env = self.insert(&env, i, &field);
+                }
+                for owner in owners {
+                    self.relinquish(owner);
                 }
                 env
             }
@@ -1114,7 +1323,13 @@ impl<'p> Function<'_, 'p> {
             }
             Expr::Binary(op, left, right) => {
                 let lhs = self.expr(left)?;
+                if drop::owns_value(left) {
+                    self.prepare_owner(&lhs, &left.ty);
+                }
                 let rhs = self.expr(right)?;
+                if drop::owns_value(right) {
+                    self.prepare_owner(&rhs, &right.ty);
+                }
                 self.binary(*op, &left.ty, &lhs, &rhs, span)
             }
             Expr::Range {
@@ -1165,23 +1380,31 @@ impl<'p> Function<'_, 'p> {
                 self.payload(&sum, &value.ty, good)
             }
             Expr::Catch(value, handler) => {
-                let (sum, address) = self.pattern_input(value)?;
-                let success = self.tag_is(&sum, VariantId::Ok);
+                let depth = self.frame.temporaries.len();
+                let sum = self.pattern_input(value)?;
+                let success = self.tag_is(&sum.value, VariantId::Ok);
                 return self.choose(
                     &success,
                     &ir,
-                    |this| Some(this.payload(&sum, &value.ty, VariantId::Ok)),
                     |this| {
-                        let error = this.payload(&sum, &value.ty, VariantId::Err);
-                        let address = address
+                        this.relinquish(sum.temporary);
+                        Some(this.payload(&sum.value, &value.ty, VariantId::Ok))
+                    },
+                    |this| {
+                        this.relinquish(sum.temporary);
+                        this.drop_temporaries(depth);
+                        let error = this.payload(&sum.value, &value.ty, VariantId::Err);
+                        let borrowed = sum
+                            .borrowed
                             .as_ref()
                             .map(|ptr| this.payload_field_ptr(ptr, &value.ty, VariantId::Err, 0));
-                        this.arms(
-                            &error,
-                            address.as_ref(),
-                            std::slice::from_ref(handler.as_ref()),
-                            &ir,
-                        )
+                        let input = this.make_pattern_input(
+                            error,
+                            borrowed,
+                            &handler.pattern.ty,
+                            drop::owns_value(value),
+                        );
+                        this.arms(&input, std::slice::from_ref(handler.as_ref()), None, &ir)
                     },
                 );
             }
@@ -1225,8 +1448,14 @@ impl<'p> Function<'_, 'p> {
                 return self.with_projection(*accessor, args, *binding, body, otherwise.as_deref());
             }
             Expr::Match(value, arms) => {
-                let (value, address) = self.pattern_input(value)?;
-                return self.arms(&value, address.as_ref(), arms, &ir);
+                let depth = self.frame.temporaries.len();
+                let input = self.pattern_input(value)?;
+                return self.arms(
+                    &input,
+                    arms,
+                    Some((value.id, depth..self.frame.temporaries.len())),
+                    &ir,
+                );
             }
             Expr::Loop(id, head, body, cleanup) => {
                 return self.iteration(*id, head, body, cleanup, &ir);
@@ -1288,25 +1517,41 @@ impl<'p> Function<'_, 'p> {
     fn condition(&mut self, condition: &'p CheckedCondition, yes: usize, no: usize) -> Option<()> {
         match condition {
             CheckedCondition::Value(expr) => {
-                let value = self.expr(expr)?;
+                let value = self.full_expression(|this| this.expr(expr))?;
                 self.conditional(&value, yes, no);
             }
             CheckedCondition::Let(pattern, expr) => {
-                let (value, address) = self.pattern_input(expr)?;
-                self.pattern(pattern, &value, address.as_ref(), yes, no);
+                let depth = self.frame.temporaries.len();
+                let input = self.pattern_input(expr);
+                if let Some(input) = &input {
+                    let hit = self.label();
+                    let miss = self.label();
+                    self.pattern(pattern, &input.value, input.borrowed.as_ref(), hit, miss);
+                    if self.begin(hit) {
+                        self.commit_pattern(pattern, input);
+                        self.drop_temporaries(depth);
+                        self.jump(yes);
+                    }
+                    if self.begin(miss) {
+                        self.drop_temporaries(depth);
+                        self.jump(no);
+                    }
+                }
+                self.frame.temporaries.truncate(depth);
+                input?;
             }
         }
         Some(())
     }
 
-    fn pattern_input(&mut self, expr: &'p CheckedExpr) -> Option<(Value, Option<Value>)> {
-        if expr.acquisition == Some(Acquisition::MatchRead) {
+    fn pattern_input(&mut self, expr: &'p CheckedExpr) -> Option<PatternInput> {
+        let (value, borrowed) = if expr.acquisition == Some(Acquisition::MatchRead) {
             let ptr = self.address(expr)?;
-            let value = self.load(&ptr, &self.ty(&expr.ty));
-            Some((value, Some(ptr)))
+            (self.load(&ptr, &self.ty(&expr.ty)), Some(ptr))
         } else {
-            Some((self.expr(expr)?, None))
-        }
+            (self.expr(expr)?, None)
+        };
+        Some(self.make_pattern_input(value, borrowed, &expr.ty, drop::owns_value(expr)))
     }
 
     fn pattern(
@@ -1393,9 +1638,9 @@ impl<'p> Function<'_, 'p> {
 
     fn arms(
         &mut self,
-        value: &Value,
-        address: Option<&Value>,
+        input: &PatternInput,
         arms: &'p [CheckedArm],
+        guard_input: Option<(ExprId, std::ops::Range<usize>)>,
         ir: &str,
     ) -> Option<Value> {
         let end = self.label();
@@ -1403,21 +1648,27 @@ impl<'p> Function<'_, 'p> {
         for arm in arms {
             let yes = self.label();
             let no = self.label();
-            self.pattern(&arm.pattern, value, address, yes, no);
+            self.pattern(&arm.pattern, &input.value, input.borrowed.as_ref(), yes, no);
             if self.begin(yes) {
-                if let Some(guard) = &arm.guard
-                    && let Some(guard) = self.expr(guard)
-                {
-                    let body = self.label();
-                    self.conditional(&guard, body, no);
-                    self.begin(body);
+                if let Some(guard) = &arm.guard {
+                    let (id, range) = guard_input.clone().expect("guard belongs to a match");
+                    self.frame.guard_inputs.insert(id, range);
+                    let guard = self.full_expression(|this| this.expr(guard));
+                    self.frame.guard_inputs.remove(&id);
+                    if let Some(guard) = guard {
+                        let body = self.label();
+                        self.conditional(&guard, body, no);
+                        self.begin(body);
+                    }
                 }
-                if self.live
-                    && let Some(result) = self.expr(&arm.body)
-                    && self.cleanup(&arm.cleanup).is_some()
-                {
-                    self.store(&dest, &result);
-                    self.jump(end);
+                if self.live {
+                    self.commit_pattern(&arm.pattern, input);
+                    if let Some(result) = self.full_expression(|this| this.expr(&arm.body))
+                        && self.cleanup(&arm.cleanup).is_some()
+                    {
+                        self.store(&dest, &result);
+                        self.jump(end);
+                    }
                 }
             }
             if !self.begin(no) {
@@ -1475,7 +1726,7 @@ impl<'p> Function<'_, 'p> {
             self.store(&result, &unit);
         }
         let range = if let CheckedLoopHead::For(_, expr) = head {
-            let value = self.expr(expr)?;
+            let value = self.full_expression(|this| this.expr(expr))?;
             let first = self.extract(&value, 0, "i64");
             let cursor = self.spill(&first);
             // A suspended activation can re-enter the loop body through the
@@ -1491,6 +1742,7 @@ impl<'p> Function<'_, 'p> {
                 next: advance,
                 end,
                 result: (ir != UNIT).then(|| result.clone()),
+                temporary_depth: self.frame.temporaries.len(),
             },
         );
         self.jump(start);
@@ -1545,5 +1797,37 @@ impl<'p> Function<'_, 'p> {
         }
         self.frame.loops.remove(&id);
         self.begin(end).then(|| self.load(&result, ir))
+    }
+
+    fn full_expression<T>(&mut self, lower: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let depth = self.frame.temporaries.len();
+        let result = lower(self);
+        if result.is_some() {
+            self.drop_temporaries(depth);
+        }
+        self.frame.temporaries.truncate(depth);
+        result
+    }
+
+    fn make_pattern_input(
+        &mut self,
+        value: Value,
+        borrowed: Option<Value>,
+        ty: &Type,
+        owns_value: bool,
+    ) -> PatternInput {
+        let owned = (owns_value && self.module.drop_id(ty).is_some()).then(|| self.spill(&value));
+        let temporary = owned.as_ref().and_then(|ptr| self.own_temporary(ptr, ty));
+        PatternInput {
+            value,
+            borrowed,
+            owned,
+            temporary,
+        }
+    }
+
+    fn commit_pattern(&mut self, pattern: &CheckedPattern, input: &PatternInput) {
+        self.relinquish(input.temporary);
+        self.finish_pattern(pattern, input.owned.as_ref());
     }
 }

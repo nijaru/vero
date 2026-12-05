@@ -152,6 +152,7 @@ enum Cleanup {
     Defer(DeferId, Box<CheckedExpr>),
     Argument(ExprId),
     Projection(LocalId, Vec<Slot>),
+    GuardInput(ExprId),
 }
 
 struct LoopTargets {
@@ -167,6 +168,7 @@ struct Builder<'a> {
     graph: Vec<Instruction>,
     current: Option<Node>,
     cleanup: Vec<Vec<Cleanup>>,
+    full_expressions: Vec<usize>,
     loops: BTreeMap<LoopId, LoopTargets>,
     exprs: BTreeMap<ExprId, InspectedExpr>,
     defers: BTreeMap<DeferId, CheckedExpr>,
@@ -185,8 +187,16 @@ pub(super) fn check(
     block: &mut CheckedBlock,
     exit: Exit,
     capture_bindings: &BTreeMap<CapturePlace, LocalId>,
+    once_captures: &[LocalId],
 ) -> Result<()> {
-    let mut builder = Builder::new(program, generics, locals, params, capture_bindings);
+    let mut builder = Builder::new(
+        program,
+        generics,
+        locals,
+        params,
+        capture_bindings,
+        once_captures,
+    );
     let entry = builder.label();
     builder.current = Some(entry);
     builder.block(block, None, Some(exit));
@@ -229,9 +239,20 @@ pub(super) fn check(
         from,
     };
     let states = analyzer.solve(entry, initial)?;
+    let mut partial_initializations = BTreeSet::new();
     for (node, state) in states.iter().enumerate() {
         let Some(state) = state else { continue };
         let event = &builder.graph[node].event;
+        if let Event::Assign {
+            place,
+            value: Slot::Expr(id),
+            ..
+        } = event
+            && !place.path.is_empty()
+            && state.moved.keys().any(|moved| moved.root == place.root)
+        {
+            partial_initializations.insert(*id);
+        }
         if let Some(Slot::Expr(id)) = event.definition()
             && let Some(expr) = builder.exprs.get_mut(&id)
         {
@@ -276,6 +297,9 @@ pub(super) fn check(
     }
     let exprs = builder.exprs;
     annotate_block(block, &exprs, &builder.defers);
+    program
+        .partial_initializations
+        .extend(partial_initializations);
     program.inspected_exprs.extend(exprs.into_values());
     Ok(())
 }
@@ -296,7 +320,7 @@ pub(super) fn captures(
     outer_count: usize,
 ) -> BTreeMap<CapturePlace, (ParamIntent, Span)> {
     let no_bindings = BTreeMap::new();
-    let mut builder = Builder::new(program, generics, locals, &[], &no_bindings);
+    let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
     let mut captures: BTreeMap<CapturePlace, (ParamIntent, Span)> = BTreeMap::new();
     for instruction in builder.graph {
@@ -369,6 +393,7 @@ impl<'a> Builder<'a> {
         locals: &'a [CheckedLocal],
         params: &[CheckedParam],
         capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+        once_captures: &[LocalId],
     ) -> Self {
         Self {
             program,
@@ -380,10 +405,11 @@ impl<'a> Builder<'a> {
             cleanup: vec![
                 params
                     .iter()
-                    .filter(|p| p.intent == ParamIntent::Take)
+                    .filter(|p| p.intent == ParamIntent::Take || once_captures.contains(&p.local))
                     .map(|p| Cleanup::Local(p.local))
                     .collect(),
             ],
+            full_expressions: Vec::new(),
             loops: BTreeMap::new(),
             exprs: BTreeMap::new(),
             defers: BTreeMap::new(),
@@ -502,7 +528,7 @@ impl<'a> Builder<'a> {
                     value,
                     otherwise,
                 } => {
-                    self.expr(value);
+                    self.full_expression(|this| this.expr(value));
                     let source = Slot::Expr(value.id);
                     if let Some(otherwise) = otherwise {
                         let success = self.label();
@@ -514,32 +540,41 @@ impl<'a> Builder<'a> {
                     }
                     self.bind(pattern, source, Vec::new());
                 }
-                CheckedStmt::Assign { place, op, value } => {
-                    self.expr(value);
-                    let footprint = self.place(place);
-                    self.emit(Event::Assign {
+                CheckedStmt::Assign { place, op, value } => self.full_expression(|this| {
+                    this.expr(value);
+                    this.cleanup.push(vec![Cleanup::Argument(value.id)]);
+                    let footprint = this.place(place);
+                    this.cleanup.pop();
+                    if place.ty.may_carry_view(this.program, this.generics)
+                        && may_need_drop(this.program, this.generics, &place.ty)
+                    {
+                        // Overwrite observes the old owner's dependencies during destruction.
+                        this.emit(Event::Use(vec![
+                            Slot::Local(footprint.root),
+                            Slot::Expr(value.id),
+                        ]));
+                    }
+                    this.emit(Event::Assign {
                         place: footprint,
                         value: Slot::Expr(value.id),
                         span: place.span,
                         compound: op.is_some(),
-                        alias: self.locals[place.root.0].borrowed,
+                        alias: this.locals[place.root.0].borrowed,
                     });
-                }
+                }),
                 CheckedStmt::Defer(id, expr) => self
                     .current_scope()
                     .push(Cleanup::Defer(*id, Box::new(expr.clone()))),
-                CheckedStmt::Yield(place) => {
-                    self.expr(place);
-                    self.emit(Event::Use(vec![Slot::Expr(place.id)]));
-                }
-                CheckedStmt::Expression(expr) => {
-                    self.expr(expr);
-                    self.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                CheckedStmt::Yield(expr) | CheckedStmt::Expression(expr) => {
+                    self.full_expression(|this| {
+                        this.expr(expr);
+                        this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    })
                 }
             }
         }
         let tail = block.tail.as_mut().map(|expr| {
-            self.expr(expr);
+            self.full_expression(|this| this.expr(expr));
             Slot::Expr(expr.id)
         });
         let result_span = block.tail.as_ref().map_or(block.span, |expr| expr.span);
@@ -583,22 +618,32 @@ impl<'a> Builder<'a> {
         for entry in entries {
             match entry {
                 Cleanup::Local(id) => {
-                    self.emit(Event::EndLocal(id));
-                    if !self.locals[id.0].borrowed
-                        && !self.locals[id.0].ty.is_copy_in(self.program, self.generics)
-                    {
+                    let local = &self.locals[id.0];
+                    if !local.borrowed && !local.ty.is_copy_in(self.program, self.generics) {
+                        if local.ty.may_carry_view(self.program, self.generics)
+                            && may_need_drop(self.program, self.generics, &local.ty)
+                        {
+                            self.emit(Event::Use(vec![Slot::Local(id)]));
+                        }
                         plan.push(CleanupStep::DropInitialized(id));
                     }
+                    self.emit(Event::EndLocal(id));
                 }
                 Cleanup::Defer(id, mut expr) => {
-                    self.expr(&mut expr);
-                    self.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    self.full_expression(|this| {
+                        this.expr(&mut expr);
+                        this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    });
                     self.defers.insert(id, *expr);
                     plan.push(CleanupStep::RunDefer(id));
                 }
                 Cleanup::Argument(id) => {
                     self.emit(Event::Use(vec![Slot::Expr(id)]));
                     plan.push(CleanupStep::ReleaseArgument(id));
+                }
+                Cleanup::GuardInput(id) => {
+                    self.emit(Event::Use(vec![Slot::Expr(id)]));
+                    plan.push(CleanupStep::ReleaseGuardInput(id));
                 }
                 Cleanup::Projection(local, arguments) => {
                     self.emit(Event::EndProjection(local));
@@ -719,8 +764,10 @@ impl<'a> Builder<'a> {
         let value = match condition {
             CheckedCondition::Value(expr) | CheckedCondition::Let(_, expr) => expr,
         };
-        self.expr(value);
-        self.emit(Event::Use(vec![Slot::Expr(value.id)]));
+        self.full_expression(|this| {
+            this.expr(value);
+            this.emit(Event::Use(vec![Slot::Expr(value.id)]));
+        });
         match condition {
             CheckedCondition::Value(_) => self.fork(yes, no),
             CheckedCondition::Let(pattern, expr) => self.test_pattern(pattern, expr, yes, no),
@@ -742,7 +789,12 @@ impl<'a> Builder<'a> {
         self.cleanup.push(Vec::new());
         self.bind(&arm.pattern, source, prefix);
         if let Some(guard) = &mut arm.guard {
-            self.expr(guard);
+            let Slot::Expr(input) = source else {
+                unreachable!("match scrutinee")
+            };
+            self.current_scope().push(Cleanup::GuardInput(input));
+            self.full_expression(|this| this.expr(guard));
+            self.current_scope().pop();
             self.emit(Event::Use(vec![Slot::Expr(guard.id)]));
             let yes = self.label();
             let no = self.label();
@@ -752,7 +804,7 @@ impl<'a> Builder<'a> {
             self.jump(next);
             self.current = Some(yes);
         }
-        self.expr(&mut arm.body);
+        self.full_expression(|this| this.expr(&mut arm.body));
         self.project(out, Slot::Expr(arm.body.id), Vec::new());
         let cleanup = self.run_cleanup(self.cleanup.len() - 1, true);
         self.cleanup.pop();
@@ -761,6 +813,12 @@ impl<'a> Builder<'a> {
 
     fn acquire(&mut self, expr: &mut CheckedExpr, acquisition: Acquisition, carry_backing: bool) {
         self.inspect(expr, Some(acquisition));
+        if matches!(
+            expr.kind,
+            CheckedExprKind::Place(_) | CheckedExprKind::Project(..)
+        ) {
+            expr.acquisition = Some(acquisition);
+        }
         if let CheckedExprKind::Place(place) = &mut expr.kind {
             let footprint = self.place(place);
             self.places.insert(expr.id, footprint.clone());
@@ -792,6 +850,12 @@ impl<'a> Builder<'a> {
             }
         } else {
             self.expr(expr);
+            if matches!(
+                acquisition,
+                Acquisition::Read | Acquisition::Mut | Acquisition::Span | Acquisition::MutSpan
+            ) {
+                self.extend_temporary(expr);
+            }
             if carry_backing
                 && !matches!(expr.ty, Type::Closure(_))
                 && (!expr.ty.may_carry_view(self.program, self.generics)
@@ -871,8 +935,10 @@ impl<'a> Builder<'a> {
             Tuple(items) | Array(items) => {
                 let array = matches!(expr.ty, Type::Array { .. });
                 let mut inputs = Vec::new();
+                self.cleanup.push(Vec::new());
                 for (i, item) in items.iter_mut().enumerate() {
                     self.expr(item);
+                    self.current_scope().push(Cleanup::Argument(item.id));
                     let part = if array {
                         Part::Index(Some(i as i128))
                     } else {
@@ -880,14 +946,18 @@ impl<'a> Builder<'a> {
                     };
                     inputs.push((vec![part], Slot::Expr(item.id), vec![]));
                 }
+                self.cleanup.pop();
                 self.finish_value(out, carries, inputs);
             }
             Record(_, values) | Variant(_, values) => {
                 let mut inputs = Vec::new();
+                self.cleanup.push(Vec::new());
                 for (field, item) in values {
                     self.expr(item);
+                    self.current_scope().push(Cleanup::Argument(item.id));
                     inputs.push((vec![Part::Field(*field)], Slot::Expr(item.id), vec![]));
                 }
+                self.cleanup.pop();
                 if let Variant(tag, _) = expr.kind {
                     for (path, _, _) in &mut inputs {
                         path.insert(0, Part::Variant(tag));
@@ -905,6 +975,7 @@ impl<'a> Builder<'a> {
             }
             Project(source, projection) => {
                 self.expr(source);
+                self.extend_temporary(source);
                 let part = self.part(projection);
                 if matches!(part, Part::Index(_)) {
                     self.emit(Event::ReadIndex {
@@ -1023,6 +1094,7 @@ impl<'a> Builder<'a> {
                     self.jump(join);
                     self.current = Some(join);
                 } else {
+                    self.extend_temporary(left);
                     self.expr(right);
                     self.finish_value(
                         out,
@@ -1246,7 +1318,7 @@ impl<'a> Builder<'a> {
                         self.condition(condition, enter, end);
                     }
                     CheckedLoopHead::For(pattern, range) => {
-                        self.expr(range);
+                        self.full_expression(|this| this.expr(range));
                         self.jump(iterate);
                         self.current = Some(iterate);
                         self.emit(Event::Use(vec![Slot::Expr(range.id)]));
@@ -1326,8 +1398,107 @@ impl<'a> Builder<'a> {
             self.set(out, vec![]);
         }
     }
+
+    fn full_expression(&mut self, visit: impl FnOnce(&mut Self)) {
+        let depth = self.cleanup.len();
+        self.cleanup.push(Vec::new());
+        self.full_expressions.push(depth);
+        visit(self);
+        self.full_expressions.pop();
+        self.run_cleanup(depth, false);
+        self.cleanup.pop();
+    }
+
+    fn extend_temporary(&mut self, expr: &CheckedExpr) {
+        if (!matches!(
+            expr.kind,
+            CheckedExprKind::Place(_) | CheckedExprKind::Project(..)
+        ) || expr.acquisition == Some(Acquisition::Move))
+            && expr.ty.may_carry_view(self.program, self.generics)
+            && may_need_drop(self.program, self.generics, &expr.ty)
+        {
+            // Native borrowing materializes this owner. Its destructor can use
+            // the backing storage even after the borrowing operation completes.
+            let depth = *self
+                .full_expressions
+                .last()
+                .expect("temporary is in a full expression");
+            self.cleanup[depth].push(Cleanup::Argument(expr.id));
+        }
+    }
 }
 
+pub(super) fn partial_drop_move(span: Span) -> Diagnostic {
+    Diagnostic::invalid(
+        "V1002",
+        "cannot partially move out of a value with custom Drop",
+    )
+    .at(span)
+}
+
+pub(super) fn may_have_custom_drop(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+) -> bool {
+    let ty = ty.normalize(program, env);
+    let trait_id = program.builtins.drop_trait;
+    ty.implements_trait(
+        program,
+        env,
+        &TraitRef {
+            trait_id,
+            args: vec![],
+        },
+    ) || (matches!(ty, Type::Struct(..) | Type::Enum(..))
+        && ty.has_generic()
+        && program.impls.iter().any(|imp| {
+            imp.trait_ref.trait_id == trait_id
+                && types::types_overlap(
+                    std::slice::from_ref(&ty),
+                    env.params.len(),
+                    std::slice::from_ref(&imp.target_ty),
+                    imp.generics.params.len(),
+                )
+        }))
+}
+
+fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bool {
+    let ty = ty.normalize(program, env);
+    if ty.is_copy_in(program, env) {
+        return false;
+    }
+    if may_have_custom_drop(program, env, &ty) {
+        return true;
+    }
+    let component = |ty: &Type| may_need_drop(program, env, ty);
+    let field =
+        |ty: &Type, args: &[Type]| component(&ty.substitute_and_normalize(program, env, args));
+    match ty {
+        Type::Param(_) | Type::AssocProj { .. } | Type::Callable(_) => true,
+        Type::Struct(id, args) => program.structs[id.0]
+            .fields
+            .iter()
+            .any(|f| field(&f.ty, &args)),
+        Type::Enum(id, args) => program.enums[id.0]
+            .variants
+            .iter()
+            .any(|v| match &v.payload {
+                VariantPayload::Unit => false,
+                VariantPayload::Tuple(fields) => fields.iter().any(|t| field(t, &args)),
+                VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, &args)),
+            }),
+        Type::Tuple(types) => types.iter().any(component),
+        Type::Array { elem, len } => len != 0 && component(&elem),
+        Type::Option(elem) => component(&elem),
+        Type::Result { ok, err } => component(&ok) || component(&err),
+        Type::Closure(shape) => shape
+            .fields
+            .iter()
+            .any(|(acquisition, ty)| *acquisition == Acquisition::Move && component(ty)),
+        _ => false,
+    }
+}
 fn always_matches(pattern: &CheckedPattern) -> bool {
     match &pattern.kind {
         CheckedPatternKind::Wildcard | CheckedPatternKind::Bind(_) => true,
@@ -1647,6 +1818,24 @@ impl Analyzer<'_> {
                 let dereference = dereferenced(prior, &place.path);
                 if validate {
                     self.ready(state, place, *span)?;
+                    if moving {
+                        let mut ty = self.locals[place.root.0].ty.clone();
+                        for part in &place.path {
+                            if may_have_custom_drop(self.program, self.generics, &ty) {
+                                return Err(partial_drop_move(*span));
+                            }
+                            ty = match (part, ty.normalize(self.program, self.generics)) {
+                                (Part::Field(i), Type::Struct(id, args)) => self.program.structs
+                                    [id.0]
+                                    .fields[*i]
+                                    .ty
+                                    .substitute_and_normalize(self.program, self.generics, &args),
+                                (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                                (Part::Index(_), _) => break, // Indexed moves are rejected below.
+                                _ => unreachable!("checked place projection"),
+                            };
+                        }
+                    }
                     if moving
                         && let Some((_, param)) = self.parameter(place.root)
                         && param.intent != ParamIntent::Take

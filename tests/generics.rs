@@ -528,31 +528,27 @@ fn main() {}
 }
 
 #[test]
-fn native_build_reports_custom_drop_instead_of_skipping_it() {
+fn native_build_runs_custom_drop() {
     let dir = temp();
     write(
         dir.path(),
         "main.vro",
         r#"
-struct Token { id: int }
+view struct Token { count: MutSpan[int] }
 impl Drop for Token {
-    fn drop(mut self) { assert(self.id == 1) }
+    fn drop(mut self) { self.count[0] += 1 }
 }
+fn dispose[T](take value: T) {}
 fn main() {
-    let _token = Token { id: 1 }
+    var count = [0]
+    dispose(Token { count: count.span_mut() })
+    assert(count[0] == 1)
 }
 "#,
     );
     expect_ok(vero(dir.path(), &["check", "main.vro"]));
-    let out = vero(dir.path(), &["build", "main.vro", "-o", "test-bin"]);
-    assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("implementation_limit[V0608]"), "{stderr}");
-    assert!(
-        stderr.contains("native lowering of custom Drop"),
-        "{stderr}"
-    );
-    assert!(!dir.path().join("test-bin").exists());
+    expect_ok(vero(dir.path(), &["build", "main.vro", "-o", "test-bin"]));
+    expect_ok(Command::new(dir.path().join("test-bin")).output().unwrap());
 }
 
 #[test]

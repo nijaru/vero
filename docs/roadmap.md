@@ -129,10 +129,17 @@ those routes are available.
   function pointers also run natively. Scoped specialization emits direct calls
   without heap allocation. Opaque owned returns and erased callables are not
   part of this checkpoint.
-- Gates 1 and 2 remain open. Gate 1 needs the four traversal routes, including
-  cleanup of the unvisited owned suffix. Native builds currently reject custom
-  `Drop` rather than silently omit it. Gate 2 still needs dynamic `Map.entry`
-  and regional footprints.
+- [Native destruction regressions](../tests/drop.rs) exercise custom `Drop`
+  glue interleaved with `defer`, `return`, `?`, `fail`, `break`, `continue`,
+  `take` parameters, parameterized accessors, conditional moves, explicit
+  `drop(take x)`, reassignment, abandoned temporaries, and owned/once closures
+  capturing `Drop` values. The checker rejects `Copy`+`Drop` conflicts, partial
+  moves out of custom-`Drop` types, and direct `Drop.drop` calls or function
+  values; native lowering refuses partial moves out of non-`Drop` places needing
+  field-level drop flags (`V0610`) instead of leaking or double-dropping.
+- Gates 1 and 2 remain open. Gate 1 needs the four traversal routes and
+  unvisited owned-suffix cleanup. Gate 2 still needs dynamic `Map.entry` and
+  regional footprints.
 
 ### Tooling and incremental builds
 

@@ -26,7 +26,8 @@ impl<'p> Function<'_, 'p> {
                 self.unit()
             }
             Drop => {
-                self.expr(receiver)?;
+                let owner = self.expr(receiver)?;
+                self.drop_value(&owner, &receiver.ty);
                 self.unit()
             }
             Min | Max => {

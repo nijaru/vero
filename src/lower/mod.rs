@@ -26,7 +26,11 @@ struct FnJob {
     requested_at: Option<Span>,
 }
 
-pub fn specialize(program: &CheckedProgram) -> Result<CheckedProgram> {
+pub struct NativeProgram {
+    pub checked: CheckedProgram,
+    pub drop_hooks: BTreeMap<Type, FnId>,
+}
+pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
     let mut spec = Specializer {
         src: program,
         out: CheckedProgram {
@@ -40,8 +44,10 @@ pub fn specialize(program: &CheckedProgram) -> Result<CheckedProgram> {
             tests: Vec::new(),
             entry: None,
             inspected_exprs: Vec::new(),
+            partial_initializations: program.partial_initializations.clone(),
             builtins: Builtins::default(),
         },
+        drop_hooks: BTreeMap::new(),
         struct_map: BTreeMap::new(),
         enum_map: BTreeMap::new(),
         fn_map: BTreeMap::new(),
@@ -118,7 +124,10 @@ pub fn specialize(program: &CheckedProgram) -> Result<CheckedProgram> {
         .into_iter()
         .map(|f| f.expect("every reserved function slot was filled"))
         .collect();
-    Ok(spec.out)
+    Ok(NativeProgram {
+        checked: spec.out,
+        drop_hooks: spec.drop_hooks,
+    })
 }
 
 // Depth alone does not contain substitutions such as T -> (T, T).
@@ -163,6 +172,7 @@ struct FunctionInstance {
 struct Specializer<'a> {
     src: &'a CheckedProgram,
     out: CheckedProgram,
+    drop_hooks: BTreeMap<Type, FnId>,
     struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
     fn_map: BTreeMap<FunctionInstance, FnId>,
@@ -291,6 +301,10 @@ impl Specializer<'_> {
             })
             .collect();
         self.out.structs[mono_id.0].fields = fields;
+        self.register_drop_hook(
+            Type::Struct(id, src_args.to_vec()),
+            Type::Struct(mono_id, vec![]),
+        );
         mono_id
     }
 
@@ -352,7 +366,28 @@ impl Specializer<'_> {
             })
             .collect();
         self.out.enums[mono_id.0].variants = variants;
+        self.register_drop_hook(
+            Type::Enum(id, src_args.to_vec()),
+            Type::Enum(mono_id, vec![]),
+        );
         mono_id
+    }
+
+    fn register_drop_hook(&mut self, source: Type, mono: Type) {
+        if let Some((id, args)) = find_matching_impl(
+            self.src,
+            &GenericParams::default(),
+            self.src.builtins.drop_trait,
+            &source,
+            &[],
+        ) {
+            let hook = self.src.impls[id.0].methods[0].1;
+            let function = &self.src.functions[hook.0];
+            debug_assert_eq!(function.call_type(), Type::Void);
+            debug_assert!(!function.may_suspend);
+            let hook = self.request_fn(hook, args);
+            self.drop_hooks.insert(mono, hook);
+        }
     }
 
     fn request_fn(&mut self, orig: FnId, src_subst: Vec<Type>) -> FnId {
@@ -498,6 +533,7 @@ impl Specializer<'_> {
             locals,
             body,
             may_suspend: f.may_suspend,
+            once_captures: f.once_captures.clone(),
             span: f.span,
         });
         Ok(())
@@ -1217,6 +1253,7 @@ impl Specializer<'_> {
                 exit: Some(Exit::Return),
             },
             may_suspend: false,
+            once_captures: Vec::new(),
             span,
         });
 
@@ -1729,6 +1766,7 @@ impl Specializer<'_> {
                 exit: Some(Exit::Return),
             },
             may_suspend: false,
+            once_captures: Vec::new(),
             span,
         });
 
@@ -2150,6 +2188,7 @@ impl Specializer<'_> {
                 exit: Some(Exit::Return),
             },
             may_suspend: false,
+            once_captures: Vec::new(),
             span,
         });
 

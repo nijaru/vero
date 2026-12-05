@@ -62,6 +62,8 @@ pub struct CheckedProgram {
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
+    /// RHS IDs of projected assignments whose root might not be fully initialized.
+    pub partial_initializations: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
 }
 
@@ -223,6 +225,8 @@ pub struct CheckedFunction {
     pub locals: Vec<CheckedLocal>,
     pub body: CheckedBlock,
     pub may_suspend: bool,
+    /// Captures consumed by a once invocation even when the body only reads or mutates them.
+    pub once_captures: Vec<LocalId>,
     pub span: Span,
 }
 
@@ -506,6 +510,8 @@ pub enum CleanupStep {
     RunDefer(DeferId),
     DropInitialized(LocalId),
     ReleaseArgument(ExprId),
+    /// A guard only borrows its evaluated scrutinee until it succeeds.
+    ReleaseGuardInput(ExprId),
     ResumeAccessor(LocalId),
 }
 

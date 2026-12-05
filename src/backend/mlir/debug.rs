@@ -24,7 +24,7 @@ impl Module<'_> {
                 None => Type::Void,
             };
             let mut emit = Function::new(self, ret);
-            emit.locals(&test.locals, &[]);
+            emit.locals(&test.locals, &[], &[]);
             emit.block(&test.body);
             emit.finish(&format!("internal @vero_test_{index}"), &[]);
         }
@@ -94,6 +94,7 @@ impl Function<'_, '_> {
                 if !this.live {
                     return None;
                 }
+                this.drop_value(&error, err);
                 let test = this.int("i32", u8::from(test));
                 this.call("__vero_debug_finish", &[buffer, test], UNIT);
                 Some(this.int("i32", 1))

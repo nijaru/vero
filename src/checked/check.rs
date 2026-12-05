@@ -554,7 +554,23 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let mut new_key = vec![target_ty.clone()];
         new_key.extend(trait_ref.args.iter().cloned());
         for existing in &checker.checked.impls {
-            if existing.trait_ref.trait_id != trait_id {
+            let old_trait = existing.trait_ref.trait_id;
+            if ((trait_id == b.drop_trait && old_trait == b.copy_trait)
+                || (trait_id == b.copy_trait && old_trait == b.drop_trait))
+                && types_overlap(
+                    std::slice::from_ref(&target_ty),
+                    impl_generics.params.len(),
+                    std::slice::from_ref(&existing.target_ty),
+                    existing.generics.params.len(),
+                )
+            {
+                let mut diagnostic = invalid(span, "a Copy type cannot implement Drop");
+                diagnostic
+                    .related
+                    .push((existing.span, "conflicting impl declared here".into()));
+                return Err(diagnostic);
+            }
+            if old_trait != trait_id {
                 continue;
             }
             let mut old_key = vec![existing.target_ty.clone()];
@@ -707,6 +723,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Pass 4c: Validate derives (now that all impls exist), supertraits, and assoc bounds.
     checker.validate_bounds = true;
     checker.validate_derives()?;
+    checker.validate_explicit_copy()?;
     checker.validate_impl_supertraits_and_assocs()?;
 
     // Pass 5: Resolve function & impl method headers.
@@ -1531,6 +1548,7 @@ impl Checker<'_> {
                 exit: Some(Exit::ReturnOk),
             },
             may_suspend: false,
+            once_captures: Vec::new(),
             span,
         });
         id
@@ -2425,6 +2443,41 @@ impl Checker<'_> {
         Ok(())
     }
 
+    fn validate_explicit_copy(&self) -> Result<()> {
+        let program = &self.checked;
+        for imp in program
+            .impls
+            .iter()
+            .filter(|imp| imp.trait_ref.trait_id == program.builtins.copy_trait)
+        {
+            let (args, fields): (&[Type], Vec<&Type>) = match &imp.target_ty {
+                Type::Struct(id, args) => (
+                    args,
+                    program.structs[id.0].fields.iter().map(|f| &f.ty).collect(),
+                ),
+                Type::Enum(id, args) => (
+                    args,
+                    program.enums[id.0]
+                        .variants
+                        .iter()
+                        .flat_map(|v| payload_types(&v.payload))
+                        .collect(),
+                ),
+                _ => unreachable!("the Copy orphan rule requires a local nominal type"),
+            };
+            if fields.into_iter().any(|ty| {
+                !ty.substitute_and_normalize(program, &imp.generics, args)
+                    .is_copy_in(program, &imp.generics)
+            }) {
+                return Err(invalid(
+                    imp.span,
+                    "implementing Copy requires Copy components",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn validate_derives(&self) -> Result<()> {
         let program = &self.checked;
         let b = program.builtins;
@@ -2661,6 +2714,7 @@ impl Checker<'_> {
             locals: Vec::new(),
             body: empty_block(decl.span),
             may_suspend: false,
+            once_captures: Vec::new(),
             span: decl.span,
         });
         id
@@ -2905,6 +2959,21 @@ impl Checker<'_> {
             expected_trait_sig.as_ref(),
         )?;
 
+        if pending
+            .impl_trait
+            .is_some_and(|(_, id, _)| id == self.checked.builtins.drop_trait)
+            && (ret != Type::Void
+                || err.is_some()
+                || self.checked.functions[pending.id.0].may_suspend)
+        {
+            return Err(invalid(
+                pending.decl.span,
+                "Drop.drop must be non-fallible and non-suspending",
+            ));
+        }
+        // Slice 2 admits only synchronous operations. This also applies to
+        // imported bodies, trait dispatch and values of native callable type:
+        // none can acquire a suspending target in the current checker.
         let (accessor, ret) = if is_accessor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,
