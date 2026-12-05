@@ -38,6 +38,9 @@ pub(super) fn lower(
         oversized: Cell::new(false),
     };
     for (index, function) in program.functions.iter().enumerate() {
+        if function.accessor.is_some() {
+            continue; // Activated inline at a checked projection site, never called by ABI.
+        }
         let ret = function.call_type();
         let mut emitter = Function::new(&mut module, ret);
         emitter.locals(&function.locals, &function.params);
@@ -122,10 +125,33 @@ struct Function<'m, 'p> {
     incoming: BTreeSet<usize>,
     prologue: String,
     code: String,
+    frame: Frame<'p>,
+    suspension: Option<Suspension>,
+    projection: Option<ProjectionContinuation>,
+}
+
+#[derive(Default)]
+struct Frame<'p> {
     locals: Vec<Value>,
     local_types: &'p [CheckedLocal],
     defers: BTreeMap<DeferId, &'p CheckedExpr>,
     loops: BTreeMap<LoopId, LoopTarget>,
+}
+
+struct Suspension {
+    binding_ptr: Value,
+    body: usize,
+    resume: usize,
+    finished: usize,
+}
+
+struct ProjectionContinuation {
+    binding: crate::checked::LocalId,
+    selector: Value,
+    resume: usize,
+    // Each ordinary early exit has a static continuation containing the
+    // remainder of that exit's checked cleanup and its original transfer.
+    early: Vec<usize>,
 }
 
 fn abi_type(ir: &str) -> Option<&str> {
@@ -165,10 +191,9 @@ impl<'m, 'p> Function<'m, 'p> {
             incoming: BTreeSet::new(),
             prologue: String::new(),
             code: String::new(),
-            locals: Vec::new(),
-            local_types: &[],
-            defers: BTreeMap::new(),
-            loops: BTreeMap::new(),
+            frame: Frame::default(),
+            suspension: None,
+            projection: None,
         }
     }
 
@@ -190,26 +215,35 @@ impl<'m, 'p> Function<'m, 'p> {
         .unwrap();
     }
 
-    fn locals(&mut self, locals: &'p [CheckedLocal], params: &[CheckedParam]) {
-        self.local_types = locals;
-        for local in locals {
+    fn allocate_locals(&mut self, locals: &'p [CheckedLocal], receiver: Option<Value>) {
+        self.frame.local_types = locals;
+        let mut types = locals.iter();
+        if let Some(receiver) = receiver {
+            types.next().expect("checked accessor has a receiver local");
+            self.frame.locals.push(receiver);
+        }
+        for local in types {
             let ir = if local.borrowed {
                 "!llvm.ptr".into()
             } else {
                 self.ty(&local.ty)
             };
             let slot = self.slot(&ir);
-            self.locals.push(slot);
+            self.frame.locals.push(slot);
         }
+    }
+
+    fn locals(&mut self, locals: &'p [CheckedLocal], params: &[CheckedParam]) {
+        self.allocate_locals(locals, None);
         for (i, param) in params.iter().enumerate() {
             let arg = Value {
                 name: format!("%arg{i}"),
                 ir: parameter_abi(self.module.program, param),
             };
             if indirect(param) {
-                self.locals[param.local.0] = arg;
+                self.frame.locals[param.local.0] = arg;
             } else {
-                self.store(&self.locals[param.local.0].clone(), &arg);
+                self.store(&self.frame.locals[param.local.0].clone(), &arg);
             }
         }
     }
@@ -540,11 +574,11 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn place(&mut self, place: &'p CheckedPlace) -> Option<Value> {
-        let mut ptr = self.locals[place.root.0].clone();
-        if self.local_types[place.root.0].borrowed {
+        let mut ptr = self.frame.locals[place.root.0].clone();
+        if self.frame.local_types[place.root.0].borrowed {
             ptr = self.load(&ptr, "!llvm.ptr");
         }
-        let mut ty = &self.local_types[place.root.0].ty;
+        let mut ty = &self.frame.local_types[place.root.0].ty;
         for projection in &place.projections {
             (ptr, ty) = self.project_ptr(ptr, ty, projection, place.span)?;
         }
@@ -677,13 +711,114 @@ impl<'p> Function<'_, 'p> {
                 self.store(&ptr, &value);
             }
             CheckedStmt::Defer(id, body) => {
-                self.defers.insert(*id, body);
+                self.frame.defers.insert(*id, body);
+            }
+            CheckedStmt::Yield(value) => {
+                let Expr::Place(place) = &value.kind else {
+                    unreachable!("checked yield must lend a direct place");
+                };
+                let address = self.place(place)?;
+                let suspension = self.suspension.as_ref().unwrap();
+                let (body, resume) = (suspension.body, suspension.resume);
+                self.store(&suspension.binding_ptr.clone(), &address);
+                self.jump(body);
+                // The body is emitted next; its ordinary exits reach this
+                // continuation. Trapping exits deliberately have no edge here.
+                self.incoming.insert(resume);
+                self.begin(resume);
             }
             CheckedStmt::Expression(expr) => {
                 self.expr(expr)?;
             }
         }
         Some(())
+    }
+
+    fn with_projection(
+        &mut self,
+        accessor: FnId,
+        receiver: &'p CheckedExpr,
+        binding: crate::checked::LocalId,
+        body: &'p CheckedBlock,
+        otherwise: Option<&'p CheckedExpr>,
+    ) -> Option<Value> {
+        let Expr::Place(receiver) = &receiver.kind else {
+            unreachable!("checked accessor receiver must be a direct place");
+        };
+        let receiver = self.place(receiver)?;
+        let select = self.slot("i64");
+        let miss_tag = self.int("i64", 0);
+        self.store(&select, &miss_tag);
+        let caller_body = self.label();
+        let resume = self.label();
+        let finished = self.label();
+        let binding_ptr = self.frame.locals[binding.0].clone();
+
+        // Separate lexical slots and defer tables, in one native stack frame.
+        // The same storage is live from acquisition through resumption.
+        let caller = std::mem::take(&mut self.frame);
+        let function = &self.module.program.functions[accessor.0];
+        self.allocate_locals(&function.locals, Some(receiver));
+        assert!(self.suspension.is_none() && self.projection.is_none());
+        self.suspension = Some(Suspension {
+            binding_ptr,
+            body: caller_body,
+            resume,
+            finished,
+        });
+        self.block(&function.body);
+        self.suspension = None;
+        self.frame = caller;
+
+        let mut normal_hit = false;
+        let mut early = Vec::new();
+        if self.begin(caller_body) {
+            self.projection = Some(ProjectionContinuation {
+                binding,
+                selector: select.clone(),
+                resume,
+                early: Vec::new(),
+            });
+            if self.block(body).is_some() {
+                let normal_tag = self.int("i64", 1);
+                self.store(&select, &normal_tag);
+                self.jump(resume);
+                normal_hit = true;
+            }
+            early = self.projection.take().unwrap().early;
+        }
+
+        // Arrival here means the activation has already finished cleaning up.
+        // An unyielded activation uses tag 0, fallthrough uses 1, and all
+        // transfers use distinct tags routed to their own static continuation.
+        if !self.begin(finished) {
+            return None;
+        }
+        let tag = self.load(&select, "i64");
+        for (i, destination) in early.into_iter().enumerate() {
+            let next = self.label();
+            let expected = self.int("i64", i + 2);
+            let matches = self.icmp("eq", &tag, &expected);
+            self.conditional(&matches, destination, next);
+            self.begin(next);
+        }
+        if normal_hit {
+            let hit = self.label();
+            let miss = self.label();
+            let did_miss = self.icmp("eq", &tag, &miss_tag);
+            self.conditional(&did_miss, miss, hit);
+            self.begin(miss);
+            if otherwise.is_none_or(|expr| self.expr(expr).is_some()) {
+                self.jump(hit);
+            }
+            self.begin(hit);
+            Some(self.unit())
+        } else {
+            if let Some(otherwise) = otherwise {
+                self.expr(otherwise)?;
+            }
+            Some(self.unit())
+        }
     }
 
     fn cleanup(&mut self, steps: &[CleanupStep]) -> Option<()> {
@@ -695,16 +830,51 @@ impl<'p> Function<'_, 'p> {
                 | CleanupStep::DropInitialized(_)
                 | CleanupStep::ReleaseArgument(_) => {}
                 CleanupStep::RunDefer(id) => {
-                    self.expr(self.defers[id])?;
+                    self.expr(self.frame.defers[id])?;
+                }
+                CleanupStep::ResumeAccessor(binding) => {
+                    let destination = self.label();
+                    let projection = self.projection.as_mut().unwrap();
+                    assert_eq!(*binding, projection.binding);
+                    projection.early.push(destination);
+                    let selector = projection.selector.clone();
+                    let resume = projection.resume;
+                    let index = projection.early.len() + 1;
+                    let index = self.int("i64", index);
+                    self.store(&selector, &index);
+                    self.jump(resume);
+                    self.incoming.insert(destination);
+                    self.begin(destination);
                 }
             }
         }
         Some(())
     }
 
+    fn cleanup_transfer(&mut self, steps: &[CleanupStep], exit: Exit, value: Value) {
+        // An exit payload is evaluated before all cleanup. A resumed accessor
+        // joins several exits, so an SSA value from one exit cannot dominate
+        // its continuation. Save it in a per-exit stack slot across the join.
+        let saved = (abi_type(&value.ir).is_some()
+            && steps
+                .iter()
+                .any(|s| matches!(s, CleanupStep::ResumeAccessor(_))))
+        .then(|| self.spill(&value));
+        if self.cleanup(steps).is_some() {
+            let payload = saved.map_or_else(|| value.clone(), |ptr| self.load(&ptr, &value.ir));
+            self.transfer(exit, payload);
+        }
+    }
+
     fn transfer(&mut self, exit: Exit, value: Value) {
         match exit {
-            Exit::Return => self.ret(&value),
+            Exit::Return => {
+                if let Some(suspension) = &self.suspension {
+                    self.jump(suspension.finished);
+                } else {
+                    self.ret(&value);
+                }
+            }
             Exit::ReturnOk | Exit::ReturnErr | Exit::Fail | Exit::ReturnNone => {
                 let (variant, payload) = match exit {
                     Exit::ReturnOk => (VariantId::Ok, vec![(0, value)]),
@@ -715,13 +885,13 @@ impl<'p> Function<'_, 'p> {
                 self.ret(&result);
             }
             Exit::Break(id) => {
-                let destination = self.loops[&id].clone();
+                let destination = self.frame.loops[&id].clone();
                 if let Some(result) = &destination.result {
                     self.store(result, &value);
                 }
                 self.jump(destination.end);
             }
-            Exit::Continue(id) => self.jump(self.loops[&id].next),
+            Exit::Continue(id) => self.jump(self.frame.loops[&id].next),
         }
     }
 
@@ -852,9 +1022,7 @@ impl<'p> Function<'_, 'p> {
                     } else {
                         self.payload(&sum, &value.ty, bad)
                     };
-                    if self.cleanup(cleanup).is_some() {
-                        self.transfer(*exit, payload);
-                    }
+                    self.cleanup_transfer(cleanup, *exit, payload);
                     self.begin(success);
                 }
                 self.payload(&sum, &value.ty, good)
@@ -909,6 +1077,22 @@ impl<'p> Function<'_, 'p> {
                     },
                 );
             }
+            Expr::WithProjection {
+                accessor,
+                receiver,
+                binding,
+                body,
+                otherwise,
+                ..
+            } => {
+                return self.with_projection(
+                    *accessor,
+                    receiver,
+                    *binding,
+                    body,
+                    otherwise.as_deref(),
+                );
+            }
             Expr::Match(value, arms) => {
                 let (value, address) = self.pattern_input(value)?;
                 return self.arms(&value, address.as_ref(), arms, &ir);
@@ -925,8 +1109,7 @@ impl<'p> Function<'_, 'p> {
                     Some(value) => self.expr(value)?,
                     None => self.unit(),
                 };
-                self.cleanup(cleanup)?;
-                self.transfer(*exit, payload);
+                self.cleanup_transfer(cleanup, *exit, payload);
                 return None;
             }
         };
@@ -1006,12 +1189,12 @@ impl<'p> Function<'_, 'p> {
         match &pattern.kind {
             Pattern::Wildcard => self.jump(yes),
             Pattern::Bind(local) => {
-                let binding = if self.local_types[local.0].borrowed {
+                let binding = if self.frame.local_types[local.0].borrowed {
                     address.expect("checked borrowed pattern has a backing place")
                 } else {
                     value
                 };
-                self.store(&self.locals[local.0].clone(), binding);
+                self.store(&self.frame.locals[local.0].clone(), binding);
                 self.jump(yes);
             }
             Pattern::Literal(literal) => {
@@ -1171,7 +1354,7 @@ impl<'p> Function<'_, 'p> {
         } else {
             None
         };
-        self.loops.insert(
+        self.frame.loops.insert(
             id,
             LoopTarget {
                 next: advance,
@@ -1219,7 +1402,7 @@ impl<'p> Function<'_, 'p> {
             self.store(&cursor, &next);
             self.jump(start);
         }
-        self.loops.remove(&id);
+        self.frame.loops.remove(&id);
         self.begin(end).then(|| self.load(&result, ir))
     }
 }

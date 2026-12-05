@@ -341,6 +341,25 @@ fn declaration(
                         .join(", ")
                 )),
             }
+            if let Some(accessor) = &function.accessor {
+                let intent = match accessor.intent {
+                    ProjectionIntent::Read => "read",
+                    ProjectionIntent::Mut => "mut",
+                };
+                let yielded = display_with(g, &accessor.ty);
+                let receiver = function.params[0].intent;
+                let receiver_keyword = if receiver == ParamIntent::Mut {
+                    "mut"
+                } else {
+                    "read"
+                };
+                return json!({
+                    "kind": "accessor", "name": name, "public": function.is_pub || api,
+                    "signature": format!("{}accessor {name}({receiver_keyword} self) -> {intent} {yielded}", prefix(function.is_pub)),
+                    "receiver": { "intent": receiver, "footprint": "whole" },
+                    "yield": { "intent": intent, "type": yielded },
+                });
+            }
             json!({
                 "kind": "function", "name": name, "public": function.is_pub || api,
                 "signature": format!("{}fn {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),

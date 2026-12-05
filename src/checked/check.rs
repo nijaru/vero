@@ -755,6 +755,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let from = signature.from_params.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
+        let accessor = signature.accessor.clone();
         let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
             (
                 trait_id,
@@ -770,6 +771,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             &from,
             ret,
             err,
+            accessor,
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[pending.id.0].locals = locals;
@@ -795,6 +797,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             &from,
             ret,
             err,
+            None,
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[default.id.0].locals = locals;
@@ -819,6 +822,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             &[],
             ret,
             err.clone(),
+            None,
             body,
         )?;
         let module = &hir.files[&id.file].module;
@@ -1416,6 +1420,7 @@ impl Checker<'_> {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
             name: "write_progress".into(),
+            accessor: None,
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 1,
@@ -2548,6 +2553,7 @@ impl Checker<'_> {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
             name: decl.name().unwrap().into(),
+            accessor: None,
             inherent_on,
             impl_trait,
             impl_generic_count,
@@ -2570,8 +2576,61 @@ impl Checker<'_> {
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
-        if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+        let is_accessor = f.flavor == ast::FunctionFlavor::Accessor;
+        if !is_accessor && !matches!(f.flavor, ast::FunctionFlavor::Normal) {
             return Err(unsupported(pending.decl.span, "function flavor"));
+        }
+        if is_accessor {
+            if pending.self_ty.is_none() || pending.impl_trait.is_some() {
+                return Err(invalid(
+                    pending.decl.span,
+                    "an accessor must be an inherent method",
+                ));
+            }
+            let Some(receiver) = f
+                .parameters
+                .first()
+                .filter(|p| p.name == "self" && p.ty.is_none())
+            else {
+                return Err(invalid(
+                    pending.decl.span,
+                    "an accessor requires a self receiver",
+                ));
+            };
+            if receiver.accesses.len() > 1
+                || receiver.accesses.iter().any(|a| !a.regions.is_empty())
+            {
+                return Err(unsupported(
+                    receiver.span,
+                    "regional accessor receiver footprint",
+                ));
+            }
+            if receiver
+                .accesses
+                .iter()
+                .any(|a| a.intent == ast::Intent::Take)
+            {
+                return Err(invalid(
+                    receiver.span,
+                    "an accessor must borrow its receiver",
+                ));
+            }
+            if f.parameters.len() != 1
+                || !f.generics.is_empty()
+                || !f.predicates.is_empty()
+                || !pending.impl_generics.params.is_empty()
+            {
+                return Err(unsupported(
+                    pending.decl.span,
+                    "generic accessors or additional accessor parameters",
+                ));
+            }
+            if !f.from.is_empty() || f.requires.is_some() {
+                return Err(unsupported(
+                    pending.decl.span,
+                    "accessor from or requires clauses",
+                ));
+            }
         }
         let mut env =
             TypeEnv::from_generics(pending.impl_generics.clone(), pending.self_ty.clone());
@@ -2762,7 +2821,46 @@ impl Checker<'_> {
             expected_trait_sig.as_ref(),
         )?;
 
+        let (accessor, ret) = if is_accessor {
+            let intent = match f.result_intent {
+                Some(ast::Intent::Read) => ProjectionIntent::Read,
+                Some(ast::Intent::Mut) if params[0].intent == ParamIntent::Mut => {
+                    ProjectionIntent::Mut
+                }
+                Some(ast::Intent::Mut) => {
+                    return Err(invalid(
+                        params[0].span,
+                        "mutable yield requires a mut receiver footprint",
+                    ));
+                }
+                _ => {
+                    return Err(invalid(
+                        pending.decl.span,
+                        "accessor result requires read or mut intent",
+                    ));
+                }
+            };
+            if matches!(ret, Type::Void | Type::Never) {
+                return Err(invalid(
+                    pending.decl.span,
+                    "accessor result must describe a place type",
+                ));
+            }
+            if err.is_some()
+                || ret.is_view_in(&self.checked, &env.generics)
+                || params[0].ty.is_view_in(&self.checked, &env.generics)
+            {
+                return Err(unsupported(
+                    pending.decl.span,
+                    "fallible accessors or accessors with view-bearing receivers or yielded types",
+                ));
+            }
+            (Some(CheckedAccessor { intent, ty: ret }), Type::Void)
+        } else {
+            (None, ret)
+        };
         let checked = &mut self.checked.functions[pending.id.0];
+        checked.accessor = accessor;
         checked.generics = env.generics;
         checked.params = params;
         checked.return_ty = ret;

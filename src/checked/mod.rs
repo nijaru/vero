@@ -212,6 +212,7 @@ pub struct CheckedFunction {
     pub is_builtin: bool,
     pub generics: GenericParams,
     pub params: Vec<CheckedParam>,
+    pub accessor: Option<CheckedAccessor>,
     /// Success type for a written fallible header, otherwise the full return type.
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
@@ -220,6 +221,22 @@ pub struct CheckedFunction {
     pub body: CheckedBlock,
     pub may_suspend: bool,
     pub span: Span,
+}
+
+/// Public accessor contract. The receiver footprint is its first parameter
+/// (whole receiver in this slice); the yielded type is independent of the
+/// activation's void return.
+#[derive(Clone, Debug)]
+pub struct CheckedAccessor {
+    pub intent: ProjectionIntent,
+    pub ty: Type,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectionIntent {
+    Read,
+    Mut,
 }
 
 impl CheckedFunction {
@@ -284,6 +301,7 @@ pub enum CheckedStmt {
         value: CheckedExpr,
     },
     Defer(DeferId, CheckedExpr),
+    Yield(CheckedExpr),
     Expression(CheckedExpr),
 }
 
@@ -331,6 +349,14 @@ pub enum CheckedExprKind {
         Option<Box<CheckedExpr>>,
         Vec<CleanupStep>,
     ),
+    WithProjection {
+        accessor: FnId,
+        receiver: Box<CheckedExpr>,
+        acquisition: Acquisition,
+        binding: LocalId,
+        body: CheckedBlock,
+        otherwise: Option<Box<CheckedExpr>>,
+    },
     Match(Box<CheckedExpr>, Vec<CheckedArm>),
     Loop(LoopId, Box<CheckedLoopHead>, CheckedBlock, Vec<CleanupStep>),
     Transfer {
@@ -457,6 +483,7 @@ pub enum CleanupStep {
     RunDefer(DeferId),
     DropInitialized(LocalId),
     ReleaseArgument(ExprId),
+    ResumeAccessor(LocalId),
 }
 
 #[derive(Clone, Debug)]

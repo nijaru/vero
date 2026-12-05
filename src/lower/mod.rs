@@ -310,7 +310,15 @@ impl Specializer<'_> {
             })
             .collect();
 
+        let accessor = f
+            .accessor
+            .as_ref()
+            .map(|a| crate::checked::CheckedAccessor {
+                ty: self.mono_type(&self.concrete(&a.ty, &src_subst)),
+                intent: a.intent,
+            });
         self.out.functions.push(CheckedFunction {
+            accessor,
             name: f.name.clone(),
             inherent_on: None,
             impl_trait: None,
@@ -386,6 +394,7 @@ impl Specializer<'_> {
             CheckedStmt::Expression(expr) => {
                 CheckedStmt::Expression(self.lower_expr(expr, src_subst))
             }
+            CheckedStmt::Yield(place) => CheckedStmt::Yield(self.lower_expr(place, src_subst)),
         }
     }
 
@@ -641,6 +650,23 @@ impl Specializer<'_> {
                     .map(|e| Box::new(self.lower_expr(e, src_subst))),
                 cleanup.clone(),
             ),
+            CheckedExprKind::WithProjection {
+                accessor,
+                receiver,
+                acquisition,
+                binding,
+                body,
+                otherwise,
+            } => CheckedExprKind::WithProjection {
+                accessor: self.request_fn(*accessor, Vec::new()),
+                receiver: Box::new(self.lower_expr(receiver, src_subst)),
+                acquisition: *acquisition,
+                binding: *binding,
+                body: self.lower_block(body, src_subst),
+                otherwise: otherwise
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+            },
             CheckedExprKind::Match(scrutinee, arms) => CheckedExprKind::Match(
                 Box::new(self.lower_expr(scrutinee, src_subst)),
                 arms.iter().map(|a| self.lower_arm(a, src_subst)).collect(),
@@ -920,6 +946,7 @@ impl Specializer<'_> {
         // Reserve function slot before recursing.
         self.out.functions.push(CheckedFunction {
             name: format!("__derive_eq_{}", fn_id.0),
+            accessor: None,
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,
@@ -1430,6 +1457,7 @@ impl Specializer<'_> {
         ];
         self.out.functions.push(CheckedFunction {
             name: format!("__derive_cmp_{}", fn_id.0),
+            accessor: None,
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,
@@ -1848,6 +1876,7 @@ impl Specializer<'_> {
         }];
         self.out.functions.push(CheckedFunction {
             name: format!("__derive_clone_{}", fn_id.0),
+            accessor: None,
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,

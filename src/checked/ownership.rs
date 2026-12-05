@@ -41,6 +41,7 @@ enum LoanId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum BackingOrigin {
     Known(Origin),
+    Projection(LocalId),
     Temporary(FileId, u32, u32),
 }
 
@@ -91,7 +92,13 @@ enum Event {
         value: Slot,
         span: Span,
         compound: bool,
+        alias: bool,
     },
+    BindProjection {
+        local: LocalId,
+        receiver: Slot,
+    },
+    EndProjection(LocalId),
     EndLocal(LocalId),
     Refine {
         source: Slot,
@@ -140,6 +147,7 @@ enum Cleanup {
     Local(LocalId),
     Defer(DeferId, Box<CheckedExpr>),
     Argument(ExprId),
+    Projection(LocalId, ExprId),
 }
 
 struct LoopTargets {
@@ -339,6 +347,12 @@ impl Builder<'_> {
         });
     }
 
+    fn inspect_projection(&mut self, id: ExprId, accessor: FnId, acquisition: Acquisition) {
+        let facts = self.exprs.get_mut(&id).unwrap();
+        facts.call = Some(CallTarget::Function(accessor, Vec::new()));
+        facts.arguments = vec![acquisition];
+    }
+
     fn set(&mut self, out: Slot, inputs: Vec<(Path, Slot, Path)>) {
         self.emit(Event::Value {
             out,
@@ -380,11 +394,16 @@ impl Builder<'_> {
                         value: Slot::Expr(value.id),
                         span: place.span,
                         compound: op.is_some(),
+                        alias: self.locals[place.root.0].borrowed,
                     });
                 }
                 CheckedStmt::Defer(id, expr) => self
                     .current_scope()
                     .push(Cleanup::Defer(*id, Box::new(expr.clone()))),
+                CheckedStmt::Yield(place) => {
+                    self.expr(place);
+                    self.emit(Event::Use(vec![Slot::Expr(place.id)]));
+                }
                 CheckedStmt::Expression(expr) => {
                     self.expr(expr);
                     self.emit(Event::Use(vec![Slot::Expr(expr.id)]));
@@ -452,6 +471,11 @@ impl Builder<'_> {
                 Cleanup::Argument(id) => {
                     self.emit(Event::Use(vec![Slot::Expr(id)]));
                     plan.push(CleanupStep::ReleaseArgument(id));
+                }
+                Cleanup::Projection(local, receiver) => {
+                    self.emit(Event::EndProjection(local));
+                    self.emit(Event::Use(vec![Slot::Expr(receiver)]));
+                    plan.push(CleanupStep::ResumeAccessor(local));
                 }
             }
         }
@@ -973,6 +997,42 @@ impl Builder<'_> {
                 self.jump(join);
                 self.current = Some(join);
             }
+            WithProjection {
+                accessor,
+                receiver,
+                acquisition,
+                binding,
+                body,
+                otherwise,
+            } => {
+                self.inspect_projection(id, *accessor, *acquisition);
+                self.acquire(receiver, *acquisition, true);
+                let source = Slot::Expr(receiver.id);
+                let yes = self.label();
+                let no = self.label();
+                let join = self.label();
+                self.fork(yes, no);
+                self.current = Some(yes);
+                self.emit(Event::BindProjection {
+                    local: *binding,
+                    receiver: source,
+                });
+                self.cleanup
+                    .push(vec![Cleanup::Projection(*binding, receiver.id)]);
+                self.block(body, None, None);
+                self.run_cleanup(self.cleanup.len() - 1, false);
+                self.cleanup.pop();
+                self.jump(join);
+                self.current = Some(no);
+                self.emit(Event::Use(vec![source]));
+                if let Some(otherwise) = otherwise {
+                    self.expr(otherwise);
+                    self.emit(Event::Use(vec![Slot::Expr(otherwise.id)]));
+                }
+                self.jump(join);
+                self.current = Some(join);
+                self.set(out, vec![]);
+            }
             Match(value, arms) => {
                 self.expr(value);
                 if arms.iter().any(|arm| arm.guard.is_some()) {
@@ -1121,9 +1181,15 @@ impl Event {
             | Self::Access { out, .. }
             | Self::Split { out, .. }
             | Self::CallResult { out, .. } => Some(*out),
-            Self::Assign { place, .. } if place.path.is_empty() => Some(Slot::Local(place.root)),
-            Self::EndLocal(id) => Some(Slot::Local(*id)),
-            Self::BindAlias { local, .. } => Some(Slot::Local(*local)),
+            Self::Assign {
+                place,
+                alias: false,
+                ..
+            } if place.path.is_empty() => Some(Slot::Local(place.root)),
+            Self::EndLocal(id) | Self::EndProjection(id) => Some(Slot::Local(*id)),
+            Self::BindAlias { local, .. } | Self::BindProjection { local, .. } => {
+                Some(Slot::Local(*local))
+            }
             _ => None,
         }
     }
@@ -1136,10 +1202,11 @@ impl Event {
                 place,
                 value,
                 compound,
+                alias,
                 ..
             } => {
                 let mut uses = vec![*value];
-                if *compound || !place.path.is_empty() {
+                if *compound || *alias || !place.path.is_empty() {
                     uses.push(Slot::Local(place.root));
                 }
                 uses
@@ -1147,6 +1214,7 @@ impl Event {
             Self::Exit { payload, .. } => payload.iter().copied().collect(),
             Self::Use(slots) => slots.clone(),
             Self::BindAlias { source, .. } => vec![*source],
+            Self::BindProjection { receiver, .. } => vec![*receiver],
             Self::Refine { source, place, .. } => std::iter::once(*source)
                 .chain(place.iter().map(|p| Slot::Local(p.root)))
                 .collect(),
@@ -1281,6 +1349,39 @@ impl Analyzer<'_> {
                     refine_variant(values, &place.path, *tag, *matches);
                 }
             }
+            Event::BindProjection { local, receiver } => {
+                let values = state
+                    .values
+                    .get(receiver)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(|mut dep| {
+                        // Use the exported footprint, not the private field path.
+                        dep.origin = BackingOrigin::Projection(*local);
+                        dep.role = DependencyRole::Alias;
+                        dep
+                    })
+                    .collect();
+                state.values.insert(Slot::Local(*local), values);
+            }
+            Event::EndProjection(local) => {
+                if validate {
+                    for slot in &self.live[node] {
+                        if let Some(dep) = state
+                            .values
+                            .get(slot)
+                            .into_iter()
+                            .flatten()
+                            .find(|d| d.origin == BackingOrigin::Projection(*local))
+                        {
+                            let (file, start, end) = dep.loan.as_ref().unwrap().span;
+                            return Err(self.projection_escape(Span { file, start, end }, *local));
+                        }
+                    }
+                }
+                state.values.remove(&Slot::Local(*local));
+            }
             Event::BindAlias {
                 local,
                 source,
@@ -1297,7 +1398,7 @@ impl Analyzer<'_> {
                         .map(|mut dep| {
                             dep.role = DependencyRole::Alias;
                             if let Some(loan) = &mut dep.loan {
-                                loan.backing.path.extend(from);
+                                loan.backing = alias_backing(dep.origin, loan, from);
                                 loan.span = span_key(self.locals[local.0].span);
                             }
                             dep
@@ -1352,9 +1453,8 @@ impl Analyzer<'_> {
                         )
                         .at(*span));
                     }
-                    for (_, loan) in &aliases {
-                        let mut backing = loan.backing.clone();
-                        backing.path.extend(&place.path);
+                    for (origin, loan) in &aliases {
+                        let backing = alias_backing(*origin, loan, &place.path);
                         let mut authority = loan.parents.clone();
                         authority.insert(loan.id);
                         self.conflict(node, state, &backing, *span, exclusive, &authority)?;
@@ -1444,8 +1544,7 @@ impl Analyzer<'_> {
                         });
                     } else {
                         for (origin, parent) in aliases {
-                            let mut backing = parent.backing.clone();
-                            backing.path.extend(&place.path);
+                            let backing = alias_backing(origin, parent, &place.path);
                             let mut parents = parent.parents.clone();
                             parents.insert(parent.id);
                             values.insert(Dependency {
@@ -1492,6 +1591,7 @@ impl Analyzer<'_> {
                 value,
                 span,
                 compound,
+                alias,
             } => {
                 let slot = Slot::Local(place.root);
                 let dereference = dereferenced(state.values.get(&slot), &place.path);
@@ -1505,6 +1605,22 @@ impl Analyzer<'_> {
                     self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
                     for (actual, authority) in &dereference {
                         self.conflict(node, state, actual, *span, true, authority)?;
+                    }
+                    if *alias {
+                        for dep in state
+                            .values
+                            .get(&slot)
+                            .into_iter()
+                            .flatten()
+                            .filter(|d| d.role == DependencyRole::Alias)
+                        {
+                            if let Some(parent) = &dep.loan {
+                                let mut authority = parent.parents.clone();
+                                authority.insert(parent.id);
+                                let backing = alias_backing(dep.origin, parent, &place.path);
+                                self.conflict(node, state, &backing, *span, true, &authority)?;
+                            }
+                        }
                     }
                 }
                 let incoming = state.values.get(value).cloned().unwrap_or_default();
@@ -1545,7 +1661,9 @@ impl Analyzer<'_> {
                     }
                     let values = state.values.entry(slot).or_default();
                     values.retain(|dep| {
-                        !place.path.is_empty() && !definite_prefix(&dep.component, &place.path)
+                        dep.role == DependencyRole::Alias
+                            || (!place.path.is_empty()
+                                && !definite_prefix(&dep.component, &place.path))
                     });
                     values.extend(incoming.into_iter().map(|mut dep| {
                         dep.component.splice(..0, place.path.iter().copied());
@@ -1600,6 +1718,9 @@ impl Analyzer<'_> {
                 if let Some(payload) = payload {
                     for dep in state.values.get(payload).into_iter().flatten() {
                         let cause = match dep.origin {
+                            BackingOrigin::Projection(local) => {
+                                return Err(self.projection_escape(*span, local));
+                            }
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(index))
                                 if self.from.contains(&index) =>
@@ -1719,6 +1840,18 @@ impl Analyzer<'_> {
             }
         }
         Ok(())
+    }
+
+    fn projection_escape(&self, span: Span, local: LocalId) -> Diagnostic {
+        let mut error = Diagnostic::invalid(
+            "V1005",
+            "view of a yielded place would escape its accessor body",
+        )
+        .at(span);
+        error
+            .related
+            .push((self.locals[local.0].span, "projection is bound here".into()));
+        error
     }
 
     fn reinitialize(&self, moved: &mut BTreeMap<Footprint, Span>, place: &Footprint) {
@@ -1857,6 +1990,14 @@ impl State {
         }
         changed
     }
+}
+
+fn alias_backing(origin: BackingOrigin, loan: &Loan, path: &[Part]) -> Footprint {
+    let mut backing = loan.backing.clone();
+    if !matches!(origin, BackingOrigin::Projection(_)) {
+        backing.path.extend(path);
+    }
+    backing
 }
 
 fn may_contain_array(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> bool {
@@ -2017,7 +2158,9 @@ fn annotate_block(
                     annotate_part(part, exprs, defers);
                 }
             }
-            CheckedStmt::Expression(expr) => annotate(expr, exprs, defers),
+            CheckedStmt::Expression(expr) | CheckedStmt::Yield(expr) => {
+                annotate(expr, exprs, defers)
+            }
             CheckedStmt::Defer(id, expr) => {
                 if let Some(checked) = defers.get(id) {
                     expr.clone_from(checked);
@@ -2122,6 +2265,18 @@ fn annotate(
         }
         If(condition, body, otherwise, _) => {
             annotate_condition(condition, exprs, defers);
+            annotate_block(body, exprs, defers);
+            if let Some(otherwise) = otherwise {
+                annotate(otherwise, exprs, defers);
+            }
+        }
+        WithProjection {
+            receiver,
+            body,
+            otherwise,
+            ..
+        } => {
+            annotate(receiver, exprs, defers);
             annotate_block(body, exprs, defers);
             if let Some(otherwise) = otherwise {
                 annotate(otherwise, exprs, defers);

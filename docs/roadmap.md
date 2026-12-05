@@ -109,10 +109,15 @@ those routes are available.
   generic forwarding cannot return or write back a view of expired storage.
   This is not a run of the full streaming processor. These routes were tested
   on macOS arm64.
+- An imported [private-field accessor](../tests/accessors.rs) lends the actual
+  field to a read or mutable `if let` binding. The native tests cover a miss,
+  mutation in place, and early `?` with the original error payload preserved
+  through body, accessor, and caller cleanup, in that order. The checker
+  rejects overlapping receiver access and views that escape the continuation.
 - Gates 1 and 2 remain open. Gate 1 needs the four traversal routes, including
   cleanup of the unvisited owned suffix. Native builds currently reject custom
-  `Drop` rather than silently omit it. Gate 2 needs `Map.entry` and the nested
-  wrapper that forwards its scoped projection.
+  `Drop` rather than silently omit it. The accessor checkpoint does not cover
+  `Map.entry`, regions, or a nested wrapper forwarding its projection.
 
 ### Tooling and incremental builds
 
