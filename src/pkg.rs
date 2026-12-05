@@ -1,0 +1,553 @@
+use crate::diag::{Diagnostic, Result};
+use crate::syntax::lexer::is_identifier;
+use crate::util::sha256_hex16;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use toml_edit::{Document, Item, TableLike};
+
+const OS: &[&str] = &["linux", "macos", "windows", "freebsd", "wasi", "none"];
+const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
+
+#[derive(Clone, Copy, Debug)]
+pub struct Target<'a> {
+    pub os: &'a str,
+    pub arch: &'a str,
+    pub triple: &'a str,
+}
+
+impl Target<'_> {
+    pub fn host() -> Target<'static> {
+        let triple = match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => "arm64-apple-darwin",
+            ("macos", "x86_64") => "x86_64-apple-darwin",
+            ("windows", "aarch64") => "aarch64-pc-windows-msvc",
+            ("windows", "x86_64") => "x86_64-pc-windows-msvc",
+            ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
+            ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
+            ("linux", "riscv64") => "riscv64-unknown-linux-gnu",
+            ("freebsd", "aarch64") => "aarch64-unknown-freebsd",
+            ("freebsd", "x86_64") => "x86_64-unknown-freebsd",
+            ("wasi", "wasm32") => "wasm32-wasip1",
+            _ => "unknown",
+        };
+        Target {
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            triple,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    Compile,
+    Test,
+    Format,
+}
+
+#[derive(Debug)]
+pub struct Package {
+    pub id: PathBuf,
+    pub name: Option<String>,
+    pub root: PathBuf,
+    pub entry: Option<PathBuf>,
+    pub dependencies: BTreeMap<String, PathBuf>,
+    pub links: Vec<String>,
+    pub modules: BTreeMap<PathBuf, Vec<PathBuf>>,
+    /// False for dependencies even during a test invocation.
+    pub include_tests: bool,
+}
+
+impl Package {
+    pub fn module_identity(&self, module: &Path) -> String {
+        if self.name.is_none() {
+            return path_string(&self.id);
+        }
+        let relative = module
+            .strip_prefix(&self.root)
+            .expect("module belongs to package");
+        if relative.as_os_str().is_empty() {
+            ".".into()
+        } else {
+            path_string(relative)
+        }
+    }
+
+    pub fn test_id(&self, module: &Path, name: &str) -> String {
+        serde_json::json!([path_string(&self.id), self.module_identity(module), name]).to_string()
+    }
+
+    pub fn output_path(&self, module: &Path, target: Target<'_>, executable: bool) -> PathBuf {
+        let identity = self.module_identity(module);
+        let hash =
+            || sha256_hex16(&[target.triple.as_bytes(), b"\0", identity.as_bytes()].concat());
+        let name = match &self.name {
+            Some(name) if executable => name.clone(),
+            Some(name) => format!("{name}-{}", hash()),
+            None => {
+                let stem = self
+                    .id
+                    .file_stem()
+                    .expect("standalone source has a stem")
+                    .to_string_lossy();
+                format!("{}-{}", &stem[..stem.floor_char_boundary(64)], hash())
+            }
+        };
+        let suffix = match (executable, target.os) {
+            (true, "windows") => ".exe",
+            (false, "windows") => ".lib",
+            (false, _) => ".a",
+            _ => "",
+        };
+        self.id
+            .parent()
+            .unwrap()
+            .join(if executable { "build/bin" } else { "build/lib" })
+            .join(format!("{name}{suffix}"))
+    }
+}
+
+#[derive(Debug)]
+pub struct PackageGraph {
+    pub root: PathBuf,
+    pub packages: BTreeMap<PathBuf, Package>,
+    pub selected: Vec<PathBuf>,
+}
+
+impl PackageGraph {
+    pub fn root_package(&self) -> &Package {
+        &self.packages[&self.root]
+    }
+}
+
+pub fn load(
+    cwd: &Path,
+    target_path: Option<&Path>,
+    manifest: Option<&Path>,
+    target: Target<'_>,
+    mode: Mode,
+) -> Result<PackageGraph> {
+    let target_path = target_path
+        .map(|path| canonical(&cwd.join(path)))
+        .transpose()?;
+    let manifest = match manifest {
+        Some(path) => Some(canonical(&cwd.join(path))?),
+        None => target_path
+            .as_deref()
+            .and_then(enclosing_manifest)
+            .or_else(|| enclosing_manifest(cwd))
+            .map(|path| canonical(&path))
+            .transpose()?,
+    };
+    let Some(root) = manifest else {
+        if let Some(path) = target_path.filter(|path| path.is_file() && is_source(path)) {
+            let package = Package {
+                id: path.clone(),
+                name: None,
+                root: path.clone(),
+                entry: None,
+                dependencies: BTreeMap::new(),
+                links: Vec::new(),
+                modules: BTreeMap::from([(path.clone(), vec![path.clone()])]),
+                include_tests: mode == Mode::Test,
+            };
+            return Ok(PackageGraph {
+                root: path.clone(),
+                selected: vec![path.clone()],
+                packages: BTreeMap::from([(path, package)]),
+            });
+        }
+        return Err(error(
+            "no enclosing vero.toml; specify a manifest or a standalone .vro file",
+        ));
+    };
+
+    let mut packages = BTreeMap::<PathBuf, Package>::new();
+    let mut pending = vec![root.clone()];
+    while let Some(id) = pending.pop() {
+        if packages.contains_key(&id) {
+            continue;
+        }
+        let package_mode = if id == root { mode } else { Mode::Compile };
+        let package = read_manifest(&id, target, package_mode)?;
+        for prior in packages.values() {
+            if prior.root.starts_with(&package.root) || package.root.starts_with(&prior.root) {
+                return Err(error(format!(
+                    "overlapping source roots in {} and {}",
+                    prior.id.display(),
+                    id.display()
+                )));
+            }
+        }
+        pending.extend(package.dependencies.values().cloned());
+        // Keep every alias while visiting each canonical manifest once.
+        packages.insert(id, package);
+    }
+
+    let package = &packages[&root];
+    let selected = match target_path {
+        Some(path) if path.is_file() => {
+            if !is_source(&path)
+                || !path.starts_with(&package.root)
+                || !owned(&path, &package.root, &package.id)
+            {
+                return Err(error(format!(
+                    "{} is not a source file in the selected package",
+                    path.display()
+                )));
+            }
+            let module = path.parent().unwrap();
+            if mode != Mode::Format
+                && !package
+                    .modules
+                    .get(module)
+                    .is_some_and(|files| files.contains(&path))
+            {
+                let (test, qualified) = file_kind(&path);
+                let reason = if test && mode != Mode::Test {
+                    "test-only file is excluded from this command"
+                } else if qualified {
+                    "target-qualified file is not selected by the manifest for this target"
+                } else {
+                    "source file does not participate in this build"
+                };
+                return Err(error(format!("{}: {reason}", path.display())));
+            }
+            vec![module.to_owned()]
+        }
+        Some(path)
+            if mode == Mode::Format
+                && path.is_dir()
+                && path.starts_with(&package.root)
+                && owned(&path, &package.root, &package.id) =>
+        {
+            package
+                .modules
+                .keys()
+                .filter(|module| module.starts_with(&path))
+                .cloned()
+                .collect()
+        }
+        Some(path) if package.modules.contains_key(&path) => vec![path],
+        Some(path) => {
+            return Err(error(format!(
+                "{} is not a participating module in the selected package",
+                path.display()
+            )));
+        }
+        None if mode != Mode::Compile => package.modules.keys().cloned().collect(),
+        None => vec![package.entry.as_ref().unwrap_or(&package.root).clone()],
+    };
+    Ok(PackageGraph {
+        root,
+        packages,
+        selected,
+    })
+}
+
+pub fn enclosing_manifest(path: &Path) -> Option<PathBuf> {
+    let dir = if path.is_file() { path.parent()? } else { path };
+    dir.ancestors()
+        .map(|dir| dir.join("vero.toml"))
+        .find(|candidate| candidate.is_file())
+}
+
+fn read_manifest(id: &Path, target: Target<'_>, mode: Mode) -> Result<Package> {
+    let dir = id.parent().unwrap();
+    let source = fs::read_to_string(id).map_err(|e| error(format!("{}: {e}", id.display())))?;
+    let parse = || -> Result<Package> {
+        let doc = Document::parse(source.as_str()).map_err(|e| error(e.to_string()))?;
+        keys(doc.as_table(), &["package", "dependencies", "ffi", "build"])?;
+        let package = table(doc.get("package"), "package")?;
+        keys(package, &["name", "root", "entry"])?;
+        let name = string(package.get("name"), "package.name")?;
+        if name.len() > 200
+            || !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+        {
+            return Err(error(
+                "invalid package.name; expected [a-z][a-z0-9_-]* (at most 200 bytes)",
+            ));
+        }
+        let root = match package.get("root") {
+            Some(value) => relative(dir, string(Some(value), "package.root")?)?,
+            None => canonical(&dir.join("src"))?,
+        };
+        if !root.is_dir() || !root.starts_with(dir) || !owned(&root, dir, id) {
+            return Err(error(
+                "package.root must be a directory inside the manifest's package",
+            ));
+        }
+        let entry = package
+            .get("entry")
+            .map(|value| relative(dir, string(Some(value), "package.entry")?))
+            .transpose()?;
+        if let Some(path) = &entry
+            && (!path.is_dir() || !path.starts_with(&root) || !owned(path, &root, id))
+        {
+            return Err(error(
+                "package.entry must be a module directory inside package.root",
+            ));
+        }
+        let mut dependencies = BTreeMap::new();
+        if let Some(value) = doc.get("dependencies") {
+            for (alias, dep) in table(Some(value), "dependencies")?.iter() {
+                if alias == "std" || !is_identifier(alias) {
+                    return Err(error(format!("invalid dependency alias {alias:?}")));
+                }
+                let dep = table(Some(dep), alias)?;
+                keys(dep, &["path"])?;
+                let path = relative(dir, string(dep.get("path"), "dependency path")?)?;
+                if !path.is_dir() {
+                    return Err(error(format!(
+                        "dependency {alias} must name a package directory"
+                    )));
+                }
+                dependencies.insert(alias.to_owned(), canonical(&path.join("vero.toml"))?);
+            }
+        }
+        let links = if let Some(value) = doc.get("ffi") {
+            let ffi = table(Some(value), "ffi")?;
+            keys(ffi, &["links"])?;
+            strings(ffi.get("links"), "ffi.links")?
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut selected = BTreeSet::new();
+        if let Some(value) = doc.get("build") {
+            let build = table(Some(value), "build")?;
+            let mut lists = Vec::new();
+            keys(build, &["files", "os", "arch", "target"])?;
+            lists.push((build.get("files"), true));
+            for (key, names, current) in [("os", OS, target.os), ("arch", ARCH, target.arch)] {
+                if let Some(value) = build.get(key) {
+                    let group = table(Some(value), key)?;
+                    keys(group, names)?;
+                    for (name, entry) in group.iter() {
+                        lists.push((files_table(entry)?, name == current));
+                    }
+                }
+            }
+            if let Some(value) = build.get("target") {
+                let targets = table(Some(value), "build.target")?;
+                keys(targets, OS)?;
+                for (os, item) in targets.iter() {
+                    let arches = table(Some(item), os)?;
+                    keys(arches, ARCH)?;
+                    for (arch, entry) in arches.iter() {
+                        lists.push((files_table(entry)?, os == target.os && arch == target.arch));
+                    }
+                }
+            }
+            for (item, active) in lists {
+                for spelling in strings(item, "build files")? {
+                    let path = relative(dir, spelling)?;
+                    if !path.starts_with(&root) || !path.is_file() || !is_source(&path) {
+                        return Err(error(format!(
+                            "build file {spelling:?} must resolve to a .vro file inside package.root"
+                        )));
+                    }
+                    if (active || mode == Mode::Format)
+                        && owned(&dir.join(spelling), &root, id)
+                        && owned(&path, &root, id)
+                    {
+                        selected.insert(path);
+                    }
+                }
+            }
+        }
+        let mut modules = discover(&root, id, &selected, mode)?;
+        modules.entry(root.clone()).or_default();
+        if let Some(entry) = &entry {
+            modules.entry(entry.clone()).or_default();
+        }
+        Ok(Package {
+            id: id.to_owned(),
+            name: Some(name.into()),
+            root,
+            entry,
+            dependencies,
+            links,
+            modules,
+            include_tests: mode == Mode::Test,
+        })
+    };
+    parse().map_err(|mut diagnostic| {
+        diagnostic.message = format!("{}: {}", id.display(), diagnostic.message);
+        diagnostic
+    })
+}
+
+fn discover(
+    root: &Path,
+    id: &Path,
+    selected: &BTreeSet<PathBuf>,
+    mode: Mode,
+) -> Result<BTreeMap<PathBuf, Vec<PathBuf>>> {
+    let mut pending = vec![root.to_owned()];
+    let mut visited = BTreeSet::new();
+    let mut sources = selected.clone();
+    while let Some(dir) = pending.pop() {
+        if !visited.insert(dir.clone()) {
+            continue;
+        }
+        let entries = fs::read_dir(&dir).map_err(|e| error(format!("{}: {e}", dir.display())))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| error(format!("{}: {e}", dir.display())))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|e| error(format!("{}: {e}", path.display())))?;
+            if kind.is_symlink() && !is_source(&path) {
+                continue;
+            }
+            if kind.is_dir() && owned(&path, root, id) {
+                pending.push(path);
+            } else if is_source(&path) && (kind.is_file() || kind.is_symlink()) {
+                let real = canonical(&path)?;
+                if real.starts_with(root)
+                    && real.is_file()
+                    && is_source(&real)
+                    && owned(&real, root, id)
+                    && !file_kind(&real).1
+                {
+                    sources.insert(real);
+                }
+            }
+        }
+    }
+    let mut modules = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+    for source in sources {
+        if mode != Mode::Compile || !file_kind(&source).0 {
+            modules
+                .entry(source.parent().unwrap().to_owned())
+                .or_default()
+                .push(source);
+        }
+    }
+    // Keep parent modules addressable on paths to participating descendants.
+    let mut parents = BTreeSet::new();
+    for module in modules.keys() {
+        parents.extend(
+            module
+                .ancestors()
+                .skip(1)
+                .take_while(|path| path.starts_with(root)),
+        );
+    }
+    let parents: Vec<_> = parents.into_iter().map(Path::to_owned).collect();
+    for parent in parents {
+        modules.entry(parent).or_default();
+    }
+    Ok(modules)
+}
+
+fn owned(path: &Path, root: &Path, id: &Path) -> bool {
+    let dir = if path.is_file() {
+        path.parent().unwrap()
+    } else {
+        path
+    };
+    dir.ancestors()
+        .take_while(|dir| dir.starts_with(root))
+        .all(|dir| {
+            let manifest = dir.join("vero.toml");
+            !manifest.is_file() || manifest.canonicalize().is_ok_and(|p| p == id)
+        })
+}
+
+fn file_kind(path: &Path) -> (bool, bool) {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let (base, qualifier) = stem.split_once('.').unwrap_or((&stem, ""));
+    (
+        base.ends_with("_test"),
+        !qualifier.is_empty() || stem.ends_with('.'),
+    )
+}
+
+fn is_source(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "vro")
+}
+
+fn path_string(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    if cfg!(windows) {
+        value.replace('\\', "/")
+    } else {
+        value.into_owned()
+    }
+}
+
+fn canonical(path: &Path) -> Result<PathBuf> {
+    let path = path
+        .canonicalize()
+        .map_err(|e| error(format!("{}: {e}", path.display())))?;
+    if path.to_str().is_none() {
+        return Err(error(format!(
+            "{}: canonical Vero paths must be UTF-8",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
+fn relative(dir: &Path, path: &str) -> Result<PathBuf> {
+    let path = Path::new(path);
+    if path.has_root()
+        || matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
+    {
+        return Err(error("manifest paths must be relative"));
+    }
+    canonical(&dir.join(path))
+}
+
+fn error(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::invalid("V0101", message)
+}
+
+fn table<'a>(item: Option<&'a Item>, name: &str) -> Result<&'a dyn TableLike> {
+    item.and_then(Item::as_table_like)
+        .ok_or_else(|| error(format!("{name} must be a table")))
+}
+
+fn keys(table: &dyn TableLike, allowed: &[&str]) -> Result<()> {
+    if let Some((key, _)) = table.iter().find(|(key, _)| !allowed.contains(key)) {
+        return Err(error(format!("unknown manifest key {key:?}")));
+    }
+    Ok(())
+}
+
+fn string<'a>(item: Option<&'a Item>, name: &str) -> Result<&'a str> {
+    item.and_then(Item::as_str)
+        .ok_or_else(|| error(format!("{name} must be a string")))
+}
+
+fn strings<'a>(item: Option<&'a Item>, name: &str) -> Result<Vec<&'a str>> {
+    let Some(item) = item else {
+        return Ok(Vec::new());
+    };
+    item.as_array()
+        .ok_or_else(|| error(format!("{name} must be an array")))?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| error(format!("{name} entries must be strings")))
+        })
+        .collect()
+}
+
+fn files_table(item: &Item) -> Result<Option<&Item>> {
+    let sub = table(Some(item), "build selector")?;
+    keys(sub, &["files"])?;
+    Ok(sub.get("files"))
+}

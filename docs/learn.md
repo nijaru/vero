@@ -1,6 +1,7 @@
 # Paused V1 tutorial
 
 > **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
+> V1 sources are preserved in Git history at `3eebd3b`.
 
 This walkthrough uses the V1 prototype compiler. The
 [V1 language reference](language.md) gives its exact rules and limits.

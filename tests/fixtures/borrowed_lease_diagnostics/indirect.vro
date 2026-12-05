@@ -1,8 +1,0 @@
-pub struct Diagnostic[origin data] { pub code:i64, pub message:ByteView[origin data] }
-pub struct Rejected[origin slot,origin data,T,U] { pub item:T, pub state:U, pub diagnostic:ref[slot] Diagnostic[origin data] }
-pub fn attempt[origin slot,origin data,T,U](good:bool,diagnostic:ref[slot] Diagnostic[origin data],item:T,state:U)->Result[(T,U),Rejected[origin slot,origin data,T,U]]{
-    if good{Ok((item,state))}else{Err(Rejected{item,state,diagnostic})}
-}
-pub fn recover[origin slot,origin data,T,U](input:Result[(T,U),Rejected[origin slot,origin data,T,U]])->(T,U){
-    input catch Rejected{item,state,diagnostic}=>{let _=diagnostic.message.at(0);(item,state)}
-}

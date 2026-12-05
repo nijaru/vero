@@ -1,6 +1,7 @@
 # Native backend
 
 > **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
+> V1 sources are preserved in Git history at `3eebd3b`.
 
 This guide records the V1 native implementation, internal ABI, and target
 limits. The [V1 language reference](language.md) describes accepted source and

@@ -1,6 +1,7 @@
 # Compiler architecture
 
 > **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
+> V1 sources are preserved in Git history at `3eebd3b`.
 
 The V1 checker produces one `CheckedProgram` for source checking and native
 execution. This document records how that checker and its lowering work.
@@ -345,7 +346,7 @@ edges separate. Protect any loans carried by E through propagation cleanup;
 on success, no E survives and the temporary comparison views can end before
 exchange. Derive the enclosing callable's result projection from the checked
 edges, not from a scan of callback source or from the runtime permutation.
-The [borrowed sort fixture](../tests/fixtures/function_values/borrowed_sort/main.vro)
+The borrowed sort fixture (`tests/fixtures/function_values/borrowed_sort/main.vro`)
 uses the insertion loop with a concrete `Refusal[origin data]`. The typed
 comparator fixes its data origin and leaves both row-slot origins fresh. Call
 inference tentatively links free origins from invariant components, then commits

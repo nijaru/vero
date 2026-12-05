@@ -1,5 +1,7 @@
 # P5 image boundary probe
 
+> V1 sources are preserved in Git history at `3eebd3b`.
+
 The [Wuffs driver](wuffs_probe.c) uses the upstream Netpbm decoder through its
 C API, pinned at `v0.4.0-alpha.12`. It decodes a 31-byte P5 image with a comment,
 width token `03`, and six raw samples `[32, 10, 35, 121, 65, 66]`. The first
@@ -75,5 +77,5 @@ The shipped shape leaves `None` for successful EOF and reports an attempted
 step after failure as `.Closed`. The result-item shape is useful when generic
 iterator composition matters; it need not be a second iteration protocol.
 Neither shape exposes a refill-buffer view or implies recovery after invalid
-input. The [native project tests](../../../tests/semantics/pgm.rs) also check
+input. The native project tests (`tests/semantics/pgm.rs`) also check
 that a producer can receive a series report before closing stdin.

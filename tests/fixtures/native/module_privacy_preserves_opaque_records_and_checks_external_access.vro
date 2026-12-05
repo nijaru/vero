@@ -1,8 +1,0 @@
-
-struct Hidden { value:i64 }
-pub struct Token { secret:Hidden, pub count:i64 }
-pub struct Open { pub value:i64 }
-pub enum Event { Data(Token),Empty }
-pub fn make(n:i64)->Token {Token{secret:Hidden{value:n},count:1}}
-pub fn secret(token:ref Token)->i64 {token.secret.value}
-pub fn borrow[origin a](token:ref[a] Token)->ref[a] i64 {ref token.secret.value}

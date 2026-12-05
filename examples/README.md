@@ -1,6 +1,7 @@
 # Runnable examples
 
 > **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](../docs/spec/README.md).**
+> V1 sources are preserved in Git history at `3eebd3b`.
 
 These runnable sources target the V1 prototype compiler. They use owning
 parameters, explicit reference types, and ordinary Copy-or-transfer matching.
@@ -46,7 +47,7 @@ growth unless allocation refusal is part of the workload.
 
 The borrowed comparator works across independent backing scopes without a
 closure environment. The [search module](basics/search_algorithm.vro) also
-serves the [native fixture](../tests/fixtures/shared_search/main.vro) with
+serves the native fixture (`tests/fixtures/shared_search/main.vro`) with
 affine rows; search needs neither element Copy nor a sized key. Sort refuses
 after one exchange, then retries the retained permutation. Its last four
 lines show actual token cleanup in stable sorted order. It uses a function

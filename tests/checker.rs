@@ -1,0 +1,920 @@
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use vero::checked::{self, Acquisition, CheckedExprKind, CleanupStep, Exit, Type};
+use vero::diag::SourceMap;
+use vero::pkg::{self, Mode, Target};
+use vero::util::TempDir;
+
+const FIXED_PAGE: &str = include_str!("../docs/specimens/fixed-page/main.vro");
+const ESCAPE: &str = r#"
+fn escape() -> Page ! PageError {
+    let local: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    decode(local)?
+}
+"#;
+
+fn repo() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn put(dir: &Path, name: &str, source: &str) -> PathBuf {
+    let path = dir.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, source).unwrap();
+    path
+}
+
+fn vero(cwd: &Path, command: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(cwd)
+        .arg(command)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn reject(
+    name: &str,
+    source: &str,
+    code: &str,
+    message: &str,
+    primary: usize,
+    related: Option<usize>,
+) {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let path = put(tmp.path(), "main.vro", source).canonicalize().unwrap();
+    let human = vero(tmp.path(), "check", &["main.vro"]);
+    assert!(!human.status.success(), "{name}");
+    assert!(human.stdout.is_empty());
+    let human = String::from_utf8(human.stderr).unwrap();
+    assert!(
+        human.contains(code) && human.contains(message),
+        "{name}: {human}"
+    );
+    let json = vero(
+        tmp.path(),
+        "check",
+        &["main.vro", "--message-format", "json"],
+    );
+    assert!(!json.status.success(), "{name}");
+    assert!(json.stdout.is_empty());
+    let diag: Value = serde_json::from_slice(&json.stderr).unwrap();
+    assert_eq!(diag["schema_version"], 1, "{name}");
+    assert_eq!(diag["class"], "invalid_source", "{name}");
+    assert_eq!(diag["code"], code, "{name}: {diag}");
+    assert_eq!(diag["primary"]["file"], json!(path), "{name}");
+    assert_eq!(diag["primary"]["line"], primary, "{name}: {diag}");
+    let cause = &diag["related"][0];
+    if let Some(line) = related {
+        assert_eq!(cause["line"], line, "{name}: {diag}");
+        assert!(cause["label"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(human.contains(cause["label"].as_str().unwrap()), "{human}");
+    }
+}
+
+fn line(source: &str, containing: &str) -> usize {
+    source
+        .lines()
+        .position(|line| line.contains(containing))
+        .unwrap()
+        + 1
+}
+
+#[test]
+fn fixed_page_checks_and_inspects_through_the_cli() {
+    let path = "docs/specimens/fixed-page/main.vro";
+    assert_eq!(success(vero(repo(), "check", &[path])), "");
+    let overview = success(vero(repo(), "inspect", &[path]));
+    let decode = success(vero(repo(), "inspect", &[path, "--decl", "decode"]));
+    assert_eq!(
+        decode.trim(),
+        "fn decode(input: Span[u8]) -> Page ! PageError from input"
+    );
+    assert!(overview.contains(decode.trim()));
+    let at = success(vero(repo(), "inspect", &[path, "--at", "24:18"]));
+    assert!(at.contains("24:18 Span[u8] from input"), "{at}");
+    let json = success(vero(
+        repo(),
+        "inspect",
+        &[path, "--json", "--decl", "decode"],
+    ));
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["declarations"][0]["from"], json!(["input"]));
+    assert_eq!(json["declarations"][0]["from_params"], json!([0]));
+    assert_eq!(json["declarations"][0]["result_header_error"], "PageError");
+    let at = success(vero(repo(), "inspect", &[path, "--json", "--at", "24:18"]));
+    let at: Value = serde_json::from_str(&at).unwrap();
+    assert_eq!(at["type"], "Span[u8]");
+    assert_eq!(at["origins"], json!([{"param": 0}]));
+    let api = success(vero(repo(), "inspect", &[path, "--api"]));
+    let api: Value = serde_json::from_str(&api).unwrap();
+    assert_eq!(api["schema_version"], 1);
+    assert_eq!(api["declarations"], json!([])); // The specimen declares no public names.
+    assert_eq!(
+        api["module_id"],
+        json!(repo().join(path).canonicalize().unwrap())
+    );
+}
+
+#[test]
+fn public_api_contains_dependencies_without_private_layout() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "public.vro",
+        &FIXED_PAGE
+            .replace("enum PageError", "pub enum PageError")
+            .replace("view struct Page", "pub view struct Page")
+            .replace("fn decode", "pub fn decode"),
+    );
+    let output = success(vero(tmp.path(), "inspect", &["public.vro", "--api"]));
+    let api: Value = serde_json::from_str(&output).unwrap();
+    let entries = api["declarations"].as_array().unwrap();
+    let page = entries
+        .iter()
+        .find(|entry| entry["name"] == "Page")
+        .unwrap();
+    assert_eq!(page["fields"], json!([]));
+    let decode = entries
+        .iter()
+        .find(|entry| entry["name"] == "decode")
+        .unwrap();
+    assert_eq!(decode["from"], json!(["input"]));
+    assert_eq!(decode["may_suspend"], false);
+    assert_eq!(entries.len(), 3);
+    assert!(!output.contains("padding"));
+}
+
+#[test]
+fn escape_keeps_the_causal_backing_through_coercion_result_and_propagation() {
+    let source = format!("{FIXED_PAGE}{ESCAPE}");
+    reject(
+        "escape",
+        &source,
+        "V1005",
+        "escape",
+        line(&source, "decode(local)?"),
+        Some(line(&source, "let local")),
+    );
+}
+
+#[test]
+fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
+    let before_main = FIXED_PAGE.split_once("fn main").unwrap().0;
+    let source = format!(
+        r#"{before_main}
+fn main() {{
+    var bytes: Array[u8, 8] = [0; 8]
+    let page = decode(bytes) catch _ => return
+    bytes[2] = 6
+    assert(page.padding == 3)
+}}
+"#
+    );
+    reject(
+        "live page",
+        &source,
+        "V1004",
+        "live loan",
+        line(&source, "bytes[2]"),
+        Some(line(&source, "let page = decode(bytes)")),
+    );
+    let after = source.replace(
+        "    bytes[2] = 6\n    assert(page.padding == 3)",
+        "    assert(page.padding == 3)\n    bytes[2] = 6",
+    );
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", &after);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
+fn call_arguments_acquire_in_written_order() {
+    for (params, args) in [
+        ("mut a: MutSpan[u8], b: Span[u8]", "mut bytes, bytes"),
+        ("a: Span[u8], mut b: MutSpan[u8]", "bytes, mut bytes"),
+        ("mut a: MutSpan[u8], b: int", "mut bytes, bytes.len()"),
+        ("mut a: MutSpan[u8], b: Span[u8]", "b: bytes, a: mut bytes"),
+    ] {
+        let source = format!(
+            "fn f({params}) {{}}\nfn main() {{\n    var bytes: Array[u8, 8] = [0; 8]\n    f({args})\n}}\n"
+        );
+        reject(args, &source, "V1004", "live loan", 4, Some(4));
+    }
+}
+
+#[test]
+fn affine_move_and_lazy_join_report_the_move_site() {
+    let source = "struct Item { value: int }\nfn consume(take item: Item) -> int { item.value }\nfn main() {\n    let item = Item { value: 1 }\n    consume(take item)\n    assert(item.value == 1)\n}\n";
+    reject("use after move", source, "V1001", "moved", 6, Some(5));
+    reject(
+        "missing take",
+        &source.replace("consume(take item)", "consume(item)"),
+        "V1002",
+        "requires take",
+        5,
+        None,
+    );
+    let source = source.replace(
+        "    consume(take item)",
+        "    let option: Option[int] = Some(7)\n    let result = option ?? consume(take item)",
+    );
+    reject("coalescing join", &source, "V1001", "moved", 7, Some(6));
+}
+
+#[test]
+fn invalid_views_mutability_and_fallibility() {
+    reject(
+        "owning struct",
+        "struct Owner { items: Array[Option[Span[u8]], 1] }",
+        "V1006",
+        "dependent view",
+        1,
+        None,
+    );
+    reject(
+        "owning enum",
+        "enum Owner { Present((int, Span[u8])) }",
+        "V1006",
+        "dependent view",
+        1,
+        None,
+    );
+    reject(
+        "read param",
+        "fn change(bytes: Array[u8, 1]) { bytes[0] = 3 }",
+        "V1003",
+        "immutable",
+        1,
+        Some(1),
+    );
+    reject(
+        "missing fallible header",
+        "enum Error { Bad }\nfn ordinary() -> Result[void, Error] { fail .Bad }\n",
+        "V1010",
+        "written fallible header",
+        2,
+        None,
+    );
+    for source in [
+        "enum Error { Bad }\nfn main() -> ! Error { fail .Bad }\n",
+        "enum Error { Bad }\ntest \"t\" -> void ! Error { fail .Bad }\n",
+    ] {
+        reject("non-Debug error", source, "V1010", "Debug", 2, None);
+    }
+}
+
+#[test]
+fn module_resolution_shares_private_names_only_inside_the_module() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\nentry = 'src'\n[dependencies]\nother = { path = 'other' }\n",
+    );
+    put(
+        root,
+        "src/main.vro",
+        "import other\nfn main() { assert(keep() == other.expose()) }\n",
+    );
+    put(root, "src/helpers.vro", "fn keep() -> int { 42 }\n");
+    put(
+        root,
+        "other/vero.toml",
+        "[package]\nname = 'other'\nroot = 'src'\n",
+    );
+    put(
+        root,
+        "other/src/api.vro",
+        "fn secret() -> int { 42 }\npub fn expose() -> int { secret() }\n",
+    );
+    success(vero(
+        root,
+        "check",
+        &["--manifest", "vero.toml", "src/main.vro"],
+    ));
+    put(
+        root,
+        "src/main.vro",
+        "import other\nfn main() { assert(keep() == other.secret()) }\n",
+    );
+    let human = vero(root, "check", &[]);
+    assert!(!human.status.success());
+    assert!(String::from_utf8_lossy(&human.stderr).contains("secret is private"));
+    let output = vero(root, "check", &["--message-format", "json"]);
+    assert!(!output.status.success());
+    let diag: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(diag["class"], "invalid_source");
+    assert_eq!(diag["primary"]["package"], "app");
+    assert_eq!(diag["primary"]["line"], 2);
+}
+
+#[test]
+fn typed_program_keeps_tests_coercions_and_exit_cleanup() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let path = put(
+        tmp.path(),
+        "ir.vro",
+        r#"
+@derive(Debug)
+enum Error { Bad }
+fn len(input: Span[u8]) -> int { input.len() }
+fn main() -> i64 ! Error {
+    var bytes: Array[u8, 2] = [0; 2]
+    defer assert(len(bytes) == 2)
+    if len(bytes) == 0 { fail .Bad }
+    0
+}
+test "é" -> ! Error {}
+"#,
+    );
+    let graph = pkg::load(tmp.path(), Some(&path), None, Target::host(), Mode::Compile).unwrap();
+    let hir = vero::hir::build(&graph, &mut SourceMap::default()).unwrap();
+    let checked = checked::check_package(&hir, &graph).unwrap();
+    let f = &checked.functions[checked.entry.unwrap().0];
+    assert_eq!(f.return_ty, Type::I64);
+    assert_eq!(f.body.exit, Some(Exit::ReturnOk));
+    assert_eq!(
+        f.body.cleanup,
+        [
+            CleanupStep::ProtectOutgoing,
+            CleanupStep::RunDefer(vero::checked::DeferId(0))
+        ]
+    );
+    let test = &checked.tests[0];
+    let canonical = path.canonicalize().unwrap();
+    assert_eq!(test.id_json, json!([canonical, canonical, "é"]).to_string());
+    assert!(
+        checked
+            .inspected_exprs
+            .iter()
+            .any(|e| e.acquisition == Some(Acquisition::Span) && !e.origins.is_empty())
+    );
+    assert!(matches!(
+        f.body.tail.as_ref().unwrap().kind,
+        CheckedExprKind::Literal(_)
+    ));
+}
+
+#[test]
+fn typed_builtins_and_control_paths_check_together() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "control.vro",
+        r#"
+const width: int = int.from(8u8)
+const label: Str = "é"
+const ready: bool = true
+@derive(Debug)
+enum Error { Lost }
+
+fn header(input: Span[u8]) -> (u16, u32, u64) ! SliceError {
+    let a = input.read_u16_le(0)
+    let _ = input.read_u16_be(0)
+    let b = input.read_u32_be(0)
+    let _ = input.read_u32_le(0)
+    let c = input.read_u64_le(0)
+    let _ = input.read_u64_be(0)
+    let _ = input.try_read_u16_le(0)?
+    let _ = input.try_read_u16_be(0)?
+    let _ = input.try_read_u32_le(0)?
+    let _ = input.try_read_u32_be(0)?
+    let _ = input.try_read_u64_le(0)?
+    let _ = input.try_read_u64_be(0)?
+    (a, b, c)
+}
+
+fn choose(item: Option[u8]) -> u8? {
+    let value = item?
+    Some(value)
+}
+
+fn number(input: Option[int]) -> int ! Error {
+    let value = input ?? fail .Lost
+    value
+}
+
+fn ordinary(take input: Result[u8, Error]) -> Result[u8, Error] {
+    Ok((take input)?)
+}
+
+fn exits(input: Option[int]) {
+    let unused = input ?? return
+    while let Some(n) = input {
+        let unused = input ?? break
+        if n == 0 { break }
+        let unused = input ?? continue
+        break
+    }
+    loop { break }
+}
+
+fn main() {
+    let bytes: Array[u8, width] = [0; width]
+    let _ = header(bytes) catch _ => (0, 0, 0)
+    let text = label.slice(0..)
+    assert((not false) == ready)
+    assert(text.as_bytes().len() == 2)
+    let prefix = bytes.span().try_slice(0..=2) catch _ => return
+    let byte = prefix.get(0) ?? return
+    let _ = int.from(byte)
+    let narrowed = u8.try_from(200) catch _ => return
+    let Some(value) = choose(Some(narrowed)) else { return }
+    let _ = match ordinary(.Ok(value)) {
+        Ok(v) => v,
+        Err(_) => 0,
+    }
+    if let Some(byte) = prefix.get(0) { assert(byte == 0) }
+    let _ = number(Some(3)) catch _ => 0
+    var total = 0
+    for i in 0..3 { total += i }
+    assert(min(total, 2) == 2)
+    assert(max(total, 2) == 3)
+}
+"#,
+    );
+    success(vero(tmp.path(), "check", &["control.vro"]));
+}
+
+#[test]
+fn disjoint_splits_and_partial_reinitialization_keep_places_independent() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "places.vro",
+        r#"
+struct Part { value: int }
+struct Pair { left: Part, right: Part }
+impl Part {
+    fn finish(take self) -> int { self.value }
+}
+fn finish(take pair: Pair) {}
+
+fn suffix(mut bytes: MutSpan[u8]) -> MutSpan[u8] from bytes {
+    bytes.slice(1..)
+}
+
+fn forward(take bytes: MutSpan[u8]) -> MutSpan[u8] { bytes }
+
+fn main() {
+    var pair = Pair { left: Part { value: 1 }, right: Part { value: 2 } }
+    assert(pair.left.finish() == 1)
+    assert(pair.right.value == 2)
+    pair.left = Part { value: 3 }
+    finish(take pair)
+    pair.left = Part { value: 4 }
+    pair.right = Part { value: 5 }
+    finish(take pair)
+
+    var bytes: Array[u8, 8] = [0; 8]
+    var span = suffix(mut bytes)
+    var (left, right) = span.split_at(3)
+    left[0] = 1
+    right[0] = 2
+    assert(left[0] == 1)
+    assert(right[0] == 2)
+    bytes[0] = 3
+}
+"#,
+    );
+    success(vero(tmp.path(), "check", &["places.vro"]));
+}
+
+#[test]
+fn borrowed_patterns_protect_their_source_and_guards_cannot_move_bindings() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"
+struct Part { value: int }
+enum Choice { Empty, Present(Part) }
+fn present(take value: Part) -> bool { true }
+fn number(input: Choice) -> int {
+    match input {
+        .Empty => 0,
+        .Present(part) if part.value > 0 => part.value,
+        .Present(_) => 0,
+    }
+}
+fn main() {
+    var input = Choice.Present(Part { value: 1 })
+    if let .Present(part) = input {
+        assert(part.value == 1)
+        input = .Empty
+    }
+    assert(number(input) == 0)
+}
+"#;
+    put(tmp.path(), "patterns.vro", source);
+    success(vero(tmp.path(), "check", &["patterns.vro"]));
+    let conflict = source.replace(
+        "        assert(part.value == 1)
+        input = .Empty",
+        "        input = .Empty
+        assert(part.value == 1)",
+    );
+    reject(
+        "borrowed pattern",
+        &conflict,
+        "V1004",
+        "live loan",
+        line(&conflict, "input = .Empty"),
+        Some(line(&conflict, "if let .Present")),
+    );
+    let guard = source
+        .replace(
+            "match input {",
+            "match take Choice.Present(Part { value: 1 }) {",
+        )
+        .replace("if part.value > 0", "if present(take part)");
+    reject(
+        "guard move",
+        &guard,
+        "V1002",
+        "guard",
+        line(&guard, "if present"),
+        None,
+    );
+}
+
+#[test]
+fn cleanup_checks_deferred_reads_and_protects_outgoing_views() {
+    let source = r#"
+struct Item { value: int }
+fn use_item(item: Item) {}
+fn main() {
+    let item = Item { value: 1 }
+    defer use_item(item)
+    drop(take item)
+}
+"#;
+    reject(
+        "deferred read",
+        source,
+        "V1001",
+        "moved",
+        line(source, "defer use_item"),
+        Some(line(source, "drop(take item")),
+    );
+    let source = r#"
+fn clear(mut bytes: Array[u8, 8]) { bytes[0] = 0 }
+fn output(mut bytes: Array[u8, 8]) -> Span[u8] from bytes {
+    defer clear(mut bytes)
+    bytes.span()
+}
+"#;
+    reject(
+        "protected return",
+        source,
+        "V1004",
+        "live loan",
+        line(source, "defer clear"),
+        Some(line(source, "bytes.span()")),
+    );
+}
+
+#[test]
+fn literal_bounds_exhaustiveness_and_unicode_positions() {
+    reject(
+        "byte bounds",
+        "const byte: u8 = 256",
+        "V1010",
+        "out of range",
+        1,
+        None,
+    );
+    reject(
+        "array arity",
+        "fn bad() { let bytes: Array[u8, 2] = [b'B'] }",
+        "V1010",
+        "expected 2 array elements",
+        1,
+        None,
+    );
+    reject(
+        "affine repetition",
+        "struct S { n: int }
+fn bad() { let xs = [S { n: 0 }; 2] }",
+        "V1010",
+        "Copy",
+        2,
+        None,
+    );
+    reject(
+        "missing option arm",
+        "fn bad(opt: Option[int]) -> int { match opt { Some(x) => x } }",
+        "V1010",
+        "non-exhaustive",
+        1,
+        None,
+    );
+    reject(
+        "nondiverging else",
+        "fn bad(opt: Option[int]) { let Some(x) = opt else {} }",
+        "V1010",
+        "must diverge",
+        1,
+        None,
+    );
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"fn main() { let text = "é"; assert(text.len() == 2) }"#;
+    put(tmp.path(), "unicode.vro", source);
+    let offset = source.rfind("text.len").unwrap();
+    let at = format!("1:{}", source[..offset].chars().count() + 1);
+    let output = success(vero(
+        tmp.path(),
+        "inspect",
+        &["unicode.vro", "--json", "--at", &at],
+    ));
+    let checked: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(checked["type"], "Str");
+    assert_eq!(checked["from"], json!(["static"]));
+    assert_eq!(checked["span"]["byte_start"], offset);
+}
+
+#[test]
+fn absent_payload_releases_its_loan_and_break_values_keep_origins() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = r#"
+fn maybe(bytes: Span[u8], present: bool) -> Option[Span[u8]] from bytes {
+    if present { Some(bytes) } else { None }
+}
+
+fn via_loop(bytes: Span[u8]) -> Span[u8] {
+    loop { break bytes }
+}
+
+fn update(present: bool) {
+    var bytes: Array[u8, 8] = [0; 8]
+    let opt = maybe(via_loop(bytes), present)
+    if let None = opt {
+        bytes[0] = 3
+        assert(match opt { Some(_) => false, None => true })
+    }
+    if let Some(span) = opt { assert(span.len() == 8) }
+}
+"#;
+    put(tmp.path(), "branches.vro", source);
+    success(vero(tmp.path(), "check", &["branches.vro"]));
+    let live = source
+        .replace("if let None = opt {", "if let Some(span) = opt {")
+        .replace(
+            "assert(match opt { Some(_) => false, None => true })",
+            "assert(span.len() == 8)",
+        );
+    reject(
+        "present payload",
+        &live,
+        "V1004",
+        "live loan",
+        line(&live, "bytes[0] = 3"),
+        Some(line(&live, "let opt = maybe")),
+    );
+}
+
+#[test]
+fn adversarial_slice_one_soundness_and_visibility_regressions() {
+    // Bug 1: writing a local view through a MutSpan parameter or outer local MutSpan.
+    let mut_span_param = r#"
+fn leak(mut out: MutSpan[Span[u8]]) {
+    let local: Array[u8, 1] = [1]
+    out[0] = local.span()
+}
+"#;
+    reject(
+        "mut span param escape",
+        mut_span_param,
+        "V1005",
+        "undeclared view dependency",
+        line(mut_span_param, "out[0] ="),
+        None,
+    );
+
+    let outer_mut_span = r#"
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+    }
+    assert(outer[0].len() == 1)
+}
+"#;
+    reject(
+        "outer mut span uaf",
+        outer_mut_span,
+        "V1004",
+        "live loan",
+        line(outer_mut_span, "let local"),
+        None,
+    );
+
+    // Bug 2A & 2B: mut param self-borrow and cross-field view aliasing.
+    let self_borrow = r#"
+fn poison(mut out: (Array[u8, 1], Span[u8])) {
+    out.1 = out.0.span()
+}
+"#;
+    reject(
+        "mut param self borrow",
+        self_borrow,
+        "V1005",
+        "self-referential",
+        line(self_borrow, "out.1 ="),
+        None,
+    );
+
+    let cross_field_alias = r#"
+fn alias_fields(mut out: (Span[u8], Span[u8])) {
+    out.0 = out.1
+}
+fn dangling() -> Span[u8] {
+    let local: Array[u8, 1] = [1]
+    var pair: (Span[u8], Span[u8]) = (b"", local.span())
+    alias_fields(mut pair)
+    pair.0
+}
+"#;
+    reject(
+        "mut param cross field alias",
+        cross_field_alias,
+        "V1005",
+        "escape",
+        line(cross_field_alias, "pair.0"),
+        Some(line(cross_field_alias, "let local")),
+    );
+
+    // Bug 3: Project through read-only Span cannot move affine values or call mut methods.
+    let affine_dup = r#"
+struct Affine { n: int }
+fn duplicate(s: Span[Affine]) -> (Affine, Affine) {
+    (s.slice(0..1)[0], s.slice(0..1)[0])
+}
+"#;
+    reject(
+        "project affine move",
+        affine_dup,
+        "V1002",
+        "indexed span",
+        line(affine_dup, "s.slice"),
+        None,
+    );
+
+    let mut_through_span = r#"
+struct Counter { n: int }
+impl Counter {
+    fn inc(mut self) { self.n += 1 }
+}
+fn main() {
+    let arr = [Counter { n: 0 }]
+    arr.span()[0].inc()
+}
+"#;
+    reject(
+        "project mut method",
+        mut_through_span,
+        "V1003",
+        "read-only span",
+        line(mut_through_span, "arr.span()[0].inc()"),
+        None,
+    );
+
+    let mut_span_through_span = r#"
+fn write_zero(take s: MutSpan[u8]) { s[0] = 99 }
+fn main() {
+    let grid: Array[Array[u8, 4], 1] = [[1, 2, 3, 4]]
+    write_zero(grid.span()[0].span_mut())
+}
+"#;
+    reject(
+        "project span_mut",
+        mut_span_through_span,
+        "V1003",
+        "read-only span",
+        line(mut_span_through_span, "grid.span()[0].span_mut()"),
+        None,
+    );
+
+    // Bug 4: writing through moved MutSpan or moved affine Array rejects with V1001.
+    let moved_mut_span = r#"
+fn main() {
+    var a: Array[u8, 2] = [0, 0]
+    var s = a.span_mut()
+    drop(take s)
+    s[0] = 5
+}
+"#;
+    reject(
+        "moved mut span assign",
+        moved_mut_span,
+        "V1001",
+        "moved",
+        line(moved_mut_span, "s[0] = 5"),
+        Some(line(moved_mut_span, "drop(take s)")),
+    );
+
+    let moved_affine_array = r#"
+struct S { x: int }
+fn main() {
+    var a = [S { x: 1 }]
+    drop(take a)
+    a[0].x = 2
+}
+"#;
+    reject(
+        "moved affine array assign",
+        moved_affine_array,
+        "V1001",
+        "moved",
+        line(moved_affine_array, "a[0].x = 2"),
+        Some(line(moved_affine_array, "drop(take a)")),
+    );
+
+    // Bug 5: temporary view-bearing aggregate with inline storage cannot escape.
+    let temp_tuple_view = r#"
+fn borrow_first(p: (Array[u8, 4], Span[u8])) -> Span[u8] {
+    p.0.span()
+}
+fn dangling() -> Span[u8] {
+    borrow_first(([1, 2, 3, 4], b""))
+}
+"#;
+    reject(
+        "temp tuple view escape",
+        temp_tuple_view,
+        "V1005",
+        "escape",
+        line(temp_tuple_view, "borrow_first(([1"),
+        None,
+    );
+
+    let temp_struct_view = r#"
+view struct OwnedInView { buf: Array[u8, 4] }
+fn borrow_buf(p: OwnedInView) -> Span[u8] { p.buf.span() }
+fn dangling() -> Span[u8] { borrow_buf(OwnedInView { buf: [1, 2, 3, 4] }) }
+"#;
+    reject(
+        "temp view struct escape",
+        temp_struct_view,
+        "V1005",
+        "escape",
+        line(temp_struct_view, "borrow_buf(OwnedInView"),
+        None,
+    );
+
+    // Bug 6: pub enum record variant fields inherit visibility in --api and across modules.
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(
+        tmp.path(),
+        "src/proto/lib.vro",
+        "pub enum Packet { Data { len: int, tag: u8 } }\n",
+    );
+    put(
+        tmp.path(),
+        "src/main.vro",
+        r#"
+import .proto.Packet
+fn main() {
+    let p = Packet.Data { len: 4, tag: 9 }
+    match p {
+        .Data { len, tag } => assert(len == 4 and tag == 9),
+    }
+}
+"#,
+    );
+    success(vero(tmp.path(), "check", &[]));
+    let api: Value = serde_json::from_str(&success(vero(
+        tmp.path(),
+        "inspect",
+        &["src/proto", "--api"],
+    )))
+    .unwrap();
+    let fields = api["declarations"][0]["variants"][0]["payload"]["fields"]
+        .as_array()
+        .unwrap();
+    assert_eq!(fields.len(), 2);
+    assert_eq!(fields[0]["name"], "len");
+    assert_eq!(fields[1]["name"], "tag");
+}

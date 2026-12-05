@@ -1,9 +1,0 @@
-import "explicit_pool.vro" as loans
-
-pub fn release_first[origin a, T](items: List[loans.Lease[origin a, T]]) {
-    var queue = items
-    let Some(lease) = queue.pop() else { return }
-    lease.release()
-    # The remaining initialized members are destroyed on this exit.
-    return
-}

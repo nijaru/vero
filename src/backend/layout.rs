@@ -1,0 +1,158 @@
+//! Native 64-bit storage for the already resolved checked types.
+
+use crate::checked::{CheckedProgram, Type, VariantId, VariantPayload};
+
+pub(super) const UNIT: &str = "!llvm.struct<()>";
+pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
+pub(super) const RANGE: &str = "!llvm.struct<(i64, i64, i1, i1)>";
+
+#[derive(Clone)]
+pub(super) struct Layout {
+    pub ir: String,
+    pub size: u64,
+    align: u64,
+}
+
+impl Layout {
+    fn new(ir: impl Into<String>, size: u64, align: u64) -> Self {
+        Self {
+            ir: ir.into(),
+            size,
+            align,
+        }
+    }
+}
+
+fn round_up(size: u64, align: u64) -> u64 {
+    size.saturating_add(align - 1) & !(align - 1)
+}
+
+pub(super) fn aggregate(fields: impl IntoIterator<Item = String>) -> String {
+    let fields = fields
+        .into_iter()
+        .map(|ty| ty.trim_start_matches("!llvm.").to_owned())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("!llvm.struct<({fields})>")
+}
+
+pub(super) fn product(fields: impl IntoIterator<Item = Layout>) -> Layout {
+    let (mut size, mut align) = (0, 1);
+    let mut types = Vec::new();
+    for field in fields {
+        types.push(field.ir);
+        size = round_up(size, field.align).saturating_add(field.size);
+        align = align.max(field.align);
+    }
+    Layout::new(aggregate(types), round_up(size, align), align)
+}
+
+pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
+    match ty {
+        Type::Void | Type::Never => Layout::new(UNIT, 0, 1),
+        Type::Bool => Layout::new("i1", 1, 1),
+        Type::I8 | Type::U8 => Layout::new("i8", 1, 1),
+        Type::I16 | Type::U16 => Layout::new("i16", 2, 2),
+        Type::I32 | Type::U32 => Layout::new("i32", 4, 4),
+        Type::Int | Type::UInt | Type::I64 | Type::U64 => Layout::new("i64", 8, 8),
+        Type::F32 => Layout::new("f32", 4, 4),
+        Type::F64 => Layout::new("f64", 8, 8),
+        Type::Str | Type::Span(_) | Type::MutSpan(_) => Layout::new(VIEW, 16, 8),
+        Type::Range(_) => Layout::new(RANGE, 24, 8),
+        Type::Array { elem, len } => {
+            let elem = of(program, elem);
+            Layout::new(
+                format!(
+                    "!llvm.array<{len} x {}>",
+                    elem.ir.trim_start_matches("!llvm.")
+                ),
+                elem.size.saturating_mul(*len),
+                elem.align,
+            )
+        }
+        Type::Tuple(types) => product(types.iter().map(|ty| of(program, ty))),
+        Type::Struct(id) => product(
+            program.structs[id.0]
+                .fields
+                .iter()
+                .map(|field| of(program, &field.ty)),
+        ),
+        Type::Option(_)
+        | Type::Result { .. }
+        | Type::Enum(_)
+        | Type::NumericError
+        | Type::SliceError => {
+            let tag = Layout::new("i32", 4, 4);
+            let mut size = 0;
+            let mut align = 1;
+            for id in variants(program, ty) {
+                let payload = product(
+                    fields(program, ty, id)
+                        .into_iter()
+                        .map(|ty| of(program, ty)),
+                );
+                size = size.max(payload.size);
+                align = align.max(payload.align);
+            }
+            let words = round_up(size, align) / align;
+            let bits = align * 8;
+            product([
+                tag,
+                Layout::new(
+                    format!("!llvm.array<{words} x i{bits}>"),
+                    words * align,
+                    align,
+                ),
+            ])
+        }
+    }
+}
+
+pub(super) fn variants(program: &CheckedProgram, ty: &Type) -> Vec<VariantId> {
+    match ty {
+        Type::Result { .. } => vec![VariantId::Ok, VariantId::Err],
+        Type::Option(_) => vec![VariantId::None, VariantId::Some],
+        Type::Enum(id) => (0..program.enums[id.0].variants.len())
+            .map(|i| VariantId::Enum(*id, i))
+            .collect(),
+        Type::SliceError | Type::NumericError => vec![VariantId::None],
+        _ => unreachable!("checked sum type"),
+    }
+}
+
+pub(super) fn tag(variant: VariantId) -> usize {
+    match variant {
+        VariantId::None | VariantId::Ok => 0,
+        VariantId::Some | VariantId::Err => 1,
+        VariantId::Enum(_, index) => index,
+    }
+}
+
+pub(super) fn fields<'p>(
+    program: &'p CheckedProgram,
+    ty: &'p Type,
+    variant: VariantId,
+) -> Vec<&'p Type> {
+    match (ty, variant) {
+        (_, VariantId::None) => vec![],
+        (Type::Option(ty), VariantId::Some)
+        | (Type::Result { ok: ty, .. }, VariantId::Ok)
+        | (Type::Result { err: ty, .. }, VariantId::Err) => vec![ty],
+        (Type::Enum(_), VariantId::Enum(id, index)) => {
+            match &program.enums[id.0].variants[index].payload {
+                VariantPayload::Unit => vec![],
+                VariantPayload::Tuple(types) => types.iter().collect(),
+                VariantPayload::Record(fields) => fields.iter().map(|field| &field.ty).collect(),
+            }
+        }
+        _ => unreachable!("checked variant"),
+    }
+}
+
+pub(super) fn field<'p>(program: &'p CheckedProgram, ty: &'p Type, index: usize) -> &'p Type {
+    match ty {
+        Type::Struct(id) => &program.structs[id.0].fields[index].ty,
+        Type::Tuple(types) => &types[index],
+        _ => unreachable!("checked field projection"),
+    }
+}

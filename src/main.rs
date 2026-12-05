@@ -1,9 +1,14 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
+use vero::diag::{DiagClass, Diagnostic, Result, SourceMap};
+use vero::pkg::{self, Mode, Target};
+use vero::{backend, checked, hir, syntax};
 
-/// Compile the supported Vero CPU subset.
+/// Clean-Slate Vero compiler and toolchain.
 #[derive(Cli)]
 #[usage(bin = "vero", version)]
 struct Vero {
@@ -13,333 +18,314 @@ struct Vero {
 
 #[derive(Subcommands)]
 enum Commands {
-    /// Parse, resolve, and type/access-check a source graph; main is optional.
-    Check(Check),
-    /// Show the checked target module interface; no native tools or main required.
-    Inspect(Inspect),
-    /// Format a source file, or check or rewrite a directory tree.
-    Fmt(Format),
-    /// Build a native executable from the checked program.
+    /// Check a module.
+    Check(Compile),
+    /// Build an executable or native library.
     Build(Build),
-    /// Build and run natively; program arguments follow --.
+    /// Build and run an executable.
     Run(Run),
-    /// Run or list the project’s declared executable test modules.
+    /// Run the selected package tests.
     Test(Test),
+    /// Format source files.
+    Fmt(Format),
+    /// Inspect a checked interface or operation.
+    Inspect(Inspect),
 }
 
 #[derive(Args)]
-struct Check {
-    /// Check directory modules within this explicit local source root.
-    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
-    source_root: Option<PathBuf>,
-    /// Select a vero.toml project instead of discovering one from the source target.
-    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
-    project: Option<PathBuf>,
-    /// List the checked source files, including embedded standard sources.
-    #[usage(long)]
-    list_sources: bool,
-    #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: Option<PathBuf>,
+struct Options {
+    /// Override discovery with this vero.toml.
+    #[usage(long, value_hint = usage::ValueHint::FilePath)]
+    manifest: Option<PathBuf>,
+    /// Select human-readable diagnostics or compiler JSONL on stderr.
+    #[usage(long, choices("human", "json"), default = "human")]
+    message_format: String,
 }
 
 #[derive(Args)]
-struct Inspect {
-    /// Select directory modules within this explicit local source root.
-    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
-    source_root: Option<PathBuf>,
-    /// Select a vero.toml project instead of discovering one from the source target.
-    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
-    project: Option<PathBuf>,
-    /// Show one declaration in the target module, or an inherent member (Type.method).
-    #[usage(long, value_name = "NAME")]
-    decl: Option<String>,
-    /// Show a checked expression at a one-based line and byte column in SOURCE.
-    #[usage(long, value_name = "LINE:COLUMN", conflicts("--decl"))]
-    at: Option<String>,
-    /// Emit the inspection as JSON (not a stable API artifact).
-    #[usage(long)]
-    json: bool,
-    /// A source file or directory module; defaults to the project's entry.
-    #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: Option<PathBuf>,
-}
-
-#[derive(Args)]
-struct Format {
-    /// A source file or a directory to scan for .vro files.
-    source: PathBuf,
-    /// Replace changed files after successful formatting.
-    #[usage(long, conflicts("--check"))]
-    write: bool,
-    /// List files that need formatting and exit unsuccessfully if any changed.
-    #[usage(long, conflicts("--write"))]
-    check: bool,
+struct Compile {
+    #[usage(flatten)]
+    options: Options,
+    /// Select a module directory or one of its source files.
+    #[usage(value_name = "TARGET")]
+    target: Option<PathBuf>,
 }
 
 #[derive(Args)]
 struct Build {
-    /// Check directory modules within this explicit local source root.
-    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
-    source_root: Option<PathBuf>,
-    /// Select a vero.toml project instead of discovering one from the source target.
-    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
-    project: Option<PathBuf>,
-    #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: Option<PathBuf>,
-    #[usage(short = 'o', long, default = "a.out", value_hint = usage::ValueHint::FilePath)]
-    out: PathBuf,
+    #[usage(flatten)]
+    compile: Compile,
+    /// Set the exact output path.
+    #[usage(short = 'o', value_name = "PATH")]
+    output: Option<PathBuf>,
 }
 
 #[derive(Args)]
 struct Run {
-    /// Check directory modules within this explicit local source root.
-    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
-    source_root: Option<PathBuf>,
-    /// Select a vero.toml project instead of discovering one from the source target.
-    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
-    project: Option<PathBuf>,
-    #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: Option<PathBuf>,
-    #[usage(double_dash = "required")]
+    #[usage(flatten)]
+    compile: Compile,
+    /// Forward arguments after -- to the executable.
+    #[usage(double_dash = "required", value_name = "ARGS")]
     arguments: Vec<OsString>,
 }
 
 #[derive(Args)]
 struct Test {
-    /// Select a vero.toml project instead of discovering one from the working directory.
-    #[usage(long, value_hint = usage::ValueHint::FilePath)]
-    project: Option<PathBuf>,
-    /// List selected manifest test paths without compiling or running them.
-    #[usage(long, conflicts("--keep-going"))]
-    list: bool,
-    /// Run remaining test modules after a failure and report totals.
-    #[usage(long)]
-    keep_going: bool,
-    /// Select test modules whose declared path contains this case-sensitive substring.
+    #[usage(flatten)]
+    compile: Compile,
+    /// Select tests whose ID or name contains this case-sensitive substring.
     #[usage(long)]
     filter: Option<String>,
 }
 
-fn compile(
-    source: Option<&std::path::Path>,
-    root: Option<&std::path::Path>,
-    project: Option<&std::path::Path>,
-) -> Result<(Option<PathBuf>, vero::Compilation), String> {
-    match root {
-        Some(root) => Ok((
-            None,
-            vero::compile_project(
-                root,
-                source.ok_or("--source-root requires a source target")?,
-            )?,
-        )),
-        None => vero::compile_target(source, project),
-    }
+#[derive(Args)]
+struct Format {
+    #[usage(flatten)]
+    options: Options,
+    /// Check for formatting drift without writing files.
+    #[usage(long)]
+    check: bool,
+    /// Format source files or directory subtrees.
+    #[usage(value_name = "PATH")]
+    paths: Vec<PathBuf>,
 }
 
-fn format_directory(root: &Path, write: bool) -> Result<ExitCode, String> {
-    let mut pending = vec![root.to_owned()];
-    let mut files = Vec::new();
-    while let Some(directory) = pending.pop() {
-        let entries = std::fs::read_dir(&directory)
-            .map_err(|error| format!("cannot read {}: {error}", directory.display()))?;
-        for entry in entries {
-            let entry =
-                entry.map_err(|error| format!("cannot read {}: {error}", directory.display()))?;
-            let path = entry.path();
-            let kind = entry
-                .file_type()
-                .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
-            if kind.is_dir() {
-                pending.push(path);
-            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "vro") {
-                files.push(path);
-            }
-        }
-    }
-    files.sort_unstable();
-    let mut failed = false;
-    for path in files {
-        match vero::format_file(&path, write) {
-            Ok((_, true)) if !write => {
-                eprintln!("needs formatting: {}", path.display());
-                failed = true;
-            }
-            Ok(_) => {}
-            Err(error) => {
-                eprintln!("{error}");
-                failed = true;
-            }
-        }
-    }
-    Ok(if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    })
+#[derive(Args)]
+struct Inspect {
+    #[usage(flatten)]
+    compile: Compile,
+    /// Inspect one named declaration.
+    #[usage(long, value_name = "NAME", conflicts("--at"))]
+    decl: Option<String>,
+    /// Inspect an operation at a one-based line and Unicode-scalar column.
+    #[usage(long, value_name = "LINE:COL")]
+    at: Option<String>,
+    /// Emit structured JSON.
+    #[usage(long, conflicts("--api"))]
+    json: bool,
+    /// Emit a versioned public interface.
+    #[usage(long)]
+    api: bool,
 }
 
-fn report_warnings(compilation: &vero::Compilation) {
-    for warning in compilation.warnings() {
-        eprintln!("{warning}");
+impl Commands {
+    fn options(&self) -> &Options {
+        match self {
+            Self::Check(compile) => &compile.options,
+            Self::Build(build) => &build.compile.options,
+            Self::Run(run) => &run.compile.options,
+            Self::Test(test) => &test.compile.options,
+            Self::Fmt(format) => &format.options,
+            Self::Inspect(inspect) => &inspect.compile.options,
+        }
     }
-}
 
-fn execute(command: Commands) -> Result<ExitCode, String> {
-    match command {
-        Commands::Check(command) => {
-            let (project, compilation) = compile(
-                command.source.as_deref(),
-                command.source_root.as_deref(),
-                command.project.as_deref(),
-            )?;
-            report_warnings(&compilation);
-            if command.list_sources {
-                if let Some(project) = project {
-                    eprintln!("project: {}", project.display());
-                }
-                for path in compilation.source_paths() {
-                    println!("{}", path.display());
-                }
-            } else {
-                println!("checked {} source file(s)", compilation.source_count());
+    fn execute(&self, sources: &mut SourceMap) -> Result<u8> {
+        let cwd = std::env::current_dir().map_err(|error| {
+            Diagnostic::new(
+                "V0601",
+                DiagClass::ToolchainTargetFailure,
+                format!("cannot read working directory: {error}"),
+            )
+        })?;
+        let (compile, mode) = match self {
+            Self::Check(compile) => (compile, Mode::Compile),
+            Self::Build(build) => (&build.compile, Mode::Compile),
+            Self::Run(run) => (&run.compile, Mode::Compile),
+            Self::Test(test) => (&test.compile, Mode::Test),
+            Self::Fmt(format) => return format.execute(&cwd, sources).map(|()| 0),
+            Self::Inspect(inspect) => {
+                inspect.validate(&cwd)?;
+                (&inspect.compile, Mode::Compile)
             }
-            Ok(ExitCode::SUCCESS)
-        }
-        Commands::Inspect(command) => {
-            let site = command
-                .at
-                .as_deref()
-                .map(|site| {
-                    let (line, column) = site.split_once(':').ok_or("expected --at LINE:COLUMN")?;
-                    let index = |part: &str| {
-                        part.parse::<std::num::NonZeroUsize>()
-                            .map(|value| value.get())
-                            .map_err(|_| "expected positive integer line and column for --at")
-                    };
-                    let file = command
-                        .source
-                        .as_deref()
-                        .filter(|path| path.is_file())
-                        .ok_or("--at requires an explicit source file")?;
-                    Ok::<_, &str>((file, index(line)?, index(column)?))
-                })
-                .transpose()?;
-            let (_, compilation) = compile(
-                command.source.as_deref(),
-                command.source_root.as_deref(),
-                command.project.as_deref(),
-            )?;
-            report_warnings(&compilation);
-            let view = if let Some((file, line, column)) = site {
-                compilation.inspect_at(file, line, column, command.json)?
-            } else {
-                compilation.inspect(command.decl.as_deref(), command.json)?
-            };
-            use std::io::Write;
-            std::io::stdout()
-                .lock()
-                .write_all(view.as_bytes())
-                .map_err(|error| format!("cannot print checked interface: {error}"))?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Commands::Fmt(command) => {
-            if command.source.is_dir() {
-                if !command.check && !command.write {
-                    return Err("formatting a directory requires --check or --write".into());
-                }
-                return format_directory(&command.source, command.write);
-            }
-            let (formatted, changed) = vero::format_file(&command.source, command.write)?;
-            if command.check && changed {
-                return Err(format!("needs formatting: {}", command.source.display()));
-            }
-            if !command.check && !command.write {
-                use std::io::Write;
-                std::io::stdout()
-                    .lock()
-                    .write_all(formatted.as_bytes())
-                    .map_err(|error| format!("cannot print formatted source: {error}"))?;
-            }
-            Ok(ExitCode::SUCCESS)
-        }
-        Commands::Build(command) => {
-            let (_, compilation) = compile(
-                command.source.as_deref(),
-                command.source_root.as_deref(),
-                command.project.as_deref(),
-            )?;
-            report_warnings(&compilation);
-            vero::build(&compilation, &command.out)?;
-            Ok(ExitCode::SUCCESS)
-        }
-        Commands::Test(command) => {
-            if command.list {
-                for path in vero::list_tests(command.project.as_deref(), command.filter.as_deref())?
-                {
-                    println!("{path}");
-                }
-                return Ok(ExitCode::SUCCESS);
-            }
-            let plan = vero::compile_filtered_tests(
-                command.project.as_deref(),
-                command.filter.as_deref(),
-            )?;
-            let mut runner = vero::NativeRunner::default();
-            let mut passed = 0;
-            let mut failed = 0;
-            for (path, compilation) in plan.targets {
-                let result = compilation.and_then(|compilation| {
-                    report_warnings(&compilation);
-                    runner.run_in(&compilation, &[], Some(&plan.working_directory))
+        };
+        let target = Target::host();
+        let graph = pkg::load(
+            &cwd,
+            compile.target.as_deref(),
+            compile.options.manifest.as_deref(),
+            target,
+            mode,
+        )?;
+        let program = hir::build(&graph, sources)?;
+        let package = graph.root_package();
+        let selected = &graph.selected;
+        let checked = checked::check_package(&program, &graph)?;
+        let libraries = std::iter::once(package)
+            .chain(graph.packages.values().filter(|dependency| {
+                dependency.id != package.id
+                    && checked
+                        .modules
+                        .iter()
+                        .any(|module| module.package_id == dependency.id)
+            }))
+            .flat_map(|package| package.links.iter().cloned())
+            .collect::<Vec<_>>();
+        // Downstream commands consume exactly the checked program used for inspection.
+        match self {
+            Self::Check(_) => Ok(0),
+            Self::Build(build) => {
+                let output = build.output.clone().unwrap_or_else(|| {
+                    package.output_path(&selected[0], target, checked.entry.is_some())
                 });
-                let error = match result {
-                    Ok(status) if status.success() => {
-                        println!("ok {}", path.display());
-                        passed += 1;
-                        continue;
-                    }
-                    Ok(status) => format!("test {} failed: {status}", path.display()),
-                    Err(error) => format!("test {}: {error}", path.display()),
+                backend::build(&checked, sources, &libraries, &output).map(|()| 0)
+            }
+            Self::Run(run) => backend::run(&checked, sources, &libraries, &run.arguments),
+            Self::Test(test) => backend::test(
+                &checked,
+                sources,
+                &libraries,
+                selected,
+                test.filter.as_deref(),
+                compile.options.message_format == "json",
+            ),
+            Self::Inspect(inspect) => {
+                use checked::inspect::{Format, Selection};
+                let mode = if inspect.api {
+                    Format::Api
+                } else if inspect.json {
+                    Format::Json
+                } else {
+                    Format::Human
                 };
-                if !command.keep_going {
-                    return Err(error);
-                }
-                eprintln!("{error}");
-                failed += 1;
+                let file = inspect
+                    .at
+                    .as_ref()
+                    .map(|_| {
+                        let file = inspect.compile.target.as_ref().unwrap();
+                        cwd.join(file)
+                            .canonicalize()
+                            .map_err(|error| input_error(file, error))
+                    })
+                    .transpose()?;
+                let selection =
+                    if let Some((position, file)) = inspect.at.as_ref().zip(file.as_deref()) {
+                        let (line, col) = position.split_once(':').unwrap();
+                        Selection::Position {
+                            file,
+                            line: line.parse().unwrap(),
+                            col: col.parse().unwrap(),
+                        }
+                    } else if let Some(name) = &inspect.decl {
+                        Selection::Declaration(name)
+                    } else {
+                        Selection::Module
+                    };
+                println!(
+                    "{}",
+                    checked::inspect::render(&checked, &selected[0], sources, selection, mode)?
+                );
+                Ok(0)
             }
-            if command.keep_going {
-                println!("test modules: {passed} passed, {failed} failed");
-            }
-            Ok(if failed == 0 {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            })
-        }
-        Commands::Run(command) => {
-            let (_, compilation) = compile(
-                command.source.as_deref(),
-                command.source_root.as_deref(),
-                command.project.as_deref(),
-            )?;
-            report_warnings(&compilation);
-            let status = vero::run(&compilation, &command.arguments)?;
-            // Native signal termination has no portable integer exit status.
-            let code = status
-                .code()
-                .and_then(|code| u8::try_from(code).ok())
-                .unwrap_or(1);
-            Ok(ExitCode::from(code))
+            Self::Fmt(_) => unreachable!("formatter does not require a checked program"),
         }
     }
+}
+
+impl Inspect {
+    fn validate(&self, cwd: &Path) -> Result<()> {
+        if let Some(at) = &self.at {
+            let valid = at.split_once(':').is_some_and(|(line, col)| {
+                [line, col]
+                    .into_iter()
+                    .all(|n| n.parse::<usize>().is_ok_and(|n| n > 0))
+            });
+            if !valid
+                || !self
+                    .compile
+                    .target
+                    .as_ref()
+                    .is_some_and(|path| cwd.join(path).is_file())
+            {
+                return Err(Diagnostic::invalid(
+                    "V0603",
+                    "--at requires a file target and one-based LINE:COL",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Format {
+    fn execute(&self, cwd: &Path, sources: &mut SourceMap) -> Result<()> {
+        let mut files = BTreeMap::new();
+        let target = Target::host();
+        let manifest = self.options.manifest.as_deref();
+        let paths: Vec<_> = if self.paths.is_empty() {
+            vec![None]
+        } else {
+            self.paths.iter().map(|path| Some(path.as_path())).collect()
+        };
+        for path in paths {
+            if let Some(path) = path {
+                let real = cwd
+                    .join(path)
+                    .canonicalize()
+                    .map_err(|e| input_error(path, e))?;
+                if real.is_file() {
+                    if real.extension().is_none_or(|ext| ext != "vro") {
+                        return Err(Diagnostic::invalid(
+                            "V0604",
+                            format!("{} is not a .vro file", real.display()),
+                        ));
+                    }
+                    let file_manifest = manifest
+                        .map(|path| cwd.join(path))
+                        .or_else(|| pkg::enclosing_manifest(&real));
+                    let name = file_manifest
+                        .as_ref()
+                        .map(|manifest| {
+                            pkg::load(cwd, None, Some(manifest), target, Mode::Format)
+                                .map(|graph| graph.root_package().name.clone())
+                        })
+                        .transpose()?
+                        .flatten();
+                    files.insert(real, name);
+                    continue;
+                }
+            }
+            let graph = pkg::load(cwd, path, manifest, target, Mode::Format)?;
+            let package = graph.root_package();
+            for module in &graph.selected {
+                for file in &package.modules[module] {
+                    files.insert(file.clone(), package.name.clone());
+                }
+            }
+        }
+        for (file, package) in files {
+            let text = fs::read_to_string(&file).map_err(|e| input_error(&file, e))?;
+            let id = sources.add(file, package, text)?;
+            syntax::parse(&sources.get(id).text, id)?;
+        }
+        unsupported(if self.check {
+            "canonical format checking is not implemented in Stage 1"
+        } else {
+            "canonical formatting is not implemented in Stage 1"
+        })
+    }
+}
+
+fn input_error(path: &Path, error: std::io::Error) -> Diagnostic {
+    Diagnostic::invalid("V0604", format!("{}: {error}", path.display()))
+}
+
+fn unsupported(message: impl Into<String>) -> Result<()> {
+    Err(Diagnostic::new("V0605", DiagClass::Unsupported, message))
 }
 
 fn main() -> ExitCode {
-    match execute(Vero::parse().command) {
-        Ok(code) => code,
-        Err(message) => {
-            eprintln!("{message}");
+    let cli = Vero::parse();
+    let mut sources = SourceMap::default();
+    match cli.command.execute(&mut sources) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            let rendered = if cli.command.options().message_format == "json" {
+                error.render_json_line(&sources)
+            } else {
+                error.render_human(&sources)
+            };
+            eprintln!("{rendered}");
             ExitCode::FAILURE
         }
     }

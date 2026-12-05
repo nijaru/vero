@@ -1,0 +1,2154 @@
+//! Build ownership events from checked operations, then solve liveness and readiness
+//! on the same control-flow graph. The graph never consults syntax or source text.
+
+use super::*;
+use crate::diag::{Diagnostic, Result};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+type Node = usize;
+type Path = Vec<Part>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Slot {
+    Local(LocalId),
+    Expr(ExprId),
+}
+
+use LoanProjection as Part;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Footprint {
+    root: LocalId,
+    path: Path,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Loan {
+    id: LoanId,
+    backing: Footprint,
+    exclusive: bool,
+    span: (FileId, u32, u32),
+    parents: BTreeSet<LoanId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LoanId {
+    Argument(ExprId),
+    Parameter(usize),
+    Split(ExprId, bool),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BackingOrigin {
+    Known(Origin),
+    Temporary(FileId, u32, u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Dependency {
+    origin: BackingOrigin,
+    loan: Option<Loan>,
+    component: Path,
+    role: DependencyRole,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum DependencyRole {
+    Provenance,
+    CallAccess,
+    PatternSource,
+    Alias,
+}
+
+type Dependencies = BTreeSet<Dependency>;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct State {
+    values: BTreeMap<Slot, Dependencies>,
+    moved: BTreeMap<Footprint, Span>,
+}
+
+#[derive(Clone, Debug)]
+enum Event {
+    Nop,
+    Value {
+        out: Slot,
+        /// Destination components paired with a source and its projection.
+        inputs: Vec<(Path, Slot, Path)>,
+        fixed: Dependencies,
+    },
+    Access {
+        out: Slot,
+        place: Footprint,
+        acquisition: Acquisition,
+        span: Span,
+        carry: bool,
+        descriptor: bool,
+        loan: bool,
+    },
+    Assign {
+        place: Footprint,
+        value: Slot,
+        span: Span,
+        compound: bool,
+    },
+    EndLocal(LocalId),
+    Refine {
+        source: Slot,
+        place: Option<Footprint>,
+        tag: VariantId,
+        matches: bool,
+    },
+    BindAlias {
+        local: LocalId,
+        source: Slot,
+        from: Path,
+    },
+    CallResult {
+        out: Slot,
+        sources: Vec<(Slot, Path)>,
+        carriers: Vec<Path>,
+    },
+    ReadIndex {
+        source: Slot,
+        span: Span,
+    },
+    Split {
+        out: Slot,
+        source: Slot,
+        id: ExprId,
+    },
+    MutateArg {
+        place: Footprint,
+        carriers: Vec<Path>,
+    },
+    Exit {
+        payload: Option<Slot>,
+        span: Span,
+    },
+    Use(Vec<Slot>),
+}
+
+#[derive(Debug)]
+struct Instruction {
+    event: Event,
+    next: Vec<Node>,
+}
+
+#[derive(Clone)]
+enum Cleanup {
+    Local(LocalId),
+    Defer(DeferId, Box<CheckedExpr>),
+    Argument(ExprId),
+}
+
+struct LoopTargets {
+    scope: usize,
+    head: Node,
+    end: Node,
+    output: Slot,
+}
+
+struct Builder<'a> {
+    program: &'a CheckedProgram,
+    graph: Vec<Instruction>,
+    current: Option<Node>,
+    cleanup: Vec<Vec<Cleanup>>,
+    loops: BTreeMap<LoopId, LoopTargets>,
+    exprs: BTreeMap<ExprId, InspectedExpr>,
+    defers: BTreeMap<DeferId, CheckedExpr>,
+    places: BTreeMap<ExprId, Footprint>,
+    locals: &'a [CheckedLocal],
+}
+
+pub(super) fn check(
+    program: &mut CheckedProgram,
+    params: &[CheckedParam],
+    locals: &[CheckedLocal],
+    from: &[usize],
+    block: &mut CheckedBlock,
+    exit: Exit,
+) -> Result<()> {
+    let mut builder = Builder {
+        program,
+        graph: Vec::new(),
+        current: None,
+        cleanup: vec![
+            params
+                .iter()
+                .filter(|p| p.intent == ParamIntent::Take)
+                .map(|p| Cleanup::Local(p.local))
+                .collect(),
+        ],
+        loops: BTreeMap::new(),
+        exprs: BTreeMap::new(),
+        defers: BTreeMap::new(),
+        places: BTreeMap::new(),
+        locals,
+    };
+    let entry = builder.label();
+    builder.current = Some(entry);
+    builder.block(block, None, Some(exit));
+    let liveness = liveness(&builder.graph);
+    let mut initial = State::default();
+    for (index, param) in params.iter().enumerate() {
+        let dependencies = input_paths(program, &param.ty)
+            .into_iter()
+            .map(|component| {
+                let mut backing = component.clone();
+                backing.push(Part::Referent);
+                Dependency {
+                    origin: BackingOrigin::Known(Origin::Param(index)),
+                    loan: Some(Loan {
+                        id: LoanId::Parameter(index),
+                        backing: Footprint {
+                            root: param.local,
+                            path: backing,
+                        },
+                        exclusive: false,
+                        span: span_key(param.span),
+                        parents: BTreeSet::new(),
+                    }),
+                    component,
+                    role: DependencyRole::Provenance,
+                }
+            })
+            .collect();
+        initial
+            .values
+            .insert(Slot::Local(param.local), dependencies);
+    }
+    let analyzer = Analyzer {
+        program,
+        graph: &builder.graph,
+        live: &liveness,
+        params,
+        locals,
+        from,
+    };
+    let states = analyzer.solve(entry, initial)?;
+    for (node, state) in states.iter().enumerate() {
+        let Some(state) = state else { continue };
+        let event = &builder.graph[node].event;
+        if let Some(Slot::Expr(id)) = event.definition()
+            && let Some(expr) = builder.exprs.get_mut(&id)
+        {
+            let mut after = state.clone();
+            analyzer.apply(node, &mut after, false)?;
+            if let Some(deps) = after.values.get(&Slot::Expr(id)) {
+                let mut loans: BTreeSet<_> = expr.loans.drain(..).collect();
+                loans.extend(deps.iter().filter_map(|dep| {
+                    let loan = dep.loan.as_ref()?;
+                    Some(CheckedLoan {
+                        root: loan.backing.root,
+                        path: loan.backing.path.clone(),
+                        exclusive: loan.exclusive,
+                    })
+                }));
+                expr.loans.extend(loans);
+            }
+            if !expr.ty.is_view(program)
+                && !matches!(
+                    expr.acquisition,
+                    Some(Acquisition::Span | Acquisition::MutSpan)
+                )
+            {
+                continue;
+            }
+            expr.origins.extend(
+                after
+                    .values
+                    .get(&Slot::Expr(id))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| match value.origin {
+                        BackingOrigin::Known(origin)
+                            if value.role == DependencyRole::Provenance =>
+                        {
+                            Some(origin)
+                        }
+                        _ => None,
+                    }),
+            );
+        }
+    }
+    let exprs = builder.exprs;
+    annotate_block(block, &exprs, &builder.defers);
+    program.inspected_exprs.extend(exprs.into_values());
+    Ok(())
+}
+
+impl Builder<'_> {
+    fn node(&mut self, event: Event) -> Node {
+        let id = self.graph.len();
+        self.graph.push(Instruction {
+            event,
+            next: Vec::new(),
+        });
+        id
+    }
+
+    fn label(&mut self) -> Node {
+        self.node(Event::Nop)
+    }
+
+    fn emit(&mut self, event: Event) {
+        let id = self.node(event);
+        if let Some(prior) = self.current {
+            self.graph[prior].next.push(id);
+        }
+        self.current = Some(id);
+    }
+
+    fn jump(&mut self, target: Node) {
+        if let Some(prior) = self.current.take() {
+            self.graph[prior].next.push(target);
+        }
+    }
+
+    fn fork(&mut self, a: Node, b: Node) {
+        if let Some(prior) = self.current.take() {
+            self.graph[prior].next.extend([a, b]);
+        }
+    }
+
+    fn current_scope(&mut self) -> &mut Vec<Cleanup> {
+        self.cleanup.last_mut().unwrap()
+    }
+
+    fn inspect(&mut self, expr: &CheckedExpr, acquisition: Option<Acquisition>) {
+        let (call, arguments) = match &expr.kind {
+            CheckedExprKind::Call(target, args) => (
+                Some(target.clone()),
+                args.iter().map(|a| a.acquisition).collect(),
+            ),
+            _ => (None, Vec::new()),
+        };
+        self.exprs.entry(expr.id).or_insert_with(|| InspectedExpr {
+            span: expr.span,
+            ty: expr.ty.clone(),
+            origins: OriginSet::new(),
+            loans: Vec::new(),
+            acquisition,
+            call,
+            arguments,
+        });
+    }
+
+    fn set(&mut self, out: Slot, inputs: Vec<(Path, Slot, Path)>) {
+        self.emit(Event::Value {
+            out,
+            inputs,
+            fixed: Dependencies::new(),
+        });
+    }
+
+    fn project(&mut self, out: Slot, source: Slot, from: Path) {
+        self.set(out, vec![(vec![], source, from)]);
+    }
+
+    fn block(&mut self, block: &mut CheckedBlock, out: Option<Slot>, root: Option<Exit>) {
+        self.cleanup.push(Vec::new());
+        for stmt in &mut block.statements {
+            match stmt {
+                CheckedStmt::Bind {
+                    pattern,
+                    value,
+                    otherwise,
+                } => {
+                    self.expr(value);
+                    let source = Slot::Expr(value.id);
+                    if let Some(otherwise) = otherwise {
+                        let success = self.label();
+                        let failure = self.label();
+                        self.test_pattern(pattern, value, success, failure);
+                        self.current = Some(failure);
+                        self.block(otherwise, None, None);
+                        self.current = Some(success);
+                    }
+                    self.bind(pattern, source, Vec::new());
+                }
+                CheckedStmt::Assign { place, op, value } => {
+                    self.expr(value);
+                    let footprint = self.place(place);
+                    self.emit(Event::Assign {
+                        place: footprint,
+                        value: Slot::Expr(value.id),
+                        span: place.span,
+                        compound: op.is_some(),
+                    });
+                }
+                CheckedStmt::Defer(id, expr) => self
+                    .current_scope()
+                    .push(Cleanup::Defer(*id, Box::new(expr.clone()))),
+                CheckedStmt::Expression(expr) => {
+                    self.expr(expr);
+                    self.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                }
+            }
+        }
+        let tail = block.tail.as_mut().map(|expr| {
+            self.expr(expr);
+            Slot::Expr(expr.id)
+        });
+        let result_span = block.tail.as_ref().map_or(block.span, |expr| expr.span);
+        if let (Some(out), Some(tail)) = (out, tail) {
+            self.project(out, tail, Vec::new());
+        } else if let Some(out) = out {
+            self.set(out, vec![]);
+        }
+        if root.is_some() {
+            block.exit = root;
+            self.emit(Event::Exit {
+                payload: tail,
+                span: result_span,
+            });
+        }
+        block.cleanup = self.run_cleanup(
+            if root.is_some() {
+                0
+            } else {
+                self.cleanup.len() - 1
+            },
+            tail.is_some(),
+        );
+        if let Some(protected) = out.or(tail) {
+            self.emit(Event::Use(vec![protected]));
+        }
+        self.cleanup.pop();
+    }
+
+    fn run_cleanup(&mut self, depth: usize, protect: bool) -> Vec<CleanupStep> {
+        let entries = self.cleanup[depth..]
+            .iter()
+            .rev()
+            .flat_map(|scope| scope.iter().rev())
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut plan = Vec::new();
+        if protect {
+            plan.push(CleanupStep::ProtectOutgoing);
+        }
+        for entry in entries {
+            match entry {
+                Cleanup::Local(id) => {
+                    self.emit(Event::EndLocal(id));
+                    if !self.locals[id.0].borrowed && !self.locals[id.0].ty.is_copy(self.program) {
+                        plan.push(CleanupStep::DropInitialized(id));
+                    }
+                }
+                Cleanup::Defer(id, mut expr) => {
+                    self.expr(&mut expr);
+                    self.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    self.defers.insert(id, *expr);
+                    plan.push(CleanupStep::RunDefer(id));
+                }
+                Cleanup::Argument(id) => {
+                    self.emit(Event::Use(vec![Slot::Expr(id)]));
+                    plan.push(CleanupStep::ReleaseArgument(id));
+                }
+            }
+        }
+        plan
+    }
+
+    fn bind(&mut self, pattern: &CheckedPattern, source: Slot, mut from: Path) {
+        match &pattern.kind {
+            CheckedPatternKind::Bind(id) => {
+                if self.locals[id.0].borrowed {
+                    self.emit(Event::BindAlias {
+                        local: *id,
+                        source,
+                        from,
+                    });
+                } else if pattern.ty.is_view(self.program) {
+                    self.project(Slot::Local(*id), source, from);
+                } else {
+                    self.emit(Event::Use(vec![source]));
+                    self.set(Slot::Local(*id), vec![]);
+                }
+                self.current_scope().push(Cleanup::Local(*id));
+            }
+            CheckedPatternKind::Tuple(parts) => {
+                for (index, part) in parts.iter().enumerate() {
+                    let mut projection = from.clone();
+                    projection.push(Part::Field(index));
+                    self.bind(part, source, projection);
+                }
+            }
+            CheckedPatternKind::Record(_, parts) | CheckedPatternKind::Variant(_, parts) => {
+                if let CheckedPatternKind::Variant(tag, _) = pattern.kind {
+                    from.push(Part::Variant(tag));
+                }
+                for (index, part) in parts {
+                    let mut projection = from.clone();
+                    projection.push(Part::Field(*index));
+                    self.bind(part, source, projection);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn place(&mut self, place: &mut CheckedPlace) -> Footprint {
+        Footprint {
+            root: place.root,
+            path: place.projections.iter_mut().map(|p| self.part(p)).collect(),
+        }
+    }
+
+    fn part(&mut self, projection: &mut Projection) -> Part {
+        match projection {
+            Projection::Field(field) => Part::Field(*field),
+            Projection::Index(index) => {
+                self.expr(index);
+                let n = match &index.kind {
+                    CheckedExprKind::Literal(Constant::Integer(n)) => Some(*n),
+                    CheckedExprKind::Const(id) => match self.program.consts[id.0].value {
+                        Constant::Integer(n) => Some(n),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                Part::Index(n)
+            }
+        }
+    }
+
+    fn refine(&mut self, value: &CheckedExpr, tag: VariantId, matches: bool) {
+        let place = self
+            .places
+            .get(&value.id)
+            .filter(|p| {
+                value.acquisition != Some(Acquisition::Move) && !p.path.contains(&Part::Index(None))
+            })
+            .cloned();
+        self.emit(Event::Refine {
+            source: Slot::Expr(value.id),
+            place,
+            tag,
+            matches,
+        });
+    }
+
+    fn test_pattern(&mut self, pattern: &CheckedPattern, value: &CheckedExpr, yes: Node, no: Node) {
+        let CheckedPatternKind::Variant(tag, fields) = &pattern.kind else {
+            self.fork(yes, no);
+            return;
+        };
+        let hit = self.label();
+        let miss = self.label();
+        self.fork(hit, miss);
+        self.current = Some(hit);
+        self.refine(value, *tag, true);
+        self.jump(yes);
+        self.current = Some(miss);
+        if fields.iter().all(|(_, field)| always_matches(field)) {
+            self.refine(value, *tag, false);
+        }
+        self.jump(no);
+    }
+
+    fn condition(&mut self, condition: &mut CheckedCondition, yes: Node, no: Node) {
+        let value = match condition {
+            CheckedCondition::Value(expr) | CheckedCondition::Let(_, expr) => expr,
+        };
+        self.expr(value);
+        self.emit(Event::Use(vec![Slot::Expr(value.id)]));
+        match condition {
+            CheckedCondition::Value(_) => self.fork(yes, no),
+            CheckedCondition::Let(pattern, expr) => self.test_pattern(pattern, expr, yes, no),
+        }
+        self.current = Some(yes);
+        if let CheckedCondition::Let(pattern, expr) = condition {
+            self.bind(pattern, Slot::Expr(expr.id), Vec::new());
+        }
+    }
+
+    fn enter_arm(
+        &mut self,
+        arm: &mut CheckedArm,
+        source: Slot,
+        prefix: Path,
+        next: Node,
+        out: Slot,
+    ) -> Vec<CleanupStep> {
+        self.cleanup.push(Vec::new());
+        self.bind(&arm.pattern, source, prefix);
+        if let Some(guard) = &mut arm.guard {
+            self.expr(guard);
+            self.emit(Event::Use(vec![Slot::Expr(guard.id)]));
+            let yes = self.label();
+            let no = self.label();
+            self.fork(yes, no);
+            self.current = Some(no);
+            self.run_cleanup(self.cleanup.len() - 1, false);
+            self.jump(next);
+            self.current = Some(yes);
+        }
+        self.expr(&mut arm.body);
+        self.project(out, Slot::Expr(arm.body.id), Vec::new());
+        let cleanup = self.run_cleanup(self.cleanup.len() - 1, true);
+        self.cleanup.pop();
+        cleanup
+    }
+
+    fn acquire(&mut self, expr: &mut CheckedExpr, acquisition: Acquisition, carry_backing: bool) {
+        self.inspect(expr, Some(acquisition));
+        if let CheckedExprKind::Place(place) = &mut expr.kind {
+            let footprint = self.place(place);
+            self.places.insert(expr.id, footprint.clone());
+            self.emit(Event::Access {
+                out: Slot::Expr(expr.id),
+                place: footprint,
+                acquisition,
+                span: expr.span,
+                carry: expr.ty.is_view(self.program) || carry_backing,
+                descriptor: matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str),
+                loan: carry_backing
+                    || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
+            });
+        } else if carry_backing && matches!(expr.kind, CheckedExprKind::Project(_, _)) {
+            let id = expr.id;
+            let span = expr.span;
+            let out = Slot::Expr(id);
+            self.inspect(expr, expr.acquisition);
+            if let CheckedExprKind::Project(source, projection) = &mut expr.kind {
+                self.acquire(source, Acquisition::Read, true);
+                let part = self.part(projection);
+                if matches!(part, Part::Index(_)) {
+                    self.emit(Event::ReadIndex {
+                        source: Slot::Expr(source.id),
+                        span,
+                    });
+                }
+                self.set(out, vec![(vec![], Slot::Expr(source.id), vec![part])]);
+            }
+        } else {
+            self.expr(expr);
+            if carry_backing
+                && (!expr.ty.is_view(self.program) || contains_array(self.program, &expr.ty))
+            {
+                let (file, start, end) = span_key(expr.span);
+                let inputs = if expr.ty.is_view(self.program) {
+                    vec![(vec![], Slot::Expr(expr.id), vec![])]
+                } else {
+                    vec![]
+                };
+                self.emit(Event::Value {
+                    out: Slot::Expr(expr.id),
+                    inputs,
+                    fixed: [Dependency {
+                        origin: BackingOrigin::Temporary(file, start, end),
+                        loan: None,
+                        component: vec![],
+                        role: DependencyRole::Provenance,
+                    }]
+                    .into(),
+                });
+            }
+        }
+    }
+
+    fn expr(&mut self, expr: &mut CheckedExpr) {
+        use CheckedExprKind::*;
+        let id = expr.id;
+        let span = expr.span;
+        let out = Slot::Expr(id);
+        if !matches!(expr.kind, Place(_)) {
+            self.inspect(expr, expr.acquisition);
+        }
+        let carries = expr.ty.is_view(self.program);
+        match &mut expr.kind {
+            Place(_) => {
+                let acquisition = expr.acquisition.unwrap_or(Acquisition::Read);
+                self.acquire(expr, acquisition, acquisition == Acquisition::MatchRead);
+            }
+            Literal(_) | Const(_) => {
+                let fixed = if carries {
+                    [Dependency {
+                        origin: BackingOrigin::Known(Origin::Static),
+                        loan: None,
+                        component: vec![],
+                        role: DependencyRole::Provenance,
+                    }]
+                    .into()
+                } else {
+                    Dependencies::new()
+                };
+                self.emit(Event::Value {
+                    out,
+                    inputs: vec![],
+                    fixed,
+                });
+            }
+            Block(block) => self.block(block, Some(out), None),
+            Tuple(items) | Array(items) => {
+                let array = matches!(expr.ty, Type::Array { .. });
+                let mut inputs = Vec::new();
+                for (i, item) in items.iter_mut().enumerate() {
+                    self.expr(item);
+                    let part = if array {
+                        Part::Index(Some(i as i128))
+                    } else {
+                        Part::Field(i)
+                    };
+                    inputs.push((vec![part], Slot::Expr(item.id), vec![]));
+                }
+                self.finish_value(out, carries, inputs);
+            }
+            Record(_, values) | Variant(_, values) => {
+                let mut inputs = Vec::new();
+                for (field, item) in values {
+                    self.expr(item);
+                    inputs.push((vec![Part::Field(*field)], Slot::Expr(item.id), vec![]));
+                }
+                if let Variant(tag, _) = expr.kind {
+                    for (path, _, _) in &mut inputs {
+                        path.insert(0, Part::Variant(tag));
+                    }
+                }
+                self.finish_value(out, carries, inputs);
+            }
+            Repeat(item, len) => {
+                self.expr(item);
+                self.finish_value(
+                    out,
+                    carries && *len != 0,
+                    vec![(vec![Part::Index(None)], Slot::Expr(item.id), vec![])],
+                );
+            }
+            Project(source, projection) => {
+                self.expr(source);
+                let part = self.part(projection);
+                if matches!(part, Part::Index(_)) {
+                    self.emit(Event::ReadIndex {
+                        source: Slot::Expr(source.id),
+                        span,
+                    });
+                }
+                self.finish_value(
+                    out,
+                    carries,
+                    vec![(vec![], Slot::Expr(source.id), vec![part])],
+                );
+            }
+            Call(target, args) => {
+                self.cleanup.push(Vec::new());
+                let mut all = Vec::new();
+                let mut deps = Vec::new();
+                for arg in &mut *args {
+                    let backs = match target {
+                        CallTarget::Function(id) => self.program.functions[id.0]
+                            .from_params
+                            .contains(&arg.parameter),
+                        CallTarget::Builtin(op) => {
+                            arg.parameter == 0
+                                && matches!(
+                                    op,
+                                    BuiltinOp::Span
+                                        | BuiltinOp::SpanMut
+                                        | BuiltinOp::Slice { .. }
+                                        | BuiltinOp::SplitAt
+                                        | BuiltinOp::AsBytes
+                                        | BuiltinOp::Get
+                                )
+                        }
+                    };
+                    let borrow = backs
+                        || matches!(
+                            arg.acquisition,
+                            Acquisition::Read | Acquisition::Span | Acquisition::MutSpan
+                        );
+                    self.acquire(&mut arg.value, arg.acquisition, borrow);
+                    let slot = Slot::Expr(arg.value.id);
+                    all.push(slot);
+                    if backs {
+                        let from = if matches!(target, CallTarget::Builtin(BuiltinOp::Get)) {
+                            vec![Part::Index(None)]
+                        } else {
+                            vec![]
+                        };
+                        deps.push((slot, from));
+                    }
+                    self.current_scope().push(Cleanup::Argument(arg.value.id));
+                }
+                self.cleanup.pop();
+                let mut mutated_args = Vec::new();
+                for arg in args.iter() {
+                    if arg.acquisition == Acquisition::Mut
+                        && let Some(place) = self.places.get(&arg.value.id).cloned()
+                    {
+                        let carriers = carrier_paths(self.program, &arg.value.ty);
+                        if !carriers.is_empty() {
+                            mutated_args.push((place, carriers));
+                        }
+                    }
+                }
+                self.emit(Event::Use(all));
+                for (place, carriers) in mutated_args {
+                    self.emit(Event::MutateArg { place, carriers });
+                }
+                if matches!(target, CallTarget::Builtin(BuiltinOp::SplitAt))
+                    && let Some((source, _)) = deps.first().cloned()
+                {
+                    self.emit(Event::Split { out, source, id });
+                } else {
+                    self.emit(Event::CallResult {
+                        out,
+                        sources: deps,
+                        carriers: carrier_paths(self.program, &expr.ty),
+                    });
+                }
+            }
+            Unary(_, inner) => {
+                self.expr(inner);
+                self.finish_value(out, carries, vec![(vec![], Slot::Expr(inner.id), vec![])]);
+            }
+            Binary(op, left, right) => {
+                self.expr(left);
+                if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                    let rhs = self.label();
+                    let short = self.label();
+                    let join = self.label();
+                    self.emit(Event::Use(vec![Slot::Expr(left.id)]));
+                    self.fork(rhs, short);
+                    self.current = Some(short);
+                    self.set(out, vec![]);
+                    self.jump(join);
+                    self.current = Some(rhs);
+                    self.expr(right);
+                    self.emit(Event::Use(vec![Slot::Expr(right.id)]));
+                    self.set(out, vec![]);
+                    self.jump(join);
+                    self.current = Some(join);
+                } else {
+                    self.expr(right);
+                    self.finish_value(
+                        out,
+                        carries,
+                        vec![
+                            (vec![], Slot::Expr(left.id), vec![]),
+                            (vec![], Slot::Expr(right.id), vec![]),
+                        ],
+                    );
+                }
+            }
+            Range { start, end, .. } => {
+                let mut slots = Vec::new();
+                for bound in start.iter_mut().chain(end.iter_mut()) {
+                    self.expr(bound);
+                    slots.push(Slot::Expr(bound.id));
+                }
+                self.emit(Event::Use(slots));
+                self.set(out, vec![]);
+            }
+            Propagate {
+                value,
+                failure,
+                cleanup,
+            } => {
+                self.expr(value);
+                let source = Slot::Expr(value.id);
+                self.emit(Event::Use(vec![source]));
+                if let Some(failure) = failure {
+                    let ok = self.label();
+                    let err = self.label();
+                    self.fork(ok, err);
+                    self.current = Some(err);
+                    let failure_tag = if *failure == Exit::ReturnNone {
+                        VariantId::None
+                    } else {
+                        VariantId::Err
+                    };
+                    self.refine(value, failure_tag, true);
+                    let payload = if matches!(failure, Exit::Fail | Exit::ReturnErr) {
+                        self.project(out, source, payload_path(VariantId::Err));
+                        Some(out)
+                    } else {
+                        None
+                    };
+                    self.emit(Event::Exit { payload, span });
+                    *cleanup = self.run_cleanup(0, payload.is_some());
+                    if let Some(value) = payload {
+                        self.emit(Event::Use(vec![value]));
+                    }
+                    self.current = Some(ok);
+                }
+                let tag = if matches!(value.ty, Type::Option(_)) {
+                    VariantId::Some
+                } else {
+                    VariantId::Ok
+                };
+                self.refine(value, tag, true);
+                if carries {
+                    self.project(out, source, payload_path(tag));
+                } else {
+                    self.set(out, vec![]);
+                }
+            }
+            Catch(value, handler) => {
+                self.expr(value);
+                let source = Slot::Expr(value.id);
+                self.emit(Event::Use(vec![source]));
+                let ok = self.label();
+                let err = self.label();
+                let join = self.label();
+                self.fork(ok, err);
+                self.current = Some(ok);
+                self.refine(value, VariantId::Ok, true);
+                self.finish_value(
+                    out,
+                    carries,
+                    vec![(vec![], source, payload_path(VariantId::Ok))],
+                );
+                self.jump(join);
+                self.current = Some(err);
+                self.refine(value, VariantId::Err, true);
+                handler.cleanup =
+                    self.enter_arm(handler, source, payload_path(VariantId::Err), join, out);
+                self.jump(join);
+                self.current = Some(join);
+            }
+            Coalesce(left, right) => {
+                self.expr(left);
+                let source = Slot::Expr(left.id);
+                self.emit(Event::Use(vec![source]));
+                let some = self.label();
+                let none = self.label();
+                let join = self.label();
+                self.fork(some, none);
+                self.current = Some(some);
+                self.refine(left, VariantId::Some, true);
+                self.finish_value(
+                    out,
+                    carries,
+                    vec![(vec![], source, payload_path(VariantId::Some))],
+                );
+                self.jump(join);
+                self.current = Some(none);
+                self.refine(left, VariantId::None, true);
+                self.expr(right);
+                self.project(out, Slot::Expr(right.id), vec![]);
+                self.jump(join);
+                self.current = Some(join);
+            }
+            If(condition, body, otherwise, cleanup) => {
+                let yes = self.label();
+                let no = self.label();
+                let join = self.label();
+                self.cleanup.push(Vec::new());
+                self.condition(condition, yes, no);
+                self.block(body, Some(out), None);
+                *cleanup = self.run_cleanup(self.cleanup.len() - 1, true);
+                self.cleanup.pop();
+                self.jump(join);
+                self.current = Some(no);
+                if let Some(otherwise) = otherwise {
+                    self.expr(otherwise);
+                    self.project(out, Slot::Expr(otherwise.id), vec![]);
+                } else {
+                    self.set(out, vec![]);
+                }
+                self.jump(join);
+                self.current = Some(join);
+            }
+            Match(value, arms) => {
+                self.expr(value);
+                if arms.iter().any(|arm| arm.guard.is_some()) {
+                    // A guard can change a copied scrutinee's source before the
+                    // following arm. Only the evaluated value remains frozen.
+                    self.places.remove(&value.id);
+                }
+                let source = Slot::Expr(value.id);
+                let join = self.label();
+                for arm in arms {
+                    let yes = self.label();
+                    let no = self.label();
+                    self.emit(Event::Use(vec![source]));
+                    self.test_pattern(&arm.pattern, value, yes, no);
+                    self.current = Some(yes);
+                    arm.cleanup = self.enter_arm(arm, source, vec![], no, out);
+                    self.jump(join);
+                    self.current = Some(no);
+                }
+                self.current = Some(join);
+            }
+            Loop(id, head, body, cleanup) => {
+                let iterate = self.label();
+                let enter = self.label();
+                let end = self.label();
+                self.loops.insert(
+                    *id,
+                    LoopTargets {
+                        scope: self.cleanup.len(),
+                        head: iterate,
+                        end,
+                        output: out,
+                    },
+                );
+                self.cleanup.push(Vec::new());
+                match head.as_mut() {
+                    CheckedLoopHead::Loop => {
+                        self.jump(iterate);
+                        self.current = Some(iterate);
+                    }
+                    CheckedLoopHead::While(condition) => {
+                        self.jump(iterate);
+                        self.current = Some(iterate);
+                        self.condition(condition, enter, end);
+                    }
+                    CheckedLoopHead::For(pattern, range) => {
+                        self.expr(range);
+                        self.jump(iterate);
+                        self.current = Some(iterate);
+                        self.emit(Event::Use(vec![Slot::Expr(range.id)]));
+                        self.fork(enter, end);
+                        self.current = Some(enter);
+                        self.bind(pattern, Slot::Expr(range.id), vec![]);
+                    }
+                }
+                self.block(body, None, None);
+                *cleanup = self.run_cleanup(self.cleanup.len() - 1, false);
+                self.cleanup.pop();
+                self.jump(iterate);
+                self.loops.remove(id);
+                self.current = Some(end);
+                if !matches!(head.as_ref(), CheckedLoopHead::Loop) {
+                    self.set(out, vec![]);
+                }
+            }
+            Transfer {
+                exit,
+                value,
+                cleanup,
+            } => {
+                let payload = value.as_mut().map(|value| {
+                    self.expr(value);
+                    Slot::Expr(value.id)
+                });
+                let target = match exit {
+                    Exit::Break(id) => Some((self.loops[id].scope, self.loops[id].end)),
+                    Exit::Continue(id) => Some((self.loops[id].scope, self.loops[id].head)),
+                    _ => None,
+                };
+                if let Exit::Break(id) = exit {
+                    let output = self.loops[id].output;
+                    if let Some(payload) = payload {
+                        self.project(output, payload, vec![]);
+                    } else {
+                        self.set(output, vec![]);
+                    }
+                }
+                if target.is_none() {
+                    self.emit(Event::Exit { payload, span });
+                }
+                *cleanup =
+                    self.run_cleanup(target.map_or(0, |(scope, _)| scope), payload.is_some());
+                if let Some(value) = payload {
+                    self.emit(Event::Use(vec![value]));
+                }
+                if let Some((_, target)) = target {
+                    self.jump(target);
+                }
+                self.current = None;
+            }
+        }
+    }
+
+    fn finish_value(&mut self, out: Slot, carries: bool, inputs: Vec<(Path, Slot, Path)>) {
+        if carries {
+            self.set(out, inputs);
+        } else {
+            self.emit(Event::Use(
+                inputs.into_iter().map(|(_, source, _)| source).collect(),
+            ));
+            self.set(out, vec![]);
+        }
+    }
+}
+
+fn always_matches(pattern: &CheckedPattern) -> bool {
+    match &pattern.kind {
+        CheckedPatternKind::Wildcard | CheckedPatternKind::Bind(_) => true,
+        CheckedPatternKind::Tuple(parts) => parts.iter().all(always_matches),
+        CheckedPatternKind::Record(_, parts) => parts.iter().all(|(_, part)| always_matches(part)),
+        _ => false,
+    }
+}
+
+fn refine_variant(values: &mut Dependencies, prefix: &[Part], tag: VariantId, matches: bool) {
+    values.retain(|dep| {
+        if dep.role == DependencyRole::Provenance
+            && dep.component.starts_with(prefix)
+            && let Some(Part::Variant(variant)) = dep.component.get(prefix.len())
+        {
+            (*variant == tag) == matches
+        } else {
+            true
+        }
+    });
+}
+
+fn payload_path(tag: VariantId) -> Path {
+    vec![Part::Variant(tag), Part::Field(0)]
+}
+
+impl Event {
+    fn definition(&self) -> Option<Slot> {
+        match self {
+            Self::Value { out, .. }
+            | Self::Access { out, .. }
+            | Self::Split { out, .. }
+            | Self::CallResult { out, .. } => Some(*out),
+            Self::Assign { place, .. } if place.path.is_empty() => Some(Slot::Local(place.root)),
+            Self::EndLocal(id) => Some(Slot::Local(*id)),
+            Self::BindAlias { local, .. } => Some(Slot::Local(*local)),
+            _ => None,
+        }
+    }
+
+    fn uses(&self) -> Vec<Slot> {
+        match self {
+            Self::Value { inputs, .. } => inputs.iter().map(|(_, source, _)| *source).collect(),
+            Self::Access { place, .. } => vec![Slot::Local(place.root)],
+            Self::Assign {
+                place,
+                value,
+                compound,
+                ..
+            } => {
+                let mut uses = vec![*value];
+                if *compound || !place.path.is_empty() {
+                    uses.push(Slot::Local(place.root));
+                }
+                uses
+            }
+            Self::Exit { payload, .. } => payload.iter().copied().collect(),
+            Self::Use(slots) => slots.clone(),
+            Self::BindAlias { source, .. } => vec![*source],
+            Self::Refine { source, place, .. } => std::iter::once(*source)
+                .chain(place.iter().map(|p| Slot::Local(p.root)))
+                .collect(),
+            Self::CallResult { sources, .. } => sources.iter().map(|(source, _)| *source).collect(),
+            Self::Split { source, .. } | Self::ReadIndex { source, .. } => vec![*source],
+            Self::MutateArg { place, .. } => vec![Slot::Local(place.root)],
+            _ => vec![],
+        }
+    }
+}
+
+fn liveness(graph: &[Instruction]) -> Vec<BTreeSet<Slot>> {
+    let mut predecessors = vec![Vec::new(); graph.len()];
+    for (index, instruction) in graph.iter().enumerate() {
+        for &successor in &instruction.next {
+            predecessors[successor].push(index);
+        }
+    }
+    let mut live = vec![BTreeSet::new(); graph.len()];
+    let mut pending: VecDeque<_> = (0..graph.len()).rev().collect();
+    let mut queued = vec![true; graph.len()];
+    while let Some(node) = pending.pop_front() {
+        queued[node] = false;
+        let instruction = &graph[node];
+        let mut incoming: BTreeSet<_> = instruction
+            .next
+            .iter()
+            .flat_map(|next| live[*next].iter().copied())
+            .collect();
+        if let Some(definition) = instruction.event.definition() {
+            incoming.remove(&definition);
+        }
+        incoming.extend(instruction.event.uses());
+        if incoming != live[node] {
+            live[node] = incoming;
+            for &predecessor in &predecessors[node] {
+                if !std::mem::replace(&mut queued[predecessor], true) {
+                    pending.push_back(predecessor);
+                }
+            }
+        }
+    }
+    live
+}
+
+struct Analyzer<'a> {
+    program: &'a CheckedProgram,
+    graph: &'a [Instruction],
+    live: &'a [BTreeSet<Slot>],
+    params: &'a [CheckedParam],
+    locals: &'a [CheckedLocal],
+    from: &'a [usize],
+}
+
+impl Analyzer<'_> {
+    fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
+        let mut states = vec![None; self.graph.len()];
+        states[entry] = Some(initial);
+        let mut pending = VecDeque::from([entry]);
+        let mut queued = vec![false; self.graph.len()];
+        while let Some(node) = pending.pop_front() {
+            queued[node] = false;
+            let mut state = states[node].clone().unwrap();
+            self.apply(node, &mut state, false)?;
+            for &next in &self.graph[node].next {
+                let mut incoming = state.clone();
+                incoming
+                    .values
+                    .retain(|slot, _| self.live[next].contains(slot));
+                let changed = match &mut states[next] {
+                    Some(prior) => prior.merge(incoming),
+                    slot @ None => {
+                        *slot = Some(incoming);
+                        true
+                    }
+                };
+                if changed && !std::mem::replace(&mut queued[next], true) {
+                    pending.push_back(next);
+                }
+            }
+        }
+        for (node, state) in states.iter().enumerate() {
+            if let Some(state) = state {
+                self.apply(node, &mut state.clone(), true)?;
+            }
+        }
+        Ok(states)
+    }
+
+    fn apply(&self, node: Node, state: &mut State, validate: bool) -> Result<()> {
+        let event = &self.graph[node].event;
+        match event {
+            Event::Nop | Event::Use(_) => {}
+            Event::Value { out, inputs, fixed } => {
+                let mut values = fixed.clone();
+                for (into, source, from) in inputs {
+                    for mut value in projected(state.values.get(source), from) {
+                        value.component.splice(..0, into.iter().copied());
+                        values.insert(value);
+                    }
+                }
+                if validate
+                    && let Slot::Local(id) = out
+                    && values
+                        .iter()
+                        .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "view of temporary storage cannot be stored in a local",
+                    )
+                    .at(self.locals[id.0].span));
+                }
+                state.values.insert(*out, values);
+                if let Slot::Local(id) = out {
+                    state.moved.retain(|place, _| place.root != *id);
+                }
+            }
+            Event::Refine {
+                source,
+                place,
+                tag,
+                matches,
+            } => {
+                if let Some(values) = state.values.get_mut(source) {
+                    refine_variant(values, &[], *tag, *matches);
+                }
+                if let Some(place) = place
+                    && let Some(values) = state.values.get_mut(&Slot::Local(place.root))
+                {
+                    refine_variant(values, &place.path, *tag, *matches);
+                }
+            }
+            Event::BindAlias {
+                local,
+                source,
+                from,
+            } => {
+                let prior = state.values.get(source);
+                let mut values = projected(prior, from);
+                values.extend(
+                    prior
+                        .into_iter()
+                        .flatten()
+                        .filter(|dep| dep.role == DependencyRole::PatternSource)
+                        .cloned()
+                        .map(|mut dep| {
+                            dep.role = DependencyRole::Alias;
+                            if let Some(loan) = &mut dep.loan {
+                                loan.backing.path.extend(from);
+                                loan.span = span_key(self.locals[local.0].span);
+                            }
+                            dep
+                        }),
+                );
+                state.values.insert(Slot::Local(*local), values);
+                state.moved.retain(|place, _| place.root != *local);
+            }
+            Event::Access {
+                out,
+                place,
+                acquisition,
+                span,
+                carry,
+                descriptor,
+                loan,
+            } => {
+                let Slot::Expr(id) = out else { unreachable!() };
+                let id = LoanId::Argument(*id);
+                let exclusive = matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan);
+                let moving = *acquisition == Acquisition::Move;
+                let slot = Slot::Local(place.root);
+                let prior = state.values.get(&slot);
+                let mut values = if *carry {
+                    projected(prior, &place.path)
+                } else {
+                    Dependencies::new()
+                };
+                let aliases: Vec<_> = prior
+                    .into_iter()
+                    .flatten()
+                    .filter(|dep| dep.role == DependencyRole::Alias)
+                    .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
+                    .collect();
+                let dereference = dereferenced(prior, &place.path);
+                if validate {
+                    self.ready(state, place, *span)?;
+                    if moving
+                        && let Some(param) = self.params.get(place.root.0)
+                        && param.intent != ParamIntent::Take
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1002",
+                            "cannot move out of a borrowed parameter",
+                        )
+                        .at(*span));
+                    }
+                    if moving && self.locals[place.root.0].borrowed {
+                        return Err(Diagnostic::invalid(
+                            "V1002",
+                            "cannot move out of a borrowed pattern binding",
+                        )
+                        .at(*span));
+                    }
+                    for (_, loan) in &aliases {
+                        let mut backing = loan.backing.clone();
+                        backing.path.extend(&place.path);
+                        let mut authority = loan.parents.clone();
+                        authority.insert(loan.id);
+                        self.conflict(node, state, &backing, *span, exclusive, &authority)?;
+                    }
+                    if moving && place.path.iter().any(|part| matches!(part, Part::Index(_))) {
+                        return Err(Diagnostic::invalid(
+                            "V1002",
+                            "cannot move out of an indexed element",
+                        )
+                        .at(*span));
+                    }
+                    self.conflict(
+                        node,
+                        state,
+                        place,
+                        *span,
+                        exclusive || moving,
+                        &BTreeSet::new(),
+                    )?;
+                    for (actual, authority) in &dereference {
+                        self.conflict(node, state, actual, *span, exclusive || moving, authority)?;
+                    }
+                    if moving {
+                        for dep in &values {
+                            if let Some(loan) = &dep.loan {
+                                let mut authority = loan.parents.clone();
+                                authority.insert(loan.id);
+                                self.conflict(node, state, &loan.backing, *span, true, &authority)?;
+                            }
+                        }
+                    }
+                }
+                if *loan && !moving {
+                    // These loans protect the actual backing through evaluation of
+                    // later arguments. Retaining the result retains only its
+                    // declared dependencies, never a view's temporary descriptor.
+                    values = values
+                        .into_iter()
+                        .map(|mut dependency| {
+                            if let Some(parent) = &mut dependency.loan
+                                && parent.id != id
+                            {
+                                parent.parents.insert(parent.id);
+                                parent.id = id;
+                                parent.span = span_key(*span);
+                                parent.exclusive = exclusive;
+                            }
+                            dependency
+                        })
+                        .collect();
+                    if validate {
+                        for dep in &values {
+                            if let Some(borrow) = &dep.loan
+                                && borrow.id == id
+                                && !borrow.parents.is_empty()
+                            {
+                                self.conflict(
+                                    node,
+                                    state,
+                                    &borrow.backing,
+                                    *span,
+                                    exclusive,
+                                    &borrow.parents,
+                                )?;
+                            }
+                        }
+                    }
+                    let role = if *acquisition == Acquisition::MatchRead {
+                        DependencyRole::PatternSource
+                    } else if *descriptor || !dereference.is_empty() {
+                        DependencyRole::CallAccess
+                    } else {
+                        DependencyRole::Provenance
+                    };
+                    if aliases.is_empty() {
+                        values.insert(Dependency {
+                            origin: BackingOrigin::Known(self.backing_origin(place.root)),
+                            loan: Some(Loan {
+                                id,
+                                backing: place.clone(),
+                                exclusive,
+                                span: span_key(*span),
+                                parents: BTreeSet::new(),
+                            }),
+                            component: Vec::new(),
+                            role,
+                        });
+                    } else {
+                        for (origin, parent) in aliases {
+                            let mut backing = parent.backing.clone();
+                            backing.path.extend(&place.path);
+                            let mut parents = parent.parents.clone();
+                            parents.insert(parent.id);
+                            values.insert(Dependency {
+                                origin,
+                                loan: Some(Loan {
+                                    id,
+                                    backing,
+                                    exclusive,
+                                    span: span_key(*span),
+                                    parents,
+                                }),
+                                component: Vec::new(),
+                                role,
+                            });
+                        }
+                    }
+                    for (actual, parents) in dereference {
+                        values.insert(Dependency {
+                            origin: BackingOrigin::Known(self.backing_origin(actual.root)),
+                            loan: Some(Loan {
+                                id,
+                                backing: actual,
+                                exclusive,
+                                span: span_key(*span),
+                                parents,
+                            }),
+                            component: Vec::new(),
+                            role: DependencyRole::CallAccess,
+                        });
+                    }
+                }
+                state.values.insert(*out, values);
+                if moving {
+                    state.moved.insert(place.clone(), *span);
+                    if let Some(values) = state.values.get_mut(&slot) {
+                        values.retain(|dep| {
+                            !place.path.is_empty() && !starts_with(&dep.component, &place.path)
+                        });
+                    }
+                }
+            }
+            Event::Assign {
+                place,
+                value,
+                span,
+                compound,
+            } => {
+                let slot = Slot::Local(place.root);
+                let dereference = dereferenced(state.values.get(&slot), &place.path);
+                if validate {
+                    if *compound
+                        || !dereference.is_empty()
+                        || place.path.iter().any(|part| matches!(part, Part::Index(_)))
+                    {
+                        self.ready(state, place, *span)?;
+                    }
+                    self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
+                    for (actual, authority) in &dereference {
+                        self.conflict(node, state, actual, *span, true, authority)?;
+                    }
+                }
+                let incoming = state.values.get(value).cloned().unwrap_or_default();
+                if validate
+                    && incoming
+                        .iter()
+                        .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "view of temporary storage cannot be assigned to a place",
+                    )
+                    .at(*span));
+                }
+                let allowed_for_param = |dep: &Dependency, param_idx: usize| {
+                    matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                        || (dep.origin == BackingOrigin::Known(Origin::Param(param_idx))
+                            && dep
+                                .loan
+                                .as_ref()
+                                .is_none_or(|loan| loan.backing.path.contains(&Part::Referent)))
+                };
+                if dereference.is_empty() {
+                    if validate
+                        && self
+                            .params
+                            .get(place.root.0)
+                            .is_some_and(|p| p.intent == ParamIntent::Mut)
+                        && incoming
+                            .iter()
+                            .any(|dep| !allowed_for_param(dep, place.root.0))
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1005",
+                            "assignment would publish an undeclared or self-referential view dependency through a mut parameter",
+                        )
+                        .at(*span));
+                    }
+                    let values = state.values.entry(slot).or_default();
+                    values.retain(|dep| {
+                        !place.path.is_empty() && !definite_prefix(&dep.component, &place.path)
+                    });
+                    values.extend(incoming.into_iter().map(|mut dep| {
+                        dep.component.splice(..0, place.path.iter().copied());
+                        dep
+                    }));
+                    self.reinitialize(&mut state.moved, place);
+                } else {
+                    for (actual, _) in &dereference {
+                        if actual.root.0 < self.params.len() {
+                            if validate
+                                && incoming
+                                    .iter()
+                                    .any(|dep| !allowed_for_param(dep, actual.root.0))
+                            {
+                                return Err(Diagnostic::invalid(
+                                    "V1005",
+                                    "assignment through a span would publish an undeclared view dependency",
+                                )
+                                .at(*span));
+                            }
+                        } else {
+                            let target = state.values.entry(Slot::Local(actual.root)).or_default();
+                            for dep in &incoming {
+                                let mut forwarded = dep.clone();
+                                let mut prefix = actual.path.clone();
+                                prefix.push(Part::Index(None));
+                                forwarded.component.splice(..0, prefix);
+                                target.insert(forwarded);
+                            }
+                        }
+                    }
+                }
+            }
+            Event::EndLocal(id) => {
+                if validate {
+                    self.conflict(
+                        node,
+                        state,
+                        &Footprint {
+                            root: *id,
+                            path: Vec::new(),
+                        },
+                        self.locals[id.0].span,
+                        true,
+                        &BTreeSet::new(),
+                    )?;
+                }
+                state.values.remove(&Slot::Local(*id));
+                state.moved.retain(|place, _| place.root != *id);
+            }
+            Event::Exit { payload, span } if validate => {
+                if let Some(payload) = payload {
+                    for dep in state.values.get(payload).into_iter().flatten() {
+                        let cause = match dep.origin {
+                            BackingOrigin::Known(Origin::Static) => continue,
+                            BackingOrigin::Known(Origin::Param(index))
+                                if self.from.contains(&index) =>
+                            {
+                                continue;
+                            }
+                            BackingOrigin::Known(Origin::Param(index)) => Some((
+                                self.params[index].span,
+                                "parameter is absent from the return dependency",
+                            )),
+                            BackingOrigin::Known(Origin::Local(id)) => Some((
+                                self.locals[id.0].span,
+                                "local backing storage is declared here",
+                            )),
+                            BackingOrigin::Temporary(file, start, end) => Some((
+                                Span { file, start, end },
+                                "temporary backing storage is acquired here",
+                            )),
+                        };
+                        let mut error = Diagnostic::invalid(
+                            "V1005",
+                            "returned view would escape its permitted backing storage",
+                        )
+                        .at(*span);
+                        if let Some((span, label)) = cause {
+                            error.related.push((span, label.into()));
+                        }
+                        return Err(error);
+                    }
+                }
+                for p in self.params.iter().filter(|p| p.intent == ParamIntent::Mut) {
+                    self.ready(
+                        state,
+                        &Footprint {
+                            root: p.local,
+                            path: Vec::new(),
+                        },
+                        *span,
+                    )?;
+                }
+            }
+            Event::ReadIndex { source, span } => {
+                if validate {
+                    for (place, authority) in
+                        dereferenced(state.values.get(source), &[Part::Index(None)])
+                    {
+                        self.conflict(node, state, &place, *span, false, &authority)?;
+                    }
+                }
+            }
+            Event::Exit { .. } => {}
+            Event::CallResult {
+                out,
+                sources,
+                carriers,
+            } => {
+                let mut deps = Dependencies::new();
+                for (source, from) in sources {
+                    for value in projected(state.values.get(source), from) {
+                        for path in carriers {
+                            let mut dependency = value.clone();
+                            dependency.component.clone_from(path);
+                            deps.insert(dependency);
+                        }
+                    }
+                }
+                state.values.insert(*out, deps);
+            }
+            Event::Split { out, source, id } => {
+                let mut values = Dependencies::new();
+                for side in [false, true] {
+                    for mut dep in state.values.get(source).into_iter().flatten().cloned() {
+                        if dep.role != DependencyRole::Provenance {
+                            continue;
+                        }
+                        dep.component.insert(0, Part::Field(usize::from(side)));
+                        if let Some(loan) = &mut dep.loan
+                            && !loan
+                                .backing
+                                .path
+                                .iter()
+                                .any(|part| matches!(part, Part::Split { operation, .. } if operation == id))
+                        {
+                            loan.parents.insert(loan.id);
+                            loan.id = LoanId::Split(*id, side);
+                            loan.backing.path.push(Part::Split { operation: *id, right: side });
+                        }
+                        values.insert(dep);
+                    }
+                }
+                state.values.insert(*out, values);
+            }
+            Event::MutateArg { place, carriers } => {
+                let slot = Slot::Local(place.root);
+                let existing: Vec<Dependency> = state
+                    .values
+                    .get(&slot)
+                    .into_iter()
+                    .flatten()
+                    .filter(|dep| {
+                        dep.role == DependencyRole::Provenance
+                            && starts_with(&dep.component, &place.path)
+                    })
+                    .cloned()
+                    .collect();
+                if !existing.is_empty() {
+                    let target = state.values.entry(slot).or_default();
+                    for dep in &existing {
+                        for carrier in carriers {
+                            let mut aliased = dep.clone();
+                            aliased.component = place.path.clone();
+                            aliased.component.extend(carrier.iter().copied());
+                            target.insert(aliased);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn reinitialize(&self, moved: &mut BTreeMap<Footprint, Span>, place: &Footprint) {
+        if place.path.contains(&Part::Index(None)) {
+            return;
+        }
+        let mut residual = Vec::new();
+        moved.retain(|prior, site| {
+            if prior.root != place.root {
+                return true;
+            }
+            if definite_prefix(&prior.path, &place.path) {
+                return false;
+            }
+            if !place.path.starts_with(&prior.path) {
+                return true;
+            }
+
+            let mut ty = &self.locals[place.root.0].ty;
+            let mut prefix = Vec::new();
+            for (index, part) in place.path.iter().enumerate() {
+                let children: Vec<&Type> = match (ty, part) {
+                    (Type::Struct(id), Part::Field(_)) => self.program.structs[id.0]
+                        .fields
+                        .iter()
+                        .map(|f| &f.ty)
+                        .collect(),
+                    (Type::Tuple(types), Part::Field(_)) => types.iter().collect(),
+                    // Indexed parts cannot be moved independently in this slice.
+                    _ => return true,
+                };
+                let Part::Field(field) = *part else {
+                    unreachable!()
+                };
+                if index >= prior.path.len() {
+                    for sibling in 0..children.len() {
+                        if sibling != field {
+                            let mut path = prefix.clone();
+                            path.push(Part::Field(sibling));
+                            residual.push((
+                                Footprint {
+                                    root: place.root,
+                                    path,
+                                },
+                                *site,
+                            ));
+                        }
+                    }
+                }
+                prefix.push(*part);
+                ty = children[field];
+            }
+            false
+        });
+        moved.extend(residual);
+    }
+
+    fn backing_origin(&self, id: LocalId) -> Origin {
+        if self
+            .params
+            .get(id.0)
+            .is_some_and(|p| p.intent != ParamIntent::Take)
+        {
+            Origin::Param(id.0)
+        } else {
+            Origin::Local(id)
+        }
+    }
+
+    fn ready(&self, state: &State, place: &Footprint, site: Span) -> Result<()> {
+        if let Some((_, moved)) = state.moved.iter().find(|(moved, _)| overlaps(moved, place)) {
+            let mut error = Diagnostic::invalid(
+                "V1001",
+                format!(
+                    "use of moved or partially moved place {}",
+                    self.locals[place.root.0].name
+                ),
+            )
+            .at(site);
+            error.related.push((*moved, "value moved here".into()));
+            Err(error)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn conflict(
+        &self,
+        node: Node,
+        state: &State,
+        actual: &Footprint,
+        site: Span,
+        exclusive: bool,
+        authority: &BTreeSet<LoanId>,
+    ) -> Result<()> {
+        let live = self.live[node]
+            .iter()
+            .filter_map(|slot| state.values.get(slot))
+            .flatten()
+            .filter_map(|dep| dep.loan.as_ref());
+        for active in live {
+            if (exclusive || active.exclusive)
+                && !authority.contains(&active.id)
+                && overlaps(actual, &active.backing)
+            {
+                let mut error =
+                    Diagnostic::invalid("V1004", "access conflicts with a live loan").at(site);
+                let (file, start, end) = active.span;
+                error.related.push((
+                    Span { file, start, end },
+                    "conflicting loan acquired here".into(),
+                ));
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    fn merge(&mut self, other: Self) -> bool {
+        let mut changed = false;
+        for (slot, deps) in other.values {
+            let values = self.values.entry(slot).or_default();
+            let len = values.len();
+            values.extend(deps);
+            changed |= values.len() != len;
+        }
+        for (place, site) in other.moved {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.moved.entry(place) {
+                entry.insert(site);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+fn contains_array(program: &CheckedProgram, ty: &Type) -> bool {
+    match ty {
+        Type::Array { .. } => true,
+        Type::Tuple(items) => items.iter().any(|item| contains_array(program, item)),
+        Type::Option(inner) => contains_array(program, inner),
+        Type::Result { ok, err } => contains_array(program, ok) || contains_array(program, err),
+        Type::Struct(id) => program.structs[id.0]
+            .fields
+            .iter()
+            .any(|field| contains_array(program, &field.ty)),
+        Type::Enum(id) => {
+            program.enums[id.0]
+                .variants
+                .iter()
+                .any(|variant| match &variant.payload {
+                    VariantPayload::Unit => false,
+                    VariantPayload::Tuple(types) => {
+                        types.iter().any(|item| contains_array(program, item))
+                    }
+                    VariantPayload::Record(fields) => fields
+                        .iter()
+                        .any(|field| contains_array(program, &field.ty)),
+                })
+        }
+        _ => false,
+    }
+}
+
+fn span_key(span: Span) -> (FileId, u32, u32) {
+    (span.file, span.start, span.end)
+}
+
+fn part_matches(a: Part, b: Part) -> bool {
+    a == b
+        || matches!(
+            (a, b),
+            (Part::Index(None), Part::Index(_)) | (Part::Index(_), Part::Index(None))
+        )
+}
+
+fn starts_with(path: &[Part], prefix: &[Part]) -> bool {
+    path.len() >= prefix.len() && path.iter().zip(prefix).all(|(&a, &b)| part_matches(a, b))
+}
+
+fn definite_prefix(path: &[Part], prefix: &[Part]) -> bool {
+    path.starts_with(prefix) && !prefix.contains(&Part::Index(None))
+}
+
+fn overlaps(a: &Footprint, b: &Footprint) -> bool {
+    if a.root != b.root {
+        return false;
+    }
+    for (&left, &right) in a.path.iter().zip(&b.path) {
+        if left != right {
+            return match (left, right) {
+                (Part::Field(a), Part::Field(b)) => a == b,
+                (Part::Index(Some(a)), Part::Index(Some(b))) => a == b,
+                (
+                    Part::Split {
+                        operation: a,
+                        right: left,
+                    },
+                    Part::Split {
+                        operation: b,
+                        right,
+                    },
+                ) => a != b || left == right,
+                (Part::Referent, _) | (_, Part::Referent) => false,
+                _ => true,
+            };
+        }
+        if matches!(left, Part::Index(None)) {
+            return true;
+        }
+    }
+    let common = a.path.len().min(b.path.len());
+    !a.path[common..]
+        .iter()
+        .chain(&b.path[common..])
+        .any(|part| *part == Part::Referent)
+}
+
+fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
+    deps.into_iter()
+        .flatten()
+        .filter(|dep| dep.role == DependencyRole::Provenance)
+        .filter_map(|dep| {
+            let mut dep = dep.clone();
+            if starts_with(&dep.component, path) {
+                dep.component.drain(..path.len());
+            } else if starts_with(path, &dep.component) {
+                dep.component.clear();
+            } else {
+                return None;
+            }
+            Some(dep)
+        })
+        .collect()
+}
+
+fn dereferenced(deps: Option<&Dependencies>, path: &[Part]) -> Vec<(Footprint, BTreeSet<LoanId>)> {
+    let mut results = Vec::new();
+    for (index, part) in path.iter().enumerate() {
+        if !matches!(part, Part::Index(_)) {
+            continue;
+        }
+        for dep in deps.into_iter().flatten() {
+            if dep.role == DependencyRole::Provenance
+                && starts_with(&path[..index], &dep.component)
+                && let Some(loan) = &dep.loan
+            {
+                let mut authority = loan.parents.clone();
+                authority.insert(loan.id);
+                // A span may start at a dynamic offset. Its indices do not identify
+                // offsets in the backing array. Preserve only the proven region.
+                results.push((loan.backing.clone(), authority));
+            }
+        }
+    }
+    results
+}
+
+fn annotate_block(
+    block: &mut CheckedBlock,
+    exprs: &BTreeMap<ExprId, InspectedExpr>,
+    defers: &BTreeMap<DeferId, CheckedExpr>,
+) {
+    for stmt in &mut block.statements {
+        match stmt {
+            CheckedStmt::Bind {
+                value, otherwise, ..
+            } => {
+                annotate(value, exprs, defers);
+                if let Some(otherwise) = otherwise {
+                    annotate_block(otherwise, exprs, defers);
+                }
+            }
+            CheckedStmt::Assign { value, place, .. } => {
+                annotate(value, exprs, defers);
+                for part in &mut place.projections {
+                    annotate_part(part, exprs, defers);
+                }
+            }
+            CheckedStmt::Expression(expr) => annotate(expr, exprs, defers),
+            CheckedStmt::Defer(id, expr) => {
+                if let Some(checked) = defers.get(id) {
+                    expr.clone_from(checked);
+                }
+                annotate(expr, exprs, defers);
+            }
+        }
+    }
+    if let Some(tail) = &mut block.tail {
+        annotate(tail, exprs, defers);
+    }
+}
+
+fn annotate_part(
+    part: &mut Projection,
+    exprs: &BTreeMap<ExprId, InspectedExpr>,
+    defers: &BTreeMap<DeferId, CheckedExpr>,
+) {
+    if let Projection::Index(index) = part {
+        annotate(index, exprs, defers);
+    }
+}
+
+fn annotate_condition(
+    condition: &mut CheckedCondition,
+    exprs: &BTreeMap<ExprId, InspectedExpr>,
+    defers: &BTreeMap<DeferId, CheckedExpr>,
+) {
+    match condition {
+        CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => annotate(e, exprs, defers),
+    }
+}
+
+fn annotate_arm(
+    arm: &mut CheckedArm,
+    exprs: &BTreeMap<ExprId, InspectedExpr>,
+    defers: &BTreeMap<DeferId, CheckedExpr>,
+) {
+    if let Some(guard) = &mut arm.guard {
+        annotate(guard, exprs, defers);
+    }
+    annotate(&mut arm.body, exprs, defers);
+}
+
+fn annotate(
+    expr: &mut CheckedExpr,
+    exprs: &BTreeMap<ExprId, InspectedExpr>,
+    defers: &BTreeMap<DeferId, CheckedExpr>,
+) {
+    use CheckedExprKind::*;
+    if let Some(facts) = exprs.get(&expr.id) {
+        expr.origins.clone_from(&facts.origins);
+        expr.loans.clone_from(&facts.loans);
+    }
+    match &mut expr.kind {
+        Place(place) => {
+            for part in &mut place.projections {
+                annotate_part(part, exprs, defers);
+            }
+        }
+        Block(block) => annotate_block(block, exprs, defers),
+        Tuple(items) | Array(items) => {
+            for item in items {
+                annotate(item, exprs, defers);
+            }
+        }
+        Variant(_, values) | Record(_, values) => {
+            for (_, value) in values {
+                annotate(value, exprs, defers);
+            }
+        }
+        Call(_, args) => {
+            for arg in args {
+                annotate(&mut arg.value, exprs, defers);
+            }
+        }
+        Repeat(value, _) | Unary(_, value) | Propagate { value, .. } => {
+            annotate(value, exprs, defers)
+        }
+        Project(value, part) => {
+            annotate(value, exprs, defers);
+            annotate_part(part, exprs, defers);
+        }
+        Binary(_, a, b) | Coalesce(a, b) => {
+            annotate(a, exprs, defers);
+            annotate(b, exprs, defers);
+        }
+        Range { start, end, .. } => {
+            for expr in start.iter_mut().chain(end.iter_mut()) {
+                annotate(expr, exprs, defers);
+            }
+        }
+        Catch(value, arm) => {
+            annotate(value, exprs, defers);
+            annotate_arm(arm, exprs, defers);
+        }
+        Match(value, arms) => {
+            annotate(value, exprs, defers);
+            for arm in arms {
+                annotate_arm(arm, exprs, defers);
+            }
+        }
+        If(condition, body, otherwise, _) => {
+            annotate_condition(condition, exprs, defers);
+            annotate_block(body, exprs, defers);
+            if let Some(otherwise) = otherwise {
+                annotate(otherwise, exprs, defers);
+            }
+        }
+        Loop(_, head, body, _) => {
+            match head.as_mut() {
+                CheckedLoopHead::Loop => {}
+                CheckedLoopHead::While(condition) => annotate_condition(condition, exprs, defers),
+                CheckedLoopHead::For(_, range) => annotate(range, exprs, defers),
+            }
+            annotate_block(body, exprs, defers);
+        }
+        Transfer { value, .. } => {
+            if let Some(value) = value {
+                annotate(value, exprs, defers);
+            }
+        }
+        Literal(_) | Const(_) => {}
+    }
+}
+
+fn carrier_paths(program: &CheckedProgram, ty: &Type) -> Vec<Path> {
+    let nested = |ty: &Type, prefix: Path| {
+        carrier_paths(program, ty).into_iter().map(move |path| {
+            let mut extended = prefix.clone();
+            extended.extend(path);
+            extended
+        })
+    };
+    // Nominal views are opaque to callers. Wrapper variants are observable.
+    match ty {
+        Type::Option(elem) => nested(elem, payload_path(VariantId::Some)).collect(),
+        Type::Result { ok, err } => nested(ok, payload_path(VariantId::Ok))
+            .chain(nested(err, payload_path(VariantId::Err)))
+            .collect(),
+        Type::Tuple(items) => items
+            .iter()
+            .enumerate()
+            .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
+            .collect(),
+        Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
+        ty if ty.is_view(program) => vec![vec![]],
+        _ => vec![],
+    }
+}
+
+fn input_paths(program: &CheckedProgram, ty: &Type) -> Vec<Path> {
+    let mut pending = vec![(vec![], ty)];
+    let mut paths = Vec::new();
+    while let Some((path, ty)) = pending.pop() {
+        match ty {
+            Type::Struct(id) if program.structs[id.0].is_view => {
+                for (i, field) in program.structs[id.0].fields.iter().enumerate() {
+                    let mut nested = path.clone();
+                    nested.push(Part::Field(i));
+                    pending.push((nested, &field.ty));
+                }
+            }
+            _ => paths.extend(carrier_paths(program, ty).into_iter().map(|component| {
+                let mut path = path.clone();
+                path.extend(component);
+                path
+            })),
+        }
+    }
+    paths
+}

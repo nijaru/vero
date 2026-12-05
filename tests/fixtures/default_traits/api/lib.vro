@@ -1,3 +1,0 @@
-pub trait Tick {
-    fn tick(self: mut Self, amount: int = 2, label: TextView = "requirement: ") -> Result[int, IoError]
-}

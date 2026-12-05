@@ -1,0 +1,405 @@
+use super::lexer::Literal;
+use crate::diag::Span;
+
+#[derive(Clone, Debug)]
+pub struct File {
+    pub declarations: Vec<Decl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Decl {
+    pub span: Span,
+    pub public: bool,
+    pub attributes: Vec<Attribute>,
+    pub kind: DeclKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum Attribute {
+    Derive(Vec<String>),
+    ReprC,
+    MustUse,
+}
+
+#[derive(Clone, Debug)]
+pub enum DeclKind {
+    Import(Import),
+    Const {
+        name: String,
+        ty: Option<Type>,
+        value: Expr,
+    },
+    Struct {
+        name: String,
+        view: bool,
+        generics: Vec<Generic>,
+        fields: Vec<Field>,
+        regions: Vec<Region>,
+    },
+    Enum {
+        name: String,
+        generics: Vec<Generic>,
+        variants: Vec<Variant>,
+    },
+    Trait {
+        name: String,
+        generics: Vec<Generic>,
+        bounds: Vec<Type>,
+        members: Vec<Decl>,
+    },
+    Impl {
+        generics: Vec<Generic>,
+        target: Type,
+        trait_: Option<Type>,
+        predicates: Vec<(Type, Vec<Type>)>,
+        members: Vec<Decl>,
+    },
+    Type {
+        name: String,
+        generics: Vec<Generic>,
+        bounds: Vec<Type>,
+        value: Option<Type>,
+    },
+    Function(Box<Function>),
+    Test {
+        name: String,
+        result: Option<Type>,
+        body: Block,
+    },
+}
+
+impl Decl {
+    pub fn name(&self) -> Option<&str> {
+        match &self.kind {
+            DeclKind::Const { name, .. }
+            | DeclKind::Struct { name, .. }
+            | DeclKind::Enum { name, .. }
+            | DeclKind::Trait { name, .. }
+            | DeclKind::Type { name, .. } => Some(name),
+            DeclKind::Function(function) => Some(&function.name),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub origin: ImportOrigin,
+    pub path: Vec<String>,
+    pub items: Vec<ImportItem>,
+    pub alias: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ImportOrigin {
+    Named,
+    Relative(usize),
+    Quoted(String),
+}
+
+#[derive(Clone, Debug)]
+pub enum ImportItem {
+    Named { name: String, alias: Option<String> },
+    Wildcard,
+}
+
+#[derive(Clone, Debug)]
+pub struct Generic {
+    pub name: String,
+    pub constant: bool,
+    pub pack: bool,
+    pub bounds: Vec<Type>,
+    pub default: Option<TypeArgument>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub span: Span,
+    pub public: bool,
+    pub ty: Type,
+}
+
+#[derive(Clone, Debug)]
+pub struct Region {
+    pub name: String,
+    pub public: bool,
+    pub fields: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub span: Span,
+    pub payload: VariantPayload,
+}
+
+#[derive(Clone, Debug)]
+pub enum VariantPayload {
+    Unit,
+    Tuple(Vec<Type>),
+    Record(Vec<Field>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub name: String,
+    pub flavor: FunctionFlavor,
+    pub generics: Vec<Generic>,
+    pub parameters: Vec<Parameter>,
+    pub result_intent: Option<Intent>,
+    pub result: Option<Type>,
+    pub from: Vec<String>,
+    pub predicates: Vec<(Type, Vec<Type>)>,
+    pub requires: Option<Expr>,
+    pub body: Option<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FunctionFlavor {
+    Normal,
+    Const,
+    Accessor,
+    Portable,
+    Kernel(String),
+    Unsafe,
+    ExternC,
+}
+
+#[derive(Clone, Debug)]
+pub struct Parameter {
+    pub span: Span,
+    pub name: String,
+    pub accesses: Vec<Access>,
+    pub ty: Option<Type>,
+    pub default: Option<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Access {
+    pub intent: Intent,
+    pub regions: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Intent {
+    Read,
+    Mut,
+    Take,
+}
+
+#[derive(Clone, Debug)]
+pub struct Type {
+    pub span: Span,
+    pub kind: TypeKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeKind {
+    Path(Vec<TypeSegment>),
+    Tuple(Vec<Type>),
+    Void,
+    Never,
+    Pack(Box<Type>),
+    Projection {
+        receiver: Box<Type>,
+        trait_: Box<Type>,
+        name: String,
+    },
+    Option(Box<Type>),
+    Result(Box<Type>, Box<Type>),
+    Bound {
+        mode: &'static str,
+        bounds: Vec<Type>,
+    },
+    Callable {
+        mode: Option<&'static str>,
+        parameters: Vec<(Option<Intent>, Type)>,
+        result: Box<Type>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeSegment {
+    pub name: String,
+    pub arguments: Vec<TypeArgument>,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeArgument {
+    Type(Type),
+    Constant(Expr),
+    Named(String, Box<TypeArgument>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub span: Span,
+    pub statements: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub span: Span,
+    pub kind: StmtKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Import(Import),
+    Binding {
+        mutable: bool,
+        pattern: Pattern,
+        ty: Option<Type>,
+        value: Expr,
+        otherwise: Option<Block>,
+    },
+    Assign {
+        op: &'static str,
+        place: Expr,
+        value: Expr,
+    },
+    Defer(Expr),
+    Yield(Expr),
+    Expression(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    pub span: Span,
+    pub kind: PatternKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatternKind {
+    Wildcard,
+    Path {
+        contextual: bool,
+        names: Vec<String>,
+    },
+    Literal(Literal),
+    Negative(Literal),
+    Range {
+        inclusive: bool,
+        start: Box<Pattern>,
+        end: Box<Pattern>,
+    },
+    Tuple(Vec<Pattern>),
+    Constructor(Box<Pattern>, Vec<Pattern>),
+    Record(Box<Pattern>, Vec<(String, Pattern)>),
+    Rest,
+    Access(Intent, Box<Pattern>),
+    Or(Vec<Pattern>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub span: Span,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Literal(Literal),
+    Interpolated(Vec<Interpolation>),
+    Name(String),
+    Group(Box<Expr>),
+    Tuple(Vec<Expr>),
+    Array(Vec<Expr>),
+    Repeat(Box<Expr>, Box<Expr>),
+    Block(Block),
+    Record {
+        constructor: Box<Expr>,
+        fields: Vec<Argument>,
+    },
+    Case(String),
+    Field(Box<Expr>, String),
+    Index(Box<Expr>, Vec<Expr>),
+    Specialize(Box<Expr>, Vec<TypeArgument>),
+    Spread(Box<Expr>),
+    Call(Box<Expr>, Vec<Argument>),
+    Propagate(Box<Expr>),
+    Unary(&'static str, Box<Expr>),
+    Binary(&'static str, Box<Expr>, Box<Expr>),
+    Range {
+        inclusive: bool,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
+    },
+    Catch {
+        value: Box<Expr>,
+        handler: Box<Arm>,
+    },
+    If {
+        condition: Box<Condition>,
+        body: Block,
+        otherwise: Option<Box<Expr>>,
+    },
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<Arm>,
+    },
+    Loop {
+        label: Option<String>,
+        head: Box<LoopHead>,
+        body: Block,
+    },
+    Transfer {
+        kind: &'static str,
+        label: Option<String>,
+        value: Option<Box<Expr>>,
+    },
+    Closure {
+        mode: Option<&'static str>,
+        parameters: Vec<ClosureParam>,
+        result: Option<Type>,
+        body: Box<Expr>,
+    },
+    Unsafe(Block),
+    Scope {
+        name: String,
+        options: Vec<Argument>,
+        body: Block,
+    },
+    Comptime(Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub enum LoopHead {
+    Loop,
+    While(Condition),
+    For(Pattern, Expr),
+}
+
+#[derive(Clone, Debug)]
+pub enum Interpolation {
+    Text(String),
+    Expression(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub enum Condition {
+    Value(Expr),
+    Let(Pattern, Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct Argument {
+    pub name: Option<String>,
+    pub value: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct ClosureParam {
+    pub name: String,
+    pub intent: Option<Intent>,
+    pub ty: Option<Type>,
+}

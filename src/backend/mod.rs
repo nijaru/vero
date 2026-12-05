@@ -1,0 +1,554 @@
+//! Native toolchain lifecycle for MLIR produced by checked-program lowering.
+
+mod layout;
+mod mlir;
+
+use crate::checked::CheckedProgram;
+use crate::diag::{DiagClass, Diagnostic, Result as DiagnosticResult, SourceMap};
+use crate::util::{TempDir, base64_encode};
+use serde::Serialize;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::time::Instant;
+
+pub struct Runtime {
+    directory: TempDir,
+    tools: Tools,
+    triple: String,
+    data_layout: String,
+    native_libraries: String,
+}
+
+impl Runtime {
+    pub fn triple(&self) -> &str {
+        &self.triple
+    }
+    pub fn data_layout(&self) -> &str {
+        &self.data_layout
+    }
+}
+
+pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
+    if !cfg!(all(unix, target_pointer_width = "64")) {
+        return Err("native output requires a 64-bit Unix runtime".into());
+    }
+    let directory = TempDir::new(&std::env::temp_dir())
+        .map_err(|error| format!("cannot create runtime staging directory: {error}"))?;
+    let runtime_source = directory.path().join("runtime.rs");
+    let runtime_ir = directory.path().join("vero_runtime.ll");
+    write(&runtime_source, source)?;
+    let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    let runtime = rustc
+        .args([
+            "--edition=2024",
+            "--crate-type=staticlib",
+            "--crate-name=vero_runtime",
+            "-Ccodegen-units=1",
+            "-Cpanic=abort",
+            "-Copt-level=2",
+            "--color=never",
+            "--print=native-static-libs",
+            "--emit=llvm-ir,link",
+        ])
+        .arg("--out-dir")
+        .arg(directory.path())
+        .arg(&runtime_source)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot invoke runtime Rust compiler: {error}"))?;
+    // Tool discovery does not depend on runtime artifacts. Always collect the
+    // runtime child, even when discovery fails, before releasing staging.
+    let tools = Tools::discover();
+    let output = checked_output(runtime.wait_with_output(), "runtime Rust compiler")?;
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    let native_libraries = diagnostics
+        .lines()
+        .find_map(|line| line.strip_prefix("note: native-static-libs: "))
+        .ok_or("runtime Rust compiler did not report native library requirements")?;
+    let runtime_text = fs::read_to_string(&runtime_ir)
+        .map_err(|error| format!("cannot read runtime LLVM IR: {error}"))?;
+    let triple = llvm_header(&runtime_text, "target triple")?;
+    validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
+    let data_layout = llvm_header(&runtime_text, "target datalayout")?;
+    Ok(Runtime {
+        directory,
+        tools: tools?,
+        triple: triple.into(),
+        data_layout: data_layout.into(),
+        native_libraries: native_libraries.into(),
+    })
+}
+
+/// Build in the caller's private staging directory; installation is its owner.
+fn compile_mlir(
+    runtime: &Runtime,
+    mlir: &str,
+    libraries: &[String],
+    directory: &Path,
+    library: bool,
+) -> Result<PathBuf, String> {
+    let tools = &runtime.tools;
+    let runtime_ir = runtime.directory.path().join("vero_runtime.ll");
+    let runtime_archive = runtime.directory.path().join("libvero_runtime.a");
+    let source = directory.join("program.mlir");
+    let lowered = directory.join("program.lowered.mlir");
+    let translated = directory.join("program.ll");
+    let linked = directory.join("program.bc");
+    let optimized = directory.join("program.opt.bc");
+    let executable = directory.join("program");
+    write(&source, mlir)?;
+    execute(
+        tools
+            .command("mlir-opt")
+            .arg(&source)
+            .args([
+                "--convert-arith-to-llvm",
+                "--convert-cf-to-llvm",
+                "--reconcile-unrealized-casts",
+            ])
+            .arg("-o")
+            .arg(&lowered),
+        "MLIR verifier/lowerer",
+    )?;
+    execute(
+        tools
+            .command("mlir-translate")
+            .arg("--mlir-to-llvmir")
+            .arg(&lowered)
+            .arg("-o")
+            .arg(&translated),
+        "MLIR LLVM translator",
+    )?;
+    if library {
+        let object = directory.join("program.o");
+        execute(
+            tools
+                .command("clang")
+                .args(["-O2", "-c", "-target"])
+                .arg(&runtime.triple)
+                .arg(&translated)
+                .arg("-o")
+                .arg(&object),
+            "native object compiler",
+        )?;
+        // Start with ordinary runtime archive members, then index the program object.
+        let archive = directory.join("library.a");
+        fs::copy(&runtime_archive, &archive)
+            .map_err(|e| format!("cannot stage native runtime archive: {e}"))?;
+        execute(
+            tools
+                .command("llvm-ar")
+                .arg("rcs")
+                .arg(&archive)
+                .arg(&object),
+            "native archiver",
+        )?;
+        return Ok(archive);
+    }
+    execute(
+        tools
+            .command("llvm-link")
+            .arg(&translated)
+            .arg(&runtime_ir)
+            .arg("-o")
+            .arg(&linked),
+        "LLVM runtime linker",
+    )?;
+    execute(
+        tools
+            .command("opt")
+            .arg("-O2")
+            .arg(&linked)
+            .arg("-o")
+            .arg(&optimized),
+        "LLVM optimizer",
+    )?;
+    execute(
+        tools
+            .command("clang")
+            .arg("-O2")
+            .arg("-target")
+            .arg(&runtime.triple)
+            .arg(&optimized)
+            .arg(&runtime_archive)
+            .args(runtime.native_libraries.split_ascii_whitespace())
+            .args(libraries.iter().map(|name| format!("-l{name}")))
+            .arg("-o")
+            .arg(&executable),
+        "native linker",
+    )?;
+    Ok(executable)
+}
+
+fn llvm_header<'a>(source: &'a str, key: &str) -> Result<&'a str, String> {
+    source
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix(key)?
+                .strip_prefix(" = \"")?
+                .strip_suffix('"')
+        })
+        .ok_or_else(|| format!("runtime LLVM IR has no {key}"))
+}
+
+// Checking and source selection are native to the Vero binary. An overridden
+// RUSTC must build that same target, rather than silently changing it at lowering.
+fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), String> {
+    let mut components = triple.split('-');
+    let target_arch = components.next().unwrap_or_default();
+    let same_arch = target_arch == arch || (arch == "aarch64" && target_arch == "arm64");
+    let same_os = match os {
+        "macos" => components.any(|part| part.starts_with("macosx") || part == "darwin"),
+        "linux" => components.any(|part| part == "linux"),
+        _ => false,
+    };
+    if same_os && same_arch {
+        Ok(())
+    } else {
+        Err(format!(
+            "runtime compiler emitted target {triple}, but Vero checked for {arch}-{os}; use a native RUSTC"
+        ))
+    }
+}
+
+#[test]
+fn runtime_target_must_match_the_checked_host() {
+    for (triple, os, arch) in [
+        ("arm64-apple-macosx15.0.0", "macos", "aarch64"),
+        ("x86_64-apple-macosx10.12.0", "macos", "x86_64"),
+        ("aarch64-unknown-linux-gnu", "linux", "aarch64"),
+        ("x86_64-unknown-linux-musl", "linux", "x86_64"),
+    ] {
+        assert!(validate_native_target(triple, os, arch).is_ok());
+    }
+    assert!(validate_native_target("aarch64-unknown-linux-gnu", "macos", "aarch64").is_err());
+    assert!(validate_native_target("arm64-apple-ios18.0.0", "macos", "aarch64").is_err());
+    assert!(validate_native_target("x86_64-apple-macosx15.0.0", "macos", "aarch64").is_err());
+}
+
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    fs::write(path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+fn execute(command: &mut Command, role: &str) -> Result<Output, String> {
+    checked_output(command.output(), role)
+}
+
+fn checked_output(output: std::io::Result<Output>, role: &str) -> Result<Output, String> {
+    let output = output.map_err(|error| format!("cannot invoke {role}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{role} failed ({}; compiler invariant or toolchain error):\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(output)
+}
+
+pub struct Tools {
+    directory: Option<OsString>,
+}
+
+impl Tools {
+    pub fn discover() -> Result<Self, String> {
+        if let Some(directory) = std::env::var_os("LLVM_BIN_DIR") {
+            return Self {
+                directory: Some(directory),
+            }
+            .validated();
+        }
+        let path = Self { directory: None }.validated();
+        if cfg!(target_os = "macos") && path.is_err() {
+            Self {
+                directory: Some("/opt/homebrew/opt/llvm@23/bin".into()),
+            }
+            .validated()
+            .map_err(|brew| format!("{}; Homebrew fallback: {brew}", path.err().unwrap()))
+        } else {
+            path
+        }
+    }
+
+    fn validated(self) -> Result<Self, String> {
+        // Matching tools avoid dialect/bitcode readers from different installs.
+        // LLVM 23 is the qualified toolchain, not a language-version boundary.
+        for name in ["mlir-opt", "mlir-translate", "llvm-link", "opt", "clang"] {
+            let output = execute(self.command(name).arg("--version"), name)?;
+            let version = String::from_utf8_lossy(&output.stdout);
+            if !version.lines().any(|line| {
+                line.split_once("version ")
+                    .is_some_and(|(_, value)| value.starts_with("23."))
+            }) {
+                return Err(format!(
+                    "{name} requires LLVM 23; select its tool directory with LLVM_BIN_DIR"
+                ));
+            }
+        }
+        Ok(self)
+    }
+
+    fn command(&self, name: &str) -> Command {
+        match &self.directory {
+            Some(directory) => Command::new(Path::new(directory).join(name)),
+            None => Command::new(name),
+        }
+    }
+}
+
+fn native_error(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new("V0606", DiagClass::ToolchainTargetFailure, message)
+}
+
+fn staging(parent: &Path) -> DiagnosticResult<TempDir> {
+    TempDir::new(parent).map_err(|error| {
+        native_error(format!(
+            "cannot stage native output in {}: {error}",
+            parent.display()
+        ))
+    })
+}
+
+fn native(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    entry: mlir::Entry<'_>,
+    directory: &Path,
+) -> DiagnosticResult<PathBuf> {
+    let runtime = prepare_runtime(include_str!("runtime.rs")).map_err(native_error)?;
+    let library = matches!(entry, mlir::Entry::Library);
+    let text = mlir::lower(
+        program,
+        sources,
+        entry,
+        runtime.triple(),
+        runtime.data_layout(),
+    )
+    .ok_or_else(|| {
+        Diagnostic::new(
+            "V0607",
+            DiagClass::ImplementationLimit,
+            "native layout exceeds the addressable object size",
+        )
+    })?;
+    compile_mlir(&runtime, &text, libraries, directory, library).map_err(native_error)
+}
+
+pub fn build(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    output: &Path,
+) -> DiagnosticResult<()> {
+    let parent = output
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)
+        .map_err(|error| native_error(format!("cannot create {}: {error}", parent.display())))?;
+    let directory = staging(parent)?;
+    let entry = program
+        .entry
+        .map_or(mlir::Entry::Library, mlir::Entry::Executable);
+    let staged = native(program, sources, libraries, entry, directory.path())?;
+    fs::rename(staged, output).map_err(|error| {
+        native_error(format!(
+            "cannot install native output {}: {error}",
+            output.display()
+        ))
+    })
+}
+
+pub fn run(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    arguments: &[OsString],
+) -> DiagnosticResult<u8> {
+    let entry = program.entry.ok_or_else(|| {
+        Diagnostic::invalid("V0602", "run requires an executable entry module with main")
+    })?;
+    let directory = staging(&std::env::temp_dir())?;
+    let executable = native(
+        program,
+        sources,
+        libraries,
+        mlir::Entry::Executable(entry),
+        directory.path(),
+    )?;
+    let status = Command::new(executable)
+        .args(arguments)
+        .status()
+        .map_err(|error| native_error(format!("cannot run native executable: {error}")))?;
+    Ok(exit_code(status))
+}
+
+fn exit_code(status: ExitStatus) -> u8 {
+    if let Some(code) = status.code() {
+        return code as u8;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return (128 + signal) as u8;
+        }
+    }
+    1
+}
+
+#[derive(Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+enum Event<'a> {
+    TestResult {
+        schema_version: u8,
+        id: &'a str,
+        status: &'a str,
+        duration_ms: u128,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<&'a str>,
+        stdout_b64: String,
+        stderr_b64: String,
+    },
+    Summary {
+        schema_version: u8,
+        passed: usize,
+        failed: usize,
+        trapped: usize,
+        duration_ms: u128,
+    },
+}
+
+fn confirmation(path: &Path) -> Option<Option<String>> {
+    let record = fs::read(path).ok()?;
+    let record = record.strip_prefix(b"VERO\x01")?;
+    let (status, record) = record.split_first_chunk::<4>()?;
+    let (len, payload) = record.split_first_chunk::<8>()?;
+    if u64::from_le_bytes(*len) != payload.len() as u64 {
+        return None;
+    }
+    match i32::from_le_bytes(*status) {
+        0 if payload.is_empty() => Some(None),
+        1 => Some(Some(std::str::from_utf8(payload).ok()?.into())),
+        _ => None,
+    }
+}
+
+fn trap_message(output: &Output) -> String {
+    let errors = String::from_utf8_lossy(&output.stderr);
+    if let Some(line) = errors.lines().rev().find(|line| line.contains(": trap: ")) {
+        return line.into();
+    }
+    let notice = format!(
+        "child exited before harness confirmation ({})",
+        output.status
+    );
+    if errors.trim_end().is_empty() {
+        notice
+    } else {
+        format!("{notice}\n{}", errors.trim_end())
+    }
+}
+
+pub fn test(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    selected: &[PathBuf],
+    filter: Option<&str>,
+    json: bool,
+) -> DiagnosticResult<u8> {
+    let tests = program
+        .tests
+        .iter()
+        .enumerate()
+        .filter_map(|(index, case)| {
+            let in_module = program.modules.iter().any(|module| {
+                selected.contains(&module.path) && module.files.contains(&case.span.file)
+            });
+            (in_module
+                && filter.is_none_or(|needle| {
+                    case.id_json.contains(needle) || case.name.contains(needle)
+                }))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    let directory = staging(&std::env::temp_dir())?;
+    let harness = native(
+        program,
+        sources,
+        libraries,
+        mlir::Entry::Tests(&tests),
+        directory.path(),
+    )?;
+    let started = Instant::now();
+    let (mut passed, mut failed, mut trapped) = (0, 0, 0);
+    for (index, test) in tests.into_iter().enumerate() {
+        let case = &program.tests[test];
+        let path = directory.path().join(format!("confirm-{index}"));
+        let start = Instant::now();
+        let output = Command::new(&harness)
+            .env("VERO_TEST_INDEX", index.to_string())
+            .env("VERO_TEST_CONFIRM_PATH", &path)
+            .output()
+            .map_err(|error| native_error(format!("cannot run test {}: {error}", case.id_json)))?;
+        let duration_ms = start.elapsed().as_millis();
+        let (status, error) = match confirmation(&path).filter(|_| output.status.code().is_some()) {
+            Some(None) if output.status.success() => {
+                passed += 1;
+                ("pass", None)
+            }
+            Some(Some(error)) => {
+                failed += 1;
+                ("fail", Some(error))
+            }
+            _ => {
+                trapped += 1;
+                ("trap", Some(trap_message(&output)))
+            }
+        };
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string(&Event::TestResult {
+                    schema_version: 1,
+                    id: &case.id_json,
+                    status,
+                    duration_ms,
+                    error: error.as_deref(),
+                    stdout_b64: base64_encode(&output.stdout),
+                    stderr_b64: base64_encode(&output.stderr),
+                })
+                .expect("test event serializes")
+            );
+        } else {
+            println!("{status} {} ({duration_ms} ms)", case.id_json);
+            if let Some(error) = error {
+                println!("  {error}");
+            }
+        }
+    }
+    let duration_ms = started.elapsed().as_millis();
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&Event::Summary {
+                schema_version: 1,
+                passed,
+                failed,
+                trapped,
+                duration_ms,
+            })
+            .expect("summary serializes")
+        );
+    } else {
+        println!("{passed} passed, {failed} failed, {trapped} trapped ({duration_ms} ms)");
+    }
+    Ok(u8::from(failed + trapped != 0))
+}

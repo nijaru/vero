@@ -1,5 +1,7 @@
 # Tests
 
+> The paused V1 test sources are preserved in Git history at `3eebd3b`.
+
 The Rust frontend uses Rust's test harness. Language programs belong in readable
 `.vro` fixtures when they need a substantial body or multiple modules; small
 accept/reject tables and generated boundary cases can remain beside their assertions.

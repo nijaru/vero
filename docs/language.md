@@ -1,6 +1,7 @@
 # Implemented language subset
 
 > **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
+> V1 sources are preserved in Git history at `3eebd3b`.
 
 This reference describes the implemented subset of the V1 prototype.
 [V1 conformance](conformance.md) records qualified source and platform checkpoints.
@@ -692,7 +693,7 @@ item, leaving the pool empty. An explicit release of a borrowed buffer ends the
 lease on the pool, but the pool still retains the backing loan. Dropping the
 lease without release destroys the item and leaves the pool empty.
 The standalone Result-based control covers checkout, shared and exclusive
-getters, explicit release, and detachment. The [resident-lending fixture](../tests/fixtures/resident_pool.vro)
+getters, explicit release, and detachment. The resident-lending fixture (`tests/fixtures/resident_pool.vro`)
 keeps each item in its pool throughout checkout. Its lease owns only an
 exclusive reference to that pool. Opaque choice or disposal can end the
 lease without returning an item or retargeting its backing loan. Finite
@@ -708,7 +709,7 @@ the leases explicitly. A named call of that shape can preserve known List order
 for up to two members when the interface conserves the whole owner. A
 `List[T] -> List[T]` interface does not conserve a particular list or its
 membership. The pools still retain the original backing loans.
-The [current-spelling Option-based Pool/Lease](../tests/fixtures/option_resources/pool.vro)
+The current-spelling Option-based Pool/Lease (`tests/fixtures/option_resources/pool.vro`)
 also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters,
 explicit release of ready borrowed resources, recheckout with mutations preserved,
 and detachment that leaves the pool empty. Affine payloads with nonstatic keys are destroyed once.
@@ -741,7 +742,7 @@ A generic free function can recursively reborrow a single `mut Slice[T]` or
 The other arguments can be scalars or function pointers that take scalars or
 shared references to `T` and return a nongeneric, loan-free value. The recursive
 function's result must also be nongeneric and loan-free (for example,
-`Result[void, IoError]`). The [quicksort fixture](../tests/fixtures/collections/recursive_quicksort.vro)
+`Result[void, IoError]`). The quicksort fixture (`tests/fixtures/collections/recursive_quicksort.vro`)
 sorts affine rows by recursing on a split slice. A returning call, including one
 that returns `Err`, leaves the original caller storage usable with its current
 contents. The checker preserves loans and does not assume which elements remain,
@@ -1188,17 +1189,17 @@ owner directly or in a record alongside borrow-free fields without custom Drop,
 such as an owned `Bytes` buffer. Result and nominal enum cases may carry
 different generic owners, including in nested cases, as long as at most one
 generic owner is present at a time. See the
-[staged loader](../tests/fixtures/result_recovery/load_error.vro).
+staged loader (`tests/fixtures/result_recovery/load_error.vro`).
 A helper can also match a returned Result by value and wrap each arm’s
 whole owner in a record without custom Drop. Such a wrapper preserves the tag
 and can add scalar literal metadata, as in `Refused[T]`. A fixed
-[generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) can also
+generic row step (`tests/fixtures/result_recovery/row_step/fold.vro`) can also
 pass one of three owned `T` inputs to a unary policy and return the selected
 payload alongside the other two owners in either arm. The checker does not
 infer which input or result field has which role from the helper body.
 The result can carry a loan from a differently typed input, or be a fresh owner
 with no input loans. The checker uses the instantiated callback contract, not the
-selected target's body. See the [generic retry example](../tests/fixtures/result_recovery/row_step/generic_retry_main.vro).
+selected target's body. See the generic retry example (`tests/fixtures/result_recovery/row_step/generic_retry_main.vro`).
 
 T010 still identifies unsupported opaque producers, writable opaque families,
 repeated descriptor outputs or writable slots, and nested contracts that depend
@@ -1252,7 +1253,7 @@ A record or enum with a public inherent receiver method named `call` can be
 invoked directly: `budget(work)` uses the same receiver acquisition, argument
 labels and defaults as `budget.call(work)`. It does not turn the receiver into
 a function pointer. A private method, trait method, or associated function
-without a receiver does not enable this syntax. The [budget fixture](../tests/fixtures/nominal_callables/budget.vro)
+without a receiver does not enable this syntax. The budget fixture (`tests/fixtures/nominal_callables/budget.vro`)
 shows an exclusive receiver, an error carrying the refused owner, and cleanup
 when a later argument exits with `?` before invocation.
 
@@ -1568,8 +1569,8 @@ such as `Iterator.Item` in `Option[Self.Item]`, must be Sized throughout the
 implementation's domain. Merely borrowing a member does not require it to be
 Sized. Text and JSON declaration inspection include declared associated bounds.
 
-[An owning seed](../tests/fixtures/traits/once/conversion.vro) converts an
-affine item into a cursor. [A document selection](../tests/fixtures/text/parsed_reload/conversion.vro)
+An owning seed (`tests/fixtures/traits/once/conversion.vro`) converts an
+affine item into a cursor. A document selection (`tests/fixtures/text/parsed_reload/conversion.vro`)
 transfers a cursor with its document origin. Both implement the traits from
 `std.iter`. An explicit `into_iter` call is an ordinary consuming trait call,
 not an implicit conversion.
@@ -1634,10 +1635,10 @@ argument's referent is `Self`; `Iterator.next(mut link)` can therefore select
 In contrast, `link.next()` can reborrow the cursor through an immutable
 reference binding without borrowing the binding itself.
 
-The [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) calls
+The row cursor (`tests/fixtures/text/parsed_reload/row_cursor.vro`) calls
 `Iterator.next` from another module. Its [implementation](../examples/text-records/document/lib.vro)
 sets `Item` to `RowView[origin doc]` without tying that origin to the fresh
-exclusive receiver. The [owned cursor](../tests/fixtures/traits/once/main.vro) uses
+exclusive receiver. The owned cursor (`tests/fixtures/traits/once/main.vro`) uses
 `impl[T] Iterator for Once[T]` with `Item = T`. Both a direct call and an extracted
 `pull[T](cursor: mut Once[T])` can transfer an affine item carrying its own loan.
 The helper knows the nominal head `Once`; it does not need to know `T`.
@@ -1670,11 +1671,11 @@ bound; in a local type annotation, `type[I as Trait].Item` names it explicitly.
 A helper can infer the same equation from the caller's bound and a separately
 determined subject. These body-only uses add no call arguments or inference
 requirements. They cannot make an unsized member storable by value. The
-[local projection fixture](../tests/fixtures/traits/local_projection/helpers.vro)
+local projection fixture (`tests/fixtures/traits/local_projection/helpers.vro`)
 exercises an unsized phantom argument, a callback body, and
 `I.Iter.Item = I.Item` from the `IntoIterator` bound. A bound does not by itself
 admit all operations on a projected type.
-The [affine relay](../tests/fixtures/traits/projection/main.vro) transfers an item
+The affine relay (`tests/fixtures/traits/projection/main.vro`) transfers an item
 carrying a loan without changing when the caller may mutate its backing storage.
 
 A generic body can call a requirement with a shared `ref Self` receiver.
@@ -1686,9 +1687,9 @@ not cover requirements that could supply the view from the receiver.
 
 Names and defaults come from the requirement. Arguments are prepared in written
 order, and an argument that exits cancels the call. The
-[weighting helper](../tests/fixtures/traits/bound_shared/measure.vro) composes
+weighting helper (`tests/fixtures/traits/bound_shared/measure.vro`) composes
 calls and can itself be called from another generic function or through a fixed
-function pointer. The [borrowed error example](../tests/fixtures/traits/bound_shared/borrowed_error.vro)
+function pointer. The borrowed error example (`tests/fixtures/traits/bound_shared/borrowed_error.vro`)
 uses `?` between two bound calls. An application such as
 `rule.trim[origin data](input, hint)` supplies written method origins; receiver
 and other elided origins are still inferred. Exclusive inputs and associated
@@ -1756,8 +1757,8 @@ supply the condition; propagating its `None` with `?` must precede the step.
 The relay cannot unpack or discard the step result, use the receiver separately,
 or step in a loop. A named call must fix an implementation; it
 checks both the yielded item's loans and continuing cursor storage. The
-[owning cursor](../tests/fixtures/traits/once/main.vro) and
-[document cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro) exercise
+owning cursor (`tests/fixtures/traits/once/main.vro`) and
+document cursor (`tests/fixtures/text/parsed_reload/row_cursor.vro`) exercise
 these rules with the standard `Iterator`; the same step shape also works
 with a user-defined trait.
 
@@ -2093,8 +2094,8 @@ the same rules as `while`.
 
 The applicable implementations are selected statically. An inherent method
 or an unrelated trait with the same name does not change the protocol. No
-import is needed at the loop site. See the [owning loop](../tests/fixtures/traits/once/for_loop.vro)
-and [document loop](../tests/fixtures/text/parsed_reload/for_loop.vro).
+import is needed at the loop site. See the owning loop (`tests/fixtures/traits/once/for_loop.vro`)
+and document loop (`tests/fixtures/text/parsed_reload/for_loop.vro`).
 
 Use `for item in list` to consume a `List[T]` and take ownership of each element
 in index order. The cursor takes over the list allocation without allocating or
@@ -2108,7 +2109,7 @@ Use `for item in list.view()` to walk a shared slice in index order.
 `ref[data] Slice[T]` yields `ref[data] T` without copying or moving elements.
 Each reference can outlive the cursor and retains the slice's backing loan
 until its last use. The [histogram caller](../examples/pgm-inspect/README.md)
-uses this directly. The [affine-element example](../tests/fixtures/traits/shared_elements.vro)
+uses this directly. The affine-element example (`tests/fixtures/traits/shared_elements.vro`)
 shows the equivalent explicit `iter.elements` adapter.
 
 Use `for item in list.view_mut()` to edit elements in order. A
@@ -2116,7 +2117,7 @@ Use `for item in list.view_mut()` to edit elements in order. A
 only the unvisited suffix and does not own any elements. You can keep items
 across steps or return one from the loop. Ending the cursor does not end those
 loans: removing elements or growing the list still conflicts while a yielded
-reference is live. See the [mutable row example](../tests/fixtures/traits/mutable_elements.vro).
+reference is live. See the mutable row example (`tests/fixtures/traits/mutable_elements.vro`).
 
 Use `for item in mut cursor` to step a known cursor without consuming it.
 When the loop exits, it drops the temporary reference, not the cursor or its
@@ -2421,7 +2422,7 @@ offsets, capacity requests, argument indexes and file limits use int, with no im
 conversion to or from fixed-width integers. [search.vro](../examples/basics/search.vro)
 calls a generic shared-Slice lower-bound module with native int arithmetic and a
 comparator function pointer, without boundary conversions. Its int caller and the
-[affine borrowed-row caller](../tests/fixtures/shared_search/main.vro) use the same
+affine borrowed-row caller (`tests/fixtures/shared_search/main.vro`) use the same
 algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
 [sort.vro](../examples/basics/sort.vro) adds a bounded stable mutable route using
 an indirect comparator with a concrete error and `Slice.swap`. The comparator's
@@ -2630,7 +2631,7 @@ its actual error and backing, not a loan of the formatted value. This route
 requires the same finite projected writer layout as generic `Write`. The
 receiver may be loan-free or a concrete nominal value whose only loans are
 byte or text views with origins independent of the writer. This does not require
-Copy: a [row with an owned buffer and a borrowed label](../tests/fixtures/traits/generic_debug_affine_row.vro)
+Copy: a row with an owned buffer and a borrowed label (`tests/fixtures/traits/generic_debug_affine_row.vro`)
 can use its buffer after refusal, then run its destructor before releasing the
 label's backing. The [summary example](../examples/basics/debug_summary.vro)
 uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
@@ -2648,7 +2649,7 @@ writer without requiring Copy. Alongside loan-free elements, direct calls
 can handle a closed report whose stored loans are all byte or text views.
 This path requires independent, implicit receiver and writer origins; it
 does not admit embedded exclusive references or pointer formation with a
-borrowed report. The [borrowed report control](../tests/fixtures/traits/generic_debug_borrowed_report.vro)
+borrowed report. The borrowed report control (`tests/fixtures/traits/generic_debug_borrowed_report.vro`)
 shows that a refusal stops the traversal without consuming a row or
 retaining its input loan. If the writer also borrows the row's backing,
 that writer loan still prevents early reuse.
@@ -2812,14 +2813,14 @@ call get_mut. Ordinary associated paths also work. Function values such as
 the receiver anew on each call. You can omit the element type (`List.get_mut`)
 when a call or annotation determines it.
 
-The [imported generic cursor](../tests/fixtures/lookup/cursor.vro) composes Option,
+The imported generic cursor (`tests/fixtures/lookup/cursor.vro`) composes Option,
 replace, matching, split_at_mut and get_mut. It takes out its ready remainder,
 reinstalls only the tail, and can return successive exclusive elements while earlier
 ones remain live. Native callers cover affine Drop, nonstatic shared/exclusive-reference
 rows, logical ZSTs, empty never slices and tuple elements. This is an ordinary helper,
 not an Iterator trait or for-loop implementation.
 
-The [imported nested Link helper](../tests/fixtures/lookup/nested.vro) replaces a
+The imported nested Link helper (`tests/fixtures/lookup/nested.vro`) replaces a
 stored exclusive descriptor with a ready spare and lends from the displaced value.
 Its caller retains successive results with nonstatic shared/exclusive fields, also
 through a same-interface helper that swaps inner descriptors. The actual old inner
@@ -3053,7 +3054,7 @@ stay in place, or `compact` for an independent copy of an owning span when the o
 allocation must be released or reused. Even a unique partial range cannot
 recover the original Bytes.
 
-The [parsed reload fixture](../tests/fixtures/text/parsed_reload/main.vro)
+The parsed reload fixture (`tests/fixtures/text/parsed_reload/main.vro`)
 combines these operations in an ordinary library record. It validates and
 parses incoming `Bytes` into a `TextBuilder` and a `List` of offsets before
 `replace` publishes the document. The old view can stay usable through
@@ -3064,7 +3065,7 @@ replacement the independent `Text.from_view` cache stays live through recovery
 and reuse of the old buffer. This uses indexed metadata lookup, not the
 iterator, observer, or writer routes in the full text-records specimen.
 
-The same module's [row cursor](../tests/fixtures/text/parsed_reload/row_cursor.vro)
+The same module's row cursor (`tests/fixtures/text/parsed_reload/row_cursor.vro`)
 uses `Iterator.next` with an exclusive receiver and a separate `origin doc` for
 its result. Successive calls return key/value views in input order, followed by
 `None` at exhaustion. Both rows can outlive the cursor block or the helper that
