@@ -14,7 +14,7 @@ pub(super) fn check(
     from: &[usize],
     ret: Type,
     err: Option<Type>,
-    accessor: Option<CheckedAccessor>,
+    accessor: Option<(FnId, CheckedAccessor)>,
     source: &ast::Block,
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
     let mut body = Body {
@@ -34,8 +34,8 @@ pub(super) fn check(
         next_defer: 0,
         in_defer: false,
         accessor,
-        yield_sites: Vec::new(),
-        in_projection: false,
+        yield_sites: BTreeMap::new(),
+        receiver_projections: BTreeSet::new(),
         guard_bindings: BTreeSet::new(),
         outer_count: None,
     };
@@ -44,13 +44,10 @@ pub(super) fn check(
     }
     let mut block = body.block(source, Some(&ret), true)?;
     if body.accessor.is_some() {
-        let found = check_yield_shape(&block, None)?;
-        if let Some(&span) = body.yield_sites.iter().find(|&&span| Some(span) != found) {
-            return Err(unsupported(
-                span,
-                "yield outside a structured accessor block (one yield site required)",
-            ));
+        YieldShape {
+            unvisited: body.yield_sites,
         }
+        .check(&block)?;
     }
     let exit = if body.err.is_some() {
         Exit::ReturnOk
@@ -70,70 +67,103 @@ pub(super) fn check(
     Ok((body.locals, block))
 }
 
-// Only statement-position blocks and ordinary conditionals may contain
-// the suspension. From that point to activation exit, only registering
-// deferred actions and leaving lexical scopes is supported.
-fn check_yield_shape(block: &CheckedBlock, prior: Option<Span>) -> Result<Option<Span>> {
-    fn in_expr(expr: &CheckedExpr, prior: Option<Span>) -> Result<Option<Span>> {
-        match &expr.kind {
-            C::Block(block) => check_yield_shape(block, prior),
-            C::If(condition, body, otherwise, _)
-                if matches!(condition.as_ref(), CheckedCondition::Value(_)) =>
-            {
-                let yes = check_yield_shape(body, prior)?;
-                let no = otherwise
-                    .as_ref()
-                    .map(|e| in_expr(e, prior))
-                    .transpose()?
-                    .flatten();
-                Ok(yes.or(no))
-            }
-            _ => Ok(None),
+// A marker denotes a path that can fall through having yielded. A return
+// kills that path; a loop back edge must never be reached with a marker.
+// Yields in value operands (and other unhandled shapes) are not continuations.
+struct YieldShape {
+    unvisited: BTreeMap<ExprId, Span>,
+}
+
+impl YieldShape {
+    fn check(mut self, block: &CheckedBlock) -> Result<()> {
+        self.block(block, None)?;
+        if let Some((_, &span)) = self.unvisited.first_key_value() {
+            return Err(unsupported(
+                span,
+                "yield outside a structured accessor block",
+            ));
         }
+        Ok(())
     }
+
     fn post_yield(span: Span, first: Span) -> Diagnostic {
         let mut error = unsupported(
             span,
-            "accessor resumption other than cleanup (only defer after yield)",
+            "accessor resumption other than cleanup (only defer or return after yield)",
         );
         error.related.push((first, "accessor suspends here".into()));
         error
     }
-    let mut site = prior;
-    for stmt in &block.statements {
-        match stmt {
-            CheckedStmt::Yield(value) => {
-                if let Some(first) = site {
-                    let mut error =
-                        invalid(value.span, "accessor can yield a second time on this path");
-                    error.related.push((first, "first yield is here".into()));
-                    return Err(error);
-                }
-                site = Some(value.span);
+
+    fn expr(&mut self, expr: &CheckedExpr, prior: Option<Span>) -> Result<Option<Span>> {
+        if matches!(
+            expr.kind,
+            C::Transfer {
+                exit: Exit::Return,
+                value: None,
+                ..
             }
-            CheckedStmt::Defer(..) => {}
-            CheckedStmt::Expression(expr) => {
-                let found = in_expr(expr, site)?;
-                if let Some(first) = site {
-                    return Err(post_yield(expr.span, first));
-                }
-                site = found;
+        ) {
+            return Ok(None);
+        }
+        let site = match &expr.kind {
+            C::Block(block) => self.block(block, prior)?,
+            C::If(_, body, otherwise, _)
+            | C::WithProjection {
+                body, otherwise, ..
+            } => {
+                let yes = self.block(body, prior)?;
+                let no = otherwise
+                    .as_ref()
+                    .map(|e| self.expr(e, prior))
+                    .transpose()?
+                    .flatten();
+                yes.or(no)
             }
-            CheckedStmt::Bind { value, .. } | CheckedStmt::Assign { value, .. } => {
-                if let Some(first) = site {
-                    return Err(post_yield(value.span, first));
+            C::Loop(_, head, body, _) if !matches!(head.as_ref(), CheckedLoopHead::Loop) => {
+                if let Some(first) = self.block(body, prior)? {
+                    return Err(invalid(
+                        first,
+                        "accessor can yield a second time on a loop back edge",
+                    ));
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(first) = prior {
+            return Err(Self::post_yield(expr.span, first));
+        }
+        Ok(site)
+    }
+
+    fn block(&mut self, block: &CheckedBlock, mut site: Option<Span>) -> Result<Option<Span>> {
+        for stmt in &block.statements {
+            match stmt {
+                CheckedStmt::Yield(value) => {
+                    self.unvisited.remove(&value.id);
+                    if let Some(first) = site {
+                        let mut error =
+                            invalid(value.span, "accessor can yield a second time on this path");
+                        error.related.push((first, "first yield is here".into()));
+                        return Err(error);
+                    }
+                    site = Some(value.span);
+                }
+                CheckedStmt::Defer(..) => {}
+                CheckedStmt::Expression(expr) => site = self.expr(expr, site)?,
+                CheckedStmt::Bind { value, .. } | CheckedStmt::Assign { value, .. } => {
+                    if let Some(first) = site {
+                        return Err(Self::post_yield(value.span, first));
+                    }
                 }
             }
         }
-    }
-    if let Some(tail) = &block.tail {
-        let found = in_expr(tail, site)?;
-        if let Some(first) = site {
-            return Err(post_yield(tail.span, first));
+        if let Some(tail) = &block.tail {
+            site = self.expr(tail, site)?;
         }
-        site = found;
+        Ok(if block.ty == Type::Never { None } else { site })
     }
-    Ok(site.filter(|&yielded| Some(yielded) != prior))
 }
 
 struct LoopContext {
@@ -160,9 +190,9 @@ struct Body<'a, 'h> {
     next_loop: usize,
     next_defer: usize,
     in_defer: bool,
-    accessor: Option<CheckedAccessor>,
-    yield_sites: Vec<Span>,
-    in_projection: bool,
+    accessor: Option<(FnId, CheckedAccessor)>,
+    yield_sites: BTreeMap<ExprId, Span>,
+    receiver_projections: BTreeSet<LocalId>,
     guard_bindings: BTreeSet<LocalId>,
     outer_count: Option<usize>,
 }
@@ -1186,7 +1216,7 @@ impl Body<'_, '_> {
 
     fn yield_place(&mut self, source: &ast::Expr, span: Span) -> Result<CheckedStmt> {
         self.ensure_transfer(span)?;
-        let contract = self
+        let (_, contract) = self
             .accessor
             .clone()
             .ok_or_else(|| invalid(span, "yield requires an accessor"))?;
@@ -1202,20 +1232,13 @@ impl Body<'_, '_> {
         let mut value = self.expr(source, Some(&contract.ty))?;
         let place = value
             .place()
-            .filter(|p| p.root == LocalId(0))
+            .filter(|p| p.root == LocalId(0) || self.receiver_projections.contains(&p.root))
             .ok_or_else(|| {
                 invalid(
                     value.span,
                     "yield must lend a direct place in the receiver footprint",
                 )
             })?;
-        if place
-            .projections
-            .iter()
-            .any(|p| !matches!(p, Projection::Field(_)))
-        {
-            return Err(unsupported(value.span, "indexed accessor yield places"));
-        }
         if contract.intent == ProjectionIntent::Mut {
             self.writable(place)?;
         }
@@ -1223,15 +1246,15 @@ impl Body<'_, '_> {
             ProjectionIntent::Read => Acquisition::Read,
             ProjectionIntent::Mut => Acquisition::Mut,
         });
-        self.yield_sites.push(value.span);
+        self.yield_sites.insert(value.id, value.span);
         Ok(CheckedStmt::Yield(value))
     }
 
     fn projection_if(
         &mut self,
         accessor: FnId,
-        receiver: CheckedExpr,
-        args: &[ast::Argument],
+        type_args: Vec<Type>,
+        args: Vec<CheckedArgument>,
         span: Span,
         projection: ProjectionUse<'_>,
     ) -> Result<C> {
@@ -1240,17 +1263,14 @@ impl Body<'_, '_> {
             body,
             otherwise,
         } = projection;
-        let function = &self.program().functions[accessor.0];
-        let contract = function.accessor.as_ref().unwrap();
-        if self.in_projection || self.accessor.is_some() || self.in_defer {
-            return Err(unsupported(
-                span,
-                "nested accessor continuations or projections in defer",
-            ));
+        let contract = self.program().functions[accessor.0]
+            .accessor
+            .as_ref()
+            .unwrap();
+        if self.in_defer {
+            return Err(unsupported(span, "accessor projections in defer"));
         }
-        if !args.is_empty() {
-            return Err(invalid(span, "incorrect number of accessor arguments"));
-        }
+        let receiver = &args[0].value;
         let Some(place) = receiver.place() else {
             return Err(unsupported(
                 receiver.span,
@@ -1268,12 +1288,24 @@ impl Body<'_, '_> {
                 "accessor receivers through aliases or indices",
             ));
         }
-        let acquisition = if function.params[0].intent == ParamIntent::Mut {
-            self.writable(place)?;
-            Acquisition::Mut
-        } else {
-            Acquisition::Read
-        };
+        let forwards_receiver = self.accessor.is_some() && place.root == LocalId(0);
+        let ty =
+            contract
+                .ty
+                .substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+        self.checker.check_view_storage(&ty, &self.env, span)?;
+        for arg in &args {
+            self.checker
+                .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
+        }
+        if ty.is_view_in(self.program(), &self.env.generics)
+            || receiver.ty.is_view_in(self.program(), &self.env.generics)
+        {
+            return Err(unsupported(
+                span,
+                "accessors with view-bearing receivers or yielded types",
+            ));
+        }
         let (pattern, mutable) = match &pattern.kind {
             P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
             _ => (pattern, false),
@@ -1300,13 +1332,21 @@ impl Body<'_, '_> {
                 "projection binding intent does not match the accessor result",
             ));
         }
-        let ty = contract.ty.clone();
+        if let Some((caller, _)) = self.accessor {
+            self.checker
+                .accessor_calls
+                .entry(caller)
+                .or_default()
+                .push((accessor, span));
+        }
         self.scopes.push(BTreeMap::new());
         let binding = self.local(name, ty, mutable, pattern.span);
         self.locals[binding.0].borrowed = true;
-        self.in_projection = true;
+        if forwards_receiver {
+            self.receiver_projections.insert(binding);
+        }
         let body = self.block(body, Some(&Type::Void), true)?;
-        self.in_projection = false;
+        self.receiver_projections.remove(&binding);
         self.scopes.pop();
         let otherwise = otherwise
             .map(|e| self.value(e, Some(&Type::Void)))
@@ -1314,8 +1354,8 @@ impl Body<'_, '_> {
             .map(Box::new);
         Ok(C::WithProjection {
             accessor,
-            receiver: Box::new(receiver),
-            acquisition,
+            type_args,
+            args,
             binding,
             body,
             otherwise,
@@ -2141,8 +2181,8 @@ impl Body<'_, '_> {
             next_defer: 0,
             in_defer: false,
             accessor: None,
-            yield_sites: Vec::new(),
-            in_projection: false,
+            yield_sites: BTreeMap::new(),
+            receiver_projections: BTreeSet::new(),
             guard_bindings: self.guard_bindings.clone(),
             outer_count: Some(outer_count),
         };
@@ -2547,14 +2587,17 @@ impl Body<'_, '_> {
                                 if let Some(projection) = projection
                                     && self.program().functions[id.0].accessor.is_some()
                                 {
-                                    if explicit_fn_args.is_some() {
-                                        return Err(unsupported(
-                                            span,
-                                            "explicit specialization of accessors",
-                                        ));
-                                    }
+                                    let (_, type_args, args) = self.function_arguments(
+                                        id,
+                                        impl_subst,
+                                        Some(base),
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        None,
+                                        span,
+                                    )?;
                                     let kind =
-                                        self.projection_if(id, base, args, span, projection)?;
+                                        self.projection_if(id, type_args, args, span, projection)?;
                                     return Ok(self.node(span, Type::Void, kind));
                                 }
                                 self.function_call_with_impl_subst(
@@ -3151,13 +3194,36 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
-        let f = self.program().functions[id.0].clone();
-        if f.accessor.is_some() {
+        if self.program().functions[id.0].accessor.is_some() {
             return Err(invalid(
                 span,
                 "an accessor must be invoked by a yielding if let",
             ));
         }
+        let (ret, type_args, args) = self.function_arguments(
+            id,
+            impl_bindings,
+            receiver,
+            explicit_type_args,
+            args,
+            expected,
+            span,
+        )?;
+        Ok((ret, C::Call(CallTarget::Function(id, type_args), args)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn function_arguments(
+        &mut self,
+        id: FnId,
+        impl_bindings: Vec<Option<Type>>,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
+        let f = self.program().functions[id.0].clone();
         let total_generics = f.generics.params.len();
         let mut solved: Vec<Option<Type>> = vec![None; total_generics];
         for (i, b) in impl_bindings.into_iter().enumerate() {
@@ -3328,10 +3394,7 @@ impl Body<'_, '_> {
             &self.env.generics,
             &type_args,
         );
-        Ok((
-            ret_ty,
-            C::Call(CallTarget::Function(id, type_args), checked),
-        ))
+        Ok((ret_ty, type_args, checked))
     }
 
     fn argument_hint(

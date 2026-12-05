@@ -664,6 +664,20 @@ impl Specializer<'_> {
         self.request_shaped_fn(function, type_args, shapes)
     }
 
+    fn lower_arguments(
+        &mut self,
+        args: &[CheckedArgument],
+        src_subst: &[Type],
+    ) -> Vec<CheckedArgument> {
+        args.iter()
+            .map(|a| CheckedArgument {
+                parameter: a.parameter,
+                acquisition: a.acquisition,
+                value: self.lower_expr(&a.value, src_subst),
+            })
+            .collect()
+    }
+
     fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
         if matches!(expr.ty, Type::Callable(_)) {
             let CheckedExprKind::Place(place) = &expr.kind else {
@@ -752,14 +766,7 @@ impl Specializer<'_> {
                 self.lower_projection(proj, src_subst),
             ),
             CheckedExprKind::Call(target, args) => {
-                let lowered_args: Vec<CheckedArgument> = args
-                    .iter()
-                    .map(|a| CheckedArgument {
-                        parameter: a.parameter,
-                        acquisition: a.acquisition,
-                        value: self.lower_expr(&a.value, src_subst),
-                    })
-                    .collect();
+                let lowered_args = self.lower_arguments(args, src_subst);
                 let prev = self.call_site.replace(expr.span);
                 let mono_target = match target {
                     CallTarget::Function(fn_id, call_args) => {
@@ -884,21 +891,31 @@ impl Specializer<'_> {
             ),
             CheckedExprKind::WithProjection {
                 accessor,
-                receiver,
-                acquisition,
+                type_args,
+                args,
                 binding,
                 body,
                 otherwise,
-            } => CheckedExprKind::WithProjection {
-                accessor: self.request_fn(*accessor, Vec::new()),
-                receiver: Box::new(self.lower_expr(receiver, src_subst)),
-                acquisition: *acquisition,
-                binding: *binding,
-                body: self.lower_block(body, src_subst),
-                otherwise: otherwise
-                    .as_ref()
-                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
-            },
+            } => {
+                let lowered_args = self.lower_arguments(args, src_subst);
+                let prev = self.call_site.replace(expr.span);
+                let type_args = type_args
+                    .iter()
+                    .map(|t| self.concrete(t, src_subst))
+                    .collect();
+                let accessor = self.request_call_instance(*accessor, type_args, args, src_subst);
+                self.call_site = prev;
+                CheckedExprKind::WithProjection {
+                    accessor,
+                    type_args: Vec::new(),
+                    args: lowered_args,
+                    binding: *binding,
+                    body: self.lower_block(body, src_subst),
+                    otherwise: otherwise
+                        .as_ref()
+                        .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                }
+            }
             CheckedExprKind::Match(scrutinee, arms) => CheckedExprKind::Match(
                 Box::new(self.lower_expr(scrutinee, src_subst)),
                 arms.iter().map(|a| self.lower_arm(a, src_subst)).collect(),

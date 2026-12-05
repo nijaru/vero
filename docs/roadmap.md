@@ -114,11 +114,14 @@ those routes are available.
   known instance does not extend the path. A native build that exceeds either
   bound reports `implementation_limit` (`V0609`) at the requesting call;
   `vero check` still checks the generic body without instantiating it.
-- An imported [private-field accessor](../tests/accessors.rs) lends the actual
-  field to a read or mutable `if let` binding. The native tests cover a miss,
-  mutation in place, and early `?` with the original error payload preserved
-  through body, accessor, and caller cleanup, in that order. The checker
-  rejects overlapping receiver access and views that escape the continuation.
+- Imported [private-field accessors](../tests/accessors.rs) and
+  [nested generic accessors](../tests/nested_accessors.rs) lend receiver places
+  directly to read or mutable `if let` bindings, including parameterized lookup
+  and multi-level forwarding (`Tally[K]` over `MiniMap[K, V]`). Native runs
+  cover misses, in-place mutation, `break`/`continue`, and early `?` with the
+  original error payload preserved through nested body, accessor, and caller
+  cleanup. The checker rejects overlapping receiver access, double-yield paths,
+  and views that escape the continuation.
 - [Scoped callback regressions](../tests/closures.rs) exercise cross-module
   forwarding, disjoint mutable captures, and early `?`, and
   [scoped method callbacks](../tests/callback_methods.rs) cover inherent and
@@ -128,8 +131,8 @@ those routes are available.
   part of this checkpoint.
 - Gates 1 and 2 remain open. Gate 1 needs the four traversal routes, including
   cleanup of the unvisited owned suffix. Native builds currently reject custom
-  `Drop` rather than silently omit it. The accessor checkpoint does not cover
-  `Map.entry`, regions, or a nested wrapper forwarding its projection.
+  `Drop` rather than silently omit it. Gate 2 still needs dynamic `Map.entry`
+  and regional footprints.
 
 ### Tooling and incremental builds
 

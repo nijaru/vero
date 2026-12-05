@@ -366,8 +366,8 @@ pub enum CheckedExprKind {
     ),
     WithProjection {
         accessor: FnId,
-        receiver: Box<CheckedExpr>,
-        acquisition: Acquisition,
+        type_args: Vec<Type>,
+        args: Vec<CheckedArgument>,
         binding: LocalId,
         body: CheckedBlock,
         otherwise: Option<Box<CheckedExpr>>,

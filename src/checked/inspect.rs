@@ -309,19 +309,15 @@ fn declaration(
                 .iter()
                 .map(|&index| &function.params[index].name)
                 .collect();
-            let params = function
-                .params
-                .iter()
-                .map(|p| {
-                    let intent = match (&p.ty, p.intent) {
-                        (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
-                        (_, ParamIntent::Mut) => "mut ",
-                        (_, ParamIntent::Take) => "take ",
-                    };
-                    format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let format_param = |p: &CheckedParam| {
+                let intent = match (&p.ty, p.intent) {
+                    (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
+                    (_, ParamIntent::Mut) => "mut ",
+                    (_, ParamIntent::Take) => "take ",
+                };
+                format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
+            };
+            let param_json = |p: &CheckedParam| json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)});
             let err = function
                 .result_header_err
                 .as_ref()
@@ -353,17 +349,46 @@ fn declaration(
                 } else {
                     "read"
                 };
+                let extra = &function.params[1..];
+                let mut params = vec![format!("{receiver_keyword} self")];
+                params.extend(extra.iter().map(format_param));
+                let params = params.join(", ");
+                let predicates = g
+                    .predicates
+                    .iter()
+                    .map(|(ty, bounds)| {
+                        let bounds = bounds
+                            .iter()
+                            .map(|b| b.display_in(program, g))
+                            .collect::<Vec<_>>()
+                            .join(" + ");
+                        format!("{}: {bounds}", display_with(g, ty))
+                    })
+                    .collect::<Vec<_>>();
+                let where_clause = if predicates.is_empty() {
+                    String::new()
+                } else {
+                    format!(" where {}", predicates.join(", "))
+                };
                 return json!({
                     "kind": "accessor", "name": name, "public": function.is_pub || api,
-                    "signature": format!("{}accessor {name}({receiver_keyword} self) -> {intent} {yielded}", prefix(function.is_pub)),
+                    "signature": format!("{}accessor {name}{gen_str}({params}) -> {intent} {yielded}{where_clause}", prefix(function.is_pub)),
                     "receiver": { "intent": receiver, "footprint": "whole" },
+                    "params": extra.iter().map(param_json).collect::<Vec<_>>(),
+                    "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty)),
                     "yield": { "intent": intent, "type": yielded },
                 });
             }
+            let params = function
+                .params
+                .iter()
+                .map(format_param)
+                .collect::<Vec<_>>()
+                .join(", ");
             json!({
                 "kind": "function", "name": name, "public": function.is_pub || api,
                 "signature": format!("{}fn {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
-                "params": function.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)})).collect::<Vec<_>>(),
+                "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
                 "from": from, "from_params": function.from_params, "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
@@ -528,10 +553,17 @@ fn operation(
         }
         return text;
     }
+    let type_arguments: Vec<_> = match &expr.call {
+        Some(CallTarget::Function(_, args)) => args
+            .iter()
+            .map(|t| t.display_in(program, generics))
+            .collect(),
+        _ => Vec::new(),
+    };
     json!({
         "schema_version": 1, "type": ty, "origins": expr.origins, "from": origins,
         "span": {"file": source.path, "line": line, "col": col, "byte_start": expr.span.start, "byte_end": expr.span.end},
-        "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "loans": expr.loans, "captures": expr.captures
+        "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "type_arguments": type_arguments, "loans": expr.loans, "captures": expr.captures
     })
     .to_string()
 }

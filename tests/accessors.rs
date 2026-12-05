@@ -376,12 +376,6 @@ fn requires_a_lexical_continuation_and_read_bindings_stay_read_only() {
             "V1003",
             "immutable place",
         ),
-        (
-            "var other = Slot.new(true)\n    if let mut v = slot.entry() {\n        if let mut inner = other.entry() { inner += v }\n    }",
-            "other.entry()",
-            "V0501",
-            "nested accessor continuations",
-        ),
     ] {
         let caller = format!(
             "import .storage.{{Slot}}\nfn main() {{\n    var slot = Slot.new(true)\n    {body}\n}}\n"

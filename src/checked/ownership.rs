@@ -151,7 +151,7 @@ enum Cleanup {
     Local(LocalId),
     Defer(DeferId, Box<CheckedExpr>),
     Argument(ExprId),
-    Projection(LocalId, ExprId),
+    Projection(LocalId, Vec<Slot>),
 }
 
 struct LoopTargets {
@@ -434,6 +434,15 @@ impl<'a> Builder<'a> {
                 Some(target.clone()),
                 args.iter().map(|a| a.acquisition).collect(),
             ),
+            CheckedExprKind::WithProjection {
+                accessor,
+                type_args,
+                args,
+                ..
+            } => (
+                Some(CallTarget::Function(*accessor, type_args.clone())),
+                args.iter().map(|a| a.acquisition).collect(),
+            ),
             _ => (None, Vec::new()),
         };
         self.exprs.entry(expr.id).or_insert_with(|| InspectedExpr {
@@ -470,12 +479,6 @@ impl<'a> Builder<'a> {
                 _ => Vec::new(),
             },
         });
-    }
-
-    fn inspect_projection(&mut self, id: ExprId, accessor: FnId, acquisition: Acquisition) {
-        let facts = self.exprs.get_mut(&id).unwrap();
-        facts.call = Some(CallTarget::Function(accessor, Vec::new()));
-        facts.arguments = vec![acquisition];
     }
 
     fn set(&mut self, out: Slot, inputs: Vec<(Path, Slot, Path)>) {
@@ -597,9 +600,9 @@ impl<'a> Builder<'a> {
                     self.emit(Event::Use(vec![Slot::Expr(id)]));
                     plan.push(CleanupStep::ReleaseArgument(id));
                 }
-                Cleanup::Projection(local, receiver) => {
+                Cleanup::Projection(local, arguments) => {
                     self.emit(Event::EndProjection(local));
-                    self.emit(Event::Use(vec![Slot::Expr(receiver)]));
+                    self.emit(Event::Use(arguments));
                     plan.push(CleanupStep::ResumeAccessor(local));
                 }
             }
@@ -984,21 +987,8 @@ impl<'a> Builder<'a> {
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
                 self.cleanup.pop();
-                let mut mutated_args = Vec::new();
-                for arg in args.iter() {
-                    if arg.acquisition == Acquisition::Mut
-                        && let Some(place) = self.places.get(&arg.value.id).cloned()
-                    {
-                        let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
-                        if !carriers.is_empty() {
-                            mutated_args.push((place, carriers));
-                        }
-                    }
-                }
                 self.emit(Event::Use(all));
-                for (place, carriers) in mutated_args {
-                    self.emit(Event::MutateArg { place, carriers });
-                }
+                self.mutate_arguments(args);
                 if matches!(target, CallTarget::Builtin(BuiltinOp::SplitAt))
                     && let Some((source, _)) = deps.first().cloned()
                 {
@@ -1164,16 +1154,27 @@ impl<'a> Builder<'a> {
                 self.current = Some(join);
             }
             WithProjection {
-                accessor,
-                receiver,
-                acquisition,
+                args,
                 binding,
                 body,
                 otherwise,
+                ..
             } => {
-                self.inspect_projection(id, *accessor, *acquisition);
-                self.acquire(receiver, *acquisition, true);
-                let source = Slot::Expr(receiver.id);
+                self.cleanup.push(Vec::new());
+                let mut arguments = Vec::new();
+                for arg in &mut *args {
+                    let borrow = arg.parameter == 0
+                        || !matches!(
+                            arg.acquisition,
+                            Acquisition::Copy | Acquisition::Move | Acquisition::Mut
+                        );
+                    self.acquire(&mut arg.value, arg.acquisition, borrow);
+                    arguments.push(Slot::Expr(arg.value.id));
+                    self.current_scope().push(Cleanup::Argument(arg.value.id));
+                }
+                self.cleanup.pop();
+                self.mutate_arguments(args);
+                let source = arguments[0];
                 let yes = self.label();
                 let no = self.label();
                 let join = self.label();
@@ -1184,13 +1185,13 @@ impl<'a> Builder<'a> {
                     receiver: source,
                 });
                 self.cleanup
-                    .push(vec![Cleanup::Projection(*binding, receiver.id)]);
+                    .push(vec![Cleanup::Projection(*binding, arguments.clone())]);
                 self.block(body, None, None);
                 self.run_cleanup(self.cleanup.len() - 1, false);
                 self.cleanup.pop();
                 self.jump(join);
                 self.current = Some(no);
-                self.emit(Event::Use(vec![source]));
+                self.emit(Event::Use(arguments));
                 if let Some(otherwise) = otherwise {
                     self.expr(otherwise);
                     self.emit(Event::Use(vec![Slot::Expr(otherwise.id)]));
@@ -1298,6 +1299,19 @@ impl<'a> Builder<'a> {
                     self.jump(target);
                 }
                 self.current = None;
+            }
+        }
+    }
+
+    fn mutate_arguments(&mut self, args: &[CheckedArgument]) {
+        for arg in args {
+            if arg.acquisition == Acquisition::Mut
+                && let Some(place) = self.places.get(&arg.value.id).cloned()
+            {
+                let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
+                if !carriers.is_empty() {
+                    self.emit(Event::MutateArg { place, carriers });
+                }
             }
         }
     }
@@ -2467,12 +2481,14 @@ fn annotate(
             }
         }
         WithProjection {
-            receiver,
+            args,
             body,
             otherwise,
             ..
         } => {
-            annotate(receiver, exprs, defers);
+            for arg in args {
+                annotate(&mut arg.value, exprs, defers);
+            }
             annotate_block(body, exprs, defers);
             if let Some(otherwise) = otherwise {
                 annotate(otherwise, exprs, defers);

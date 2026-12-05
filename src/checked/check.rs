@@ -55,6 +55,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         active_consts: BTreeSet::new(),
         constants: BTreeMap::new(),
         next_expr: 0,
+        accessor_calls: BTreeMap::new(),
         validate_bounds: false,
     };
     checker.register_builtins();
@@ -755,7 +756,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let from = signature.from_params.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
-        let accessor = signature.accessor.clone();
+        let accessor = signature.accessor.clone().map(|a| (pending.id, a));
         let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
             (
                 trait_id,
@@ -777,6 +778,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         checker.checked.functions[pending.id.0].locals = locals;
         checker.checked.functions[pending.id.0].body = body;
     }
+
+    check_accessor_cycles(&checker.accessor_calls)?;
 
     for default in trait_defaults {
         let DeclKind::Function(f) = &default.decl.kind else {
@@ -836,6 +839,38 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         });
     }
     Ok(checker.checked)
+}
+
+// Accessor activations are inlined as stack slots and static continuation
+// blocks. Calls through ordinary functions have their own native frames.
+fn check_accessor_cycles(edges: &BTreeMap<FnId, Vec<(FnId, Span)>>) -> Result<()> {
+    let mut active = BTreeSet::new();
+    let mut done = BTreeSet::new();
+    for root in edges.keys() {
+        if done.contains(root) {
+            continue;
+        }
+        active.insert(*root);
+        let mut stack = vec![(*root, edges[root].iter())];
+        while let Some((caller, calls)) = stack.last_mut() {
+            if let Some(&(callee, span)) = calls.next() {
+                if active.contains(&callee) {
+                    return Err(unsupported(span, "recursive accessor continuations"));
+                }
+                if !done.contains(&callee)
+                    && let Some(calls) = edges.get(&callee)
+                {
+                    active.insert(callee);
+                    stack.push((callee, calls.iter()));
+                }
+            } else {
+                active.remove(caller);
+                done.insert(*caller);
+                stack.pop();
+            }
+        }
+    }
+    Ok(())
 }
 
 fn builtin_span() -> Span {
@@ -928,6 +963,7 @@ pub(super) struct Checker<'a> {
     active_consts: BTreeSet<DeclId>,
     constants: BTreeMap<DeclId, (Type, Constant)>,
     pub(super) next_expr: usize,
+    pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
 }
 
@@ -2671,16 +2707,6 @@ impl Checker<'_> {
                 return Err(invalid(
                     receiver.span,
                     "an accessor must borrow its receiver",
-                ));
-            }
-            if f.parameters.len() != 1
-                || !f.generics.is_empty()
-                || !f.predicates.is_empty()
-                || !pending.impl_generics.params.is_empty()
-            {
-                return Err(unsupported(
-                    pending.decl.span,
-                    "generic accessors or additional accessor parameters",
                 ));
             }
             if !f.from.is_empty() || f.requires.is_some() {
