@@ -44,30 +44,19 @@ impl Store for MemoryStore {
     }
 }
 
-test "memory_store_roundtrip" {
+test "memory_store_roundtrip" -> void ! StoreError {
     var store = MemoryStore.new()
-    store.put(Text.from("city"), Text.from("Oslo")) catch _ => {
-        assert(false)
-        return
-    }
+    store.put(Text.from("city"), Text.from("Oslo"))?
     assert(store.len() == 1)
 
     if let mut value = store.entry_mut("city") {
         value = Text.from("Lima")
     }
 
-    let result = store.get("city") catch _ => None
-    let Some(value) = take result else {
-        assert(false)
-        return
+    let Some(value) = store.get("city")? else {
+        fail .KeyMissing
     }
-    let frame = encode_record("city", value.as_str()) catch _ => {
-        assert(false)
-        return
-    }
-    let (key, decoded) = decode_record(frame) catch _ => {
-        assert(false)
-        return
-    }
+    let frame = encode_record("city", value.as_str())?
+    let (key, decoded) = decode_record(frame)?
     assert(key == "city" and decoded == "Lima")
 }

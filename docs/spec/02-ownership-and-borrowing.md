@@ -14,7 +14,9 @@ duplicates the bits of a value without taking ownership away from the
 original or running user hooks, including reference-count operations.
 A type with custom `Drop` cannot be `Copy`. An aggregate can be `Copy`
 only if its fields or variant payloads meet the same guarantee. A copy
-of a dependent view preserves its source dependencies.
+of a dependent view preserves its source dependencies. Copying an
+existing valid aggregate preserves its field values and grants no
+field access beyond the aggregate's declared visibility.
 
 An owning position acquires a fresh value, copies a proved `Copy` value,
 or moves an affine value. A generic type with no `Copy` bound is treated
@@ -58,14 +60,14 @@ child loan is carried by a returned view. A `mut` parameter must be fully
 initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
-Method calls apply the selected receiver's intent automatically across
-all three receiver forms: `self`, `mut self`, and `take self` (so
-`handle.join()`, `job.wait()?`, and `resource.finish()` consume the
-receiver directly without extra parentheses). Using the consumed receiver
-afterward is rejected immediately. A named affine place still requires
-explicit `take` at non-receiver consuming argument positions (`f(take x)`,
-`list.push(take item)`), even on its last use. Within a body, an owned
-affine result can leave through a tail or `return`.
+Dot calls apply the receiver's intent automatically for `self`,
+`mut self`, and `take self`. A consuming dot call such as `x.finish()`
+moves an affine receiver place, which is unusable until reinitialized.
+A proved `Copy` receiver is copied and remains available. A named affine
+place requires explicit `take` in any written consuming argument,
+including the receiver of a qualified call (`Finish.finish(take x)`),
+even on its last use. Within a body, an owned affine result can leave
+through a tail or `return`.
 
 The receiver or callee is evaluated first. Each supplied argument is
 evaluated and its access or ownership acquired strictly left to right in
@@ -93,8 +95,11 @@ as if the caller formed a local descriptor with `arg.span_mut()` and
 passed that descriptor with `mut`. Reassigning the descriptor changes
 only that local, while element writes change the original storage.
 
-The conversion applies after parameter selection, with the same element
-type on both sides. It acquires the view in written argument order and
+The selected signature must independently fix the parameter's outer
+constructor as `Span[U]` or `MutSpan[U]`. The argument's element type
+must match `U` and can infer it when generic. For example, calling
+`size[T](xs: Span[T])` as `size(xs)` with a `List[Elem]` infers
+`T = Elem`. This conversion acquires the view in written argument order and
 has no cost beyond forming the explicit span. It allocates and copies no
 elements. The view carries the exact backing dependency of the explicit
 view, including through a dependent return. The ordinary lifetime rules
@@ -317,6 +322,14 @@ moves out of a value with custom `Drop` are forbidden because its cleanup
 needs the whole value. Moving out of a borrowed place requires a checked
 replacement or a proved restoration before access returns. `replace`
 and `swap` keep their places initialized on ordinary exit.
+
+At a control-flow join, a place is definitely initialized only if it
+is initialized on every reachable incoming edge. A move on any arm
+that reaches the join leaves the place unavailable after the join
+unless it was reinitialized on that arm. Initialization checking
+does not correlate separate conditionals, even when they test the
+same unchanged discriminator. Cleanup still follows the actual
+path and destroys only the initialized parts.
 
 <a id="bounded-loan-analysis"></a>
 <a id="outcome-conditioned-transfer-summaries"></a>

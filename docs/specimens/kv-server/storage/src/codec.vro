@@ -53,20 +53,13 @@ fn decode_record(frame: Span[u8]) -> (Str, Str) ! StoreError from frame {
     (key, val)
 }
 
-test "codec_frame_roundtrip" {
-    let frame = encode_record("city", "Zürich") catch _ => {
-        assert(false)
-        return
-    }
-    let (key, val) = decode_record(frame) catch _ => {
-        assert(false)
-        return
-    }
+test "codec_frame_roundtrip" -> void ! StoreError {
+    let frame = encode_record("city", "Zürich")?
+    let (key, val) = decode_record(frame)?
     assert(key == "city" and val == "Zürich")
 
     let truncated: Array[u8, 5] = [record_tag, 0, 1, 0, 1]
     let Err(.InvalidFrame) = decode_record(truncated) else {
-        assert(false)
-        return
+        fail .InvalidFrame
     }
 }

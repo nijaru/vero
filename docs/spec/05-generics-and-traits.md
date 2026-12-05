@@ -6,12 +6,16 @@ Examples in this chapter specify Clean-Slate Vero source.
 
 Functions, types, traits, and implementations can bind types and compile-time
 constants, as in `[T: Equal, const N: int = 16]`. Check each generic body once
-using its declared bounds. That check fixes method selection, copy and move
+using its declared bounds and signature well-formedness constraints,
+including those imposed by [SIMD types](07-numerics-and-text.md#portable-simd).
+That check fixes method selection, copy and move
 decisions, access, dependencies, and cleanup. Specialization substitutes into
 the checked body. It cannot discover a new member or make an invalid body valid.
 Generic type parameters bind only to concrete, statically sized types, never to
 bare [`dyn Trait`](06-callables-and-erasure.md#dynamic-dispatch). `Box[dyn Trait]`
 is a concrete owner type and can bind a generic type parameter.
+Built-in raw pointers and their pointee casts also accept the opaque
+[`CVoid` pointee](09-representation-and-tooling.md#foreign-interfaces).
 
 Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked
@@ -99,7 +103,10 @@ an independent owned value. Any value that still depends on the visit
 must die before control returns to the producer. The producer may then
 reuse its buffer.
 
-The loop prepares its source once. Fallthrough and `continue` yield
+The loop prepares its source once, before starting traversal. A
+`break` or `continue` in the source targets an enclosing loop under
+the [loop rules](04-control-and-errors.md#loops-and-scoped-iteration).
+Once traversal begins, body fallthrough and local `continue` yield
 `.More`. A `break` yields `.Stop`. A `return`, `fail`, failing `?`, or
 transfer to an outer loop saves any outgoing payload and yields `.Stop`.
 The outgoing value cannot depend on the visit. Visit cleanup runs before
@@ -160,7 +167,8 @@ fn print_lines(mut file: File) -> void ! IoError {
 
 ## Closed structural derives
 
-`@derive(Copy, Clone, Equal, Order, Hash, Debug)` selects from a fixed set.
+`@derive(Copy, Clone, Equal, Order, Hash, Debug, Zeroable)` selects from
+a fixed set.
 Generated bounds follow fields and enum payloads. Derivation checks those
 requirements at the type declaration, using conditional bounds for generic
 fields where needed.
@@ -173,15 +181,20 @@ fields where needed.
 | `Order` | Requires `Equal`. Orders cases by declaration order and fields lexicographically. |
 | `Hash` | Requires `Equal`. Hashes the case and active fields in declaration order. Equal values hash alike. |
 | `Debug` | Streams the case or type name and active fields to a text sink. |
+| `Zeroable` | Lets the defining module opt a struct into [zero initialization](08-concurrency-and-compute.md#memory-spaces-and-transfer), including when it has private fields. Requires every field to be `Zeroable` and the complete struct representation to be defined and padding-free. |
 
 ## Fixed operator traits and scalar const fn
 
 `std.ops` defines the fixed operator traits. Arithmetic uses `Add`,
 `Sub`, `Mul`, `Div`, `Rem`, and `Neg`. Bit operations use
 `BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, and `Shr`.
-Compound assignment requires exclusive access to its left place. `Equal`, `PartialOrder`, and `Order` declare
-their respective comparison laws. Floats have partial ordering. Assignment
-and short-circuit boolean operations are built in.
+Compound assignment requires exclusive access to its left place.
+`==` calls `Equal.eq` and `!=` negates it. Ordering operators test
+`PartialOrder.partial_cmp`, with all ordering predicates false for
+an unordered pair. `Order` supplies the total-order implementation of
+`PartialOrder`. Floats use built-in IEEE equality and partial ordering.
+See [core trait signatures](../stdlib.md#core-traits). Assignment and
+short-circuit boolean operations are built in.
 
 ### Bounded compile-time evaluation
 

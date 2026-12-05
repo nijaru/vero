@@ -1,17 +1,17 @@
 import std.gpu
-import std.compute.DeviceSpan
+import std.compute.{DeviceSpan, DeviceMutSpan}
 
 pub const width: int = 5
 pub const height: int = 3
 pub const side: int = 2
 
-pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceSpan[f32]) {
+pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
     for mut x in grid.partition(mut xs) {
         x = x * x
     }
 }
 
-pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceSpan[f32])
+pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceMutSpan[f32])
     requires grid.groups().0 * side >= width and grid.groups().1 * side >= height and
         src.len() >= width * height and dst.len() >= width * height
 {

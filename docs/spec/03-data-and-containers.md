@@ -138,9 +138,10 @@ A `Table[T]` owns a row count and one contiguous, aligned column for
 each field of `T`. An eligible `T` is a nominal struct without custom
 row `Drop`. Its fields may be affine and may have their own `Drop`.
 The table takes ownership of the fields on insertion and destroys a
-disposed row's fields in reverse declaration order. It exposes columns
-under the row's field names and visibility. All columns use the same
-row indices. The table and its views maintain a single row count. Row
+disposed row's fields in reverse declaration order. Column projections
+on the table and its range views use the row field's name and visibility
+for reads and writes. All columns use the same row indices. The table
+and its views maintain a single row count. Row
 insertion and removal update the columns together.
 
 Growth preflights and reserves the required capacity across all

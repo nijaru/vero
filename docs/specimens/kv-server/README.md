@@ -14,6 +14,8 @@ storage. The client and worker run in one hosted process.
 
 The two files in `storage/src` form one root module. `lib.vro` calls the
 private codec helpers directly, and tests in either file can see those helpers.
+Test declarations are checked when testing their own package. Testing the
+server compiles storage as an ordinary dependency.
 The collection imports in `codec.vro` are file-local. The server files also
 share a module, so each file imports the external names it uses.
 Cross-package access enters through a dependency root's `pub` declarations
@@ -44,6 +46,10 @@ copying, allocating, or retaining the pointer.
   `Value(None)` for a missing key. The command queue closes, the worker
   drains it, and the client joins the worker. The executable exits
   successfully without output on normal completion.
+- If the client propagates an error out of the scope while the worker
+  is parked in `recv`, scope cancellation wakes the receive before
+  the scope drains. This ordering also works if the command sender
+  belongs to an enclosing block and stays live during the drain.
 - `deadline_cancels_blocked_send` fills a one-slot channel before starting
   a 1 ms deadline. The receiver stays open and leaves the slot filled
   until the timed scope exits. The second send returns its original
@@ -51,6 +57,7 @@ copying, allocating, or retaining the pointer.
 - `vero test` in `storage` checks a projected update, a UTF-8 frame
   roundtrip, and rejection of a truncated frame. In `checksum` it checks
   the empty CRC and a known vector. In `server` it runs both cases above.
+  Fallible tests propagate typed errors, which the runner renders via `Debug`.
 
 These are design outcomes. The paused compiler provides no execution
 evidence for this program.

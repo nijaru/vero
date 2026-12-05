@@ -46,10 +46,13 @@ initialization, access, dependency, and cleanup checking active.
 A safe wrapper must establish the contract of every unsafe operation
 it invokes.
 
-`Ptr[T]` and `MutPtr[T]` from [`std.mem` or `std.ffi`](../stdlib.md#stdffi)
+`Ptr[T]` and `MutPtr[T]` from [`std.mem` or `std.ffi`](../stdlib.md#stdmem)
 carry storable raw addresses. They confer no bounds, validity, or
-exclusive access. The caller of a raw operation establishes provenance,
-range, alignment, initialization state, and
+exclusive access. Null construction, null testing, pointee casts, and
+conversion from a mutable to a read-only pointer are safe address
+operations. Casting preserves the address and its provenance and grants
+no authority to dereference it. The caller of a raw memory access
+establishes provenance, range, alignment, initialization state, and
 compatible aliasing for the entire access. A read of initialized
 storage requires a valid representation of `T`, including its
 discriminant, active payload, and scalar validity constraints.
@@ -61,8 +64,9 @@ discriminant, active payload, and scalar validity constraints.
 | `MutPtr[T].write_init(self, take v: T) -> void` | Requires an uninitialized destination. Transfers `v` into the slot and makes it initialized. |
 | `MutPtr[T].write_replace(self, take v: T) -> T` | Requires an initialized destination. Installs `v` and returns ownership of the old value. Discarding the returned owner destroys it normally. |
 
-The [raw span constructors](../stdlib.md#raw-span-access) take `owner: Owner`
-for `Span.from_raw_parts` and `mut owner: Owner` for `MutSpan.from_raw_parts`.
+The [owner-backed raw span constructors](../stdlib.md#raw-span-access)
+take `owner: Owner` for `Span.from_raw_parts` and `mut owner: Owner`
+for `MutSpan.from_raw_parts`.
 The owner supplies the checked shared or exclusive backing loan, respectively.
 Both results are `from owner`. A safe wrapper returning `Span[T] from self`
 establishes that dependency with `Span.from_raw_parts(self, ...)`.
@@ -76,6 +80,15 @@ live allocation backed by `owner`, with valid provenance, no address
 overflow, and `len` initialized, valid `T` elements throughout the loan.
 The caller upholds shared aliasing for `Span` and excludes conflicting
 access for `MutSpan` throughout that loan, including foreign access.
+
+`Span.from_static_raw_parts(ptr, len)` instead gives the shared view a
+[program-long origin](02-ownership-and-borrowing.md#dependent-views)
+without an owner parameter. For nonempty views the same range, provenance,
+alignment, and validity conditions apply, and the caller guarantees one
+allocation of initialized, immutable storage for the entire program,
+including against foreign writes. Any backing dependencies carried by
+its elements must also be valid for that program-long shared access.
+The same length and empty-view rules apply.
 
 Volatile and MMIO operations use explicit access primitives. Their
 contracts specify access width, alignment, ordering, and permitted
@@ -102,6 +115,11 @@ fixed-width C integer types, `int` and `uint` to `intptr_t` and
 `uintptr_t` on targets with matching native widths, `f32` and `f64` to
 matching C `float` and `double`, and `bool` to C `_Bool`. `Ptr[T]` and
 `MutPtr[T]` map to `const T *` and `T *` with compatible pointee layout.
+The opaque C `void` pointee `CVoid` is valid as a raw pointer pointee
+and cast destination. It has no size, values, or dereference operations.
+`Ptr[CVoid]` maps to `const void *` and `MutPtr[CVoid]` to `void *`.
+To pass a NUL-terminated byte literal to an API taking
+`const char *`, use `b"ok\0".as_ptr().cast[CChar]()`.
 The [`std.ffi` scalar aliases](../stdlib.md#stdffi) follow the target's
 C widths and signedness, including that of plain `char`.
 Matching C function pointers and `@repr(C)` structs with permitted fields
@@ -140,14 +158,17 @@ native linking, including those of dependencies used by the build. See
 
 ## Project and target selection
 
-All commands use the same manifest precedence. An explicit `--manifest PATH`
-wins, followed by the nearest `vero.toml` enclosing an explicit target
+Manifest discovery normally starts with an explicit `--manifest PATH`,
+followed by the nearest `vero.toml` enclosing an explicit target
 path, then the nearest one enclosing the current working directory. For
 a file target, the search starts in its containing directory. Relative
 command-line paths start at the working directory. If discovery finds no
 manifest, an explicit single `.vro` file is an anonymous single-file package
-with `std` and no external dependencies. Its sole module is executable
-if it defines `main`. Directory and bare invocations require a manifest.
+with `std` and no external dependencies. The canonical real path of the
+source file identifies both the anonymous package and its sole module
+for test IDs and `vero inspect --api`. The module is executable if it
+defines `main`. Directory and bare invocations require a manifest.
+See [explicit formatter paths](#formatter-vero-fmt) for per-path discovery.
 
 `TARGET` selects a participating module directory or a `.vro` file in one
 (selecting the whole module). It must belong to the selected package.
@@ -169,12 +190,17 @@ executable, via its `main`. `test` defaults to all modules in the package.
 | `vero inspect [TARGET] [--decl NAME \| --at LINE:COL] [--json \| --api]` | Inspects the checked module, a named declaration, or an operation at a one-based line and Unicode-scalar column in a file target. |
 
 Default output paths are relative to the manifest directory.
-An entry executable uses `build/<package-name>` and another module's
-library uses `build/<package-name>__<module-id>`, each with its target
-platform suffix. The module ID is the canonical root-relative path as
-lowercase hexadecimal UTF-8 bytes, using `/` separators and `.` for the
-root module. In standalone mode, paths are relative to the source file's
-directory and use its stem in place of the package name.
+An entry executable uses `build/bin/<package-name>` with its target
+platform suffix. A non-entry module's library uses
+`build/lib/<package-name>-<hash><lib-suffix>`, with the target library
+suffix. The hash is the first 16 lowercase hexadecimal digits of
+SHA-256 over the UTF-8 canonical target triple, one zero byte, and the
+UTF-8 canonical root-relative module path. Use `/` separators and
+`.` for the root module. In standalone mode, output paths are relative
+to the source file's directory under `build/bin/` or `build/lib/`, using a
+prefix of the source stem truncated to at most 64 UTF-8 bytes at a scalar
+boundary followed by `-<hash>` (with the source file's canonical real path
+as the module path in the hash) plus the target platform suffix.
 
 ## Diagnostics
 
@@ -212,8 +238,7 @@ suggesting a repair.
 
 `vero run` finishes emitting compiler diagnostics before launching the
 child and leaves the child's stderr untouched. In JSON mode, `vero test`
-emits structured test-result events as JSONL on stdout and captures child
-stdout and stderr in event fields.
+writes [test events](#test-runner-vero-test) on stdout.
 
 ## Checked-interface inspection (`vero inspect`)
 
@@ -235,11 +260,37 @@ produce a partial successful artifact.
 
 ## Test runner (`vero test`)
 
-`vero test` builds the selected modules in test mode using the ordinary
-frontend and runs their [test declarations](01-syntax-and-modules.md#bindings-and-declarations)
-by module-qualified ID. Each test runs in its own process. A trapping
-assertion fails that test and leaves the runner able to report its ID and
-run the others. The command exits nonzero if the build or any test fails.
+`vero test` runs the selected modules' [test declarations](01-syntax-and-modules.md#bindings-and-declarations)
+by module-qualified ID, one process per test. Modules in the tested
+package can import test-only files from within that package, even when
+the imported modules' tests were not selected to run. Dependency
+packages compile without their test files or test declarations.
+An infallible test passes on normal return confirmed by the harness. A
+fallible test passes on `Ok(())` confirmed by the harness; `Err(e)` fails
+the test and reports `e` via `Debug`. A trap, signal termination, or
+premature child process exit before harness confirmation (even with exit
+status zero, such as via C `_Exit(0)`) records a `"trap"` failure with a
+diagnostic message, and the runner continues with the remaining tests. The
+command exits nonzero if the build or any test fails.
+
+`vero test --message-format json` writes one JSON object per line on
+stdout, with one `test_result` per completed test and a final
+`summary` after all tests run. A build failure emits compiler
+diagnostics on stderr and no test events. Every test event includes the integer
+`schema_version` (`1`) and the string `event` (`"test_result"` or
+`"summary"`).
+
+| Event | Fields |
+| --- | --- |
+| `test_result` | `id` (string), `status` (`"pass"`, `"fail"` for a typed error, or `"trap"`), `duration_ms` (nonnegative integer), optional `error` (string rendered via `Debug` for a typed error or containing the trap message), and `stdout_b64` and `stderr_b64` (standard padded base64 strings of the exact child bytes, including non-UTF-8 output). |
+| `summary` | `passed`, `failed`, and `trapped` (nonnegative integer counts for the three statuses), and `duration_ms` (nonnegative integer elapsed milliseconds for the run). |
+
+The ID string encodes a compact JSON array of three strings in order:
+canonical package identity, module identity within that package, and
+decoded test name. For a manifest package these identities are the
+manifest's canonical real path and the module's canonical root-relative
+path, with `/` separators and `.` for the root module. In standalone
+mode both identities are the canonical real path of the source file.
 
 ## Formatter (`vero fmt`)
 
@@ -249,7 +300,11 @@ block's tail-expression versus discard semantics. `vero fmt --check`
 reports formatting drift with a nonzero exit status and writes no files.
 
 By default, formatting covers all participating files, including test
-files and files listed for any target in `[build]` or `[build.os.*]`.
+files and files listed for any target in `[build]`, `[build.os.*]`,
+or `[build.arch.*]`.
 `vero fmt PATH...` formats named `.vro` files directly even if excluded
-from the current build. Directory paths select participating subtrees,
-with manifest discovery starting from the first directory path.
+from the current build. Directory paths select participating subtrees.
+Without `--manifest`, each explicit path uses its own nearest enclosing
+manifest, independently of the other paths. A file with no enclosing
+manifest is standalone. A directory without an enclosing manifest
+is an error.

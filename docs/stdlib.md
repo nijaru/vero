@@ -33,9 +33,84 @@ to the corresponding outer wrapper. See
 
 `fn assert(cond: bool) -> void` does nothing when `cond` is true and traps
 when it is false in every build, including test builds.
-Scalars and standard library error types implement `Debug`.
+Standard library error types implement `Debug`.
 Payload-bearing errors such as `SendError[T]` require their payload
 types to implement `Debug`.
+
+## Core traits
+
+`std.ops` exports the comparison traits and `Ordering`.
+`std.collections` exports `Hasher`.
+
+```vero
+pub trait Clone {
+    fn clone(self) -> Self
+}
+
+pub trait TryClone {
+    type Error
+    fn try_clone(self) -> Self ! Self.Error
+}
+
+pub trait Equal {
+    fn eq(self, other: Self) -> bool
+}
+
+pub enum Ordering { Less, Equal, Greater }
+
+pub trait PartialOrder {
+    fn partial_cmp(self, other: Self) -> Ordering?
+}
+
+pub trait Order: Equal {
+    fn cmp(self, other: Self) -> Ordering
+}
+
+pub trait Hasher {
+    fn write(mut self, bytes: Span[u8]) -> void
+}
+
+pub trait Hash: Equal {
+    fn hash[H: Hasher](self, mut hasher: H) -> void
+}
+
+pub trait Debug {
+    fn debug[S: TextSink](self, mut sink: S) -> void ! S.Error
+}
+
+pub trait Display {
+    fn display[S: TextSink](self, mut sink: S) -> void ! S.Error
+}
+```
+
+`Clone` and `TryClone` produce another owner by the type's explicit
+cloning contract. A refusal from `TryClone` leaves the source valid.
+`Equal` is an equivalence relation, and `Order` is a total order
+whose equal comparison agrees with `Equal`. Every `Order` type
+implements `PartialOrder` by returning `Some(self.cmp(other))`.
+`PartialOrder` returns `None` for unordered operands. Equal values
+feed the same bytes to the hasher. `Debug` and `Display` borrow the
+value and stream UTF-8 under the [text sink contract](#presentation).
+
+All built-in scalars (`bool`, integers including `int` and `uint`,
+`f32`, and `f64`), `Str`, and `Text` implement `Debug` and
+`Display`. `bool`, integers, `Str`, and `Text` implement
+`Equal`, `Order`, and `Hash`. Booleans order false before true.
+Text and string views order lexicographically by UTF-8 bytes and use
+the same bytes for equality and hashing, without normalization.
+`f32` and `f64` implement `PartialOrder`, with NaN unordered.
+
+`Array[T, N]`, `List[T]`, `Span[T]`, `MutSpan[T]`, `Map[K, V]`,
+`Set[T]`, `Box[T]`, `Option[T]`, `Result[T, E]`, and tuples
+implement `Debug` when their component types implement it.
+Arrays, lists, spans, mutable spans, boxes, options, results, and
+tuples implement `Equal`, `Order`, and `Hash` when their components
+satisfy the corresponding traits. Sequences compare lexicographically,
+boxes by payload, tuples by position, and wrappers by case then payload
+(`None` before `Some`, `Ok` before `Err`). Maps and sets have
+content equality independent of insertion order. Maps require equality
+on values as well as the key bounds of the map, and sets use the
+element equality required by the set.
 
 ## `std.collections`
 
@@ -61,7 +136,9 @@ Calls at independently known span parameters can
 with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
-`Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
+`MutSpan[T].as_span(self) -> Span[T] from self` lends a shared view
+of the same range in constant time. The loan excludes overlapping writes
+while live. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
 counts elements, and a span covers only initialized elements. Both provide
 `fn get(self, index: int) -> Option[T]` for `T: Copy` and
 `accessor inspect(self, index: int) -> read T` for any `T`. On a hit, `get`
@@ -175,12 +252,16 @@ caller-provided storage where allocation is needed.
   allocator where applicable. They are `Share` when those types are `Share`.
 - `Box[dyn Trait + M]` is `Send` exactly when `M` includes `Send`, and
   `Share` exactly when it includes `Share`.
-- `Sender[T]` and `Receiver[T]` are `Send` and `Share` when `T: Send`.
+- When `T: Send`, `Sender[T]` is `Send` and `Share`, and `Receiver[T]`
+  is `Send` only.
 - `Arena` and `ArenaVal[T]` are neither `Send` nor `Share`.
 
 ## `std.ffi`
 
-`std.ffi` exports `Ptr[T]` and `MutPtr[T]`. It also exports `CChar`,
+`std.ffi` exports `Ptr[T]`, `MutPtr[T]`, and `CVoid`. `CVoid` is the
+opaque C `void` pointee. It has no size or constructible values, and
+pointers to it cannot be dereferenced. `Ptr[CVoid]` maps to
+`const void *` and `MutPtr[CVoid]` to `void *`. `std.ffi` also exports `CChar`,
 `CInt`, `CUInt`, `CLong`, `CULong`, and `CSize` as integer aliases for
 the target C types `char`, `int`, `unsigned int`, `long`, `unsigned long`,
 and `size_t`, respectively. See
@@ -189,6 +270,22 @@ and `size_t`, respectively. See
 ## `std.mem`
 
 `std.mem` also exports the raw pointer types from [`std.ffi`](#stdffi).
+
+### Raw pointer operations
+
+```vero
+fn Ptr.null() -> Ptr[T]
+fn MutPtr.null() -> MutPtr[T]
+fn Ptr.is_null(self) -> bool
+fn MutPtr.is_null(self) -> bool
+fn Ptr.cast[U](self) -> Ptr[U]
+fn MutPtr.cast[U](self) -> MutPtr[U]
+fn MutPtr.as_ptr(self) -> Ptr[T]
+```
+
+These operations are safe and do not access pointee storage. Casts and
+`as_ptr` preserve address and provenance, including null. Dereferencing
+still requires `unsafe` and the [raw access preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
 
 ### Raw span access
 
@@ -202,10 +299,13 @@ for non-null requirements and retained addresses.
 ```vero
 unsafe fn Span.from_raw_parts[Owner](owner: Owner, ptr: Ptr[T], len: int) -> Span[T] from owner
 unsafe fn MutSpan.from_raw_parts[Owner](mut owner: Owner, ptr: MutPtr[T], len: int) -> MutSpan[T] from owner
+unsafe fn Span.from_static_raw_parts(ptr: Ptr[T], len: int) -> Span[T]
 ```
 
-Both construct views in constant time. The owner supplies the checked
-shared or exclusive backing loan, respectively, under the
+These constructors take constant time. The owner-backed forms get their
+shared or exclusive backing loan from `owner`, respectively. The static
+form needs no owner and returns a program-long shared view. Its caller
+guarantees initialized, immutable storage for the entire program under the
 [raw view preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
 
 ### Arena
@@ -285,9 +385,7 @@ constant-time. `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
 validates without copying. `Str.len() -> int` counts UTF-8 bytes and
 `Str.is_empty() -> bool` tests for zero bytes. Both are constant-time.
 
-`Text` and `Str` implement `Debug`, `Equal`, `Order`, and `Hash`.
-Equality, lexicographic ordering, and hashing use the exact UTF-8 byte
-sequence without Unicode normalization. Equal values hash identically.
+`Text` and `Str` follow the [core trait contracts](#core-traits).
 
 ### Slicing
 
@@ -342,15 +440,11 @@ pub trait TextSink {
     type Error
     fn write_str(mut self, text: Str) -> void ! Self.Error
 }
-
-pub trait Display {
-    fn display[S: TextSink](self, mut sink: S) -> void ! S.Error
-}
 ```
 
 A sink accepts validated UTF-8 and has scoped access to each offered
-fragment. `Display` borrows the value and streams fragments in order.
-It returns the first sink error unchanged. `fmt.hex(value)` is a
+fragment. `Debug` and `Display` stream fragments in order and return
+the first sink error unchanged. `fmt.hex(value)` is a
 formatting adapter for integer hexadecimal output. It uses lowercase
 digits and adds no prefix unless requested. Formatting has no implicit
 flush.
@@ -457,10 +551,12 @@ close errors, including any flush error the close operation reports.
 
 ## Task admission
 
-`s.spawn(task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
-`Scope`. It takes a single-use zero-argument callable returning
-`R`, bound to registrar `s`. Preparation acquires its captures.
-Admission holds the prepared capture loans through the scope drain.
+`s.spawn(self, task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
+`Scope`. It takes a shared registrar receiver and a single-use zero-argument
+callable returning `R`, bound to registrar `s`. Preparation acquires its
+captures. Admission holds the prepared capture loans through the scope drain,
+and tasks borrowing `s` may spawn descendant tasks onto `s` while admission
+remains open (all admitted descendants are awaited by the same drain).
 `SpawnError` reports scheduling refusal, including cancellation before
 admission. On refusal the callable never runs, its prepared owned captures
 are destroyed, and prepared loans are released. Recovering a specific
@@ -474,43 +570,81 @@ the result once. The delivered result's dependencies stay protected
 through its last use. Drain destroys an unobserved result before
 `s` exits.
 
-Hosted `s.cancel() -> void` requests cancellation and
-`s.is_cancelled() -> bool` queries it. `scope s(deadline: instant)`
+Hosted `Scope` is `Share` for `spawn`, `cancel(self) -> void`, and
+`is_cancelled(self) -> bool`, including when borrowed by tasks spawned in it.
+`scope s(deadline: instant)`
 accepts a monotonic `std.time.Instant`, obtained from `Instant.now()`
 and [duration arithmetic](#stdtime). Nested scopes inherit
 cancellation and any earlier deadline. The body and admitted tasks
 observe the scope's cancellation in cancellation-aware waits, including
 through ordinary helper calls. Cancellation wakes those waits and
 leaves scope exit responsible for draining admitted tasks and I/O.
+An early transfer out of the scope requests cancellation before cleanup
+and drain. Normal body completion drains without requesting cancellation.
+Use `scope.cleanup(deadline: instant) { ... }` to run cleanup under
+a fresh cancellation context bounded by its own `Instant`, including
+from a `defer` in an already-cancelled scope.
 See [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency).
 
 ## `std.time`
 
-`Instant.now() -> Instant` reads the hosted monotonic clock.
-`Duration.ms(n: u64) -> Duration` represents `n` milliseconds.
-`Instant.after(self, duration: Duration) -> Instant` adds the duration,
-saturating at the greatest representable instant on overflow. Use
-`Instant.now().after(Duration.ms(n))` in `scope s(deadline: instant) { ... }`.
+```vero
+fn Duration.ns(n: u64) -> Duration
+fn Duration.us(n: u64) -> Duration
+fn Duration.ms(n: u64) -> Duration
+fn Duration.secs(n: u64) -> Duration
+fn Duration.as_ns(self) -> u64
+fn Duration.as_ms(self) -> u64
+
+fn Instant.now() -> Instant
+fn Instant.after(self, duration: Duration) -> Instant
+fn Instant.elapsed(self) -> Duration
+fn Instant.duration_since(self, earlier: Instant) -> Duration
+
+fn sleep(d: Duration) -> void ! Cancelled
+fn sleep_until(deadline: Instant) -> void ! Cancelled
+```
+
+`Duration` represents a nonnegative whole number of nanoseconds up to
+`u64.max`. Constructors convert their named units and saturate on
+overflow. `as_ms` truncates to whole milliseconds. `Duration` and
+`Instant` implement `Equal` and `Order` by magnitude and by monotonic
+clock reading, respectively. `Instant.now` reads the hosted monotonic
+clock. `after` saturates at the greatest instant. `duration_since`
+saturates at zero for a later `earlier` argument and at the greatest
+duration on overflow. `elapsed` is `Instant.now().duration_since(self)`.
+
+`sleep` waits until `Instant.now().after(d)` using one initial clock
+reading. `sleep_until` waits for an absolute monotonic deadline. Both
+are hosted `may_suspend` operations that park the current fiber and
+preserve its worker pin. An already-cancelled context fails immediately.
+Otherwise a reached deadline succeeds, including one already reached
+on entry. Cancellation that wins before timer completion returns
+`Err(Cancelled)`. `Cancelled` is the same standard unit error exported
+by `std.sync` and `std.time` and implements `Debug`.
 
 ## Bounded channels
 
 `std.sync.Channel[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
 reserves an empty FIFO with fixed positive capacity. Creation can fail
 on invalid capacity or allocation refusal. Channels accept storage-eligible
-owned `T` without scoped view dependencies. The endpoints are affine.
+owned `T` without scoped view dependencies. The affine endpoints
+support shared or cloned producers and one consumer. With `T: Send`,
+the sender is `Send + Share` and the receiver is `Send`.
 
 ```vero
 enum SendError[T] { Closed(T), Cancelled(T) }
 enum RecvError { Cancelled }
 
-fn send(self, take item: T) -> void ! SendError[T]
-fn recv(mut self) -> T? ! RecvError
-fn close(self) -> void
+fn Sender.send(self, take item: T) -> void ! SendError[T]
+fn Sender.clone(self) -> Sender[T]
+fn Sender.close(take self) -> void
+fn Receiver.recv(mut self) -> T? ! RecvError
+fn Receiver.close(self) -> void
 ```
 
-`send` belongs to `Sender`, `recv` to `Receiver`, and either
-endpoint can close the channel. A full queue parks senders. An empty,
-open queue parks receivers. Both waits are `may_suspend` and preserve
+A full queue parks senders. An empty, open queue parks its receiver.
+Both waits are `may_suspend` and preserve
 worker pinning. They observe cancellation of the current hosted scope.
 Each send has one commit point when the queue or receiver accepts
 ownership. If close or cancellation wins before commit, return
@@ -521,26 +655,53 @@ or observing a closed and drained queue as `None`. Cancellation that
 wins before completion fails with `.Cancelled` and leaves queued items
 available.
 
-Closing is idempotent, prevents further sends from committing, and
-wakes waiters. Buffered items remain available in FIFO order. Dropping
-either endpoint closes the channel. Dropping the receiver also destroys
-any remaining buffered owners once.
-Endpoint destruction and `close` are non-suspending.
+`Sender.clone` explicitly retains an independent sender handle in
+constant time without allocating a queue. Consuming `Sender.close` or
+dropping a sender releases that handle immediately. The queue closes
+for receive when the last sender closes or drops, so a receiver drains
+buffered items in FIFO order before seeing `None`. `Receiver.close`
+idempotently shuts down the queue from the consumer side and still
+allows draining. Dropping the receiver shuts down the queue and destroys
+remaining buffered owners once. Queue closure prevents new sends from
+committing and wakes waiters. Handle counting and closure synchronize
+with concurrent operations. Cloning, closing, and endpoint cleanup
+are non-suspending.
 
 ## `std.simd`
 
-`Simd[T, N]` is an inline value with compile-time lane count
-`1 <= N <= 64`. Its lane types, representation, and arithmetic follow
+`Simd[T, N]` is an inline value with `T: SimdLane` and compile-time
+`1 <= N <= 64`. The sealed lane trait, representation, and arithmetic follow
 [portable SIMD](spec/07-numerics-and-text.md#portable-simd). It is
-`Copy`, `Transfer`, and `Zeroable`.
+`Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
+with one boolean per lane.
 
 ```vero
+fn Mask.from(lanes: Array[bool, N]) -> Mask[N]
 fn splat(value: T) -> Simd[T, N]
-fn masked_load(src: Span[T], base: int, mask: Array[bool, N],
+fn eq(self, other: Simd[T, N]) -> Mask[N]
+fn ne(self, other: Simd[T, N]) -> Mask[N]
+fn lt(self, other: Simd[T, N]) -> Mask[N]
+fn le(self, other: Simd[T, N]) -> Mask[N]
+fn gt(self, other: Simd[T, N]) -> Mask[N]
+fn ge(self, other: Simd[T, N]) -> Mask[N]
+fn select(mask: Mask[N], if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]
+fn extract(self, lane: Index[N]) -> T
+fn replace(self, lane: Index[N], value: T) -> Simd[T, N]
+fn reduce_sum(self) -> T
+fn reduce_min(self) -> T
+fn reduce_max(self) -> T
+
+fn masked_load(src: Span[T], base: int, mask: Mask[N],
     fallback: Simd[T, N]) -> Simd[T, N]
-fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Array[bool, N])
+fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
 ```
 
+Value-only operations are `portable` on CPU and GPU. `replace` returns
+a vector with the selected lane replaced. Sum uses the scalar addition
+and accumulation order specified in [portable SIMD](spec/07-numerics-and-text.md#portable-simd).
+Min and max return the smallest and largest lane, respectively. Floating
+min and max propagate NaN and order negative zero below positive zero.
+Masked loads and stores on host spans operate in host space.
 Active lane `i` accesses element `base + i` with ordinary checked
 indexing. Inactive lanes evaluate no address, load the corresponding
 fallback lane, and leave destination memory untouched on store.
@@ -556,13 +717,29 @@ space. `Tile` is a bounded dependent view into shaped storage.
 integer requires a bounds check or a static proof. It widens losslessly
 to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
 its row and `Index[C]` for its column.
-`DeviceSpan[T]` names a contiguous device region. On the host it
-provides `len(self) -> int` and describes a launch or transfer region.
-Only executing device code can directly index its elements.
+`std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for
+shared and exclusive contiguous device regions, respectively. Both
+expose `len(self) -> int` on the host for describing launch or
+transfer regions. Only executing device code can directly index
+their elements. `DeviceMutSpan[T].as_span(self) -> DeviceSpan[T] from self`
+lends the same range for shared access in constant time, excluding
+overlapping writes while the resulting view is live.
 
 `portable fn` supplies the common scalar and tensor ceiling. GPU kernels
 add grid and workgroup operations. See
 [memory spaces and transfer](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer).
+
+In `std.gpu`, device kernels can use the following operations for
+`T: SimdLane`. Their mask and fallback rules match the host
+[SIMD operations](#stdsimd). Active lanes must satisfy the kernel's
+bounds and disjointness proof.
+
+```vero
+fn DeviceSpan.masked_load[const N: int](self, base: int, mask: Mask[N],
+    fallback: Simd[T, N]) -> Simd[T, N]
+fn DeviceMutSpan.masked_store[const N: int](mut self, base: int, mask: Mask[N],
+    value: Simd[T, N]) -> void
+```
 
 ### Mapping to a host result
 
@@ -619,7 +796,7 @@ fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
 fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
 fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
 fn span(self) -> DeviceSpan[T] from self
-fn span_mut(mut self) -> DeviceSpan[T] from self
+fn span_mut(mut self) -> DeviceMutSpan[T] from self
 fn len(self) -> int
 ```
 
@@ -632,7 +809,7 @@ to initialize every element with its valid all-zero representation.
 `allocate_filled` repeats a valid value by
 its transferable representation. `span` and `span_mut` belong to
 `DeviceBuffer[T]` and produce shared and exclusive loans respectively.
-`DeviceSpan[T].len` counts elements in either span. An exclusive span
+Both span types count lengths in elements. An exclusive span
 cannot be duplicated. Device operations borrow the device handle for
 reading and manage admission and allocation through it.
 

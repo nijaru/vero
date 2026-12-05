@@ -107,8 +107,12 @@ no mutable globals or executable top-level initializers.
 
 Both forms accept irrefutable tuple and struct patterns. `var (a, b) = expr`
 and `var Point { x, y } = expr` introduce separately mutable bindings.
-The initializer is evaluated once. Each binding acquires its part under the
-ordinary copy and move rules. The bindings register cleanup in pattern order.
+The initializer is evaluated once. Destructuring uses the
+[pattern acquisition rules](04-control-and-errors.md#matching-patterns-and-early-exits).
+Copying a `Copy` component needs no `take`. Moving affine components out of
+a named place requires `take`, as in `var (a, b) = take halves`. A fresh
+initializer such as `var (a, b) = xs.split_at(1)` supplies its parts directly.
+Owned bindings register cleanup in pattern order.
 
 | Declaration | Purpose |
 | --- | --- |
@@ -116,7 +120,7 @@ ordinary copy and move rules. The bindings register cleanup in pattern order.
 | `type` | Type alias |
 | `trait`, `impl` | Interface and implementation |
 | `fn`, `const fn` | Function and function eligible for constant evaluation |
-| `test "name" { ... }` | Private test case in a test build |
+| `test "name" { ... }`, `test "name" -> void ! E { ... }` | Private test case in a test build |
 | `accessor` | User-defined yielding projection |
 | `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
 | `const` | Constant value |
@@ -153,10 +157,12 @@ individual visibility. Enum cases and trait members inherit the visibility
 of their declaration. Record construction supplies each field once,
 with `Record { field }` short for `Record { field: field }`.
 
-A module-level `test "name" { ... }` declares a private test case with a
-zero-argument `void` body. The ordinary frontend checks the body under
-the declaring module's privacy rules in test builds only. A test name
-is a string literal. Its stable ID is the canonical module identity
+A module-level test has a zero-argument body. `test "name" { ... }`
+returns `void`. `test "name" -> void ! E { ... }` requires `E: Debug`
+and uses the ordinary fallible body rules, including `?` and `fail`.
+The frontend checks test bodies with their declaring module's privacy
+rules only when testing their package. A test name is a string literal.
+Its stable ID is the canonical module identity
 paired with the decoded name, so moving it within the module leaves
 the ID unchanged. Duplicate names within a module are errors. See
 [`vero test`](09-representation-and-tooling.md#test-runner-vero-test).
@@ -166,7 +172,8 @@ the ID unchanged. Duplicate names within a module are errors. See
 A package is declared by `vero.toml`. Only `package.name` is required.
 The name matches `[a-z][a-z0-9_-]*`, starting with an ASCII lowercase
 letter and continuing with ASCII lowercase letters, digits, hyphens,
-or underscores.
+or underscores, with at most 200 bytes so default artifact names fit
+within common filesystem component limits.
 
 ```toml
 [package]
@@ -195,12 +202,23 @@ overlapping canonical source roots. See
 
 A canonical directory within the source root is one module. Its immediate
 ordinary `.vro` files participate automatically and share declarations
-and privacy. A stem ending in `_test` participates only in test builds.
+and privacy. A stem ending in `_test` participates only when its package
+is being tested, including modules imported from within that package.
+A package compiled as another package's dependency excludes its test
+files and test declarations.
 Target-qualified and pre-generated files use `stem.qualifier.vro`
 (for example, `io.linux.vro` or `codec.generated.vro`). Dotted stems
 participate only when listed in a `files` array in `[build]` (all
-targets) or `[build.os.<name>]` for the target OS, such as `linux`,
-`macos`, or `windows`. The `_test` rule applies before the qualifier.
+targets), `[build.os.<os>]` for the selected OS, `[build.arch.<arch>]`
+for the selected architecture, or `[build.target.<os>.<arch>]` for the
+selected OS and architecture pair. OS keys are `linux`, `macos`, `windows`,
+`freebsd`, `wasi`, and `none` (freestanding). Architecture keys are
+`x86_64`, `aarch64`, `wasm32`, and `riscv64`. Unknown keys in
+`[build]` or its subtables are manifest errors. The selected lists
+are combined and duplicate canonical paths participate once. Every
+listed path must resolve within the canonical source root, including
+after resolving `..` and symlinks, or the manifest is invalid.
+The `_test` rule applies before the qualifier.
 A subtree with its own `vero.toml` belongs to a separate package and
 is excluded from the parent scan and build list. File order has no
 semantic effect.
@@ -250,7 +268,10 @@ For `value.name(args)`, lookup considers the following in order.
 
 Resolution commits before visibility, access intent, and argument checks.
 An error after selection cannot trigger fallback. Qualification such as
-`Trait.name(value, ...)` resolves trait ambiguity. Callers may carry
+`Trait.name(value, ...)` resolves trait ambiguity. Only dot-call syntax
+applies the receiver intent automatically. A qualified call treats
+the receiver as a written argument, as in `Finish.finish(take x)` for
+a consuming method and a named affine place. Callers may carry
 inferred values of private nominal types and use their public interfaces.
 Naming and construction still require the relevant visibility.
 
@@ -262,8 +283,8 @@ for access and dependency rules.
 ### Shadowable prelude
 
 - Traits and control: `Copy`, `Clone`, `TryClone`, `Drop`, `Each`,
-  `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `Order`, `Hash`,
-  `Debug`, `Display`.
+  `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`,
+  `Order`, `Hash`, `Debug`, `Display`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
   `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Map`, `Set`, `Arena`,
   `Pool`, `Id`, `Table`, `TableSpan`, `MutTableSpan`.

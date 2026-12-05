@@ -10,6 +10,8 @@ enum FlowError {
     Send(SendError[Command]),
     Receive(RecvError),
     UnexpectedReply,
+    ExpectedCancelledCommand,
+    ExpectedQueuedStop,
 }
 
 fn run_flow() -> void ! FlowError {
@@ -72,19 +74,13 @@ fn main() -> void ! FlowError {
     run_flow()?
 }
 
-test "server_put_get_flow" {
-    run_flow() catch _ => assert(false)
+test "server_put_get_flow" -> void ! FlowError {
+    run_flow()?
 }
 
-test "deadline_cancels_blocked_send" {
-    var (tx, rx) = Channel[Command].bounded(1) catch _ => {
-        assert(false)
-        return
-    }
-    tx.send(.Stop) catch _ => {
-        assert(false)
-        return
-    }
+test "deadline_cancels_blocked_send" -> void ! FlowError {
+    var (tx, rx) = Channel[Command].bounded(1) catch _ => fail .Channel
+    tx.send(.Stop) catch e => fail .Send(take e)
 
     let cmd: Command = .Put {
         key: Text.from("city"),
@@ -93,18 +89,16 @@ test "deadline_cancels_blocked_send" {
     }
     scope s(deadline: Instant.now().after(Duration.ms(1))) {
         let Err(.Cancelled(returned)) = tx.send(take cmd) else {
-            assert(false)
-            return
+            fail .ExpectedCancelledCommand
         }
         let .Put { key, val, checksum } = take returned else {
-            assert(false)
-            return
+            fail .ExpectedCancelledCommand
         }
         assert(key.as_str() == "city" and val.as_str() == "Zürich" and checksum == 42)
     }
 
-    let Some(.Stop) = rx.recv() catch _ => None else {
-        assert(false)
-        return
+    let Some(.Stop) = rx.recv() catch e => fail .Receive(e)
+    else {
+        fail .ExpectedQueuedStop
     }
 }

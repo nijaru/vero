@@ -11,6 +11,9 @@ Generic code uses declared bounds. Cross-thread exclusive access requires
 `Send` for the accessed value and a disjoint loan. Cross-thread shared
 access requires `Share`. An opaque or erased interface publishes the
 markers its callers can rely on.
+`Send` and `Share` govern where existing values may be used. They
+confer no authority to construct an aggregate or access its private
+fields.
 
 See [standard library concurrency markers](../stdlib.md#concurrency-markers)
 for guarantees on owners and channel endpoints.
@@ -64,10 +67,14 @@ prepared capture loans are released. Moves already completed during
 preparation remain completed. A retry API that needs to preserve a
 specific moved owner must explicitly return it on refusal.
 
-On every ordinary exit from the scope, save any outgoing payload, then
-run scope-local cleanup with task loans still protected and drain all
-admitted tasks and their outstanding I/O. Anything a task borrows must
-survive that drain. Outer cleanup and reuse follow it.
+On every ordinary exit from a scope, save any outgoing payload.
+An early transfer (`fail`, propagating `?`, `return`, `break`, or
+`continue`) requests cancellation of every scope it exits before
+running crossed lexical cleanup. Normal body completion drains without
+requesting cancellation. In both cases, run scope-local cleanup with
+task loans still protected and drain all admitted tasks and their
+outstanding I/O. Anything a task borrows must survive that drain.
+Outer cleanup and reuse follow it.
 
 `TaskHandle[R] from s` is affine and confined to its registrar's lifetime.
 The spawn result is `@must_use`. After handling admission, a caller may
@@ -86,9 +93,15 @@ worker.
 
 ### Cooperative cancellation and deadlines
 
-Hosted scopes expose `s.cancel()`, an idempotent request, and
-`s.is_cancelled()`, a query. A scope inherits its parent's cancellation
-and effective deadline. `scope s(deadline: instant) { ... }` evaluates
+Hosted `Scope` is `Share` and provides `spawn(self, task)`,
+`cancel(self) -> void` (an idempotent request), and
+`is_cancelled(self) -> bool` (a query). A task spawned in `s` can borrow
+`s` to query or trigger cancellation, or to spawn descendant tasks onto `s`
+whose captures survive `s`'s drain. Admission stays open until cancellation
+or drain completion; every admitted descendant is awaited by the same drain
+before `s` exits. A scope ordinarily inherits its parent's cancellation and
+effective deadline.
+`scope s(deadline: instant) { ... }` evaluates
 the deadline once before entering and uses the earlier of that monotonic
 instant and any inherited deadline. Use `Instant.now().after(Duration.ms(n))`
 with [`std.time`](../stdlib.md#stdtime) for a relative timeout. The addition
@@ -104,6 +117,15 @@ keeps its normal control flow and cleanup obligations. Cancellation closes
 the registrar to new admissions through `SpawnError`. Admission that wins
 the race with cancellation still runs and must drain. Neither cancellation
 nor a deadline shortens the completion wait in `join` or scope drain.
+
+`scope.cleanup(deadline: instant) { ... }` evaluates a required
+`Instant` once, then runs the block and its lexical cleanup in a fresh
+cancellation context with that deadline. It inherits neither
+cancellation nor an earlier deadline from the enclosing context.
+Nested scopes inside the block inherit the cleanup context normally.
+This form can run in `defer` to give cancellation-aware shutdown work
+its own time budget. Expiry cancels its waits under the usual cooperative
+rules. On exit the enclosing cancellation context resumes.
 
 Bounded [channels](../stdlib.md#bounded-channels) support backpressure
 and cancellation-aware send and receive. Channels carry storage-eligible
@@ -158,9 +180,10 @@ Compute placement checks these facts independently.
 | Operational ceiling | Every executed operation fits the target profile. |
 
 `Space` distinguishes `Host`, `Device`, `Workgroup`, and `Local`.
-Device storage belongs to an admitted device. A host-side `DeviceSpan`
-can describe a launch region but cannot read or write device bytes
-directly. Workgroup scratch is shared within one group. Local storage
+Device storage belongs to an admitted device. Host-side `DeviceSpan`
+and `DeviceMutSpan` values describe launch regions. Device code reads
+or writes the elements through the corresponding span. Workgroup
+scratch is shared within one group. Local storage
 belongs to one execution lane. A view must satisfy both addressability
 and its ordinary dependency.
 
@@ -168,25 +191,41 @@ and its ordinary dependency.
 across the participating spaces, including explicit bytes for any
 padding. Supported scalars and aggregates of transferable fields qualify
 when their complete layout is defined. Raw pointers, loans, closures,
-host resources, and implicit padding are excluded. A launch can pass a
+host resources, implicit padding, and custom `Drop` are excluded,
+including through aggregate components. A launch can pass a
 checked device storage descriptor through the launch interface. A
 specialized portable closure can execute there with individually
 transferred owned capture values. Neither operation transfers a host
-closure or loan as bytes.
+closure or loan as bytes. Transfer preserves an existing valid value.
+It confers no field access and does not admit arbitrary bytes as a
+nominal value.
 
-`Zeroable` is a compiler-checked structural marker refining `Transfer`.
-Numeric scalars and `bool` qualify. Arrays and structs qualify when
-their elements or fields qualify and zero is valid for every explicit
-padding byte in the defined representation. An enum qualifies only
-when its representation guarantees a valid zero discriminant and a
-valid all-zero representation of the selected case, including its
-payload and padding. Generic code uses the declared `Zeroable` bound
-without rechecking the body for concrete types.
+`Zeroable` is a compiler-checked marker refining `Transfer`. Its
+implementations come only from the built-in rules and checked derive.
+Built-in numeric scalars, `bool`, and `Simd[T, N]` qualify. Fixed
+`Array[T, N]` and tuples qualify when every component is `Zeroable`
+and the whole representation satisfies `Transfer` and admits all
+zero bytes. A struct qualifies structurally only when the struct itself is `pub`, every
+field is `pub` and `Zeroable`, and the struct has a defined, padding-free
+representation. A private struct or a struct with any private field requires
+its defining module to opt in with `@derive(Zeroable)`, checked against the
+same field and representation requirements apart from visibility.
+An enum qualifies structurally only when the enum itself is `pub`, its
+defined representation has a zero discriminant selecting a case with no
+private fields, a `Zeroable` payload, and valid zero padding bytes if
+present; a private enum or one selecting a case with private fields requires
+its defining module to opt in with `@derive(Zeroable)`. Generic code uses
+the declared `Zeroable` bound without rechecking the body for concrete
+types.
 
 ## Operational ceilings
 
 `portable fn` admits portable scalar math and tensor operations for CPU,
-GPU, and TPU. Its ceiling admits bounded loops and addressable local
+GPU, and TPU. Value-only SIMD operations are portable on CPU and GPU.
+Masked loads and stores use the address space of their span. Host
+spans supply host accesses, and device spans supply kernel accesses with
+ordinary device bounds and disjointness checks. The portable ceiling
+admits bounded loops and addressable local
 storage. It excludes host I/O, unbounded recursion, hosted allocation,
 blocking, and operations that may trap on the selected target.
 `kernel[gpu] fn` adds explicit launch geometry, lane indices,
@@ -213,7 +252,7 @@ types `(Index[C], Index[R])`. Tabulation uses checked row and column
 coordinates and produces an `R`-by-`C` tile.
 
 ```vero
-kernel[gpu] fn square_all(grid: gpu.Grid[1, 1], mut xs: DeviceSpan[f32]) {
+kernel[gpu] fn square_all(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
     for mut x in grid.partition(mut xs) {
         x = x * x
     }

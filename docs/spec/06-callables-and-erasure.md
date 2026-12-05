@@ -140,8 +140,14 @@ its value through runtime metadata.
 A parameter `x: dyn Trait` or `mut x: dyn Trait` borrows a concrete `T`
 or the payload of a `Box[T]` with shared or exclusive access, respectively.
 The coercion requires the corresponding access and allocates nothing.
+For a `Box[T]` argument, the box and its payload are separate
+candidates. When both implement the requested trait interface, the
+coercion is ambiguous and rejects. When exactly one implements it,
+the coercion borrows that place. The same rule applies to
+`mut Box[T]` passed to `mut dyn Trait`.
 
-Bind associated types by name and append marker bounds with `+`, as in
+Bind associated types by name and append `+ Send` and/or `+ Share`
+to a dyn-compatible trait, as in
 `Box[dyn Store[Error = StoreError] + Send]`. The concrete type must satisfy
 the trait, its associated type bindings, and every stated marker. Only
 markers published by the erased interface are available through it.
@@ -165,6 +171,11 @@ own vtable and the same marker guarantees.
 
 A dyn-compatible trait has fixed signatures for its vtable methods after
 substituting trait arguments and binding the associated types they use.
+`Drop` and the built-in marker traits `Copy`, `Send`, `Share`, `Transfer`,
+`Zeroable`, and `SimdLane` are never dyn-compatible and cannot head a `dyn`
+type.
+Destruction metadata is independent of trait dispatch and never exposes
+the `Drop.drop` hook as a callable method.
 Dispatch accepts `self` and `mut self` with the corresponding access, and
 `take self` through an owned `Box[dyn Trait]`. Static and generic methods
 stay outside the vtable and require a concrete implementing type to call.

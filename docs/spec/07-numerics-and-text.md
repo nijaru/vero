@@ -56,9 +56,13 @@ an open endpoint uses the source length.
 
 ## Portable SIMD
 
-`std.simd.Simd[T, N]` admits only `i8`, `i16`, `i32`, `i64`,
-`u8`, `u16`, `u32`, `u64`, `f32`, and `f64` lanes, with a
-compile-time `N` in `1..=64`. Lane zero is stored first. For a
+`std.simd.SimdLane` is sealed and implemented by `i8`, `i16`, `i32`,
+`i64`, `u8`, `u16`, `u32`, `u64`, `f32`, and `f64`.
+Writing `std.simd.Simd[T, N]` in a generic signature imposes
+`T: SimdLane` and `1 <= N <= 64` for compile-time `N`. These
+constraints are checked at call sites and available inside the generic
+body. `Mask[N]` holds one boolean per lane and imposes the same width
+constraint. Lane zero is stored first in `Simd`. For a
 scalar byte width `W`, lane `i` starts at byte `i * W`, the vector
 has size `N * W` and alignment `W`, and its representation has no
 padding. All bytes are initialized, so vectors satisfy `Transfer`
@@ -70,6 +74,14 @@ Floats use strict IEEE semantics, with the same explicit relaxation
 policy as scalars. Portable kernels use total operations such as
 `wrapping_add` or prove that every active lane meets the preconditions
 of an operation that could trap.
+
+Lane comparisons apply the scalar comparison to each lane and return
+a mask. Selection chooses the true or false vector independently in
+each lane. Horizontal sum starts with lane zero and adds successive
+lanes. Under strict FP, the result is exactly
+`((v[0] + v[1]) + v[2]) + ...`, rounded at each addition. A one-lane
+reduction returns that lane. An explicit fast-math policy that permits
+reassociation can change the grouping.
 
 Masked loads and stores perform no address calculation or memory access
 for masked-off lanes. Active lanes retain the ordinary bounds and

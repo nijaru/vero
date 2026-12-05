@@ -10,8 +10,12 @@ unguarded patterns establish exhaustiveness. The scrutinee is evaluated
 once. Arms are tested in source order, and only the first selected body
 runs. An arm body can be a single expression or a block.
 
-A pattern on a read place borrows its bindings. A fresh owned scrutinee
-or an explicit `take` supplies an owner for decomposition. Ownership
+A pattern on a read place borrows its bindings. A `Copy` component can
+be copied from such a binding without `take`. The same rules apply
+to `match` and to destructuring with `let` or `var`. Moving affine
+components out of a named place requires explicit `take`, as in
+`var (a, b) = take halves`. A fresh owned scrutinee or initializer
+supplies owned components directly. In a guarded match, ownership
 acquisition by the pattern occurs after its guard succeeds. A guard
 has read access to the matched places and runs at most once per arm.
 A false guard leaves the scrutinee ready for the next arm.
@@ -63,6 +67,12 @@ Extracting an affine payload as an owner requires a fresh option or
 result must satisfy the same lifetime rules as the match across both
 arms. The fallback has the same enclosing control scope as a match arm.
 
+Initialization after `??`, `match`, or `if` follows the
+[control-flow join rule](02-ownership-and-borrowing.md#partial-field-moves-and-readiness).
+A place moved and left uninitialized on any arm that reaches the join
+is unavailable afterward, even in a separate test of the same unchanged
+discriminator.
+
 ## Loops and scoped iteration
 
 `loop` repeats its block. `while condition` retests its condition
@@ -93,6 +103,9 @@ label names the loop to the transfer, as in `'outer: loop { ... }`
 and `break 'outer`. A `loop` expression can yield a value from
 `break value` or `break 'outer value`. A `while` or infallible `for`
 has type `void` and yields `()` on completion.
+While a `for` source expression is being evaluated, a `break` or
+`continue` can target only an enclosing loop. It rejects if there is
+no enclosing loop or if its label names the not-yet-entered `for`.
 
 When the selected traversal's `E` is known to be `never`, the loop is
 infallible. Otherwise the `for` expression has type `void ! E`.
@@ -112,7 +125,7 @@ for line in mut file.lines() {
 be stored when its payloads permit storage, passed to a function,
 matched, propagated with `?`, or recovered with `catch`.
 
-When a function or closure writes `-> T ! E`, a normal `return x`
+When a function, closure, or test writes `-> T ! E`, a normal `return x`
 or tail expression supplies a `T` and produces `Ok(x)`. `fail e`
 supplies an `E` and produces `Err(e)`. `-> ! E` abbreviates
 `-> void ! E`. A void success signature permits bare `return` and
@@ -151,13 +164,13 @@ explicit `take`. Extracted views retain their backing dependencies.
 
 On `Ok`, `?` yields the acquired success payload.
 On `Err`, it returns the acquired error payload from the enclosing
-function or closure as an outer `Err`. The enclosing return type must
+function, closure, or test as an outer `Err`. The enclosing return type must
 resolve to `Result[U, E]` with the same `E`. On `Some`, `?` yields the
 acquired payload. On `None`, it returns `None` directly from the enclosing
 function or closure, whose return type must resolve to `Option[U]` (`U?`).
 Propagation uses the outermost wrapper and bypasses success wrapping.
 Conversion requires explicit code. For `T ! never`, `?` extracts `T`
-in any function or closure because an error payload cannot exist.
+in any function, closure, or test because an error payload cannot exist.
 
 `expr catch pat => handler` evaluates its result operand once. On `Ok` it
 yields the acquired success payload. On `Err` it cleans up abandoned operand
@@ -166,7 +179,7 @@ temporaries, binds the error payload with an irrefutable pattern (including
 block. Its value replaces the success payload, or it can diverge, as in
 `File.open(path) catch e => fail .File(e)`. Payload acquisition follows
 the same rules as match. The handler has the enclosing control scope.
-`return`, `fail`, and `?` target the enclosing function or closure.
+`return`, `fail`, and `?` target the enclosing function, closure, or test.
 `break` and `continue` can target the enclosing loop. A `?` inside the
 operand propagates before recovery can inspect an outcome.
 
@@ -236,8 +249,9 @@ list belongs to the caller.
 
 ### Interaction with `scope`
 
-On an ordinary exit from a task scope, scope-local cleanup runs with the
-tasks' outstanding loans still protected. The scope then establishes
+An early transfer out of a task scope requests cancellation before
+scope-local cleanup and drain. Scope-local cleanup runs with the tasks'
+outstanding loans still protected. The scope then establishes
 quiescence before outer cleanup or reuse. A local needed by a task
 must live through that drain. Requesting cancellation or abandoning
 observation of a result leaves the completion obligation in place.
@@ -257,6 +271,11 @@ imported helpers and every possible target of an indirect call.
 After custom cleanup returns, still-owned fields are
 destroyed in reverse declaration order. A type with custom `Drop`
 cannot be copied structurally.
+
+Destruction invokes `Drop.drop` implicitly. Source code cannot call
+the hook or refer to it as a callable value, including by method lookup,
+qualification, or through a generic bound. Use `drop(take x)` to
+destroy a named owner early.
 
 ### Explicit external completion
 
