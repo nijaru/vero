@@ -1338,6 +1338,14 @@ impl<'a> Parser<'a> {
                         end,
                     }
                 }
+                Some("mut")
+                    if self
+                        .tokens
+                        .get(self.pos + 1)
+                        .is_some_and(|t| matches!(Self::word(t), Some("|" | "||"))) =>
+                {
+                    self.closure(layout)?
+                }
                 Some("-" | "~" | "mut" | "take" | "not") => {
                     let op = static_word(self.bump());
                     let binding = if op == "not" { 7 } else { 15 };

@@ -37,6 +37,7 @@ pub(super) fn check(
         yield_sites: Vec::new(),
         in_projection: false,
         guard_bindings: BTreeSet::new(),
+        outer_count: None,
     };
     for p in params {
         body.local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span);
@@ -64,6 +65,7 @@ pub(super) fn check(
         from,
         &mut block,
         exit,
+        &BTreeMap::new(),
     )?;
     Ok((body.locals, block))
 }
@@ -162,6 +164,7 @@ struct Body<'a, 'h> {
     yield_sites: Vec<Span>,
     in_projection: bool,
     guard_bindings: BTreeSet<LocalId>,
+    outer_count: Option<usize>,
 }
 
 impl Body<'_, '_> {
@@ -174,6 +177,14 @@ impl Body<'_, '_> {
     }
 
     fn expect(&self, span: Span, actual: &Type, expected: Option<&Type>) -> Result<()> {
+        if let Some(Type::Callable(want)) = expected
+            && let Some(got) = callable_signature(actual)
+            && want
+                .map_types(|t| self.normalize(t))
+                .accepts(&got.map_types(|t| self.normalize(t)))
+        {
+            return Ok(());
+        }
         expect_in(self.program(), &self.env.generics, span, actual, expected)
     }
 
@@ -243,6 +254,13 @@ impl Body<'_, '_> {
     }
 
     fn own(&self, mut expr: CheckedExpr) -> Result<CheckedExpr> {
+        if is_scoped_callable(&expr.ty) {
+            return Err(Diagnostic::invalid(
+                "V1005",
+                "scoped callable cannot escape into a stored value or return",
+            )
+            .at(expr.span));
+        }
         if expr.place().is_some() && expr.acquisition.is_none() {
             expr.acquisition = Some(if self.is_copy(&expr.ty) {
                 Acquisition::Copy
@@ -312,6 +330,7 @@ impl Body<'_, '_> {
         destructure: bool,
     ) -> Result<CheckedExpr> {
         if destructure
+            && !is_scoped_callable(&value.ty)
             && value.place().is_some()
             && value.acquisition.is_none()
             && !self.is_copy(&value.ty)
@@ -475,6 +494,9 @@ impl Body<'_, '_> {
             E::Name(name) if self.find_local(name).is_some() => {
                 let root = self.find_local(name).unwrap();
                 let ty = self.locals[root.0].ty.clone();
+                if self.outer_count.is_some_and(|count| root.0 < count) && is_scoped_callable(&ty) {
+                    return Err(unsupported(span, "capturing a scoped callable"));
+                }
                 (
                     ty.clone(),
                     C::Place(CheckedPlace {
@@ -486,10 +508,21 @@ impl Body<'_, '_> {
                 )
             }
             E::Name(_) | E::Case(_) => return self.named(expr, expected),
+            E::Closure {
+                mode,
+                parameters,
+                result,
+                body,
+            } => {
+                return self.closure(span, *mode, parameters, result.as_ref(), body, expected);
+            }
             E::Field(base, field) => {
                 match self.lookup(expr)? {
                     Some(Binding::Declaration(id))
-                        if matches!(self.checker.declarations[&id], Declaration::Const(_)) =>
+                        if matches!(
+                            self.checker.declarations[&id],
+                            Declaration::Const(_) | Declaration::Function(_)
+                        ) =>
                     {
                         return self.named(expr, expected);
                     }
@@ -1613,6 +1646,48 @@ impl Body<'_, '_> {
             self.expect(expr.span, &ty, expected)?;
             return Ok(self.node(expr.span, ty, C::Const(id)));
         }
+        if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
+            let f = &self.program().functions[id.0];
+            if !f.generics.is_empty()
+                || f.is_builtin
+                || f.params.iter().any(|p| matches!(p.ty, Type::Callable(_)))
+            {
+                return Err(unsupported(
+                    expr.span,
+                    "generic, builtin or callback-taking function values",
+                ));
+            }
+            if !f.from_params.is_empty() {
+                return Err(invalid(
+                    expr.span,
+                    "function value would erase a return backing dependency",
+                ));
+            }
+            let signature = CallableSignature {
+                owned: false,
+                mode: CallableMode::Serial,
+                params: f.params.iter().map(|p| (p.intent, p.ty.clone())).collect(),
+                result: f.call_type(),
+            };
+            let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
+                (
+                    Type::Closure(Box::new(ClosureShape {
+                        function: id,
+                        type_args: vec![],
+                        signature,
+                        fields: vec![],
+                    })),
+                    C::Closure(vec![]),
+                )
+            } else {
+                (
+                    Type::FnPointer(Box::new(signature)),
+                    C::FunctionAddress(id, vec![]),
+                )
+            };
+            self.expect(expr.span, &ty, expected)?;
+            return Ok(self.node(expr.span, ty, kind));
+        }
         if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
             return self.construct_variant(expr, Vec::new(), expected);
         }
@@ -1949,6 +2024,407 @@ impl Body<'_, '_> {
         Ok(self.node(span, ty, C::Variant(id, values)))
     }
 
+    fn check_callable_access(&self, value: &CheckedExpr, acquisition: Acquisition) -> Result<()> {
+        match acquisition {
+            Acquisition::Move => {
+                if projects_through_span(value)
+                    || value
+                        .place()
+                        .is_some_and(|p| self.guard_bindings.contains(&p.root))
+                {
+                    return Err(Diagnostic::invalid("V1002", "cannot consume a callable through an indexed span or a guarded pattern binding").at(value.span));
+                }
+            }
+            Acquisition::Mut => {
+                let place = value.place().ok_or_else(|| {
+                    invalid(
+                        value.span,
+                        "mutable owned invocation requires writable callable storage",
+                    )
+                })?;
+                self.writable(place)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn invoke(
+        &mut self,
+        callee: CheckedExpr,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let signature = callable_signature(&callee.ty)
+            .cloned()
+            .ok_or_else(|| invalid(callee.span, "value is not callable"))?;
+        if args.len() != signature.params.len() {
+            return Err(invalid(span, "incorrect number of callable arguments"));
+        }
+        let acquisition = match &callee.ty {
+            Type::FnPointer(_) => Acquisition::Copy,
+            _ if signature.mode == CallableMode::Once => Acquisition::Move,
+            Type::Closure(_) if signature.owned && signature.mode == CallableMode::Mut => {
+                Acquisition::Mut
+            }
+            _ => Acquisition::Read,
+        };
+        self.check_callable_access(&callee, acquisition)?;
+        let args = args
+            .iter()
+            .zip(&signature.params)
+            .enumerate()
+            .map(|(index, (arg, (intent, ty)))| {
+                if arg.name.is_some() {
+                    return Err(invalid(arg.value.span, "callable arguments are positional"));
+                }
+                self.argument(&arg.value, index, *intent, Some(ty))
+            })
+            .collect::<Result<_>>()?;
+        self.expect(span, &signature.result, expected)?;
+        Ok(self.node(
+            span,
+            signature.result.clone(),
+            C::Call(
+                CallTarget::Callable {
+                    callee: Box::new(callee),
+                    acquisition,
+                    signature,
+                    direct: None,
+                },
+                args,
+            ),
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn closure(
+        &mut self,
+        span: Span,
+        mode: Option<&str>,
+        parameters: &[ast::ClosureParam],
+        result: Option<&ast::Type>,
+        source: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let hint = expected.and_then(callable_signature);
+        let owned = matches!(mode, Some("own" | "own mut" | "own once"));
+        let mode = match mode {
+            Some("once" | "own once") => CallableMode::Once,
+            Some("mut" | "own mut") => CallableMode::Mut,
+            None | Some("own") => CallableMode::Serial,
+            _ => return Err(unsupported(span, "closure mode")),
+        };
+        if hint.is_some_and(|h| h.params.len() != parameters.len()) {
+            return Err(invalid(
+                span,
+                "closure parameter count does not match its context",
+            ));
+        }
+        let (ret_hint, err) = if result.is_some() {
+            let (ret, err) = self.checker.result_in(result, &mut self.env)?;
+            (Some(ret), err)
+        } else {
+            (hint.map(|h| h.result.clone()), None)
+        };
+        let outer_count = self.locals.len();
+        let mut child = Body {
+            checker: self.checker,
+            env: self.env.clone(),
+            ret: ret_hint.clone().unwrap_or(Type::Void),
+            err: err.clone(),
+            locals: self.locals.clone(),
+            scopes: self.scopes.clone(),
+            loops: Vec::new(),
+            next_loop: 0,
+            next_defer: 0,
+            in_defer: false,
+            accessor: None,
+            yield_sites: Vec::new(),
+            in_projection: false,
+            guard_bindings: self.guard_bindings.clone(),
+            outer_count: Some(outer_count),
+        };
+        if owned {
+            // A copied or moved capture occupies new storage. Whether that
+            // storage may be updated depends on the invocation mode.
+            for local in &mut child.locals {
+                local.mutable = true;
+            }
+        }
+        child.scopes.push(BTreeMap::new());
+        let mut explicit = Vec::new();
+        for (i, p) in parameters.iter().enumerate() {
+            if child.scopes.last().unwrap().contains_key(&p.name) {
+                return Err(invalid(span, "duplicate closure parameter"));
+            }
+            let contextual = hint.map(|h| &h.params[i]);
+            let intent = p.intent.map_or_else(
+                || contextual.map_or(ParamIntent::Read, |(intent, _)| *intent),
+                |intent| param_intent(Some(intent)),
+            );
+            let ty = match &p.ty {
+                Some(ty) => child.ty(ty)?,
+                None => contextual.map(|(_, ty)| ty.clone()).ok_or_else(|| {
+                    invalid(
+                        span,
+                        "closure parameter needs a type or a contextual signature",
+                    )
+                })?,
+            };
+            let local = child.local(&p.name, ty.clone(), intent != ParamIntent::Read, span);
+            explicit.push(CheckedParam {
+                local,
+                name: p.name.clone(),
+                intent,
+                ty,
+                span,
+            });
+        }
+        let mut body = if let E::Block(block) = &source.kind {
+            child.block(block, ret_hint.as_ref(), true)?
+        } else {
+            let value = child.value(source, ret_hint.as_ref())?;
+            let mut body = empty_block(source.span);
+            body.ty = value.ty.clone();
+            body.tail = Some(Box::new(value));
+            body
+        };
+        let ret = ret_hint.unwrap_or_else(|| body.ty.clone());
+        if ret.has_generic() || err.as_ref().is_some_and(Type::has_generic) {
+            return Err(unsupported(
+                span,
+                "closure result with unresolved view dependencies",
+            ));
+        }
+        let signature = CallableSignature {
+            owned,
+            mode,
+            params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
+            result: err
+                .as_ref()
+                .map_or_else(|| ret.clone(), |err| Type::result(ret.clone(), err.clone())),
+        };
+        let mut params = Vec::new();
+        let mut sources = Vec::new();
+        let mut bindings = BTreeMap::new();
+        for (capture, (intent, site)) in ownership::captures(
+            child.program(),
+            &child.env.generics,
+            &child.locals,
+            &body,
+            outer_count,
+        ) {
+            let root = capture.root;
+            let original = child.locals[root.0].clone();
+            let ty =
+                capture
+                    .fields
+                    .iter()
+                    .fold(original.ty, |ty, index| match child.normalize(&ty) {
+                        Type::Struct(id, args) => child.program().structs[id.0].fields[*index]
+                            .ty
+                            .substitute_and_normalize(child.program(), &child.env.generics, &args),
+                        Type::Tuple(types) => types[*index].clone(),
+                        _ => unreachable!("checked field capture"),
+                    });
+            if matches!(expected, Some(Type::FnPointer(_))) {
+                return Err(invalid(
+                    site,
+                    "a native function pointer requires a capture-free closure",
+                ));
+            }
+            if intent == ParamIntent::Take && mode != CallableMode::Once {
+                return Err(Diagnostic::invalid(
+                    "V1002",
+                    "moving a capture requires a once closure",
+                )
+                .at(site));
+            }
+            if owned && mode == CallableMode::Serial && intent == ParamIntent::Mut {
+                return Err(invalid(
+                    site,
+                    "mutating an owned capture requires an own mut or own once closure",
+                ));
+            }
+            if ty.has_generic() && (owned || intent != ParamIntent::Read) {
+                return Err(unsupported(
+                    site,
+                    "capture with unresolved view dependencies",
+                ));
+            }
+            let formation = if owned || intent == ParamIntent::Take {
+                if child.is_copy(&ty) {
+                    Acquisition::Copy
+                } else {
+                    Acquisition::Move
+                }
+            } else if intent == ParamIntent::Mut {
+                Acquisition::Mut
+            } else {
+                Acquisition::Read
+            };
+            if formation == Acquisition::Move && child.needs_capture_drop(&ty) {
+                return Err(unsupported(
+                    site,
+                    "owning capture with nontrivial destruction",
+                ));
+            }
+            if child.guard_bindings.contains(&root)
+                && matches!(formation, Acquisition::Move | Acquisition::Mut)
+            {
+                return Err(invalid(
+                    site,
+                    "match guard cannot move or mutate a captured pattern binding",
+                ));
+            }
+            let local = LocalId(child.locals.len());
+            child.locals.push(CheckedLocal {
+                name: original.name.clone(),
+                ty: ty.clone(),
+                mutable: intent != ParamIntent::Read,
+                borrowed: false,
+                span: site,
+            });
+            params.push(CheckedParam {
+                local,
+                name: original.name.clone(),
+                intent,
+                ty: ty.clone(),
+                span: site,
+            });
+            sources.push((
+                original.name,
+                intent,
+                formation,
+                CheckedPlace {
+                    root,
+                    projections: capture
+                        .fields
+                        .iter()
+                        .map(|i| Projection::Field(*i))
+                        .collect(),
+                    ty,
+                    span: site,
+                },
+            ));
+            bindings.insert(capture, local);
+        }
+        params.extend(explicit);
+        let exit = if err.is_some() {
+            Exit::ReturnOk
+        } else {
+            Exit::Return
+        };
+        ownership::check(
+            &mut child.checker.checked,
+            &child.env.generics,
+            &params,
+            &child.locals,
+            &[],
+            &mut body,
+            exit,
+            &bindings,
+        )?;
+        // Keep resolved LocalIds stable. Outer storage is represented only by
+        // the capture parameters, never by an implicit copy of the old locals.
+        for local in &mut child.locals[..outer_count] {
+            local.ty = Type::Void;
+            local.borrowed = false;
+        }
+        let fun = FnId(child.checker.checked.functions.len());
+        let generics = child.env.generics;
+        let type_args = (0..generics.params.len())
+            .map(Type::Param)
+            .collect::<Vec<_>>();
+        child.checker.checked.functions.push(CheckedFunction {
+            name: format!("closure@{}", span.start),
+            inherent_on: None,
+            accessor: None,
+            impl_trait: None,
+            impl_generic_count: 0,
+            is_pub: false,
+            is_builtin: false,
+            generics,
+            params,
+            return_ty: ret,
+            result_header_err: err,
+            from_params: Vec::new(),
+            locals: child.locals,
+            body,
+            may_suspend: false,
+            span: source.span,
+        });
+        if matches!(expected, Some(Type::FnPointer(_))) {
+            let ty = Type::FnPointer(Box::new(CallableSignature {
+                owned: false,
+                mode: CallableMode::Serial,
+                ..signature
+            }));
+            self.expect(span, &ty, expected)?;
+            return Ok(self.node(span, ty, C::FunctionAddress(fun, type_args)));
+        }
+        let captures: Vec<_> = sources
+            .into_iter()
+            .map(|(name, intent, formation, place)| {
+                let value = self.node(place.span, place.ty.clone(), C::Place(place));
+                Capture {
+                    name,
+                    intent,
+                    formation,
+                    value,
+                }
+            })
+            .collect();
+        let fields = captures
+            .iter()
+            .map(|c| (c.formation, c.value.ty.clone()))
+            .collect();
+        let ty = Type::Closure(Box::new(ClosureShape {
+            function: fun,
+            type_args,
+            signature,
+            fields,
+        }));
+        self.expect(span, &ty, expected)?;
+        Ok(self.node(span, ty, C::Closure(captures)))
+    }
+
+    // Native lowering still has no destructor hook dispatch. Plain affine
+    // values can be transferred into an environment, but must not silently
+    // lose user-defined cleanup when a once callable is abandoned or dropped.
+    fn needs_capture_drop(&self, ty: &Type) -> bool {
+        let program = self.program();
+        let env = &self.env.generics;
+        let drop = TraitRef {
+            trait_id: program.builtins.drop_trait,
+            args: vec![],
+        };
+        if ty.implements_trait(program, env, &drop) {
+            return true;
+        }
+        match ty {
+            Type::Struct(id, args) => program.structs[id.0].fields.iter().any(|f| {
+                self.needs_capture_drop(&f.ty.substitute_and_normalize(program, env, args))
+            }),
+            Type::Enum(id, args) => program.enums[id.0].variants.iter().any(|variant| {
+                let check = |ty: &Type| {
+                    self.needs_capture_drop(&ty.substitute_and_normalize(program, env, args))
+                };
+                match &variant.payload {
+                    VariantPayload::Unit => false,
+                    VariantPayload::Tuple(types) => types.iter().any(check),
+                    VariantPayload::Record(fields) => fields.iter().any(|f| check(&f.ty)),
+                }
+            }),
+            Type::Array { elem, .. } | Type::Option(elem) => self.needs_capture_drop(elem),
+            Type::Result { ok, err } => self.needs_capture_drop(ok) || self.needs_capture_drop(err),
+            Type::Tuple(types) => types.iter().any(|ty| self.needs_capture_drop(ty)),
+            _ => false,
+        }
+    }
+
     fn call(
         &mut self,
         callee: &ast::Expr,
@@ -1957,6 +2433,15 @@ impl Body<'_, '_> {
         span: Span,
         projection: Option<ProjectionUse<'_>>,
     ) -> Result<CheckedExpr> {
+        if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
+            || matches!(
+                callee.kind,
+                E::Group(_) | E::Closure { .. } | E::Call(..) | E::Block(_)
+            )
+        {
+            let callee = self.expr(callee, None)?;
+            return self.invoke(callee, args, expected, span);
+        }
         // Peel off optional explicit specialization on the callee: `f[int](x)` or `x.m[int](y)`
         let (inner_callee, explicit_fn_args) = match &callee.kind {
             E::Specialize(inner, raw_args) => {
@@ -2749,6 +3234,12 @@ impl Body<'_, '_> {
             }
             let p = &f.params[index];
             let hint = partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved);
+            if matches!(p.ty, Type::Callable(_)) && hint.is_none() {
+                return Err(unsupported(
+                    arg.value.span,
+                    "callback signature inference before its generic arguments are known; supply explicit type arguments",
+                ));
+            }
             let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -2912,6 +3403,30 @@ impl Body<'_, '_> {
         };
         let hint = if view { array.as_ref() } else { expected };
         let mut value = self.expr(source, hint)?;
+        if matches!(expected, Some(Type::Callable(_))) {
+            self.expect(source.span, &value.ty, expected)?;
+            let acquisition = if intent == ParamIntent::Take
+                && !matches!(value.ty, Type::FnPointer(_))
+            {
+                Acquisition::Move
+            } else if matches!(value.ty, Type::FnPointer(_)) {
+                Acquisition::Copy
+            } else if matches!(&value.ty, Type::Closure(shape) if shape.signature.owned && shape.signature.mode == CallableMode::Mut)
+            {
+                Acquisition::Mut
+            } else {
+                Acquisition::Read
+            };
+            self.check_callable_access(&value, acquisition)?;
+            return Ok(CheckedArgument {
+                parameter,
+                acquisition,
+                value,
+            });
+        }
+        if is_scoped_callable(&value.ty) {
+            return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
+        }
         let coercion = match (intent, expected, &value.ty) {
             (ParamIntent::Read, Some(Type::Span(want)), Type::Array { elem, .. })
                 if self.normalize(elem) == self.normalize(want) =>
@@ -3178,11 +3693,40 @@ impl Body<'_, '_> {
     }
 }
 
+fn callable_signature(ty: &Type) -> Option<&CallableSignature> {
+    match ty {
+        Type::Callable(sig) | Type::FnPointer(sig) => Some(sig),
+        Type::Closure(shape) => Some(&shape.signature),
+        _ => None,
+    }
+}
+
+fn is_scoped_callable(ty: &Type) -> bool {
+    matches!(ty, Type::Callable(_)) || matches!(ty, Type::Closure(shape) if !shape.signature.owned)
+}
+
 fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
     if solved.is_empty() {
         return Some(ty.clone());
     }
     match ty {
+        Type::Callable(sig) | Type::FnPointer(sig) => {
+            let signature = Box::new(CallableSignature {
+                owned: sig.owned,
+                mode: sig.mode,
+                params: sig
+                    .params
+                    .iter()
+                    .map(|(intent, ty)| Some((*intent, partial_subst(ty, solved)?)))
+                    .collect::<Option<_>>()?,
+                result: partial_subst(&sig.result, solved)?,
+            });
+            Some(if matches!(ty, Type::Callable(_)) {
+                Type::Callable(signature)
+            } else {
+                Type::FnPointer(signature)
+            })
+        }
         Type::Param(i) => solved.get(*i).and_then(Clone::clone),
         Type::Array { elem, len } => Some(Type::Array {
             elem: Box::new(partial_subst(elem, solved)?),

@@ -6,7 +6,10 @@ mod ownership;
 pub mod types;
 
 pub use check::check_package;
-pub use types::{GenericParam, GenericParams, Origin, OriginSet, ParamIntent, TraitRef, Type};
+pub use types::{
+    CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams, Origin, OriginSet,
+    ParamIntent, TraitRef, Type,
+};
 
 use crate::diag::{FileId, Span};
 use serde::Serialize;
@@ -276,6 +279,16 @@ pub struct InspectedExpr {
     pub acquisition: Option<Acquisition>,
     pub call: Option<CallTarget>,
     pub arguments: Vec<Acquisition>,
+    pub captures: Vec<InspectedCapture>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct InspectedCapture {
+    pub name: String,
+    pub root: LocalId,
+    pub path: Vec<LoanProjection>,
+    pub intent: ParamIntent,
+    pub formation: Acquisition,
 }
 
 #[derive(Clone, Debug)]
@@ -329,6 +342,8 @@ pub enum CheckedExprKind {
     Variant(VariantId, Vec<(usize, CheckedExpr)>),
     Project(Box<CheckedExpr>, Projection),
     Call(CallTarget, Vec<CheckedArgument>),
+    Closure(Vec<Capture>),
+    FunctionAddress(FnId, Vec<Type>),
     Unary(UnaryOp, Box<CheckedExpr>),
     Binary(BinaryOp, Box<CheckedExpr>, Box<CheckedExpr>),
     Range {
@@ -380,7 +395,7 @@ pub enum Projection {
     Index(Box<CheckedExpr>),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Acquisition {
     Read,
@@ -409,6 +424,14 @@ pub enum LoanProjection {
     Index(Option<i128>),
     Split { operation: ExprId, right: bool },
     Referent,
+}
+
+#[derive(Clone, Debug)]
+pub struct Capture {
+    pub name: String,
+    pub intent: ParamIntent,
+    pub formation: Acquisition,
+    pub value: CheckedExpr,
 }
 
 #[derive(Clone, Debug)]
@@ -488,6 +511,13 @@ pub enum CleanupStep {
 
 #[derive(Clone, Debug)]
 pub enum CallTarget {
+    Callable {
+        callee: Box<CheckedExpr>,
+        acquisition: Acquisition,
+        signature: CallableSignature,
+        /// Populated only by specialization. Otherwise the callee is a native pointer.
+        direct: Option<FnId>,
+    },
     Function(FnId, Vec<Type>),
     TraitMethod {
         trait_id: TraitId,

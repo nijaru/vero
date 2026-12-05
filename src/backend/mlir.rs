@@ -371,6 +371,10 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn call(&mut self, symbol: &str, args: &[Value], ret: &str) -> Value {
+        self.emit_call(&format!("@{symbol}"), "", args, ret)
+    }
+
+    fn emit_call(&mut self, callee: &str, pointer_abi: &str, args: &[Value], ret: &str) -> Value {
         let values = args
             .iter()
             .map(|value| value.name.as_str())
@@ -384,11 +388,11 @@ impl<'m, 'p> Function<'m, 'p> {
         if let Some(ret) = abi_type(ret) {
             self.value(
                 ret,
-                format_args!("llvm.call @{symbol}({values}) : ({types}) -> {ret}"),
+                format_args!("llvm.call {callee}({values}) : {pointer_abi}({types}) -> {ret}"),
             )
         } else {
             self.emit(format_args!(
-                "llvm.call @{symbol}({values}) : ({types}) -> ()"
+                "llvm.call {callee}({values}) : {pointer_abi}({types}) -> ()"
             ));
             self.unit()
         }
@@ -621,23 +625,24 @@ impl<'m, 'p> Function<'m, 'p> {
         Some(self.view(&ptr, &len))
     }
 
-    fn function_call(&mut self, id: FnId, args: &'p [CheckedArgument]) -> Option<Value> {
-        let callee = &self.module.program.functions[id.0];
+    fn prepare_arguments(
+        &mut self,
+        params: &[CheckedParam],
+        args: &'p [CheckedArgument],
+    ) -> Option<Vec<Value>> {
         // Checked arguments are in evaluation order and carry their ABI parameter index.
         let mut ordered = Vec::with_capacity(args.len());
         for arg in args {
             let value = match (&arg.value.ty, arg.acquisition) {
                 (Type::Array { len, .. }, Acquisition::Span | Acquisition::MutSpan) => {
                     let view = self.array_view(&arg.value, *len)?;
-                    if callee.params[arg.parameter].intent == ParamIntent::Mut {
+                    if params[arg.parameter].intent == ParamIntent::Mut {
                         self.spill(&view)
                     } else {
                         view
                     }
                 }
-                (_, Acquisition::Read | Acquisition::Mut)
-                    if indirect(&callee.params[arg.parameter]) =>
-                {
+                (_, Acquisition::Read | Acquisition::Mut) if indirect(&params[arg.parameter]) => {
                     self.address(&arg.value)?
                 }
                 _ => self.expr(&arg.value)?,
@@ -645,13 +650,76 @@ impl<'m, 'p> Function<'m, 'p> {
             ordered.push((arg.parameter, value));
         }
         ordered.sort_unstable_by_key(|(parameter, _)| *parameter);
-        let args = ordered
-            .into_iter()
-            .map(|(_, value)| value)
-            .collect::<Vec<_>>();
+        Some(ordered.into_iter().map(|(_, value)| value).collect())
+    }
+
+    fn function_call(&mut self, id: FnId, args: &'p [CheckedArgument]) -> Option<Value> {
+        let callee = &self.module.program.functions[id.0];
+        let args = self.prepare_arguments(&callee.params, args)?;
         let ret = callee.call_type();
         let value = self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(&ret));
-        if ret == Type::Never {
+        self.call_result(value, &ret)
+    }
+
+    fn callable_call(
+        &mut self,
+        target: &'p CallTarget,
+        args: &'p [CheckedArgument],
+    ) -> Option<Value> {
+        let CallTarget::Callable {
+            callee,
+            signature,
+            direct,
+            ..
+        } = target
+        else {
+            unreachable!()
+        };
+        let ret = &signature.result;
+        let value = if let Some(id) = direct {
+            let Type::Tuple(fields) = &callee.ty else {
+                unreachable!("specialized callable environment")
+            };
+            let params = &self.module.program.functions[id.0].params;
+            let env = self.address(callee)?;
+            let mut operands = Vec::new();
+            for (i, (field, param)) in fields.iter().zip(params).enumerate() {
+                let slot = self.gep(&env, &self.ty(&callee.ty), &format!("0, {i}"), "");
+                let address = if *field == Type::CaptureAddress {
+                    self.load(&slot, "!llvm.ptr")
+                } else {
+                    slot
+                };
+                operands.push(if indirect(param) {
+                    address
+                } else {
+                    self.load(&address, &self.ty(&param.ty))
+                });
+            }
+            operands.extend(self.prepare_arguments(&params[fields.len()..], args)?);
+            self.call(&format!("vero_fn_{}", id.0), &operands, &self.ty(ret))
+        } else {
+            let pointer = self.expr(callee)?;
+            let params: Vec<_> = signature
+                .params
+                .iter()
+                .enumerate()
+                .map(|(index, (intent, ty))| CheckedParam {
+                    local: crate::checked::LocalId(index),
+                    name: String::new(),
+                    intent: *intent,
+                    ty: ty.clone(),
+                    span: callee.span,
+                })
+                .collect();
+            let operands = self.prepare_arguments(&params, args)?;
+            self.emit_call(&pointer.name, "!llvm.ptr, ", &operands, &self.ty(ret))
+        };
+        self.call_result(value, ret)
+    }
+
+    fn call_result(&mut self, value: Value, ret: &Type) -> Option<Value> {
+        if *ret == Type::Never {
             self.unreachable();
             None
         } else {
@@ -946,6 +1014,26 @@ impl<'p> Function<'_, 'p> {
                 self.load(&ptr, &ir)
             }
             Expr::Call(CallTarget::Function(id, _), args) => return self.function_call(*id, args),
+            Expr::Call(target @ CallTarget::Callable { .. }, args) => {
+                return self.callable_call(target, args);
+            }
+            Expr::FunctionAddress(id, _) => self.value(
+                "!llvm.ptr",
+                format_args!("llvm.mlir.addressof @vero_fn_{} : !llvm.ptr", id.0),
+            ),
+            Expr::Closure(captures) => {
+                let mut env = self.zero(&ir);
+                for (i, capture) in captures.iter().enumerate() {
+                    let field = if matches!(capture.formation, Acquisition::Read | Acquisition::Mut)
+                    {
+                        self.address(&capture.value)?
+                    } else {
+                        self.expr(&capture.value)?
+                    };
+                    env = self.insert(&env, i, &field);
+                }
+                env
+            }
             Expr::Call(CallTarget::TraitMethod { .. }, _) => {
                 unreachable!("trait calls must be monomorphized before MLIR")
             }

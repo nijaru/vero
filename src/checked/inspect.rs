@@ -313,10 +313,10 @@ fn declaration(
                 .params
                 .iter()
                 .map(|p| {
-                    let intent = match p.intent {
-                        ParamIntent::Read => "",
-                        ParamIntent::Mut => "mut ",
-                        ParamIntent::Take => "take ",
+                    let intent = match (&p.ty, p.intent) {
+                        (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
+                        (_, ParamIntent::Mut) => "mut ",
+                        (_, ParamIntent::Take) => "take ",
                     };
                     format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
                 })
@@ -469,12 +469,16 @@ fn operation(
 ) -> String {
     let source = sources.get(expr.span.file);
     let (line, col) = source.position(expr.span.start);
-    let enclosing = program.functions.iter().find(|f| {
-        !f.is_builtin
-            && f.span.file == expr.span.file
-            && f.span.start <= expr.span.start
-            && f.span.end >= expr.span.end
-    });
+    let enclosing = program
+        .functions
+        .iter()
+        .filter(|f| {
+            !f.is_builtin
+                && f.span.file == expr.span.file
+                && f.span.start <= expr.span.start
+                && f.span.end >= expr.span.end
+        })
+        .min_by_key(|f| f.span.end - f.span.start);
     let empty = GenericParams::default();
     let generics = enclosing.map_or(&empty, |f| &f.generics);
     let ty = expr.ty.display_in(program, generics);
@@ -489,20 +493,19 @@ fn operation(
             Some(format!("{}.{}", tr.name, tr.methods[*method_index].name))
         }
         Some(CallTarget::Builtin(op)) => Some(format!("{op:?}")),
+        Some(CallTarget::Callable { .. }) => Some("callable invocation".into()),
         None => None,
     };
     let origins: Vec<_> = expr
         .origins
         .iter()
         .map(|origin| match origin {
-            Origin::Param(index) => enclosing.map_or_else(
-                || format!("parameter {index}"),
-                |f| f.params[*index].name.clone(),
-            ),
-            Origin::Local(id) => enclosing.map_or_else(
-                || format!("local {}", id.0),
-                |f| f.locals[id.0].name.clone(),
-            ),
+            Origin::Param(index) => enclosing
+                .and_then(|f| f.params.get(*index))
+                .map_or_else(|| format!("parameter {index}"), |p| p.name.clone()),
+            Origin::Local(id) => enclosing
+                .and_then(|f| f.locals.get(id.0))
+                .map_or_else(|| format!("local {}", id.0), |l| l.name.clone()),
             Origin::Static => "static".into(),
         })
         .collect();
@@ -517,12 +520,18 @@ fn operation(
         if let Some(acquisition) = expr.acquisition {
             text.push_str(&format!(" ({acquisition:?})"));
         }
+        for capture in &expr.captures {
+            text.push_str(&format!(
+                " capture {} ({:?}, {:?})",
+                capture.name, capture.intent, capture.formation
+            ));
+        }
         return text;
     }
     json!({
         "schema_version": 1, "type": ty, "origins": expr.origins, "from": origins,
         "span": {"file": source.path, "line": line, "col": col, "byte_start": expr.span.start, "byte_end": expr.span.end},
-        "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "loans": expr.loans
+        "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "loans": expr.loans, "captures": expr.captures
     })
     .to_string()
 }

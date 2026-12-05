@@ -1,0 +1,298 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn temp() -> TempDir {
+    TempDir::new(&std::env::temp_dir()).unwrap()
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn reject(source: &str, code: &str, diagnostic: &str) {
+    let dir = temp();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    let out = vero(dir.path(), &["check", "main.vro"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains(code) && stderr.contains(diagnostic),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn scoped_serial_callbacks_specialize_across_modules() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'callbacks'\nroot = '.'\nentry = 'app'\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("app")).unwrap();
+    fs::create_dir(root.join("app/visits")).unwrap();
+    fs::write(
+        root.join("app/visits/helpers.vro"),
+        r#"
+pub fn twice[T](x: T, visit: (T) -> void) {
+    visit(x)
+    visit(x)
+}
+pub fn forward[T](x: T, visit: (T) -> void) {
+    twice(x, visit)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/main.vro"),
+        r#"import .visits.forward
+fn main() {
+    var total = 1
+    forward(10, |n| { total += n })
+    assert(total == 21)
+    forward(3, |n| { total *= n })
+    assert(total == 189)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/callbacks_test.vro"),
+        "test \"serial callback forwarding\" { main() }\n",
+    )
+    .unwrap();
+    success(vero(root, &["check", "--manifest", "vero.toml"]));
+    success(vero(root, &["run", "--manifest", "vero.toml"]));
+    success(vero(root, &["test", "--manifest", "vero.toml"]));
+    success(vero(
+        root,
+        &["build", "--manifest", "vero.toml", "-o", "built"],
+    ));
+    success(Command::new(root.join("built")).output().unwrap());
+    let inspected = success(vero(
+        root,
+        &[
+            "inspect",
+            "app/main.vro",
+            "--manifest",
+            "vero.toml",
+            "--at",
+            "4:17",
+            "--json",
+        ],
+    ));
+    let info: Value = serde_json::from_str(&inspected).unwrap();
+    assert_eq!(info["captures"][0]["name"], "total", "{info}");
+    assert_eq!(info["captures"][0]["formation"], "mut");
+}
+
+#[test]
+fn closure_local_return_contextual_propagation_and_visit_writeback() {
+    let dir = temp();
+    fs::write(dir.path().join("main.vro"), r#"
+fn use_callback(f: (int) -> Result[int, int], n: int) -> Result[int, int] { f(n) }
+fn parse(n: int) -> int ! int {
+    if n < 0 { fail 42 }
+    n + 1
+}
+fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+struct Pair { visited: int, accumulated: int }
+fn disjoint(mut item: int, cb: () -> void) { item += 3; cb() }
+fn add(mut count: int) { count += 2 }
+fn main() {
+    var pair = Pair { visited: 0, accumulated: 1 }
+    disjoint(mut pair.visited, || { defer add(mut pair.accumulated) })
+    assert(pair.visited == 3)
+    assert(pair.accumulated == 3)
+    let .Ok(n) = use_callback(|x| { if x == 0 { return Ok(5) }; Ok(parse(x)?) }, 0) else { assert(false); return }
+    assert(n == 5)
+    let .Err(n) = use_callback(|x| Ok(parse(x)?), -1) else { assert(false); return }
+    assert(n == 42)
+    var count = 0
+    var saved = b"old"
+    let xs: Array[u8, 1] = [7]
+    visit(xs, |item| { count = item.len(); saved = b"ok" })
+    assert(count == 1)
+    assert(saved.len() == 2)
+}
+"#).unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn rejects_overlapping_captures_argument_loans_and_escaping_visits() {
+    for args in ["mut x, || { x += 1 }", "cb: || { x += 1 }, x: mut x"] {
+        reject(
+            &format!(
+                "fn visit(mut x: int, cb: () -> void) {{ cb() }}\nfn main() {{ var x = 0; visit({args}) }}"
+            ),
+            "V1004",
+            "conflicts with a live loan",
+        );
+    }
+    reject(
+        r#"
+fn visit(a: () -> void, b: () -> void) { a(); b() }
+fn main() { var n = 0; visit(|| { n += 1 }, || { n += 2 }) }
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+fn main() {
+    var saved = b"old"
+    let xs: Array[u8, 1] = [7]
+    visit(xs, |item| { saved = item })
+}
+"#,
+        "V1005",
+        "undeclared or self-referential view dependency",
+    );
+    reject(
+        r#"
+fn visit(xs: Span[u8], cb: (Span[u8]) -> Span[u8]) -> Span[u8] { cb(xs) }
+fn main() { let xs: Array[u8, 1] = [7]; let _ = visit(xs, |item| item) }
+"#,
+        "V1005",
+        "returned view would escape",
+    );
+    reject(
+        r#"
+fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
+fn write[T: Copy](mut destination: T, src: T) { destination = src }
+fn main() {
+    var saved = b"old"
+    let xs: Array[u8, 1] = [7]
+    visit(xs, |item| { defer write(mut saved, item) })
+}
+"#,
+        "V1005",
+        "undeclared or self-referential view dependency",
+    );
+    reject(
+        "fn visit(cb: () -> void) { let escaped = cb }\nfn main() {}",
+        "V1005",
+        "scoped callable cannot escape",
+    );
+}
+
+#[test]
+fn owned_and_once_environments_and_native_function_values() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+struct Owner { n: int }
+fn consume(take x: Owner) -> int { x.n }
+fn call_once(cb: once () -> int) -> int { cb() }
+fn inc(x: int) -> int { x + 1 }
+fn dec(x: int) -> int { x - 1 }
+fn change(mut ptr: fn(int) -> int) -> int { ptr = dec; 21 }
+fn main() {
+    let data = Owner { n: 7 }
+    assert(call_once(once || consume(take data)) == 7)
+    let owned = Owner { n: 8 }
+    let finish = own once || consume(take owned)
+    assert(finish() == 8)
+    let abandoned = Owner { n: 9 }
+    let _ = own once || consume(take abandoned)
+    let msg = b"hello"
+    let size = own || msg.len()
+    assert(size() == 5)
+    assert(size() == 5)
+    let count = 3
+    var step = own mut || { count += 1; count }
+    assert(step() == 4)
+    assert(step() == 5)
+    assert(count == 3)
+    var ptr: fn(int) -> int = inc
+    assert(ptr(change(mut ptr)) == 22)
+    assert(ptr(2) == 1)
+    let double: fn(int) -> int = |x| x * 2
+    assert(double(6) == 12)
+    assert(apply(inc, 4) == 5)
+    assert(apply(double, 4) == 8)
+}
+fn apply(f: (int) -> int, x: int) -> int { f(x) }
+"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn rejects_invalid_once_moves_and_function_value_formation() {
+    reject(
+        "fn repeat(cb: once () -> void) { cb(); cb() }\nfn main() {}",
+        "V1001",
+        "use of moved",
+    );
+    let owners = "struct Owner { n: int }\nfn consume(take x: Owner) -> int { x.n }\n";
+    reject(
+        &format!(
+            "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own || consume(take x) }}"
+        ),
+        "V1002",
+        "moving a capture requires a once closure",
+    );
+    reject(
+        &format!(
+            "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own once || {{ consume(take x); consume(take x) }} }}"
+        ),
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        &format!(
+            "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own once || consume(take x); let _ = x }}"
+        ),
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        &format!("{owners}fn make(x: Owner) {{ let cb = own || consume(take x) }}\nfn main() {{}}"),
+        "V1002",
+        "moving a capture requires a once closure",
+    );
+    reject(
+        &format!(
+            "{owners}fn make(x: Owner) {{ let cb = own once || consume(take x) }}\nfn main() {{}}"
+        ),
+        "V1002",
+        "cannot move out of a borrowed parameter",
+    );
+    reject(
+        "fn main() { let xs = [1]; let segment = xs.span(); let cb = own || segment.len() }",
+        "V1005",
+        "owning capture requires program-long view backing",
+    );
+    reject(
+        "fn main() { let n = 1; let ptr: fn() -> int = || n }",
+        "V1010",
+        "requires a capture-free closure",
+    );
+    reject(
+        "fn sub(x: Str) -> Str { x }\nfn main() { let ptr: fn(Str) -> Str = sub }",
+        "V1010",
+        "erase a return backing dependency",
+    );
+}

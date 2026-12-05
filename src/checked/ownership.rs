@@ -100,6 +100,10 @@ enum Event {
     },
     EndProjection(LocalId),
     EndLocal(LocalId),
+    Environment {
+        out: Slot,
+        captures: Vec<(Slot, Acquisition, Span)>,
+    },
     Refine {
         source: Slot,
         place: Option<Footprint>,
@@ -168,8 +172,10 @@ struct Builder<'a> {
     defers: BTreeMap<DeferId, CheckedExpr>,
     places: BTreeMap<ExprId, Footprint>,
     locals: &'a [CheckedLocal],
+    capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     program: &mut CheckedProgram,
     generics: &GenericParams,
@@ -178,25 +184,9 @@ pub(super) fn check(
     from: &[usize],
     block: &mut CheckedBlock,
     exit: Exit,
+    capture_bindings: &BTreeMap<CapturePlace, LocalId>,
 ) -> Result<()> {
-    let mut builder = Builder {
-        program,
-        generics,
-        graph: Vec::new(),
-        current: None,
-        cleanup: vec![
-            params
-                .iter()
-                .filter(|p| p.intent == ParamIntent::Take)
-                .map(|p| Cleanup::Local(p.local))
-                .collect(),
-        ],
-        loops: BTreeMap::new(),
-        exprs: BTreeMap::new(),
-        defers: BTreeMap::new(),
-        places: BTreeMap::new(),
-        locals,
-    };
+    let mut builder = Builder::new(program, generics, locals, params, capture_bindings);
     let entry = builder.label();
     builder.current = Some(entry);
     builder.block(block, None, Some(exit));
@@ -290,7 +280,117 @@ pub(super) fn check(
     Ok(())
 }
 
-impl Builder<'_> {
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct CapturePlace {
+    pub root: LocalId,
+    pub fields: Vec<usize>,
+}
+
+// Profile resolved operations, including implicit argument accesses and defer bodies.
+// The closure's ordinary ownership check then treats these as distinct input places.
+pub(super) fn captures(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    locals: &[CheckedLocal],
+    block: &CheckedBlock,
+    outer_count: usize,
+) -> BTreeMap<CapturePlace, (ParamIntent, Span)> {
+    let no_bindings = BTreeMap::new();
+    let mut builder = Builder::new(program, generics, locals, &[], &no_bindings);
+    builder.block(&mut block.clone(), None, Some(Exit::Return));
+    let mut captures: BTreeMap<CapturePlace, (ParamIntent, Span)> = BTreeMap::new();
+    for instruction in builder.graph {
+        let (place, intent, span) = match instruction.event {
+            Event::Access {
+                place,
+                acquisition,
+                span,
+                ..
+            } => (
+                place,
+                match acquisition {
+                    Acquisition::Move => ParamIntent::Take,
+                    Acquisition::Mut | Acquisition::MutSpan => ParamIntent::Mut,
+                    _ => ParamIntent::Read,
+                },
+                span,
+            ),
+            Event::Assign { place, span, .. } => (place, ParamIntent::Mut, span),
+            _ => continue,
+        };
+        if place.root.0 >= outer_count {
+            continue;
+        }
+        // Fields have stable addresses; indexed places are captured at the
+        // enclosing field/root so index evaluation still happens on invocation.
+        let place = CapturePlace {
+            root: place.root,
+            fields: place
+                .path
+                .iter()
+                .map_while(|part| {
+                    if let Part::Field(index) = part {
+                        Some(*index)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        };
+        let prefix = |a: &CapturePlace, b: &CapturePlace| {
+            a.root == b.root && b.fields.starts_with(&a.fields)
+        };
+        if let Some((_, prior)) = captures.iter_mut().find(|(key, _)| prefix(key, &place)) {
+            if prior.0 < intent {
+                *prior = (intent, span);
+            }
+        } else {
+            let mut strongest = (intent, span);
+            captures.retain(|key, prior| {
+                if prefix(&place, key) {
+                    if prior.0 > strongest.0 {
+                        strongest = *prior;
+                    }
+                    false
+                } else {
+                    true
+                }
+            });
+            captures.insert(place, strongest);
+        }
+    }
+    captures
+}
+
+impl<'a> Builder<'a> {
+    fn new(
+        program: &'a CheckedProgram,
+        generics: &'a GenericParams,
+        locals: &'a [CheckedLocal],
+        params: &[CheckedParam],
+        capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+    ) -> Self {
+        Self {
+            program,
+            generics,
+            locals,
+            capture_bindings,
+            graph: Vec::new(),
+            current: None,
+            cleanup: vec![
+                params
+                    .iter()
+                    .filter(|p| p.intent == ParamIntent::Take)
+                    .map(|p| Cleanup::Local(p.local))
+                    .collect(),
+            ],
+            loops: BTreeMap::new(),
+            exprs: BTreeMap::new(),
+            defers: BTreeMap::new(),
+            places: BTreeMap::new(),
+        }
+    }
+
     fn node(&mut self, event: Event) -> Node {
         let id = self.graph.len();
         self.graph.push(Instruction {
@@ -344,6 +444,31 @@ impl Builder<'_> {
             acquisition,
             call,
             arguments,
+            captures: match &expr.kind {
+                CheckedExprKind::Closure(captures) => captures
+                    .iter()
+                    .map(|c| InspectedCapture {
+                        name: c.name.clone(),
+                        root: c.value.place().expect("capture place").root,
+                        path: c
+                            .value
+                            .place()
+                            .expect("capture place")
+                            .projections
+                            .iter()
+                            .map(|p| match p {
+                                Projection::Field(i) => Part::Field(*i),
+                                Projection::Index(_) => {
+                                    unreachable!("capture paths are field prefixes")
+                                }
+                            })
+                            .collect(),
+                        intent: c.intent,
+                        formation: c.formation,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
         });
     }
 
@@ -521,6 +646,14 @@ impl Builder<'_> {
     }
 
     fn place(&mut self, place: &mut CheckedPlace) -> Footprint {
+        if let Some((capture, local)) = self.capture_bindings.iter().find(|(capture, _)| {
+            capture.root == place.root
+                && capture.fields.len() <= place.projections.len()
+                && capture.fields.iter().zip(&place.projections).all(|(field, projection)| matches!(projection, Projection::Field(index) if index == field))
+        }) {
+            place.root = *local;
+            place.projections.drain(..capture.fields.len());
+        }
         Footprint {
             root: place.root,
             path: place.projections.iter_mut().map(|p| self.part(p)).collect(),
@@ -657,6 +790,7 @@ impl Builder<'_> {
         } else {
             self.expr(expr);
             if carry_backing
+                && !matches!(expr.ty, Type::Closure(_))
                 && (!expr.ty.may_carry_view(self.program, self.generics)
                     || may_contain_array(self.program, self.generics, &expr.ty))
             {
@@ -694,6 +828,23 @@ impl Builder<'_> {
             Place(_) => {
                 let acquisition = expr.acquisition.unwrap_or(Acquisition::Read);
                 self.acquire(expr, acquisition, acquisition == Acquisition::MatchRead);
+            }
+            FunctionAddress(..) => self.set(out, vec![]),
+            Closure(captures) => {
+                let mut prepared = Vec::new();
+                for capture in captures {
+                    let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
+                    self.acquire(&mut capture.value, capture.formation, by_ref);
+                    prepared.push((
+                        Slot::Expr(capture.value.id),
+                        capture.formation,
+                        capture.value.span,
+                    ));
+                }
+                self.emit(Event::Environment {
+                    out,
+                    captures: prepared,
+                });
             }
             Literal(_) | Const(_) => {
                 let fixed = if carries {
@@ -769,11 +920,26 @@ impl Builder<'_> {
                 let carriers = carrier_paths(self.program, self.generics, &expr.ty);
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
+                if let CallTarget::Callable {
+                    callee,
+                    acquisition,
+                    ..
+                } = target
+                {
+                    self.acquire(
+                        callee,
+                        *acquisition,
+                        matches!(acquisition, Acquisition::Read | Acquisition::Mut),
+                    );
+                    all.push(Slot::Expr(callee.id));
+                    self.current_scope().push(Cleanup::Argument(callee.id));
+                }
                 for arg in &mut *args {
                     // A generic `from` has no result loan when the substituted
                     // result cannot carry a view.
                     let backs = !carriers.is_empty()
                         && match target {
+                            CallTarget::Callable { .. } => false,
                             CallTarget::Function(id, _) => self.program.functions[id.0]
                                 .from_params
                                 .contains(&arg.parameter),
@@ -1180,7 +1346,8 @@ impl Event {
             Self::Value { out, .. }
             | Self::Access { out, .. }
             | Self::Split { out, .. }
-            | Self::CallResult { out, .. } => Some(*out),
+            | Self::CallResult { out, .. }
+            | Self::Environment { out, .. } => Some(*out),
             Self::Assign {
                 place,
                 alias: false,
@@ -1197,6 +1364,9 @@ impl Event {
     fn uses(&self) -> Vec<Slot> {
         match self {
             Self::Value { inputs, .. } => inputs.iter().map(|(_, source, _)| *source).collect(),
+            Self::Environment { captures, .. } => {
+                captures.iter().map(|(slot, _, _)| *slot).collect()
+            }
             Self::Access { place, .. } => vec![Slot::Local(place.root)],
             Self::Assign {
                 place,
@@ -1271,6 +1441,13 @@ struct Analyzer<'a> {
 }
 
 impl Analyzer<'_> {
+    fn parameter(&self, local: LocalId) -> Option<(usize, &CheckedParam)> {
+        self.params
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.local == local)
+    }
+
     fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
         let mut states = vec![None; self.graph.len()];
         states[entry] = Some(initial);
@@ -1333,6 +1510,26 @@ impl Analyzer<'_> {
                 if let Slot::Local(id) = out {
                     state.moved.retain(|place, _| place.root != *id);
                 }
+            }
+            Event::Environment { out, captures } => {
+                let mut values = Dependencies::new();
+                for (slot, formation, span) in captures {
+                    let deps = state.values.get(slot).into_iter().flatten();
+                    if matches!(formation, Acquisition::Read | Acquisition::Mut) {
+                        values.extend(deps.cloned());
+                    } else if validate
+                        && deps
+                            .clone()
+                            .any(|dep| dep.origin != BackingOrigin::Known(Origin::Static))
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1005",
+                            "owning capture requires program-long view backing",
+                        )
+                        .at(*span));
+                    }
+                }
+                state.values.insert(*out, values);
             }
             Event::Refine {
                 source,
@@ -1437,7 +1634,7 @@ impl Analyzer<'_> {
                 if validate {
                     self.ready(state, place, *span)?;
                     if moving
-                        && let Some(param) = self.params.get(place.root.0)
+                        && let Some((_, param)) = self.parameter(place.root)
                         && param.intent != ParamIntent::Take
                     {
                         return Err(Diagnostic::invalid(
@@ -1645,13 +1842,9 @@ impl Analyzer<'_> {
                 };
                 if dereference.is_empty() {
                     if validate
-                        && self
-                            .params
-                            .get(place.root.0)
-                            .is_some_and(|p| p.intent == ParamIntent::Mut)
-                        && incoming
-                            .iter()
-                            .any(|dep| !allowed_for_param(dep, place.root.0))
+                        && let Some((index, param)) = self.parameter(place.root)
+                        && param.intent == ParamIntent::Mut
+                        && incoming.iter().any(|dep| !allowed_for_param(dep, index))
                     {
                         return Err(Diagnostic::invalid(
                             "V1005",
@@ -1672,11 +1865,8 @@ impl Analyzer<'_> {
                     self.reinitialize(&mut state.moved, place);
                 } else {
                     for (actual, _) in &dereference {
-                        if actual.root.0 < self.params.len() {
-                            if validate
-                                && incoming
-                                    .iter()
-                                    .any(|dep| !allowed_for_param(dep, actual.root.0))
+                        if let Some((index, _)) = self.parameter(actual.root) {
+                            if validate && incoming.iter().any(|dep| !allowed_for_param(dep, index))
                             {
                                 return Err(Diagnostic::invalid(
                                     "V1005",
@@ -1912,12 +2102,10 @@ impl Analyzer<'_> {
     }
 
     fn backing_origin(&self, id: LocalId) -> Origin {
-        if self
-            .params
-            .get(id.0)
-            .is_some_and(|p| p.intent != ParamIntent::Take)
+        if let Some((index, param)) = self.parameter(id)
+            && param.intent != ParamIntent::Take
         {
-            Origin::Param(id.0)
+            Origin::Param(index)
         } else {
             Origin::Local(id)
         }
@@ -2232,7 +2420,15 @@ fn annotate(
                 annotate(value, exprs, defers);
             }
         }
-        Call(_, args) => {
+        Closure(captures) => {
+            for capture in captures {
+                annotate(&mut capture.value, exprs, defers);
+            }
+        }
+        Call(target, args) => {
+            if let CallTarget::Callable { callee, .. } = target {
+                annotate(callee, exprs, defers);
+            }
             for arg in args {
                 annotate(&mut arg.value, exprs, defers);
             }
@@ -2295,7 +2491,7 @@ fn annotate(
                 annotate(value, exprs, defers);
             }
         }
-        Literal(_) | Const(_) => {}
+        Literal(_) | Const(_) | FunctionAddress(..) => {}
     }
 }
 

@@ -1,4 +1,6 @@
-use super::{CheckedProgram, EnumId, ImplId, LocalId, StructId, TraitId, VariantPayload};
+use super::{
+    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, StructId, TraitId, VariantPayload,
+};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
@@ -43,6 +45,67 @@ pub enum Type {
     },
     NumericError,
     SliceError,
+    Callable(Box<CallableSignature>),
+    FnPointer(Box<CallableSignature>),
+    Closure(Box<ClosureShape>),
+    /// A reference field inside a specialized, non-escaping environment.
+    CaptureAddress,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum CallableMode {
+    Serial,
+    Mut,
+    Once,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct CallableSignature {
+    pub owned: bool,
+    pub mode: CallableMode,
+    pub params: Vec<(ParamIntent, Type)>,
+    pub result: Type,
+}
+
+impl CallableSignature {
+    pub fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
+        Self {
+            owned: self.owned,
+            mode: self.mode,
+            params: self
+                .params
+                .iter()
+                .map(|(intent, ty)| (*intent, map(ty)))
+                .collect(),
+            result: map(&self.result),
+        }
+    }
+
+    pub fn accepts(&self, source: &Self) -> bool {
+        (!self.owned || source.owned)
+            && source.mode <= self.mode
+            && self.params == source.params
+            && self.result == source.result
+    }
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ClosureShape {
+    pub function: FnId,
+    pub type_args: Vec<Type>,
+    pub signature: CallableSignature,
+    pub fields: Vec<(Acquisition, Type)>,
+}
+
+impl ClosureShape {
+    fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
+        Self {
+            function: self.function,
+            type_args: self.type_args.iter().map(&mut map).collect(),
+            signature: self.signature.map_types(&mut map),
+            fields: self.fields.iter().map(|(a, ty)| (*a, map(ty))).collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,7 +199,7 @@ pub enum Origin {
 
 pub type OriginSet = BTreeSet<Origin>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParamIntent {
     Read,
@@ -157,6 +220,13 @@ impl Type {
             return self.clone();
         }
         match self {
+            Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(|t| t.substitute(args)))),
+            Self::FnPointer(sig) => {
+                Self::FnPointer(Box::new(sig.map_types(|t| t.substitute(args))))
+            }
+            Self::Closure(shape) => {
+                Self::Closure(Box::new(shape.map_types(|t| t.substitute(args))))
+            }
             Self::Param(i) => args.get(*i).cloned().unwrap_or(Self::Param(*i)),
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.substitute(args)),
@@ -195,6 +265,15 @@ impl Type {
             return self.clone();
         }
         match self {
+            Self::Callable(sig) => {
+                Self::Callable(Box::new(sig.map_types(|t| t.shift_params(offset))))
+            }
+            Self::FnPointer(sig) => {
+                Self::FnPointer(Box::new(sig.map_types(|t| t.shift_params(offset))))
+            }
+            Self::Closure(shape) => {
+                Self::Closure(Box::new(shape.map_types(|t| t.shift_params(offset))))
+            }
             Self::Param(i) => Self::Param(i + offset),
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.shift_params(offset)),
@@ -241,6 +320,11 @@ impl Type {
 
     pub fn contains_param(&self, idx: usize) -> bool {
         match self {
+            Self::Callable(sig) | Self::FnPointer(sig) => {
+                sig.result.contains_param(idx)
+                    || sig.params.iter().any(|(_, t)| t.contains_param(idx))
+            }
+            Self::Closure(shape) => shape.type_args.iter().any(|t| t.contains_param(idx)),
             Self::Param(i) => *i == idx,
             Self::Array { elem, .. }
             | Self::Span(elem)
@@ -260,6 +344,10 @@ impl Type {
 
     pub fn has_generic(&self) -> bool {
         match self {
+            Self::Callable(sig) | Self::FnPointer(sig) => {
+                sig.result.has_generic() || sig.params.iter().any(|(_, t)| t.has_generic())
+            }
+            Self::Closure(shape) => shape.type_args.iter().any(Self::has_generic),
             Self::Param(_) | Self::AssocProj { .. } => true,
             Self::Array { elem, .. }
             | Self::Span(elem)
@@ -282,7 +370,11 @@ impl Type {
         if depth > 32 {
             return self.clone();
         }
+        let normalize = |t: &Type| t.normalize_depth(program, env, depth + 1);
         match self {
+            Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(normalize))),
+            Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(normalize))),
+            Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(normalize))),
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.normalize_depth(program, env, depth + 1)),
                 len: *len,
@@ -495,6 +587,42 @@ impl Type {
         }
         let name = |ty: &Self| ty.display_with_generics(program, generics, nominal_name);
         match self {
+            Self::Callable(sig) | Self::FnPointer(sig) => {
+                let mode = if matches!(self, Self::FnPointer(_)) {
+                    "fn"
+                } else {
+                    match sig.mode {
+                        CallableMode::Serial => "",
+                        CallableMode::Mut => "mut ",
+                        CallableMode::Once => "once ",
+                    }
+                };
+                let params = sig
+                    .params
+                    .iter()
+                    .map(|(intent, ty)| {
+                        format!(
+                            "{}{}",
+                            match intent {
+                                ParamIntent::Read => "",
+                                ParamIntent::Mut => "mut ",
+                                ParamIntent::Take => "take ",
+                            },
+                            name(ty)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "{}{mode}({params}) -> {}",
+                    if sig.owned { "own " } else { "" },
+                    name(&sig.result)
+                )
+            }
+            Self::Closure(shape) => format!(
+                "closure {}",
+                name(&Self::Callable(Box::new(shape.signature.clone())))
+            ),
             Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
@@ -692,6 +820,12 @@ fn implements_trait_depth(
 
     // 2. Built-in / structural / derived implementations for core traits.
     let b = program.builtins;
+    if matches!(ty, Type::Callable(_) | Type::Closure(_)) {
+        return false;
+    }
+    if matches!(ty, Type::FnPointer(_)) {
+        return target.trait_id == b.copy_trait && target.args.is_empty();
+    }
     if target.args.is_empty() {
         if target.trait_id == b.copy_trait {
             let builtin_copy = match &ty {

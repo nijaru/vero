@@ -230,6 +230,35 @@ fn cross_module_slot_runs_and_exposes_only_its_checked_contract() {
 }
 
 #[test]
+fn scoped_callback_mutates_the_yielded_alias_in_place() {
+    let caller = r#"import .storage.{Slot}
+fn visit_twice(visit: () -> void) { visit(); visit() }
+fn main() {
+    var slot = Slot.new(true)
+    if let mut value = slot.entry() {
+        visit_twice(|| { value += 2 })
+        assert(value == 5)
+    } else { assert(false) }
+    assert(slot.current() == 545)
+}
+"#;
+    let dir = package(SLOT, caller);
+    success(vero(dir.path(), &["run"]));
+
+    let caller = caller.replace(
+        "visit_twice(|| { value += 2 })",
+        "visit_twice(|| { value += slot.current() })",
+    );
+    let diagnostic = reject(
+        &package(SLOT, &caller),
+        "V1004",
+        "conflicts with a live loan",
+        line(&caller, "visit_twice(||"),
+    );
+    assert_eq!(diagnostic["related"][0]["line"], line(&caller, "if let"));
+}
+
+#[test]
 fn whole_receiver_loans_reject_overlapping_access() {
     for (call, access, pattern) in [
         ("entry", "assert(slot.current() == 1)", "mut v"),

@@ -6,9 +6,9 @@
 
 use crate::checked::types::find_matching_impl;
 use crate::checked::{
-    Acquisition, BinaryOp, Builtins, CallTarget, CheckedArgument, CheckedArm, CheckedBlock,
-    CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind, CheckedField,
-    CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
+    Acquisition, BinaryOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
+    CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
+    CheckedField, CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
     CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
     CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, GenericParams, LoanProjection, LocalId,
     LoopId, OriginSet, ParamIntent, Projection, StructId, TraitId, Type, VariantId, VariantPayload,
@@ -39,6 +39,7 @@ pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
         derive_cmp_map: BTreeMap::new(),
         derive_clone_map: BTreeMap::new(),
         worklist: VecDeque::new(),
+        active_shapes: BTreeMap::new(),
         next_expr: 1_000_000,
     };
 
@@ -59,7 +60,11 @@ pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
         spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
     } else {
         for (i, f) in program.functions.iter().enumerate() {
-            if !f.is_builtin && f.generics.params.is_empty() && f.is_pub {
+            if !f.is_builtin
+                && f.generics.params.is_empty()
+                && f.is_pub
+                && f.params.iter().all(|p| !matches!(p.ty, Type::Callable(_)))
+            {
                 spec.request_fn(FnId(i), Vec::new());
             }
         }
@@ -90,11 +95,19 @@ pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
     }
 
     // Drain monomorphization worklist.
-    while let Some((orig_fn, src_subst, mono_fn)) = spec.worklist.pop_front() {
-        spec.specialize_fn_body(orig_fn, &src_subst, mono_fn);
+    while let Some((key, mono_fn)) = spec.worklist.pop_front() {
+        spec.active_shapes = key.shapes;
+        spec.specialize_fn_body(key.function, &key.type_args, mono_fn);
     }
 
     spec.out
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct FunctionInstance {
+    function: FnId,
+    type_args: Vec<Type>,
+    shapes: BTreeMap<LocalId, Type>,
 }
 
 struct Specializer<'a> {
@@ -102,11 +115,12 @@ struct Specializer<'a> {
     out: CheckedProgram,
     struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
-    fn_map: BTreeMap<(FnId, Vec<Type>), FnId>,
+    fn_map: BTreeMap<FunctionInstance, FnId>,
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_cmp_map: BTreeMap<Type, FnId>,
     derive_clone_map: BTreeMap<Type, FnId>,
-    worklist: VecDeque<(FnId, Vec<Type>, FnId)>,
+    worklist: VecDeque<(FunctionInstance, FnId)>,
+    active_shapes: BTreeMap<LocalId, Type>,
     next_expr: usize,
 }
 
@@ -125,6 +139,26 @@ impl Specializer<'_> {
     /// Convert a concrete `src`-space type (no `Param`, no `AssocProj`) into an `out`-space monomorphic type.
     fn mono_type(&mut self, ty: &Type) -> Type {
         match ty {
+            Type::Closure(shape) => Type::Tuple(
+                shape
+                    .fields
+                    .iter()
+                    .map(|(formation, ty)| {
+                        if matches!(formation, Acquisition::Read | Acquisition::Mut) {
+                            Type::CaptureAddress
+                        } else {
+                            self.mono_type(ty)
+                        }
+                    })
+                    .collect(),
+            ),
+            Type::FnPointer(signature) => {
+                Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
+            }
+            Type::CaptureAddress => Type::CaptureAddress,
+            Type::Callable(_) => {
+                unreachable!("abstract callable must specialize to a checked shape")
+            }
             Type::Void
             | Type::Never
             | Type::Bool
@@ -267,19 +301,37 @@ impl Specializer<'_> {
     }
 
     fn request_fn(&mut self, orig: FnId, src_subst: Vec<Type>) -> FnId {
-        let key = (orig, src_subst.clone());
+        self.request_shaped_fn(orig, src_subst, BTreeMap::new())
+    }
+
+    fn request_shaped_fn(
+        &mut self,
+        orig: FnId,
+        src_subst: Vec<Type>,
+        shapes: BTreeMap<LocalId, Type>,
+    ) -> FnId {
+        let key = FunctionInstance {
+            function: orig,
+            type_args: src_subst,
+            shapes,
+        };
+        let src_subst = &key.type_args;
         if let Some(&existing) = self.fn_map.get(&key) {
             return existing;
         }
         let f = &self.src.functions[orig.0];
         let mono_id = FnId(self.out.functions.len());
-        self.fn_map.insert(key, mono_id);
+        self.fn_map.insert(key.clone(), mono_id);
 
         let params: Vec<CheckedParam> = f
             .params
             .iter()
             .map(|p| {
-                let c = self.concrete(&p.ty, &src_subst);
+                let c = key
+                    .shapes
+                    .get(&p.local)
+                    .cloned()
+                    .unwrap_or_else(|| self.concrete(&p.ty, src_subst));
                 CheckedParam {
                     local: p.local,
                     name: p.name.clone(),
@@ -289,17 +341,22 @@ impl Specializer<'_> {
                 }
             })
             .collect();
-        let ret_c = self.concrete(&f.return_ty, &src_subst);
+        let ret_c = self.concrete(&f.return_ty, src_subst);
         let return_ty = self.mono_type(&ret_c);
         let result_header_err = f.result_header_err.as_ref().map(|e| {
-            let ec = self.concrete(e, &src_subst);
+            let ec = self.concrete(e, src_subst);
             self.mono_type(&ec)
         });
         let locals = f
             .locals
             .iter()
-            .map(|l| {
-                let lc = self.concrete(&l.ty, &src_subst);
+            .enumerate()
+            .map(|(i, l)| {
+                let lc = key
+                    .shapes
+                    .get(&LocalId(i))
+                    .cloned()
+                    .unwrap_or_else(|| self.concrete(&l.ty, src_subst));
                 CheckedLocal {
                     name: l.name.clone(),
                     ty: self.mono_type(&lc),
@@ -314,7 +371,7 @@ impl Specializer<'_> {
             .accessor
             .as_ref()
             .map(|a| crate::checked::CheckedAccessor {
-                ty: self.mono_type(&self.concrete(&a.ty, &src_subst)),
+                ty: self.mono_type(&self.concrete(&a.ty, src_subst)),
                 intent: a.intent,
             });
         self.out.functions.push(CheckedFunction {
@@ -323,7 +380,7 @@ impl Specializer<'_> {
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,
-            is_pub: f.is_pub && src_subst.is_empty(),
+            is_pub: f.is_pub && src_subst.is_empty() && key.shapes.is_empty(),
             is_builtin: f.is_builtin,
             generics: GenericParams::default(),
             params,
@@ -342,7 +399,7 @@ impl Specializer<'_> {
             may_suspend: f.may_suspend,
             span: f.span,
         });
-        self.worklist.push_back((orig, src_subst, mono_id));
+        self.worklist.push_back((key, mono_id));
         mono_id
     }
 
@@ -399,7 +456,11 @@ impl Specializer<'_> {
     }
 
     fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
-        let ty_c = self.concrete(&place.ty, src_subst);
+        let ty_c = if matches!(place.ty, Type::Callable(_)) {
+            self.active_shapes[&place.root].clone()
+        } else {
+            self.concrete(&place.ty, src_subst)
+        };
         CheckedPlace {
             root: place.root,
             projections: place
@@ -489,14 +550,39 @@ impl Specializer<'_> {
         }
     }
 
+    fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
+        if matches!(expr.ty, Type::Callable(_)) {
+            let CheckedExprKind::Place(place) = &expr.kind else {
+                unreachable!("scoped parameters are not first-class values")
+            };
+            return self.active_shapes[&place.root].clone();
+        }
+        self.concrete(&expr.ty, src_subst)
+    }
+
     fn lower_expr(&mut self, expr: &CheckedExpr, src_subst: &[Type]) -> CheckedExpr {
-        let ty_c = self.concrete(&expr.ty, src_subst);
+        let ty_c = self.expression_type(expr, src_subst);
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &expr.kind {
             CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
             CheckedExprKind::Const(id) => CheckedExprKind::Const(*id),
             CheckedExprKind::Place(place) => {
                 CheckedExprKind::Place(self.lower_place(place, src_subst))
+            }
+            CheckedExprKind::Closure(captures) => CheckedExprKind::Closure(
+                captures
+                    .iter()
+                    .map(|c| Capture {
+                        name: c.name.clone(),
+                        intent: c.intent,
+                        formation: c.formation,
+                        value: self.lower_expr(&c.value, src_subst),
+                    })
+                    .collect(),
+            ),
+            CheckedExprKind::FunctionAddress(id, args) => {
+                let args = args.iter().map(|t| self.concrete(t, src_subst)).collect();
+                CheckedExprKind::FunctionAddress(self.request_fn(*id, args), vec![])
             }
             CheckedExprKind::Block(b) => CheckedExprKind::Block(self.lower_block(b, src_subst)),
             CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
@@ -563,8 +649,40 @@ impl Specializer<'_> {
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
-                        let mono_fn = self.request_fn(*fn_id, concrete_args);
+                        let f = &self.src.functions[fn_id.0];
+                        let shapes = args
+                            .iter()
+                            .filter_map(|arg| {
+                                let p = &f.params[arg.parameter];
+                                matches!(p.ty, Type::Callable(_))
+                                    .then(|| (p.local, self.expression_type(&arg.value, src_subst)))
+                            })
+                            .collect();
+                        let mono_fn = self.request_shaped_fn(*fn_id, concrete_args, shapes);
                         CallTarget::Function(mono_fn, Vec::new())
+                    }
+                    CallTarget::Callable {
+                        callee,
+                        acquisition,
+                        signature,
+                        ..
+                    } => {
+                        let direct = match self.expression_type(callee, src_subst) {
+                            Type::Closure(shape) => {
+                                Some(self.request_fn(shape.function, shape.type_args))
+                            }
+                            Type::FnPointer(_) => None,
+                            _ => unreachable!("invocation needs a concrete callable"),
+                        };
+                        CallTarget::Callable {
+                            callee: Box::new(self.lower_expr(callee, src_subst)),
+                            acquisition: *acquisition,
+                            signature: signature.map_types(|t| {
+                                let t = self.concrete(t, src_subst);
+                                self.mono_type(&t)
+                            }),
+                            direct,
+                        }
                     }
                     CallTarget::TraitMethod {
                         trait_id,

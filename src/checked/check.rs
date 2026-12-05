@@ -296,6 +296,12 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         Some(Type::Param(0)),
                         None,
                     )?;
+                    if params.iter().any(|p| matches!(p.ty, Type::Callable(_))) {
+                        return Err(unsupported(
+                            member.span,
+                            "scoped callable parameters on trait methods",
+                        ));
+                    }
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
@@ -1812,11 +1818,69 @@ impl Checker<'_> {
         Ok(binding)
     }
 
+    fn callable_signature(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+    ) -> Result<CallableSignature> {
+        let TypeKind::Callable {
+            mode,
+            parameters,
+            result,
+        } = &ty.kind
+        else {
+            unreachable!()
+        };
+        let mode = match *mode {
+            None | Some("fn") => CallableMode::Serial,
+            Some("mut") => CallableMode::Mut,
+            Some("once") => CallableMode::Once,
+            _ => {
+                return Err(unsupported(
+                    ty.span,
+                    "owned callable interfaces or unsafe function pointers",
+                ));
+            }
+        };
+        let saved = std::mem::replace(&mut env.allow_some, false);
+        let signature = (|| {
+            Ok(CallableSignature {
+                owned: false,
+                mode,
+                params: parameters
+                    .iter()
+                    .map(|(intent, ty)| Ok((param_intent(*intent), self.ty_in(ty, env)?)))
+                    .collect::<Result<_>>()?,
+                result: self.ty_in(result, env)?,
+            })
+        })();
+        env.allow_some = saved;
+        signature
+    }
+
     pub(super) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
         let span = ty.span;
         Ok(match &ty.kind {
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
+            TypeKind::Callable {
+                mode: Some("fn"), ..
+            } => Type::FnPointer(Box::new(self.callable_signature(ty, env)?)),
+            TypeKind::Callable { .. } => {
+                return Err(unsupported(
+                    span,
+                    "callable types outside a scoped parameter or safe native function pointer",
+                ));
+            }
+            TypeKind::Bound {
+                mode: "opaque",
+                bounds,
+            } if bounds
+                .iter()
+                .any(|b| matches!(b.kind, TypeKind::Callable { .. })) =>
+            {
+                return Err(unsupported(span, "opaque callable returns"));
+            }
             TypeKind::Tuple(types) => {
                 if types.is_empty() {
                     Type::Void
@@ -2528,7 +2592,7 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn result_in(
+    pub(super) fn result_in(
         &mut self,
         written: Option<&ast::Type>,
         env: &mut TypeEnv,
@@ -2821,6 +2885,12 @@ impl Checker<'_> {
             expected_trait_sig.as_ref(),
         )?;
 
+        if pending.self_ty.is_some() && params.iter().any(|p| matches!(p.ty, Type::Callable(_))) {
+            return Err(unsupported(
+                pending.decl.span,
+                "scoped callable parameters on methods",
+            ));
+        }
         let (accessor, ret) = if is_accessor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,
@@ -2919,8 +2989,29 @@ impl Checker<'_> {
             } else {
                 ParamIntent::Read
             };
+            let mut intent = intent;
             let ty = if let Some(ty) = &p.ty {
-                self.ty_in(ty, env)?
+                if matches!(
+                    ty.kind,
+                    TypeKind::Callable {
+                        mode: None | Some("mut" | "once" | "own" | "own mut" | "own once"),
+                        ..
+                    }
+                ) {
+                    if !p.accesses.is_empty() {
+                        return Err(invalid(
+                            p.span,
+                            "declare callback invocation mode on its type, not the parameter binding",
+                        ));
+                    }
+                    let signature = self.callable_signature(ty, env)?;
+                    if signature.mode == CallableMode::Once {
+                        intent = ParamIntent::Take;
+                    }
+                    Type::Callable(Box::new(signature))
+                } else {
+                    self.ty_in(ty, env)?
+                }
             } else if p.name == "self" {
                 receiver
                     .clone()
@@ -3321,6 +3412,14 @@ pub(super) fn expect(
     expected: Option<&Type>,
 ) -> Result<()> {
     expect_in(program, &GenericParams::default(), span, actual, expected)
+}
+
+pub(super) fn param_intent(intent: Option<ast::Intent>) -> ParamIntent {
+    match intent {
+        Some(ast::Intent::Mut) => ParamIntent::Mut,
+        Some(ast::Intent::Take) => ParamIntent::Take,
+        None | Some(ast::Intent::Read) => ParamIntent::Read,
+    }
 }
 
 pub(super) fn expect_in(
