@@ -9,6 +9,9 @@ constants, as in `[T: Equal, const N: int = 16]`. Check each generic body once
 using its declared bounds. That check fixes method selection, copy and move
 decisions, access, dependencies, and cleanup. Specialization substitutes into
 the checked body. It cannot discover a new member or make an invalid body valid.
+Generic type parameters bind only to concrete, statically sized types, never to
+bare [`dyn Trait`](06-callables-and-erasure.md#dynamic-dispatch). `Box[dyn Trait]`
+is a concrete owner type and can bind a generic type parameter.
 
 Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked

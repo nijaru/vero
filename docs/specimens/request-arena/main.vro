@@ -8,6 +8,7 @@ struct Node {
     seen: bool,
 }
 
+@derive(Debug)
 enum RequestError { ArenaFull, PoolFull, MissingNode }
 
 fn request_work() -> int ! RequestError {

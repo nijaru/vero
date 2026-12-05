@@ -1,0 +1,8 @@
+[package]
+name = "server"
+root = "src"
+entry = "src"
+
+[dependencies]
+storage = { path = "../storage" }
+checksum = { path = "../checksum" }

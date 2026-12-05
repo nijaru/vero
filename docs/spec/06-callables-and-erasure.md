@@ -4,9 +4,14 @@ Examples in this chapter specify Clean-Slate Vero source.
 
 ## Callables and function values
 
-A function name such as `square` passes directly to a compatible callable
-parameter. A closure uses `|x| expr`, `|x: int| { ... }`, or `|| { ... }`
-with no parameters. Parameter types can come from the expected signature.
+A safe native function or `fn(...)` pointer passes directly to a compatible
+callable parameter. An `unsafe fn` or `extern "C" fn` — whether by name or
+function pointer — cannot pass directly to a safe callable parameter such as
+`(T) -> R`; wrap the call in a closure that establishes the preconditions
+inside an `unsafe` block. A function's ABI and safety also govern which
+[function pointer type](#function-pointers) it can supply. A closure uses
+`|x| expr`, `|x: int| { ... }`, or `|| { ... }` with no parameters. Parameter
+types can come from the expected signature.
 
 Postfix `?` propagates from any closure whose result has the same
 error type `E`, including a contextually typed closure or one with an
@@ -58,11 +63,18 @@ See [structured concurrency](08-concurrency-and-compute.md#structured-concurrenc
 
 ### Function pointers
 
-`fnptr(A) -> R` is a `Copy` code pointer with an empty environment.
-A function or capture-free closure can supply one when the signature and
-ABI match. Use it for homogeneous tables, or use the explicit
-[foreign ABI](09-representation-and-tooling.md#foreign-interfaces) form for
-a C callback.
+Function pointers are `Copy` code addresses with empty environments.
+`fn(Args) -> R` is safe native, `unsafe fn(Args) -> R` is unsafe native,
+and `extern "C" fn(Args) -> R` uses the
+[target C ABI](09-representation-and-tooling.md#foreign-interfaces).
+Calling either of the latter types requires an `unsafe` block, by name
+or through a pointer.
+
+A function supplies a pointer of the same signature, ABI, and safety.
+A capture-free closure can supply a matching safe native pointer.
+A safe native pointer can also coerce to a matching unsafe native
+pointer. Converting an unsafe native or C pointer to a safe native
+pointer rejects. Differing ABIs never coerce.
 
 ## Closures and captures
 
@@ -120,16 +132,41 @@ access and cleanup rules.
 ## Dynamic dispatch
 
 `dyn Trait` gives runtime dispatch through a fixed trait interface.
-`Box[dyn Trait]` owns the erased value and destroys it through its
-runtime metadata. A borrowed parameter of type `dyn Trait` grants
-scoped dispatch without allocation. Its declaration determines shared or
-exclusive access. An erased borrowed result still follows its declared
-`from` dependency.
+`Box.new(take v)` allocates a `Box[T]`, which can coerce to `Box[dyn Trait]`
+without another allocation. `Box.try_new(take v) -> Box[T] ! (AllocationError, T)`
+returns the unaccepted `v` on refusal. The erased box owns and destroys
+its value through runtime metadata.
 
-A dynamically dispatched method has a fixed signature after the trait's
-arguments and ordinary associated types used by that signature are
-resolved. A dispatchable method cannot introduce a type parameter or
-require the caller to know the concrete receiver's size or identity.
-Public structural guarantees used across the boundary must be part of
-the erased interface. Erased callables preserve their call mode, result
-dependencies, and ABI just as statically dispatched callables do.
+A parameter `x: dyn Trait` or `mut x: dyn Trait` borrows a concrete `T`
+or the payload of a `Box[T]` with shared or exclusive access, respectively.
+The coercion requires the corresponding access and allocates nothing.
+
+Bind associated types by name and append marker bounds with `+`, as in
+`Box[dyn Store[Error = StoreError] + Send]`. The concrete type must satisfy
+the trait, its associated type bindings, and every stated marker. Only
+markers published by the erased interface are available through it.
+
+`Box[dyn Trait + M]` reborrows as `dyn Trait + M'`, and
+`mut Box[dyn Trait + M]` reborrows as `mut dyn Trait + M'`, when
+`M'` is a subset of `M`. The reborrow keeps the payload, associated type
+bindings, and vtable, hiding extra markers for the duration of the call.
+Adding a marker absent from `M` requires proof.
+
+A borrowed erased place has opaque layout and a dynamic concrete type.
+Its permitted operations are trait method calls and reborrowing to an explicit
+`dyn Trait` parameter, which preserve the hidden type, destructor, and original
+markers. Whole-value assignment, `take`, `swap(mut a, mut b)`, and
+`replace(mut a, ...)` reject on such places. A bare `dyn Trait` cannot
+instantiate a generic type parameter `T`, so passing a borrowed `dyn Trait`
+place where a generic `T` or `mut T` is expected rejects. Whole boxes of the
+same `Box[dyn Trait + M]` type are concrete statically sized owners and can
+bind generic parameters, be swapped, or be replaced because each carries its
+own vtable and the same marker guarantees.
+
+A dyn-compatible trait has fixed signatures for its vtable methods after
+substituting trait arguments and binding the associated types they use.
+Dispatch accepts `self` and `mut self` with the corresponding access, and
+`take self` through an owned `Box[dyn Trait]`. Static and generic methods
+stay outside the vtable and require a concrete implementing type to call.
+A vtable method cannot otherwise require the concrete `Self` type or its
+layout. Erased calls preserve access modes, ABI, and `from` dependencies.

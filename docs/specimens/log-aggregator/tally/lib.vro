@@ -1,5 +1,6 @@
 import std.io.{File, IoError}
 
+@derive(Debug)
 pub enum LogError { File(IoError), InvalidCount }
 
 pub struct Tally {

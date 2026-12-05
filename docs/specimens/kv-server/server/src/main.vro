@@ -1,0 +1,110 @@
+import std.sync.{Channel, SendError, RecvError}
+import std.time.{Instant, Duration}
+import storage.{MemoryStore, Store, StoreError}
+import checksum.crc32
+
+@derive(Debug)
+enum FlowError {
+    Admission,
+    Channel,
+    Send(SendError[Command]),
+    Receive(RecvError),
+    UnexpectedReply,
+}
+
+fn run_flow() -> void ! FlowError {
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
+    scope s {
+        let (cmd_tx, cmd_rx) = Channel[Command].bounded(4) catch _ => fail .Channel
+        var (rep_tx, rep_rx) = Channel[Reply].bounded(4) catch _ => fail .Channel
+        let worker = s.spawn(own || {
+            var store = take store
+            var cmd_rx = take cmd_rx
+            while let Some(cmd) = cmd_rx.recv() catch _ => break {
+                if let .Stop = cmd {
+                    break
+                }
+                let reply = handle_command(mut store, take cmd)
+                rep_tx.send(take reply) catch _ => break
+            }
+        }) catch _ => fail .Admission
+
+        let val = "Zürich"
+        let checksum = crc32(val.as_bytes())
+        cmd_tx.send(.Put {
+            key: Text.from("city"),
+            val: Text.from(val),
+            checksum,
+        }) catch e => fail .Send(take e)
+        let bad_val = "Basel"
+        cmd_tx.send(.Put {
+            key: Text.from("city"),
+            val: Text.from(bad_val),
+            checksum: crc32(bad_val.as_bytes()) ^ 1,
+        }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: Text.from("city") }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: Text.from("missing") }) catch e => fail .Send(take e)
+        cmd_tx.close()
+
+        let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e)
+        else {
+            fail .UnexpectedReply
+        }
+        let Some(.Failed(.InvalidFrame)) = rep_rx.recv() catch e => fail .Receive(e)
+        else {
+            fail .UnexpectedReply
+        }
+        let Some(.Value(Some(value))) = rep_rx.recv() catch e => fail .Receive(e)
+        else {
+            fail .UnexpectedReply
+        }
+        let Some(.Value(None)) = rep_rx.recv() catch e => fail .Receive(e)
+        else {
+            fail .UnexpectedReply
+        }
+
+        worker.join()
+        assert(count == 1 and value.as_str() == val)
+    }
+}
+
+fn main() -> void ! FlowError {
+    run_flow()?
+}
+
+test "server_put_get_flow" {
+    run_flow() catch _ => assert(false)
+}
+
+test "deadline_cancels_blocked_send" {
+    var (tx, rx) = Channel[Command].bounded(1) catch _ => {
+        assert(false)
+        return
+    }
+    tx.send(.Stop) catch _ => {
+        assert(false)
+        return
+    }
+
+    let cmd: Command = .Put {
+        key: Text.from("city"),
+        val: Text.from("Zürich"),
+        checksum: 42,
+    }
+    scope s(deadline: Instant.now().after(Duration.ms(1))) {
+        let Err(.Cancelled(returned)) = tx.send(take cmd) else {
+            assert(false)
+            return
+        }
+        let .Put { key, val, checksum } = take returned else {
+            assert(false)
+            return
+        }
+        assert(key.as_str() == "city" and val.as_str() == "Zürich" and checksum == 42)
+    }
+
+    let Some(.Stop) = rx.recv() catch _ => None else {
+        assert(false)
+        return
+    }
+}

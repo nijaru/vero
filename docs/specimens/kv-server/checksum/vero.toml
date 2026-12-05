@@ -1,0 +1,6 @@
+[package]
+name = "checksum"
+root = "src"
+
+[ffi]
+links = ["z"]

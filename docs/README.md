@@ -17,7 +17,7 @@ across calls, cleanup, and execution boundaries.
 
 ## Contract topics and combined programs
 
-The six specimens exercise the selected design in complete callers. Each
+The seven specimens exercise the selected design in complete callers. Each
 README is the entry point for the program and its expected behavior.
 
 | Specimen | Start here for |
@@ -28,6 +28,7 @@ README is the entry point for the program and its expected behavior.
 | [Streaming processor](specimens/streaming-processor/README.md) | Refillable search, concurrent regional access, and interrupted output. |
 | [Physics table](specimens/physics-table/README.md) | Struct-of-arrays storage and checked disjoint access to simulation data. |
 | [GPU transpose](specimens/gpu-transpose/README.md) | Tiled workgroup computation, uniformity, and host completion. |
+| [KV server](specimens/kv-server/README.md) | Package boundaries, erased storage, channels, deadlines, and C interop. |
 
 For a narrow corner case, start with the [accept/reject controls](design-witnesses.md).
 For a review that crosses seams in the design, use the

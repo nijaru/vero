@@ -29,6 +29,14 @@ Examples use Clean-Slate Vero source.
 to the corresponding outer wrapper. See
 [typed propagation](spec/04-control-and-errors.md#result-first-error-handling).
 
+### Prelude helpers
+
+`fn assert(cond: bool) -> void` does nothing when `cond` is true and traps
+when it is false in every build, including test builds.
+Scalars and standard library error types implement `Debug`.
+Payload-bearing errors such as `SendError[T]` require their payload
+types to implement `Debug`.
+
 ## `std.collections`
 
 | Type | Contract |
@@ -54,11 +62,19 @@ with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
 `Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
-counts elements, and a span covers only initialized elements. Index
-syntax traps on an invalid index. Optional access preserves the
-dependency on the source. `Span[T].slice(self, range: Range[int])
--> Span[T] from self` checks its bounds. `try_slice` reports invalid
-bounds. Both `List[T]` and `MutSpan[T]` provide
+counts elements, and a span covers only initialized elements. Both provide
+`fn get(self, index: int) -> Option[T]` for `T: Copy` and
+`accessor inspect(self, index: int) -> read T` for any `T`. On a hit, `get`
+copies the element and `inspect` yields a read place. `MutSpan[T]` also
+provides `accessor entry(mut self, index: int) -> mut T`, yielding an
+exclusive place. When `index < 0` or `index >= len()`, `get` returns
+`None` and the accessors skip their body.
+
+`Span[T]` has `slice(self, range: Range[int])`
+returning `Span[T] from self` and `try_slice` returning
+`Span[T] ! SliceError from self`. `MutSpan[T]` provides the same methods
+with `mut self` and `MutSpan[T]` results. Both follow the
+[range checks below](#slicing). `List[T]` and `MutSpan[T]` provide
 `split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`.
 It traps unless `0 <= mid <= len()`. It returns disjoint views of
 `0..mid` and `mid..len()` in constant time, allowing an empty half
@@ -120,16 +136,19 @@ below borrow the lookup key and take ownership of insertion arguments.
 
 ```vero
 fn new() -> Map[K, V]
+fn len(self) -> int
 fn get(self, key: K) -> Option[V]    # Requires V: Copy.
+accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
 ```
 
-`get` copies an existing `Copy` value or returns `None`. An
-`entry` yields the existing place for in-place access, including for
-affine values. In `if let mut value = map.entry(k) { ... }`, a miss
-skips the body and structural changes wait until the accessor resumes.
+`len` counts entries. `get` copies an existing `Copy` value or returns
+`None`. On a hit, `inspect` yields a read place and holds a shared loan
+on the map until the body exits. `entry` yields the existing place
+exclusively and structural changes wait until the accessor resumes.
+Both accessors support affine and `Copy` values and skip the body on a miss.
 Insertion replaces an equal entry and destroys the displaced key and
 value. A failed growth attempt returns both unaccepted owners. Map
 and set iteration have unspecified order.
@@ -146,7 +165,48 @@ still stand. An allocator supplied by the caller remains associated with
 its allocation until release. Freestanding APIs take an allocator or
 caller-provided storage where allocation is needed.
 
+### Concurrency markers
+
+- `Text` is `Send` and `Share` on hosted targets, where its immutable
+  shared buffer uses thread-safe reference counting.
+- `List[T]`, `Map[K, V]`, `Set[T]`, `Option[T]`, `Result[T, E]`,
+  `Table[T]`, `Pool[T]`, and `Box[T]` are `Send` when their owned
+  type arguments are `Send`, using the hosted default cross-worker
+  allocator where applicable. They are `Share` when those types are `Share`.
+- `Box[dyn Trait + M]` is `Send` exactly when `M` includes `Send`, and
+  `Share` exactly when it includes `Share`.
+- `Sender[T]` and `Receiver[T]` are `Send` and `Share` when `T: Send`.
+- `Arena` and `ArenaVal[T]` are neither `Send` nor `Share`.
+
+## `std.ffi`
+
+`std.ffi` exports `Ptr[T]` and `MutPtr[T]`. It also exports `CChar`,
+`CInt`, `CUInt`, `CLong`, `CULong`, and `CSize` as integer aliases for
+the target C types `char`, `int`, `unsigned int`, `long`, `unsigned long`,
+and `size_t`, respectively. See
+[C ABI mapping](spec/09-representation-and-tooling.md#foreign-interfaces).
+
 ## `std.mem`
+
+`std.mem` also exports the raw pointer types from [`std.ffi`](#stdffi).
+
+### Raw span access
+
+`Span[T].as_ptr(self) -> Ptr[T]` and
+`MutSpan[T].as_mut_ptr(mut self) -> MutPtr[T]` return raw addresses in
+constant time. For an empty view they may return null or a
+non-dereferenceable sentinel or end address. See the
+[foreign caller obligations](spec/09-representation-and-tooling.md#foreign-interfaces)
+for non-null requirements and retained addresses.
+
+```vero
+unsafe fn Span.from_raw_parts[Owner](owner: Owner, ptr: Ptr[T], len: int) -> Span[T] from owner
+unsafe fn MutSpan.from_raw_parts[Owner](mut owner: Owner, ptr: MutPtr[T], len: int) -> MutSpan[T] from owner
+```
+
+Both construct views in constant time. The owner supplies the checked
+shared or exclusive backing loan, respectively, under the
+[raw view preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
 
 ### Arena
 
@@ -224,7 +284,22 @@ ownership and does not destroy the old slot as another value.
 constant-time. `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
 validates without copying. `Str.len() -> int` counts UTF-8 bytes and
 `Str.is_empty() -> bool` tests for zero bytes. Both are constant-time.
-Slicing uses byte offsets and checks UTF-8 scalar boundaries.
+
+`Text` and `Str` implement `Debug`, `Equal`, `Order`, and `Hash`.
+Equality, lexicographic ordering, and hashing use the exact UTF-8 byte
+sequence without Unicode normalization. Equal values hash identically.
+
+### Slicing
+
+`Str.slice(range) -> Str from self` and
+`Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
+For `Str`, `Span[T]`, and `MutSpan[T]`, `a..b` excludes `b`, `a..` ends at
+`len`, and `a..=b` requires `0 <= a <= b < len` before converting the
+end to `b + 1`. The resulting half-open bounds must satisfy
+`0 <= start <= end <= len`. `Str` also requires both endpoints to be UTF-8
+scalar boundaries, even for an empty slice. Inverted or otherwise invalid
+ranges trap in `slice` and return `SliceError` in `try_slice`. Successful
+slices borrow from the source in constant time without allocating.
 
 ### Endian byte reads
 
@@ -402,44 +477,54 @@ through its last use. Drain destroys an unobserved result before
 Hosted `s.cancel() -> void` requests cancellation and
 `s.is_cancelled() -> bool` queries it. `scope s(deadline: instant)`
 accepts a monotonic `std.time.Instant`, obtained from `Instant.now()`
-and the same clock's duration arithmetic. Nested scopes inherit
+and [duration arithmetic](#stdtime). Nested scopes inherit
 cancellation and any earlier deadline. The body and admitted tasks
 observe the scope's cancellation in cancellation-aware waits, including
 through ordinary helper calls. Cancellation wakes those waits and
 leaves scope exit responsible for draining admitted tasks and I/O.
 See [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency).
 
+## `std.time`
+
+`Instant.now() -> Instant` reads the hosted monotonic clock.
+`Duration.ms(n: u64) -> Duration` represents `n` milliseconds.
+`Instant.after(self, duration: Duration) -> Instant` adds the duration,
+saturating at the greatest representable instant on overflow. Use
+`Instant.now().after(Duration.ms(n))` in `scope s(deadline: instant) { ... }`.
+
 ## Bounded channels
 
 `std.sync.Channel[T].bounded(capacity: int) -> (Sender[T], Receiver[T]) ! ChannelError`
 reserves an empty FIFO with fixed positive capacity. Creation can fail
-on invalid capacity or allocation refusal. The affine endpoints are
-`Send` and `Share` when `T: Send`. A queued value's dependencies
-must remain valid wherever either endpoint could retain the item,
-under ordinary storage and thread-crossing rules.
+on invalid capacity or allocation refusal. Channels accept storage-eligible
+owned `T` without scoped view dependencies. The endpoints are affine.
 
 ```vero
-fn send(self, take item: T) -> void ! (SendError, T)
-fn receive(self) -> Option[T] ! ReceiveError
+enum SendError[T] { Closed(T), Cancelled(T) }
+enum RecvError { Cancelled }
+
+fn send(self, take item: T) -> void ! SendError[T]
+fn recv(mut self) -> T? ! RecvError
 fn close(self) -> void
 ```
 
-`send` belongs to `Sender`, `receive` to `Receiver`, and either
+`send` belongs to `Sender`, `recv` to `Receiver`, and either
 endpoint can close the channel. A full queue parks senders. An empty,
 open queue parks receivers. Both waits are `may_suspend` and preserve
 worker pinning. They observe cancellation of the current hosted scope.
 Each send has one commit point when the queue or receiver accepts
 ownership. If close or cancellation wins before commit, return
-`(.Closed, item)` or `(.Cancelled, item)` with the actual unaccepted
+`.Closed(item)` or `.Cancelled(item)` with the actual unaccepted
 owner. Once committed, the send succeeds and later cancellation cannot
-reclaim the item. A receive likewise either takes the next committed
-item once or reports `.Cancelled` before taking it.
+reclaim the item. A receive completes by taking an item as `Some(item)`
+or observing a closed and drained queue as `None`. Cancellation that
+wins before completion fails with `.Cancelled` and leaves queued items
+available.
 
 Closing is idempotent, prevents further sends from committing, and
-wakes waiters. Buffered items remain available in FIFO order, and a
-receive that has not been cancelled reports `None` after the closed
-queue empties. Dropping either endpoint closes the channel. Dropping
-the receiver also destroys any remaining buffered owners once.
+wakes waiters. Buffered items remain available in FIFO order. Dropping
+either endpoint closes the channel. Dropping the receiver also destroys
+any remaining buffered owners once.
 Endpoint destruction and `close` are non-suspending.
 
 ## `std.simd`

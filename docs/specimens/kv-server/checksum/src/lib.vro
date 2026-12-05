@@ -1,0 +1,18 @@
+import std.ffi.{Ptr, CULong, CSize}
+
+extern "C" fn crc32_z(seed: CULong, ptr: Ptr[u8], len: CSize) -> CULong
+
+pub fn crc32(data: Span[u8]) -> u32 {
+    if data.len() == 0 {
+        return 0
+    }
+    unsafe {
+        # zlib reads the initialized span synchronously and retains no pointer.
+        u32.from(crc32_z(0, data.as_ptr(), CSize.from(data.len())))
+    }
+}
+
+test "empty_crc32" {
+    assert(crc32(b"") == 0)
+    assert(crc32(b"123456789") == 0xcbf43926)
+}

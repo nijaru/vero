@@ -7,6 +7,38 @@ underscores. The first character must be a letter or underscore. Keywords and
 primitive type spellings are reserved. `#` starts a comment through the end of
 the line. Braces delimit blocks. Indentation is formatting.
 
+Integer literals use decimal digits or a `0x`, `0b`, or `0o` prefix
+followed by hexadecimal, binary, or octal digits, respectively.
+Hexadecimal digits accept either case. Decimal float literals have
+digits on both sides of a decimal point, a decimal exponent, or both.
+An exponent starts with `e` or `E`, with an optional sign before its
+digits, as in `1e-5`. A single `_` may separate adjacent digits within
+a digit sequence. An optional suffix names an integer or float scalar
+type of the corresponding kind, as in `0u32` or `1.0f32`.
+
+`"..."` is a UTF-8 `Str` literal. `b"..."` is a `Span[u8]` literal and
+`b'P'` is a `u8` literal whose contents must decode to exactly one byte.
+The two view literals use program-long storage. Byte literals allow
+unescaped ASCII characters. Escape the closing quote and backslash in
+each form.
+
+All three forms accept `\n`, `\r`, `\t`, `\\`, `\"`, `\'`, `\0`, and
+`\xHH` (one byte, exactly two hex digits). Text also accepts `\u{...}`
+(one to six hex digits for a Unicode scalar, encoded as UTF-8).
+Unknown or malformed escapes, unescaped line breaks, and text that
+decodes to invalid UTF-8 are source errors.
+
+`f"..."` follows the text literal rules for its literal fragments. `{expr}`
+interpolates a Vero expression and `{{` and `}}` insert literal braces.
+The scanner consumes each escape before recognizing interpolation
+delimiters, so `f"\u{7B}"` produces a literal `{`. Within an interpolation,
+the scanner tracks nested braces and consumes string, byte, and character
+literals as units. For example, `f"{Record { x: 1 }}"` contains one
+expression, and a quoted `}` inside an expression leaves it open.
+A lone closing brace or a missing closing delimiter is a source error.
+See [text interpolation](07-numerics-and-text.md#bytes-and-validated-utf-8-text)
+for evaluation and allocation.
+
 A newline or semicolon separates statements. A newline continues a statement
 when the parser still needs part of it, such as an operand after a trailing
 operator or a closing delimiter in a parenthesized expression. A newline
@@ -21,9 +53,10 @@ boundaries preserves evaluation order, ownership, and cleanup.
 
 Attributes precede the declaration's visibility modifier if present. The
 attribute set is closed. `@derive(...)` requests supported structural
-implementations and `@must_use` requires acknowledgment of a value
-when it would otherwise be discarded. Unknown, duplicate, malformed, and
-misplaced attributes are errors.
+implementations, `@must_use` requires acknowledgment of a value when it
+would otherwise be discarded, and [`@repr(C)`](09-representation-and-tooling.md#foreign-interfaces)
+selects C layout for a struct. Unknown, duplicate, malformed, and misplaced
+attributes are errors.
 
 ## Operator precedence
 
@@ -87,7 +120,7 @@ ordinary copy and move rules. The bindings register cleanup in pattern order.
 | `accessor` | User-defined yielding projection |
 | `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
 | `const` | Constant value |
-| `extern "C"` | C ABI declaration |
+| `extern "C" fn` | C ABI function declaration |
 
 A named function declares its parameter types. An omitted result type
 declares `void` unless inherited from a trait requirement. `void` and
@@ -128,13 +161,51 @@ paired with the decoded name, so moving it within the module leaves
 the ID unchanged. Duplicate names within a module are errors. See
 [`vero test`](09-representation-and-tooling.md#test-runner-vero-test).
 
-## Modules, imports, and visibility
+## Packages and source files
 
-A canonical directory is one module. Participating immediate `.vro` files
-share module declarations and privacy. Subdirectories form separate
-modules. Ordinary source files participate automatically. Test,
-target-specific, and generated inputs follow explicit build selection.
-File order has no semantic effect.
+A package is declared by `vero.toml`. Only `package.name` is required.
+The name matches `[a-z][a-z0-9_-]*`, starting with an ASCII lowercase
+letter and continuing with ASCII lowercase letters, digits, hyphens,
+or underscores.
+
+```toml
+[package]
+name = "server"
+root = "src"          # optional, defaults to "src"; root module is the library facade
+entry = "src/main"    # optional executable entry module (omitted for library-only)
+
+[dependencies]
+storage = { path = "../storage" }
+checksum = { path = "../checksum" }
+
+[ffi]
+links = ["z"]         # optional native link libraries
+```
+
+Paths in the manifest are relative to its directory. After canonicalization,
+`root` must be the manifest's directory or a descendant. `entry` names
+`root` itself or a descendant module directory, such as `src` or
+`src/main` when the root is `src`. Each dependency key is an import alias
+for the package at the given directory. The canonical real path of
+`vero.toml` identifies the package. Paths and aliases resolving to the
+same manifest share nominal type identities and coherence checks.
+Distinct manifests in one build graph may not claim identical or
+overlapping canonical source roots. See
+[manifest discovery](09-representation-and-tooling.md#project-and-target-selection).
+
+A canonical directory within the source root is one module. Its immediate
+ordinary `.vro` files participate automatically and share declarations
+and privacy. A stem ending in `_test` participates only in test builds.
+Target-qualified and pre-generated files use `stem.qualifier.vro`
+(for example, `io.linux.vro` or `codec.generated.vro`). Dotted stems
+participate only when listed in a `files` array in `[build]` (all
+targets) or `[build.os.<name>]` for the target OS, such as `linux`,
+`macos`, or `windows`. The `_test` rule applies before the qualifier.
+A subtree with its own `vero.toml` belongs to a separate package and
+is excluded from the parent scan and build list. File order has no
+semantic effect.
+
+## Modules, imports, and visibility
 
 ```vero
 import std.io
@@ -144,10 +215,12 @@ pub import .records.{Document, Rejected}
 import "../codec" as codec
 ```
 
-An unprefixed import starts at a build-declared logical root or an imported
-module alias. One leading dot starts at the current module and each extra
-dot moves up one directory. A quoted relative import selects a directory
-relative to the importing module. Its default alias is the directory name.
+An unprefixed import starts at a dependency alias, a standard library root,
+or an imported module alias. Dependency aliases must be valid identifiers
+distinct from built-in roots such as `std`. One leading dot starts at
+the current module and each extra dot moves up one directory. A quoted
+relative import selects a directory relative to the importing module.
+Its default alias is the directory name.
 
 An ordinary import is file-local, or block-local inside a block. A
 module-level `pub import` makes the exported alias available to all files
@@ -192,7 +265,7 @@ for access and dependency rules.
   `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `Order`, `Hash`,
   `Debug`, `Display`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
-  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Map`, `Set`, `Arena`,
+  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Map`, `Set`, `Arena`,
   `Pool`, `Id`, `Table`, `TableSpan`, `MutTableSpan`.
 - Sharing and synchronization: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`.
 - Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,

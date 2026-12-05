@@ -1,0 +1,72 @@
+import std.collections.{List, Span}
+
+const record_tag: u8 = b'K'
+const header_size: int = 5
+const max_field_size: int = 65535
+
+fn check_record(key: Str, val: Str) -> void ! StoreError {
+    if key.is_empty() {
+        fail .KeyMissing
+    }
+    if key.len() > max_field_size or val.len() > max_field_size {
+        fail .TooLarge
+    }
+}
+
+fn append_size(mut frame: Bytes, size: int) {
+    let n = u16.from(size)
+    frame.push(u8.from(n >> 8))
+    frame.push(u8.from(n & 255))
+}
+
+fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
+    check_record(key, val)?
+    var frame = List[u8].new()
+    frame.push(record_tag)
+    append_size(mut frame, key.len())
+    append_size(mut frame, val.len())
+    for byte in key.as_bytes() {
+        frame.push(byte)
+    }
+    for byte in val.as_bytes() {
+        frame.push(byte)
+    }
+    frame
+}
+
+fn decode_record(frame: Span[u8]) -> (Str, Str) ! StoreError from frame {
+    let tag = frame.get(0) ?? fail .InvalidFrame
+    if tag != record_tag {
+        fail .InvalidFrame
+    }
+
+    # A complete value length also proves the earlier key length is present.
+    let val_size = int.from(frame.try_read_u16_be(3) catch _ => fail .InvalidFrame)
+    let key_size = int.from(frame.read_u16_be(1))
+    let key_end = header_size + key_size
+    if key_size == 0 or frame.len() != key_end + val_size {
+        fail .InvalidFrame
+    }
+
+    let key = Str.try_from_bytes(frame.slice(header_size..key_end)) catch _ => fail .InvalidFrame
+    let val = Str.try_from_bytes(frame.slice(key_end..)) catch _ => fail .InvalidFrame
+    (key, val)
+}
+
+test "codec_frame_roundtrip" {
+    let frame = encode_record("city", "Zürich") catch _ => {
+        assert(false)
+        return
+    }
+    let (key, val) = decode_record(frame) catch _ => {
+        assert(false)
+        return
+    }
+    assert(key == "city" and val == "Zürich")
+
+    let truncated: Array[u8, 5] = [record_tag, 0, 1, 0, 1]
+    let Err(.InvalidFrame) = decode_record(truncated) else {
+        assert(false)
+        return
+    }
+}

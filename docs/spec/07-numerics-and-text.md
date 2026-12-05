@@ -91,8 +91,22 @@ exclusive byte access. Validating a shared byte span yields a `Str`
 view into the same storage on success. `Str.as_bytes()` is O(1) and
 preserves that dependency. `Str.len()` returns the byte length as an
 `int` and `Str.is_empty()` tests for zero bytes. Both take constant
-time. Slice offsets also count bytes. Slicing checks bounds and UTF-8
-scalar boundaries. Counting scalars requires a scan.
+time. Counting scalars requires a scan.
+
+### Slicing
+
+`Str.slice(range) -> Str from self` and
+`Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
+`Span[T]` and `MutSpan[T]` use element offsets. All three take `Range[int]`.
+`a..b` has exclusive end `b`, `a..` ends at `len`, and `a..=b` includes `b`.
+The normalized bounds must satisfy `0 <= start <= end <= len`. For an
+inclusive range, first require `0 <= a <= b < len`, then use `b + 1` as
+the exclusive end. This rejects reversed inclusive bounds without overflow.
+Empty half-open ranges are valid. For `Str`, both normalized endpoints
+must be UTF-8 scalar boundaries, including for an empty slice. Offset
+`len` is a boundary. Invalid ranges trap in `slice` and return `SliceError`
+in `try_slice`. A successful slice keeps its source dependency and takes
+constant time without allocating or copying.
 
 `TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
 produces `Text`. Hosted interpolation, such as `f"count={count}"`,
@@ -115,8 +129,8 @@ Both stop at the first error and preserve earlier accepted output.
 [printing](../stdlib.md#printing).
 
 Hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
+The fallible forms require `E: Debug`.
 Successful `void` exits with status zero. Successful `i64` supplies the
-status, subject to the host's exit-status representation. A returned
-error gives a nonzero status and the hosted runner reports it through
-its error presentation contract. The entry point runs normal exit
-cleanup. There is no implicit exit flush.
+status, subject to the host's exit-status representation. On `Err(e)`,
+the hosted runner formats `e` via `Debug` to stderr and exits nonzero.
+The entry point runs normal exit cleanup. There is no implicit exit flush.

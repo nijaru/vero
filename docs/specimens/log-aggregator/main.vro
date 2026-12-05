@@ -1,5 +1,6 @@
 import .tally.{LogError, Tally, checked_total, scan}
 
+@derive(Debug)
 enum RunError { Spawn, Log(LogError) }
 
 fn check_limit(count: int) -> ! LogError {

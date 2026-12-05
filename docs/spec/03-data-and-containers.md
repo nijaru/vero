@@ -34,6 +34,16 @@ compile-time count and the layout must fit the target. Indexing an
 array, span, or list checks bounds before accessing the element. A
 statically proved bound can eliminate the check.
 
+An array literal `[e0, e1, ...]` of expected type `Array[T, N]`
+checks each element against `T` and requires exactly `N` elements.
+Without an expected type, the elements must determine a common `T`
+and their count determines `N`. Elements are evaluated and acquired
+left to right under ordinary owning rules, copying `Copy` values and
+consuming non-`Copy` owners. A repeat literal `[val; N]` uses a
+nonnegative compile-time count and requires `T: Copy` when `N > 1`.
+It evaluates `val` once, copies it for repetition, and discards the
+acquired value for `N == 0`.
+
 ## Ordinary containers and views
 
 - `List[T]` owns contiguous, growable storage. A span borrows initialized

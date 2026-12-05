@@ -1,0 +1,4 @@
+[package]
+name = "log-aggregator"
+root = "."
+entry = "."

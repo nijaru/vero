@@ -1,10 +1,16 @@
 # Clean-Slate Vero specimens
 
-Six complete programs exercise the language and library together. Each
-directory is an entry module. Subdirectories contain the imported modules
-for that program. These are source-level design witnesses for the
+Seven complete programs exercise the language and library together. Each
+directory contains a program and its supporting modules or packages.
+These are source-level design witnesses for the
 [Clean-Slate specification](../spec/README.md). The paused compiler does
 not qualify them.
+
+Fixed page, request arena, and physics table use
+[standalone single-file mode](../spec/09-representation-and-tooling.md#project-and-target-selection)
+with an explicit `main.vro` target. Log aggregator, streaming processor,
+and GPU transpose use one manifest each for their local modules. KV
+server exercises a build graph with multiple `vero.toml` manifests.
 
 | Program | What it does |
 | --- | --- |
@@ -14,6 +20,7 @@ not qualify them.
 | [Streaming processor](streaming-processor/README.md) | Scan refillable input, charge separately, and resume interrupted output. |
 | [Physics table](physics-table/README.md) | Advance columnar rows and compute velocity statistics across targets. |
 | [GPU transpose](gpu-transpose/README.md) | Tile a rectangular matrix and wait for asynchronous readback. |
+| [KV server](kv-server/README.md) | Serve checksummed requests across package, worker, and C ABI boundaries. |
 
 ## Cross-module soundness gates
 

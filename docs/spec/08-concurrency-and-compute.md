@@ -12,6 +12,9 @@ Generic code uses declared bounds. Cross-thread exclusive access requires
 access requires `Share`. An opaque or erased interface publishes the
 markers its callers can rely on.
 
+See [standard library concurrency markers](../stdlib.md#concurrency-markers)
+for guarantees on owners and channel endpoints.
+
 - `Shared[T]` and `Weak[T]` are worker-local and `!Send`. Even an
   owned handle cannot transfer to another worker.
 - `Arc[T]` owns shared storage with an atomic reference count. `.share()`
@@ -87,7 +90,9 @@ Hosted scopes expose `s.cancel()`, an idempotent request, and
 `s.is_cancelled()`, a query. A scope inherits its parent's cancellation
 and effective deadline. `scope s(deadline: instant) { ... }` evaluates
 the deadline once before entering and uses the earlier of that monotonic
-instant and any inherited deadline. Reaching the effective deadline
+instant and any inherited deadline. Use `Instant.now().after(Duration.ms(n))`
+with [`std.time`](../stdlib.md#stdtime) for a relative timeout. The addition
+saturates at the maximum representable instant. Reaching the effective deadline
 requests cancellation for that scope and its descendants. Cancellation
 of a child leaves its parent and siblings active.
 
@@ -101,11 +106,15 @@ the race with cancellation still runs and must drain. Neither cancellation
 nor a deadline shortens the completion wait in `join` or scope drain.
 
 Bounded [channels](../stdlib.md#bounded-channels) support backpressure
-and cancellation-aware send and receive. A send transfers its item
-exactly once at acceptance by the queue or receiver. If closure or
-cancellation wins first, the sender gets the actual unaccepted item back.
-Close wakes waiters and leaves buffered items available to receive.
-Parking on a channel preserves worker affinity.
+and cancellation-aware send and receive. Channels carry storage-eligible
+owned `T` without scoped view dependencies, with `T: Send` across workers.
+A send transfers its item exactly once at acceptance by the queue or
+receiver. If closure or cancellation wins first, `SendError[T]` returns
+the actual unaccepted item in `.Closed(T)` or `.Cancelled(T)`.
+`recv(mut self) -> T? ! RecvError` returns `None` when closed and drained
+and fails with `.Cancelled` if cancellation wins. Close wakes waiters
+and leaves buffered items available to receive. Parking preserves worker
+affinity.
 
 ### Suspension and worker affinity
 

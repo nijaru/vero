@@ -1,6 +1,7 @@
 import .processor.Processor
 import std.io.{IoError, ProgressWrite}
 
+@derive(Debug)
 enum RunError { Spawn, Scan(IoError), Delivery }
 enum SinkError { Interrupted, Full }
 enum DeliveryError[E] { Sink(E), NoProgress }

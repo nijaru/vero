@@ -1,0 +1,34 @@
+import storage.{Store, StoreError}
+import checksum.crc32
+
+@derive(Debug)
+pub enum Command {
+    Put { key: Text, val: Text, checksum: u32 },
+    Get { key: Text },
+    Stop,
+}
+
+pub enum Reply { Stored(int), Value(Text?), Failed(StoreError) }
+
+struct Lookup {
+    key: Text,
+}
+
+pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Command) -> Reply {
+    match take cmd {
+        .Put { key, val, checksum } => {
+            if crc32(val.as_str().as_bytes()) != checksum {
+                return .Failed(.InvalidFrame)
+            }
+            store.put(take key, take val) catch e => return .Failed(e)
+            .Stored(store.len())
+        },
+        .Get { key } => {
+            var arena = Arena.new(256)
+            let request = arena.alloc(Lookup { key: take key })
+            let value = store.get(request.key.as_str()) catch e => return .Failed(e)
+            .Value(take value)
+        },
+        .Stop => .Failed(.InvalidFrame),
+    }
+}

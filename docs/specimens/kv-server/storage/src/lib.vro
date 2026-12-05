@@ -1,0 +1,73 @@
+@derive(Debug)
+pub enum StoreError { TooLarge, InvalidFrame, KeyMissing }
+
+pub trait Store {
+    type Error
+    fn get(self, key: Str) -> Text? ! Self.Error
+    fn put(mut self, take key: Text, take val: Text) -> void ! Self.Error
+    fn len(self) -> int
+}
+
+pub struct MemoryStore {
+    entries: Map[Text, Text],
+}
+
+impl MemoryStore {
+    pub fn new() -> MemoryStore {
+        MemoryStore { entries: Map[Text, Text].new() }
+    }
+
+    pub accessor entry_mut(mut self, key: Str) -> mut Text {
+        if let mut value = self.entries.entry(Text.from(key)) {
+            yield mut value
+        }
+    }
+}
+
+impl Store for MemoryStore {
+    type Error = StoreError
+
+    fn get(self, key: Str) -> Text? ! StoreError {
+        if let value = self.entries.inspect(Text.from(key)) {
+            return Some(value.share())
+        }
+        None
+    }
+
+    fn put(mut self, take key: Text, take val: Text) -> void ! StoreError {
+        check_record(key.as_str(), val.as_str())?
+        self.entries.insert(take key, take val)
+    }
+
+    fn len(self) -> int {
+        self.entries.len()
+    }
+}
+
+test "memory_store_roundtrip" {
+    var store = MemoryStore.new()
+    store.put(Text.from("city"), Text.from("Oslo")) catch _ => {
+        assert(false)
+        return
+    }
+    assert(store.len() == 1)
+
+    if let mut value = store.entry_mut("city") {
+        value = Text.from("Lima")
+    }
+
+    let result = store.get("city") catch _ => None
+    let Some(value) = take result else {
+        assert(false)
+        return
+    }
+    let frame = encode_record("city", value.as_str()) catch _ => {
+        assert(false)
+        return
+    }
+    let (key, decoded) = decode_record(frame) catch _ => {
+        assert(false)
+        return
+    }
+    assert(key == "city" and decoded == "Lima")
+}
