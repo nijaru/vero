@@ -23,6 +23,8 @@ the result modulo `2^width`, where `width` is the type width in bits.
 Saturation clamps to the type's endpoints. Neither policy defines
 division by zero.
 
+`Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
+when `0 <= i < N`. A nonpositive bound admits no values.
 An `Index[N]` widens losslessly to `int` where an integer expression
 uses an `int` operand, as in `by * side + r` with `r: Index[N]`.
 Two `Index` operands in ordinary integer arithmetic compute an `int`
@@ -137,7 +139,8 @@ and durability are distinct operations. See
 `Display` renders validated UTF-8 to a `TextSink`. `print_to`
 writes to a supplied sink through `Write`, and `print` selects stdout.
 Both stop at the first error and preserve earlier accepted output.
-`print_or_exit` is the explicit fatal convenience. See
+`print_or_exit` writes to stdout via `print` and traps on `IoError`,
+terminating immediately without unwinding, as `assert` does. See
 [printing](../stdlib.md#printing).
 
 Hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.

@@ -1,12 +1,9 @@
 # Implemented language subset
 
-> **V1 prototype status.** Compiler implementation is paused while the
-> [V2 design](spec/README.md) finalizes.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
 
-This reference describes the implemented subset of the V1 prototype. The
-[V2 specification](spec/README.md) defines the selected language design.
-[Roadmap](roadmap.md) owns replacement order; [conformance](conformance.md) owns exact
-qualified source/platform checkpoints. Both the language and its APIs are unstable.
+This reference describes the implemented subset of the V1 prototype.
+[V1 conformance](conformance.md) records qualified source and platform checkpoints.
 
 ## Topics
 
@@ -22,10 +19,9 @@ qualified source/platform checkpoints. Both the language and its APIs are unstab
 - [Standard input and output](#standard-input-and-output)
 - [Bytes and builtins](#bytes-and-builtins)
 - [Cleanup and execution limits](#cleanup-and-execution-limits)
-- [Accepted core work not yet implemented](#accepted-core-work-not-yet-implemented)
+- [Historical V1 backlog](#historical-v1-backlog)
 
-For a first program, use the [ownership walkthrough](learn.md). This reference
-specifies current behavior; it is not the future design or a compiler-internals guide.
+For a first V1 program, use the [ownership walkthrough](learn.md).
 
 ## Source and declarations
 
@@ -277,9 +273,8 @@ well-formedness contributes instantiation requirements independent of active var
 A phantom argument adds no storage or cleanup but still obeys bounds and must resolve.
 Function headers require explicit type arguments; local annotations/constructors/
 patterns may infer them. `_` requests type inference; `origin _` requests origin inference.
-Public/unused applications still validate bounds and privacy. Declared generic
-defaults and const parameters belong to the
-[accepted design](spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults), not current support.
+Public and unused applications still validate bounds and privacy. V1 lacks
+declared generic defaults and const parameters.
 
 Each explicit vector belongs to its written declaration: `Type[origin owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input
@@ -609,8 +604,8 @@ ordinary restrictions. A literal caller bool or a void result proves no loan rel
 Multiple optional slots, extra owner/reference inputs and other escaping results
 remain outside this continuing-slot bound.
 
-A coupled borrowed-slot/result route additionally supports outer-pool checkout and
-returning filtering lenders over whole resource collections. It admits up to two
+A coupled V1 borrowed-slot/result route supports outer-pool checkout and
+filtering that returns borrowed results from whole resource collections. It admits up to two
 optional-T source sums beneath record fields, reached through writable references;
 other inputs must be references or Copy, borrow-free controls. Each source has a direct
 T payload and a borrow-free, cleanup-free alternate. Actual T must be concrete, and
@@ -754,10 +749,8 @@ that their order is unchanged, or that the function returns at all. This does no
 admit recursive whole-family results, additional opaque suppliers, or mutable
 callback inputs.
 
-Current recursive function cycles must preserve type instantiations. Finite type-
-changing cycles are conservatively rejected too. This is not the intended language
-rule; the redesign separates symbolic source validity from finite native instance
-closure. Native builds now discover calls, cleanup instances, and layouts from the
+V1 recursive function cycles must preserve type instantiations. Even finite
+type-changing cycles reject. V1 native builds discover calls, cleanup instances, and layouts from the
 checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
@@ -1038,8 +1031,7 @@ cancels the reservation before cleanup and leaves the update unperformed.
 The place must have the exact primitive type: use `deref p += 1` to update a scalar
 through an exclusive reference descriptor. Numeric types, mixed-width shift counts
 and traps follow the corresponding binary operators.
-User-defined [compound assignment traits](spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn) are
-not implemented.
+V1 compound assignment supports primitive types only.
 
 `replace[T](target: mut T,value: T) -> T` returns the initialized target's old
 owner while installing the new owner without destruction. `swap[T](left: mut T,
@@ -1877,17 +1869,16 @@ changes the formerly selected default when a static reference competes with a
 nonstatic view: the result now follows the view. Name an explicit static result
 to preserve independence. A local reference to a descriptor containing static data
 still contributes its nonstatic storage origin; `T: origin static` does not make its slot
-static. These are the [accepted named-interface defaults](spec/02-ownership-and-borrowing.md#origins-elision-and-variance);
-closure/environment fallback is not needed by the supported empty environment and
-is not implemented for captures.
+static. These are V1 origin-elision rules. V1 implements no closure-environment
+fallback for captures.
 Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Shared borrowing of a non-place value, such as `inspect(&1)`,
 materializes an owner for the current full expression. A view binding cannot retain
 that temporary, and numeric literals are not promoted to static storage. Exclusive
 borrowing still requires writable storage; `mut 1` rejects.
 
-Nominal origin applications are currently invariant even where safe covariance is
-accepted for the redesign. Simple shared descriptor copies may shorten. Mutably
+V1 nominal origin applications are invariant. Simple shared descriptor copies
+may shorten. Mutably
 borrowed slots retain their declared origin requirements. Copying a shared descriptor
 retains its data origin without adding a dependency on its current slot. A child
 lent through an exclusive descriptor in continuing borrowed storage retains that
@@ -2282,7 +2273,7 @@ origin adaptation. A known Ok tag, private body or favorable specialization does
 not supply an empty-error proof. Ordinary inference must determine the operand's
 error type; `?` never invents never to make extraction apply. A proved-empty error
 needs no conversion or error-return destination, but acquisition, borrowing and
-cleanup still apply under the [extraction rule](spec/04-control-and-errors.md#result-first-error-handling).
+cleanup still apply.
 
 `option?` acquires a standard `Option[T]` once. Some yields its actual T in the
 surrounding expression region; None returns None from the enclosing function
@@ -2398,9 +2389,7 @@ not establish portable exhaustiveness or declaration irrefutability.
 
 Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type u8 in
 expressions and integer patterns, including range bounds. They accept exactly one
-printable ASCII character or a supported escape; the
-[byte spelling contract](spec/07-numerics-and-text.md#defined-numerics) defines the complete
-grammar and invalid forms. They do not widen, select a float, or retype a rigid
+printable ASCII character or a supported escape. They do not widen, select a float, or retype a rigid
 parameter. Byte patterns can constrain an unresolved local to u8 after ordinary
 reference adjustment, but cannot change an already selected integer type. Ordinary
 numeric range bounds can share that u8 context. `b'\xff' + 1` is checked u8
@@ -2631,9 +2620,8 @@ Use `List[T].new()` or `Bytes.new()` to construct an empty owner without allocat
 `List[_].new()` lets the ordinary local constraints determine the element type.
 `Bytes.new` can form a function pointer; to take a pointer to List construction,
 wrap the builtin in an ordinary function. The old prelude `list()` and `bytes()` operations no longer exist. Bytes and List[u8]
-remain distinct in the current implementation; their alias unification is not yet
-delivered. The accepted prelude's unqualified `print` exact-byte convenience is not
-implemented; use `print_view` and the typed decimal printers listed above.
+remain distinct in V1. For output, use `print_view` and the typed decimal
+printers listed above.
 A [manual `std.fmt.Debug` implementation](../examples/basics/debug_row.vro)
 can format a concrete nominal value through `debug[W: Write](self: ref Self,
 writer: mut W) -> Result[void, W.Error]`. The formatter borrows its receiver
@@ -3099,8 +3087,7 @@ prevents consuming the builder to freeze it. Recovering bytes from Text
 likewise requires ending its borrowed views. Managed backing is confined to
 the current execution context.
 
-Fallible interpolation remains outside the implemented subset of the
-[text contract](spec/07-numerics-and-text.md#bytes-and-validated-utf-8-text).
+V1 lacks fallible interpolation.
 
 ## Cleanup and execution limits
 
@@ -3124,10 +3111,6 @@ cleans it up on return. It applies the usual Copy-or-Move rule: dropping a Copy
 place disposes of the copy, not the original. It does not expose `Drop.drop` as
 a callable method or value.
 
-These delivered boundaries do not qualify the complete
-[temporary-region contract](spec/04-control-and-errors.md#deterministic-lexical-cleanup).
-Its remaining, not-yet-implemented pattern-control forms are still migration work.
-
 A defining module may implement the compiler-known Drop trait with
 `fn drop(self: mut Type) -> void`. It makes the type affine and runs before automatic
 field/payload cleanup. The hook owns an exclusive descriptor to the exact dying
@@ -3140,8 +3123,8 @@ all nominal instantiations under exactly the nominal requirements, with an indep
 elided receiver origin. Conditional/specialized implementations are unsupported.
 Closed generic hooks are instantiated for supported types and follow the same
 whole-value cleanup rules.
-The accepted [non-publishing rule](spec/04-control-and-errors.md#non-publishing-drop)
-is enforced on the implemented store and call paths. Direct assignment
+V1 enforces non-publication on the implemented store and call paths.
+Direct assignment
 (including aggregates and opaque parameters), `List.push`, `List.try_push`,
 `replace`, and `swap` reject in a hook when
 there may be a loan-bearing write to surviving storage. Exchange checks
@@ -3159,9 +3142,7 @@ from suspended inputs and still accounts for possible shape changes to surviving
 storage. Interior-mutability and erased-callable routes are not yet implemented.
 Use explicit release to return a borrowing resource to surviving storage.
 
-Public access views and narrowed Drop hooks are excluded from the
-[chosen baseline](spec/02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing), not pending
-source features. Supported acquisition and initialized exchange now require uniform
+Supported acquisition and initialized exchange require uniform
 readiness. This does not complete ordinary borrowing-resource delivery through
 abstract families, captures, or the full modular interface boundary. Neither
 restoration clauses nor universally releasing destruction are features to implement. Current Drop
@@ -3247,8 +3228,7 @@ that root entry before invoking native tools or replacing an output.
 Current main has no parameters and returns void, i64, Result[void,E], or Result[i64,E].
 void success is zero; i64 must be 0-255 or trap. E must be closed/sized and cannot be a
 top-level reference/view, although aggregates containing actually static borrowing
-are allowed. The top-level exclusion is a compiler limitation; the new contract permits
-real static descriptors without a wrapper. A type bound alone is not static provenance.
+are allowed. A type bound alone is not static provenance.
 
 Err reports its canonical qualified type and outer enum variant without payloads or
 user formatting, then destroys the error and exits 1. Reporting is best-effort and
@@ -3256,65 +3236,26 @@ nonallocating; reporting failure does not change the status. A trap in Drop stil
 70. Applications choose richer explicit reporting. The internal runtime/ABI and target
 limits are documented in [backend](backend.md); native routes remain source-specific.
 
-## Accepted core work not yet implemented
+Clean-Slate fallible `main` requires `E: Debug` and renders the error through
+`Debug` on stderr. Entry cleanup runs without an implicit exit flush.
+[Clean-Slate I/O and formatting](spec/07-numerics-and-text.md#io-and-formatting)
 
-The later design pass also replaces value-default inferred capture and eager successful
-pattern-head cleanup, adds shared mapped packs/recoverable printing (including
-separate stdout and explicit Write-only printing), constant parameter defaults
-and paired plain/Result callback traversal APIs, and selects
-checked BorrowCell storage plus stable API artifacts and declared build inputs.
-Restricted scalar const functions remain design-only. The compiler already
-[checks local dependency roots and root façades](#source-and-declarations);
-that does not qualify the full build-input contract. The accepted acquisition
-correction retains ordinary
-Copy-or-Move descriptor acquisition in value positions and call-only reborrowing at
-known exclusive inputs. Some correlated returned descriptor pairs still require explicit transfer for
-joint exchange; independent exclusive operands can reborrow. Erased-object calls
-are not implemented. The CheckedAdd capability and generic totals are also design-only;
-none is qualified merely by those design edits.
+## Historical V1 backlog
 
-The accepted migration replaces, rather than completes, the prior nonowning read-mode
-proposal.
+This backlog records gaps and proposals from the paused prototype. The
+[Clean-Slate specification](spec/README.md) supersedes it. The old
+iterator and lender protocols, origin-indexed associated families, opaque
+dependency indices, and normal-exit standard-stream flushing are retired
+proposals. Clean-Slate uses [scoped traversal](spec/05-generics-and-traits.md#traversal-helpers)
+and requires explicit stream flushing.
 
-The 2026-11-16 [design corrections](spec/README.md) also select bounded Array/List
-slice-input views, guard-once per arm, uniform reference/carried result-origin
-elision and success-transparent catch. The current rules and qualification above
-still describe the older implemented behavior; adopting those contracts does not
-change it. The [named Copy drop warning](spec/02-ownership-and-borrowing.md#values-storage-and-copy) and
-[general affine managed handle APIs](spec/03-data-and-containers.md#single-threaded-shared-ownership-and-interior-mutability) are
-separate from the implemented text-specific backing. The specification selects
-`dyn` trait objects and erased callables; their storage and dispatch are not
-implemented.
-
-The [accepted allocation policy](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives) pairs
-hosted conveniences that terminate on failure with recoverable `try_*` APIs.
-Text view copies, compaction, and TextBuilder growth and freeze implement that
-split, as do List reservation, insertion, and bulk append. `Text.from_bytes`
-reports typed refusal and returns its actual input. Bytes growth still reports
-typed refusal under its existing names. Empty allocation-free constructors
-remain plain.
-
-| Area | Accepted replacement / unfinished work |
+| Area | Scope at the V1 pause |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-publishing Drop is enforced on supported store and call paths, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded shared-input borrowing and implicit exclusive reborrowing at known inputs are supported on the implemented call routes. Explicit-slot pipes use those same supported routes. Erased trait objects are not implemented. Finite borrowing pointer domains do not qualify general opaque-family, repeated-port or dependent interfaces |
-| Match/control | Postfix `?` supports Result and standard Option; named payload patterns and `let … else` are supported. Public Try/FromResidual and the complete iterator/lender protocols remain unfinished |
-| Attributes | `Equal`, conditional `Debug` derives and broader structural derives; `@derive(Copy)`, `@derive(Debug)` when stored fields already implement it, shallow `@must_use`, and the general unused-value warning are supported |
-| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
-| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Generic trait requirements, wider coherent implementation heads, and origin-indexed associated families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](spec/05-generics-and-traits.md#coherent-traits-and-associated-members), and [dynamic dispatch and erased callables](spec/06-callables-and-erasure.md#dynamic-dispatch-dyn-trait-and-erased-callables) remain |
-| Source/library | Ungrouped relative dotted paths, general grouping beyond the member and standard-root forms, block imports and generated-source integration; computed parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, remaining standard Display implementations, generic text adaptation over Write, and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, function-pointer argument labels, record and unapplied generic constructor items, and Debug/bytes also remain incomplete |
-| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; general-purpose shared/persistent storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols; buffered/scoped completion and static descriptor entry errors |
-| Tooling | Source excerpts and related move/borrow locations are implemented. `vero inspect` reports declarations and checked expressions (`--at`) in text and JSON. Stable API artifacts (`--api`)/diff, declared build inputs, structured diagnostics, fix-its, origin-elision/capture hints, and inspection of published regions, Send/Share, variance and operational ceilings remain unfinished |
+| Interfaces and calls | Non-publishing Drop and generic Drop worked on supported routes. A Result-based generic Pool/Lease had bounded native coverage. General modular descriptor validity, retained-loan recovery, hidden writes, and recursive proof cycles remained limited. Shared-input borrowing, exclusive reborrowing, and explicit-slot pipes worked on their implemented routes. |
+| Control and ownership | Postfix `?` for Result and standard Option, named payload patterns, and `let … else` were supported. Some correlated descriptor pairs required explicit transfer for joint exchange. Independent exclusive operands could reborrow. |
+| Attributes and abstraction | V1 supported `@derive(Copy)`, `@derive(Debug)` when stored fields already implemented it, shallow `@must_use`, and the general unused-value warning. Parameterized inherent impls and generic Drop supported type and origin binders within the documented bounds. General trait dispatch, closure capture modes, and erased objects remained outside the implemented subset. |
+| Library | Text copies, compaction, builder operations, and List reservation and growth included recoverable routes. `Text.from_bytes` returned its actual input on refusal. Bytes growth reported typed refusal under its existing names. General managed handles and checked BorrowCell guards were historical proposals. |
+| Tooling | V1 diagnostics included source excerpts and related move or borrow locations. `vero inspect` reported declarations and checked expressions in text and JSON. Local dependency roots and root façades were checked. Stable API artifacts, declared build inputs, and richer tooling remained backlog items. |
 
-Public structural output signature witnesses and residual type/const invocation-result
-queries are superseded design plans, not compiler capabilities. Fully applied
-queries, generated opaque families and universal known-output callable contracts
-remain accepted design; this reconciliation qualifies none of them.
-
-Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
-and u64-for-all-native-sizes are superseded plans. They are not features to implement
-because an old document or test mentions them. The current compiler's different rules
-remain facts until the complete corresponding slice is migrated and this reference
-updated. General effects/transport contracts, reset/retyping, pinning, FFI, async,
-hardware, and freestanding work have explicit later boundaries in the roadmap.
+See [V1 conformance](conformance.md) for the exact coverage and platform
+checkpoints of these routes.

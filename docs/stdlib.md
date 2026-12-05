@@ -214,11 +214,13 @@ below borrow the lookup key and take ownership of insertion arguments.
 ```vero
 fn new() -> Map[K, V]
 fn len(self) -> int
+fn contains(self, key: K) -> bool
 fn get(self, key: K) -> Option[V]    # Requires V: Copy.
 accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
+fn remove(mut self, key: K) -> Option[V]
 ```
 
 `len` counts entries. `get` copies an existing `Copy` value or returns
@@ -227,8 +229,38 @@ on the map until the body exits. `entry` yields the existing place
 exclusively and structural changes wait until the accessor resumes.
 Both accessors support affine and `Copy` values and skip the body on a miss.
 Insertion replaces an equal entry and destroys the displaced key and
-value. A failed growth attempt returns both unaccepted owners. Map
-and set iteration have unspecified order.
+value. A failed growth attempt returns both unaccepted owners.
+`contains` tests for a hit. `remove` destroys the stored key and returns
+the stored value by ownership, or returns `None` on a miss.
+
+### Set membership
+
+For `Set[T]`, elements implement `Equal` and `Hash`.
+
+```vero
+fn new() -> Set[T]
+fn len(self) -> int
+fn contains(self, item: T) -> bool
+fn insert(mut self, take item: T) -> bool
+fn try_insert(mut self, take item: T) -> bool ! (AllocationError, T)
+fn remove(mut self, item: T) -> Option[T]
+```
+
+`len` counts elements. `contains` tests for an equal element.
+Insertion returns `true` for a new element. On an equal hit it replaces
+and destroys the displaced element and returns `false`. On allocation
+refusal, `insert` traps and `try_insert` preserves the set and returns the
+unaccepted owner. `remove` returns the stored element by ownership or
+`None` on a miss.
+
+### Resident key stability
+
+A key's `Equal` and `Hash` results must stay invariant while it resides in
+a `Map` or `Set`, where the set element is the key. For example, comparison
+and hashing must exclude mutable interior state reached through an
+`Atomic` or `Mutex`. Violating this requirement can cause logical lookup
+or uniqueness errors, including missing keys or duplicate entries.
+Memory safety is preserved. Map and set iteration have unspecified order.
 
 ### Allocation and refusal
 
@@ -337,14 +369,17 @@ returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 fn new() -> Pool[T]
 fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
 fn get(self, id: Id[T]) -> Option[PoolView[T]] from self
+accessor inspect(self, id: Id[T]) -> read T
 accessor entry(mut self, id: Id[T]) -> mut T
 fn remove(mut self, id: Id[T]) -> Option[T]
 ```
 
 `PoolView[T]` is the pool's read-only dependent element view and
-projects the fields of `T` directly. `entry` yields the stored place.
-`get`, `entry`, and `remove` check the token's pool, slot, and
-generation, and produce absence for a stale or wrong-pool token.
+projects the visible fields of `T` directly. `inspect` yields the stored
+read place for any `T`, including scalars, affine values, and structs
+with private fields. `entry` yields the exclusive place. These lookups
+and `remove` check the token's pool, slot, and generation. For a stale or
+wrong-pool token, the accessors skip the body and the methods return `None`.
 `Id[T]` is a 32-bit token with `Copy`, `Equal`, and `Hash` independent
 of those traits on `T`. Removal returns the owner and invalidates the
 token. Reuse must never revive an old token. `PoolError` distinguishes
@@ -357,6 +392,7 @@ pool and return the unaccepted item.
 fn new() -> Table[T]
 fn push(mut self, take row: T) -> void
 fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
+fn swap_remove(mut self, index: int) -> T
 fn span(self) -> TableSpan[T] from self
 fn mut_span(mut self) -> MutTableSpan[T] from self
 fn len(self) -> int
@@ -369,13 +405,30 @@ field `f: F` projects to a `Span[F]` on a shared range or lends a
 and checked disjoint row splits can be used concurrently. Shape
 changes require affected loans to end.
 
+`TableSpan[T]` provides
+
+```vero
+fn split_at(self, mid: int) -> (TableSpan[T], TableSpan[T]) from self
+```
+
+`MutTableSpan[T]` provides
+
+```vero
+fn split_at(mut self, mid: int) -> (MutTableSpan[T], MutTableSpan[T]) from self
+```
+
+Both split the current range into `0..mid` and `mid..len()` in O(1),
+trapping unless `0 <= mid <= len()`. The exclusive halves are disjoint.
+
 Growth stages all required column storage before moving existing
 fields or publishing a new row count. On refusal, `try_push` frees
 staged storage and returns the unaccepted row with the table unchanged.
-`push` traps on refusal. Destruction walks live logical rows in reverse
-insertion order and destroys still-owned fields in reverse declaration
-order within each row. Relocating a field during growth transfers
-ownership and does not destroy the old slot as another value.
+`push` traps on refusal. `swap_remove` traps unless `0 <= index < len()`.
+It transfers row `index` to the caller, moves the last row into the vacated
+index if distinct, and decrements `len` in O(1). Growth and removal transfer
+relocated fields without destroying them. Destruction walks live rows in
+reverse current index order and destroys still-owned fields in reverse
+declaration order within each row.
 
 ## `std.text`
 
@@ -427,11 +480,33 @@ only if needed. `try_into_bytes()` acquires the text, reusing uniquely
 owned compatible storage when possible. If copying is required and
 allocation is refused, it returns the original `Text` with the error.
 
-`TextBuilder` appends `Str`, Unicode scalars, and formatted values to
-a UTF-8 buffer. It freezes into `Text` by transferring storage.
-`try_push_str` refuses growth without modifying the builder. A
-fallible formatting operation can leave previously appended fragments
-in place.
+`TextBuilder` owns a growable UTF-8 buffer.
+
+```vero
+fn new() -> TextBuilder
+fn with_capacity(n: int) -> TextBuilder
+fn push_str(mut self, s: Str) -> void
+fn try_push_str(mut self, s: Str) -> void ! AllocationError
+fn as_str(self) -> Str from self
+fn finish(take self) -> Text
+
+impl TextSink for TextBuilder {
+    type Error = AllocationError
+    fn write_str(mut self, text: Str) -> void ! AllocationError
+}
+```
+
+`new` starts empty without allocating. `with_capacity` reserves space
+for at least `n` bytes and traps on a negative capacity or allocation
+refusal. `push_str` traps on refusal. `try_push_str` and `write_str`
+leave the builder unchanged when the offered fragment cannot be appended.
+A fallible formatting operation can leave earlier fragments in place.
+`as_str` borrows the current contents. `finish` transfers the buffer in
+O(1) without allocating.
+
+`text.try_build(f: (mut TextBuilder) -> void ! AllocationError) -> Text ! AllocationError`
+calls `f` once with exclusive access to an empty builder. It finishes the
+builder on success or discards it and propagates the error on failure.
 
 ### Presentation
 
@@ -443,8 +518,10 @@ pub trait TextSink {
 ```
 
 A sink accepts validated UTF-8 and has scoped access to each offered
-fragment. `Debug` and `Display` stream fragments in order and return
-the first sink error unchanged. `fmt.hex(value)` is a
+fragment. `TextSink.Error` is an independent storage-eligible type and
+carries no scoped dependency on the sink. `Debug.debug` and
+`Display.display` can therefore forward `sink.write_str(...)?` unchanged
+while streaming fragments in order. `fmt.hex(value)` is a
 formatting adapter for integer hexadecimal output. It uses lowercase
 digits and adds no prefix unless requested. Formatting has no implicit
 flush.
@@ -453,17 +530,18 @@ flush.
 
 ```vero
 fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
+fn print_to[W: Write, ...T: Display](mut w: W, values: ...T) -> void ! W.Error
 fn print_or_exit[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
 ```
 
-`print` writes to stdout and `print_to` writes through a supplied
-`Write`. Each argument in the typed value pack must
-satisfy `Display`. The optional named `sep` and `end` parameters
-default to a space and LF. An empty pack writes just the terminator.
-Arguments are prepared in written order. Rendering proceeds left to
-right and stops on the first sink failure. Earlier accepted output
-remains in the sink. `print_or_exit` explicitly takes the hosted
-failure exit if printing fails.
+`print` writes to stdout and `print_to` streams through `w.write_all`.
+The separator and terminator default to a space and LF. `print` and
+`print_or_exit` expose these as named parameters.
+An empty pack writes just the terminator. Arguments are prepared in written
+order and rendered left to right through `Display`. The first sink failure
+ends rendering and preserves earlier accepted output. `print_or_exit`
+writes to stdout via `print` and traps on `IoError`, terminating immediately
+without unwinding, as `assert` does.
 
 ## `std.io`
 
@@ -480,9 +558,14 @@ pub trait Output: Write {
 pub trait ProgressWrite {
     type Error
     fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Self.Error])
+    fn write_progress(mut self, bytes: Span[u8]) -> int ! Self.Error
 }
 ```
 
+`Write.Error` and `ProgressWrite.Error` are independent storage-eligible
+types (carrying no scoped view dependency on the writer), so a `Write`
+can supply the error type for the `TextSink` used by `print_to` and
+`ProgressWrite` can store its error in `ProgressError.Write`.
 `write_all` accepts the whole request on success. Failure may leave
 some or all of the input accepted. Input loans end with the call,
 including on failure. `flush` advances buffered output to the
@@ -496,11 +579,27 @@ this offer, on either outcome. Success can be short. Draining previous
 buffered output adds nothing to the count. Acceptance may mean buffering.
 The count must be in `0..=input.len()`.
 
+`write_progress` defaults to one `write_some` call. It returns the
+accepted count on success and propagates the writer error on failure.
+A successful count is in `0..=bytes.len()`.
+On either outcome a prefix may already have been accepted. Use
+`write_some` to recover the prefix length on failure.
+
+```vero
+@derive(Debug)
+pub enum ProgressError[E] { NoProgress, Write(E) }
+
+fn write_all_progress[W: ProgressWrite](mut w: W, bytes: Span[u8]) -> int ! (ProgressError[W.Error], int)
+```
+
+`ProgressError[E]` implements `Debug` when `E: Debug`.
 `write_all_progress` skips empty offers and retries the remaining suffix
 after positive short success. It traps on an out-of-range count before
-using it as a position. On a sink error it returns the accumulated count
-and the actual error, even if the final offer was fully accepted. Zero
-progress on a nonempty successful offer returns `.NoProgress`.
+using it as a position. It returns the total accepted byte count on
+success. On a sink error it fails with `(.Write(err), accepted_prefix)`,
+including any bytes accepted in the failed offer, even if that offer
+was fully accepted. Zero progress on a nonempty successful offer fails
+with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
 the unaccepted suffix and the writer's actual state.
 
@@ -508,9 +607,19 @@ the unaccepted suffix and the writer's actual state.
 
 ```vero
 fn open(path: Str) -> File ! IoError
+fn create(path: Str) -> File ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
 fn lines(mut self) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
+
+impl Write for File {
+    type Error = IoError
+    fn write_all(mut self, input: Span[u8]) -> void ! IoError
+}
+
+impl Output for File {
+    fn flush(mut self) -> void ! IoError
+}
 ```
 
 `File.open` opens a read-mode file. `read_into` initializes no new
@@ -518,16 +627,26 @@ slots. It fills a prefix of an initialized buffer and leaves the
 remainder untouched. A zero count on a nonempty offer means EOF.
 An empty offer performs no I/O.
 
-`lines` lends a cursor with exclusive access to the file. It validates
+`File.create` opens a write-mode file, creating it if absent and truncating
+it if present. Reads and writes that require a different mode report
+`IoError`. `File` has no Vero write buffer. Its `flush` on a writable file
+reaches the same OS acceptance boundary as a successful `write_all`.
+Durability requires a separate operation.
+
+`lines` lends a buffered line cursor with exclusive access to the file.
+It may read ahead from the underlying file and validates
 UTF-8 line content and omits line terminators. Each `Str` borrows the
 refill buffer for its visit only. A read or validation error ends
 traversal. A `for line in mut file.lines() { ... }` therefore returns
 `void ! IoError` for explicit propagation or recovery. Unread buffered
-bytes remain with the live cursor between traversals.
+bytes remain with the live cursor between traversals. Dropping the cursor
+discards unread buffered bytes and leaves the file at the position reached
+by read-ahead. For exact byte resumption, keep the cursor for subsequent
+traversals or use `File.read_into` directly.
 
 `close` relinquishes the underlying handle and leaves the `File`
 closed on either outcome. Closing an already closed file succeeds.
-Read operations on a closed file report `IoError`. `Drop` silently
+Read, write, and flush operations on a closed file report `IoError`. `Drop` silently
 performs best-effort OS close on any remaining handle without
 suspending. Call `file.close()?` when the caller needs to observe
 close errors, including any flush error the close operation reports.
@@ -548,6 +667,126 @@ close errors, including any flush error the close operation reports.
   by scope cancellation reports `IoError.Cancelled`. A completed operation
   keeps its ordinary outcome, and progress-reporting writes still report
   the exact accepted prefix.
+
+## `std.sync`
+
+### Shared ownership
+
+`Shared[T]` uses a worker-local reference count. `Shared[T]` and
+`Weak[T]` are affine and neither `Send` nor `Share`.
+
+```vero
+fn Shared.new(take v: T) -> Shared[T]
+fn Shared.try_new(take v: T) -> Shared[T] ! (AllocationError, T)
+fn share(self) -> Shared[T]
+fn downgrade(self) -> Weak[T]
+accessor inspect(self) -> read T
+```
+
+`Weak[T]` provides
+
+```vero
+fn share(self) -> Weak[T]
+fn upgrade(self) -> Shared[T]?
+```
+
+`Arc[T]` uses an atomic reference count. `Arc[T]` and `ArcWeak[T]` are
+affine and implement both `Send` and `Share` when `T: Send + Share`.
+
+```vero
+fn Arc.new(take v: T) -> Arc[T]
+fn Arc.try_new(take v: T) -> Arc[T] ! (AllocationError, T)
+fn share(self) -> Arc[T]
+fn downgrade(self) -> ArcWeak[T]
+accessor inspect(self) -> read T
+```
+
+`ArcWeak[T]` provides
+
+```vero
+fn share(self) -> ArcWeak[T]
+fn upgrade(self) -> Arc[T]?
+```
+
+For both families, `new` traps on allocation refusal and `try_new`
+returns the unaccepted owner with the error. `share` retains a handle
+of the same kind and `downgrade` creates a weak handle while retaining
+the receiver's strong ownership. The last strong drop destroys the
+payload. `upgrade` returns a new strong handle if the payload is still
+alive, or `None` otherwise. An `ArcWeak` upgrade and the last strong drop
+are ordered atomically. Any derived read depends on a live strong handle.
+`inspect` yields only a shared read place, even when the caller has
+exclusive access to the handle.
+
+### Mutexes
+
+`Mutex[T]` is non-poisoning and implements `Send` and `Share` when
+`T: Send`.
+
+```vero
+fn Mutex.new(take v: T) -> Mutex[T]
+fn lock(self) -> MutexGuard[T] from self
+fn try_lock(self) -> MutexGuard[T]? from self
+```
+
+`MutexGuard[T]` is affine, worker-confined, and dependent on its mutex.
+It provides
+
+```vero
+accessor access(mut self) -> mut T
+accessor inspect(self) -> read T
+fn unlock(take self) -> void
+```
+
+`unlock` consumes the guard and releases the lock. Implicit `Drop` also
+releases it. A guard cannot be released while a derived access is live.
+`lock` is non-cancellable. On contention it parks the waiting fiber, or
+blocks the waiting OS thread in a freestanding thread profile.
+`try_lock` is non-blocking and returns `None` if the lock is unavailable.
+
+The guard pins only its holder to the worker. A contending fiber parks
+without blocking that worker, so the scheduler can run the holder even
+when both use the same worker. Release wakes parked waiters under the
+scheduler's fairness policy. Keep guards out of cancellation-aware waits.
+
+### Atomics
+
+`Atomic[T]` implements `Send` and `Share` for `bool`, `i8`, `i16`,
+`i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `int`, `uint`, `Ptr[U]`,
+and `MutPtr[U]`. The ordering type here is `std.sync.Ordering`.
+
+```vero
+pub enum Ordering { Relaxed, Acquire, Release, AcqRel, SeqCst }
+
+fn Atomic.new(v: T) -> Atomic[T]
+fn load(self, order: Ordering = .SeqCst) -> T
+fn store(self, v: T, order: Ordering = .SeqCst) -> void
+fn swap(self, v: T, order: Ordering = .SeqCst) -> T
+fn compare_exchange(self, expected: T, desired: T,
+    success: Ordering = .SeqCst, failure: Ordering = .SeqCst) -> T ! T
+fn fetch_add(self, v: T, order: Ordering = .SeqCst) -> T
+fn fetch_sub(self, v: T, order: Ordering = .SeqCst) -> T
+```
+
+`swap` returns the previous value. `compare_exchange` stores `desired`
+and returns the previous value when it equals `expected`. On mismatch
+it returns the observed value as an error and leaves the atomic unchanged.
+It has no spurious failure. The fetch operations are integer-only. They
+return the previous value and wrap the result modulo `2^width` in
+two's-complement representation, using the target width for `int` and
+`uint`.
+
+`.Relaxed` guarantees atomicity and per-location modification order.
+`.Acquire` and `.Release` apply acquire and release synchronization,
+`.AcqRel` applies both. `.SeqCst` applies acquire to reads and release to
+writes and participates in the single sequentially consistent order.
+Loads accept `.Relaxed`, `.Acquire`,
+and `.SeqCst`. Stores accept `.Relaxed`, `.Release`, and `.SeqCst`.
+Read-modify-write operations accept all five orderings on success.
+For `compare_exchange`, failure accepts `.Relaxed` for any success
+ordering, `.Acquire` with `.Acquire`, `.AcqRel`, or `.SeqCst` success,
+and `.SeqCst` only with `.SeqCst` success. The compiler rejects constant
+invalid orderings. An invalid runtime ordering traps before the operation.
 
 ## Task admission
 
@@ -713,8 +952,10 @@ The operations allocate no storage and carry no span loan beyond the call.
 
 `Tensor` owns shaped storage with a declared element type, layout, and
 space. `Tile` is a bounded dependent view into shaped storage.
-`Index[N]` is a checked integer in `0..N`. Construction from an
-integer requires a bounds check or a static proof. It widens losslessly
+`Index[N]` is a checked integer in `0..N`.
+`Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
+when `0 <= i < N`. It fails when `N <= 0`, `i < 0`, or `i >= N`.
+An index widens losslessly
 to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
 its row and `Index[C]` for its column.
 `std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for

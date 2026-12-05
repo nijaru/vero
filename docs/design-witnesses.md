@@ -92,6 +92,10 @@ fn bump_two() {
   are then `12` and `21`.
 - **Reject** moving the final call before the last use of either split
   view. Reject `bump_first(items)` without explicit `mut`.
+- **Reject** `var (left, right) = halves` after binding
+  `let halves = items.split_at(1)`. The named tuple contains affine
+  views. **Accept** `var (left, right) = take halves`, which transfers
+  both views and preserves the disjoint split.
 
 [Call-site span views](spec/02-ownership-and-borrowing.md#call-site-span-views) ·
 [Collection APIs](stdlib.md#stdcollections)
@@ -229,14 +233,16 @@ impl Ledger {
 
 fn process(mut ledger: Ledger) -> void ! SpawnError {
     scope s {
-        s.spawn(|| { ledger.charge() })?
+        s.spawn(|| { ledger.charge() })?;
         s.spawn(|| { ledger.record() })?;
     }
 }
 ```
 
-- **Accept** concurrent tasks over these disjoint footprints. If the second
-  spawn refuses, drain the first before the caller can reuse the ledger.
+- **Accept** concurrent tasks over these disjoint footprints. Force the
+  second spawn to refuse. Propagation requests cancellation before
+  crossed scope-local cleanup, then drains the first task with its loans
+  protected. Outer cleanup and caller reuse follow the drain.
 - **Accept** discarding either successful `TaskHandle[void]` after
   propagation or recovery, including `s.spawn(|| { ledger.charge() })
   catch _ => fail .Spawn` with a domain error signature. **Reject**
@@ -255,7 +261,7 @@ fn process(mut ledger: Ledger) -> void ! SpawnError {
 
 ```vero
 fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
-    s.spawn(|| { callback() })?
+    s.spawn(|| { callback() })?;
 }
 ```
 
@@ -263,6 +269,24 @@ fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
   survive that registrar's drain. Force admission refusal and verify
   that the task never invokes its body, prepared owners are destroyed
   once, and the denied capture loans introduce no conflict after the call.
+- **Accept** a child borrowing its hosted `Scope: Share` registrar to
+  query or request cancellation and admit a descendant.
+
+```vero
+fn descendants() -> void ! SpawnError {
+    scope s {
+        s.spawn(|| {
+            if s.is_cancelled() { return }
+            s.spawn(|| { assert(true) }) catch _ => { return };
+            s.cancel()
+        })?;
+    }
+}
+```
+
+On successful descendant admission, cancellation leaves the descendant
+in the same drain. The scope waits for both tasks on exit.
+
 - **Accept** `handle.join()` within its registrar's scope. A view
   in the delivered result keeps its backing dependency through last use.
   **Reject** joining the same handle again, letting the handle escape
@@ -380,6 +404,12 @@ fn work() -> void ! WorkError {
 - **Reject** a destructor publishing a loan of the dying owner, including
   through a helper or closure. A destructor cannot fail or suspend. A trap
   aborts without unwinding.
+- **Reject** a direct call such as `x.drop()` or a qualified call to the
+  `Drop.drop` hook. **Accept** `drop(take x)` to run cleanup early.
+  Reject `dyn Drop` and `dyn Send` as erased trait heads.
+- **Reject** a destructor calling an imported helper that reaches
+  `Mutex.lock`. The helper transitively carries `may_suspend`, even
+  when the test mutex is uncontended.
 - **Accept** letting an open `File` reach lexical cleanup for silent
   best-effort close. If the caller needs the close outcome, call
   `file.close()?` after the last cursor use. An injected close error
@@ -423,9 +453,9 @@ Allocate A, move its `ArenaVal` to a new binding, allocate B, then attempt
 C with insufficient capacity.
 
 - **Accept** refusal returning the original C for immediate destruction.
-  Ordinary exit then destroys B and the moved A, in that order if
-  their final bindings were registered in that order. Reclamation
-  follows the last live owner. Assert the ledger is exactly C, B, A.
+  Ordinary exit then destroys B before the moved A because A's final
+  binding was registered before B's. Reclamation follows the last live
+  owner. Assert the ledger is exactly C, B, A.
 - **Reject** copying an `ArenaVal` or resetting before B or the new
   binding for A ends. The moved-from binding registers no second drop.
 - **Accept** explicitly dropping B and the moved A in that order before
@@ -484,6 +514,10 @@ C with insufficient capacity.
   input column. **Accept** the sparse variant with the original grid
   and `and index != 0` added to the destination guard. The skipped cell
   retains its initialized zero, and the host assertion expecting `1.0` fails.
+- **Reject** `device.allocate_zeroed[Cell](1)` for an imported `pub`
+  struct `Cell` with a private `u32` field and a defined, padding-free
+  representation. **Accept** after its defining module adds
+  `@derive(Zeroable)` and the representation satisfies `Transfer`.
 - **Reject** two lanes executing `xs[i] = xs[1 - i]` for indices zero
   and one. Each store overlaps the other lane's unordered read, even
   if the load is factored into an imported helper.
@@ -506,6 +540,20 @@ C with insufficient capacity.
 [GPU kernels and completion](spec/08-concurrency-and-compute.md#direct-gpu-kernels) ·
 [GPU transpose](specimens/gpu-transpose/README.md) ·
 [WGSL uniformity analysis](https://www.w3.org/TR/2026/CRD-WGSL-20260703/#uniformity)
+
+## Fallible tests and JSONL results
+
+- **Reject** `test "refusal" -> void ! Refusal { fail .Denied }` when the
+  error enum `Refusal` lacks `Debug`. With `@derive(Debug)` on the enum,
+  the declaration checks and its failure reports the formatted error.
+- **Check** `vero test --message-format json` on tests that return normally,
+  fail with a typed error, and trap. Parse stdout as JSONL. Expect one
+  `test_result` per test with statuses `"pass"`, `"fail"`, and `"trap"`
+  respectively, then a `summary` counting one of each. The typed failure
+  includes the formatted error. A build rejected for the missing `Debug`
+  instead emits a compiler diagnostic on stderr and produces no test events.
+
+[Test runner contract](spec/09-representation-and-tooling.md#test-runner-vero-test)
 
 ## Raw pointers and C ABI
 

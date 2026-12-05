@@ -1,10 +1,10 @@
 # Runnable examples
 
-These sources target the **V1 prototype compiler** (paused during V2 design
-finalization; see the [V2 language specification](../docs/spec/README.md)). They use owning parameters and
-explicit reference types and ordinary Copy-or-transfer matching. The
-[language reference](../docs/language.md) owns the remaining migration gaps;
-these programs target current APIs, not still-unimplemented design facilities.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](../docs/spec/README.md).**
+
+These runnable sources target the V1 prototype compiler. They use owning
+parameters, explicit reference types, and ordinary Copy-or-transfer matching.
+See the [V1 language reference](../docs/language.md) for supported syntax and APIs.
 
 ## Start small
 
@@ -547,5 +547,5 @@ only after dependent views cease to be used.
 `tests/semantics/records.rs` composes stored entries,
 lookup with a temporary key, input recovery, and re-parsing. It compares independent
 grammar/lookup expectations and distinguishes current staging friction from genuine
-lifetime/ownership failures. New [design witnesses](../docs/design-witnesses.md) extend
-qualification requirements but do not claim those new semantics already execute.
+lifetime/ownership failures. The [Clean-Slate design witnesses](../docs/design-witnesses.md)
+record expected outcomes for future qualification.

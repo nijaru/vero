@@ -98,7 +98,7 @@ the executable or checker route, or for the source review in Clean's case.
 | [PGM](probes/pgm/README.md) | Wuffs split/resume, unread input and closed-source truncation. |
 | [Policies](probes/policies/README.md) | Interleaved batch recovery, stored policies and sticky flush failure. |
 | [Reduction](probes/reduction/README.md) | Floating-point grouping that changes a threshold decision. |
-| [Stencil](probes/stencil/README.md) | Vero CPU control and Swift/Metal dependent passes in private buffers. |
+| [Stencil](probes/stencil/README.md) | Paused V1 Vero CPU control and Swift/Metal dependent passes in private buffers. |
 | [Text write](probes/text-write/README.md) | Byte writer failure inside a UTF-8 scalar. |
 | [Valen](probes/valen/README.md) | Owned selection/refusal and scalar writer progress. |
 
@@ -112,6 +112,7 @@ the executable or checker route, or for the source review in Clean's case.
 | [Streaming processor](../docs/specimens/streaming-processor/README.md) | [Returning-filter controls](contracts.md#rust-nll-and-the-returning-filter) and [synchronous providers](contracts.md#synchronous-event-composition) |
 | [Physics table](../docs/specimens/physics-table/README.md) | [Generic checking and layout](contracts.md#generics-lending-callables-and-erasure) |
 | [GPU transpose](../docs/specimens/gpu-transpose/README.md) | [Placement and completion](contracts.md#concurrency-compute-and-targets) |
+| [KV server](../docs/specimens/kv-server/README.md) | [Package organization](contracts.md#build-and-module-organization), [erased dispatch](contracts.md#generics-lending-callables-and-erasure), and [hosted task lifecycles](contracts.md#concurrency-compute-and-targets). The specimen combines these with a C checksum wrapper. |
 
 ## Select reference models
 

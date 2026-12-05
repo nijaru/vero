@@ -121,9 +121,12 @@ an implementation-defined encoding. A lookup validates the exact pool
 identity and slot generation and checks that the slot is occupied.
 A token from another pool or a removed entry fails lookup. Redeeming a
 valid token borrows or yields access under the same rules as other
-container access. A pool can move values in storage without changing
+container access. `inspect` yields the stored read place for any element
+type, and `entry` yields the exclusive place. Both skip their body on
+an invalid token. `get` returns an optional dependent view with visible
+field projections. A pool can move values in storage without changing
 their IDs. Removing a value invalidates its token before the slot can
-be reused.
+be reused. See the [pool API](../stdlib.md#pool).
 
 The 32-bit token space is finite. A pool must retire a slot before its
 generation would repeat. Pool identity may be recycled only if no token
@@ -141,8 +144,10 @@ The table takes ownership of the fields on insertion and destroys a
 disposed row's fields in reverse declaration order. Column projections
 on the table and its range views use the row field's name and visibility
 for reads and writes. All columns use the same row indices. The table
-and its views maintain a single row count. Row
-insertion and removal update the columns together.
+and its views maintain a single row count. Row insertion and removal
+update the columns together. `swap_remove` transfers
+out the selected row and fills its slot with the last row if distinct.
+The table destroys remaining rows in reverse current index order.
 
 Growth preflights and reserves the required capacity across all
 columns before moving any fields, including fields of existing rows.
@@ -173,6 +178,8 @@ fn example() {
 returns an exclusive `MutTableSpan[T]`. Field projections such as
 `p.x` and `p.vx` lend the corresponding columns within the selected
 range and carry table loans. Distinct columns are known disjoint.
+Both views support checked row splits. Splitting an exclusive range
+yields disjoint exclusive halves. See the [table API](../stdlib.md#table).
 An operation that invalidates a column loan, such as a `push` that
 can grow the table, is blocked while the column view is live. Reading
 a `Copy` scalar with `let v = p.x[i]` leaves no continuing loan.
@@ -218,15 +225,17 @@ operation's guarantee remains completed.
 
 ## Single-threaded shared ownership and interior mutability
 
-`Shared[T]` and `Weak[T]` are affine single-threaded handles.
-`.share()` explicitly acquires another counted handle. A weak handle
-does not keep the payload alive. Upgrading it checks whether a strong
-owner remains. Dropping the last strong owner destroys the payload.
-Access through a handle obeys the same place and dependency rules.
+`Shared[T]` and `Weak[T]` are affine worker-local handles with neither
+`Send` nor `Share`. `.share()` explicitly acquires another counted
+handle. A weak handle does not keep the payload alive. Upgrading a
+weak handle returns a strong handle only while the payload is alive.
+The last strong drop destroys the payload. A strong handle's
+`inspect` yields a shared read place even with exclusive access to the
+handle. Keep the strong handle alive for every read derived from it.
 
 `Arc[T]` uses atomic reference counts across threads. `Mutex[T]`
 provides synchronized exclusive access and `Atomic[T]` provides
 explicit atomic operations. Shared owners cannot hide dependent views.
 The [execution contracts](08-concurrency-and-compute.md) cover thread
-access, transfer, and completion. See [standard library APIs](../stdlib.md)
-for library conventions.
+access, transfer, and completion. See the [shared ownership API](../stdlib.md#shared-ownership)
+for construction, weak handles, and payload access.

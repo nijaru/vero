@@ -17,6 +17,11 @@ is a concrete owner type and can bind a generic type parameter.
 Built-in raw pointers and their pointee casts also accept the opaque
 [`CVoid` pointee](09-representation-and-tooling.md#foreign-interfaces).
 
+Const generic parameters bind values of `bool`, `int`, `uint`, the
+fixed-width integers `i8` through `i64` and `u8` through `u64`, or
+`Index[N]`. This keeps float representations such as negative zero
+and NaN bit patterns out of type identity.
+
 Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked
 constant default such as `limit: int = 100`. Only a call through a resolved
@@ -24,10 +29,17 @@ declaration can omit that argument.
 
 The typed pack `...T` lets `print` and `print_to` accept zero or more
 heterogeneous values. A trailing generic binder `...T: Display`
-introduces the pack and `values: ...T` names its parameters. Each element must satisfy the same declared bound
-independently. Prepare arguments in written order, then render the pack in
-order. The pack has no runtime container or erasure. Fixed parameters after
-the pack are named-only.
+introduces the pack and `values: ...T` names its read-only parameters.
+The checker rejects `mut values: ...T` and `take values: ...T`. Each
+element satisfies the declared bound independently. Evaluate and
+acquire the arguments left to right in written order. If preparation
+exits early, ordinary call cleanup releases earlier acquisitions.
+Forward the pack to another pack parameter with `other(...values)`,
+expanding its elements in order at that argument position, or visit
+them with `comptime for v in values { ... }`. Such a loop checks the
+element against the pack bounds and visits each element in order, with
+zero visits for an empty pack. The pack has no runtime container or
+erasure. Fixed parameters after the pack are named-only.
 
 ### Inline bounded parameters
 
@@ -199,13 +211,27 @@ short-circuit boolean operations are built in.
 ### Bounded compile-time evaluation
 
 A `const fn` can run in a constant expression or at runtime. Constant
-evaluation admits deterministic scalar operations, bounded control flow, and
-calls within the same ceiling. It uses the selected target's arithmetic.
+evaluation admits deterministic scalar operations, deterministic control
+flow including loops, and calls within the same ceiling. It uses the
+selected target's arithmetic. Each implementation documents an evaluation
+step bound. Exceeding it during compile-time evaluation reports
+`implementation_limit`.
 
-`comptime if` checks both arms once under their respective predicates and
-capabilities. Each arm must satisfy the surrounding access and result
-contract. Only the selected arm executes or contributes code. Branch
-selection uses declared facts.
+`comptime if` predicates are limited to the following forms.
+
+- Compile-time boolean expressions over `const` parameters, literals,
+  and `const fn` calls.
+- Target equality queries of the form `target.os == ...`,
+  `target.arch == ...`, or `target.space == ...`, using a value of the
+  corresponding kind.
+- Capability queries of the form `T implements Trait`, such as
+  `T implements Copy`.
+
+The checker checks both arms once under the facts established by their
+outcomes. For example, the true arm of `comptime if T implements Copy` can
+use `T: Copy`.
+Each arm satisfies the surrounding access and result contract. Only the
+selected arm executes or contributes code.
 
 `comptime for i in 0..N` checks the body once with `0 <= i < N` and an
 inductive invariant on loop-carried ownership, initialization, and loans.

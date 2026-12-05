@@ -15,8 +15,12 @@ printf 'E refused\nI ready\n' > south.log
 
 After both joins, stdout contains `I 3` and `E 2` on separate lines.
 `File` attempts a best-effort close in `Drop` after the line cursor ends.
-Open failures and traversal failures become `.File` errors. If admission
-or a join fails, scope exit still drains any remaining admitted work.
+Open failures and traversal failures become `.File` errors. If an
+admission error or a joined task's error propagates out of the scope,
+the exit requests cancellation before scope-local cleanup, then drains
+the remaining admitted work with task loans protected. The hosted
+registrar is `Share`. A child may borrow it to query or request
+cancellation or admit descendants that join the same drain.
 
 Both final totals are checked before either line is printed. A merged
 total of `int.max + 1` in either category returns `.Log(.InvalidCount)`

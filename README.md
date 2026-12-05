@@ -44,13 +44,18 @@ The example above illustrates the selected design. Start with the
 [language specification](docs/spec/README.md) and
 [standard library](docs/stdlib.md). The [documentation map](docs/README.md)
 links to full programs, accept/reject witnesses, and comparative evidence.
-The [roadmap](docs/roadmap.md) tracks the design gates before implementation.
+The [language design and all four cross-module soundness gates](docs/roadmap.md#language-design-review)
+are signed off. The project is moving into
+[Clean-Slate compiler and tooling architecture and implementation](docs/roadmap.md#clean-slate-vero-implementation-and-qualification).
+The [KV server](docs/specimens/kv-server/README.md) brings together multiple
+packages, hosted tasks and channels, and C interop in one design specimen.
 
 ## Install and run
 
 **Paused V1 prototype.** The commands below run the existing compiler and its
 examples. See the [implemented subset](docs/language.md) for accepted source
-and [conformance](docs/conformance.md) for recorded checkpoints.
+and [conformance](docs/conformance.md) for recorded checkpoints. These runs
+provide execution evidence for V1 only. Clean-Slate qualification is ahead.
 
 Install from the repository root with the Rust toolchain selected by the
 checkout. Checking and formatting need no LLVM tools. Building and running

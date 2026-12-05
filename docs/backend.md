@@ -1,14 +1,10 @@
 # Native backend
 
-> **V1 prototype status.** Compiler implementation is paused while the
-> [V2 design](spec/README.md) finalizes.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
 
-This describes the current native implementation, internal ABI and target limits,
-not additional source-language restrictions. [The V2 specification](spec/README.md) owns
-intended meaning, [language](language.md) current support, and
-[conformance](conformance.md) source-specific qualification. Use the
-[implementation route](README.md#implementation-and-qualification) when
-changing this machinery.
+This guide records the V1 native implementation, internal ABI, and target
+limits. The [V1 language reference](language.md) describes accepted source and
+[V1 conformance](conformance.md) records source-specific qualification.
 
 ## One checked input
 

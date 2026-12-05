@@ -51,8 +51,12 @@ let _ = processor.scan("stream.log")
 ```
 
 Both tasks would acquire exclusive access to the same private input
-region. The admitted tasks return `void`, and scope exit drains them
-before the processor can be reused, including if the second spawn fails.
+region. The admitted tasks return `void`. If the second spawn fails and
+its error leaves the scope, exit requests cancellation before scope-local
+cleanup, then drains the first task with its loans protected. The caller
+can reuse the processor after the drain. The hosted registrar is `Share`.
+A child may borrow it to query or request cancellation or admit descendants
+that join the same drain.
 
 ## Cost and lowering
 

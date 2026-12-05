@@ -1,11 +1,9 @@
 # Compiler architecture
 
-> **V1 prototype status.** Compiler implementation is paused while the
-> [V2 design](spec/README.md) finalizes.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
 
-The checker produces one `CheckedProgram` for source checking and native
-execution. This document describes the current implementation;
-[the V2 specification](spec/README.md) specifies the accepted language beyond it.
+The V1 checker produces one `CheckedProgram` for source checking and native
+execution. This document records how that checker and its lowering work.
 
 ## Navigation
 
@@ -1680,7 +1678,7 @@ also preserves a caller capability jointly usable with every exposed argument; t
 contextual nonexposure proof is not blanket external-data disjointness. General
 repeated Shared DATA guarantees, opaque family promises beyond whole-value
 transport/cleanup, and recursive borrowed schemas remain staged.
-See [core design §3](spec/02-ownership-and-borrowing.md#origins-elision-and-variance).
+These caller-slot and origin guarantees describe the V1 checker.
 
 Body checking freezes the complete declared result/caller-slot schema at explicit
 returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.

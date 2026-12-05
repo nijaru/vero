@@ -1,6 +1,7 @@
 # Vero documentation
 
-Clean-Slate Vero is the selected design. Start with the specification to
+The Clean-Slate Vero language design and all four cross-module soundness gates
+are signed off. Start with the specification to
 learn the language, then follow a specimen to see the contracts interact
 across calls, cleanup, and execution boundaries.
 
@@ -49,8 +50,9 @@ after updating cross-references.
 
 ## V1 prototype status
 
-**Paused while the Clean-Slate design finalizes.** The compiler and runnable
-examples document the V1 prototype. These guides describe its supported routes.
+The existing compiler and runnable examples belong to the paused V1
+prototype. These guides describe its supported routes and historical execution
+evidence. Clean-Slate qualification is ahead.
 
 | Question | V1 prototype document |
 |---|---|
@@ -64,9 +66,10 @@ To run the prototype, see [install and run](../README.md#install-and-run), the
 
 ## Implementation and qualification
 
-The [delivery sequence](roadmap.md#clean-slate-vero-implementation-and-qualification)
-begins once the design gates close. The
-[compiler-implementation skill](../.agents/skills/compiler-implementation/SKILL.md)
-covers implementation and qualification. Use the V1
+The project is moving into Clean-Slate compiler and tooling architecture
+and implementation. The [roadmap](roadmap.md#clean-slate-vero-implementation-and-qualification)
+tracks delivery and qualification. The
+[representation and tooling chapter](spec/09-representation-and-tooling.md)
+owns the checked program, command, diagnostic, and test runner contracts. Use the V1
 [required commands](conformance.md#required-commands) when checking changes
 that affect prototype routes.

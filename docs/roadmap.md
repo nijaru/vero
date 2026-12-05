@@ -2,24 +2,27 @@
 
 The [language specification](spec/README.md) and [library reference](stdlib.md)
 define the selected design. The [constitution](constitution.md) governs
-trade-offs. Compiler development is paused while the design is finalized.
-The existing [V1 prototype](language.md) provides evidence for its own subset.
+trade-offs. The Clean-Slate language design and all four cross-module
+soundness gates are signed off. The project is moving into Clean-Slate
+compiler and tooling architecture and implementation. Native qualification
+is ahead. The [paused V1 prototype](language.md) provides execution evidence
+for its own subset.
 
 ## Language design review
 
-### Phase 1 — design finalization and adversarial sign-off
+### Phase 1 — design finalization and adversarial sign-off (complete)
 
-Review the same revision of the specification, library, and complete
+When revisiting a gate, review the same revision of the specification, library, and complete
 [specimens](README.md#contract-topics-and-combined-programs). Track the exact
 reviewed inputs if the checkout is dirty. Start from intended behavior and
 trace the effects of a hostile but ordinary edit through every relevant
 module interface.
 
-| Gate | Cross-module control | What sign-off must establish |
+| Gate | Cross-module control | Signed-off design outcome |
 |---|---|---|
 | [1. Refillable traversal](design-witnesses.md#gate-1-refillable-each-visits) | Extract a search helper, then try returning a matched line or stashing it in a capture. | `EachStream` preserves visit scope, checked stop, cursor position, and error ordering. Returning an owned projection works. A refillable view cannot escape. |
 | [2. Yielded mutation](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry) | Update a map entry and an imported user-defined accessor, then cross the body boundary with `?`, and log from both body and outer defers. | Completed writes survive. Body cleanup ends child access before accessor cleanup, which runs once before outer cleanup. |
-| [3. Regional tasks](design-witnesses.md#gate-3-regional-access-through-task-drain) | Extract a method that reads policy, then race it with a policy write, refuse a later spawn, or forward an ordinary scoped callback. | Declared footprints cover direct and transitive reads. Disjoint work overlaps. Loans last through the registrar drain. Earlier admitted work drains even when a later spawn fails. Callback forwarding cannot extend its lifetime. |
+| [3. Regional tasks](design-witnesses.md#gate-3-regional-access-through-task-drain) | Extract a method that reads policy, then race it with a policy write, refuse a later spawn, or forward an ordinary scoped callback. | Declared footprints cover direct and transitive reads. Disjoint work overlaps. Propagating a later spawn refusal out of the scope requests cancellation before crossed lexical cleanup, then drains admitted tasks and outstanding I/O with task loans protected. Callback forwarding cannot extend its lifetime. |
 | [4. Direct GPU](design-witnesses.md#gate-4-gpu-access-through-quiescence) | Hide a cross-lane read or collective behind a helper, shrink a full-coverage grid, and try recycling host storage after dropping observation. | Admission enforces published coverage. Unordered read/write and write/write conflicts reject, sparse output stays initialized, collectives are uniform, and storage stays protected through quiescence. |
 
 For each gate, record an accepted and a rejected edit and the precise rule
@@ -32,10 +35,6 @@ arena and pool exhaustion, typed errors, and the unsafe boundary.
 Run `python3 tests/check_docs.py` and confirm each specimen is reachable
 from the owner map. Use a focused reduction when the published interface
 or cleanup order leaves a real ambiguity.
-
-Close Phase 1 when the four gates have adversarial sign-off, the contracts
-and specimens agree, and unresolved evaluations have a disposition for
-the first compiler slice.
 
 ## Open design evaluations
 
@@ -55,11 +54,12 @@ refactor that makes the trade-off observable.
 
 ## Clean-Slate Vero implementation and qualification
 
-### Phase 2 — Clean-Slate compiler and native delivery
+### Phase 2 — Clean-Slate compiler and tooling architecture and implementation
 
-Deliver dependency-closed slices after Phase 1. Each slice starts with its
-source contract and rejection controls, then qualifies a real compiler
-entry point and the target execution routes it claims.
+Begin with compiler and tooling architecture for the first native slice.
+Deliver dependency-closed slices. Each slice starts with its source
+contract and rejection controls, then qualifies a real compiler entry
+point and the target execution routes it claims.
 
 1. **Unified checker and first native slice.** Resolve calls and track
    places, initialization, dependencies, regions, and cleanup in one
@@ -79,8 +79,8 @@ entry point and the target execution routes it claims.
 4. **Hosted tasks and I/O.** Add the scoped stackful M:N fiber scheduler
    and `io_uring` and `kqueue` backends. Qualify partial admission,
    thread-confined state, cancellation, bounded channel admission races,
-   and scope drain before reuse
-   for Gate 3. Measure scheduler scale on named hosts and workloads.
+   early-exit cancellation before crossed cleanup, and scope drain before
+   reuse for Gate 3. Measure scheduler scale on named hosts and workloads.
 5. **GPU and tensor placement.** Lower explicit kernels through MLIR
    GPU operations and portable tensor programs through a StableHLO-based
    MLIR route. Qualify address spaces, transfers, strict numeric policy,
@@ -92,6 +92,11 @@ entry point and the target execution routes it claims.
    and the corresponding rejection paths for missing access, type, or
    dependency guarantees. Verify foreign completion before storage reuse.
 
+Use the [KV server](specimens/kv-server/README.md) as a combined design
+witness for package and test discovery, hosted tasks and channels, erased
+storage, and a safe wrapper over C FFI. Qualify the combined program once
+those routes are available.
+
 ### Tooling and incremental builds
 
 Qualify `vero test` process isolation and `vero fmt --check` alongside
@@ -101,7 +106,7 @@ facts with `vero inspect`. Version public summaries from the same checked
 program used for lowering. Test changes in a dependency's public summary
 and changes confined to its implementation. Measure checker and build
 latency with pinned inputs and toolchains using the
-[measurement protocol](conformance.md#development-cost-measurements).
+[measurement protocol from the V1 record](conformance.md#development-cost-measurements).
 
 Record source revision, configuration, target, and observed outcomes for
 every implementation claim. Qualify failures and diagnostics independently

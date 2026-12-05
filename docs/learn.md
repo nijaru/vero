@@ -1,9 +1,11 @@
-# Learn the current language
+# Paused V1 tutorial
 
-This short walkthrough uses the **current compiler**, not every facility in the
-[V2 specification](spec/README.md). The [language reference](language.md) owns exact
-rules and limits. Start with [install and run](../README.md#install-and-run); source
-checking alone does not require the native toolchain.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
+
+This walkthrough uses the V1 prototype compiler. The
+[V1 language reference](language.md) gives its exact rules and limits.
+Start with [install and run](../README.md#install-and-run). Source checking
+alone does not require the native toolchain.
 
 ## Own a value or borrow access
 
@@ -67,8 +69,9 @@ and an error value. `List[u8]` similarly chooses a list's element type. A generi
 function declares a parameter with `fn id[T](value: T) -> T`; a call can supply it
 as `id[i64](7)`, though routine arguments usually infer.
 
-Names prefixed with `'`, such as `'data`, describe reference-validity relationships,
-not runtime arguments. Routine helpers often need no names:
+V1 uses `origin name` in binders and type arguments to describe reference
+validity. Routine V1 helpers often infer origins. Clean-Slate uses
+[dependent views without named lifetimes](spec/02-ownership-and-borrowing.md).
 
 ```vero
 fn view(input: ref Bytes) -> ByteView { input.view() }
@@ -144,7 +147,7 @@ no-unwind policy. Dropping a reference never destroys its referent.
 See [cleanup](language.md#cleanup-and-execution-limits). Whole-value unknown
 non-Copy T can be discarded, chosen, and replaced; finite variant publication and
 bounded collection transport work within the [current borrowing limits](language.md#references-and-function-origins).
-The reference separates those supported cases from [remaining core work](language.md#accepted-core-work-not-yet-implemented).
+The [historical V1 backlog](language.md#historical-v1-backlog) records earlier proposals and prototype gaps.
 
 ## Continue with a real program
 
@@ -153,6 +156,5 @@ owned file input, lends key/value views, queries without retaining the search ke
 and recovers the input after views end. It extends these same rules rather than
 introducing a separate ownership convention.
 
-Use the [documentation index](README.md) to find current rules, intended semantics,
-design rationale, and qualification evidence. A successful compiler check rules out
-certain mistakes; it does not establish that the program implements your intent.
+Use the [documentation index](README.md) to find the Clean-Slate contracts
+and the V1 prototype's historical qualification evidence.

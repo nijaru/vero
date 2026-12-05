@@ -1,14 +1,11 @@
 # Verification
 
-> **V1 prototype status.** Compiler implementation is paused while the
-> [V2 design](spec/README.md) finalizes.
+> **Paused V1 prototype documentation — superseded by [Clean-Slate Vero](spec/README.md).**
 
-This document owns commands, current test-evidence navigation, and exact platform
-checkpoints for the [implemented subset](language.md). The accepted
-[V2 specification](spec/README.md) is **not qualified in full by subset runs**.
-[Design witnesses](design-witnesses.md) define required future relationships, not
-execution evidence. Documentation adoption does not advance a platform checkpoint,
-prove soundness, or establish a stability milestone.
+This document records commands, test coverage, and platform checkpoints for the
+[V1 implemented subset](language.md). All results here apply only to their
+recorded V1 routes. Clean-Slate [design witnesses](design-witnesses.md) define
+expected outcomes for future qualification.
 
 ## Required commands
 
@@ -102,10 +99,9 @@ require source/CLI checks. For the ownership program in docs/learn.md, run
 `cargo test --locked --test native current_ownership_walkthrough_checks_and_runs_from_documentation`;
 it checks and runs the actual Markdown program rather than a copied fixture.
 
-Accepted-design snippets that the compiler cannot yet parse must be explicitly labeled, not reported
-as passing or silently substituted into runnable examples. Changes to claimed delivered
-behavior require the affected semantic/native gates. Missing tools are unrun checks,
-not passes; no capability status changes merely to match a documentation patch.
+Label the version of source snippets used with this record. Changes to claimed
+V1 behavior require the affected semantic and native gates. Record checks
+that could not run because a tool was unavailable.
 
 ## Development-cost measurements
 
@@ -400,30 +396,13 @@ Build each source with `vero build SOURCE -o OUTPUT`, then run
 not measured by this comparison. This is not records-workload qualification or
 an advance of the platform checkpoints below.
 
-## Redesign qualification boundary
+## V1 qualification boundary
 
-Existing tests protect implemented behavior and current restrictions as well as
-enduring invariants. Migrate expectations against the new contract, not by blanket
-deletion, weakening assertions, or preserving obsolete rejection solely because it
-is tested.
-A negative witness must reject for the intended lifetime/ownership reason, not because
-its syntax or feature is wholly unsupported. Reuse distinct coverage rather than impose
-case-count or coverage-percentage targets.
-
-Qualification must combine generic owning inputs/destruction, conditional
-initialization, actual reference dependencies, call reservation/activation/cancellation,
-and held results through cleanup. Ordinary iteration, a filtering lender,
-closure/opaque factories, and fallible resource recovery likewise need combined
-source/native evidence, not syntax recognition alone. The [roadmap](roadmap.md)
-owns delivery order. A finite model can expose counterexamples; it neither executes
-the production backend nor proves the whole language sound. Native and
-structured-diagnostic evidence are separate obligations.
-
-The coverage catalog identifies source and tests for the implemented subset; it is
-not a platform checkpoint. Platform claims remain tied to the committed source and
-route named under [platform evidence](#platform-evidence). Documentation revisions
-do not advance those checkpoints or establish execution, performance, or authoring
-claims for the complete design.
+The coverage catalog identifies source and tests for the V1 subset. Its bounded
+model can expose counterexamples in the modeled transitions. Native claims are
+tied to the committed source and routes under [platform evidence](#platform-evidence).
+For Clean-Slate, use the [language specification](spec/README.md) and the
+[implementation and qualification roadmap](roadmap.md#clean-slate-vero-implementation-and-qualification).
 
 ### Bounded ownership model
 
@@ -727,8 +706,7 @@ and known emptiness from unknown contents. Inactive roles create no descriptor/a
 permission. DATA/DERIVED publication, local authority checks, and producer-validated
 result minima and conditional joint-frontier compatibility are distinct from
 mere retention; private Q is not published.
-This catalog is not a specification of the new checker; implementation rationale remains
-in [compiler architecture](compiler-semantics.md).
+See [V1 compiler architecture](compiler-semantics.md) for implementation rationale.
 
 ### Material gaps
 
@@ -737,9 +715,9 @@ inherit qualification merely because a nearby finite case passes:
 
 - Generic interfaces remain within the [implemented bounds](language.md#generic-functions).
   Generic trait-bound dispatch remains unqualified.
-  The complete streaming-pipeline and iterator design specimens, wider opaque
-  interfaces, partial opaque-list survival, and the complete modular core §3 boundary
-  are not qualified.
+  The historical streaming-pipeline and iterator proposals, wider opaque
+  interfaces, partial opaque-list survival, and general modular descriptor
+  interfaces remain outside V1 qualification.
 - General interface-only DATA beyond the finite normal-return contracts, full hidden
   descriptor effects, Element/coarse hidden writes, resource-bearing/recursive
   envelopes and repeated guards remain open. Source-less recursive cycles cannot
@@ -761,11 +739,9 @@ inherit qualification merely because a nearby finite case passes:
 - The standalone Rust runtime tests cover precise allocation-state invariants.
   Maintained native fixtures inject refusals in the List growth and Text copy
   and builder routes cataloged above. There is no general native
-  refusal-injection harness. The accepted
-  [hosted-storage optimization policy](spec/09-representation-and-tooling.md#operational-aliasing-and-optimization-boundaries)
-  adds no native qualification of allocation elision/coallocation or deferred
-  materialization, including reservation coverage and stack-exhaustion behavior under
-  those transformations. The native `list_bulk_copy` fixture covers the source
+  refusal-injection harness. V1 did not qualify allocation elision, coallocation,
+  or deferred materialization, including reservation coverage and stack-exhaustion
+  behavior under those transformations. The native `list_bulk_copy` fixture covers the source
   implementation with scalar, zero-sized, and borrowed elements. The rest of the
   hosted/`try_*` migration and explicit resource completion remain unfinished.
   OS termination is not recoverable refusal.
@@ -781,8 +757,8 @@ inherit qualification merely because a nearby finite case passes:
 
 ## Platform evidence
 
-These are frozen committed-source checkpoints, not the latest working tree or redesigned
-language. All required debug/release, formatting, strict workspace/standalone Clippy,
+These are frozen committed-source checkpoints for V1. All required
+debug/release, formatting, strict workspace/standalone Clippy,
 and applicable CLI gates passed without skips at the named native checkpoints, including
 supported generic templates/instances. Expanded query/composition cases at 6ce0209 passed
 on macOS/Linux arm64. The subsequent native x86-64 run exercised the full suite

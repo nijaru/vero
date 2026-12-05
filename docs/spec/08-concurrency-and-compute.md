@@ -18,17 +18,21 @@ fields.
 See [standard library concurrency markers](../stdlib.md#concurrency-markers)
 for guarantees on owners and channel endpoints.
 
-- `Shared[T]` and `Weak[T]` are worker-local and `!Send`. Even an
-  owned handle cannot transfer to another worker.
-- `Arc[T]` owns shared storage with an atomic reference count. `.share()`
-  explicitly retains another handle. `Arc[T]` is `Send` and `Share` when
-  `T` is both, since the final handle can destroy the value on any thread.
+- `Shared[T]` and `Weak[T]` are worker-local with neither `Send` nor
+  `Share`. Even an owned handle cannot transfer to another worker.
+- `Arc[T]` owns shared storage with an atomic reference count. It and
+  its weak counterpart `ArcWeak[T]` are affine and implement `Send` and
+  `Share` when `T` implements both. `Arc.inspect` yields a shared read
+  place dependent on the strong handle. See the
+  [shared ownership API](../stdlib.md#shared-ownership).
 - `Mutex[T]` is `Send` and `Share` when `T: Send`. A lock grants
   exclusive access through a dependent, thread-confined guard. Release
-  ends that access. The guard cannot move to a different worker thread.
+  ends that access. Contention parks the waiter and leaves the worker
+  free to schedule the holder. The guard pins its holder through
+  release. See the [mutex API](../stdlib.md#mutexes).
 - `Atomic[T]` is `Send` and `Share` for supported scalar types.
   Its default operations are sequentially consistent. Weaker ordering
-  uses an explicit operation or argument.
+  uses an explicit argument. See the [atomic API](../stdlib.md#atomics).
 
 <a id="structured-concurrency-scope-and-spawn"></a>
 

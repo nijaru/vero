@@ -171,12 +171,12 @@ editing a slice-backed key before stopping changes the next match. Stopping
 the pull leaves existing aliases valid. [Rust preview](rust/controls/lazy_preview.rs),
 [Go preview test](go/comparison_test.go)
 
-Under Clean-Slate, a stable `find(pred) -> Option[T] from self` can
-lend an element from its collection without tying the result to the
-predicate. A refillable source can offer a scoped visit or a pull
-result that blocks the next advance until released. Copying a view
-keeps its dependency. An independent retained row requires owned
-storage. [Traversal helpers](../docs/spec/05-generics-and-traits.md#traversal-helpers)
+Clean-Slate `find(pred, visit_match)` calls the continuation during the
+first matching visit. Use `find_map(project)` to retain an independently
+owned projection. A stable collection may separately expose a yielding
+`accessor` or return an actual dependent view as `Option[View] from self`.
+Copying a view keeps its dependency.
+[Traversal helpers](../docs/spec/05-generics-and-traits.md#traversal-helpers)
 
 ## Errors, cleanup, and exact write progress
 
