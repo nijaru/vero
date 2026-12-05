@@ -109,6 +109,11 @@ those routes are available.
   generic forwarding cannot return or write back a view of expired storage.
   This is not a run of the full streaming processor. These routes were tested
   on macOS arm64.
+- Native specialization allows up to 32 new generic function instances on a
+  first-discovery path and 4,096 type nodes in any one substitution. Reusing a
+  known instance does not extend the path. A native build that exceeds either
+  bound reports `implementation_limit` (`V0609`) at the requesting call;
+  `vero check` still checks the generic body without instantiating it.
 - An imported [private-field accessor](../tests/accessors.rs) lends the actual
   field to a read or mutable `if let` binding. The native tests cover a miss,
   mutation in place, and early `?` with the original error payload preserved

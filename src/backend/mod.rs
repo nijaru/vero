@@ -335,9 +335,9 @@ fn native(
         )
         .at(implementation.span));
     }
+    let mono = crate::lower::specialize(program)?;
     let runtime = prepare_runtime(include_str!("runtime.rs")).map_err(native_error)?;
     let library = matches!(entry, mlir::Entry::Library);
-    let mono = crate::lower::specialize(program);
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
             mlir::Entry::Executable(mono.entry.expect("monomorphized entry point"))

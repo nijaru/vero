@@ -556,6 +556,66 @@ fn main() {
 }
 
 #[test]
+fn native_specialization_limits_growing_recursion_without_rejecting_check() {
+    let dir = temp();
+    for (item, bound) in [("0", "discovery path"), ("x", "type nodes")] {
+        let call = format!("descend((x, {item}), depth - 1)");
+        let source = format!(
+            "fn descend[T: Copy](x: T, depth: int) -> int {{\n    \
+             if depth == 0 {{ 0 }} else {{ {call} }}\n}}\n\
+             fn main() {{ assert(descend(false, 4) == 0) }}\n"
+        );
+        let path = write(dir.path(), "main.vro", &source);
+        expect_ok(vero(dir.path(), &["check", "main.vro"]));
+        let out = vero(
+            dir.path(),
+            &[
+                "build",
+                "main.vro",
+                "-o",
+                "test-bin",
+                "--message-format",
+                "json",
+            ],
+        );
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let diagnostic: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diagnostic["class"], "implementation_limit");
+        assert_eq!(diagnostic["code"], "V0609");
+        assert!(diagnostic["message"].as_str().unwrap().contains(bound));
+
+        let primary = &diagnostic["primary"];
+        assert_eq!(
+            primary["file"],
+            path.canonicalize().unwrap().to_str().unwrap()
+        );
+        let start = primary["byte_start"].as_u64().unwrap() as usize;
+        let end = primary["byte_end"].as_u64().unwrap() as usize;
+        assert_eq!(&source[start..end], call);
+        assert_eq!(diagnostic["related"][0]["line"], 1);
+        assert!(!dir.path().join("test-bin").exists());
+    }
+}
+
+#[test]
+fn native_specialization_reuses_recursive_instances_after_a_type_change() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+fn descend[T: Copy](x: T, depth: int) -> int {
+    if depth == 0 { 0 } else { 1 + descend(0, depth - 1) }
+}
+fn main() {
+    assert(descend(false, 64) == 64)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
 fn generic_swap_pair_and_inherent_methods_run_natively() {
     let dir = temp();
     write(

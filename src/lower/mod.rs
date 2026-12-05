@@ -13,10 +13,20 @@ use crate::checked::{
     CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, GenericParams, LoanProjection, LocalId,
     LoopId, OriginSet, ParamIntent, Projection, StructId, TraitId, Type, VariantId, VariantPayload,
 };
-use crate::diag::{FileId, Span};
-use std::collections::{BTreeMap, VecDeque};
+use crate::diag::{DiagClass, Diagnostic, FileId, Result, Span};
+use std::collections::BTreeMap;
 
-pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
+const MAX_SPECIALIZATION_DEPTH: usize = 32;
+const MAX_SPECIALIZATION_TYPE_NODES: usize = 4096;
+
+struct FnJob {
+    key: FunctionInstance,
+    mono_id: FnId,
+    depth: usize,
+    requested_at: Option<Span>,
+}
+
+pub fn specialize(program: &CheckedProgram) -> Result<CheckedProgram> {
     let mut spec = Specializer {
         src: program,
         out: CheckedProgram {
@@ -38,8 +48,11 @@ pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
         derive_eq_map: BTreeMap::new(),
         derive_cmp_map: BTreeMap::new(),
         derive_clone_map: BTreeMap::new(),
-        worklist: VecDeque::new(),
+        functions: Vec::new(),
+        worklist: Vec::new(),
         active_shapes: BTreeMap::new(),
+        depth: 0,
+        call_site: None,
         next_expr: 1_000_000,
     };
 
@@ -94,13 +107,50 @@ pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
         });
     }
 
-    // Drain monomorphization worklist.
-    while let Some((key, mono_fn)) = spec.worklist.pop_front() {
-        spec.active_shapes = key.shapes;
-        spec.specialize_fn_body(key.function, &key.type_args, mono_fn);
+    // Explore depth first so a branching expansion hits the path limit
+    // without first materializing an entire breadth-first frontier.
+    while let Some(job) = spec.worklist.pop() {
+        spec.specialize_fn(job)?;
     }
 
-    spec.out
+    spec.out.functions = spec
+        .functions
+        .into_iter()
+        .map(|f| f.expect("every reserved function slot was filled"))
+        .collect();
+    Ok(spec.out)
+}
+
+// Depth alone does not contain substitutions such as T -> (T, T).
+// Count the concrete argument tree, not the layout of nominal types.
+fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool {
+    let mut pending: Vec<&Type> = args.into_iter().collect();
+    for _ in 0..MAX_SPECIALIZATION_TYPE_NODES {
+        let Some(ty) = pending.pop() else {
+            return true;
+        };
+        match ty {
+            Type::Array { elem, .. }
+            | Type::Span(elem)
+            | Type::MutSpan(elem)
+            | Type::Range(elem)
+            | Type::Option(elem) => pending.push(elem),
+            Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
+            Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
+            Type::Callable(sig) | Type::FnPointer(sig) => {
+                pending.extend(sig.params.iter().map(|(_, t)| t));
+                pending.push(&sig.result);
+            }
+            Type::Closure(shape) => {
+                pending.extend(&shape.type_args);
+                pending.extend(shape.fields.iter().map(|(_, t)| t));
+                pending.extend(shape.signature.params.iter().map(|(_, t)| t));
+                pending.push(&shape.signature.result);
+            }
+            _ => {}
+        }
+    }
+    pending.is_empty()
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
@@ -119,8 +169,13 @@ struct Specializer<'a> {
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_cmp_map: BTreeMap<Type, FnId>,
     derive_clone_map: BTreeMap<Type, FnId>,
-    worklist: VecDeque<(FunctionInstance, FnId)>,
+    // Requests reserve stable IDs before their signatures or bodies are lowered.
+    functions: Vec<Option<CheckedFunction>>,
+    worklist: Vec<FnJob>,
     active_shapes: BTreeMap<LocalId, Type>,
+    depth: usize,
+    // The checked call currently being resolved, also used by its derived helpers.
+    call_site: Option<Span>,
     next_expr: usize,
 }
 
@@ -315,14 +370,65 @@ impl Specializer<'_> {
             type_args: src_subst,
             shapes,
         };
-        let src_subst = &key.type_args;
         if let Some(&existing) = self.fn_map.get(&key) {
             return existing;
         }
-        let f = &self.src.functions[orig.0];
-        let mono_id = FnId(self.out.functions.len());
-        self.fn_map.insert(key.clone(), mono_id);
+        let mono_id = self.reserve_fn();
+        // Inherit the requester’s path depth, not the number of jobs seen so far.
+        // Exact cache hits never extend that path, even when the body is pending.
+        let parameterized = !key.type_args.is_empty() || !key.shapes.is_empty();
+        let depth = self.depth + usize::from(parameterized);
+        self.worklist.push(FnJob {
+            key: key.clone(),
+            mono_id,
+            depth,
+            requested_at: self.call_site,
+        });
+        self.fn_map.insert(key, mono_id);
+        mono_id
+    }
 
+    fn reserve_fn(&mut self) -> FnId {
+        let id = FnId(self.functions.len());
+        self.functions.push(None);
+        id
+    }
+
+    fn specialize_fn(&mut self, job: FnJob) -> Result<()> {
+        let FnJob {
+            key,
+            mono_id,
+            depth,
+            requested_at,
+        } = job;
+        let orig = key.function;
+        let src_subst = &key.type_args;
+        let f = &self.src.functions[orig.0];
+        let limit = if depth > MAX_SPECIALIZATION_DEPTH {
+            Some(format!(
+                "{MAX_SPECIALIZATION_DEPTH} generic instances on one discovery path"
+            ))
+        } else if !specialization_args_fit(src_subst.iter().chain(key.shapes.values())) {
+            Some(format!(
+                "{MAX_SPECIALIZATION_TYPE_NODES} type nodes in the substitution"
+            ))
+        } else {
+            None
+        };
+        if let Some(limit) = limit {
+            let mut diagnostic = Diagnostic::new(
+                "V0609",
+                DiagClass::ImplementationLimit,
+                format!("native specialization of `{}` exceeds {limit}", f.name),
+            )
+            .at(requested_at.unwrap_or(f.span));
+            diagnostic
+                .related
+                .push((f.span, "function being specialized".into()));
+            return Err(diagnostic);
+        }
+
+        self.depth = depth;
         let params: Vec<CheckedParam> = f
             .params
             .iter()
@@ -374,13 +480,15 @@ impl Specializer<'_> {
                 ty: self.mono_type(&self.concrete(&a.ty, src_subst)),
                 intent: a.intent,
             });
-        self.out.functions.push(CheckedFunction {
+        self.active_shapes = key.shapes;
+        let body = self.lower_block(&f.body, src_subst);
+        self.functions[mono_id.0] = Some(CheckedFunction {
             accessor,
             name: f.name.clone(),
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,
-            is_pub: f.is_pub && src_subst.is_empty() && key.shapes.is_empty(),
+            is_pub: f.is_pub && src_subst.is_empty() && self.active_shapes.is_empty(),
             is_builtin: f.is_builtin,
             generics: GenericParams::default(),
             params,
@@ -388,24 +496,11 @@ impl Specializer<'_> {
             result_header_err,
             from_params: f.from_params.clone(),
             locals,
-            body: CheckedBlock {
-                span: f.span,
-                statements: Vec::new(),
-                tail: None,
-                ty: Type::Void,
-                cleanup: Vec::new(),
-                exit: None,
-            },
+            body,
             may_suspend: f.may_suspend,
             span: f.span,
         });
-        self.worklist.push_back((key, mono_id));
-        mono_id
-    }
-
-    fn specialize_fn_body(&mut self, orig: FnId, src_subst: &[Type], mono_id: FnId) {
-        let body = self.lower_block(&self.src.functions[orig.0].body, src_subst);
-        self.out.functions[mono_id.0].body = body;
+        Ok(())
     }
 
     fn lower_block(&mut self, block: &CheckedBlock, src_subst: &[Type]) -> CheckedBlock {
@@ -582,7 +677,10 @@ impl Specializer<'_> {
             ),
             CheckedExprKind::FunctionAddress(id, args) => {
                 let args = args.iter().map(|t| self.concrete(t, src_subst)).collect();
-                CheckedExprKind::FunctionAddress(self.request_fn(*id, args), vec![])
+                let prev = self.call_site.replace(expr.span);
+                let mono = self.request_fn(*id, args);
+                self.call_site = prev;
+                CheckedExprKind::FunctionAddress(mono, vec![])
             }
             CheckedExprKind::Block(b) => CheckedExprKind::Block(self.lower_block(b, src_subst)),
             CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
@@ -643,6 +741,7 @@ impl Specializer<'_> {
                         value: self.lower_expr(&a.value, src_subst),
                     })
                     .collect();
+                let prev = self.call_site.replace(expr.span);
                 let mono_target = match target {
                     CallTarget::Function(fn_id, call_args) => {
                         let concrete_args: Vec<Type> = call_args
@@ -720,6 +819,7 @@ impl Specializer<'_> {
                         other => other.clone(),
                     }),
                 };
+                self.call_site = prev;
                 CheckedExprKind::Call(mono_target, lowered_args)
             }
             CheckedExprKind::Unary(op, inner) => {
@@ -1027,7 +1127,7 @@ impl Specializer<'_> {
         }
         let mono_ty = self.mono_type(src_ty);
         let span = Self::synth_span();
-        let fn_id = FnId(self.out.functions.len());
+        let fn_id = self.reserve_fn();
         self.derive_eq_map.insert(src_ty.clone(), fn_id);
         let params = vec![
             CheckedParam {
@@ -1061,8 +1161,7 @@ impl Specializer<'_> {
                 span,
             },
         ];
-        // Reserve function slot before recursing.
-        self.out.functions.push(CheckedFunction {
+        self.functions[fn_id.0] = Some(CheckedFunction {
             name: format!("__derive_eq_{}", fn_id.0),
             accessor: None,
             inherent_on: None,
@@ -1164,8 +1263,9 @@ impl Specializer<'_> {
             _ => unreachable!("non-Equal type in derive_eq: {src_ty:?}"),
         };
 
-        self.out.functions[fn_id.0].locals = locals;
-        self.out.functions[fn_id.0].body = CheckedBlock {
+        let function = self.functions[fn_id.0].as_mut().unwrap();
+        function.locals = locals;
+        function.body = CheckedBlock {
             span,
             statements: Vec::new(),
             tail: Some(Box::new(body_expr)),
@@ -1539,7 +1639,7 @@ impl Specializer<'_> {
         let mono_ty = self.mono_type(src_ty);
         let (ord_id, ord_ty) = self.ordering_mono();
         let span = Self::synth_span();
-        let fn_id = FnId(self.out.functions.len());
+        let fn_id = self.reserve_fn();
         self.derive_cmp_map.insert(src_ty.clone(), fn_id);
         let params = vec![
             CheckedParam {
@@ -1573,7 +1673,7 @@ impl Specializer<'_> {
                 span,
             },
         ];
-        self.out.functions.push(CheckedFunction {
+        self.functions[fn_id.0] = Some(CheckedFunction {
             name: format!("__derive_cmp_{}", fn_id.0),
             accessor: None,
             inherent_on: None,
@@ -1712,8 +1812,9 @@ impl Specializer<'_> {
             _ => unreachable!("unsupported Order type in derive_cmp: {src_ty:?}"),
         };
 
-        self.out.functions[fn_id.0].locals = locals;
-        self.out.functions[fn_id.0].body = CheckedBlock {
+        let function = self.functions[fn_id.0].as_mut().unwrap();
+        function.locals = locals;
+        function.body = CheckedBlock {
             span,
             statements: Vec::new(),
             tail: Some(Box::new(body_expr)),
@@ -1976,7 +2077,7 @@ impl Specializer<'_> {
         }
         let mono_ty = self.mono_type(src_ty);
         let span = Self::synth_span();
-        let fn_id = FnId(self.out.functions.len());
+        let fn_id = self.reserve_fn();
         self.derive_clone_map.insert(src_ty.clone(), fn_id);
         let params = vec![CheckedParam {
             local: LocalId(0),
@@ -1992,7 +2093,7 @@ impl Specializer<'_> {
             borrowed: false,
             span,
         }];
-        self.out.functions.push(CheckedFunction {
+        self.functions[fn_id.0] = Some(CheckedFunction {
             name: format!("__derive_clone_{}", fn_id.0),
             accessor: None,
             inherent_on: None,
@@ -2107,8 +2208,9 @@ impl Specializer<'_> {
             _ => self.synth_local_place(LocalId(0), mono_ty.clone()),
         };
 
-        self.out.functions[fn_id.0].locals = locals;
-        self.out.functions[fn_id.0].body = CheckedBlock {
+        let function = self.functions[fn_id.0].as_mut().unwrap();
+        function.locals = locals;
+        function.body = CheckedBlock {
             span,
             statements: Vec::new(),
             tail: Some(Box::new(body_expr)),
