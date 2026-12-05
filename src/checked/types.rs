@@ -1,8 +1,8 @@
-use super::{CheckedProgram, EnumId, LocalId, StructId};
+use super::{CheckedProgram, EnumId, ImplId, LocalId, StructId, TraitId, VariantPayload};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Type {
     Void,
     Never,
@@ -20,17 +20,110 @@ pub enum Type {
     F32,
     F64,
     Str,
-    Array { elem: Box<Type>, len: u64 },
+    Array {
+        elem: Box<Type>,
+        len: u64,
+    },
     Span(Box<Type>),
     MutSpan(Box<Type>),
     Range(Box<Type>),
     Option(Box<Type>),
-    Result { ok: Box<Type>, err: Box<Type> },
+    Result {
+        ok: Box<Type>,
+        err: Box<Type>,
+    },
     Tuple(Vec<Type>),
-    Struct(StructId),
-    Enum(EnumId),
+    Struct(StructId, Vec<Type>),
+    Enum(EnumId, Vec<Type>),
+    Param(usize),
+    AssocProj {
+        base: Box<Type>,
+        trait_ref: TraitRef,
+        assoc: String,
+    },
     NumericError,
     SliceError,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TraitRef {
+    pub trait_id: TraitId,
+    pub args: Vec<Type>,
+}
+
+impl TraitRef {
+    pub fn substitute(&self, args: &[Type]) -> Self {
+        Self {
+            trait_id: self.trait_id,
+            args: self.args.iter().map(|ty| ty.substitute(args)).collect(),
+        }
+    }
+
+    pub fn substitute_and_normalize(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        args: &[Type],
+    ) -> Self {
+        Self {
+            trait_id: self.trait_id,
+            args: self
+                .args
+                .iter()
+                .map(|ty| ty.substitute_and_normalize(program, env, args))
+                .collect(),
+        }
+    }
+
+    pub fn normalize(&self, program: &CheckedProgram, env: &GenericParams) -> Self {
+        Self {
+            trait_id: self.trait_id,
+            args: self
+                .args
+                .iter()
+                .map(|ty| ty.normalize(program, env))
+                .collect(),
+        }
+    }
+
+    pub fn display_in(&self, program: &CheckedProgram, generics: &GenericParams) -> String {
+        let name = &program.traits[self.trait_id.0].name;
+        if self.args.is_empty() {
+            name.clone()
+        } else {
+            let args = self
+                .args
+                .iter()
+                .map(|ty| ty.display_in(program, generics))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{name}[{args}]")
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GenericParam {
+    pub name: String,
+    pub bounds: Vec<TraitRef>,
+    /// True for inline `some Trait` parameters (inference-only, occupy no explicit type arg slot).
+    pub implicit: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GenericParams {
+    pub params: Vec<GenericParam>,
+    pub predicates: Vec<(Type, Vec<TraitRef>)>,
+}
+
+impl GenericParams {
+    pub fn explicit_count(&self) -> usize {
+        self.params.iter().filter(|p| !p.implicit).count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.params.is_empty() && self.predicates.is_empty()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -59,57 +152,348 @@ impl Type {
         }
     }
 
-    pub fn is_copy(&self, program: &CheckedProgram) -> bool {
+    pub fn substitute(&self, args: &[Self]) -> Self {
+        if args.is_empty() {
+            return self.clone();
+        }
         match self {
-            Self::MutSpan(_) => false,
-            Self::Struct(id) => program.structs[id.0].is_copy,
-            Self::Enum(id) => program.enums[id.0].is_copy,
-            Self::Array { elem, .. } | Self::Option(elem) => elem.is_copy(program),
-            Self::Tuple(types) => types.iter().all(|ty| ty.is_copy(program)),
-            Self::Result { ok, err } => ok.is_copy(program) && err.is_copy(program),
-            _ => true,
+            Self::Param(i) => args.get(*i).cloned().unwrap_or(Self::Param(*i)),
+            Self::Array { elem, len } => Self::Array {
+                elem: Box::new(elem.substitute(args)),
+                len: *len,
+            },
+            Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
+            Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
+            Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
+            Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
+            Self::Result { ok, err } => Self::Result {
+                ok: Box::new(ok.substitute(args)),
+                err: Box::new(err.substitute(args)),
+            },
+            Self::Tuple(types) => Self::Tuple(types.iter().map(|t| t.substitute(args)).collect()),
+            Self::Struct(id, type_args) => {
+                Self::Struct(*id, type_args.iter().map(|t| t.substitute(args)).collect())
+            }
+            Self::Enum(id, type_args) => {
+                Self::Enum(*id, type_args.iter().map(|t| t.substitute(args)).collect())
+            }
+            Self::AssocProj {
+                base,
+                trait_ref,
+                assoc,
+            } => Self::AssocProj {
+                base: Box::new(base.substitute(args)),
+                trait_ref: trait_ref.substitute(args),
+                assoc: assoc.clone(),
+            },
+            _ => self.clone(),
         }
     }
 
-    pub fn is_view(&self, program: &CheckedProgram) -> bool {
+    pub fn shift_params(&self, offset: usize) -> Self {
+        if offset == 0 {
+            return self.clone();
+        }
         match self {
+            Self::Param(i) => Self::Param(i + offset),
+            Self::Array { elem, len } => Self::Array {
+                elem: Box::new(elem.shift_params(offset)),
+                len: *len,
+            },
+            Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
+            Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
+            Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
+            Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
+            Self::Result { ok, err } => Self::Result {
+                ok: Box::new(ok.shift_params(offset)),
+                err: Box::new(err.shift_params(offset)),
+            },
+            Self::Tuple(types) => {
+                Self::Tuple(types.iter().map(|t| t.shift_params(offset)).collect())
+            }
+            Self::Struct(id, type_args) => Self::Struct(
+                *id,
+                type_args.iter().map(|t| t.shift_params(offset)).collect(),
+            ),
+            Self::Enum(id, type_args) => Self::Enum(
+                *id,
+                type_args.iter().map(|t| t.shift_params(offset)).collect(),
+            ),
+            Self::AssocProj {
+                base,
+                trait_ref,
+                assoc,
+            } => Self::AssocProj {
+                base: Box::new(base.shift_params(offset)),
+                trait_ref: TraitRef {
+                    trait_id: trait_ref.trait_id,
+                    args: trait_ref
+                        .args
+                        .iter()
+                        .map(|ty| ty.shift_params(offset))
+                        .collect(),
+                },
+                assoc: assoc.clone(),
+            },
+            _ => self.clone(),
+        }
+    }
+
+    pub fn contains_param(&self, idx: usize) -> bool {
+        match self {
+            Self::Param(i) => *i == idx,
+            Self::Array { elem, .. }
+            | Self::Span(elem)
+            | Self::MutSpan(elem)
+            | Self::Range(elem)
+            | Self::Option(elem) => elem.contains_param(idx),
+            Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
+            Self::Tuple(types) | Self::Struct(_, types) | Self::Enum(_, types) => {
+                types.iter().any(|t| t.contains_param(idx))
+            }
+            Self::AssocProj {
+                base, trait_ref, ..
+            } => base.contains_param(idx) || trait_ref.args.iter().any(|ty| ty.contains_param(idx)),
+            _ => false,
+        }
+    }
+
+    pub fn has_generic(&self) -> bool {
+        match self {
+            Self::Param(_) | Self::AssocProj { .. } => true,
+            Self::Array { elem, .. }
+            | Self::Span(elem)
+            | Self::MutSpan(elem)
+            | Self::Range(elem)
+            | Self::Option(elem) => elem.has_generic(),
+            Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
+            Self::Tuple(types) | Self::Struct(_, types) | Self::Enum(_, types) => {
+                types.iter().any(Self::has_generic)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn normalize(&self, program: &CheckedProgram, env: &GenericParams) -> Self {
+        self.normalize_depth(program, env, 0)
+    }
+
+    fn normalize_depth(&self, program: &CheckedProgram, env: &GenericParams, depth: usize) -> Self {
+        if depth > 32 {
+            return self.clone();
+        }
+        match self {
+            Self::Array { elem, len } => Self::Array {
+                elem: Box::new(elem.normalize_depth(program, env, depth + 1)),
+                len: *len,
+            },
+            Self::Span(elem) => Self::Span(Box::new(elem.normalize_depth(program, env, depth + 1))),
+            Self::MutSpan(elem) => {
+                Self::MutSpan(Box::new(elem.normalize_depth(program, env, depth + 1)))
+            }
+            Self::Range(elem) => {
+                Self::Range(Box::new(elem.normalize_depth(program, env, depth + 1)))
+            }
+            Self::Option(elem) => {
+                Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
+            }
+            Self::Result { ok, err } => Self::Result {
+                ok: Box::new(ok.normalize_depth(program, env, depth + 1)),
+                err: Box::new(err.normalize_depth(program, env, depth + 1)),
+            },
+            Self::Tuple(types) => Self::Tuple(
+                types
+                    .iter()
+                    .map(|t| t.normalize_depth(program, env, depth + 1))
+                    .collect(),
+            ),
+            Self::Struct(id, args) => Self::Struct(
+                *id,
+                args.iter()
+                    .map(|t| t.normalize_depth(program, env, depth + 1))
+                    .collect(),
+            ),
+            Self::Enum(id, args) => Self::Enum(
+                *id,
+                args.iter()
+                    .map(|t| t.normalize_depth(program, env, depth + 1))
+                    .collect(),
+            ),
+            Self::AssocProj {
+                base,
+                trait_ref,
+                assoc,
+            } => {
+                let norm_base = base.normalize_depth(program, env, depth + 1);
+                let trait_ref = TraitRef {
+                    trait_id: trait_ref.trait_id,
+                    args: trait_ref
+                        .args
+                        .iter()
+                        .map(|ty| ty.normalize_depth(program, env, depth + 1))
+                        .collect(),
+                };
+                if let Some((impl_id, impl_args)) = find_matching_impl_depth(
+                    program,
+                    env,
+                    trait_ref.trait_id,
+                    &norm_base,
+                    &trait_ref.args,
+                    depth + 1,
+                ) && let Some((_, bound_ty)) = program.impls[impl_id.0]
+                    .assoc_bindings
+                    .iter()
+                    .find(|(name, _)| name == assoc)
+                {
+                    return bound_ty.substitute(&impl_args).normalize_depth(
+                        program,
+                        env,
+                        depth + 1,
+                    );
+                }
+                Self::AssocProj {
+                    base: Box::new(norm_base),
+                    trait_ref,
+                    assoc: assoc.clone(),
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
+    pub fn substitute_and_normalize(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        args: &[Self],
+    ) -> Self {
+        self.substitute(args).normalize(program, env)
+    }
+
+    pub fn is_copy(&self, program: &CheckedProgram) -> bool {
+        self.is_copy_in(program, &GenericParams::default())
+    }
+
+    pub fn is_copy_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.copy_trait,
+                args: Vec::new(),
+            },
+        )
+    }
+
+    pub fn is_clone_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.clone_trait,
+                args: Vec::new(),
+            },
+        )
+    }
+
+    pub fn is_equal_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.equal_trait,
+                args: Vec::new(),
+            },
+        )
+    }
+
+    pub fn is_order_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.order_trait,
+                args: Vec::new(),
+            },
+        )
+    }
+
+    pub fn is_view(&self, program: &CheckedProgram) -> bool {
+        self.is_view_in(program, &GenericParams::default())
+    }
+
+    pub fn is_view_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.view_carrier(program, env, false)
+    }
+
+    /// An abstract value can forward a dependency even when its representation
+    /// is not known to be a view. Use this for interface and ownership facts,
+    /// not for representation or concrete nominal storage restrictions.
+    pub(super) fn may_carry_view(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.view_carrier(program, env, true)
+    }
+
+    fn view_carrier(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        abstract_leaf: bool,
+    ) -> bool {
+        let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
+        match self.normalize(program, env) {
             Self::Str | Self::Span(_) | Self::MutSpan(_) => true,
-            Self::Struct(id) => program.structs[id.0].is_view,
-            Self::Array { elem, .. } | Self::Option(elem) => elem.is_view(program),
-            Self::Tuple(types) => types.iter().any(|ty| ty.is_view(program)),
-            Self::Result { ok, err } => ok.is_view(program) || err.is_view(program),
+            Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
+            Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
+            Self::Enum(_, args) => args.iter().any(carries),
+            Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
+            Self::Tuple(types) => types.iter().any(carries),
+            Self::Result { ok, err } => carries(&ok) || carries(&err),
             _ => false,
         }
     }
 
     pub fn is_debug(&self, program: &CheckedProgram) -> bool {
-        match self {
-            Self::Struct(id) => program.structs[id.0].is_debug,
-            Self::Enum(id) => program.enums[id.0].is_debug,
-            Self::Array { elem, .. }
-            | Self::Span(elem)
-            | Self::MutSpan(elem)
-            | Self::Option(elem) => elem.is_debug(program),
-            Self::Tuple(types) => types.iter().all(|ty| ty.is_debug(program)),
-            Self::Result { ok, err } => ok.is_debug(program) && err.is_debug(program),
-            Self::Never | Self::Range(_) => false,
-            _ => true,
-        }
+        self.is_debug_in(program, &GenericParams::default())
+    }
+
+    pub fn is_debug_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.implements_trait(
+            program,
+            env,
+            &TraitRef {
+                trait_id: program.builtins.debug_trait,
+                args: Vec::new(),
+            },
+        )
+    }
+
+    pub fn implements_trait(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        target: &TraitRef,
+    ) -> bool {
+        implements_trait_depth(program, env, self, target, 0)
     }
 
     pub fn display_name(&self, program: &CheckedProgram) -> String {
-        self.display_with(program, &|_| None)
+        self.display_with_generics(program, &GenericParams::default(), &|_| None)
     }
 
-    pub(super) fn display_with(
+    pub fn display_in(&self, program: &CheckedProgram, generics: &GenericParams) -> String {
+        self.display_with_generics(program, generics, &|_| None)
+    }
+
+    pub(super) fn display_with_generics(
         &self,
         program: &CheckedProgram,
+        generics: &GenericParams,
         nominal_name: &impl Fn(&Self) -> Option<String>,
     ) -> String {
         if let Some(name) = nominal_name(self) {
             return name;
         }
-        let name = |ty: &Self| ty.display_with(program, nominal_name);
+        let name = |ty: &Self| ty.display_with_generics(program, generics, nominal_name);
         match self {
             Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
@@ -125,8 +509,56 @@ impl Type {
                     format!("({names})")
                 }
             }
-            Self::Struct(id) => program.structs[id.0].name.clone(),
-            Self::Enum(id) => program.enums[id.0].name.clone(),
+            Self::Struct(id, args) => {
+                let base = &program.structs[id.0].name;
+                if args.is_empty() {
+                    base.clone()
+                } else {
+                    let args = args.iter().map(name).collect::<Vec<_>>().join(", ");
+                    format!("{base}[{args}]")
+                }
+            }
+            Self::Enum(id, args) => {
+                let base = &program.enums[id.0].name;
+                if args.is_empty() {
+                    base.clone()
+                } else {
+                    let args = args.iter().map(name).collect::<Vec<_>>().join(", ");
+                    format!("{base}[{args}]")
+                }
+            }
+            Self::Param(index) => generics
+                .params
+                .get(*index)
+                .map(|p| {
+                    if p.implicit && !p.bounds.is_empty() {
+                        let bounds = p
+                            .bounds
+                            .iter()
+                            .map(|b| b.display_in(program, generics))
+                            .collect::<Vec<_>>()
+                            .join(" + ");
+                        format!("some {bounds}")
+                    } else {
+                        p.name.clone()
+                    }
+                })
+                .unwrap_or_else(|| format!("T{index}")),
+            Self::AssocProj {
+                base,
+                trait_ref,
+                assoc,
+            } if !trait_ref.args.is_empty() => {
+                let trait_name = &program.traits[trait_ref.trait_id.0].name;
+                let args = trait_ref
+                    .args
+                    .iter()
+                    .map(name)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("type[{} as {trait_name}[{args}]].{assoc}", name(base))
+            }
+            Self::AssocProj { base, assoc, .. } => format!("{}.{assoc}", name(base)),
             Self::Str => "Str".into(),
             Self::NumericError => "NumericError".into(),
             Self::SliceError => "SliceError".into(),
@@ -157,5 +589,597 @@ impl Type {
             Self::Array { elem, .. } | Self::Span(elem) | Self::MutSpan(elem) => Some(elem),
             _ => None,
         }
+    }
+}
+
+/// Collect all traits (including transitive supertraits) declared in `env` for `ty`.
+pub fn collect_bound_traits(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+) -> Vec<TraitRef> {
+    let mut direct = Vec::new();
+    match ty {
+        Type::Param(idx) => {
+            if let Some(gp) = env.params.get(*idx) {
+                direct.extend(gp.bounds.iter().cloned());
+            }
+        }
+        Type::AssocProj {
+            base,
+            trait_ref,
+            assoc,
+        } => {
+            if let Some(tr) = program.traits.get(trait_ref.trait_id.0)
+                && let Some(at) = tr.assoc_types.iter().find(|a| a.name == *assoc)
+            {
+                let mut sub = vec![(**base).clone()];
+                sub.extend(trait_ref.args.iter().cloned());
+                for b in &at.bounds {
+                    direct.push(b.substitute_and_normalize(program, env, &sub));
+                }
+            }
+        }
+        _ => {}
+    }
+    for (pred_ty, bounds) in &env.predicates {
+        if pred_ty.normalize(program, env) == ty.normalize(program, env) {
+            direct.extend(bounds.iter().cloned());
+        }
+    }
+    let mut all = Vec::new();
+    let mut queue = direct;
+    while let Some(tr) = queue.pop() {
+        let tr = tr.normalize(program, env);
+        if all.contains(&tr) {
+            continue;
+        }
+        all.push(tr.clone());
+        let trait_def = &program.traits[tr.trait_id.0];
+        let mut sub = Vec::with_capacity(1 + tr.args.len());
+        sub.push(ty.clone());
+        sub.extend(tr.args.iter().cloned());
+        for sup in &trait_def.supertraits {
+            queue.push(sup.substitute_and_normalize(program, env, &sub));
+        }
+    }
+    all
+}
+
+fn implements_trait_depth(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+    target: &TraitRef,
+    depth: usize,
+) -> bool {
+    if depth > 32 {
+        return false;
+    }
+    let ty = ty.normalize(program, env);
+    let target = target.normalize(program, env);
+
+    // 1. Check declared bounds & predicates in `env` (plus transitive supertraits).
+    if matches!(ty, Type::Param(_) | Type::AssocProj { .. }) {
+        let bounds = collect_bound_traits(program, env, &ty);
+        if bounds.contains(&target) {
+            return true;
+        }
+    } else {
+        for (pred_ty, bounds) in &env.predicates {
+            if pred_ty.normalize(program, env) == ty {
+                for b in bounds {
+                    let mut all = Vec::new();
+                    let mut stack = vec![b.normalize(program, env)];
+                    while let Some(cur) = stack.pop() {
+                        if cur == target {
+                            return true;
+                        }
+                        if all.contains(&cur) {
+                            continue;
+                        }
+                        all.push(cur.clone());
+                        let mut sub = vec![ty.clone()];
+                        sub.extend(cur.args.iter().cloned());
+                        for sup in &program.traits[cur.trait_id.0].supertraits {
+                            stack.push(sup.substitute_and_normalize(program, env, &sub));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Built-in / structural / derived implementations for core traits.
+    let b = program.builtins;
+    if target.args.is_empty() {
+        if target.trait_id == b.copy_trait {
+            let builtin_copy = match &ty {
+                Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_copy
+                        && s.fields.iter().all(|f| {
+                            implements_trait_depth(
+                                program,
+                                env,
+                                &f.ty.substitute(args),
+                                &target,
+                                depth + 1,
+                            )
+                        })
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_copy
+                        && enum_payload_types(e, args)
+                            .iter()
+                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
+                }
+                Type::Array { elem, .. } | Type::Option(elem) => {
+                    implements_trait_depth(program, env, elem, &target, depth + 1)
+                }
+                Type::Tuple(types) => types
+                    .iter()
+                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
+                Type::Result { ok, err } => {
+                    implements_trait_depth(program, env, ok, &target, depth + 1)
+                        && implements_trait_depth(program, env, err, &target, depth + 1)
+                }
+                _ => true,
+            };
+            if builtin_copy {
+                return true;
+            }
+        } else if target.trait_id == b.clone_trait {
+            let builtin_clone = match &ty {
+                Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_clone
+                        && s.fields.iter().all(|f| {
+                            implements_trait_depth(
+                                program,
+                                env,
+                                &f.ty.substitute(args),
+                                &target,
+                                depth + 1,
+                            )
+                        })
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_clone
+                        && enum_payload_types(e, args)
+                            .iter()
+                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
+                }
+                Type::Array { elem, .. } | Type::Option(elem) => {
+                    implements_trait_depth(program, env, elem, &target, depth + 1)
+                }
+                Type::Tuple(types) => types
+                    .iter()
+                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
+                Type::Result { ok, err } => {
+                    implements_trait_depth(program, env, ok, &target, depth + 1)
+                        && implements_trait_depth(program, env, err, &target, depth + 1)
+                }
+                Type::Range(_) => false,
+                _ => true,
+            };
+            if builtin_clone {
+                return true;
+            }
+        } else if target.trait_id == b.equal_trait {
+            let builtin_eq = match &ty {
+                Type::F32
+                | Type::F64
+                | Type::Range(_)
+                | Type::Param(_)
+                | Type::AssocProj { .. } => false,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_equal
+                        && s.fields.iter().all(|f| {
+                            implements_trait_depth(
+                                program,
+                                env,
+                                &f.ty.substitute(args),
+                                &target,
+                                depth + 1,
+                            )
+                        })
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_equal
+                        && enum_payload_types(e, args)
+                            .iter()
+                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
+                }
+                Type::Array { elem, .. }
+                | Type::Span(elem)
+                | Type::MutSpan(elem)
+                | Type::Option(elem) => {
+                    implements_trait_depth(program, env, elem, &target, depth + 1)
+                }
+                Type::Tuple(types) => types
+                    .iter()
+                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
+                Type::Result { ok, err } => {
+                    implements_trait_depth(program, env, ok, &target, depth + 1)
+                        && implements_trait_depth(program, env, err, &target, depth + 1)
+                }
+                _ => true,
+            };
+            if builtin_eq {
+                return true;
+            }
+        } else if target.trait_id == b.order_trait {
+            let builtin_ord = match &ty {
+                Type::F32
+                | Type::F64
+                | Type::Range(_)
+                | Type::Param(_)
+                | Type::AssocProj { .. } => false,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_order
+                        && s.fields.iter().all(|f| {
+                            implements_trait_depth(
+                                program,
+                                env,
+                                &f.ty.substitute(args),
+                                &target,
+                                depth + 1,
+                            )
+                        })
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_order
+                        && enum_payload_types(e, args)
+                            .iter()
+                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
+                }
+                Type::Array { elem, .. }
+                | Type::Span(elem)
+                | Type::MutSpan(elem)
+                | Type::Option(elem) => {
+                    implements_trait_depth(program, env, elem, &target, depth + 1)
+                }
+                Type::Tuple(types) => types
+                    .iter()
+                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
+                Type::Result { ok, err } => {
+                    implements_trait_depth(program, env, ok, &target, depth + 1)
+                        && implements_trait_depth(program, env, err, &target, depth + 1)
+                }
+                _ => true,
+            };
+            if builtin_ord {
+                return true;
+            }
+        } else if target.trait_id == b.debug_trait {
+            let builtin_debug = match &ty {
+                Type::Never | Type::Range(_) | Type::Param(_) | Type::AssocProj { .. } => false,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_debug
+                        && s.fields.iter().all(|f| {
+                            implements_trait_depth(
+                                program,
+                                env,
+                                &f.ty.substitute(args),
+                                &target,
+                                depth + 1,
+                            )
+                        })
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_debug
+                        && enum_payload_types(e, args)
+                            .iter()
+                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
+                }
+                Type::Array { elem, .. }
+                | Type::Span(elem)
+                | Type::MutSpan(elem)
+                | Type::Option(elem) => {
+                    implements_trait_depth(program, env, elem, &target, depth + 1)
+                }
+                Type::Tuple(types) => types
+                    .iter()
+                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
+                Type::Result { ok, err } => {
+                    implements_trait_depth(program, env, ok, &target, depth + 1)
+                        && implements_trait_depth(program, env, err, &target, depth + 1)
+                }
+                _ => true,
+            };
+            if builtin_debug {
+                return true;
+            }
+        }
+    }
+
+    // 3. Explicit trait impl blocks.
+    find_matching_impl_depth(program, env, target.trait_id, &ty, &target.args, depth + 1).is_some()
+}
+
+pub fn enum_payload_types(e: &super::CheckedEnum, args: &[Type]) -> Vec<Type> {
+    e.variants
+        .iter()
+        .flat_map(|v| match &v.payload {
+            VariantPayload::Unit => Vec::new(),
+            VariantPayload::Tuple(types) => types.iter().map(|t| t.substitute(args)).collect(),
+            VariantPayload::Record(fields) => {
+                fields.iter().map(|f| f.ty.substitute(args)).collect()
+            }
+        })
+        .collect()
+}
+
+pub fn find_matching_impl(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    trait_id: TraitId,
+    receiver_ty: &Type,
+    trait_args: &[Type],
+) -> Option<(ImplId, Vec<Type>)> {
+    find_matching_impl_depth(program, env, trait_id, receiver_ty, trait_args, 0)
+}
+
+fn find_matching_impl_depth(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    trait_id: TraitId,
+    receiver_ty: &Type,
+    trait_args: &[Type],
+    depth: usize,
+) -> Option<(ImplId, Vec<Type>)> {
+    if depth > 32 {
+        return None;
+    }
+    for (idx, imp) in program.impls.iter().enumerate() {
+        if imp.trait_ref.trait_id != trait_id || imp.trait_ref.args.len() != trait_args.len() {
+            continue;
+        }
+        let mut bindings = vec![None; imp.generics.params.len()];
+        if !unify_pattern(&imp.target_ty, receiver_ty, &mut bindings) {
+            continue;
+        }
+        let mut ok = true;
+        for (pat, arg) in imp.trait_ref.args.iter().zip(trait_args) {
+            if !unify_pattern(pat, arg, &mut bindings) {
+                ok = false;
+                break;
+            }
+        }
+        if !ok {
+            continue;
+        }
+        let Some(subst): Option<Vec<Type>> = bindings.into_iter().collect() else {
+            continue;
+        };
+        if check_impl_bounds(program, env, &imp.generics, &subst, depth + 1) {
+            return Some((ImplId(idx), subst));
+        }
+    }
+    None
+}
+
+fn check_impl_bounds(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    impl_generics: &GenericParams,
+    subst: &[Type],
+    depth: usize,
+) -> bool {
+    for (i, gp) in impl_generics.params.iter().enumerate() {
+        for bound in &gp.bounds {
+            let sub_bound = bound.substitute(subst);
+            if !implements_trait_depth(program, env, &subst[i], &sub_bound, depth + 1) {
+                return false;
+            }
+        }
+    }
+    for (pred_ty, bounds) in &impl_generics.predicates {
+        let sub_ty = pred_ty.substitute(subst);
+        for bound in bounds {
+            let sub_bound = bound.substitute(subst);
+            if !implements_trait_depth(program, env, &sub_ty, &sub_bound, depth + 1) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
+pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
+    match (pattern, target) {
+        (Type::Param(idx), target) => {
+            if *idx >= bindings.len() {
+                return pattern == target;
+            }
+            match &bindings[*idx] {
+                Some(existing) => existing == target,
+                None => {
+                    bindings[*idx] = Some(target.clone());
+                    true
+                }
+            }
+        }
+        (Type::Array { elem: a, len: la }, Type::Array { elem: b, len: lb }) => {
+            la == lb && unify_pattern(a, b, bindings)
+        }
+        (Type::Span(a), Type::Span(b))
+        | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::Range(a), Type::Range(b))
+        | (Type::Option(a), Type::Option(b)) => unify_pattern(a, b, bindings),
+        (
+            Type::Result {
+                ok: ok_a,
+                err: err_a,
+            },
+            Type::Result {
+                ok: ok_b,
+                err: err_b,
+            },
+        ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
+        (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
+            a.iter().zip(b).all(|(x, y)| unify_pattern(x, y, bindings))
+        }
+        (Type::Struct(id_a, args_a), Type::Struct(id_b, args_b))
+            if id_a == id_b && args_a.len() == args_b.len() =>
+        {
+            args_a
+                .iter()
+                .zip(args_b)
+                .all(|(x, y)| unify_pattern(x, y, bindings))
+        }
+        (Type::Enum(id_a, args_a), Type::Enum(id_b, args_b))
+            if id_a == id_b && args_a.len() == args_b.len() =>
+        {
+            args_a
+                .iter()
+                .zip(args_b)
+                .all(|(x, y)| unify_pattern(x, y, bindings))
+        }
+        (
+            Type::AssocProj {
+                base: ba,
+                trait_ref: ta,
+                assoc: aa,
+            },
+            Type::AssocProj {
+                base: bb,
+                trait_ref: tb,
+                assoc: ab,
+            },
+        ) => {
+            ta.trait_id == tb.trait_id
+                && aa == ab
+                && unify_pattern(ba, bb, bindings)
+                && ta.args.len() == tb.args.len()
+                && ta
+                    .args
+                    .iter()
+                    .zip(&tb.args)
+                    .all(|(a, b)| unify_pattern(a, b, bindings))
+        }
+        (a, b) => a == b,
+    }
+}
+
+/// First-order unification to test whether two generic impl headers can overlap.
+pub fn types_overlap(a: &[Type], a_params: usize, b: &[Type], b_params: usize) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let total = a_params + b_params;
+    let mut env: Vec<Option<Type>> = vec![None; total];
+    let b_shifted: Vec<Type> = b.iter().map(|t| t.shift_params(a_params)).collect();
+    a.iter()
+        .zip(&b_shifted)
+        .all(|(x, y)| unify_two(x, y, &mut env))
+}
+
+fn resolve_var(ty: &Type, env: &[Option<Type>]) -> Type {
+    let mut cur = ty.clone();
+    while let Type::Param(i) = cur {
+        if let Some(next) = env.get(i).and_then(|v| v.as_ref()) {
+            cur = next.clone();
+        } else {
+            break;
+        }
+    }
+    cur
+}
+
+fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
+    match resolve_var(ty, env) {
+        Type::Param(i) => i == var,
+        Type::Array { elem, .. }
+        | Type::Span(elem)
+        | Type::MutSpan(elem)
+        | Type::Range(elem)
+        | Type::Option(elem) => occurs(var, &elem, env),
+        Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
+        Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
+            items.iter().any(|t| occurs(var, t, env))
+        }
+        Type::AssocProj {
+            base, trait_ref, ..
+        } => occurs(var, &base, env) || trait_ref.args.iter().any(|ty| occurs(var, ty, env)),
+        _ => false,
+    }
+}
+
+fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
+    let a = resolve_var(a, env);
+    let b = resolve_var(b, env);
+    if a == b {
+        return true;
+    }
+    match (a, b) {
+        (Type::Param(i), other) if i < env.len() => {
+            if occurs(i, &other, env) {
+                return false;
+            }
+            env[i] = Some(other);
+            true
+        }
+        (other, Type::Param(i)) if i < env.len() => {
+            if occurs(i, &other, env) {
+                return false;
+            }
+            env[i] = Some(other);
+            true
+        }
+        (Type::Array { elem: a, len: la }, Type::Array { elem: b, len: lb }) => {
+            la == lb && unify_two(&a, &b, env)
+        }
+        (Type::Span(a), Type::Span(b))
+        | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::Range(a), Type::Range(b))
+        | (Type::Option(a), Type::Option(b)) => unify_two(&a, &b, env),
+        (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {
+            unify_two(&oa, &ob, env) && unify_two(&ea, &eb, env)
+        }
+        (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
+            a.iter().zip(&b).all(|(x, y)| unify_two(x, y, env))
+        }
+        (Type::Struct(ia, aa), Type::Struct(ib, ab)) if ia == ib && aa.len() == ab.len() => {
+            aa.iter().zip(&ab).all(|(x, y)| unify_two(x, y, env))
+        }
+        (Type::Enum(ia, aa), Type::Enum(ib, ab)) if ia == ib && aa.len() == ab.len() => {
+            aa.iter().zip(&ab).all(|(x, y)| unify_two(x, y, env))
+        }
+        (
+            Type::AssocProj {
+                base: ba,
+                trait_ref: ta,
+                assoc: aa,
+            },
+            Type::AssocProj {
+                base: bb,
+                trait_ref: tb,
+                assoc: ab,
+            },
+        ) => {
+            ta.trait_id == tb.trait_id
+                && aa == ab
+                && unify_two(&ba, &bb, env)
+                && ta.args.len() == tb.args.len()
+                && ta
+                    .args
+                    .iter()
+                    .zip(&tb.args)
+                    .all(|(a, b)| unify_two(a, b, env))
+        }
+        _ => false,
     }
 }

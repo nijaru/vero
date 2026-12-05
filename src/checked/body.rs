@@ -1,10 +1,15 @@
+use super::types::{collect_bound_traits, unify_pattern};
 use super::*;
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
 use ast::{Condition, ExprKind as E, LoopHead, PatternKind as P, StmtKind};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     checker: &mut Checker<'_>,
+    generics: GenericParams,
+    self_ty: Option<Type>,
+    impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
     params: &[CheckedParam],
     from: &[usize],
     ret: Type,
@@ -13,6 +18,12 @@ pub(super) fn check(
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
     let mut body = Body {
         checker,
+        env: TypeEnv {
+            generics,
+            self_ty,
+            impl_trait,
+            allow_some: false,
+        },
         ret: ret.clone(),
         err,
         locals: Vec::new(),
@@ -34,6 +45,7 @@ pub(super) fn check(
     };
     ownership::check(
         &mut body.checker.checked,
+        &body.env.generics,
         params,
         &body.locals,
         from,
@@ -52,6 +64,7 @@ struct LoopContext {
 
 struct Body<'a, 'h> {
     checker: &'a mut Checker<'h>,
+    env: TypeEnv,
     ret: Type,
     err: Option<Type>,
     locals: Vec<CheckedLocal>,
@@ -66,6 +79,22 @@ struct Body<'a, 'h> {
 impl Body<'_, '_> {
     fn program(&self) -> &CheckedProgram {
         &self.checker.checked
+    }
+
+    fn is_copy(&self, ty: &Type) -> bool {
+        ty.is_copy_in(self.program(), &self.env.generics)
+    }
+
+    fn expect(&self, span: Span, actual: &Type, expected: Option<&Type>) -> Result<()> {
+        expect_in(self.program(), &self.env.generics, span, actual, expected)
+    }
+
+    fn normalize(&self, ty: &Type) -> Type {
+        ty.normalize(self.program(), &self.env.generics)
+    }
+
+    fn ty(&mut self, ty: &ast::Type) -> Result<Type> {
+        self.checker.ty_in(ty, &mut self.env)
     }
 
     fn local(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
@@ -99,6 +128,18 @@ impl Body<'_, '_> {
         self.checker.lookup(expr.span, parts.into_iter())
     }
 
+    fn lookup_decl(&self, expr: &ast::Expr) -> Result<Option<Declaration>> {
+        let parts = path(expr);
+        if parts.is_empty()
+            || parts
+                .first()
+                .is_some_and(|name| self.find_local(name).is_some())
+        {
+            return Ok(None);
+        }
+        self.checker.lookup_decl(expr.span, &parts)
+    }
+
     fn node(&mut self, span: Span, ty: Type, kind: C) -> CheckedExpr {
         let id = ExprId(self.checker.next_expr);
         self.checker.next_expr += 1;
@@ -115,12 +156,12 @@ impl Body<'_, '_> {
 
     fn own(&self, mut expr: CheckedExpr) -> Result<CheckedExpr> {
         if expr.place().is_some() && expr.acquisition.is_none() {
-            expr.acquisition = Some(if expr.ty.is_copy(self.program()) {
+            expr.acquisition = Some(if self.is_copy(&expr.ty) {
                 Acquisition::Copy
             } else {
                 Acquisition::Move
             });
-        } else if !expr.ty.is_copy(self.program()) && projects_through_span(&expr) {
+        } else if !self.is_copy(&expr.ty) && projects_through_span(&expr) {
             return Err(Diagnostic::invalid(
                 "V1002",
                 "cannot move non-Copy element out of an indexed span",
@@ -177,7 +218,7 @@ impl Body<'_, '_> {
         if destructure
             && value.place().is_some()
             && value.acquisition.is_none()
-            && !value.ty.is_copy(self.program())
+            && !self.is_copy(&value.ty)
         {
             value.acquisition = Some(Acquisition::MatchRead);
             Ok(value)
@@ -188,10 +229,7 @@ impl Body<'_, '_> {
 
     fn sum_value(&mut self, source: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
         let value = self.expr(source, expected)?;
-        if value.place().is_some()
-            && value.acquisition.is_none()
-            && !value.ty.is_copy(self.program())
-        {
+        if value.place().is_some() && value.acquisition.is_none() && !self.is_copy(&value.ty) {
             return Err(Diagnostic::invalid(
                 "V1002",
                 "extracting an affine payload from a named wrapper requires take",
@@ -212,7 +250,7 @@ impl Body<'_, '_> {
         let pattern = self.pattern(pattern, ty, mutable)?;
         if value.acquisition == Some(Acquisition::MatchRead) {
             for index in start..self.locals.len() {
-                let borrowed = !self.locals[index].ty.is_copy(self.program());
+                let borrowed = !self.is_copy(&self.locals[index].ty.clone());
                 self.locals[index].borrowed = borrowed;
                 self.locals[index].mutable &= !borrowed;
             }
@@ -237,7 +275,7 @@ impl Body<'_, '_> {
                     value,
                     otherwise,
                 } => {
-                    let ty = ty.as_ref().map(|ty| self.checker.ty(ty)).transpose()?;
+                    let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
                     let otherwise = otherwise
@@ -321,7 +359,7 @@ impl Body<'_, '_> {
             block.tail = Some(Box::new(if owning_tail { self.own(expr)? } else { expr }));
         }
         self.scopes.pop();
-        expect(self.program(), source.span, &block.ty, expected)?;
+        self.expect(source.span, &block.ty, expected)?;
         Ok(block)
     }
 
@@ -360,7 +398,7 @@ impl Body<'_, '_> {
                     }
                     _ => {}
                 }
-                if let Some(Type::Enum(_)) = self.nominal_expr(base)? {
+                if self.enum_head_expr(base)?.is_some() {
                     return self.construct_variant(expr, Vec::new(), expected);
                 }
                 let base = self.expr(base, None)?;
@@ -381,19 +419,23 @@ impl Body<'_, '_> {
                 return self.project(base, Projection::Index(Box::new(index)), ty, span, expected);
             }
             E::Tuple(items) => {
-                let hints = match expected {
-                    Some(Type::Tuple(hints)) if hints.len() == items.len() => Some(hints),
-                    _ => None,
-                };
-                let items = items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, item)| self.value(item, hints.map(|hints| &hints[i])))
-                    .collect::<Result<Vec<_>>>()?;
-                (
-                    Type::Tuple(items.iter().map(|item| item.ty.clone()).collect()),
-                    C::Tuple(items),
-                )
+                if items.is_empty() {
+                    (Type::Void, C::Tuple(Vec::new()))
+                } else {
+                    let hints = match expected {
+                        Some(Type::Tuple(hints)) if hints.len() == items.len() => Some(hints),
+                        _ => None,
+                    };
+                    let items = items
+                        .iter()
+                        .enumerate()
+                        .map(|(i, item)| self.value(item, hints.map(|hints| &hints[i])))
+                        .collect::<Result<Vec<_>>>()?;
+                    (
+                        Type::Tuple(items.iter().map(|item| item.ty.clone()).collect()),
+                        C::Tuple(items),
+                    )
+                }
             }
             E::Array(items) => {
                 let element = self.array_hint(expected, items.len() as u64, span)?;
@@ -446,7 +488,7 @@ impl Body<'_, '_> {
             E::Repeat(value, len) => {
                 let len = self.checker.length(len)?;
                 let value = self.value(value, self.array_hint(expected, len, span)?)?;
-                if len > 1 && !value.ty.is_copy(self.program()) {
+                if len > 1 && !self.is_copy(&value.ty) {
                     return Err(invalid(value.span, "repetition requires a Copy element"));
                 }
                 (
@@ -519,8 +561,9 @@ impl Body<'_, '_> {
                         let right = self.expr(right, Some(&left.ty))?;
                         (left, right)
                     };
-                let ty = self.binary_types(op, &left.ty, &right.ty, span)?;
-                (ty, C::Binary(op, Box::new(left), Box::new(right)))
+                let expr = self.build_binary(op, left, right, span)?;
+                self.expect(span, &expr.ty, expected)?;
+                return Ok(expr);
             }
             E::Range {
                 inclusive,
@@ -549,21 +592,23 @@ impl Body<'_, '_> {
             E::Propagate(inner) => {
                 self.ensure_transfer(span)?;
                 let value = self.sum_value(inner, None)?;
-                let (ty, failure) = match &value.ty {
-                    Type::Result { ok, err } if **err == Type::Never => (*ok.clone(), None),
-                    Type::Result { ok, err } if self.err.as_ref() == Some(err) => {
-                        (*ok.clone(), Some(Exit::Fail))
+                let norm_ret = self.normalize(&self.ret);
+                let norm_err = self.err.as_ref().map(|e| self.normalize(e));
+                let (ty, failure) = match self.normalize(&value.ty) {
+                    Type::Result { ok, err } if *err == Type::Never => (*ok, None),
+                    Type::Result { ok, err } if norm_err.as_ref() == Some(&*err) => {
+                        (*ok, Some(Exit::Fail))
                     }
                     Type::Result { ok, err }
                         if self.err.is_none()
-                            && matches!(&self.ret, Type::Result { err: target, .. } if target == err) =>
+                            && matches!(&norm_ret, Type::Result { err: target, .. } if *target == err) =>
                     {
-                        (*ok.clone(), Some(Exit::ReturnErr))
+                        (*ok, Some(Exit::ReturnErr))
                     }
                     Type::Option(elem)
-                        if self.err.is_none() && matches!(self.ret, Type::Option(_)) =>
+                        if self.err.is_none() && matches!(norm_ret, Type::Option(_)) =>
                     {
-                        (*elem.clone(), Some(Exit::ReturnNone))
+                        (*elem, Some(Exit::ReturnNone))
                     }
                     _ => {
                         return Err(invalid(
@@ -583,25 +628,24 @@ impl Body<'_, '_> {
             }
             E::Catch { value, handler } => {
                 let value = self.pattern_value(value, None, true)?;
-                let Type::Result { ok, err } = &value.ty else {
+                let Type::Result { ok, err } = self.normalize(&value.ty) else {
                     return Err(invalid(value.span, "catch requires Result"));
                 };
-                if value.acquisition == Some(Acquisition::MatchRead) && !ok.is_copy(self.program())
-                {
+                if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&ok) {
                     return Err(Diagnostic::invalid(
                         "V1002",
                         "extracting an affine success payload from a named Result requires take",
                     )
                     .at(value.span));
                 }
-                let handler = self.arm(handler, err, Some(ok), Some(&value))?;
+                let handler = self.arm(handler, &err, Some(&ok), Some(&value))?;
                 if !self.irrefutable(&handler.pattern) {
                     return Err(invalid(
                         handler.pattern.span,
                         "catch pattern must cover every error",
                     ));
                 }
-                (*ok.clone(), C::Catch(Box::new(value), Box::new(handler)))
+                (*ok, C::Catch(Box::new(value), Box::new(handler)))
             }
             E::Block(b) => {
                 let b = self.block(b, expected, true)?;
@@ -708,8 +752,135 @@ impl Body<'_, '_> {
             }
             _ => return Err(unsupported(span, "expression")),
         };
-        expect(self.program(), span, &ty, expected)?;
+        self.expect(span, &ty, expected)?;
         Ok(self.node(span, ty, kind))
+    }
+
+    fn build_binary(
+        &mut self,
+        op: BinaryOp,
+        left: CheckedExpr,
+        right: CheckedExpr,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        use BinaryOp::*;
+        self.expect(span, &right.ty, Some(&left.ty))?;
+        let lhs_ty = self.normalize(&left.ty);
+        if lhs_ty == Type::Never || right.ty == Type::Never {
+            let ty = if matches!(op, And | Or) && lhs_ty != Type::Never {
+                Type::Bool
+            } else {
+                Type::Never
+            };
+            return Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))));
+        }
+        // Primitive comparisons and operators stay as direct BinaryOp.
+        let primitive_cmp = is_number(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
+        if matches!(op, Eq | Ne) && !primitive_cmp {
+            if !lhs_ty.is_equal_in(self.program(), &self.env.generics) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "type {} does not implement Equal",
+                        lhs_ty.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+            let eq_call = self.node(
+                span,
+                Type::Bool,
+                C::Call(
+                    CallTarget::TraitMethod {
+                        trait_id: self.program().builtins.equal_trait,
+                        method_index: 0,
+                        receiver_ty: lhs_ty,
+                        trait_args: Vec::new(),
+                        fn_args: Vec::new(),
+                    },
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: left,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: right,
+                        },
+                    ],
+                ),
+            );
+            return Ok(if op == Ne {
+                self.node(span, Type::Bool, C::Unary(UnaryOp::Not, Box::new(eq_call)))
+            } else {
+                eq_call
+            });
+        }
+        if matches!(op, Lt | Le | Gt | Ge) && !primitive_cmp {
+            if !lhs_ty.is_order_in(self.program(), &self.env.generics) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "type {} does not implement Order",
+                        lhs_ty.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+            let ordering_enum = self.program().builtins.ordering_enum;
+            let ordering_ty = Type::Enum(ordering_enum, Vec::new());
+            let cmp_call = self.node(
+                span,
+                ordering_ty.clone(),
+                C::Call(
+                    CallTarget::TraitMethod {
+                        trait_id: self.program().builtins.order_trait,
+                        method_index: 0,
+                        receiver_ty: lhs_ty,
+                        trait_args: Vec::new(),
+                        fn_args: Vec::new(),
+                    },
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: left,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: right,
+                        },
+                    ],
+                ),
+            );
+            let (less_val, eq_val, greater_val) = match op {
+                Lt => (true, false, false),
+                Le => (true, true, false),
+                Gt => (false, false, true),
+                Ge => (false, true, true),
+                _ => unreachable!(),
+            };
+            let arm = |this: &mut Self, idx: usize, val: bool| CheckedArm {
+                pattern: CheckedPattern {
+                    ty: ordering_ty.clone(),
+                    span,
+                    kind: Pat::Variant(VariantId::Enum(ordering_enum, idx), Vec::new()),
+                },
+                guard: None,
+                body: this.node(span, Type::Bool, C::Literal(Constant::Bool(val))),
+                cleanup: Vec::new(),
+            };
+            let arms = vec![
+                arm(self, 0, less_val),
+                arm(self, 1, eq_val),
+                arm(self, 2, greater_val),
+            ];
+            return Ok(self.node(span, Type::Bool, C::Match(Box::new(cmp_call), arms)));
+        }
+
+        let ty = self.binary_types(op, &left.ty, &right.ty, span)?;
+        Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))))
     }
 
     fn array_hint<'t>(
@@ -732,13 +903,13 @@ impl Body<'_, '_> {
         if *left == Type::Never {
             return Ok(right.clone());
         }
-        expect(self.program(), span, right, Some(left))?;
+        self.expect(span, right, Some(left))?;
         Ok(left.clone())
     }
 
     fn binary_types(&self, op: BinaryOp, left: &Type, right: &Type, span: Span) -> Result<Type> {
         use BinaryOp::*;
-        expect(self.program(), span, right, Some(left))?;
+        self.expect(span, right, Some(left))?;
         if *left == Type::Never || *right == Type::Never {
             return Ok(if matches!(op, And | Or) && *left != Type::Never {
                 Type::Bool
@@ -806,7 +977,7 @@ impl Body<'_, '_> {
                 .transpose()?
                 .map(Box::new);
             let ty = value.as_ref().map_or(&Type::Void, |value| &value.ty);
-            expect(self.program(), span, ty, hint.as_ref())?;
+            self.expect(span, ty, hint.as_ref())?;
             if *ty != Type::Never {
                 self.loops[index].breaks = true;
                 self.loops[index].result = Some(ty.clone());
@@ -884,7 +1055,7 @@ impl Body<'_, '_> {
         };
         let guard_bindings: Vec<_> = (start..self.locals.len())
             .map(LocalId)
-            .filter(|id| !self.locals[id.0].ty.is_copy(self.program()))
+            .filter(|id| !self.is_copy(&self.locals[id.0].ty.clone()))
             .collect();
         self.guard_bindings.extend(guard_bindings.iter().copied());
         let guard = arm
@@ -913,7 +1084,7 @@ impl Body<'_, '_> {
         span: Span,
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
-        expect(self.program(), span, &ty, expected)?;
+        self.expect(span, &ty, expected)?;
         let kind = match base {
             CheckedExpr {
                 kind: C::Place(mut place),
@@ -941,9 +1112,10 @@ impl Body<'_, '_> {
                     *elem
                 }
                 (Projection::Index(_), Type::MutSpan(elem) | Type::Array { elem, .. }) => *elem,
-                (Projection::Field(i), Type::Struct(id)) => {
-                    self.program().structs[id.0].fields[*i].ty.clone()
-                }
+                (Projection::Field(i), Type::Struct(id, args)) => self.program().structs[id.0]
+                    .fields[*i]
+                    .ty
+                    .substitute_and_normalize(self.program(), &self.env.generics, &args),
                 (Projection::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
                 _ => unreachable!("checked projection"),
             };
@@ -970,16 +1142,205 @@ fn untyped_number(expr: &ast::Expr) -> bool {
     }
 }
 
+/// Convert an expression parsed inside brackets `f[T, U]` into an `ast::Type`.
+fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
+    let span = expr.span;
+    let kind = match &expr.kind {
+        E::Group(inner) => return expr_to_ast_type(inner),
+        E::Name(name) if name == "void" => TypeKind::Void,
+        E::Name(name) if name == "never" => TypeKind::Never,
+        E::Name(name) => TypeKind::Path(vec![ast::TypeSegment {
+            name: name.clone(),
+            arguments: Vec::new(),
+        }]),
+        E::Field(base, name) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type path")),
+            };
+            segs.push(ast::TypeSegment {
+                name: name.clone(),
+                arguments: Vec::new(),
+            });
+            TypeKind::Path(segs)
+        }
+        E::Index(base, args) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type name")),
+            };
+            let converted = args
+                .iter()
+                .map(|a| {
+                    if matches!(a.kind, E::Literal(_)) {
+                        Ok(TypeArgument::Constant(a.clone()))
+                    } else {
+                        Ok(TypeArgument::Type(expr_to_ast_type(a)?))
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?;
+            segs.last_mut().unwrap().arguments = converted;
+            TypeKind::Path(segs)
+        }
+        E::Specialize(base, args) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type name")),
+            };
+            segs.last_mut().unwrap().arguments = args.clone();
+            TypeKind::Path(segs)
+        }
+        E::Tuple(items) => {
+            if items.is_empty() {
+                TypeKind::Void
+            } else {
+                TypeKind::Tuple(
+                    items
+                        .iter()
+                        .map(expr_to_ast_type)
+                        .collect::<Result<Vec<_>>>()?,
+                )
+            }
+        }
+        E::Propagate(inner) => TypeKind::Option(Box::new(expr_to_ast_type(inner)?)),
+        _ => return Err(invalid(span, "expected a type argument")),
+    };
+    Ok(ast::Type { span, kind })
+}
+
 impl Body<'_, '_> {
-    fn nominal_expr(&self, expr: &ast::Expr) -> Result<Option<Type>> {
-        Ok(match self.lookup(expr)? {
-            Some(Binding::Declaration(id)) => match self.checker.declarations[&id] {
-                Declaration::Struct(id) => Some(Type::Struct(id)),
-                Declaration::Enum(id) => Some(Type::Enum(id)),
+    fn resolve_explicit_type_args(&mut self, args: &[ast::TypeArgument]) -> Result<Vec<Type>> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg {
+                ast::TypeArgument::Type(ty) => out.push(self.ty(ty)?),
+                _ => {
+                    return Err(invalid(
+                        Span {
+                            file: FileId(0),
+                            start: 0,
+                            end: 0,
+                        },
+                        "expected a type argument",
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn resolve_expr_type_args(&mut self, args: &[ast::Expr]) -> Result<Vec<Type>> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            let ast_ty = expr_to_ast_type(arg)?;
+            out.push(self.ty(&ast_ty)?);
+        }
+        Ok(out)
+    }
+
+    /// Parse a nominal head expression such as `Foo`, `Foo[int]`, `Self`, or `mod.Foo[int]`.
+    /// Returns `(Declaration, Option<explicit_type_args>)` when it names a Struct, Enum, or Trait.
+    fn type_head_expr(
+        &mut self,
+        expr: &ast::Expr,
+    ) -> Result<Option<(Declaration, Option<Vec<Type>>)>> {
+        if let E::Name(name) = &expr.kind
+            && name == "Self"
+            && self.find_local("Self").is_none()
+            && let Some(self_ty) = &self.env.self_ty
+        {
+            return Ok(match self_ty.clone() {
+                Type::Struct(id, args) => Some((Declaration::Struct(id), Some(args))),
+                Type::Enum(id, args) => Some((Declaration::Enum(id), Some(args))),
                 _ => None,
-            },
+            });
+        }
+        match &expr.kind {
+            E::Specialize(inner, raw_args) => {
+                if let Some(decl) = self.lookup_decl(inner)?
+                    && matches!(
+                        decl,
+                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
+                    )
+                {
+                    let mut args = Vec::with_capacity(raw_args.len());
+                    for a in raw_args {
+                        match a {
+                            ast::TypeArgument::Type(ty) => args.push(self.ty(ty)?),
+                            _ => return Err(invalid(expr.span, "expected a type argument")),
+                        }
+                    }
+                    return Ok(Some((decl, Some(args))));
+                }
+            }
+            E::Index(inner, raw_args) => {
+                if let Some(decl) = self.lookup_decl(inner)?
+                    && matches!(
+                        decl,
+                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
+                    )
+                {
+                    let args = self.resolve_expr_type_args(raw_args)?;
+                    return Ok(Some((decl, Some(args))));
+                }
+            }
+            _ => {
+                if let Some(decl) = self.lookup_decl(expr)?
+                    && matches!(
+                        decl,
+                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
+                    )
+                {
+                    return Ok(Some((decl, None)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn enum_head_expr(&mut self, expr: &ast::Expr) -> Result<Option<(EnumId, Option<Vec<Type>>)>> {
+        Ok(match self.type_head_expr(expr)? {
+            Some((Declaration::Enum(id), args)) => Some((id, args)),
             _ => None,
         })
+    }
+
+    fn nominal_expr(&mut self, expr: &ast::Expr) -> Result<Option<Type>> {
+        match self.type_head_expr(expr)? {
+            Some((Declaration::Struct(id), explicit)) => {
+                let arity = self.program().structs[id.0].generics.params.len();
+                let args = match explicit {
+                    Some(args) => {
+                        if args.len() != arity {
+                            return Err(invalid(expr.span, "incorrect number of type arguments"));
+                        }
+                        self.checker
+                            .check_nominal_struct_instantiation(id, &args, &self.env, expr.span)?;
+                        args
+                    }
+                    None if arity == 0 => Vec::new(),
+                    None => return Ok(None),
+                };
+                Ok(Some(Type::Struct(id, args)))
+            }
+            Some((Declaration::Enum(id), explicit)) => {
+                let arity = self.program().enums[id.0].generics.params.len();
+                let args = match explicit {
+                    Some(args) => {
+                        if args.len() != arity {
+                            return Err(invalid(expr.span, "incorrect number of type arguments"));
+                        }
+                        self.checker
+                            .check_nominal_enum_instantiation(id, &args, &self.env, expr.span)?;
+                        args
+                    }
+                    None if arity == 0 => Vec::new(),
+                    None => return Ok(None),
+                };
+                Ok(Some(Type::Enum(id, args)))
+            }
+            _ => Ok(None),
+        }
     }
 
     fn named(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
@@ -987,7 +1348,7 @@ impl Body<'_, '_> {
             && let Declaration::Const(id) = self.checker.declarations[&id]
         {
             let ty = self.program().consts[id.0].ty.clone();
-            expect(self.program(), expr.span, &ty, expected)?;
+            self.expect(expr.span, &ty, expected)?;
             return Ok(self.node(expr.span, ty, C::Const(id)));
         }
         if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
@@ -997,11 +1358,15 @@ impl Body<'_, '_> {
     }
 
     fn field(&self, ty: &Type, name: &str, span: Span) -> Result<(usize, Type)> {
-        match ty {
-            Type::Struct(id) => {
+        match self.normalize(ty) {
+            Type::Struct(id, args) => {
                 let s = &self.program().structs[id.0];
                 let (index, field) = self.visible_field(&s.fields, s.span, name, span)?;
-                Ok((index, field.ty.clone()))
+                let field_ty =
+                    field
+                        .ty
+                        .substitute_and_normalize(self.program(), &self.env.generics, &args);
+                Ok((index, field_ty))
             }
             Type::Tuple(types) => {
                 let index = name
@@ -1040,29 +1405,74 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
-        if let Some(Type::Struct(id)) = self.nominal_expr(constructor)? {
-            let s = &self.program().structs[id.0];
-            let fields = s.fields.clone();
-            let owner = s.span;
-            let values = self.record_values(&fields, owner, args, span)?;
-            let ty = Type::Struct(id);
-            expect(self.program(), span, &ty, expected)?;
+        if let Some((Declaration::Struct(id), explicit)) = self.type_head_expr(constructor)? {
+            let s = self.program().structs[id.0].clone();
+            let arity = s.generics.params.len();
+            let mut solved: Vec<Option<Type>> = vec![None; arity];
+            if let Some(explicit_args) = explicit {
+                if explicit_args.len() != arity {
+                    return Err(invalid(
+                        constructor.span,
+                        format!("{} expects {arity} type arguments", s.name),
+                    ));
+                }
+                for (slot, ty) in solved.iter_mut().zip(explicit_args) {
+                    *slot = Some(ty);
+                }
+            } else if let Some(Type::Struct(eid, eargs)) = expected.map(|t| self.normalize(t))
+                && eid == id
+                && eargs.len() == arity
+            {
+                for (slot, ty) in solved.iter_mut().zip(eargs) {
+                    *slot = Some(ty);
+                }
+            }
+            let values = self.record_values_inferred(&s.fields, s.span, args, &mut solved, span)?;
+            let final_args: Vec<Type> = solved
+                .into_iter()
+                .enumerate()
+                .map(|(i, opt)| {
+                    opt.ok_or_else(|| {
+                        invalid(
+                            span,
+                            format!(
+                                "cannot infer type argument for {} in {}",
+                                s.generics.params[i].name, s.name
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<_>>()?;
+            self.checker
+                .check_nominal_struct_instantiation(id, &final_args, &self.env, span)?;
+            for (index, val) in &values {
+                let want = s.fields[*index].ty.substitute_and_normalize(
+                    self.program(),
+                    &self.env.generics,
+                    &final_args,
+                );
+                self.expect(val.span, &val.ty, Some(&want))?;
+            }
+            let ty = Type::Struct(id, final_args);
+            self.expect(span, &ty, expected)?;
             return Ok(self.node(span, ty, C::Record(id, values)));
         }
         let (ty, id, payload, owner) = self.variant_expr(constructor, expected)?;
         let VariantPayload::Record(fields) = payload else {
             return Err(invalid(span, "constructor does not have record fields"));
         };
-        let values = self.record_values(&fields, owner, args, span)?;
-        expect(self.program(), span, &ty, expected)?;
+        let mut none_solved = Vec::new();
+        let values = self.record_values_inferred(&fields, owner, args, &mut none_solved, span)?;
+        self.expect(span, &ty, expected)?;
         Ok(self.node(span, ty, C::Variant(id, values)))
     }
 
-    fn record_values(
+    fn record_values_inferred(
         &mut self,
         fields: &[CheckedField],
         owner: Span,
         args: &[ast::Argument],
+        solved: &mut [Option<Type>],
         span: Span,
     ) -> Result<Vec<(usize, CheckedExpr)>> {
         let mut seen = BTreeSet::new();
@@ -1073,7 +1483,12 @@ impl Body<'_, '_> {
             if !seen.insert(index) {
                 return Err(invalid(arg.value.span, format!("duplicate field {name}")));
             }
-            let value = self.value(&arg.value, Some(&field.ty))?;
+            let hint = partial_subst(&field.ty, solved);
+            let value = self.value(&arg.value, hint.as_ref())?;
+            let norm_val = self.normalize(&value.ty);
+            if !solved.is_empty() && !unify_pattern(&field.ty, &norm_val, solved) {
+                // Error will be reported by final field expectation check.
+            }
             values.push((index, value));
         }
         if fields.len() != values.len() {
@@ -1083,7 +1498,7 @@ impl Body<'_, '_> {
     }
 
     fn variant_expr(
-        &self,
+        &mut self,
         expr: &ast::Expr,
         expected: Option<&Type>,
     ) -> Result<(Type, VariantId, VariantPayload, Span)> {
@@ -1093,6 +1508,33 @@ impl Body<'_, '_> {
                 self.variant(expected, name, expr.span)
             }
             E::Field(base, name) => {
+                if let Some((enum_id, explicit)) = self.enum_head_expr(base)? {
+                    let e = self.program().enums[enum_id.0].clone();
+                    let arity = e.generics.params.len();
+                    let args = if let Some(explicit) = explicit {
+                        if explicit.len() != arity {
+                            return Err(invalid(base.span, "incorrect number of type arguments"));
+                        }
+                        self.checker.check_nominal_enum_instantiation(
+                            enum_id, &explicit, &self.env, base.span,
+                        )?;
+                        explicit
+                    } else if arity == 0 {
+                        Vec::new()
+                    } else if let Some(Type::Enum(eid, eargs)) = expected.map(|t| self.normalize(t))
+                        && eid == enum_id
+                        && eargs.len() == arity
+                    {
+                        eargs
+                    } else {
+                        return Err(invalid(
+                            expr.span,
+                            format!("{} requires explicit or contextual type arguments", e.name),
+                        ));
+                    };
+                    let ty = Type::Enum(enum_id, args);
+                    return self.variant(Some(&ty), name, expr.span);
+                }
                 let ty = self.nominal_expr(base)?;
                 self.variant(ty.as_ref(), name, expr.span)
             }
@@ -1106,15 +1548,15 @@ impl Body<'_, '_> {
         name: &str,
         span: Span,
     ) -> Result<(Type, VariantId, VariantPayload, Span)> {
-        let ty = ty.ok_or_else(|| {
+        let ty = ty.map(|t| self.normalize(t)).ok_or_else(|| {
             invalid(
                 span,
                 format!("{name} requires a contextual enum or wrapper type"),
             )
         })?;
         let tuple = |ty: &Type| VariantPayload::Tuple(vec![ty.clone()]);
-        let (id, payload, owner) = match (ty, name) {
-            (Type::Enum(id), _) => {
+        let (id, payload, owner) = match (&ty, name) {
+            (Type::Enum(id, args), _) => {
                 let e = &self.program().enums[id.0];
                 let (index, variant) = e
                     .variants
@@ -1122,7 +1564,9 @@ impl Body<'_, '_> {
                     .enumerate()
                     .find(|(_, v)| v.name == name)
                     .ok_or_else(|| invalid(span, format!("unknown enum variant {name}")))?;
-                (VariantId::Enum(*id, index), variant.payload.clone(), e.span)
+                let payload =
+                    substitute_payload(self.program(), &self.env.generics, &variant.payload, args);
+                (VariantId::Enum(*id, index), payload, e.span)
             }
             (Type::Option(_), "None") => (VariantId::None, VariantPayload::Unit, span),
             (Type::Option(elem), "Some") => (VariantId::Some, tuple(elem), span),
@@ -1133,12 +1577,12 @@ impl Body<'_, '_> {
                     span,
                     format!(
                         "invalid variant {name} for {}",
-                        ty.display_name(self.program())
+                        ty.display_in(self.program(), &self.env.generics)
                     ),
                 ));
             }
         };
-        Ok((ty.clone(), id, payload, owner))
+        Ok((ty, id, payload, owner))
     }
 
     fn construct_variant(
@@ -1162,8 +1606,68 @@ impl Body<'_, '_> {
                 C::Variant(VariantId::Some, vec![(0, value)]),
             ));
         }
+        // Generic enum variant constructor with inference from payload args: e.g. `DeliveryError.Sink(err)`
+        if let E::Field(base, name) = &constructor.kind
+            && let Some((enum_id, None)) = self.enum_head_expr(base)?
+            && !self.program().enums[enum_id.0].generics.params.is_empty()
+            && !matches!(expected.map(|t| self.normalize(t)), Some(Type::Enum(eid, _)) if eid == enum_id)
+        {
+            let e = self.program().enums[enum_id.0].clone();
+            let (vidx, variant) = e
+                .variants
+                .iter()
+                .enumerate()
+                .find(|(_, v)| v.name == *name)
+                .ok_or_else(|| invalid(constructor.span, format!("unknown enum variant {name}")))?;
+            let VariantPayload::Tuple(raw_types) = &variant.payload else {
+                return Err(invalid(
+                    span,
+                    "variant requires explicit type arguments or record fields",
+                ));
+            };
+            if args.len() != raw_types.len() {
+                return Err(invalid(span, "incorrect variant arity"));
+            }
+            let mut solved = vec![None; e.generics.params.len()];
+            let mut values = Vec::with_capacity(args.len());
+            for (i, (arg, raw_ty)) in args.iter().zip(raw_types).enumerate() {
+                let hint = partial_subst(raw_ty, &solved);
+                let val = self.value(arg, hint.as_ref())?;
+                let norm = self.normalize(&val.ty);
+                unify_pattern(raw_ty, &norm, &mut solved);
+                values.push((i, val));
+            }
+            let final_args: Vec<Type> = solved
+                .into_iter()
+                .enumerate()
+                .map(|(i, opt)| {
+                    opt.ok_or_else(|| {
+                        invalid(
+                            span,
+                            format!(
+                                "cannot infer type argument for {} in {}",
+                                e.generics.params[i].name, e.name
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<_>>()?;
+            self.checker
+                .check_nominal_enum_instantiation(enum_id, &final_args, &self.env, span)?;
+            for ((_, val), raw_ty) in values.iter().zip(raw_types) {
+                let want = raw_ty.substitute_and_normalize(
+                    self.program(),
+                    &self.env.generics,
+                    &final_args,
+                );
+                self.expect(val.span, &val.ty, Some(&want))?;
+            }
+            let ty = Type::Enum(enum_id, final_args);
+            self.expect(span, &ty, expected)?;
+            return Ok(self.node(span, ty, C::Variant(VariantId::Enum(enum_id, vidx), values)));
+        }
         let (ty, id, payload, _) = self.variant_expr(constructor, expected)?;
-        expect(self.program(), span, &ty, expected)?;
+        self.expect(span, &ty, expected)?;
         let types = match payload {
             VariantPayload::Unit => Vec::new(),
             VariantPayload::Tuple(types) => types,
@@ -1190,13 +1694,35 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
-        let binding = self.lookup(callee)?;
+        // Peel off optional explicit specialization on the callee: `f[int](x)` or `x.m[int](y)`
+        let (inner_callee, explicit_fn_args) = match &callee.kind {
+            E::Specialize(inner, raw_args) => {
+                let types = self.resolve_explicit_type_args(raw_args)?;
+                (inner.as_ref(), Some(types))
+            }
+            E::Index(inner, raw_args) => {
+                // Distinguish `f[int](x)` / `x.m[int](y)` from indexing (indexing result isn't callable in Slice 2.1).
+                let is_type_spec = match &inner.kind {
+                    E::Field(_, _) => true,
+                    _ => self.lookup_decl(inner)?.is_some(),
+                };
+                if is_type_spec {
+                    let types = self.resolve_expr_type_args(raw_args)?;
+                    (inner.as_ref(), Some(types))
+                } else {
+                    (callee, None)
+                }
+            }
+            _ => (callee, None),
+        };
+
+        let binding = self.lookup(inner_callee)?;
         let (ty, kind) = match binding {
             Some(Binding::Declaration(id)) => {
                 let Declaration::Function(id) = self.checker.declarations[&id] else {
                     return Err(invalid(callee.span, "declaration is not a function"));
                 };
-                self.function_call(id, None, args, span)?
+                self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
             }
             _ => {
                 let positional = || {
@@ -1210,16 +1736,50 @@ impl Body<'_, '_> {
                         })
                         .collect::<Result<Vec<_>>>()
                 };
-                match &callee.kind {
+                match &inner_callee.kind {
                     E::Field(base, name) => {
-                        if let Some(owner) = self.nominal_expr(base)? {
-                            if let Some(id) = self.inherent(&owner, name, span)? {
-                                self.function_call(id, None, args, span)?
-                            } else {
-                                let mut expr =
-                                    self.construct_variant(callee, positional()?, expected)?;
-                                expr.span = span;
-                                return Ok(expr);
+                        if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
+                            match decl {
+                                Declaration::Trait(trait_id) => {
+                                    // Qualified trait method call: `Trait.method(x, ...)`
+                                    self.qualified_trait_call(
+                                        trait_id,
+                                        head_type_args,
+                                        name,
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        expected,
+                                        span,
+                                    )?
+                                }
+                                Declaration::Struct(_) | Declaration::Enum(_) => {
+                                    // Associated inherent function or enum variant constructor
+                                    if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
+                                        decl,
+                                        head_type_args.as_deref(),
+                                        name,
+                                        span,
+                                    )? {
+                                        self.function_call_with_impl_subst(
+                                            fn_id,
+                                            impl_subst,
+                                            None,
+                                            explicit_fn_args.as_deref(),
+                                            args,
+                                            expected,
+                                            span,
+                                        )?
+                                    } else {
+                                        let mut expr = self.construct_variant(
+                                            inner_callee,
+                                            positional()?,
+                                            expected,
+                                        )?;
+                                        expr.span = span;
+                                        return Ok(expr);
+                                    }
+                                }
+                                _ => return Err(invalid(callee.span, "unresolved callable")),
                             }
                         } else if let E::Name(target) = &base.kind
                             && self.lookup(base)?.is_none()
@@ -1229,11 +1789,35 @@ impl Body<'_, '_> {
                         {
                             self.convert(target, name == "try_from", &positional()?, span)?
                         } else {
+                            // Dot method call: Ch 1 order:
+                            // 1. Inherent method on receiver type
+                            // 2. Built-in method on built-in sequence/str/etc.
+                            // 3. In-scope trait / declared bound method
                             let base = self.expr(base, None)?;
-                            if let Some(id) = self.inherent(&base.ty, name, span)? {
-                                self.function_call(id, Some(base), args, span)?
+                            let recv_ty = self.normalize(&base.ty);
+                            if let Some((id, impl_subst)) = self.inherent(&recv_ty, name, span)? {
+                                self.function_call_with_impl_subst(
+                                    id,
+                                    impl_subst,
+                                    Some(base),
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?
+                            } else if let Some(res) =
+                                self.try_builtin_method(&base, name, &positional()?, span)?
+                            {
+                                res
                             } else {
-                                self.method(base, name, &positional()?, span)?
+                                self.dot_trait_method(
+                                    base,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?
                             }
                         }
                     }
@@ -1245,7 +1829,8 @@ impl Body<'_, '_> {
                         self.builtin(name, &positional()?, expected, span)?
                     }
                     E::Case(_) | E::Name(_) if binding.is_none() => {
-                        let mut expr = self.construct_variant(callee, positional()?, expected)?;
+                        let mut expr =
+                            self.construct_variant(inner_callee, positional()?, expected)?;
                         expr.span = span;
                         return Ok(expr);
                     }
@@ -1253,41 +1838,591 @@ impl Body<'_, '_> {
                 }
             }
         };
-        expect(self.program(), span, &ty, expected)?;
+        self.expect(span, &ty, expected)?;
+        if let C::Call(CallTarget::Function(..) | CallTarget::TraitMethod { .. }, args) = &kind {
+            self.checker.check_view_storage(&ty, &self.env, span)?;
+            for arg in args {
+                self.checker
+                    .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
+            }
+        }
         Ok(self.node(span, ty, kind))
     }
 
-    fn inherent(&self, ty: &Type, name: &str, span: Span) -> Result<Option<FnId>> {
-        let method = self
-            .program()
-            .functions
-            .iter()
-            .enumerate()
-            .find(|(_, f)| f.inherent_on.as_ref() == Some(ty) && f.name == name);
-        let Some((id, method)) = method else {
-            return Ok(None);
-        };
-        if !method.is_pub && self.checker.module(method.span.file) != self.checker.module(span.file)
-        {
-            return Err(invalid(span, format!("method {name} is private")));
+    fn find_inherent_assoc(
+        &self,
+        decl: Declaration,
+        explicit_type_args: Option<&[Type]>,
+        name: &str,
+        span: Span,
+    ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
+        for (idx, f) in self.program().functions.iter().enumerate() {
+            if f.name != name {
+                continue;
+            }
+            let Some(owner) = &f.inherent_on else {
+                continue;
+            };
+            let matches_owner = match (decl, owner) {
+                (Declaration::Struct(a), Type::Struct(b, _)) => a == *b,
+                (Declaration::Enum(a), Type::Enum(b, _)) => a == *b,
+                _ => false,
+            };
+            if !matches_owner {
+                continue;
+            }
+            let mut bindings = vec![None; f.impl_generic_count];
+            if let Some(args) = explicit_type_args {
+                let target = match decl {
+                    Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
+                    Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
+                    _ => unreachable!(),
+                };
+                if !unify_pattern(owner, &target, &mut bindings) {
+                    continue;
+                }
+            }
+            if !f.is_pub && self.checker.module(f.span.file) != self.checker.module(span.file) {
+                return Err(invalid(span, format!("method {name} is private")));
+            }
+            return Ok(Some((FnId(idx), bindings)));
         }
-        Ok(Some(FnId(id)))
+        Ok(None)
+    }
+
+    fn inherent(
+        &self,
+        ty: &Type,
+        name: &str,
+        span: Span,
+    ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
+        for (idx, f) in self.program().functions.iter().enumerate() {
+            if f.name != name {
+                continue;
+            }
+            let Some(owner) = &f.inherent_on else {
+                continue;
+            };
+            let mut bindings = vec![None; f.impl_generic_count];
+            if !unify_pattern(owner, ty, &mut bindings) {
+                continue;
+            }
+            // Check impl-level bounds if already solved.
+            if let Some(subst) = bindings.iter().cloned().collect::<Option<Vec<_>>>() {
+                let mut bounds_ok = true;
+                for (i, gp) in f.generics.params[..f.impl_generic_count].iter().enumerate() {
+                    for b in &gp.bounds {
+                        let sub_b =
+                            b.substitute_and_normalize(self.program(), &self.env.generics, &subst);
+                        if !subst[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
+                            bounds_ok = false;
+                            break;
+                        }
+                    }
+                    if !bounds_ok {
+                        break;
+                    }
+                }
+                if !bounds_ok {
+                    continue;
+                }
+            }
+            if !f.is_pub && self.checker.module(f.span.file) != self.checker.module(span.file) {
+                return Err(invalid(span, format!("method {name} is private")));
+            }
+            return Ok(Some((FnId(idx), bindings)));
+        }
+        Ok(None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn qualified_trait_call(
+        &mut self,
+        trait_id: TraitId,
+        explicit_trait_args: Option<Vec<Type>>,
+        method_name: &str,
+        explicit_fn_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        if trait_id == self.program().builtins.drop_trait && method_name == "drop" {
+            return Err(Diagnostic::invalid(
+                "V1011",
+                "Drop.drop cannot be called directly; use drop(take x)",
+            )
+            .at(span));
+        }
+        let tr = self.program().traits[trait_id.0].clone();
+        let Some(method_index) = tr.methods.iter().position(|m| m.name == method_name) else {
+            return Err(invalid(
+                span,
+                format!("trait {} has no method {method_name}", tr.name),
+            ));
+        };
+        let tm = tr.methods[method_index].clone();
+        let trait_arity = tr.generics.params.len();
+        let fn_arity = tm.generics.params.len();
+        // Substitution slots: [Self, trait_args..., fn_args...]
+        let total = 1 + trait_arity + fn_arity;
+        let mut solved: Vec<Option<Type>> = vec![None; total];
+        if let Some(targs) = explicit_trait_args {
+            if targs.len() != trait_arity {
+                return Err(invalid(
+                    span,
+                    format!("trait {} expects {trait_arity} type arguments", tr.name),
+                ));
+            }
+            for (i, t) in targs.into_iter().enumerate() {
+                solved[1 + i] = Some(t);
+            }
+        }
+        if let Some(fargs) = explicit_fn_args {
+            if fargs.len() != fn_arity {
+                return Err(invalid(
+                    span,
+                    format!("method {method_name} expects {fn_arity} type arguments"),
+                ));
+            }
+            for (i, t) in fargs.iter().enumerate() {
+                solved[1 + trait_arity + i] = Some(t.clone());
+            }
+        }
+        if tm.params.len() != args.len() {
+            return Err(invalid(span, "incorrect number of arguments"));
+        }
+        // Ch 1: Qualified call treats ALL parameters (including `self`) as written arguments!
+        let mut checked = Vec::with_capacity(args.len());
+        let mut used = BTreeSet::new();
+        for (pos, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(name) => tm
+                    .params
+                    .iter()
+                    .position(|p| &p.name == name)
+                    .ok_or_else(|| {
+                        invalid(arg.value.span, format!("unknown parameter label {name}"))
+                    })?,
+                None => pos,
+            };
+            if !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            let p = &tm.params[index];
+            let hint = partial_subst(&p.ty, &solved);
+            let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
+            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
+            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
+            checked.push(checked_arg);
+        }
+        let call_ret_template = match &tm.result_header_err {
+            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
+            None => tm.return_ty.clone(),
+        };
+        if let Some(exp) = expected {
+            let norm_exp = self.normalize(exp);
+            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
+        }
+        let full_subst: Vec<Type> = solved
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                opt.ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot infer type argument #{i} for {}.{}",
+                            tr.name, tm.name
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<_>>()?;
+        let receiver_ty = full_subst[0].clone();
+        let trait_args = full_subst[1..1 + trait_arity].to_vec();
+        let fn_args = full_subst[1 + trait_arity..].to_vec();
+
+        // Check receiver implements Trait[trait_args].
+        let trait_ref = TraitRef {
+            trait_id,
+            args: trait_args.clone(),
+        };
+        if !receiver_ty.implements_trait(self.program(), &self.env.generics, &trait_ref) {
+            return Err(invalid(
+                span,
+                format!(
+                    "type {} does not implement {}",
+                    receiver_ty.display_in(self.program(), &self.env.generics),
+                    trait_ref.display_in(self.program(), &self.env.generics)
+                ),
+            ));
+        }
+        self.check_method_bounds(&tm.generics, &fn_args, &full_subst, span)?;
+        // Re-verify all argument types against substituted & normalized param types.
+        for checked_arg in &checked {
+            let want = tm.params[checked_arg.parameter]
+                .ty
+                .substitute_and_normalize(self.program(), &self.env.generics, &full_subst);
+            self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
+        }
+        let ret_ty = call_ret_template.substitute_and_normalize(
+            self.program(),
+            &self.env.generics,
+            &full_subst,
+        );
+        Ok((
+            ret_ty,
+            C::Call(
+                CallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                    receiver_ty,
+                    trait_args,
+                    fn_args,
+                },
+                checked,
+            ),
+        ))
+    }
+
+    fn dot_trait_method(
+        &mut self,
+        mut base: CheckedExpr,
+        name: &str,
+        explicit_fn_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let recv_ty = self.normalize(&base.ty);
+        let mut candidates: Vec<(TraitRef, usize)> = Vec::new();
+
+        if matches!(recv_ty, Type::Param(_) | Type::AssocProj { .. }) {
+            // CHECK-ONCE GENERICS: ONLY declared bounds (and supertraits) on this generic param!
+            for tr in collect_bound_traits(self.program(), &self.env.generics, &recv_ty) {
+                if let Some(m_idx) = self.program().traits[tr.trait_id.0]
+                    .methods
+                    .iter()
+                    .position(|m| m.name == name)
+                    && !candidates.iter().any(|(c, _)| c == &tr)
+                {
+                    candidates.push((tr, m_idx));
+                }
+            }
+        } else {
+            // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
+            let in_scope = self.checker.traits_in_scope(span.file);
+            let mut checked_traits = BTreeSet::new();
+            let mut queue: Vec<TraitId> = in_scope;
+            while let Some(tid) = queue.pop() {
+                if !checked_traits.insert(tid) {
+                    continue;
+                }
+                let tr_def = &self.program().traits[tid.0];
+                // Check if `recv_ty` implements `tid` (either with 0 args or via matching impl).
+                let matched_refs: Vec<TraitRef> = if tr_def.generics.params.is_empty() {
+                    let tr = TraitRef {
+                        trait_id: tid,
+                        args: Vec::new(),
+                    };
+                    if recv_ty.implements_trait(self.program(), &self.env.generics, &tr) {
+                        vec![tr]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    self.program()
+                        .impls
+                        .iter()
+                        .filter_map(|imp| {
+                            if imp.trait_ref.trait_id != tid {
+                                return None;
+                            }
+                            let mut bindings = vec![None; imp.generics.params.len()];
+                            if !unify_pattern(&imp.target_ty, &recv_ty, &mut bindings) {
+                                return None;
+                            }
+                            let subst: Vec<Type> = bindings.into_iter().collect::<Option<_>>()?;
+                            let tr = imp.trait_ref.substitute_and_normalize(
+                                self.program(),
+                                &self.env.generics,
+                                &subst,
+                            );
+                            if recv_ty.implements_trait(self.program(), &self.env.generics, &tr) {
+                                Some(tr)
+                            } else {
+                                None
+                            }
+                        })
+                        .collect()
+                };
+                for tr in matched_refs {
+                    if let Some(m_idx) = self.program().traits[tid.0]
+                        .methods
+                        .iter()
+                        .position(|m| m.name == name)
+                        && !candidates.iter().any(|(c, _)| c == &tr)
+                    {
+                        candidates.push((tr.clone(), m_idx));
+                    }
+                    // Supertraits of an implemented in-scope trait are also reachable.
+                    for sup in &self.program().traits[tid.0].supertraits {
+                        queue.push(sup.trait_id);
+                    }
+                }
+            }
+        }
+
+        if candidates.is_empty() {
+            if name == "drop" {
+                return Err(Diagnostic::invalid(
+                    "V1011",
+                    "Drop.drop cannot be called directly; use drop(take x)",
+                )
+                .at(span));
+            }
+            return Err(invalid(
+                span,
+                format!(
+                    "unknown method {name} for {}",
+                    recv_ty.display_in(self.program(), &self.env.generics)
+                ),
+            ));
+        }
+        if candidates.len() > 1 {
+            return Err(invalid(
+                span,
+                format!("ambiguous trait method {name}; qualify with Trait.{name}(...)"),
+            ));
+        }
+        let (trait_ref, method_index) = candidates.pop().unwrap();
+        if trait_ref.trait_id == self.program().builtins.drop_trait {
+            return Err(Diagnostic::invalid(
+                "V1011",
+                "Drop.drop cannot be called directly; use drop(take x)",
+            )
+            .at(span));
+        }
+
+        let tr = self.program().traits[trait_ref.trait_id.0].clone();
+        let tm = tr.methods[method_index].clone();
+        let trait_arity = tr.generics.params.len();
+        let fn_arity = tm.generics.params.len();
+        let mut solved: Vec<Option<Type>> = vec![None; 1 + trait_arity + fn_arity];
+        solved[0] = Some(recv_ty.clone());
+        for (i, a) in trait_ref.args.iter().enumerate() {
+            solved[1 + i] = Some(a.clone());
+        }
+        if let Some(fargs) = explicit_fn_args {
+            if fargs.len() != fn_arity {
+                return Err(invalid(
+                    span,
+                    format!("method {name} expects {fn_arity} type arguments"),
+                ));
+            }
+            for (i, t) in fargs.iter().enumerate() {
+                solved[1 + trait_arity + i] = Some(t.clone());
+            }
+        }
+
+        let self_param = tm
+            .params
+            .first()
+            .filter(|p| p.name == "self")
+            .ok_or_else(|| invalid(span, "associated trait function requires Trait.name(...)"))?;
+        let self_acq = match self_param.intent {
+            ParamIntent::Read => Acquisition::Read,
+            ParamIntent::Mut => {
+                self.writable_expr(&base)?;
+                Acquisition::Mut
+            }
+            ParamIntent::Take if self.is_copy(&base.ty) => Acquisition::Copy,
+            ParamIntent::Take => {
+                base = self.own(base)?;
+                Acquisition::Move
+            }
+        };
+        if tm.params.len() != args.len() + 1 {
+            return Err(invalid(span, "incorrect number of arguments"));
+        }
+        let mut checked = vec![CheckedArgument {
+            parameter: 0,
+            acquisition: self_acq,
+            value: base,
+        }];
+        let mut used = BTreeSet::from([0]);
+        for (pos, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(label) => {
+                    tm.params
+                        .iter()
+                        .position(|p| &p.name == label)
+                        .ok_or_else(|| {
+                            invalid(arg.value.span, format!("unknown parameter label {label}"))
+                        })?
+                }
+                None => pos + 1,
+            };
+            if !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            let p = &tm.params[index];
+            let hint = partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved);
+            let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
+            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
+            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
+            checked.push(checked_arg);
+        }
+        let call_ret_template = match &tm.result_header_err {
+            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
+            None => tm.return_ty.clone(),
+        };
+        if let Some(exp) = expected {
+            let norm_exp = self.normalize(exp);
+            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
+        }
+        let full_subst: Vec<Type> = solved
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                opt.ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot infer type argument #{i} for {}.{}",
+                            tr.name, tm.name
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<_>>()?;
+        let fn_args = full_subst[1 + trait_arity..].to_vec();
+        self.check_method_bounds(&tm.generics, &fn_args, &full_subst, span)?;
+        for checked_arg in checked.iter().skip(1) {
+            let want = tm.params[checked_arg.parameter]
+                .ty
+                .substitute_and_normalize(self.program(), &self.env.generics, &full_subst);
+            self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
+        }
+        let ret_ty = call_ret_template.substitute_and_normalize(
+            self.program(),
+            &self.env.generics,
+            &full_subst,
+        );
+        Ok((
+            ret_ty,
+            C::Call(
+                CallTarget::TraitMethod {
+                    trait_id: trait_ref.trait_id,
+                    method_index,
+                    receiver_ty: recv_ty,
+                    trait_args: trait_ref.args,
+                    fn_args,
+                },
+                checked,
+            ),
+        ))
+    }
+
+    fn check_method_bounds(
+        &self,
+        generics: &GenericParams,
+        fn_args: &[Type],
+        subst: &[Type],
+        span: Span,
+    ) -> Result<()> {
+        let program = self.program();
+        let env = &self.env.generics;
+        let check = |ty: &Type, bounds: &[TraitRef]| {
+            for bound in bounds {
+                let bound = bound.substitute_and_normalize(program, env, subst);
+                if !ty.implements_trait(program, env, &bound) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            ty.display_in(program, env),
+                            bound.display_in(program, env),
+                        ),
+                    ));
+                }
+            }
+            Ok(())
+        };
+        for (param, arg) in generics.params.iter().zip(fn_args) {
+            check(arg, &param.bounds)?;
+        }
+        for (ty, bounds) in &generics.predicates {
+            check(&ty.substitute_and_normalize(program, env, subst), bounds)?;
+        }
+        Ok(())
     }
 
     fn function_call(
         &mut self,
         id: FnId,
         receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
         args: &[ast::Argument],
+        expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
-        let f = &self.program().functions[id.0];
-        let ty = f.call_type();
-        let params = f.params.clone();
+        let impl_count = self.program().functions[id.0].impl_generic_count;
+        self.function_call_with_impl_subst(
+            id,
+            vec![None; impl_count],
+            receiver,
+            explicit_type_args,
+            args,
+            expected,
+            span,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn function_call_with_impl_subst(
+        &mut self,
+        id: FnId,
+        impl_bindings: Vec<Option<Type>>,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let f = self.program().functions[id.0].clone();
+        let total_generics = f.generics.params.len();
+        let mut solved: Vec<Option<Type>> = vec![None; total_generics];
+        for (i, b) in impl_bindings.into_iter().enumerate() {
+            if i < total_generics {
+                solved[i] = b;
+            }
+        }
+        if let Some(explicit) = explicit_type_args {
+            let own_explicit_indices: Vec<usize> = (f.impl_generic_count..total_generics)
+                .filter(|&i| !f.generics.params[i].implicit)
+                .collect();
+            if explicit.len() != own_explicit_indices.len() {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "{} expects {} explicit type arguments, found {}",
+                        f.name,
+                        own_explicit_indices.len(),
+                        explicit.len()
+                    ),
+                ));
+            }
+            for (slot, ty) in own_explicit_indices.into_iter().zip(explicit) {
+                solved[slot] = Some(ty.clone());
+            }
+        }
+
         let mut checked = Vec::new();
         let mut used = BTreeSet::new();
         if let Some(mut value) = receiver {
-            let param = params
+            let param = f
+                .params
                 .first()
                 .filter(|p| p.name == "self")
                 .ok_or_else(|| invalid(span, "associated function requires a type name"))?;
@@ -1297,12 +2432,14 @@ impl Body<'_, '_> {
                     self.writable_expr(&value)?;
                     Acquisition::Mut
                 }
-                ParamIntent::Take if value.ty.is_copy(self.program()) => Acquisition::Copy,
+                ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
                 ParamIntent::Take => {
                     value = self.own(value)?;
                     Acquisition::Move
                 }
             };
+            let norm = self.normalize(&value.ty);
+            unify_pattern(&param.ty, &norm, &mut solved);
             checked.push(CheckedArgument {
                 parameter: 0,
                 acquisition,
@@ -1311,23 +2448,150 @@ impl Body<'_, '_> {
             used.insert(0);
         }
         let offset = checked.len();
-        if params.len() != args.len() + offset {
+        if f.params.len() != args.len() + offset {
             return Err(invalid(span, "incorrect number of arguments"));
         }
         for (position, arg) in args.iter().enumerate() {
             let index = match &arg.name {
-                Some(name) => params.iter().position(|p| &p.name == name).ok_or_else(|| {
-                    invalid(arg.value.span, format!("unknown parameter label {name}"))
-                })?,
+                Some(name) => f
+                    .params
+                    .iter()
+                    .position(|p| &p.name == name)
+                    .ok_or_else(|| {
+                        invalid(arg.value.span, format!("unknown parameter label {name}"))
+                    })?,
                 None => position + offset,
             };
             if !used.insert(index) {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
-            let p = &params[index];
-            checked.push(self.argument(&arg.value, index, p.intent, Some(&p.ty))?);
+            let p = &f.params[index];
+            let hint = partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved);
+            let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
+            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
+            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
+            // If hint was None (generic param) and array->span coercion applies now that we know p.ty:
+            if hint.is_none()
+                && let Some(sub_p) =
+                    partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved)
+            {
+                match (p.intent, &sub_p, &checked_arg.value.ty) {
+                    (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. })
+                        if elem == want =>
+                    {
+                        checked_arg.acquisition = Acquisition::Span;
+                    }
+                    (ParamIntent::Mut, Type::MutSpan(want), Type::Array { elem, .. })
+                        if elem == want =>
+                    {
+                        checked_arg.acquisition = Acquisition::MutSpan;
+                    }
+                    _ => {}
+                }
+            }
+            checked.push(checked_arg);
         }
-        Ok((ty, C::Call(CallTarget::Function(id), checked)))
+        let call_ret_template = f.call_type();
+        if let Some(exp) = expected {
+            let norm_exp = self.normalize(exp);
+            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
+        }
+        let type_args: Vec<Type> = solved
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                opt.ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot infer type argument for {} in call to {}",
+                            f.generics.params[i].name, f.name
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<_>>()?;
+
+        // Verify all declared generic bounds & where predicates on `f`.
+        for (i, gp) in f.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+                if !type_args[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            type_args[i].display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        for (pred_ty, bounds) in &f.generics.predicates {
+            let sub_ty =
+                pred_ty.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+            for bound in bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+                if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            sub_ty.display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        // Re-verify all arguments against substituted & normalized param types.
+        for checked_arg in checked.iter().skip(offset) {
+            let want = f.params[checked_arg.parameter].ty.substitute_and_normalize(
+                self.program(),
+                &self.env.generics,
+                &type_args,
+            );
+            self.verify_arg_type(checked_arg, f.params[checked_arg.parameter].intent, &want)?;
+        }
+        let ret_ty = call_ret_template.substitute_and_normalize(
+            self.program(),
+            &self.env.generics,
+            &type_args,
+        );
+        Ok((
+            ret_ty,
+            C::Call(CallTarget::Function(id, type_args), checked),
+        ))
+    }
+
+    fn verify_arg_type(
+        &self,
+        arg: &CheckedArgument,
+        intent: ParamIntent,
+        want: &Type,
+    ) -> Result<()> {
+        let coerced = match (intent, want, &arg.value.ty) {
+            (ParamIntent::Read, Type::Span(w), Type::Array { elem, .. })
+                if self.normalize(elem) == self.normalize(w)
+                    && arg.acquisition == Acquisition::Span =>
+            {
+                true
+            }
+            (ParamIntent::Mut, Type::MutSpan(w), Type::Array { elem, .. })
+                if self.normalize(elem) == self.normalize(w)
+                    && arg.acquisition == Acquisition::MutSpan =>
+            {
+                true
+            }
+            _ => false,
+        };
+        if !coerced {
+            self.expect(arg.value.span, &arg.value.ty, Some(want))?;
+        }
+        Ok(())
     }
 
     fn argument(
@@ -1368,19 +2632,19 @@ impl Body<'_, '_> {
         let mut value = self.expr(source, hint)?;
         let coercion = match (intent, expected, &value.ty) {
             (ParamIntent::Read, Some(Type::Span(want)), Type::Array { elem, .. })
-                if elem == want =>
+                if self.normalize(elem) == self.normalize(want) =>
             {
                 Some(Acquisition::Span)
             }
             (ParamIntent::Mut, Some(Type::MutSpan(want)), Type::Array { elem, .. })
-                if elem == want =>
+                if self.normalize(elem) == self.normalize(want) =>
             {
                 Some(Acquisition::MutSpan)
             }
             _ => None,
         };
         if coercion.is_none() {
-            expect(self.program(), source.span, &value.ty, expected)?;
+            self.expect(source.span, &value.ty, expected)?;
         }
         let acquisition = match intent {
             ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
@@ -1391,7 +2655,7 @@ impl Body<'_, '_> {
                 self.writable(place)?;
                 coercion.unwrap_or(Acquisition::Mut)
             }
-            ParamIntent::Take if value.ty.is_copy(self.program()) => Acquisition::Copy,
+            ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
             ParamIntent::Take => {
                 if value.place().is_some() && written != Some(ParamIntent::Take) {
                     return Err(Diagnostic::invalid(
@@ -1495,13 +2759,13 @@ impl Body<'_, '_> {
         ))
     }
 
-    fn method(
+    fn try_builtin_method(
         &mut self,
-        base: CheckedExpr,
+        base: &CheckedExpr,
         name: &str,
         args: &[&ast::Expr],
         span: Span,
-    ) -> Result<(Type, C)> {
+    ) -> Result<Option<(Type, C)>> {
         let elem = base.ty.element();
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
@@ -1541,7 +2805,7 @@ impl Body<'_, '_> {
             ),
             "get" if sequence => {
                 let elem = elem.cloned().unwrap_or(Type::U8);
-                if !elem.is_copy(self.program()) {
+                if !self.is_copy(&elem) {
                     return Err(invalid(span, "get requires a Copy element"));
                 }
                 (
@@ -1588,14 +2852,14 @@ impl Body<'_, '_> {
                 )
             }
             _ if elem == Some(&Type::U8) && matches!(base.ty, Type::Span(_) | Type::MutSpan(_)) => {
-                let (name, fallible) = name
+                let (stripped, fallible) = name
                     .strip_prefix("try_")
                     .map_or((name, false), |name| (name, true));
-                let (width, scalar) = match name {
+                let (width, scalar) = match stripped {
                     "read_u16_be" | "read_u16_le" => (2, Type::U16),
                     "read_u32_be" | "read_u32_le" => (4, Type::U32),
                     "read_u64_be" | "read_u64_le" => (8, Type::U64),
-                    _ => return Err(invalid(span, format!("unknown method {name}"))),
+                    _ => return Ok(None),
                 };
                 let ty = if fallible {
                     Type::result(scalar, Type::SliceError)
@@ -1605,7 +2869,7 @@ impl Body<'_, '_> {
                 (
                     BuiltinOp::ReadEndian {
                         width,
-                        little: name.ends_with("_le"),
+                        little: stripped.ends_with("_le"),
                         fallible,
                     },
                     ty,
@@ -1613,30 +2877,132 @@ impl Body<'_, '_> {
                     Some(&Type::Int),
                 )
             }
-            _ => {
-                return Err(invalid(
-                    span,
-                    format!(
-                        "unknown method {name} for {}",
-                        base.ty.display_name(self.program())
-                    ),
-                ));
-            }
+            _ => return Ok(None),
         };
         if matches!(access, Acquisition::Mut | Acquisition::MutSpan) {
-            self.writable_expr(&base)?;
+            self.writable_expr(base)?;
         }
         let mut values = vec![CheckedArgument {
             parameter: 0,
             acquisition: access,
-            value: base,
+            value: base.clone(),
         }];
         match (parameter, args) {
             (None, []) => {}
             (Some(ty), [arg]) => values.push(self.argument(arg, 1, ParamIntent::Read, Some(ty))?),
             _ => return Err(invalid(span, "incorrect method arity")),
         }
-        Ok((ty, C::Call(CallTarget::Builtin(op), values)))
+        Ok(Some((ty, C::Call(CallTarget::Builtin(op), values))))
+    }
+}
+
+fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
+    if solved.is_empty() {
+        return Some(ty.clone());
+    }
+    match ty {
+        Type::Param(i) => solved.get(*i).and_then(Clone::clone),
+        Type::Array { elem, len } => Some(Type::Array {
+            elem: Box::new(partial_subst(elem, solved)?),
+            len: *len,
+        }),
+        Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
+        Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
+        Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
+        Type::Option(elem) => Some(Type::Option(Box::new(partial_subst(elem, solved)?))),
+        Type::Result { ok, err } => Some(Type::result(
+            partial_subst(ok, solved)?,
+            partial_subst(err, solved)?,
+        )),
+        Type::Tuple(items) => Some(Type::Tuple(
+            items
+                .iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Struct(id, args) => Some(Type::Struct(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Enum(id, args) => Some(Type::Enum(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::AssocProj {
+            base,
+            trait_ref,
+            assoc,
+        } => Some(Type::AssocProj {
+            base: Box::new(partial_subst(base, solved)?),
+            trait_ref: TraitRef {
+                trait_id: trait_ref.trait_id,
+                args: trait_ref
+                    .args
+                    .iter()
+                    .map(|ty| partial_subst(ty, solved))
+                    .collect::<Option<_>>()?,
+            },
+            assoc: assoc.clone(),
+        }),
+        _ => Some(ty.clone()),
+    }
+}
+
+fn partial_subst_and_norm(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+    solved: &[Option<Type>],
+) -> Option<Type> {
+    partial_subst(ty, solved).map(|t| t.normalize(program, env))
+}
+
+fn unify_arg_with_coercion(
+    param_ty: &Type,
+    arg_ty: &Type,
+    intent: ParamIntent,
+    solved: &mut [Option<Type>],
+) {
+    if !unify_pattern(param_ty, arg_ty, solved) {
+        match (intent, param_ty, arg_ty) {
+            (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. })
+            | (ParamIntent::Mut, Type::MutSpan(want), Type::Array { elem, .. }) => {
+                unify_pattern(want, elem, solved);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn substitute_payload(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    payload: &VariantPayload,
+    args: &[Type],
+) -> VariantPayload {
+    match payload {
+        VariantPayload::Unit => VariantPayload::Unit,
+        VariantPayload::Tuple(types) => VariantPayload::Tuple(
+            types
+                .iter()
+                .map(|t| t.substitute_and_normalize(program, env, args))
+                .collect(),
+        ),
+        VariantPayload::Record(fields) => VariantPayload::Record(
+            fields
+                .iter()
+                .map(|f| CheckedField {
+                    name: f.name.clone(),
+                    is_pub: f.is_pub,
+                    ty: f.ty.substitute_and_normalize(program, env, args),
+                    span: f.span,
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -1680,13 +3046,14 @@ impl Body<'_, '_> {
         mutable: bool,
         names: &mut BTreeSet<String>,
     ) -> Result<CheckedPattern> {
+        let ty = self.normalize(ty);
         let span = pattern.span;
         let kind = match &pattern.kind {
             P::Wildcard => Pat::Wildcard,
             P::Literal(lit) | P::Negative(lit) => {
                 let (actual, val) =
-                    literal(lit, Some(ty), matches!(pattern.kind, P::Negative(_)), span)?;
-                expect(self.program(), span, &actual, Some(ty))?;
+                    literal(lit, Some(&ty), matches!(pattern.kind, P::Negative(_)), span)?;
+                self.expect(span, &actual, Some(&ty))?;
                 Pat::Literal(val)
             }
             P::Path {
@@ -1704,7 +3071,7 @@ impl Body<'_, '_> {
                     P::Constructor(head, args) => (head.as_ref(), args.as_slice()),
                     _ => (pattern, &[][..]),
                 };
-                let (_, variant, payload, _) = self.pattern_variant(head, ty)?;
+                let (_, variant, payload, _) = self.pattern_variant(head, &ty)?;
                 let types = match payload {
                     VariantPayload::Unit => Vec::new(),
                     VariantPayload::Tuple(types) => types,
@@ -1722,22 +3089,26 @@ impl Body<'_, '_> {
                 Pat::Variant(variant, parts)
             }
             P::Tuple(parts) => {
-                let Type::Tuple(types) = ty else {
-                    return Err(invalid(span, "tuple pattern requires a tuple"));
-                };
-                if parts.len() != types.len() {
-                    return Err(invalid(span, "incorrect tuple pattern arity"));
+                if parts.is_empty() && ty == Type::Void {
+                    Pat::Wildcard
+                } else {
+                    let Type::Tuple(types) = &ty else {
+                        return Err(invalid(span, "tuple pattern requires a tuple"));
+                    };
+                    if parts.len() != types.len() {
+                        return Err(invalid(span, "incorrect tuple pattern arity"));
+                    }
+                    Pat::Tuple(
+                        parts
+                            .iter()
+                            .zip(types)
+                            .map(|(part, ty)| self.pattern_inner(part, ty, mutable, names))
+                            .collect::<Result<_>>()?,
+                    )
                 }
-                Pat::Tuple(
-                    parts
-                        .iter()
-                        .zip(types)
-                        .map(|(part, ty)| self.pattern_inner(part, ty, mutable, names))
-                        .collect::<Result<_>>()?,
-                )
             }
             P::Record(head, parts) => {
-                let (fields, owner, variant) = if let Type::Struct(id) = ty {
+                let (fields, owner, variant) = if let Type::Struct(id, args) = &ty {
                     let P::Path {
                         contextual: false,
                         names: path,
@@ -1745,20 +3116,36 @@ impl Body<'_, '_> {
                     else {
                         return Err(invalid(head.span, "expected a struct name"));
                     };
-                    let binding = self
-                        .checker
-                        .lookup(head.span, path.iter().map(String::as_str))?;
-                    if !matches!(binding, Some(Binding::Declaration(decl)) if matches!(self.checker.declarations[&decl], Declaration::Struct(found) if found == *id))
-                    {
-                        return Err(invalid(
-                            head.span,
-                            "record pattern names a different struct",
-                        ));
+                    let names_ref: Vec<&str> = path.iter().map(String::as_str).collect();
+                    let matches_self = names_ref.as_slice() == ["Self"]
+                        && matches!(&self.env.self_ty, Some(Type::Struct(sid, _)) if sid == id);
+                    if !matches_self {
+                        let decl = self.checker.lookup_decl(head.span, &names_ref)?;
+                        if !matches!(decl, Some(Declaration::Struct(found)) if found == *id) {
+                            return Err(invalid(
+                                head.span,
+                                "record pattern names a different struct",
+                            ));
+                        }
                     }
                     let s = &self.program().structs[id.0];
-                    (s.fields.clone(), s.span, None)
+                    let fields: Vec<CheckedField> = s
+                        .fields
+                        .iter()
+                        .map(|f| CheckedField {
+                            name: f.name.clone(),
+                            is_pub: f.is_pub,
+                            ty: f.ty.substitute_and_normalize(
+                                self.program(),
+                                &self.env.generics,
+                                args,
+                            ),
+                            span: f.span,
+                        })
+                        .collect();
+                    (fields, s.span, None)
                 } else {
-                    let (_, variant, payload, owner) = self.pattern_variant(head, ty)?;
+                    let (_, variant, payload, owner) = self.pattern_variant(head, &ty)?;
                     let VariantPayload::Record(fields) = payload else {
                         return Err(invalid(span, "expected a record payload"));
                     };
@@ -1784,19 +3171,15 @@ impl Body<'_, '_> {
                 if !rest && fields.len() != values.len() {
                     return Err(invalid(span, "record pattern needs every field or .."));
                 }
-                match (ty, variant) {
-                    (Type::Struct(id), _) => Pat::Record(*id, values),
+                match (&ty, variant) {
+                    (Type::Struct(id, _), _) => Pat::Record(*id, values),
                     (_, Some(id)) => Pat::Variant(id, values),
                     _ => unreachable!(),
                 }
             }
             _ => return Err(unsupported(span, "pattern")),
         };
-        Ok(CheckedPattern {
-            ty: ty.clone(),
-            span,
-            kind,
-        })
+        Ok(CheckedPattern { ty, span, kind })
     }
 
     fn pattern_variant(
@@ -1809,22 +3192,32 @@ impl Body<'_, '_> {
         };
         let (name, prefix) = names.split_last().unwrap();
         if !*contextual && !prefix.is_empty() {
-            let Some(Binding::Declaration(id)) = self
-                .checker
-                .lookup(head.span, prefix.iter().map(String::as_str))?
-            else {
-                return Err(invalid(head.span, "unknown enum in pattern"));
-            };
-            if !matches!((self.checker.declarations[&id], expected), (Declaration::Enum(id), Type::Enum(want)) if id == *want)
-            {
-                return Err(invalid(head.span, "pattern names a different enum"));
+            let prefix_refs: Vec<&str> = prefix.iter().map(String::as_str).collect();
+            let matches_self = prefix_refs.as_slice() == ["Self"]
+                && matches!(
+                    (&self.env.self_ty, expected),
+                    (Some(Type::Enum(a, _)), Type::Enum(b, _)) if a == b
+                );
+            if !matches_self {
+                let Some(decl) = self.checker.lookup_decl(head.span, &prefix_refs)? else {
+                    return Err(invalid(head.span, "unknown enum in pattern"));
+                };
+                if !matches!((decl, expected), (Declaration::Enum(id), Type::Enum(want, _)) if id == *want)
+                {
+                    return Err(invalid(head.span, "pattern names a different enum"));
+                }
             }
         }
         self.variant(Some(expected), name, head.span)
     }
 
     fn irrefutable(&self, pattern: &CheckedPattern) -> bool {
-        covered(self.program(), &[&pattern.ty], &[vec![Some(pattern)]])
+        covered(
+            self.program(),
+            &self.env.generics,
+            std::slice::from_ref(&pattern.ty),
+            &[vec![Some(pattern)]],
+        )
     }
 
     fn exhaustive(&self, ty: &Type, arms: &[CheckedArm], span: Span) -> Result<()> {
@@ -1833,7 +3226,12 @@ impl Body<'_, '_> {
             .filter(|arm| arm.guard.is_none())
             .map(|arm| vec![Some(&arm.pattern)])
             .collect();
-        if covered(self.program(), &[ty], &rows) {
+        if covered(
+            self.program(),
+            &self.env.generics,
+            std::slice::from_ref(ty),
+            &rows,
+        ) {
             Ok(())
         } else {
             Err(invalid(span, "non-exhaustive match"))
@@ -1850,7 +3248,8 @@ enum Constructor {
 
 fn covered(
     program: &CheckedProgram,
-    types: &[&Type],
+    env: &GenericParams,
+    types: &[Type],
     rows: &[Vec<Option<&CheckedPattern>>],
 ) -> bool {
     if rows.is_empty() {
@@ -1865,31 +3264,38 @@ fn covered(
     let Some((first, rest)) = types.split_first() else {
         return true;
     };
-    let variants = match first {
+    let variants = match first.normalize(program, env) {
         Type::Option(ty) => vec![
             (Constructor::Variant(VariantId::None), vec![]),
-            (Constructor::Variant(VariantId::Some), vec![ty.as_ref()]),
+            (Constructor::Variant(VariantId::Some), vec![*ty]),
         ],
         Type::Result { ok, err } => vec![
-            (Constructor::Variant(VariantId::Ok), vec![ok.as_ref()]),
-            (Constructor::Variant(VariantId::Err), vec![err.as_ref()]),
+            (Constructor::Variant(VariantId::Ok), vec![*ok]),
+            (Constructor::Variant(VariantId::Err), vec![*err]),
         ],
-        Type::Enum(id) => program.enums[id.0]
+        Type::Enum(id, args) => program.enums[id.0]
             .variants
             .iter()
             .enumerate()
             .map(|(i, v)| {
-                (
-                    Constructor::Variant(VariantId::Enum(*id, i)),
-                    payload_types(&v.payload),
-                )
+                let payload = substitute_payload(program, env, &v.payload, &args);
+                let field_types = match payload {
+                    VariantPayload::Unit => Vec::new(),
+                    VariantPayload::Tuple(ts) => ts,
+                    VariantPayload::Record(fs) => fs.into_iter().map(|f| f.ty).collect(),
+                };
+                (Constructor::Variant(VariantId::Enum(id, i)), field_types)
             })
             .collect(),
-        Type::Struct(id) => vec![(
+        Type::Struct(id, args) => vec![(
             Constructor::Product,
-            program.structs[id.0].fields.iter().map(|f| &f.ty).collect(),
+            program.structs[id.0]
+                .fields
+                .iter()
+                .map(|f| f.ty.substitute_and_normalize(program, env, &args))
+                .collect(),
         )],
-        Type::Tuple(types) => vec![(Constructor::Product, types.iter().collect())],
+        Type::Tuple(types) => vec![(Constructor::Product, types)],
         Type::Bool => vec![
             (Constructor::Bool(false), vec![]),
             (Constructor::Bool(true), vec![]),
@@ -1901,7 +3307,7 @@ fn covered(
                 .filter(|row| wildcard(row[0]))
                 .map(|row| row[1..].to_vec())
                 .collect();
-            return !rows.is_empty() && covered(program, rest, &rows);
+            return !rows.is_empty() && covered(program, env, rest, &rows);
         }
     };
     variants.into_iter().all(|(tag, mut fields)| {
@@ -1937,7 +3343,7 @@ fn covered(
             })
             .collect();
         fields.extend_from_slice(rest);
-        covered(program, &fields, &rows)
+        covered(program, env, &fields, &rows)
     })
 }
 

@@ -1,0 +1,1221 @@
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn temp() -> TempDir {
+    TempDir::new(&std::env::temp_dir()).unwrap()
+}
+
+fn write(root: &Path, path: &str, text: &str) -> PathBuf {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn expect_ok(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "expected success, got {}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn expect_reject(name: &str, source: &str, code: &str, needle: &str) {
+    let dir = temp();
+    write(dir.path(), "main.vro", source);
+    let out = vero(dir.path(), &["check", "main.vro"]);
+    assert!(
+        !out.status.success(),
+        "{name}: expected check failure, but succeeded"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(code) && stderr.contains(needle),
+        "{name}: expected ({code}, {needle:?}), got:\n{stderr}"
+    );
+}
+
+#[test]
+fn check_once_generics_reject_undeclared_methods_and_copies() {
+    // 1. Calling a method NOT in the declared bound rejects even when never called.
+    expect_reject(
+        "undeclared method on uncalled generic",
+        r#"
+struct Widget { v: int }
+impl Widget {
+    fn ping(self) -> int { self.v }
+}
+fn bad[T](x: T) -> int {
+    x.ping()
+}
+fn main() {}
+"#,
+        "V1010",
+        "unknown method ping",
+    );
+
+    // 2. Calling a method NOT in the declared bound rejects even when only called with a type that has it.
+    expect_reject(
+        "undeclared method on called generic",
+        r#"
+struct Widget { v: int }
+impl Widget {
+    fn ping(self) -> int { self.v }
+}
+fn bad[T](x: T) -> int {
+    x.ping()
+}
+fn main() {
+    let w = Widget { v: 1 }
+    let _ = bad(w)
+}
+"#,
+        "V1010",
+        "unknown method ping",
+    );
+
+    // 3. Duplicating an unbounded T without Copy rejects even when called with int.
+    expect_reject(
+        "duplicate unbounded T without Copy",
+        r#"
+fn dup[T](take x: T) -> (T, T) {
+    (take x, take x)
+}
+fn main() {
+    let _ = dup(42)
+}
+"#,
+        "V1001",
+        "use of moved",
+    );
+
+    // 4. Passing a named unbounded T by take without explicit `take` rejects even if called with int.
+    expect_reject(
+        "missing take for affine generic param",
+        r#"
+fn consume[T](take x: T) {}
+fn forward[T](take x: T) {
+    consume(x)
+}
+fn main() {
+    forward(7)
+}
+"#,
+        "V1002",
+        "requires take",
+    );
+
+    // 5. Using `==` on unbounded T rejects even if called with int.
+    expect_reject(
+        "eq without Equal bound",
+        r#"
+fn same[T](a: T, b: T) -> bool {
+    a == b
+}
+fn main() {
+    let _ = same(1, 1)
+}
+"#,
+        "V1010",
+        "does not implement Equal",
+    );
+
+    // 6. Calling bounded generic with a type that does not implement the bound rejects.
+    expect_reject(
+        "unsatisfied trait bound at call site",
+        r#"
+trait Metric {
+    fn score(self) -> int
+}
+struct Plain { n: int }
+fn run[T: Metric](x: T) -> int {
+    x.score()
+}
+fn main() {
+    let p = Plain { n: 3 }
+    let _ = run(p)
+}
+"#,
+        "V1010",
+        "does not implement Metric",
+    );
+}
+
+fn expect_dependency_error(
+    root: &Path,
+    args: &[&str],
+    primary: (&str, usize),
+    related_line: Option<usize>,
+    code: &str,
+    message: &str,
+) {
+    let out = vero(root, args);
+    assert!(!out.status.success(), "expected check to reject");
+    assert!(out.stdout.is_empty());
+    let diagnostic: Value = serde_json::from_slice(&out.stderr)
+        .unwrap_or_else(|err| panic!("{err}: {}", String::from_utf8_lossy(&out.stderr)));
+    assert_eq!(diagnostic["code"], code, "{diagnostic}");
+    assert!(
+        diagnostic["message"].as_str().unwrap().contains(message),
+        "{diagnostic}"
+    );
+    assert_eq!(
+        diagnostic["primary"]["file"],
+        root.join(primary.0)
+            .canonicalize()
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "{diagnostic}"
+    );
+    assert_eq!(diagnostic["primary"]["line"], primary.1, "{diagnostic}");
+    if let Some(line) = related_line {
+        assert_eq!(diagnostic["related"][0]["line"], line, "{diagnostic}");
+    }
+}
+
+#[test]
+fn generic_bodies_check_return_and_writeback_dependencies_once() {
+    let dir = temp();
+    let args = ["check", "main.vro", "--message-format", "json"];
+    write(
+        dir.path(),
+        "main.vro",
+        r#"fn first[T: Copy](x: T, y: T) -> T {
+    x
+}
+fn leak() -> Span[int] {
+    let a = [99]
+    let b = [24]
+    first(a.span(), b.span())
+}
+"#,
+    );
+    expect_dependency_error(
+        dir.path(),
+        &args,
+        ("main.vro", 2),
+        Some(1),
+        "V1005",
+        "returned view would escape",
+    );
+
+    write(
+        dir.path(),
+        "main.vro",
+        r#"fn save[T: Copy](mut dst: T, src: T) {
+    dst = src
+}
+fn main() {
+    let backing = [0]
+    var out = backing.span()
+    {
+        let local = [24]
+        save(mut out, local.span())
+    }
+    assert(out[0] == 24)
+}
+"#,
+    );
+    expect_dependency_error(
+        dir.path(),
+        &args,
+        ("main.vro", 2),
+        None,
+        "V1005",
+        "undeclared or self-referential view dependency",
+    );
+}
+
+#[test]
+fn imported_generics_forward_dependencies_through_read_and_take() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "vero.toml",
+        "[package]\nname = \"app\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    write(
+        dir.path(),
+        "src/forward/lib.vro",
+        r#"
+pub fn forward_copy[T: Copy](x: T) -> T { transfer(x) }
+pub fn transfer[T](take x: T) -> T from x { take x }
+pub fn first[T: Copy](x: T, y: T) -> T from x { x }
+"#,
+    );
+    write(
+        dir.path(),
+        "src/main.vro",
+        r#"import .forward.{forward_copy, transfer, first}
+
+fn main() {
+    let backing = [99]
+    let shared = backing.span()
+    let forwarded = {
+        let other = [24]
+        let pair = (forward_copy(first(shared, other.span())), 0)
+        transfer(pair)
+    }
+    assert(forwarded.0[0] == 99)
+
+    var number = 9
+    let snapshot = forward_copy(number)
+    number = 10
+    assert(snapshot == 9 and number == 10)
+
+    var writable = [1]
+    let span = writable.span_mut()
+    var moved = transfer(take span)
+    moved[0] = 7
+    assert(writable[0] == 7)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["check"]));
+    expect_ok(vero(dir.path(), &["run"]));
+
+    write(
+        dir.path(),
+        "src/main.vro",
+        r#"import .forward.first
+
+fn leak() -> Span[int] {
+    let a = [99]
+    let b = [24]
+    first(a.span(), b.span())
+}
+fn main() {}
+"#,
+    );
+    expect_dependency_error(
+        dir.path(),
+        &["check", "--message-format", "json"],
+        ("src/main.vro", 6),
+        Some(4),
+        "V1005",
+        "returned view would escape",
+    );
+}
+
+#[test]
+fn inferred_call_checks_nested_nominal_storage_without_rechecking_body() {
+    let dir = temp();
+    write(dir.path(), "vero.toml", "[package]\nname = \"app\"\n");
+    write(
+        dir.path(),
+        "src/boxes/lib.vro",
+        r#"struct Boxed[T] { inner: T }
+pub view struct Wrapper[T] { item: Boxed[T] }
+pub fn wrap[T](take x: T) -> Wrapper[T] {
+    Wrapper { item: Boxed { inner: take x } }
+}
+"#,
+    );
+    write(
+        dir.path(),
+        "src/main.vro",
+        r#"import .boxes.wrap
+fn main() {
+    let a = [99]
+    let _ = wrap(a.span())
+}
+"#,
+    );
+    expect_dependency_error(
+        dir.path(),
+        &["check", "--message-format", "json"],
+        ("src/main.vro", 4),
+        None,
+        "V1006",
+        "an owning struct cannot store a dependent view",
+    );
+}
+
+#[test]
+fn coherence_orphan_overlap_and_drop_restrictions() {
+    // 1. Orphan impl of std trait for built-in type rejects.
+    expect_reject(
+        "orphan impl std trait for builtin",
+        r#"
+import std.io.{IoError, ProgressWrite}
+impl ProgressWrite for int {
+    type Error = IoError
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, IoError]) {
+        (0, Ok(()))
+    }
+}
+fn main() {}
+"#,
+        "V1010",
+        "orphan impl",
+    );
+
+    // 2. Cross-module orphan impl (neither trait nor target local) rejects.
+    {
+        let dir = temp();
+        write(dir.path(), "vero.toml", "[package]\nname = \"app\"\n");
+        write(
+            dir.path(),
+            "src/defs/lib.vro",
+            r#"
+pub trait Tag {
+    fn tag(self) -> int
+}
+pub struct Item { pub v: int }
+"#,
+        );
+        write(
+            dir.path(),
+            "src/main.vro",
+            r#"
+import .defs.{Tag, Item}
+impl Tag for Item {
+    fn tag(self) -> int { self.v }
+}
+fn main() {}
+"#,
+        );
+        let out = vero(dir.path(), &["check"]);
+        assert!(!out.status.success(), "cross-module orphan impl must fail");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("orphan impl"), "{stderr}");
+    }
+
+    // 3. Duplicate concrete impl rejects.
+    expect_reject(
+        "duplicate concrete impl",
+        r#"
+trait Label {
+    fn id(self) -> int
+}
+struct Box1 { v: int }
+impl Label for Box1 {
+    fn id(self) -> int { self.v }
+}
+impl Label for Box1 {
+    fn id(self) -> int { self.v + 1 }
+}
+fn main() {}
+"#,
+        "V1010",
+        "overlapping impl",
+    );
+
+    // 4. Overlapping generic impls reject.
+    expect_reject(
+        "overlapping generic impls",
+        r#"
+trait Tag {
+    fn tag(self) -> int
+}
+struct Pair[A, B] { a: A, b: B }
+impl[T] Tag for Pair[T, int] {
+    fn tag(self) -> int { self.b }
+}
+impl[U] Tag for Pair[int, U] {
+    fn tag(self) -> int { self.a }
+}
+fn main() {}
+"#,
+        "V1010",
+        "overlapping impl",
+    );
+
+    // 5. Direct `x.drop()` rejects with V1011.
+    expect_reject(
+        "direct dot drop call",
+        r#"
+struct Handle { id: int }
+impl Drop for Handle {
+    fn drop(mut self) {}
+}
+fn main() {
+    var h = Handle { id: 1 }
+    h.drop()
+}
+"#,
+        "V1011",
+        "Drop.drop cannot be called directly",
+    );
+
+    // 6. Direct `Drop.drop(mut x)` rejects with V1011.
+    expect_reject(
+        "direct qualified Drop.drop call",
+        r#"
+struct Handle { id: int }
+impl Drop for Handle {
+    fn drop(mut self) {}
+}
+fn main() {
+    var h = Handle { id: 1 }
+    Drop.drop(mut h)
+}
+"#,
+        "V1011",
+        "Drop.drop cannot be called directly",
+    );
+
+    // 7. Copy type cannot implement Drop.
+    expect_reject(
+        "copy type implementing drop",
+        r#"
+@derive(Copy)
+struct Token { id: int }
+impl Drop for Token {
+    fn drop(mut self) {}
+}
+fn main() {}
+"#,
+        "V1010",
+        "Copy type cannot implement Drop",
+    );
+
+    // 8. Qualified trait call on consuming method requires `take` for named affine place.
+    expect_reject(
+        "qualified trait consuming call requires take",
+        r#"
+trait Finish {
+    fn finish(take self) -> int
+}
+struct Job { n: int }
+impl Finish for Job {
+    fn finish(take self) -> int { self.n }
+}
+fn main() {
+    let j = Job { n: 5 }
+    let _ = Finish.finish(j)
+}
+"#,
+        "V1002",
+        "requires take",
+    );
+
+    // 9. Trait impl missing supertrait rejects.
+    expect_reject(
+        "missing supertrait impl",
+        r#"
+struct NoEq { n: int }
+impl Order for NoEq {
+    fn cmp(self, other: Self) -> Ordering {
+        if self.n < other.n { .Less } else if self.n > other.n { .Greater } else { .Equal }
+    }
+}
+fn main() {}
+"#,
+        "V1010",
+        "requires supertrait Equal",
+    );
+}
+
+#[test]
+fn native_build_reports_custom_drop_instead_of_skipping_it() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+struct Token { id: int }
+impl Drop for Token {
+    fn drop(mut self) { assert(self.id == 1) }
+}
+fn main() {
+    let _token = Token { id: 1 }
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["check", "main.vro"]));
+    let out = vero(dir.path(), &["build", "main.vro", "-o", "test-bin"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("implementation_limit[V0608]"), "{stderr}");
+    assert!(
+        stderr.contains("native lowering of custom Drop"),
+        "{stderr}"
+    );
+    assert!(!dir.path().join("test-bin").exists());
+}
+
+#[test]
+fn generic_swap_pair_and_inherent_methods_run_natively() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+struct Token { id: int }
+
+struct Pair[A, B] {
+    first: A,
+    second: B,
+}
+
+impl[A, B] Pair[A, B] {
+    fn new(take first: A, take second: B) -> Self from first, second {
+        Self { first: take first, second: take second }
+    }
+
+    fn flip(take self) -> Pair[B, A] {
+        Pair { first: take self.second, second: take self.first }
+    }
+}
+
+fn swap_pair[T](take a: T, take b: T) -> (T, T) from a, b {
+    (take b, take a)
+}
+
+fn main() {
+    let (x, y) = swap_pair(10, 20)
+    assert(x == 20)
+    assert(y == 10)
+
+    let a = Token { id: 1 }
+    let b = Token { id: 2 }
+    let (first, second) = swap_pair(take a, take b)
+    assert(first.id == 2)
+    assert(second.id == 1)
+
+    let p = Pair.new(take first, 99)
+    let flipped = p.flip()
+    assert(flipped.first == 99)
+    assert(flipped.second.id == 2)
+
+    let (m, n) = swap_pair[int](3, 4)
+    assert(m == 4 and n == 3)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn derives_equal_order_clone_debug_on_generic_and_concrete_types_run_natively() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+@derive(Clone, Equal, Order, Debug)
+struct Point[T] {
+    x: T,
+    y: T,
+}
+
+@derive(Clone, Equal, Order, Debug)
+enum Boxed[T] {
+    Empty,
+    Full(T),
+}
+
+@derive(Clone, Equal, Debug)
+struct AffineVal {
+    code: int,
+}
+
+fn same[T: Equal](a: T, b: T) -> bool {
+    a == b
+}
+
+fn less_than[T: Order](a: T, b: T) -> bool {
+    a < b
+}
+
+fn dup_clone[T: Clone](x: T) -> (T, T) {
+    (x.clone(), x.clone())
+}
+
+test "derived equality, order, and clone work natively" {
+    let p1 = Point { x: 1, y: 2 }
+    let p2 = p1.clone()
+    let p3 = Point { x: 1, y: 5 }
+    assert(p1 == p2)
+    assert(p1 != p3)
+    assert(p1 < p3)
+    assert(p1 <= p2)
+    assert(p3 > p1)
+    assert(same(p1, p2))
+    assert(less_than(p1, p3))
+
+    let e1: Boxed[int] = .Empty
+    let e2: Boxed[int] = .Full(10)
+    let e3: Boxed[int] = .Full(20)
+    assert(e1 < e2)
+    assert(e2 < e3)
+    assert(e2 != e3)
+    assert(e2 == e2.clone())
+
+    let av = AffineVal { code: 77 }
+    let (c1, c2) = dup_clone(av)
+    assert(c1 == c2)
+    assert(c1.code == 77)
+    let b1 = Boxed.Full(take c1)
+    let b2 = Boxed.Full(take c2)
+    assert(b1 == b2)
+}
+
+test "generic debug error formatting" -> void ! Boxed[AffineVal] {
+    fail .Full(AffineVal { code: 42 })
+}
+"#,
+    );
+    let out = vero(
+        dir.path(),
+        &["test", "main.vro", "--message-format", "json"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let events: Vec<Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(events[0]["status"], "pass");
+    assert_eq!(events[1]["status"], "fail");
+    assert_eq!(events[1]["error"], "Full(AffineVal { code: 42 })");
+    assert_eq!(events[2]["passed"], 1);
+    assert_eq!(events[2]["failed"], 1);
+}
+
+#[test]
+fn streaming_processor_progress_write_and_deliver_run_natively() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+import std.io.{IoError, ProgressWrite}
+
+@derive(Debug)
+enum RunError { Spawn, Scan(IoError), Delivery }
+
+@derive(Equal, Debug)
+enum SinkError { Interrupted, Full }
+
+@derive(Equal, Debug)
+enum DeliveryError[E] { Sink(E), NoProgress }
+
+struct Sink {
+    bytes: Array[u8, 4],
+    used: int,
+    interrupt: bool,
+}
+
+impl ProgressWrite for Sink {
+    type Error = SinkError
+
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        if input.len() == 0 { return (0, Ok(())) }
+        if self.used == 4 { return (0, Err(.Full)) }
+
+        var count = min(input.len(), 4 - self.used)
+        if self.interrupt { count = min(count, 2) }
+        for i in 0..count {
+            self.bytes[self.used + i] = input[i]
+        }
+        self.used += count
+        if self.interrupt {
+            self.interrupt = false
+            return (count, Err(.Interrupted))
+        }
+        (count, Ok(()))
+    }
+}
+
+struct StallSink {}
+
+impl ProgressWrite for StallSink {
+    type Error = SinkError
+
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        (0, Ok(()))
+    }
+}
+
+struct AlwaysInterruptSink {
+    bytes: Array[u8, 4],
+    used: int,
+}
+
+impl ProgressWrite for AlwaysInterruptSink {
+    type Error = SinkError
+
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        if input.len() == 0 { return (0, Ok(())) }
+        self.bytes[self.used] = input[0]
+        self.used += 1
+        (1, Err(.Interrupted))
+    }
+}
+
+fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
+    var offset = 0
+    var retried = false
+    while offset < data.len() {
+        let (accepted, outcome) = sink.write_some(data.slice(offset..))
+        assert(0 <= accepted and accepted <= data.len() - offset)
+        offset += accepted
+        match take outcome {
+            Ok(()) => {
+                if accepted == 0 { fail .NoProgress }
+            },
+            Err(err) => {
+                if retried or offset == data.len() { fail .Sink(take err) }
+                retried = true
+            },
+        }
+    }
+}
+
+fn deliver_via_some(mut sink: some ProgressWrite, data: Span[u8]) -> bool {
+    let (n, outcome) = sink.write_some(data)
+    match take outcome {
+        Ok(()) => n == data.len(),
+        Err(_) => false,
+    }
+}
+
+fn main() -> ! RunError {
+    # 1. Real streaming-processor short-write + interrupt retry
+    let report = "DONE".as_bytes()
+    var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
+    deliver(mut sink, report) catch _ => fail .Delivery
+    assert(sink.used == report.len())
+    for i in 0..report.len() {
+        assert(sink.bytes[i] == report[i])
+    }
+
+    # 2. Writing to a full sink reports .Sink(.Full)
+    match deliver(mut sink, "X".as_bytes()) {
+        Ok(()) => assert(false),
+        Err(.Sink(.Full)) => {},
+        Err(_) => assert(false),
+    }
+
+    # 3. Zero-progress sink reports .NoProgress
+    var stall = StallSink {}
+    match deliver(mut stall, "AB".as_bytes()) {
+        Ok(()) => assert(false),
+        Err(.NoProgress) => {},
+        Err(_) => assert(false),
+    }
+
+    # 4. Second interrupt after retry reports .Sink(.Interrupted)
+    var flaky = AlwaysInterruptSink { bytes: [0, 0, 0, 0], used: 0 }
+    match deliver(mut flaky, "ABC".as_bytes()) {
+        Ok(()) => assert(false),
+        Err(.Sink(.Interrupted)) => assert(flaky.used == 2),
+        Err(_) => assert(false),
+    }
+
+    # 5. Default trait method ProgressWrite.write_progress works natively
+    var sink2 = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
+    let written = sink2.write_progress("OK".as_bytes()) catch _ => fail .Delivery
+    assert(written == 2)
+    assert(sink2.bytes[0] == b'O' and sink2.bytes[1] == b'K')
+
+    # 6. Inline some ProgressWrite bounded parameter works natively across types
+    var sink3 = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
+    assert(deliver_via_some(mut sink3, "HI".as_bytes()))
+    assert(sink3.used == 2)
+    assert(not deliver_via_some(mut stall, "HI".as_bytes()))
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn inline_some_trait_qualified_calls_and_from_deps_run_natively() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+trait A {
+    fn tag(self) -> int
+}
+
+trait B {
+    fn tag(self) -> int
+}
+
+trait Finish {
+    fn finish(take self) -> int
+}
+
+trait HasView {
+    fn as_str(self) -> Str from self
+}
+
+struct Dual { x: int }
+
+impl A for Dual {
+    fn tag(self) -> int { self.x + 1 }
+}
+
+impl B for Dual {
+    fn tag(self) -> int { self.x + 100 }
+}
+
+impl Finish for Dual {
+    fn finish(take self) -> int { self.x * 2 }
+}
+
+view struct NamedView { label: Str }
+
+impl HasView for NamedView {
+    fn as_str(self) -> Str from self { self.label }
+}
+
+fn score(item: some A) -> int {
+    item.tag()
+}
+
+fn read_label[T: HasView](x: T) -> Str from x {
+    x.as_str()
+}
+
+fn main() {
+    let d = Dual { x: 5 }
+    assert(A.tag(d) == 6)
+    assert(B.tag(d) == 105)
+    assert(score(d) == 6)
+    assert(Finish.finish(take d) == 10)
+
+    let nv = NamedView { label: "vero" }
+    let s = read_label(nv)
+    assert(s == "vero")
+
+    let c = Control.More
+    match c {
+        .More => {},
+        .Stop => assert(false),
+    }
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn trait_method_bounds_are_inherited_and_checked_at_both_call_routes() {
+    expect_reject(
+        "implementation cannot strengthen an unconstrained method binder",
+        r#"
+trait Check { fn check[T](self, x: T) -> bool }
+struct Checker {}
+impl Check for Checker {
+    fn check[T: Equal](self, x: T) -> bool { x == x }
+}
+fn main() {}
+"#,
+        "V1010",
+        "generic bounds do not match trait requirement",
+    );
+
+    let source = r#"
+trait Check[A] {
+    fn check[T](self, x: T, a: A) -> bool where T: Equal, A: Equal
+}
+
+struct Checker[A] { value: A }
+struct NoEqual {}
+impl[A] Check[A] for Checker[A] {
+    fn check(self, x, a) { x == x and a == self.value }
+}
+"#;
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        &format!(
+            "{source}\nfn main() {{\n    let c = Checker {{ value: 5 }}\n    assert(c.check(true, 5))\n    assert(Check[int].check(c, true, 5))\n}}\n"
+        ),
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+
+    for call in [
+        "c.check(true, NoEqual {})",
+        "Check[NoEqual].check(c, true, NoEqual {})",
+    ] {
+        expect_reject(
+            "method predicate on a trait type parameter",
+            &format!(
+                "{source}\nfn main() {{\n    let c = Checker {{ value: NoEqual {{}} }}\n    assert({call})\n}}\n"
+            ),
+            "V1010",
+            "NoEqual does not implement Equal",
+        );
+    }
+}
+
+#[test]
+fn associated_projection_keeps_the_trait_arguments_through_specialization() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+trait Convert[Input] {
+    type Output
+    fn convert(self, take input: Input) -> Self.Output from input
+}
+
+struct Both {}
+impl Convert[int] for Both {
+    type Output = int
+    fn convert(self, take input: int) -> int { input + 1 }
+}
+impl Convert[bool] for Both {
+    type Output = bool
+    fn convert(self, take input: bool) -> bool { not input }
+}
+
+struct Identity {}
+impl[T: Copy] Convert[T] for Identity {
+    type Output = T
+    fn convert(self, input) { input }
+}
+
+fn as_flag[T: Convert[bool]](x: T) -> T.Output { x.convert(false) }
+fn as_count[T: Convert[int]](x: T) -> T.Output { x.convert(6) }
+fn pair[T: Convert[bool] + Convert[int]](x: T)
+    -> (type[T as Convert[bool]].Output, type[T as Convert[int]].Output) {
+    (take as_flag(x), take as_count(x))
+}
+
+fn main() {
+    let (flag, count) = pair(Both {})
+    assert(flag and count == 7)
+    let (same_flag, same_count) = pair(Identity {})
+    assert(not same_flag and same_count == 6)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+
+    expect_reject(
+        "shorthand projection with competing trait instantiations",
+        r#"
+trait Convert[Input] { type Output }
+fn ambiguous[T: Convert[int] + Convert[bool]](x: T) -> T.Output {
+    assert(false)
+}
+fn main() {}
+"#,
+        "V1010",
+        "ambiguous associated type Output",
+    );
+}
+
+#[test]
+fn inspect_renders_generics_traits_impls_and_assoc_projections() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "lib.vro",
+        r#"
+import std.io.ProgressWrite
+
+pub enum DeliveryError[E] { Sink(E), NoProgress }
+
+pub trait Measure {
+    type Unit
+    fn measure(self) -> Self.Unit
+}
+
+pub struct Meter { pub value: int }
+
+impl Measure for Meter {
+    type Unit = int
+    fn measure(self) -> int { self.value }
+}
+
+pub fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
+    let (_, outcome) = sink.write_some(data)
+    match take outcome {
+        Ok(()) => {},
+        Err(err) => fail .Sink(take err),
+    }
+}
+
+pub fn measure_some(x: some Measure) -> int {
+    let _ = x.measure()
+    1
+}
+"#,
+    );
+    let human = expect_ok(vero(dir.path(), &["inspect", "lib.vro"]));
+    assert!(human.contains("pub enum DeliveryError[E]"), "{human}");
+    assert!(human.contains("pub trait Measure"), "{human}");
+    assert!(human.contains("impl Measure for Meter"), "{human}");
+    assert!(
+        human.contains("pub fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> void ! DeliveryError[S.Error]"),
+        "{human}"
+    );
+    assert!(
+        human.contains("pub fn measure_some(x: some Measure) -> int"),
+        "{human}"
+    );
+
+    let json_out = expect_ok(vero(dir.path(), &["inspect", "lib.vro", "--json"]));
+    let parsed: Value = serde_json::from_str(&json_out).unwrap();
+    assert_eq!(parsed["schema_version"], 1);
+    assert!(
+        parsed["impls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["signature"] == "impl Measure for Meter"),
+        "{parsed}"
+    );
+
+    let api_out = expect_ok(vero(dir.path(), &["inspect", "lib.vro", "--api"]));
+    let api: Value = serde_json::from_str(&api_out).unwrap();
+    assert!(
+        api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["kind"] == "trait" && d["name"] == "Measure"),
+        "{api}"
+    );
+}
+
+#[test]
+fn conditional_derives_inherited_signatures_parameterized_traits_and_from_escape() {
+    // 1. Conditional @derive(Debug): DeliveryError[Opaque] is NOT Debug when Opaque is not Debug.
+    expect_reject(
+        "conditional debug derive rejects non-Debug type arg",
+        r#"
+struct Opaque { n: int }
+@derive(Debug)
+enum DeliveryError[E] { Sink(E), NoProgress }
+fn main() -> ! DeliveryError[Opaque] {
+    fail .NoProgress
+}
+"#,
+        "V1010",
+        "Debug error type",
+    );
+
+    // 2. Generic `from` view escape rejects with V1005.
+    expect_reject(
+        "generic from view escape rejects",
+        r#"
+trait HasView {
+    fn as_str(self) -> Str from self
+}
+fn leak[T: HasView](x: T, y: T) -> Str from y {
+    x.as_str()
+}
+fn main() {}
+"#,
+        "V1005",
+        "returned view would escape",
+    );
+
+    // 3. Trait impl signature mismatch rejects.
+    expect_reject(
+        "trait impl signature mismatch",
+        r#"
+trait Meter {
+    fn sample(self) -> int
+}
+struct Gauge { v: int }
+impl Meter for Gauge {
+    fn sample(self) -> bool { true }
+}
+fn main() {}
+"#,
+        "V1010",
+        "return type does not match trait requirement",
+    );
+
+    // 4. Parameterized trait, where predicate, inherited impl annotations,
+    //    and @derive(Equal) composing with a manual impl Equal run natively!
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+trait Score {
+    fn score(self) -> int
+}
+
+trait Convert[Out] {
+    fn convert(self) -> Out
+}
+
+struct Wrap[T] { inner: T }
+
+struct Leaf { n: int }
+
+impl Score for Leaf {
+    fn score(self) {
+        self.n
+    }
+}
+
+impl[T] Convert[int] for Wrap[T] where T: Score {
+    fn convert(self) {
+        self.inner.score() * 10
+    }
+}
+
+struct CaseInsensitive { code: int }
+
+impl Equal for CaseInsensitive {
+    fn eq(self, other: Self) -> bool {
+        (self.code % 10) == (other.code % 10)
+    }
+}
+
+@derive(Equal)
+struct Envelope[T] {
+    tag: int,
+    payload: T,
+}
+
+fn to_int[T: Convert[int]](x: T) -> int {
+    x.convert()
+}
+
+fn main() {
+    let w = Wrap { inner: Leaf { n: 4 } }
+    assert(to_int(w) == 40)
+
+    let a = Envelope { tag: 1, payload: CaseInsensitive { code: 13 } }
+    let b = Envelope { tag: 1, payload: CaseInsensitive { code: 23 } }
+    let c = Envelope { tag: 1, payload: CaseInsensitive { code: 24 } }
+    assert(a == b)
+    assert(a != c)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+}

@@ -1,0 +1,2024 @@
+//! Monomorphization / specialization of a check-once `CheckedProgram` into a
+//! fully concrete `CheckedProgram` for MLIR lowering.
+//!
+//! Invariant: consumes ONLY `&CheckedProgram` and performs pure type substitution
+//! and trait dispatch resolution — never rescans source or rechecks generic bodies.
+
+use crate::checked::types::find_matching_impl;
+use crate::checked::{
+    Acquisition, BinaryOp, Builtins, CallTarget, CheckedArgument, CheckedArm, CheckedBlock,
+    CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind, CheckedField,
+    CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
+    CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
+    CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, GenericParams, LoanProjection, LocalId,
+    LoopId, OriginSet, ParamIntent, Projection, StructId, TraitId, Type, VariantId, VariantPayload,
+};
+use crate::diag::{FileId, Span};
+use std::collections::{BTreeMap, VecDeque};
+
+pub fn specialize(program: &CheckedProgram) -> CheckedProgram {
+    let mut spec = Specializer {
+        src: program,
+        out: CheckedProgram {
+            modules: program.modules.clone(),
+            structs: Vec::new(),
+            enums: Vec::new(),
+            traits: Vec::new(),
+            impls: Vec::new(),
+            consts: Vec::new(),
+            functions: Vec::new(),
+            tests: Vec::new(),
+            entry: None,
+            inspected_exprs: Vec::new(),
+            builtins: Builtins::default(),
+        },
+        struct_map: BTreeMap::new(),
+        enum_map: BTreeMap::new(),
+        fn_map: BTreeMap::new(),
+        derive_eq_map: BTreeMap::new(),
+        derive_cmp_map: BTreeMap::new(),
+        derive_clone_map: BTreeMap::new(),
+        worklist: VecDeque::new(),
+        next_expr: 1_000_000,
+    };
+
+    // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
+    for c in &program.consts {
+        let ty = spec.mono_type(&c.ty);
+        spec.out.consts.push(CheckedConst {
+            name: c.name.clone(),
+            is_pub: c.is_pub,
+            ty,
+            value: c.value.clone(),
+            span: c.span,
+        });
+    }
+
+    // Seed roots: entry point, all tests, and public non-generic library functions.
+    if let Some(entry) = program.entry {
+        spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
+    } else {
+        for (i, f) in program.functions.iter().enumerate() {
+            if !f.is_builtin && f.generics.params.is_empty() && f.is_pub {
+                spec.request_fn(FnId(i), Vec::new());
+            }
+        }
+    }
+
+    for test in &program.tests {
+        let err_ty = test.err_ty.as_ref().map(|t| spec.mono_type(t));
+        let locals = test
+            .locals
+            .iter()
+            .map(|l| CheckedLocal {
+                name: l.name.clone(),
+                ty: spec.mono_type(&l.ty),
+                mutable: l.mutable,
+                borrowed: l.borrowed,
+                span: l.span,
+            })
+            .collect();
+        let body = spec.lower_block(&test.body, &[]);
+        spec.out.tests.push(CheckedTest {
+            name: test.name.clone(),
+            id_json: test.id_json.clone(),
+            err_ty,
+            locals,
+            body,
+            span: test.span,
+        });
+    }
+
+    // Drain monomorphization worklist.
+    while let Some((orig_fn, src_subst, mono_fn)) = spec.worklist.pop_front() {
+        spec.specialize_fn_body(orig_fn, &src_subst, mono_fn);
+    }
+
+    spec.out
+}
+
+struct Specializer<'a> {
+    src: &'a CheckedProgram,
+    out: CheckedProgram,
+    struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
+    enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
+    fn_map: BTreeMap<(FnId, Vec<Type>), FnId>,
+    derive_eq_map: BTreeMap<Type, FnId>,
+    derive_cmp_map: BTreeMap<Type, FnId>,
+    derive_clone_map: BTreeMap<Type, FnId>,
+    worklist: VecDeque<(FnId, Vec<Type>, FnId)>,
+    next_expr: usize,
+}
+
+impl Specializer<'_> {
+    fn fresh_expr_id(&mut self) -> ExprId {
+        let id = ExprId(self.next_expr);
+        self.next_expr += 1;
+        id
+    }
+
+    fn concrete(&self, ty: &Type, src_subst: &[Type]) -> Type {
+        let empty = GenericParams::default();
+        ty.substitute_and_normalize(self.src, &empty, src_subst)
+    }
+
+    /// Convert a concrete `src`-space type (no `Param`, no `AssocProj`) into an `out`-space monomorphic type.
+    fn mono_type(&mut self, ty: &Type) -> Type {
+        match ty {
+            Type::Void
+            | Type::Never
+            | Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::F32
+            | Type::F64
+            | Type::Str
+            | Type::NumericError
+            | Type::SliceError => ty.clone(),
+            Type::Array { elem, len } => Type::Array {
+                elem: Box::new(self.mono_type(elem)),
+                len: *len,
+            },
+            Type::Span(elem) => Type::Span(Box::new(self.mono_type(elem))),
+            Type::MutSpan(elem) => Type::MutSpan(Box::new(self.mono_type(elem))),
+            Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
+            Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
+            Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),
+            Type::Tuple(types) => Type::Tuple(types.iter().map(|t| self.mono_type(t)).collect()),
+            Type::Struct(id, args) => {
+                let mono_id = self.mono_struct(*id, args);
+                Type::Struct(mono_id, Vec::new())
+            }
+            Type::Enum(id, args) => {
+                let mono_id = self.mono_enum(*id, args);
+                Type::Enum(mono_id, Vec::new())
+            }
+            Type::Param(_) | Type::AssocProj { .. } => {
+                unreachable!("unresolved generic type reached monomorphization: {ty:?}")
+            }
+        }
+    }
+
+    fn mono_struct(&mut self, id: StructId, src_args: &[Type]) -> StructId {
+        let key = (id, src_args.to_vec());
+        if let Some(&existing) = self.struct_map.get(&key) {
+            return existing;
+        }
+        let s = &self.src.structs[id.0];
+        let mono_id = StructId(self.out.structs.len());
+        self.struct_map.insert(key, mono_id);
+        self.out.structs.push(CheckedStruct {
+            name: s.name.clone(),
+            is_pub: s.is_pub,
+            is_view: s.is_view,
+            is_copy: s.is_copy,
+            is_clone: s.is_clone,
+            is_equal: s.is_equal,
+            is_order: s.is_order,
+            is_debug: s.is_debug,
+            generics: GenericParams::default(),
+            fields: Vec::new(),
+            span: s.span,
+        });
+        let fields = s
+            .fields
+            .iter()
+            .map(|f| {
+                let concrete_ty = self.concrete(&f.ty, src_args);
+                CheckedField {
+                    name: f.name.clone(),
+                    is_pub: f.is_pub,
+                    ty: self.mono_type(&concrete_ty),
+                    span: f.span,
+                }
+            })
+            .collect();
+        self.out.structs[mono_id.0].fields = fields;
+        mono_id
+    }
+
+    fn mono_enum(&mut self, id: EnumId, src_args: &[Type]) -> EnumId {
+        let key = (id, src_args.to_vec());
+        if let Some(&existing) = self.enum_map.get(&key) {
+            return existing;
+        }
+        let e = &self.src.enums[id.0];
+        let mono_id = EnumId(self.out.enums.len());
+        self.enum_map.insert(key, mono_id);
+        self.out.enums.push(CheckedEnum {
+            name: e.name.clone(),
+            is_pub: e.is_pub,
+            is_builtin: e.is_builtin,
+            is_copy: e.is_copy,
+            is_clone: e.is_clone,
+            is_equal: e.is_equal,
+            is_order: e.is_order,
+            is_debug: e.is_debug,
+            generics: GenericParams::default(),
+            variants: Vec::new(),
+            span: e.span,
+        });
+        let variants = e
+            .variants
+            .iter()
+            .map(|v| {
+                let payload = match &v.payload {
+                    VariantPayload::Unit => VariantPayload::Unit,
+                    VariantPayload::Tuple(types) => VariantPayload::Tuple(
+                        types
+                            .iter()
+                            .map(|t| {
+                                let concrete_ty = self.concrete(t, src_args);
+                                self.mono_type(&concrete_ty)
+                            })
+                            .collect(),
+                    ),
+                    VariantPayload::Record(fields) => VariantPayload::Record(
+                        fields
+                            .iter()
+                            .map(|f| {
+                                let concrete_ty = self.concrete(&f.ty, src_args);
+                                CheckedField {
+                                    name: f.name.clone(),
+                                    is_pub: f.is_pub,
+                                    ty: self.mono_type(&concrete_ty),
+                                    span: f.span,
+                                }
+                            })
+                            .collect(),
+                    ),
+                };
+                CheckedVariant {
+                    name: v.name.clone(),
+                    payload,
+                }
+            })
+            .collect();
+        self.out.enums[mono_id.0].variants = variants;
+        mono_id
+    }
+
+    fn request_fn(&mut self, orig: FnId, src_subst: Vec<Type>) -> FnId {
+        let key = (orig, src_subst.clone());
+        if let Some(&existing) = self.fn_map.get(&key) {
+            return existing;
+        }
+        let f = &self.src.functions[orig.0];
+        let mono_id = FnId(self.out.functions.len());
+        self.fn_map.insert(key, mono_id);
+
+        let params: Vec<CheckedParam> = f
+            .params
+            .iter()
+            .map(|p| {
+                let c = self.concrete(&p.ty, &src_subst);
+                CheckedParam {
+                    local: p.local,
+                    name: p.name.clone(),
+                    intent: p.intent,
+                    ty: self.mono_type(&c),
+                    span: p.span,
+                }
+            })
+            .collect();
+        let ret_c = self.concrete(&f.return_ty, &src_subst);
+        let return_ty = self.mono_type(&ret_c);
+        let result_header_err = f.result_header_err.as_ref().map(|e| {
+            let ec = self.concrete(e, &src_subst);
+            self.mono_type(&ec)
+        });
+        let locals = f
+            .locals
+            .iter()
+            .map(|l| {
+                let lc = self.concrete(&l.ty, &src_subst);
+                CheckedLocal {
+                    name: l.name.clone(),
+                    ty: self.mono_type(&lc),
+                    mutable: l.mutable,
+                    borrowed: l.borrowed,
+                    span: l.span,
+                }
+            })
+            .collect();
+
+        self.out.functions.push(CheckedFunction {
+            name: f.name.clone(),
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 0,
+            is_pub: f.is_pub && src_subst.is_empty(),
+            is_builtin: f.is_builtin,
+            generics: GenericParams::default(),
+            params,
+            return_ty,
+            result_header_err,
+            from_params: f.from_params.clone(),
+            locals,
+            body: CheckedBlock {
+                span: f.span,
+                statements: Vec::new(),
+                tail: None,
+                ty: Type::Void,
+                cleanup: Vec::new(),
+                exit: None,
+            },
+            may_suspend: f.may_suspend,
+            span: f.span,
+        });
+        self.worklist.push_back((orig, src_subst, mono_id));
+        mono_id
+    }
+
+    fn specialize_fn_body(&mut self, orig: FnId, src_subst: &[Type], mono_id: FnId) {
+        let body = self.lower_block(&self.src.functions[orig.0].body, src_subst);
+        self.out.functions[mono_id.0].body = body;
+    }
+
+    fn lower_block(&mut self, block: &CheckedBlock, src_subst: &[Type]) -> CheckedBlock {
+        let statements = block
+            .statements
+            .iter()
+            .map(|s| self.lower_stmt(s, src_subst))
+            .collect();
+        let tail = block
+            .tail
+            .as_ref()
+            .map(|e| Box::new(self.lower_expr(e, src_subst)));
+        let ty_c = self.concrete(&block.ty, src_subst);
+        CheckedBlock {
+            span: block.span,
+            statements,
+            tail,
+            ty: self.mono_type(&ty_c),
+            cleanup: block.cleanup.clone(),
+            exit: block.exit,
+        }
+    }
+
+    fn lower_stmt(&mut self, stmt: &CheckedStmt, src_subst: &[Type]) -> CheckedStmt {
+        match stmt {
+            CheckedStmt::Bind {
+                pattern,
+                value,
+                otherwise,
+            } => CheckedStmt::Bind {
+                pattern: self.lower_pattern(pattern, src_subst),
+                value: self.lower_expr(value, src_subst),
+                otherwise: otherwise.as_ref().map(|b| self.lower_block(b, src_subst)),
+            },
+            CheckedStmt::Assign { place, op, value } => CheckedStmt::Assign {
+                place: self.lower_place(place, src_subst),
+                op: *op,
+                value: self.lower_expr(value, src_subst),
+            },
+            CheckedStmt::Defer(id, expr) => {
+                CheckedStmt::Defer(*id, self.lower_expr(expr, src_subst))
+            }
+            CheckedStmt::Expression(expr) => {
+                CheckedStmt::Expression(self.lower_expr(expr, src_subst))
+            }
+        }
+    }
+
+    fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
+        let ty_c = self.concrete(&place.ty, src_subst);
+        CheckedPlace {
+            root: place.root,
+            projections: place
+                .projections
+                .iter()
+                .map(|p| self.lower_projection(p, src_subst))
+                .collect(),
+            ty: self.mono_type(&ty_c),
+            span: place.span,
+        }
+    }
+
+    fn lower_projection(&mut self, proj: &Projection, src_subst: &[Type]) -> Projection {
+        match proj {
+            Projection::Field(i) => Projection::Field(*i),
+            Projection::Index(idx) => Projection::Index(Box::new(self.lower_expr(idx, src_subst))),
+        }
+    }
+
+    fn lower_pattern(&mut self, pattern: &CheckedPattern, src_subst: &[Type]) -> CheckedPattern {
+        let ty_c = self.concrete(&pattern.ty, src_subst);
+        let mono_ty = self.mono_type(&ty_c);
+        let kind = match &pattern.kind {
+            CheckedPatternKind::Wildcard => CheckedPatternKind::Wildcard,
+            CheckedPatternKind::Bind(id) => CheckedPatternKind::Bind(*id),
+            CheckedPatternKind::Literal(c) => CheckedPatternKind::Literal(c.clone()),
+            CheckedPatternKind::Tuple(parts) => CheckedPatternKind::Tuple(
+                parts
+                    .iter()
+                    .map(|p| self.lower_pattern(p, src_subst))
+                    .collect(),
+            ),
+            CheckedPatternKind::Record(_, fields) => {
+                let Type::Struct(mono_id, _) = &mono_ty else {
+                    unreachable!("record pattern must have struct type")
+                };
+                CheckedPatternKind::Record(
+                    *mono_id,
+                    fields
+                        .iter()
+                        .map(|(i, p)| (*i, self.lower_pattern(p, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedPatternKind::Variant(vid, fields) => {
+                let mono_vid = match vid {
+                    VariantId::Enum(_, vidx) => {
+                        let Type::Enum(mono_id, _) = &mono_ty else {
+                            unreachable!("enum variant pattern must have enum type")
+                        };
+                        VariantId::Enum(*mono_id, *vidx)
+                    }
+                    other => *other,
+                };
+                CheckedPatternKind::Variant(
+                    mono_vid,
+                    fields
+                        .iter()
+                        .map(|(i, p)| (*i, self.lower_pattern(p, src_subst)))
+                        .collect(),
+                )
+            }
+        };
+        CheckedPattern {
+            ty: mono_ty,
+            span: pattern.span,
+            kind,
+        }
+    }
+
+    fn lower_condition(&mut self, cond: &CheckedCondition, src_subst: &[Type]) -> CheckedCondition {
+        match cond {
+            CheckedCondition::Value(e) => CheckedCondition::Value(self.lower_expr(e, src_subst)),
+            CheckedCondition::Let(p, e) => CheckedCondition::Let(
+                self.lower_pattern(p, src_subst),
+                self.lower_expr(e, src_subst),
+            ),
+        }
+    }
+
+    fn lower_arm(&mut self, arm: &CheckedArm, src_subst: &[Type]) -> CheckedArm {
+        CheckedArm {
+            pattern: self.lower_pattern(&arm.pattern, src_subst),
+            guard: arm.guard.as_ref().map(|g| self.lower_expr(g, src_subst)),
+            body: self.lower_expr(&arm.body, src_subst),
+            cleanup: arm.cleanup.clone(),
+        }
+    }
+
+    fn lower_expr(&mut self, expr: &CheckedExpr, src_subst: &[Type]) -> CheckedExpr {
+        let ty_c = self.concrete(&expr.ty, src_subst);
+        let mono_ty = self.mono_type(&ty_c);
+        let kind = match &expr.kind {
+            CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
+            CheckedExprKind::Const(id) => CheckedExprKind::Const(*id),
+            CheckedExprKind::Place(place) => {
+                CheckedExprKind::Place(self.lower_place(place, src_subst))
+            }
+            CheckedExprKind::Block(b) => CheckedExprKind::Block(self.lower_block(b, src_subst)),
+            CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
+                items
+                    .iter()
+                    .map(|e| self.lower_expr(e, src_subst))
+                    .collect(),
+            ),
+            CheckedExprKind::Array(items) => CheckedExprKind::Array(
+                items
+                    .iter()
+                    .map(|e| self.lower_expr(e, src_subst))
+                    .collect(),
+            ),
+            CheckedExprKind::Repeat(item, len) => {
+                CheckedExprKind::Repeat(Box::new(self.lower_expr(item, src_subst)), *len)
+            }
+            CheckedExprKind::Record(_, fields) => {
+                let Type::Struct(mono_id, _) = &mono_ty else {
+                    unreachable!("record expr must have struct type")
+                };
+                CheckedExprKind::Record(
+                    *mono_id,
+                    fields
+                        .iter()
+                        .map(|(i, e)| (*i, self.lower_expr(e, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedExprKind::Variant(vid, fields) => {
+                let mono_vid = match vid {
+                    VariantId::Enum(_, vidx) => {
+                        let Type::Enum(mono_id, _) = &mono_ty else {
+                            unreachable!("enum variant expr must have enum type")
+                        };
+                        VariantId::Enum(*mono_id, *vidx)
+                    }
+                    other => *other,
+                };
+                CheckedExprKind::Variant(
+                    mono_vid,
+                    fields
+                        .iter()
+                        .map(|(i, e)| (*i, self.lower_expr(e, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedExprKind::Project(base, proj) => CheckedExprKind::Project(
+                Box::new(self.lower_expr(base, src_subst)),
+                self.lower_projection(proj, src_subst),
+            ),
+            CheckedExprKind::Call(target, args) => {
+                let lowered_args: Vec<CheckedArgument> = args
+                    .iter()
+                    .map(|a| CheckedArgument {
+                        parameter: a.parameter,
+                        acquisition: a.acquisition,
+                        value: self.lower_expr(&a.value, src_subst),
+                    })
+                    .collect();
+                let mono_target = match target {
+                    CallTarget::Function(fn_id, call_args) => {
+                        let concrete_args: Vec<Type> = call_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        let mono_fn = self.request_fn(*fn_id, concrete_args);
+                        CallTarget::Function(mono_fn, Vec::new())
+                    }
+                    CallTarget::TraitMethod {
+                        trait_id,
+                        method_index,
+                        receiver_ty,
+                        trait_args,
+                        fn_args,
+                    } => {
+                        let concrete_recv = self.concrete(receiver_ty, src_subst);
+                        let concrete_trait_args: Vec<Type> = trait_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        let concrete_fn_args: Vec<Type> = fn_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        let mono_fn = self.resolve_trait_dispatch(
+                            *trait_id,
+                            *method_index,
+                            &concrete_recv,
+                            &concrete_trait_args,
+                            &concrete_fn_args,
+                        );
+                        CallTarget::Function(mono_fn, Vec::new())
+                    }
+                    CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        crate::checked::BuiltinOp::Convert { target, fallible } => {
+                            let c = self.concrete(target, src_subst);
+                            crate::checked::BuiltinOp::Convert {
+                                target: self.mono_type(&c),
+                                fallible: *fallible,
+                            }
+                        }
+                        other => other.clone(),
+                    }),
+                };
+                CheckedExprKind::Call(mono_target, lowered_args)
+            }
+            CheckedExprKind::Unary(op, inner) => {
+                CheckedExprKind::Unary(*op, Box::new(self.lower_expr(inner, src_subst)))
+            }
+            CheckedExprKind::Binary(op, left, right) => CheckedExprKind::Binary(
+                *op,
+                Box::new(self.lower_expr(left, src_subst)),
+                Box::new(self.lower_expr(right, src_subst)),
+            ),
+            CheckedExprKind::Range {
+                inclusive,
+                start,
+                end,
+            } => CheckedExprKind::Range {
+                inclusive: *inclusive,
+                start: start
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                end: end
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+            },
+            CheckedExprKind::Propagate {
+                value,
+                failure,
+                cleanup,
+            } => CheckedExprKind::Propagate {
+                value: Box::new(self.lower_expr(value, src_subst)),
+                failure: *failure,
+                cleanup: cleanup.clone(),
+            },
+            CheckedExprKind::Catch(val, arm) => CheckedExprKind::Catch(
+                Box::new(self.lower_expr(val, src_subst)),
+                Box::new(self.lower_arm(arm, src_subst)),
+            ),
+            CheckedExprKind::Coalesce(l, r) => CheckedExprKind::Coalesce(
+                Box::new(self.lower_expr(l, src_subst)),
+                Box::new(self.lower_expr(r, src_subst)),
+            ),
+            CheckedExprKind::If(cond, body, otherwise, cleanup) => CheckedExprKind::If(
+                Box::new(self.lower_condition(cond, src_subst)),
+                self.lower_block(body, src_subst),
+                otherwise
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                cleanup.clone(),
+            ),
+            CheckedExprKind::Match(scrutinee, arms) => CheckedExprKind::Match(
+                Box::new(self.lower_expr(scrutinee, src_subst)),
+                arms.iter().map(|a| self.lower_arm(a, src_subst)).collect(),
+            ),
+            CheckedExprKind::Loop(id, head, body, cleanup) => {
+                let lowered_head = match head.as_ref() {
+                    CheckedLoopHead::Loop => CheckedLoopHead::Loop,
+                    CheckedLoopHead::While(c) => {
+                        CheckedLoopHead::While(self.lower_condition(c, src_subst))
+                    }
+                    CheckedLoopHead::For(p, r) => CheckedLoopHead::For(
+                        self.lower_pattern(p, src_subst),
+                        self.lower_expr(r, src_subst),
+                    ),
+                };
+                CheckedExprKind::Loop(
+                    *id,
+                    Box::new(lowered_head),
+                    self.lower_block(body, src_subst),
+                    cleanup.clone(),
+                )
+            }
+            CheckedExprKind::Transfer {
+                exit,
+                value,
+                cleanup,
+            } => CheckedExprKind::Transfer {
+                exit: *exit,
+                value: value
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                cleanup: cleanup.clone(),
+            },
+        };
+        let loans = expr
+            .loans
+            .iter()
+            .map(|loan| crate::checked::CheckedLoan {
+                root: loan.root,
+                path: loan
+                    .path
+                    .iter()
+                    .map(|p| match p {
+                        LoanProjection::Variant(VariantId::Enum(eid, vidx)) => {
+                            if let Some(&mono_eid) = self.enum_map.get(&(*eid, Vec::new())) {
+                                LoanProjection::Variant(VariantId::Enum(mono_eid, *vidx))
+                            } else {
+                                *p
+                            }
+                        }
+                        other => *other,
+                    })
+                    .collect(),
+                exclusive: loan.exclusive,
+            })
+            .collect();
+        CheckedExpr {
+            id: expr.id,
+            span: expr.span,
+            ty: mono_ty,
+            origins: expr.origins.clone(),
+            loans,
+            acquisition: expr.acquisition,
+            kind,
+        }
+    }
+
+    fn resolve_trait_dispatch(
+        &mut self,
+        trait_id: TraitId,
+        method_index: usize,
+        concrete_recv: &Type,
+        concrete_trait_args: &[Type],
+        concrete_fn_args: &[Type],
+    ) -> FnId {
+        let empty = GenericParams::default();
+        let tr = &self.src.traits[trait_id.0];
+        let method = &tr.methods[method_index];
+
+        // 1. Check explicit CheckedImpl blocks in `self.src.impls`.
+        if let Some((impl_id, impl_subst)) = find_matching_impl(
+            self.src,
+            &empty,
+            trait_id,
+            concrete_recv,
+            concrete_trait_args,
+        ) {
+            let imp = &self.src.impls[impl_id.0];
+            if let Some((_, fn_id)) = imp.methods.iter().find(|(n, _)| *n == method.name) {
+                let mut full_subst = impl_subst;
+                full_subst.extend(concrete_fn_args.iter().cloned());
+                return self.request_fn(*fn_id, full_subst);
+            }
+            if let Some(default_fn) = method.default_body {
+                let mut full_subst = vec![concrete_recv.clone()];
+                full_subst.extend(concrete_trait_args.iter().cloned());
+                full_subst.extend(concrete_fn_args.iter().cloned());
+                return self.request_fn(default_fn, full_subst);
+            }
+            unreachable!("checked impl missing required method {}", method.name);
+        }
+
+        // 2. Built-in / `@derive` implementations of Equal, Order, Clone.
+        let b = self.src.builtins;
+        if trait_id == b.equal_trait && method_index == 0 {
+            return self.request_derive_eq(concrete_recv);
+        }
+        if trait_id == b.order_trait && method_index == 0 {
+            return self.request_derive_cmp(concrete_recv);
+        }
+        if trait_id == b.clone_trait && method_index == 0 {
+            return self.request_derive_clone(concrete_recv);
+        }
+
+        unreachable!(
+            "checked trait method {}.{} has no concrete impl for {:?}",
+            tr.name, method.name, concrete_recv
+        );
+    }
+
+    // ---- Synthesized monomorphic helpers for `@derive(Equal, Order, Clone)` & built-ins ----
+
+    fn synth_span() -> Span {
+        Span {
+            file: FileId(u32::MAX),
+            start: 0,
+            end: 0,
+        }
+    }
+
+    fn synth_node(&mut self, ty: Type, kind: CheckedExprKind) -> CheckedExpr {
+        CheckedExpr {
+            id: self.fresh_expr_id(),
+            span: Self::synth_span(),
+            ty,
+            origins: OriginSet::new(),
+            loans: Vec::new(),
+            acquisition: None,
+            kind,
+        }
+    }
+
+    fn synth_local_place(&mut self, root: LocalId, ty: Type) -> CheckedExpr {
+        let span = Self::synth_span();
+        self.synth_node(
+            ty.clone(),
+            CheckedExprKind::Place(CheckedPlace {
+                root,
+                projections: Vec::new(),
+                ty,
+                span,
+            }),
+        )
+    }
+
+    fn synth_field_place(&mut self, root: LocalId, field: usize, ty: Type) -> CheckedExpr {
+        let span = Self::synth_span();
+        self.synth_node(
+            ty.clone(),
+            CheckedExprKind::Place(CheckedPlace {
+                root,
+                projections: vec![Projection::Field(field)],
+                ty,
+                span,
+            }),
+        )
+    }
+
+    fn emit_eq_expr(&mut self, src_ty: &Type, lhs: CheckedExpr, rhs: CheckedExpr) -> CheckedExpr {
+        let b = self.src.builtins;
+        let empty = GenericParams::default();
+        // Explicit impl always wins over structural/primitive.
+        if find_matching_impl(self.src, &empty, b.equal_trait, src_ty, &[]).is_some() {
+            let fn_id = self.resolve_trait_dispatch(b.equal_trait, 0, src_ty, &[], &[]);
+            return self.synth_node(
+                Type::Bool,
+                CheckedExprKind::Call(
+                    CallTarget::Function(fn_id, Vec::new()),
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: lhs,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: rhs,
+                        },
+                    ],
+                ),
+            );
+        }
+        match src_ty {
+            Type::Void | Type::NumericError | Type::SliceError => {
+                self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)))
+            }
+            Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::Str => self.synth_node(
+                Type::Bool,
+                CheckedExprKind::Binary(BinaryOp::Eq, Box::new(lhs), Box::new(rhs)),
+            ),
+            _ => {
+                let fn_id = self.request_derive_eq(src_ty);
+                self.synth_node(
+                    Type::Bool,
+                    CheckedExprKind::Call(
+                        CallTarget::Function(fn_id, Vec::new()),
+                        vec![
+                            CheckedArgument {
+                                parameter: 0,
+                                acquisition: Acquisition::Read,
+                                value: lhs,
+                            },
+                            CheckedArgument {
+                                parameter: 1,
+                                acquisition: Acquisition::Read,
+                                value: rhs,
+                            },
+                        ],
+                    ),
+                )
+            }
+        }
+    }
+
+    fn request_derive_eq(&mut self, src_ty: &Type) -> FnId {
+        if let Some(&id) = self.derive_eq_map.get(src_ty) {
+            return id;
+        }
+        let mono_ty = self.mono_type(src_ty);
+        let span = Self::synth_span();
+        let fn_id = FnId(self.out.functions.len());
+        self.derive_eq_map.insert(src_ty.clone(), fn_id);
+        let params = vec![
+            CheckedParam {
+                local: LocalId(0),
+                name: "self".into(),
+                intent: ParamIntent::Read,
+                ty: mono_ty.clone(),
+                span,
+            },
+            CheckedParam {
+                local: LocalId(1),
+                name: "other".into(),
+                intent: ParamIntent::Read,
+                ty: mono_ty.clone(),
+                span,
+            },
+        ];
+        let mut locals = vec![
+            CheckedLocal {
+                name: "self".into(),
+                ty: mono_ty.clone(),
+                mutable: false,
+                borrowed: false,
+                span,
+            },
+            CheckedLocal {
+                name: "other".into(),
+                ty: mono_ty.clone(),
+                mutable: false,
+                borrowed: false,
+                span,
+            },
+        ];
+        // Reserve function slot before recursing.
+        self.out.functions.push(CheckedFunction {
+            name: format!("__derive_eq_{}", fn_id.0),
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 0,
+            is_pub: false,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            params: params.clone(),
+            return_ty: Type::Bool,
+            result_header_err: None,
+            from_params: Vec::new(),
+            locals: Vec::new(),
+            body: CheckedBlock {
+                span,
+                statements: Vec::new(),
+                tail: None,
+                ty: Type::Bool,
+                cleanup: Vec::new(),
+                exit: Some(Exit::Return),
+            },
+            may_suspend: false,
+            span,
+        });
+
+        let body_expr = match src_ty {
+            Type::Void | Type::NumericError | Type::SliceError | Type::Never => {
+                self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)))
+            }
+            Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::Str => {
+                let a = self.synth_local_place(LocalId(0), mono_ty.clone());
+                let b = self.synth_local_place(LocalId(1), mono_ty.clone());
+                self.synth_node(
+                    Type::Bool,
+                    CheckedExprKind::Binary(BinaryOp::Eq, Box::new(a), Box::new(b)),
+                )
+            }
+            Type::Struct(id, args) => {
+                let field_src_types: Vec<Type> = self.src.structs[id.0]
+                    .fields
+                    .iter()
+                    .map(|f| self.concrete(&f.ty, args))
+                    .collect();
+                self.synth_product_eq(&field_src_types)
+            }
+            Type::Tuple(types) => self.synth_product_eq(types),
+            Type::Enum(id, args) => {
+                let Type::Enum(mono_eid, _) = mono_ty else {
+                    unreachable!()
+                };
+                let variants: Vec<(VariantId, Vec<Type>)> = self.src.enums[id.0]
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .map(|(vidx, v)| {
+                        let pts = match &v.payload {
+                            VariantPayload::Unit => Vec::new(),
+                            VariantPayload::Tuple(ts) => {
+                                ts.iter().map(|t| self.concrete(t, args)).collect()
+                            }
+                            VariantPayload::Record(fs) => {
+                                fs.iter().map(|f| self.concrete(&f.ty, args)).collect()
+                            }
+                        };
+                        (VariantId::Enum(mono_eid, vidx), pts)
+                    })
+                    .collect();
+                self.synth_sum_eq(&mono_ty, &variants, &mut locals)
+            }
+            Type::Option(elem) => {
+                let variants = vec![
+                    (VariantId::None, Vec::new()),
+                    (VariantId::Some, vec![(**elem).clone()]),
+                ];
+                self.synth_sum_eq(&mono_ty, &variants, &mut locals)
+            }
+            Type::Result { ok, err } => {
+                let variants = vec![
+                    (VariantId::Ok, vec![(**ok).clone()]),
+                    (VariantId::Err, vec![(**err).clone()]),
+                ];
+                self.synth_sum_eq(&mono_ty, &variants, &mut locals)
+            }
+            Type::Array { elem, len } => self.synth_seq_eq(elem, Some(*len), &mono_ty, &mut locals),
+            Type::Span(elem) | Type::MutSpan(elem) => {
+                self.synth_seq_eq(elem, None, &mono_ty, &mut locals)
+            }
+            _ => unreachable!("non-Equal type in derive_eq: {src_ty:?}"),
+        };
+
+        self.out.functions[fn_id.0].locals = locals;
+        self.out.functions[fn_id.0].body = CheckedBlock {
+            span,
+            statements: Vec::new(),
+            tail: Some(Box::new(body_expr)),
+            ty: Type::Bool,
+            cleanup: Vec::new(),
+            exit: Some(Exit::Return),
+        };
+        fn_id
+    }
+
+    fn synth_product_eq(&mut self, field_src_types: &[Type]) -> CheckedExpr {
+        if field_src_types.is_empty() {
+            return self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)));
+        }
+        let mut acc: Option<CheckedExpr> = None;
+        for (i, f_src) in field_src_types.iter().enumerate() {
+            let f_mono = self.mono_type(f_src);
+            let a = self.synth_field_place(LocalId(0), i, f_mono.clone());
+            let b = self.synth_field_place(LocalId(1), i, f_mono);
+            let eq = self.emit_eq_expr(f_src, a, b);
+            acc = Some(match acc {
+                None => eq,
+                Some(prev) => self.synth_node(
+                    Type::Bool,
+                    CheckedExprKind::Binary(BinaryOp::And, Box::new(prev), Box::new(eq)),
+                ),
+            });
+        }
+        acc.unwrap()
+    }
+
+    fn synth_sum_eq(
+        &mut self,
+        mono_ty: &Type,
+        variants: &[(VariantId, Vec<Type>)],
+        locals: &mut Vec<CheckedLocal>,
+    ) -> CheckedExpr {
+        let span = Self::synth_span();
+        let mut outer_arms = Vec::with_capacity(variants.len());
+        for (vid, field_src_types) in variants {
+            let mut a_bindings = Vec::with_capacity(field_src_types.len());
+            let mut a_pats = Vec::with_capacity(field_src_types.len());
+            let mut b_bindings = Vec::with_capacity(field_src_types.len());
+            let mut b_pats = Vec::with_capacity(field_src_types.len());
+            for (i, f_src) in field_src_types.iter().enumerate() {
+                let f_mono = self.mono_type(f_src);
+                let aid = LocalId(locals.len());
+                locals.push(CheckedLocal {
+                    name: format!("a{i}"),
+                    ty: f_mono.clone(),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                });
+                a_bindings.push((aid, f_src.clone(), f_mono.clone()));
+                a_pats.push((
+                    i,
+                    CheckedPattern {
+                        ty: f_mono.clone(),
+                        span,
+                        kind: CheckedPatternKind::Bind(aid),
+                    },
+                ));
+                let bid = LocalId(locals.len());
+                locals.push(CheckedLocal {
+                    name: format!("b{i}"),
+                    ty: f_mono.clone(),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                });
+                b_bindings.push((bid, f_src.clone(), f_mono.clone()));
+                b_pats.push((
+                    i,
+                    CheckedPattern {
+                        ty: f_mono,
+                        span,
+                        kind: CheckedPatternKind::Bind(bid),
+                    },
+                ));
+            }
+            let same_body = if a_bindings.is_empty() {
+                self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)))
+            } else {
+                let mut acc: Option<CheckedExpr> = None;
+                for ((aid, f_src, f_mono), (bid, _, _)) in a_bindings.iter().zip(&b_bindings) {
+                    let a = self.synth_local_place(*aid, f_mono.clone());
+                    let b = self.synth_local_place(*bid, f_mono.clone());
+                    let eq = self.emit_eq_expr(f_src, a, b);
+                    acc = Some(match acc {
+                        None => eq,
+                        Some(prev) => self.synth_node(
+                            Type::Bool,
+                            CheckedExprKind::Binary(BinaryOp::And, Box::new(prev), Box::new(eq)),
+                        ),
+                    });
+                }
+                acc.unwrap()
+            };
+            let other_scrut = self.synth_local_place(LocalId(1), mono_ty.clone());
+            let inner_arms = vec![
+                CheckedArm {
+                    pattern: CheckedPattern {
+                        ty: mono_ty.clone(),
+                        span,
+                        kind: CheckedPatternKind::Variant(*vid, b_pats),
+                    },
+                    guard: None,
+                    body: same_body,
+                    cleanup: Vec::new(),
+                },
+                CheckedArm {
+                    pattern: CheckedPattern {
+                        ty: mono_ty.clone(),
+                        span,
+                        kind: CheckedPatternKind::Wildcard,
+                    },
+                    guard: None,
+                    body: self
+                        .synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(false))),
+                    cleanup: Vec::new(),
+                },
+            ];
+            let inner_match = self.synth_node(
+                Type::Bool,
+                CheckedExprKind::Match(Box::new(other_scrut), inner_arms),
+            );
+            outer_arms.push(CheckedArm {
+                pattern: CheckedPattern {
+                    ty: mono_ty.clone(),
+                    span,
+                    kind: CheckedPatternKind::Variant(*vid, a_pats),
+                },
+                guard: None,
+                body: inner_match,
+                cleanup: Vec::new(),
+            });
+        }
+        let self_scrut = self.synth_local_place(LocalId(0), mono_ty.clone());
+        self.synth_node(
+            Type::Bool,
+            CheckedExprKind::Match(Box::new(self_scrut), outer_arms),
+        )
+    }
+
+    fn synth_seq_eq(
+        &mut self,
+        elem_src: &Type,
+        fixed_len: Option<u64>,
+        mono_ty: &Type,
+        locals: &mut Vec<CheckedLocal>,
+    ) -> CheckedExpr {
+        let span = Self::synth_span();
+        let elem_mono = self.mono_type(elem_src);
+        let idx_local = LocalId(locals.len());
+        locals.push(CheckedLocal {
+            name: "i".into(),
+            ty: Type::Int,
+            mutable: false,
+            borrowed: false,
+            span,
+        });
+        let mut stmts = Vec::new();
+        let len_expr = if let Some(n) = fixed_len {
+            self.synth_node(
+                Type::Int,
+                CheckedExprKind::Literal(Constant::Integer(n as i128)),
+            )
+        } else {
+            let a = self.synth_local_place(LocalId(0), mono_ty.clone());
+            let b = self.synth_local_place(LocalId(1), mono_ty.clone());
+            let len_a = self.synth_node(
+                Type::Int,
+                CheckedExprKind::Call(
+                    CallTarget::Builtin(crate::checked::BuiltinOp::Len),
+                    vec![CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Read,
+                        value: a,
+                    }],
+                ),
+            );
+            let len_b = self.synth_node(
+                Type::Int,
+                CheckedExprKind::Call(
+                    CallTarget::Builtin(crate::checked::BuiltinOp::Len),
+                    vec![CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Read,
+                        value: b,
+                    }],
+                ),
+            );
+            let ne = self.synth_node(
+                Type::Bool,
+                CheckedExprKind::Binary(BinaryOp::Ne, Box::new(len_a.clone()), Box::new(len_b)),
+            );
+            let false_val =
+                self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(false)));
+            let ret_false = self.synth_node(
+                Type::Never,
+                CheckedExprKind::Transfer {
+                    exit: Exit::Return,
+                    value: Some(Box::new(false_val)),
+                    cleanup: Vec::new(),
+                },
+            );
+            let if_ne = self.synth_node(
+                Type::Void,
+                CheckedExprKind::If(
+                    Box::new(CheckedCondition::Value(ne)),
+                    CheckedBlock {
+                        span,
+                        statements: vec![CheckedStmt::Expression(ret_false)],
+                        tail: None,
+                        ty: Type::Never,
+                        cleanup: Vec::new(),
+                        exit: None,
+                    },
+                    None,
+                    Vec::new(),
+                ),
+            );
+            stmts.push(CheckedStmt::Expression(if_ne));
+            len_a
+        };
+
+        let idx_a = self.synth_local_place(idx_local, Type::Int);
+        let idx_b = self.synth_local_place(idx_local, Type::Int);
+        let a_elem = self.synth_node(
+            elem_mono.clone(),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(0),
+                projections: vec![Projection::Index(Box::new(idx_a))],
+                ty: elem_mono.clone(),
+                span,
+            }),
+        );
+        let b_elem = self.synth_node(
+            elem_mono.clone(),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(1),
+                projections: vec![Projection::Index(Box::new(idx_b))],
+                ty: elem_mono,
+                span,
+            }),
+        );
+        let eq = self.emit_eq_expr(elem_src, a_elem, b_elem);
+        let not_eq = self.synth_node(
+            Type::Bool,
+            CheckedExprKind::Unary(crate::checked::UnaryOp::Not, Box::new(eq)),
+        );
+        let false_val =
+            self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(false)));
+        let ret_false = self.synth_node(
+            Type::Never,
+            CheckedExprKind::Transfer {
+                exit: Exit::Return,
+                value: Some(Box::new(false_val)),
+                cleanup: Vec::new(),
+            },
+        );
+        let if_not_eq = self.synth_node(
+            Type::Void,
+            CheckedExprKind::If(
+                Box::new(CheckedCondition::Value(not_eq)),
+                CheckedBlock {
+                    span,
+                    statements: vec![CheckedStmt::Expression(ret_false)],
+                    tail: None,
+                    ty: Type::Never,
+                    cleanup: Vec::new(),
+                    exit: None,
+                },
+                None,
+                Vec::new(),
+            ),
+        );
+        let zero = self.synth_node(Type::Int, CheckedExprKind::Literal(Constant::Integer(0)));
+        let range = self.synth_node(
+            Type::Range(Box::new(Type::Int)),
+            CheckedExprKind::Range {
+                inclusive: false,
+                start: Some(Box::new(zero)),
+                end: Some(Box::new(len_expr)),
+            },
+        );
+        let loop_expr = self.synth_node(
+            Type::Void,
+            CheckedExprKind::Loop(
+                LoopId(0),
+                Box::new(CheckedLoopHead::For(
+                    CheckedPattern {
+                        ty: Type::Int,
+                        span,
+                        kind: CheckedPatternKind::Bind(idx_local),
+                    },
+                    range,
+                )),
+                CheckedBlock {
+                    span,
+                    statements: vec![CheckedStmt::Expression(if_not_eq)],
+                    tail: None,
+                    ty: Type::Void,
+                    cleanup: Vec::new(),
+                    exit: None,
+                },
+                Vec::new(),
+            ),
+        );
+        stmts.push(CheckedStmt::Expression(loop_expr));
+        let tail = self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)));
+        self.synth_node(
+            Type::Bool,
+            CheckedExprKind::Block(CheckedBlock {
+                span,
+                statements: stmts,
+                tail: Some(Box::new(tail)),
+                ty: Type::Bool,
+                cleanup: Vec::new(),
+                exit: None,
+            }),
+        )
+    }
+
+    fn ordering_mono(&mut self) -> (EnumId, Type) {
+        let id = self.mono_enum(self.src.builtins.ordering_enum, &[]);
+        (id, Type::Enum(id, Vec::new()))
+    }
+
+    fn synth_ordering(&mut self, ord_id: EnumId, variant: usize) -> CheckedExpr {
+        self.synth_node(
+            Type::Enum(ord_id, Vec::new()),
+            CheckedExprKind::Variant(VariantId::Enum(ord_id, variant), Vec::new()),
+        )
+    }
+
+    fn emit_cmp_expr(&mut self, src_ty: &Type, lhs: CheckedExpr, rhs: CheckedExpr) -> CheckedExpr {
+        let (_, ord_ty) = self.ordering_mono();
+        let b = self.src.builtins;
+        let empty = GenericParams::default();
+        let fn_id = if find_matching_impl(self.src, &empty, b.order_trait, src_ty, &[]).is_some() {
+            self.resolve_trait_dispatch(b.order_trait, 0, src_ty, &[], &[])
+        } else {
+            self.request_derive_cmp(src_ty)
+        };
+        self.synth_node(
+            ord_ty,
+            CheckedExprKind::Call(
+                CallTarget::Function(fn_id, Vec::new()),
+                vec![
+                    CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Read,
+                        value: lhs,
+                    },
+                    CheckedArgument {
+                        parameter: 1,
+                        acquisition: Acquisition::Read,
+                        value: rhs,
+                    },
+                ],
+            ),
+        )
+    }
+
+    fn request_derive_cmp(&mut self, src_ty: &Type) -> FnId {
+        if let Some(&id) = self.derive_cmp_map.get(src_ty) {
+            return id;
+        }
+        let mono_ty = self.mono_type(src_ty);
+        let (ord_id, ord_ty) = self.ordering_mono();
+        let span = Self::synth_span();
+        let fn_id = FnId(self.out.functions.len());
+        self.derive_cmp_map.insert(src_ty.clone(), fn_id);
+        let params = vec![
+            CheckedParam {
+                local: LocalId(0),
+                name: "self".into(),
+                intent: ParamIntent::Read,
+                ty: mono_ty.clone(),
+                span,
+            },
+            CheckedParam {
+                local: LocalId(1),
+                name: "other".into(),
+                intent: ParamIntent::Read,
+                ty: mono_ty.clone(),
+                span,
+            },
+        ];
+        let mut locals = vec![
+            CheckedLocal {
+                name: "self".into(),
+                ty: mono_ty.clone(),
+                mutable: false,
+                borrowed: false,
+                span,
+            },
+            CheckedLocal {
+                name: "other".into(),
+                ty: mono_ty.clone(),
+                mutable: false,
+                borrowed: false,
+                span,
+            },
+        ];
+        self.out.functions.push(CheckedFunction {
+            name: format!("__derive_cmp_{}", fn_id.0),
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 0,
+            is_pub: false,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            params,
+            return_ty: ord_ty.clone(),
+            result_header_err: None,
+            from_params: Vec::new(),
+            locals: Vec::new(),
+            body: CheckedBlock {
+                span,
+                statements: Vec::new(),
+                tail: None,
+                ty: ord_ty.clone(),
+                cleanup: Vec::new(),
+                exit: Some(Exit::Return),
+            },
+            may_suspend: false,
+            span,
+        });
+
+        let body_expr = match src_ty {
+            Type::Void | Type::NumericError | Type::SliceError | Type::Never => {
+                self.synth_ordering(ord_id, 1)
+            }
+            Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::Str => {
+                let a1 = self.synth_local_place(LocalId(0), mono_ty.clone());
+                let b1 = self.synth_local_place(LocalId(1), mono_ty.clone());
+                let lt = self.synth_node(
+                    Type::Bool,
+                    CheckedExprKind::Binary(BinaryOp::Lt, Box::new(a1), Box::new(b1)),
+                );
+                let a2 = self.synth_local_place(LocalId(0), mono_ty.clone());
+                let b2 = self.synth_local_place(LocalId(1), mono_ty.clone());
+                let gt = self.synth_node(
+                    Type::Bool,
+                    CheckedExprKind::Binary(BinaryOp::Gt, Box::new(a2), Box::new(b2)),
+                );
+                let less = self.synth_ordering(ord_id, 0);
+                let equal = self.synth_ordering(ord_id, 1);
+                let greater = self.synth_ordering(ord_id, 2);
+                let inner_if = self.synth_node(
+                    ord_ty.clone(),
+                    CheckedExprKind::If(
+                        Box::new(CheckedCondition::Value(gt)),
+                        CheckedBlock {
+                            span,
+                            statements: Vec::new(),
+                            tail: Some(Box::new(greater)),
+                            ty: ord_ty.clone(),
+                            cleanup: Vec::new(),
+                            exit: None,
+                        },
+                        Some(Box::new(equal)),
+                        Vec::new(),
+                    ),
+                );
+                self.synth_node(
+                    ord_ty.clone(),
+                    CheckedExprKind::If(
+                        Box::new(CheckedCondition::Value(lt)),
+                        CheckedBlock {
+                            span,
+                            statements: Vec::new(),
+                            tail: Some(Box::new(less)),
+                            ty: ord_ty.clone(),
+                            cleanup: Vec::new(),
+                            exit: None,
+                        },
+                        Some(Box::new(inner_if)),
+                        Vec::new(),
+                    ),
+                )
+            }
+            Type::Struct(id, args) => {
+                let field_src_types: Vec<Type> = self.src.structs[id.0]
+                    .fields
+                    .iter()
+                    .map(|f| self.concrete(&f.ty, args))
+                    .collect();
+                self.synth_product_cmp(ord_id, &field_src_types)
+            }
+            Type::Tuple(types) => self.synth_product_cmp(ord_id, types),
+            Type::Enum(id, args) => {
+                let Type::Enum(mono_eid, _) = mono_ty else {
+                    unreachable!()
+                };
+                let variants: Vec<(VariantId, Vec<Type>)> = self.src.enums[id.0]
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .map(|(vidx, v)| {
+                        let pts = match &v.payload {
+                            VariantPayload::Unit => Vec::new(),
+                            VariantPayload::Tuple(ts) => {
+                                ts.iter().map(|t| self.concrete(t, args)).collect()
+                            }
+                            VariantPayload::Record(fs) => {
+                                fs.iter().map(|f| self.concrete(&f.ty, args)).collect()
+                            }
+                        };
+                        (VariantId::Enum(mono_eid, vidx), pts)
+                    })
+                    .collect();
+                self.synth_sum_cmp(ord_id, &mono_ty, &variants, &mut locals)
+            }
+            Type::Option(elem) => {
+                let variants = vec![
+                    (VariantId::None, Vec::new()),
+                    (VariantId::Some, vec![(**elem).clone()]),
+                ];
+                self.synth_sum_cmp(ord_id, &mono_ty, &variants, &mut locals)
+            }
+            Type::Result { ok, err } => {
+                let variants = vec![
+                    (VariantId::Ok, vec![(**ok).clone()]),
+                    (VariantId::Err, vec![(**err).clone()]),
+                ];
+                self.synth_sum_cmp(ord_id, &mono_ty, &variants, &mut locals)
+            }
+            _ => unreachable!("unsupported Order type in derive_cmp: {src_ty:?}"),
+        };
+
+        self.out.functions[fn_id.0].locals = locals;
+        self.out.functions[fn_id.0].body = CheckedBlock {
+            span,
+            statements: Vec::new(),
+            tail: Some(Box::new(body_expr)),
+            ty: ord_ty,
+            cleanup: Vec::new(),
+            exit: Some(Exit::Return),
+        };
+        fn_id
+    }
+
+    fn synth_chain_cmp(&mut self, ord_id: EnumId, comparisons: Vec<CheckedExpr>) -> CheckedExpr {
+        let ord_ty = Type::Enum(ord_id, Vec::new());
+        let span = Self::synth_span();
+        let mut acc = self.synth_ordering(ord_id, 1); // Equal
+        for cmp in comparisons.into_iter().rev() {
+            let less = self.synth_ordering(ord_id, 0);
+            let greater = self.synth_ordering(ord_id, 2);
+            acc = self.synth_node(
+                ord_ty.clone(),
+                CheckedExprKind::Match(
+                    Box::new(cmp),
+                    vec![
+                        CheckedArm {
+                            pattern: CheckedPattern {
+                                ty: ord_ty.clone(),
+                                span,
+                                kind: CheckedPatternKind::Variant(
+                                    VariantId::Enum(ord_id, 0),
+                                    Vec::new(),
+                                ),
+                            },
+                            guard: None,
+                            body: less,
+                            cleanup: Vec::new(),
+                        },
+                        CheckedArm {
+                            pattern: CheckedPattern {
+                                ty: ord_ty.clone(),
+                                span,
+                                kind: CheckedPatternKind::Variant(
+                                    VariantId::Enum(ord_id, 1),
+                                    Vec::new(),
+                                ),
+                            },
+                            guard: None,
+                            body: acc,
+                            cleanup: Vec::new(),
+                        },
+                        CheckedArm {
+                            pattern: CheckedPattern {
+                                ty: ord_ty.clone(),
+                                span,
+                                kind: CheckedPatternKind::Variant(
+                                    VariantId::Enum(ord_id, 2),
+                                    Vec::new(),
+                                ),
+                            },
+                            guard: None,
+                            body: greater,
+                            cleanup: Vec::new(),
+                        },
+                    ],
+                ),
+            );
+        }
+        acc
+    }
+
+    fn synth_product_cmp(&mut self, ord_id: EnumId, field_src_types: &[Type]) -> CheckedExpr {
+        let mut cmps = Vec::with_capacity(field_src_types.len());
+        for (i, f_src) in field_src_types.iter().enumerate() {
+            let f_mono = self.mono_type(f_src);
+            let a = self.synth_field_place(LocalId(0), i, f_mono.clone());
+            let b = self.synth_field_place(LocalId(1), i, f_mono);
+            cmps.push(self.emit_cmp_expr(f_src, a, b));
+        }
+        self.synth_chain_cmp(ord_id, cmps)
+    }
+
+    fn synth_sum_cmp(
+        &mut self,
+        ord_id: EnumId,
+        mono_ty: &Type,
+        variants: &[(VariantId, Vec<Type>)],
+        locals: &mut Vec<CheckedLocal>,
+    ) -> CheckedExpr {
+        let ord_ty = Type::Enum(ord_id, Vec::new());
+        let span = Self::synth_span();
+        let mut outer_arms = Vec::with_capacity(variants.len());
+        for (i_idx, (vid_a, fields_a)) in variants.iter().enumerate() {
+            let mut a_bindings = Vec::with_capacity(fields_a.len());
+            let mut a_pats = Vec::with_capacity(fields_a.len());
+            for (i, f_src) in fields_a.iter().enumerate() {
+                let f_mono = self.mono_type(f_src);
+                let aid = LocalId(locals.len());
+                locals.push(CheckedLocal {
+                    name: format!("a{i_idx}_{i}"),
+                    ty: f_mono.clone(),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                });
+                a_bindings.push((aid, f_src.clone(), f_mono.clone()));
+                a_pats.push((
+                    i,
+                    CheckedPattern {
+                        ty: f_mono,
+                        span,
+                        kind: CheckedPatternKind::Bind(aid),
+                    },
+                ));
+            }
+            let mut inner_arms = Vec::with_capacity(variants.len());
+            for (j_idx, (vid_b, fields_b)) in variants.iter().enumerate() {
+                if i_idx == j_idx {
+                    let mut b_pats = Vec::with_capacity(fields_b.len());
+                    let mut cmps = Vec::with_capacity(fields_b.len());
+                    for (i, (aid, f_src, f_mono)) in a_bindings.iter().enumerate() {
+                        let bid = LocalId(locals.len());
+                        locals.push(CheckedLocal {
+                            name: format!("b{j_idx}_{i}"),
+                            ty: f_mono.clone(),
+                            mutable: false,
+                            borrowed: false,
+                            span,
+                        });
+                        b_pats.push((
+                            i,
+                            CheckedPattern {
+                                ty: f_mono.clone(),
+                                span,
+                                kind: CheckedPatternKind::Bind(bid),
+                            },
+                        ));
+                        let a = self.synth_local_place(*aid, f_mono.clone());
+                        let b = self.synth_local_place(bid, f_mono.clone());
+                        cmps.push(self.emit_cmp_expr(f_src, a, b));
+                    }
+                    let body = self.synth_chain_cmp(ord_id, cmps);
+                    inner_arms.push(CheckedArm {
+                        pattern: CheckedPattern {
+                            ty: mono_ty.clone(),
+                            span,
+                            kind: CheckedPatternKind::Variant(*vid_b, b_pats),
+                        },
+                        guard: None,
+                        body,
+                        cleanup: Vec::new(),
+                    });
+                } else {
+                    let ord_variant = if i_idx < j_idx { 0 } else { 2 };
+                    let wild_pats: Vec<_> = fields_b
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f_src)| {
+                            (
+                                i,
+                                CheckedPattern {
+                                    ty: self.mono_type(f_src),
+                                    span,
+                                    kind: CheckedPatternKind::Wildcard,
+                                },
+                            )
+                        })
+                        .collect();
+                    inner_arms.push(CheckedArm {
+                        pattern: CheckedPattern {
+                            ty: mono_ty.clone(),
+                            span,
+                            kind: CheckedPatternKind::Variant(*vid_b, wild_pats),
+                        },
+                        guard: None,
+                        body: self.synth_ordering(ord_id, ord_variant),
+                        cleanup: Vec::new(),
+                    });
+                }
+            }
+            let other_scrut = self.synth_local_place(LocalId(1), mono_ty.clone());
+            let inner_match = self.synth_node(
+                ord_ty.clone(),
+                CheckedExprKind::Match(Box::new(other_scrut), inner_arms),
+            );
+            outer_arms.push(CheckedArm {
+                pattern: CheckedPattern {
+                    ty: mono_ty.clone(),
+                    span,
+                    kind: CheckedPatternKind::Variant(*vid_a, a_pats),
+                },
+                guard: None,
+                body: inner_match,
+                cleanup: Vec::new(),
+            });
+        }
+        let self_scrut = self.synth_local_place(LocalId(0), mono_ty.clone());
+        self.synth_node(
+            ord_ty,
+            CheckedExprKind::Match(Box::new(self_scrut), outer_arms),
+        )
+    }
+
+    fn emit_clone_expr(&mut self, src_ty: &Type, value: CheckedExpr) -> CheckedExpr {
+        let b = self.src.builtins;
+        let empty = GenericParams::default();
+        if find_matching_impl(self.src, &empty, b.clone_trait, src_ty, &[]).is_some() {
+            let fn_id = self.resolve_trait_dispatch(b.clone_trait, 0, src_ty, &[], &[]);
+            let mono_ty = value.ty.clone();
+            return self.synth_node(
+                mono_ty,
+                CheckedExprKind::Call(
+                    CallTarget::Function(fn_id, Vec::new()),
+                    vec![CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Read,
+                        value,
+                    }],
+                ),
+            );
+        }
+        match src_ty {
+            Type::Void
+            | Type::Never
+            | Type::Bool
+            | Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::F32
+            | Type::F64
+            | Type::Str
+            | Type::Span(_)
+            | Type::NumericError
+            | Type::SliceError => value,
+            _ => {
+                let fn_id = self.request_derive_clone(src_ty);
+                let mono_ty = value.ty.clone();
+                self.synth_node(
+                    mono_ty,
+                    CheckedExprKind::Call(
+                        CallTarget::Function(fn_id, Vec::new()),
+                        vec![CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value,
+                        }],
+                    ),
+                )
+            }
+        }
+    }
+
+    fn request_derive_clone(&mut self, src_ty: &Type) -> FnId {
+        if let Some(&id) = self.derive_clone_map.get(src_ty) {
+            return id;
+        }
+        let mono_ty = self.mono_type(src_ty);
+        let span = Self::synth_span();
+        let fn_id = FnId(self.out.functions.len());
+        self.derive_clone_map.insert(src_ty.clone(), fn_id);
+        let params = vec![CheckedParam {
+            local: LocalId(0),
+            name: "self".into(),
+            intent: ParamIntent::Read,
+            ty: mono_ty.clone(),
+            span,
+        }];
+        let mut locals = vec![CheckedLocal {
+            name: "self".into(),
+            ty: mono_ty.clone(),
+            mutable: false,
+            borrowed: false,
+            span,
+        }];
+        self.out.functions.push(CheckedFunction {
+            name: format!("__derive_clone_{}", fn_id.0),
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 0,
+            is_pub: false,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            params,
+            return_ty: mono_ty.clone(),
+            result_header_err: None,
+            from_params: Vec::new(),
+            locals: Vec::new(),
+            body: CheckedBlock {
+                span,
+                statements: Vec::new(),
+                tail: None,
+                ty: mono_ty.clone(),
+                cleanup: Vec::new(),
+                exit: Some(Exit::Return),
+            },
+            may_suspend: false,
+            span,
+        });
+
+        let body_expr = match src_ty {
+            Type::Struct(id, args) => {
+                let Type::Struct(mono_sid, _) = mono_ty else {
+                    unreachable!()
+                };
+                let field_src_types: Vec<Type> = self.src.structs[id.0]
+                    .fields
+                    .iter()
+                    .map(|f| self.concrete(&f.ty, args))
+                    .collect();
+                let mut fields = Vec::with_capacity(field_src_types.len());
+                for (i, f_src) in field_src_types.iter().enumerate() {
+                    let f_mono = self.mono_type(f_src);
+                    let place = self.synth_field_place(LocalId(0), i, f_mono);
+                    let cloned = self.emit_clone_expr(f_src, place);
+                    fields.push((i, cloned));
+                }
+                self.synth_node(mono_ty.clone(), CheckedExprKind::Record(mono_sid, fields))
+            }
+            Type::Tuple(types) => {
+                let mut items = Vec::with_capacity(types.len());
+                for (i, f_src) in types.iter().enumerate() {
+                    let f_mono = self.mono_type(f_src);
+                    let place = self.synth_field_place(LocalId(0), i, f_mono);
+                    items.push(self.emit_clone_expr(f_src, place));
+                }
+                self.synth_node(mono_ty.clone(), CheckedExprKind::Tuple(items))
+            }
+            Type::Array { elem, len } => {
+                let elem_mono = self.mono_type(elem);
+                let mut items = Vec::with_capacity(*len as usize);
+                for i in 0..*len {
+                    let idx_expr = self.synth_node(
+                        Type::Int,
+                        CheckedExprKind::Literal(Constant::Integer(i as i128)),
+                    );
+                    let place = self.synth_node(
+                        elem_mono.clone(),
+                        CheckedExprKind::Place(CheckedPlace {
+                            root: LocalId(0),
+                            projections: vec![Projection::Index(Box::new(idx_expr))],
+                            ty: elem_mono.clone(),
+                            span,
+                        }),
+                    );
+                    items.push(self.emit_clone_expr(elem, place));
+                }
+                self.synth_node(mono_ty.clone(), CheckedExprKind::Array(items))
+            }
+            Type::Enum(id, args) => {
+                let Type::Enum(mono_eid, _) = mono_ty else {
+                    unreachable!()
+                };
+                let variants: Vec<(VariantId, Vec<Type>)> = self.src.enums[id.0]
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .map(|(vidx, v)| {
+                        let pts = match &v.payload {
+                            VariantPayload::Unit => Vec::new(),
+                            VariantPayload::Tuple(ts) => {
+                                ts.iter().map(|t| self.concrete(t, args)).collect()
+                            }
+                            VariantPayload::Record(fs) => {
+                                fs.iter().map(|f| self.concrete(&f.ty, args)).collect()
+                            }
+                        };
+                        (VariantId::Enum(mono_eid, vidx), pts)
+                    })
+                    .collect();
+                self.synth_sum_clone(&mono_ty, &variants, &mut locals)
+            }
+            Type::Option(elem) => {
+                let variants = vec![
+                    (VariantId::None, Vec::new()),
+                    (VariantId::Some, vec![(**elem).clone()]),
+                ];
+                self.synth_sum_clone(&mono_ty, &variants, &mut locals)
+            }
+            Type::Result { ok, err } => {
+                let variants = vec![
+                    (VariantId::Ok, vec![(**ok).clone()]),
+                    (VariantId::Err, vec![(**err).clone()]),
+                ];
+                self.synth_sum_clone(&mono_ty, &variants, &mut locals)
+            }
+            _ => self.synth_local_place(LocalId(0), mono_ty.clone()),
+        };
+
+        self.out.functions[fn_id.0].locals = locals;
+        self.out.functions[fn_id.0].body = CheckedBlock {
+            span,
+            statements: Vec::new(),
+            tail: Some(Box::new(body_expr)),
+            ty: mono_ty,
+            cleanup: Vec::new(),
+            exit: Some(Exit::Return),
+        };
+        fn_id
+    }
+
+    fn synth_sum_clone(
+        &mut self,
+        mono_ty: &Type,
+        variants: &[(VariantId, Vec<Type>)],
+        locals: &mut Vec<CheckedLocal>,
+    ) -> CheckedExpr {
+        let span = Self::synth_span();
+        let mut arms = Vec::with_capacity(variants.len());
+        for (vid, field_src_types) in variants {
+            let mut pats = Vec::with_capacity(field_src_types.len());
+            let mut values = Vec::with_capacity(field_src_types.len());
+            for (i, f_src) in field_src_types.iter().enumerate() {
+                let f_mono = self.mono_type(f_src);
+                let lid = LocalId(locals.len());
+                locals.push(CheckedLocal {
+                    name: format!("c{i}"),
+                    ty: f_mono.clone(),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                });
+                pats.push((
+                    i,
+                    CheckedPattern {
+                        ty: f_mono.clone(),
+                        span,
+                        kind: CheckedPatternKind::Bind(lid),
+                    },
+                ));
+                let place = self.synth_local_place(lid, f_mono);
+                values.push((i, self.emit_clone_expr(f_src, place)));
+            }
+            arms.push(CheckedArm {
+                pattern: CheckedPattern {
+                    ty: mono_ty.clone(),
+                    span,
+                    kind: CheckedPatternKind::Variant(*vid, pats),
+                },
+                guard: None,
+                body: self.synth_node(mono_ty.clone(), CheckedExprKind::Variant(*vid, values)),
+                cleanup: Vec::new(),
+            });
+        }
+        let scrut = self.synth_local_place(LocalId(0), mono_ty.clone());
+        self.synth_node(
+            mono_ty.clone(),
+            CheckedExprKind::Match(Box::new(scrut), arms),
+        )
+    }
+}

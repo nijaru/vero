@@ -71,7 +71,7 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
             )
         }
         Type::Tuple(types) => product(types.iter().map(|ty| of(program, ty))),
-        Type::Struct(id) => product(
+        Type::Struct(id, _) => product(
             program.structs[id.0]
                 .fields
                 .iter()
@@ -79,7 +79,7 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         ),
         Type::Option(_)
         | Type::Result { .. }
-        | Type::Enum(_)
+        | Type::Enum(..)
         | Type::NumericError
         | Type::SliceError => {
             let tag = Layout::new("i32", 4, 4);
@@ -105,6 +105,9 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
                 ),
             ])
         }
+        Type::Param(_) | Type::AssocProj { .. } => {
+            unreachable!("monomorphized before native layout")
+        }
     }
 }
 
@@ -112,7 +115,7 @@ pub(super) fn variants(program: &CheckedProgram, ty: &Type) -> Vec<VariantId> {
     match ty {
         Type::Result { .. } => vec![VariantId::Ok, VariantId::Err],
         Type::Option(_) => vec![VariantId::None, VariantId::Some],
-        Type::Enum(id) => (0..program.enums[id.0].variants.len())
+        Type::Enum(id, _) => (0..program.enums[id.0].variants.len())
             .map(|i| VariantId::Enum(*id, i))
             .collect(),
         Type::SliceError | Type::NumericError => vec![VariantId::None],
@@ -138,7 +141,7 @@ pub(super) fn fields<'p>(
         (Type::Option(ty), VariantId::Some)
         | (Type::Result { ok: ty, .. }, VariantId::Ok)
         | (Type::Result { err: ty, .. }, VariantId::Err) => vec![ty],
-        (Type::Enum(_), VariantId::Enum(id, index)) => {
+        (Type::Enum(..), VariantId::Enum(id, index)) => {
             match &program.enums[id.0].variants[index].payload {
                 VariantPayload::Unit => vec![],
                 VariantPayload::Tuple(types) => types.iter().collect(),
@@ -151,7 +154,7 @@ pub(super) fn fields<'p>(
 
 pub(super) fn field<'p>(program: &'p CheckedProgram, ty: &'p Type, index: usize) -> &'p Type {
     match ty {
-        Type::Struct(id) => &program.structs[id.0].fields[index].ty,
+        Type::Struct(id, _) => &program.structs[id.0].fields[index].ty,
         Type::Tuple(types) => &types[index],
         _ => unreachable!("checked field projection"),
     }

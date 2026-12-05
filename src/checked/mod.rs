@@ -6,7 +6,7 @@ mod ownership;
 pub mod types;
 
 pub use check::check_package;
-pub use types::{Origin, OriginSet, ParamIntent, Type};
+pub use types::{GenericParam, GenericParams, Origin, OriginSet, ParamIntent, TraitRef, Type};
 
 use crate::diag::{FileId, Span};
 use serde::Serialize;
@@ -14,27 +14,55 @@ use std::path::PathBuf;
 
 macro_rules! ids {
     ($($id:ident),*) => {$(
-        #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+        #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Serialize)]
         pub struct $id(pub usize);
     )*};
 }
 ids!(
-    StructId, EnumId, ConstId, FnId, LocalId, ExprId, LoopId, DeferId
+    StructId,
+    EnumId,
+    TraitId,
+    ImplId,
+    TypeParamId,
+    ConstId,
+    FnId,
+    LocalId,
+    ExprId,
+    LoopId,
+    DeferId
 );
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Builtins {
+    pub copy_trait: TraitId,
+    pub clone_trait: TraitId,
+    pub equal_trait: TraitId,
+    pub order_trait: TraitId,
+    pub debug_trait: TraitId,
+    pub drop_trait: TraitId,
+    pub write_trait: TraitId,
+    pub progress_write_trait: TraitId,
+    pub control_enum: EnumId,
+    pub ordering_enum: EnumId,
+    pub io_error_enum: EnumId,
+}
 
 #[derive(Debug, Default)]
 pub struct CheckedProgram {
     pub modules: Vec<CheckedModule>,
     pub structs: Vec<CheckedStruct>,
     pub enums: Vec<CheckedEnum>,
+    pub traits: Vec<CheckedTrait>,
+    pub impls: Vec<CheckedImpl>,
     pub consts: Vec<CheckedConst>,
     pub functions: Vec<CheckedFunction>,
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
+    pub builtins: Builtins,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedModule {
     pub path: PathBuf,
     pub package_id: PathBuf,
@@ -47,17 +75,22 @@ pub struct CheckedModule {
 pub enum Declaration {
     Struct(StructId),
     Enum(EnumId),
+    Trait(TraitId),
     Const(ConstId),
     Function(FnId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedStruct {
     pub name: String,
     pub is_pub: bool,
     pub is_view: bool,
     pub is_copy: bool,
+    pub is_clone: bool,
+    pub is_equal: bool,
+    pub is_order: bool,
     pub is_debug: bool,
+    pub generics: GenericParams,
     pub fields: Vec<CheckedField>,
     pub span: Span,
 }
@@ -70,12 +103,17 @@ pub struct CheckedField {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedEnum {
     pub name: String,
     pub is_pub: bool,
+    pub is_builtin: bool,
     pub is_copy: bool,
+    pub is_clone: bool,
+    pub is_equal: bool,
+    pub is_order: bool,
     pub is_debug: bool,
+    pub generics: GenericParams,
     pub variants: Vec<CheckedVariant>,
     pub span: Span,
 }
@@ -93,7 +131,50 @@ pub enum VariantPayload {
     Record(Vec<CheckedField>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+pub struct CheckedTrait {
+    pub name: String,
+    pub is_pub: bool,
+    pub is_builtin: bool,
+    /// Trait type parameters (`Param(0)` is `Self`, trait params are `Param(1..)`).
+    pub generics: GenericParams,
+    pub supertraits: Vec<TraitRef>,
+    pub assoc_types: Vec<CheckedAssocType>,
+    pub methods: Vec<CheckedTraitMethod>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckedAssocType {
+    pub name: String,
+    pub bounds: Vec<TraitRef>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckedTraitMethod {
+    pub name: String,
+    /// Method-own type parameters (indexed starting at `1 + trait.generics.params.len()`).
+    pub generics: GenericParams,
+    pub params: Vec<CheckedParam>,
+    pub return_ty: Type,
+    pub result_header_err: Option<Type>,
+    pub from_params: Vec<usize>,
+    pub default_body: Option<FnId>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckedImpl {
+    pub generics: GenericParams,
+    pub trait_ref: TraitRef,
+    pub target_ty: Type,
+    pub assoc_bindings: Vec<(String, Type)>,
+    pub methods: Vec<(String, FnId)>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
 pub struct CheckedConst {
     pub name: String,
     pub is_pub: bool,
@@ -120,11 +201,16 @@ pub struct CheckedParam {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedFunction {
     pub name: String,
     pub inherent_on: Option<Type>,
+    pub impl_trait: Option<ImplId>,
+    /// Number of leading generic parameters inherited from an enclosing `impl[...]` or trait.
+    pub impl_generic_count: usize,
     pub is_pub: bool,
+    pub is_builtin: bool,
+    pub generics: GenericParams,
     pub params: Vec<CheckedParam>,
     /// Success type for a written fallible header, otherwise the full return type.
     pub return_ty: Type,
@@ -145,7 +231,7 @@ impl CheckedFunction {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedTest {
     pub name: String,
     pub id_json: String,
@@ -155,7 +241,7 @@ pub struct CheckedTest {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CheckedLocal {
     pub name: String,
     pub ty: Type,
@@ -164,7 +250,7 @@ pub struct CheckedLocal {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InspectedExpr {
     pub span: Span,
     pub ty: Type,
@@ -375,7 +461,14 @@ pub enum CleanupStep {
 
 #[derive(Clone, Debug)]
 pub enum CallTarget {
-    Function(FnId),
+    Function(FnId, Vec<Type>),
+    TraitMethod {
+        trait_id: TraitId,
+        method_index: usize,
+        receiver_ty: Type,
+        trait_args: Vec<Type>,
+        fn_args: Vec<Type>,
+    },
     Builtin(BuiltinOp),
 }
 

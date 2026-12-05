@@ -139,8 +139,8 @@ fn indirect(param: &CheckedParam) -> bool {
                 param.ty,
                 Type::Array { .. }
                     | Type::Tuple(_)
-                    | Type::Struct(_)
-                    | Type::Enum(_)
+                    | Type::Struct(..)
+                    | Type::Enum(..)
                     | Type::Option(_)
                     | Type::Result { .. }
             ))
@@ -775,7 +775,10 @@ impl<'p> Function<'_, 'p> {
                 let (ptr, _) = self.project_ptr(ptr, &value.ty, projection, span)?;
                 self.load(&ptr, &ir)
             }
-            Expr::Call(CallTarget::Function(id), args) => return self.function_call(*id, args),
+            Expr::Call(CallTarget::Function(id, _), args) => return self.function_call(*id, args),
+            Expr::Call(CallTarget::TraitMethod { .. }, _) => {
+                unreachable!("trait calls must be monomorphized before MLIR")
+            }
             Expr::Call(CallTarget::Builtin(op), args) => return self.builtin(op, args, ty, span),
             Expr::Unary(op, operand) => {
                 let value = self.expr(operand)?;

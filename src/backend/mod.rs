@@ -321,12 +321,34 @@ fn native(
     entry: mlir::Entry<'_>,
     directory: &Path,
 ) -> DiagnosticResult<PathBuf> {
+    // The native cleanup emitter currently handles only trivial destruction.
+    // Do not execute a program that could silently skip a user destructor.
+    if let Some(implementation) = program
+        .impls
+        .iter()
+        .find(|implementation| implementation.trait_ref.trait_id == program.builtins.drop_trait)
+    {
+        return Err(Diagnostic::new(
+            "V0608",
+            DiagClass::ImplementationLimit,
+            "native lowering of custom Drop is not implemented",
+        )
+        .at(implementation.span));
+    }
     let runtime = prepare_runtime(include_str!("runtime.rs")).map_err(native_error)?;
     let library = matches!(entry, mlir::Entry::Library);
+    let mono = crate::lower::specialize(program);
+    let mono_entry = match entry {
+        mlir::Entry::Executable(_) => {
+            mlir::Entry::Executable(mono.entry.expect("monomorphized entry point"))
+        }
+        mlir::Entry::Library => mlir::Entry::Library,
+        mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
+    };
     let text = mlir::lower(
-        program,
+        &mono,
         sources,
-        entry,
+        mono_entry,
         runtime.triple(),
         runtime.data_layout(),
     )

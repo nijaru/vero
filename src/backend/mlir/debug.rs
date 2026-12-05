@@ -151,7 +151,7 @@ impl Function<'_, '_> {
                 }
                 self.append(out, ")");
             }
-            Type::Struct(id) => {
+            Type::Struct(id, _) => {
                 let record = &self.module.program.structs[id.0];
                 self.append(out, &record.name);
                 self.append(out, " { ");
@@ -168,7 +168,9 @@ impl Function<'_, '_> {
                 }
                 self.append(out, " }");
             }
-            Type::Result { .. } | Type::Enum(_) | Type::Option(_) => self.debug_sum(out, value, ty),
+            Type::Result { .. } | Type::Enum(..) | Type::Option(_) => {
+                self.debug_sum(out, value, ty)
+            }
             Type::NumericError => self.append(out, "NumericError"),
             Type::SliceError => self.append(out, "SliceError"),
             Type::Array { elem, len } => {

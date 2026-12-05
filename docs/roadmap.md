@@ -97,6 +97,23 @@ witness for package and test discovery, hosted tasks and channels, erased
 storage, and a safe wrapper over C FFI. Qualify the combined program once
 those routes are available.
 
+### Native implementation checkpoints
+
+- The fixed-page parser runs natively via MLIR and LLVM. Its checker rejects
+  returning a payload view backed by a local page array.
+- The first specialization checkpoint adds check-once generics, static trait
+  dispatch, and derived operations. The
+  [native regression suite](../tests/generics.rs) exercises imported generic
+  calls, parameterized associated types, and the streaming processor's
+  `ProgressWrite` retry and failure paths in isolation. It also checks that
+  generic forwarding cannot return or write back a view of expired storage.
+  This is not a run of the full streaming processor. These routes were tested
+  on macOS arm64.
+- Gates 1 and 2 remain open. Gate 1 needs the four traversal routes, including
+  cleanup of the unvisited owned suffix. Native builds currently reject custom
+  `Drop` rather than silently omit it. Gate 2 needs `Map.entry` and the nested
+  wrapper that forwards its scoped projection.
+
 ### Tooling and incremental builds
 
 Qualify `vero test` process isolation and `vero fmt --check` alongside

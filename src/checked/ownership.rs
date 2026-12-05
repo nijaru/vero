@@ -151,6 +151,7 @@ struct LoopTargets {
 
 struct Builder<'a> {
     program: &'a CheckedProgram,
+    generics: &'a GenericParams,
     graph: Vec<Instruction>,
     current: Option<Node>,
     cleanup: Vec<Vec<Cleanup>>,
@@ -163,6 +164,7 @@ struct Builder<'a> {
 
 pub(super) fn check(
     program: &mut CheckedProgram,
+    generics: &GenericParams,
     params: &[CheckedParam],
     locals: &[CheckedLocal],
     from: &[usize],
@@ -171,6 +173,7 @@ pub(super) fn check(
 ) -> Result<()> {
     let mut builder = Builder {
         program,
+        generics,
         graph: Vec::new(),
         current: None,
         cleanup: vec![
@@ -192,7 +195,7 @@ pub(super) fn check(
     let liveness = liveness(&builder.graph);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
-        let dependencies = input_paths(program, &param.ty)
+        let dependencies = input_paths(program, generics, &param.ty)
             .into_iter()
             .map(|component| {
                 let mut backing = component.clone();
@@ -220,6 +223,7 @@ pub(super) fn check(
     }
     let analyzer = Analyzer {
         program,
+        generics,
         graph: &builder.graph,
         live: &liveness,
         params,
@@ -247,7 +251,7 @@ pub(super) fn check(
                 }));
                 expr.loans.extend(loans);
             }
-            if !expr.ty.is_view(program)
+            if !expr.ty.may_carry_view(program, generics)
                 && !matches!(
                     expr.acquisition,
                     Some(Acquisition::Span | Acquisition::MutSpan)
@@ -433,7 +437,9 @@ impl Builder<'_> {
             match entry {
                 Cleanup::Local(id) => {
                     self.emit(Event::EndLocal(id));
-                    if !self.locals[id.0].borrowed && !self.locals[id.0].ty.is_copy(self.program) {
+                    if !self.locals[id.0].borrowed
+                        && !self.locals[id.0].ty.is_copy_in(self.program, self.generics)
+                    {
                         plan.push(CleanupStep::DropInitialized(id));
                     }
                 }
@@ -461,7 +467,7 @@ impl Builder<'_> {
                         source,
                         from,
                     });
-                } else if pattern.ty.is_view(self.program) {
+                } else if pattern.ty.may_carry_view(self.program, self.generics) {
                     self.project(Slot::Local(*id), source, from);
                 } else {
                     self.emit(Event::Use(vec![source]));
@@ -603,7 +609,7 @@ impl Builder<'_> {
                 place: footprint,
                 acquisition,
                 span: expr.span,
-                carry: expr.ty.is_view(self.program) || carry_backing,
+                carry: expr.ty.may_carry_view(self.program, self.generics) || carry_backing,
                 descriptor: matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str),
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
@@ -627,10 +633,11 @@ impl Builder<'_> {
         } else {
             self.expr(expr);
             if carry_backing
-                && (!expr.ty.is_view(self.program) || contains_array(self.program, &expr.ty))
+                && (!expr.ty.may_carry_view(self.program, self.generics)
+                    || may_contain_array(self.program, self.generics, &expr.ty))
             {
                 let (file, start, end) = span_key(expr.span);
-                let inputs = if expr.ty.is_view(self.program) {
+                let inputs = if expr.ty.may_carry_view(self.program, self.generics) {
                     vec![(vec![], Slot::Expr(expr.id), vec![])]
                 } else {
                     vec![]
@@ -658,7 +665,7 @@ impl Builder<'_> {
         if !matches!(expr.kind, Place(_)) {
             self.inspect(expr, expr.acquisition);
         }
-        let carries = expr.ty.is_view(self.program);
+        let carries = expr.ty.may_carry_view(self.program, self.generics);
         match &mut expr.kind {
             Place(_) => {
                 let acquisition = expr.acquisition.unwrap_or(Acquisition::Read);
@@ -735,31 +742,44 @@ impl Builder<'_> {
             }
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
+                let carriers = carrier_paths(self.program, self.generics, &expr.ty);
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
                 for arg in &mut *args {
-                    let backs = match target {
-                        CallTarget::Function(id) => self.program.functions[id.0]
-                            .from_params
-                            .contains(&arg.parameter),
-                        CallTarget::Builtin(op) => {
-                            arg.parameter == 0
-                                && matches!(
-                                    op,
-                                    BuiltinOp::Span
-                                        | BuiltinOp::SpanMut
-                                        | BuiltinOp::Slice { .. }
-                                        | BuiltinOp::SplitAt
-                                        | BuiltinOp::AsBytes
-                                        | BuiltinOp::Get
-                                )
-                        }
+                    // A generic `from` has no result loan when the substituted
+                    // result cannot carry a view.
+                    let backs = !carriers.is_empty()
+                        && match target {
+                            CallTarget::Function(id, _) => self.program.functions[id.0]
+                                .from_params
+                                .contains(&arg.parameter),
+                            CallTarget::TraitMethod {
+                                trait_id,
+                                method_index,
+                                ..
+                            } => self.program.traits[trait_id.0].methods[*method_index]
+                                .from_params
+                                .contains(&arg.parameter),
+                            CallTarget::Builtin(op) => {
+                                arg.parameter == 0
+                                    && matches!(
+                                        op,
+                                        BuiltinOp::Span
+                                            | BuiltinOp::SpanMut
+                                            | BuiltinOp::Slice { .. }
+                                            | BuiltinOp::SplitAt
+                                            | BuiltinOp::AsBytes
+                                            | BuiltinOp::Get
+                                    )
+                            }
+                        };
+                    // `from` on a by-value input forwards its payload, not
+                    // a borrow of the caller's place or temporary descriptor.
+                    let borrow = match arg.acquisition {
+                        Acquisition::Copy | Acquisition::Move => false,
+                        Acquisition::Mut => backs,
+                        _ => true,
                     };
-                    let borrow = backs
-                        || matches!(
-                            arg.acquisition,
-                            Acquisition::Read | Acquisition::Span | Acquisition::MutSpan
-                        );
                     self.acquire(&mut arg.value, arg.acquisition, borrow);
                     let slot = Slot::Expr(arg.value.id);
                     all.push(slot);
@@ -779,7 +799,7 @@ impl Builder<'_> {
                     if arg.acquisition == Acquisition::Mut
                         && let Some(place) = self.places.get(&arg.value.id).cloned()
                     {
-                        let carriers = carrier_paths(self.program, &arg.value.ty);
+                        let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
                         if !carriers.is_empty() {
                             mutated_args.push((place, carriers));
                         }
@@ -797,7 +817,7 @@ impl Builder<'_> {
                     self.emit(Event::CallResult {
                         out,
                         sources: deps,
-                        carriers: carrier_paths(self.program, &expr.ty),
+                        carriers,
                     });
                 }
             }
@@ -1174,6 +1194,7 @@ fn liveness(graph: &[Instruction]) -> Vec<BTreeSet<Slot>> {
 
 struct Analyzer<'a> {
     program: &'a CheckedProgram,
+    generics: &'a GenericParams,
     graph: &'a [Instruction],
     live: &'a [BTreeSet<Slot>],
     params: &'a [CheckedParam],
@@ -1716,16 +1737,18 @@ impl Analyzer<'_> {
                 return true;
             }
 
-            let mut ty = &self.locals[place.root.0].ty;
+            let mut ty = self.locals[place.root.0].ty.clone();
             let mut prefix = Vec::new();
             for (index, part) in place.path.iter().enumerate() {
-                let children: Vec<&Type> = match (ty, part) {
-                    (Type::Struct(id), Part::Field(_)) => self.program.structs[id.0]
+                let children: Vec<Type> = match (&ty, part) {
+                    (Type::Struct(id, args), Part::Field(_)) => self.program.structs[id.0]
                         .fields
                         .iter()
-                        .map(|f| &f.ty)
+                        .map(|f| {
+                            f.ty.substitute_and_normalize(self.program, self.generics, args)
+                        })
                         .collect(),
-                    (Type::Tuple(types), Part::Field(_)) => types.iter().collect(),
+                    (Type::Tuple(types), Part::Field(_)) => types.clone(),
                     // Indexed parts cannot be moved independently in this slice.
                     _ => return true,
                 };
@@ -1748,7 +1771,7 @@ impl Analyzer<'_> {
                     }
                 }
                 prefix.push(*part);
-                ty = children[field];
+                ty = children[field].clone();
             }
             false
         });
@@ -1836,28 +1859,43 @@ impl State {
     }
 }
 
-fn contains_array(program: &CheckedProgram, ty: &Type) -> bool {
+fn may_contain_array(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> bool {
     match ty {
-        Type::Array { .. } => true,
-        Type::Tuple(items) => items.iter().any(|item| contains_array(program, item)),
-        Type::Option(inner) => contains_array(program, inner),
-        Type::Result { ok, err } => contains_array(program, ok) || contains_array(program, err),
-        Type::Struct(id) => program.structs[id.0]
-            .fields
+        Type::Array { .. } | Type::Param(_) | Type::AssocProj { .. } => true,
+        Type::Tuple(items) => items
             .iter()
-            .any(|field| contains_array(program, &field.ty)),
-        Type::Enum(id) => {
+            .any(|item| may_contain_array(program, generics, item)),
+        Type::Option(inner) => may_contain_array(program, generics, inner),
+        Type::Result { ok, err } => {
+            may_contain_array(program, generics, ok) || may_contain_array(program, generics, err)
+        }
+        Type::Struct(id, args) => program.structs[id.0].fields.iter().any(|field| {
+            may_contain_array(
+                program,
+                generics,
+                &field.ty.substitute_and_normalize(program, generics, args),
+            )
+        }),
+        Type::Enum(id, args) => {
             program.enums[id.0]
                 .variants
                 .iter()
                 .any(|variant| match &variant.payload {
                     VariantPayload::Unit => false,
-                    VariantPayload::Tuple(types) => {
-                        types.iter().any(|item| contains_array(program, item))
-                    }
-                    VariantPayload::Record(fields) => fields
-                        .iter()
-                        .any(|field| contains_array(program, &field.ty)),
+                    VariantPayload::Tuple(types) => types.iter().any(|item| {
+                        may_contain_array(
+                            program,
+                            generics,
+                            &item.substitute_and_normalize(program, generics, args),
+                        )
+                    }),
+                    VariantPayload::Record(fields) => fields.iter().any(|field| {
+                        may_contain_array(
+                            program,
+                            generics,
+                            &field.ty.substitute_and_normalize(program, generics, args),
+                        )
+                    }),
                 })
         }
         _ => false,
@@ -2106,13 +2144,15 @@ fn annotate(
     }
 }
 
-fn carrier_paths(program: &CheckedProgram, ty: &Type) -> Vec<Path> {
+fn carrier_paths(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> Vec<Path> {
     let nested = |ty: &Type, prefix: Path| {
-        carrier_paths(program, ty).into_iter().map(move |path| {
-            let mut extended = prefix.clone();
-            extended.extend(path);
-            extended
-        })
+        carrier_paths(program, generics, ty)
+            .into_iter()
+            .map(move |path| {
+                let mut extended = prefix.clone();
+                extended.extend(path);
+                extended
+            })
     };
     // Nominal views are opaque to callers. Wrapper variants are observable.
     match ty {
@@ -2126,28 +2166,35 @@ fn carrier_paths(program: &CheckedProgram, ty: &Type) -> Vec<Path> {
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
             .collect(),
         Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
-        ty if ty.is_view(program) => vec![vec![]],
+        ty if ty.may_carry_view(program, generics) => vec![vec![]],
         _ => vec![],
     }
 }
 
-fn input_paths(program: &CheckedProgram, ty: &Type) -> Vec<Path> {
-    let mut pending = vec![(vec![], ty)];
+fn input_paths(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> Vec<Path> {
+    let mut pending = vec![(vec![], ty.clone())];
     let mut paths = Vec::new();
     while let Some((path, ty)) = pending.pop() {
-        match ty {
-            Type::Struct(id) if program.structs[id.0].is_view => {
+        match &ty {
+            Type::Struct(id, args) if program.structs[id.0].is_view => {
                 for (i, field) in program.structs[id.0].fields.iter().enumerate() {
                     let mut nested = path.clone();
                     nested.push(Part::Field(i));
-                    pending.push((nested, &field.ty));
+                    pending.push((
+                        nested,
+                        field.ty.substitute_and_normalize(program, generics, args),
+                    ));
                 }
             }
-            _ => paths.extend(carrier_paths(program, ty).into_iter().map(|component| {
-                let mut path = path.clone();
-                path.extend(component);
-                path
-            })),
+            _ => paths.extend(
+                carrier_paths(program, generics, &ty)
+                    .into_iter()
+                    .map(|component| {
+                        let mut path = path.clone();
+                        path.extend(component);
+                        path
+                    }),
+            ),
         }
     }
     paths

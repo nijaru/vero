@@ -1,3 +1,4 @@
+use super::types::{collect_bound_traits, types_overlap};
 use super::*;
 use crate::diag::{DiagClass, Diagnostic, Result};
 use crate::hir::{Binding, DeclId, Program};
@@ -9,6 +10,42 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "body.rs"]
 mod body;
 
+#[derive(Clone, Default)]
+pub(super) struct TypeEnv {
+    pub generics: GenericParams,
+    pub self_ty: Option<Type>,
+    pub impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
+    pub allow_some: bool,
+}
+
+impl TypeEnv {
+    pub(super) fn from_generics(generics: GenericParams, self_ty: Option<Type>) -> Self {
+        Self {
+            generics,
+            self_ty,
+            impl_trait: None,
+            allow_some: false,
+        }
+    }
+}
+
+struct PendingFn<'a> {
+    id: FnId,
+    decl: &'a ast::Decl,
+    impl_generics: GenericParams,
+    self_ty: Option<Type>,
+    impl_trait: Option<(ImplId, TraitId, usize)>,
+}
+
+struct PendingTraitDefault<'a> {
+    id: FnId,
+    trait_id: TraitId,
+    method_index: usize,
+    decl: &'a ast::Decl,
+}
+
+type FnSignature = (Vec<CheckedParam>, Type, Option<Type>, Vec<usize>);
+
 pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
     let mut checker = Checker {
         hir,
@@ -18,10 +55,17 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         active_consts: BTreeSet::new(),
         constants: BTreeMap::new(),
         next_expr: 0,
+        validate_bounds: false,
     };
+    checker.register_builtins();
+
     let mut tests = Vec::new();
-    let mut functions = Vec::new();
-    let mut impls = Vec::new();
+    let mut functions: Vec<PendingFn<'_>> = Vec::new();
+    let mut raw_inherent_impls = Vec::new();
+    let mut raw_trait_impls = Vec::new();
+    let mut trait_decls = Vec::new();
+
+    // Pass 1: Reserve top-level declarations.
     for (&file, source) in &hir.files {
         for (index, decl) in source.declarations.iter().enumerate() {
             let id = DeclId { file, index };
@@ -35,35 +79,61 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     regions,
                     ..
                 } => {
-                    if !generics.is_empty() || !regions.is_empty() {
-                        return Err(unsupported(span, "generic or region-bearing struct"));
+                    if !regions.is_empty() {
+                        return Err(unsupported(span, "region-bearing struct"));
                     }
+                    let generic_params = reserve_generic_names(generics, span)?;
+                    validate_derive_names(decl)?;
                     let index = StructId(checker.checked.structs.len());
                     checker.checked.structs.push(CheckedStruct {
                         name,
                         is_pub,
                         is_view: *view,
                         is_copy: derives(decl, "Copy"),
+                        is_clone: derives(decl, "Clone"),
+                        is_equal: derives(decl, "Equal"),
+                        is_order: derives(decl, "Order"),
                         is_debug: derives(decl, "Debug"),
+                        generics: generic_params,
                         fields: Vec::new(),
                         span,
                     });
                     Declaration::Struct(index)
                 }
                 DeclKind::Enum { generics, .. } => {
-                    if !generics.is_empty() {
-                        return Err(unsupported(span, "generic enum"));
-                    }
+                    let generic_params = reserve_generic_names(generics, span)?;
+                    validate_derive_names(decl)?;
                     let index = EnumId(checker.checked.enums.len());
                     checker.checked.enums.push(CheckedEnum {
                         name,
                         is_pub,
+                        is_builtin: false,
                         is_copy: derives(decl, "Copy"),
+                        is_clone: derives(decl, "Clone"),
+                        is_equal: derives(decl, "Equal"),
+                        is_order: derives(decl, "Order"),
                         is_debug: derives(decl, "Debug"),
+                        generics: generic_params,
                         variants: Vec::new(),
                         span,
                     });
                     Declaration::Enum(index)
+                }
+                DeclKind::Trait { generics, .. } => {
+                    let generic_params = reserve_generic_names(generics, span)?;
+                    let index = TraitId(checker.checked.traits.len());
+                    checker.checked.traits.push(CheckedTrait {
+                        name,
+                        is_pub,
+                        is_builtin: false,
+                        generics: generic_params,
+                        supertraits: Vec::new(),
+                        assoc_types: Vec::new(),
+                        methods: Vec::new(),
+                        span,
+                    });
+                    trait_decls.push((index, id));
+                    Declaration::Trait(index)
                 }
                 DeclKind::Const { .. } => {
                     let index = ConstId(checker.pending_consts.len());
@@ -71,8 +141,14 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     Declaration::Const(index)
                 }
                 DeclKind::Function(_) => {
-                    let index = checker.reserve_function(decl, None);
-                    functions.push((index, decl));
+                    let index = checker.reserve_function(decl, None, None, 0);
+                    functions.push(PendingFn {
+                        id: index,
+                        decl,
+                        impl_generics: GenericParams::default(),
+                        self_ty: None,
+                        impl_trait: None,
+                    });
                     Declaration::Function(index)
                 }
                 DeclKind::Impl {
@@ -81,8 +157,18 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     trait_: None,
                     predicates,
                     members,
-                } if generics.is_empty() && predicates.is_empty() => {
-                    impls.push((target, members, span));
+                } => {
+                    raw_inherent_impls.push((generics, target, predicates, members, span));
+                    continue;
+                }
+                DeclKind::Impl {
+                    generics,
+                    target,
+                    trait_: Some(trait_ty),
+                    predicates,
+                    members,
+                } => {
+                    raw_trait_impls.push((generics, trait_ty, target, predicates, members, span));
                     continue;
                 }
                 DeclKind::Test { .. } => {
@@ -96,13 +182,168 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         }
     }
 
+    // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
     let declarations = checker.declarations.clone();
+    for (&id, &entry) in &declarations {
+        let decl = hir.declaration(id);
+        match (&decl.kind, entry) {
+            (DeclKind::Struct { generics, .. }, Declaration::Struct(index)) => {
+                let resolved = checker.resolve_generics(generics, &[], None, decl.span)?;
+                checker.checked.structs[index.0].generics = resolved;
+            }
+            (DeclKind::Enum { generics, .. }, Declaration::Enum(index)) => {
+                let resolved = checker.resolve_generics(generics, &[], None, decl.span)?;
+                checker.checked.enums[index.0].generics = resolved;
+            }
+            (DeclKind::Trait { generics, .. }, Declaration::Trait(index)) => {
+                let resolved = checker.resolve_generics(generics, &[], None, decl.span)?;
+                checker.checked.traits[index.0].generics = resolved;
+            }
+            _ => {}
+        }
+    }
+
+    // Pass 2b: Resolve trait supertraits, associated types, and method signatures.
+    let mut trait_defaults: Vec<PendingTraitDefault<'_>> = Vec::new();
+    for &(trait_id, decl_id) in &trait_decls {
+        let decl = hir.declaration(decl_id);
+        let DeclKind::Trait {
+            bounds, members, ..
+        } = &decl.kind
+        else {
+            unreachable!()
+        };
+        let mut scope = checker.trait_scope_env(trait_id);
+        let mut supertraits = Vec::new();
+        for bound in bounds {
+            let tr = checker.resolve_trait_ref(bound, &mut scope)?;
+            supertraits.push(tr);
+        }
+        checker.checked.traits[trait_id.0].supertraits = supertraits;
+
+        // First collect associated types so methods can reference `Self.Assoc`.
+        let mut assoc_names = BTreeSet::new();
+        let mut assoc_types = Vec::new();
+        for member in members {
+            if let DeclKind::Type {
+                name,
+                generics,
+                bounds,
+                value,
+            } = &member.kind
+            {
+                if !generics.is_empty() || value.is_some() {
+                    return Err(unsupported(
+                        member.span,
+                        "generic or defaulted associated type",
+                    ));
+                }
+                if !assoc_names.insert(name.as_str()) {
+                    return Err(invalid(
+                        member.span,
+                        format!("duplicate associated type {name}"),
+                    ));
+                }
+                let mut assoc_bounds = Vec::new();
+                for b in bounds {
+                    assoc_bounds.push(checker.resolve_trait_ref(b, &mut scope)?);
+                }
+                assoc_types.push(CheckedAssocType {
+                    name: name.clone(),
+                    bounds: assoc_bounds,
+                    span: member.span,
+                });
+            }
+        }
+        checker.checked.traits[trait_id.0].assoc_types = assoc_types;
+    }
+
+    // Check for cyclic supertraits.
+    checker.validate_trait_cycles()?;
+
+    // Now resolve trait method signatures (with all traits' supertraits and assoc types populated).
+    for &(trait_id, decl_id) in &trait_decls {
+        let decl = hir.declaration(decl_id);
+        let DeclKind::Trait { members, .. } = &decl.kind else {
+            unreachable!()
+        };
+        let mut method_names = BTreeSet::new();
+        for member in members {
+            match &member.kind {
+                DeclKind::Type { .. } => {}
+                DeclKind::Function(f) => {
+                    if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+                        return Err(unsupported(member.span, "trait method flavor"));
+                    }
+                    if !method_names.insert(f.name.as_str()) {
+                        return Err(invalid(
+                            member.span,
+                            format!("duplicate trait method {}", f.name),
+                        ));
+                    }
+                    let mut method_env = checker.trait_scope_env(trait_id);
+                    let base_len = method_env.generics.params.len();
+                    let method_own = checker.append_generics(
+                        &mut method_env,
+                        &f.generics,
+                        &f.predicates,
+                        member.span,
+                    )?;
+                    let (params, ret, err, from) = checker.resolve_fn_signature(
+                        f,
+                        member.span,
+                        &mut method_env,
+                        Some(Type::Param(0)),
+                        None,
+                    )?;
+                    let method_index = checker.checked.traits[trait_id.0].methods.len();
+                    let default_body = if f.body.is_some() {
+                        let fn_id = checker.reserve_function(member, None, None, base_len);
+                        let checked = &mut checker.checked.functions[fn_id.0];
+                        checked.generics = method_env.generics.clone();
+                        checked.params = params.clone();
+                        checked.return_ty = ret.clone();
+                        checked.result_header_err = err.clone();
+                        checked.from_params = from.clone();
+                        trait_defaults.push(PendingTraitDefault {
+                            id: fn_id,
+                            trait_id,
+                            method_index,
+                            decl: member,
+                        });
+                        Some(fn_id)
+                    } else {
+                        None
+                    };
+                    checker.checked.traits[trait_id.0]
+                        .methods
+                        .push(CheckedTraitMethod {
+                            name: f.name.clone(),
+                            generics: method_own,
+                            params,
+                            return_ty: ret,
+                            result_header_err: err,
+                            from_params: from,
+                            default_body,
+                            span: member.span,
+                        });
+                }
+                _ => return Err(unsupported(member.span, "trait member")),
+            }
+        }
+    }
+
+    // Pass 2c: Resolve struct fields and enum variants (within their own generic scopes).
     for (&id, &entry) in &declarations {
         match (&hir.declaration(id).kind, entry) {
             (DeclKind::Struct { fields, .. }, Declaration::Struct(index)) => {
-                checker.checked.structs[index.0].fields = checker.fields(fields)?;
+                let mut env =
+                    TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
+                checker.checked.structs[index.0].fields = checker.fields_in(fields, &mut env)?;
             }
             (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
+                let mut env =
+                    TypeEnv::from_generics(checker.checked.enums[index.0].generics.clone(), None);
                 let mut names = BTreeSet::new();
                 checker.checked.enums[index.0].variants = variants
                     .iter()
@@ -115,12 +356,12 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             ast::VariantPayload::Tuple(types) => VariantPayload::Tuple(
                                 types
                                     .iter()
-                                    .map(|ty| checker.ty(ty))
+                                    .map(|ty| checker.ty_in(ty, &mut env))
                                     .collect::<Result<_>>()?,
                             ),
                             ast::VariantPayload::Record(fields) => {
                                 let enum_is_pub = checker.checked.enums[index.0].is_pub;
-                                let mut checked = checker.fields(fields)?;
+                                let mut checked = checker.fields_in(fields, &mut env)?;
                                 for field in &mut checked {
                                     field.is_pub = enum_is_pub;
                                 }
@@ -137,7 +378,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             _ => {}
         }
     }
-    checker.validate_nominals()?;
+
+    // Pass 3: Validate nominal layouts & views, evaluate constants.
+    checker.validate_nominal_layouts()?;
     for &id in checker.pending_consts.clone().keys() {
         let (ty, value) = checker.constant(id)?;
         let decl = hir.declaration(id);
@@ -149,12 +392,18 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
-    for (target, members, span) in impls {
-        let ty = checker.ty(target)?;
-        let owner = match ty {
-            Type::Struct(id) => checker.checked.structs[id.0].span,
-            Type::Enum(id) => checker.checked.enums[id.0].span,
-            _ => return Err(invalid(span, "inherent impl requires a nominal type")),
+
+    // Pass 4a: Inherent impls.
+    for (generics, target, predicates, members, span) in raw_inherent_impls {
+        let impl_generics = checker.resolve_generics(generics, predicates, None, span)?;
+        let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
+        let ty = checker.ty_in(target, &mut env)?;
+        let owner = match &ty {
+            Type::Struct(id, _) => checker.checked.structs[id.0].span,
+            Type::Enum(id, _) if !checker.checked.enums[id.0].is_builtin => {
+                checker.checked.enums[id.0].span
+            }
+            _ => return Err(invalid(span, "inherent impl requires a local nominal type")),
         };
         if checker.module(owner.file) != checker.module(span.file) {
             return Err(invalid(
@@ -162,23 +411,308 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 "inherent impl must be in the type's declaring module",
             ));
         }
+        // Check all impl generic params are determined by target_ty.
+        for (i, gp) in impl_generics.params.iter().enumerate() {
+            if !ty.contains_param(i) {
+                return Err(invalid(
+                    span,
+                    format!("unconstrained impl type parameter {}", gp.name),
+                ));
+            }
+        }
         for member in members {
             if !matches!(member.kind, DeclKind::Function(_)) {
                 return Err(unsupported(member.span, "inherent impl member"));
             }
-            if checker.checked.functions.iter().any(|method| {
-                method.inherent_on.as_ref() == Some(&ty)
-                    && Some(method.name.as_str()) == member.name()
-            }) {
+            let member_name = member.name().unwrap();
+            let overlaps = checker.checked.functions.iter().any(|method| {
+                if method.name != member_name {
+                    return false;
+                }
+                let Some(existing_target) = &method.inherent_on else {
+                    return false;
+                };
+                types_overlap(
+                    std::slice::from_ref(&ty),
+                    impl_generics.params.len(),
+                    std::slice::from_ref(existing_target),
+                    method.impl_generic_count,
+                )
+            });
+            if overlaps {
                 return Err(invalid(member.span, "duplicate inherent method"));
             }
-            let index = checker.reserve_function(member, Some(ty.clone()));
-            functions.push((index, member));
+            let index = checker.reserve_function(
+                member,
+                Some(ty.clone()),
+                None,
+                impl_generics.params.len(),
+            );
+            functions.push(PendingFn {
+                id: index,
+                decl: member,
+                impl_generics: impl_generics.clone(),
+                self_ty: Some(ty.clone()),
+                impl_trait: None,
+            });
         }
     }
-    for &(index, decl) in &functions {
-        checker.header(decl, index)?;
+
+    // Pass 4b: Trait impls + coherence checking (orphan + overlap + assoc types).
+    for (generics, trait_ty, target, predicates, members, span) in raw_trait_impls {
+        let impl_generics = checker.resolve_generics(generics, predicates, None, span)?;
+        let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
+        let trait_ref = checker.resolve_trait_ref(trait_ty, &mut env)?;
+        let target_ty = checker.ty_in(target, &mut env)?;
+        let trait_id = trait_ref.trait_id;
+
+        // Binder determination (Ch 5): every impl binder must appear in target_ty or trait_ref.args.
+        for (i, gp) in impl_generics.params.iter().enumerate() {
+            let used = target_ty.contains_param(i)
+                || trait_ref.args.iter().any(|arg| arg.contains_param(i));
+            if !used {
+                return Err(invalid(
+                    span,
+                    format!("unconstrained impl type parameter {}", gp.name),
+                ));
+            }
+        }
+
+        // Coherence: orphan check (Ch 5).
+        let trait_def = &checker.checked.traits[trait_id.0];
+        let trait_is_local = !trait_def.is_builtin
+            && checker.module(trait_def.span.file) == checker.module(span.file);
+        let target_is_local = match &target_ty {
+            Type::Struct(id, _) => {
+                checker.module(checker.checked.structs[id.0].span.file) == checker.module(span.file)
+            }
+            Type::Enum(id, _) if !checker.checked.enums[id.0].is_builtin => {
+                checker.module(checker.checked.enums[id.0].span.file) == checker.module(span.file)
+            }
+            _ => false,
+        };
+        if !trait_is_local && !target_is_local {
+            return Err(invalid(
+                span,
+                format!(
+                    "orphan impl: neither trait {} nor type {} is defined in this module",
+                    trait_def.name,
+                    target_ty.display_in(&checker.checked, &impl_generics)
+                ),
+            ));
+        }
+
+        // Reject Copy/Drop conflicts and duplicate impl vs @derive.
+        let b = checker.checked.builtins;
+        if trait_id == b.drop_trait {
+            let is_copy_nominal = match &target_ty {
+                Type::Struct(id, _) => checker.checked.structs[id.0].is_copy,
+                Type::Enum(id, _) => checker.checked.enums[id.0].is_copy,
+                _ => target_ty.is_copy_in(&checker.checked, &impl_generics),
+            };
+            if is_copy_nominal {
+                return Err(invalid(span, "a Copy type cannot implement Drop"));
+            }
+        }
+        if let Type::Struct(id, _) = &target_ty {
+            let s = &checker.checked.structs[id.0];
+            let derived = (trait_id == b.copy_trait && s.is_copy)
+                || (trait_id == b.clone_trait && s.is_clone)
+                || (trait_id == b.equal_trait && s.is_equal)
+                || (trait_id == b.order_trait && s.is_order)
+                || (trait_id == b.debug_trait && s.is_debug);
+            if derived {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "conflicting impl of {} for {} (already derived)",
+                        checker.checked.traits[trait_id.0].name, s.name
+                    ),
+                ));
+            }
+        }
+        if let Type::Enum(id, _) = &target_ty {
+            let e = &checker.checked.enums[id.0];
+            let derived = (trait_id == b.copy_trait && e.is_copy)
+                || (trait_id == b.clone_trait && e.is_clone)
+                || (trait_id == b.equal_trait && e.is_equal)
+                || (trait_id == b.order_trait && e.is_order)
+                || (trait_id == b.debug_trait && e.is_debug);
+            if derived {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "conflicting impl of {} for {} (already derived)",
+                        checker.checked.traits[trait_id.0].name, e.name
+                    ),
+                ));
+            }
+        }
+
+        // Coherence: overlap check against all previously registered impls of this trait.
+        let mut new_key = vec![target_ty.clone()];
+        new_key.extend(trait_ref.args.iter().cloned());
+        for existing in &checker.checked.impls {
+            if existing.trait_ref.trait_id != trait_id {
+                continue;
+            }
+            let mut old_key = vec![existing.target_ty.clone()];
+            old_key.extend(existing.trait_ref.args.iter().cloned());
+            if types_overlap(
+                &new_key,
+                impl_generics.params.len(),
+                &old_key,
+                existing.generics.params.len(),
+            ) {
+                let mut error = invalid(
+                    span,
+                    format!(
+                        "overlapping impl of {} for {}",
+                        checker.checked.traits[trait_id.0].name,
+                        target_ty.display_in(&checker.checked, &impl_generics)
+                    ),
+                );
+                error
+                    .related
+                    .push((existing.span, "conflicting impl declared here".into()));
+                return Err(error);
+            }
+        }
+
+        // Resolve associated type bindings.
+        let mut assoc_env = TypeEnv::from_generics(impl_generics.clone(), Some(target_ty.clone()));
+        let mut assoc_bindings = Vec::new();
+        let mut seen_assocs = BTreeSet::new();
+        for member in members {
+            if let DeclKind::Type {
+                name,
+                generics,
+                bounds,
+                value,
+            } = &member.kind
+            {
+                if !generics.is_empty() || !bounds.is_empty() {
+                    return Err(unsupported(member.span, "generic associated type binding"));
+                }
+                let Some(value_ast) = value else {
+                    return Err(invalid(member.span, "associated type binding requires `=`"));
+                };
+                if !checker.checked.traits[trait_id.0]
+                    .assoc_types
+                    .iter()
+                    .any(|a| a.name == *name)
+                {
+                    return Err(invalid(
+                        member.span,
+                        format!(
+                            "associated type {name} is not a member of trait {}",
+                            checker.checked.traits[trait_id.0].name
+                        ),
+                    ));
+                }
+                if !seen_assocs.insert(name.as_str()) {
+                    return Err(invalid(
+                        member.span,
+                        format!("duplicate associated type binding {name}"),
+                    ));
+                }
+                let bound_ty = checker.ty_in(value_ast, &mut assoc_env)?;
+                assoc_bindings.push((name.clone(), bound_ty));
+            }
+        }
+        // Verify all required associated types are provided.
+        for req in &checker.checked.traits[trait_id.0].assoc_types {
+            if !seen_assocs.contains(req.name.as_str()) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "missing associated type {} in impl of {}",
+                        req.name, checker.checked.traits[trait_id.0].name
+                    ),
+                ));
+            }
+        }
+
+        // Reserve impl methods.
+        let impl_id = ImplId(checker.checked.impls.len());
+        let mut seen_methods = BTreeSet::new();
+        let mut impl_methods = Vec::new();
+        for member in members {
+            match &member.kind {
+                DeclKind::Type { .. } => {}
+                DeclKind::Function(f) => {
+                    if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+                        return Err(unsupported(member.span, "impl method flavor"));
+                    }
+                    let Some(method_idx) = checker.checked.traits[trait_id.0]
+                        .methods
+                        .iter()
+                        .position(|m| m.name == f.name)
+                    else {
+                        return Err(invalid(
+                            member.span,
+                            format!(
+                                "method {} is not a member of trait {}",
+                                f.name, checker.checked.traits[trait_id.0].name
+                            ),
+                        ));
+                    };
+                    if !seen_methods.insert(f.name.as_str()) {
+                        return Err(invalid(
+                            member.span,
+                            format!("duplicate impl method {}", f.name),
+                        ));
+                    }
+                    let fn_id = checker.reserve_function(
+                        member,
+                        None,
+                        Some(impl_id),
+                        impl_generics.params.len(),
+                    );
+                    impl_methods.push((f.name.clone(), fn_id));
+                    functions.push(PendingFn {
+                        id: fn_id,
+                        decl: member,
+                        impl_generics: impl_generics.clone(),
+                        self_ty: Some(target_ty.clone()),
+                        impl_trait: Some((impl_id, trait_id, method_idx)),
+                    });
+                }
+                _ => return Err(unsupported(member.span, "trait impl member")),
+            }
+        }
+        // Verify all required trait methods (those without default_body) are implemented.
+        for req in &checker.checked.traits[trait_id.0].methods {
+            if req.default_body.is_none() && !seen_methods.contains(req.name.as_str()) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "missing required method {} in impl of {}",
+                        req.name, checker.checked.traits[trait_id.0].name
+                    ),
+                ));
+            }
+        }
+        checker.checked.impls.push(CheckedImpl {
+            generics: impl_generics,
+            trait_ref,
+            target_ty,
+            assoc_bindings,
+            methods: impl_methods,
+            span,
+        });
     }
+
+    // Pass 4c: Validate derives (now that all impls exist), supertraits, and assoc bounds.
+    checker.validate_bounds = true;
+    checker.validate_derives()?;
+    checker.validate_impl_supertraits_and_assocs()?;
+
+    // Pass 5: Resolve function & impl method headers.
+    for pending in &functions {
+        checker.header(pending)?;
+    }
+
     for (path, module) in &hir.modules {
         let package = &graph.packages[&module.package];
         checker.checked.modules.push(CheckedModule {
@@ -196,44 +730,97 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 .and_then(|id| declarations.get(id))
         {
             let f = &checker.checked.functions[id.0];
-            if !f.params.is_empty() || !matches!(f.return_ty, Type::Void | Type::I64) {
+            if !f.generics.params.is_empty()
+                || !f.params.is_empty()
+                || !matches!(f.return_ty, Type::Void | Type::I64)
+            {
                 return Err(invalid(
                     f.span,
-                    "main must take no parameters and return void or i64, optionally with a fallible header",
+                    "main must take no generic or value parameters and return void or i64, optionally with a fallible header",
                 ));
             }
             checker.require_debug(f.result_header_err.as_ref(), f.span)?;
             checker.checked.entry = Some(id);
         }
     }
-    for (index, decl) in functions {
-        let DeclKind::Function(f) = &decl.kind else {
+
+    // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    for pending in functions {
+        let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
-        let signature = &checker.checked.functions[index.0];
+        let signature = &checker.checked.functions[pending.id.0];
+        let generics = signature.generics.clone();
         let params = signature.params.clone();
         let from = signature.from_params.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
+        let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
+            (
+                trait_id,
+                checker.checked.impls[impl_id.0].assoc_bindings.clone(),
+            )
+        });
         let (locals, body) = body::check(
             &mut checker,
+            generics,
+            pending.self_ty,
+            impl_trait_info,
             &params,
             &from,
             ret,
             err,
             f.body.as_ref().unwrap(),
         )?;
-        checker.checked.functions[index.0].locals = locals;
-        checker.checked.functions[index.0].body = body;
+        checker.checked.functions[pending.id.0].locals = locals;
+        checker.checked.functions[pending.id.0].body = body;
     }
+
+    for default in trait_defaults {
+        let DeclKind::Function(f) = &default.decl.kind else {
+            unreachable!()
+        };
+        let signature = &checker.checked.functions[default.id.0];
+        let generics = signature.generics.clone();
+        let params = signature.params.clone();
+        let from = signature.from_params.clone();
+        let ret = signature.return_ty.clone();
+        let err = signature.result_header_err.clone();
+        let (locals, body) = body::check(
+            &mut checker,
+            generics,
+            Some(Type::Param(0)),
+            None,
+            &params,
+            &from,
+            ret,
+            err,
+            f.body.as_ref().unwrap(),
+        )?;
+        checker.checked.functions[default.id.0].locals = locals;
+        checker.checked.functions[default.id.0].body = body;
+        let _ = (default.trait_id, default.method_index);
+    }
+
     for id in tests {
         let decl = hir.declaration(id);
         let DeclKind::Test { name, result, body } = &decl.kind else {
             unreachable!()
         };
-        let (ret, err) = checker.result(result.as_ref())?;
+        let mut env = TypeEnv::default();
+        let (ret, err) = checker.result_in(result.as_ref(), &mut env)?;
         checker.require_debug(err.as_ref(), decl.span)?;
-        let (locals, body) = body::check(&mut checker, &[], &[], ret, err.clone(), body)?;
+        let (locals, body) = body::check(
+            &mut checker,
+            GenericParams::default(),
+            None,
+            None,
+            &[],
+            &[],
+            ret,
+            err.clone(),
+            body,
+        )?;
         let module = &hir.files[&id.file].module;
         checker.checked.tests.push(CheckedTest {
             name: name.clone(),
@@ -245,6 +832,14 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         });
     }
     Ok(checker.checked)
+}
+
+fn builtin_span() -> Span {
+    Span {
+        file: FileId(u32::MAX),
+        start: 0,
+        end: 0,
+    }
 }
 
 fn empty_block(span: Span) -> CheckedBlock {
@@ -266,26 +861,879 @@ fn unsupported(span: Span, feature: &str) -> Diagnostic {
     Diagnostic::new(
         "V0501",
         DiagClass::Unsupported,
-        format!("{feature} is outside the Slice 1 checker"),
+        format!("{feature} is outside the Slice 2 checker"),
     )
     .at(span)
 }
 
 fn derives(decl: &ast::Decl, marker: &str) -> bool {
-    decl.attributes.iter().any(|attr| matches!(attr, ast::Attribute::Derive(markers) if markers.iter().any(|name| name == marker)))
+    decl.attributes.iter().any(|attr| {
+        matches!(attr, ast::Attribute::Derive(markers) if markers.iter().any(|name| name == marker))
+    })
 }
 
-struct Checker<'a> {
-    hir: &'a Program,
-    checked: CheckedProgram,
-    declarations: BTreeMap<DeclId, Declaration>,
+fn validate_derive_names(decl: &ast::Decl) -> Result<()> {
+    for attr in &decl.attributes {
+        if let ast::Attribute::Derive(markers) = attr {
+            for marker in markers {
+                if !matches!(
+                    marker.as_str(),
+                    "Copy" | "Clone" | "Equal" | "Order" | "Debug"
+                ) {
+                    return Err(unsupported(decl.span, &format!("@derive({marker})")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reserve_generic_names(generics: &[ast::Generic], span: Span) -> Result<GenericParams> {
+    let mut seen = BTreeSet::new();
+    let mut params = Vec::with_capacity(generics.len());
+    for g in generics {
+        if g.constant || g.pack || g.default.is_some() {
+            return Err(unsupported(
+                span,
+                "const generics, variadic packs, or generic defaults",
+            ));
+        }
+        if !seen.insert(g.name.as_str()) {
+            return Err(invalid(
+                span,
+                format!("duplicate generic parameter {}", g.name),
+            ));
+        }
+        params.push(GenericParam {
+            name: g.name.clone(),
+            bounds: Vec::new(),
+            implicit: false,
+        });
+    }
+    Ok(GenericParams {
+        params,
+        predicates: Vec::new(),
+    })
+}
+
+pub(super) struct Checker<'a> {
+    pub(super) hir: &'a Program,
+    pub(super) checked: CheckedProgram,
+    pub(super) declarations: BTreeMap<DeclId, Declaration>,
     pending_consts: BTreeMap<DeclId, ConstId>,
     active_consts: BTreeSet<DeclId>,
     constants: BTreeMap<DeclId, (Type, Constant)>,
-    next_expr: usize,
+    pub(super) next_expr: usize,
+    validate_bounds: bool,
 }
 
 impl Checker<'_> {
+    fn register_builtins(&mut self) {
+        let span = builtin_span();
+        let unit_variant = |name: &str| CheckedVariant {
+            name: name.into(),
+            payload: VariantPayload::Unit,
+        };
+
+        // Built-in enums: Control, Ordering, IoError
+        let control_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "Control".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: true,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: vec![unit_variant("More"), unit_variant("Stop")],
+            span,
+        });
+
+        let ordering_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "Ordering".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: true,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: vec![
+                unit_variant("Less"),
+                unit_variant("Equal"),
+                unit_variant("Greater"),
+            ],
+            span,
+        });
+
+        let io_error_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "IoError".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: false,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: vec![
+                unit_variant("Argument"),
+                unit_variant("Open"),
+                unit_variant("Read"),
+                unit_variant("TooLarge"),
+                unit_variant("Write"),
+                unit_variant("Cancelled"),
+                unit_variant("InvalidPath"),
+            ],
+            span,
+        });
+
+        // Built-in traits: Copy, Clone, Equal, Order, Debug, Drop, Write, ProgressWrite
+        let copy_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Copy".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: Vec::new(),
+            span,
+        });
+
+        let clone_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Clone".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "clone".into(),
+                generics: GenericParams::default(),
+                params: vec![CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Read,
+                    ty: Type::Param(0),
+                    span,
+                }],
+                return_ty: Type::Param(0),
+                result_header_err: None,
+                from_params: vec![0],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let equal_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Equal".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "eq".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Read,
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "other".into(),
+                        intent: ParamIntent::Read,
+                        ty: Type::Param(0),
+                        span,
+                    },
+                ],
+                return_ty: Type::Bool,
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let order_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Order".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: vec![TraitRef {
+                trait_id: equal_trait,
+                args: Vec::new(),
+            }],
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "cmp".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Read,
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "other".into(),
+                        intent: ParamIntent::Read,
+                        ty: Type::Param(0),
+                        span,
+                    },
+                ],
+                return_ty: Type::Enum(ordering_enum, Vec::new()),
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let debug_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Debug".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: Vec::new(),
+            span,
+        });
+
+        let drop_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Drop".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "drop".into(),
+                generics: GenericParams::default(),
+                params: vec![CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Mut,
+                    ty: Type::Param(0),
+                    span,
+                }],
+                return_ty: Type::Void,
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let write_trait = TraitId(self.checked.traits.len());
+        let write_err = Type::AssocProj {
+            base: Box::new(Type::Param(0)),
+            trait_ref: TraitRef {
+                trait_id: write_trait,
+                args: Vec::new(),
+            },
+            assoc: "Error".into(),
+        };
+        self.checked.traits.push(CheckedTrait {
+            name: "Write".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: Vec::new(),
+                span,
+            }],
+            methods: vec![CheckedTraitMethod {
+                name: "write_all".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Mut,
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "input".into(),
+                        intent: ParamIntent::Read,
+                        ty: Type::Span(Box::new(Type::U8)),
+                        span,
+                    },
+                ],
+                return_ty: Type::Void,
+                result_header_err: Some(write_err),
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let progress_write_trait = TraitId(self.checked.traits.len());
+        let pw_err = Type::AssocProj {
+            base: Box::new(Type::Param(0)),
+            trait_ref: TraitRef {
+                trait_id: progress_write_trait,
+                args: Vec::new(),
+            },
+            assoc: "Error".into(),
+        };
+        let pw_default_fn = self.build_write_progress_default(progress_write_trait, &pw_err, span);
+        self.checked.traits.push(CheckedTrait {
+            name: "ProgressWrite".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: Vec::new(),
+                span,
+            }],
+            methods: vec![
+                CheckedTraitMethod {
+                    name: "write_some".into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: ParamIntent::Mut,
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "input".into(),
+                            intent: ParamIntent::Read,
+                            ty: Type::Span(Box::new(Type::U8)),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Tuple(vec![
+                        Type::Int,
+                        Type::result(Type::Void, pw_err.clone()),
+                    ]),
+                    result_header_err: None,
+                    from_params: Vec::new(),
+                    default_body: None,
+                    span,
+                },
+                CheckedTraitMethod {
+                    name: "write_progress".into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: ParamIntent::Mut,
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "bytes".into(),
+                            intent: ParamIntent::Read,
+                            ty: Type::Span(Box::new(Type::U8)),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Int,
+                    result_header_err: Some(pw_err),
+                    from_params: Vec::new(),
+                    default_body: Some(pw_default_fn),
+                    span,
+                },
+            ],
+            span,
+        });
+
+        self.checked.builtins = Builtins {
+            copy_trait,
+            clone_trait,
+            equal_trait,
+            order_trait,
+            debug_trait,
+            drop_trait,
+            write_trait,
+            progress_write_trait,
+            control_enum,
+            ordering_enum,
+            io_error_enum,
+        };
+    }
+
+    fn build_write_progress_default(
+        &mut self,
+        progress_write_trait: TraitId,
+        pw_err: &Type,
+        span: Span,
+    ) -> FnId {
+        let mut next_id = || {
+            let id = ExprId(self.next_expr);
+            self.next_expr += 1;
+            id
+        };
+        let bytes_ty = Type::Span(Box::new(Type::U8));
+        let outcome_ty = Type::result(Type::Void, pw_err.clone());
+        let pair_ty = Type::Tuple(vec![Type::Int, outcome_ty.clone()]);
+        let make_expr =
+            |id: ExprId, ty: Type, acq: Option<Acquisition>, kind: CheckedExprKind| CheckedExpr {
+                id,
+                span,
+                ty,
+                origins: OriginSet::new(),
+                loans: Vec::new(),
+                acquisition: acq,
+                kind,
+            };
+        let self_arg = make_expr(
+            next_id(),
+            Type::Param(0),
+            Some(Acquisition::Mut),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(0),
+                projections: Vec::new(),
+                ty: Type::Param(0),
+                span,
+            }),
+        );
+        let bytes_arg = make_expr(
+            next_id(),
+            bytes_ty.clone(),
+            Some(Acquisition::Read),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(1),
+                projections: Vec::new(),
+                ty: bytes_ty.clone(),
+                span,
+            }),
+        );
+        let call_write_some = make_expr(
+            next_id(),
+            pair_ty.clone(),
+            None,
+            CheckedExprKind::Call(
+                CallTarget::TraitMethod {
+                    trait_id: progress_write_trait,
+                    method_index: 0,
+                    receiver_ty: Type::Param(0),
+                    trait_args: Vec::new(),
+                    fn_args: Vec::new(),
+                },
+                vec![
+                    CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Mut,
+                        value: self_arg,
+                    },
+                    CheckedArgument {
+                        parameter: 1,
+                        acquisition: Acquisition::Read,
+                        value: bytes_arg,
+                    },
+                ],
+            ),
+        );
+        let bind_stmt = CheckedStmt::Bind {
+            pattern: CheckedPattern {
+                ty: pair_ty,
+                span,
+                kind: CheckedPatternKind::Tuple(vec![
+                    CheckedPattern {
+                        ty: Type::Int,
+                        span,
+                        kind: CheckedPatternKind::Bind(LocalId(2)),
+                    },
+                    CheckedPattern {
+                        ty: outcome_ty.clone(),
+                        span,
+                        kind: CheckedPatternKind::Bind(LocalId(3)),
+                    },
+                ]),
+            },
+            value: call_write_some,
+            otherwise: None,
+        };
+        let outcome_place = make_expr(
+            next_id(),
+            outcome_ty,
+            Some(Acquisition::Move),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(3),
+                projections: Vec::new(),
+                ty: Type::result(Type::Void, pw_err.clone()),
+                span,
+            }),
+        );
+        let prop_expr = make_expr(
+            next_id(),
+            Type::Void,
+            None,
+            CheckedExprKind::Propagate {
+                value: Box::new(outcome_place),
+                failure: Some(Exit::Fail),
+                cleanup: Vec::new(),
+            },
+        );
+        let accepted_tail = make_expr(
+            next_id(),
+            Type::Int,
+            Some(Acquisition::Copy),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(2),
+                projections: Vec::new(),
+                ty: Type::Int,
+                span,
+            }),
+        );
+        let id = FnId(self.checked.functions.len());
+        self.checked.functions.push(CheckedFunction {
+            name: "write_progress".into(),
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 1,
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams {
+                params: vec![GenericParam {
+                    name: "Self".into(),
+                    bounds: vec![TraitRef {
+                        trait_id: progress_write_trait,
+                        args: Vec::new(),
+                    }],
+                    implicit: false,
+                }],
+                predicates: Vec::new(),
+            },
+            params: vec![
+                CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Mut,
+                    ty: Type::Param(0),
+                    span,
+                },
+                CheckedParam {
+                    local: LocalId(1),
+                    name: "bytes".into(),
+                    intent: ParamIntent::Read,
+                    ty: bytes_ty.clone(),
+                    span,
+                },
+            ],
+            return_ty: Type::Int,
+            result_header_err: Some(pw_err.clone()),
+            from_params: Vec::new(),
+            locals: vec![
+                CheckedLocal {
+                    name: "self".into(),
+                    ty: Type::Param(0),
+                    mutable: true,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "bytes".into(),
+                    ty: bytes_ty,
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "accepted".into(),
+                    ty: Type::Int,
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "outcome".into(),
+                    ty: Type::result(Type::Void, pw_err.clone()),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+            ],
+            body: CheckedBlock {
+                span,
+                statements: vec![bind_stmt, CheckedStmt::Expression(prop_expr)],
+                tail: Some(Box::new(accepted_tail)),
+                ty: Type::Int,
+                cleanup: Vec::new(),
+                exit: Some(Exit::ReturnOk),
+            },
+            may_suspend: false,
+            span,
+        });
+        id
+    }
+
+    pub(super) fn resolve_standard(&self, path: &[String]) -> Option<Declaration> {
+        let b = self.checked.builtins;
+        let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+        match parts.as_slice() {
+            ["io", "IoError"] => Some(Declaration::Enum(b.io_error_enum)),
+            ["io", "Write"] => Some(Declaration::Trait(b.write_trait)),
+            ["io", "ProgressWrite"] => Some(Declaration::Trait(b.progress_write_trait)),
+            ["collections", "Control"] => Some(Declaration::Enum(b.control_enum)),
+            ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
+            ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
+            ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
+            ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
+            ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
+            ["Debug"] => Some(Declaration::Trait(b.debug_trait)),
+            ["Drop"] => Some(Declaration::Trait(b.drop_trait)),
+            ["prelude", name] => self.resolve_prelude(name),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resolve_prelude(&self, name: &str) -> Option<Declaration> {
+        let b = self.checked.builtins;
+        match name {
+            "Control" => Some(Declaration::Enum(b.control_enum)),
+            "Ordering" => Some(Declaration::Enum(b.ordering_enum)),
+            "Copy" => Some(Declaration::Trait(b.copy_trait)),
+            "Clone" => Some(Declaration::Trait(b.clone_trait)),
+            "Equal" => Some(Declaration::Trait(b.equal_trait)),
+            "Order" => Some(Declaration::Trait(b.order_trait)),
+            "Debug" => Some(Declaration::Trait(b.debug_trait)),
+            "Drop" => Some(Declaration::Trait(b.drop_trait)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn lookup_decl(&self, span: Span, names: &[&str]) -> Result<Option<Declaration>> {
+        match self.lookup(span, names.iter().copied())? {
+            Some(Binding::Declaration(id)) => Ok(self.declarations.get(&id).copied()),
+            Some(Binding::Standard(path)) => Ok(self.resolve_standard(&path)),
+            None if names.len() == 1 => Ok(self.resolve_prelude(names[0])),
+            _ => Ok(None),
+        }
+    }
+
+    fn trait_scope_env(&self, trait_id: TraitId) -> TypeEnv {
+        let tr = &self.checked.traits[trait_id.0];
+        let mut params = Vec::with_capacity(1 + tr.generics.params.len());
+        let trait_args: Vec<Type> = (0..tr.generics.params.len())
+            .map(|i| Type::Param(i + 1))
+            .collect();
+        params.push(GenericParam {
+            name: "Self".into(),
+            bounds: vec![TraitRef {
+                trait_id,
+                args: trait_args,
+            }],
+            implicit: false,
+        });
+        for gp in &tr.generics.params {
+            params.push(GenericParam {
+                name: gp.name.clone(),
+                bounds: gp
+                    .bounds
+                    .iter()
+                    .map(|b| TraitRef {
+                        trait_id: b.trait_id,
+                        args: b.args.iter().map(|t| t.shift_params(1)).collect(),
+                    })
+                    .collect(),
+                implicit: gp.implicit,
+            });
+        }
+        TypeEnv::from_generics(
+            GenericParams {
+                params,
+                predicates: Vec::new(),
+            },
+            Some(Type::Param(0)),
+        )
+    }
+
+    fn resolve_generics(
+        &mut self,
+        generics: &[ast::Generic],
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+        self_ty: Option<Type>,
+        span: Span,
+    ) -> Result<GenericParams> {
+        let mut env = TypeEnv::from_generics(reserve_generic_names(generics, span)?, self_ty);
+        for (i, g) in generics.iter().enumerate() {
+            let mut bounds = Vec::new();
+            for b in &g.bounds {
+                bounds.push(self.resolve_trait_ref(b, &mut env)?);
+            }
+            env.generics.params[i].bounds = bounds;
+        }
+        self.apply_predicates(&mut env, predicates)?;
+        Ok(env.generics)
+    }
+
+    fn append_generics(
+        &mut self,
+        env: &mut TypeEnv,
+        generics: &[ast::Generic],
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+        span: Span,
+    ) -> Result<GenericParams> {
+        let base = env.generics.params.len();
+        let mut own = reserve_generic_names(generics, span)?;
+        for gp in &own.params {
+            if env
+                .generics
+                .params
+                .iter()
+                .any(|existing| existing.name == gp.name)
+            {
+                return Err(invalid(
+                    span,
+                    format!("duplicate generic parameter {}", gp.name),
+                ));
+            }
+            env.generics.params.push(gp.clone());
+        }
+        for (i, g) in generics.iter().enumerate() {
+            let mut bounds = Vec::new();
+            for b in &g.bounds {
+                bounds.push(self.resolve_trait_ref(b, env)?);
+            }
+            env.generics.params[base + i].bounds = bounds.clone();
+            own.params[i].bounds = bounds;
+        }
+        let inherited_bounds = env.generics.params[..base]
+            .iter()
+            .map(|param| param.bounds.len())
+            .collect::<Vec<_>>();
+        let inherited_predicates = env.generics.predicates.len();
+        self.apply_predicates(env, predicates)?;
+        own.params = env.generics.params[base..].to_vec();
+        own.predicates = env.generics.predicates[inherited_predicates..].to_vec();
+        for (index, len) in inherited_bounds.into_iter().enumerate() {
+            let bounds = &env.generics.params[index].bounds[len..];
+            if !bounds.is_empty() {
+                own.predicates.push((Type::Param(index), bounds.to_vec()));
+            }
+        }
+        Ok(own)
+    }
+
+    fn apply_predicates(
+        &mut self,
+        env: &mut TypeEnv,
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+    ) -> Result<()> {
+        for (lhs, rhs_bounds) in predicates {
+            let ty = self.ty_in(lhs, env)?;
+            let mut resolved = Vec::new();
+            for b in rhs_bounds {
+                resolved.push(self.resolve_trait_ref(b, env)?);
+            }
+            if let Type::Param(idx) = ty
+                && idx < env.generics.params.len()
+            {
+                env.generics.params[idx].bounds.extend(resolved);
+            } else {
+                env.generics.predicates.push((ty, resolved));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn resolve_trait_ref(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+    ) -> Result<TraitRef> {
+        let span = ty.span;
+        let TypeKind::Path(segments) = &ty.kind else {
+            return Err(invalid(span, "expected a trait name"));
+        };
+        let end = segments.last().unwrap();
+        if segments[..segments.len() - 1]
+            .iter()
+            .any(|s| !s.arguments.is_empty())
+        {
+            return Err(unsupported(span, "generic qualification in trait bound"));
+        }
+        let names: Vec<&str> = segments.iter().map(|s| s.name.as_str()).collect();
+        let Some(Declaration::Trait(trait_id)) = self.lookup_decl(span, &names)? else {
+            return Err(invalid(span, format!("unknown trait {}", end.name)));
+        };
+        let expected_arity = self.checked.traits[trait_id.0].generics.params.len();
+        if end.arguments.len() != expected_arity {
+            return Err(invalid(
+                span,
+                format!(
+                    "trait {} expects {expected_arity} type arguments, found {}",
+                    end.name,
+                    end.arguments.len()
+                ),
+            ));
+        }
+        let mut args = Vec::with_capacity(end.arguments.len());
+        for arg in &end.arguments {
+            match arg {
+                TypeArgument::Type(ty) => args.push(self.ty_in(ty, env)?),
+                _ => return Err(invalid(span, "expected a type argument for trait")),
+            }
+        }
+        Ok(TraitRef { trait_id, args })
+    }
+
+    fn validate_trait_cycles(&self) -> Result<()> {
+        for start in 0..self.checked.traits.len() {
+            let mut visited = BTreeSet::new();
+            let mut stack: Vec<TraitId> = self.checked.traits[start]
+                .supertraits
+                .iter()
+                .map(|s| s.trait_id)
+                .collect();
+            while let Some(cur) = stack.pop() {
+                if cur.0 == start {
+                    return Err(invalid(
+                        self.checked.traits[start].span,
+                        "cyclic supertrait hierarchy",
+                    ));
+                }
+                if visited.insert(cur) {
+                    stack.extend(
+                        self.checked.traits[cur.0]
+                            .supertraits
+                            .iter()
+                            .map(|s| s.trait_id),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn exports(&self, root: &std::path::Path) -> Result<Vec<(String, Declaration)>> {
         let mut names = BTreeSet::new();
         let mut visited = BTreeSet::new();
@@ -323,11 +1771,11 @@ impl Checker<'_> {
         Ok(exports)
     }
 
-    fn module(&self, file: FileId) -> &std::path::Path {
+    pub(super) fn module(&self, file: FileId) -> &std::path::Path {
         &self.hir.files[&file].module
     }
 
-    fn lookup<'a>(
+    pub(super) fn lookup<'a>(
         &self,
         span: Span,
         mut path: impl Iterator<Item = &'a str>,
@@ -359,17 +1807,116 @@ impl Checker<'_> {
         Ok(binding)
     }
 
-    fn ty(&mut self, ty: &ast::Type) -> Result<Type> {
+    pub(super) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
         let span = ty.span;
         Ok(match &ty.kind {
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
             TypeKind::Tuple(types) => {
-                Type::Tuple(types.iter().map(|ty| self.ty(ty)).collect::<Result<_>>()?)
+                if types.is_empty() {
+                    Type::Void
+                } else {
+                    Type::Tuple(
+                        types
+                            .iter()
+                            .map(|ty| self.ty_in(ty, env))
+                            .collect::<Result<_>>()?,
+                    )
+                }
             }
-            TypeKind::Option(elem) => Type::Option(Box::new(self.ty(elem)?)),
-            TypeKind::Result(ok, err) => Type::result(self.ty(ok)?, self.ty(err)?),
+            TypeKind::Option(elem) => Type::Option(Box::new(self.ty_in(elem, env)?)),
+            TypeKind::Result(ok, err) => Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?),
+            TypeKind::Bound {
+                mode: "some",
+                bounds,
+            } => {
+                if !env.allow_some {
+                    return Err(invalid(
+                        span,
+                        "`some Trait` is only permitted in function parameter types",
+                    ));
+                }
+                let mut resolved_bounds = Vec::with_capacity(bounds.len());
+                for b in bounds {
+                    resolved_bounds.push(self.resolve_trait_ref(b, env)?);
+                }
+                let idx = env.generics.params.len();
+                env.generics.params.push(GenericParam {
+                    name: format!("$some{idx}"),
+                    bounds: resolved_bounds,
+                    implicit: true,
+                });
+                Type::Param(idx)
+            }
+            TypeKind::Projection {
+                receiver,
+                trait_,
+                name,
+            } => {
+                let base = self.ty_in(receiver, env)?;
+                let trait_ref = self.resolve_trait_ref(trait_, env)?;
+                let tr = &self.checked.traits[trait_ref.trait_id.0];
+                if !tr.assoc_types.iter().any(|a| a.name == *name) {
+                    return Err(invalid(
+                        span,
+                        format!("trait {} has no associated type {name}", tr.name),
+                    ));
+                }
+                if self.validate_bounds
+                    && !base.implements_trait(&self.checked, &env.generics, &trait_ref)
+                {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            base.display_in(&self.checked, &env.generics),
+                            trait_ref.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+                Type::AssocProj {
+                    base: Box::new(base),
+                    trait_ref,
+                    assoc: name.clone(),
+                }
+                .normalize(&self.checked, &env.generics)
+            }
             TypeKind::Path(segments) => {
+                // 1. Check `Self` / `Self.Assoc`
+                if segments[0].name == "Self" && segments[0].arguments.is_empty() {
+                    let Some(self_ty) = env.self_ty.clone() else {
+                        return Err(invalid(
+                            span,
+                            "`Self` is only available in traits and impls",
+                        ));
+                    };
+                    if segments.len() == 1 {
+                        return Ok(self_ty);
+                    }
+                    if segments.len() == 2 && segments[1].arguments.is_empty() {
+                        return self.resolve_assoc_proj(self_ty, &segments[1].name, env, span);
+                    }
+                    return Err(invalid(span, "invalid `Self` type path"));
+                }
+
+                // 2. Check generic type parameter `T` or associated projection `T.Assoc`
+                if let Some(idx) = env
+                    .generics
+                    .params
+                    .iter()
+                    .position(|gp| gp.name == segments[0].name)
+                    && segments[0].arguments.is_empty()
+                {
+                    let base = Type::Param(idx);
+                    if segments.len() == 1 {
+                        return Ok(base);
+                    }
+                    if segments.len() == 2 && segments[1].arguments.is_empty() {
+                        return self.resolve_assoc_proj(base, &segments[1].name, env, span);
+                    }
+                    return Err(invalid(span, "invalid associated type path"));
+                }
+
                 let end = segments.last().unwrap();
                 if segments[..segments.len() - 1]
                     .iter()
@@ -377,76 +1924,303 @@ impl Checker<'_> {
                 {
                     return Err(unsupported(span, "generic qualification"));
                 }
-                let binding =
-                    self.lookup(span, segments.iter().map(|segment| segment.name.as_str()))?;
-                let name = match &binding {
-                    Some(Binding::Standard(path)) => path.last().map(String::as_str),
-                    None if segments.len() == 1 => Some(end.name.as_str()),
+                let names: Vec<&str> = segments.iter().map(|s| s.name.as_str()).collect();
+                let binding = self.lookup(span, names.iter().copied())?;
+                let decl = match &binding {
+                    Some(Binding::Declaration(id)) => self.declarations.get(id).copied(),
+                    Some(Binding::Standard(path)) => self.resolve_standard(path),
+                    None if segments.len() == 1 => self.resolve_prelude(&end.name),
                     _ => None,
                 };
                 let args = &end.arguments;
-                if let Some(Binding::Declaration(id)) = binding {
-                    match (self.declarations[&id], args.is_empty()) {
-                        (Declaration::Struct(id), true) => Type::Struct(id),
-                        (Declaration::Enum(id), true) => Type::Enum(id),
-                        _ => {
-                            return Err(invalid(
-                                span,
-                                format!("{} is not a type of this arity", end.name),
-                            ));
+                if let Some(decl) = decl {
+                    match decl {
+                        Declaration::Struct(id) => {
+                            let expected_arity = self.checked.structs[id.0].generics.params.len();
+                            if args.len() != expected_arity {
+                                return Err(invalid(
+                                    span,
+                                    format!(
+                                        "{} expects {expected_arity} type arguments, found {}",
+                                        end.name,
+                                        args.len()
+                                    ),
+                                ));
+                            }
+                            let resolved = self.resolve_type_args(args, env, span)?;
+                            self.check_nominal_struct_instantiation(id, &resolved, env, span)?;
+                            Type::Struct(id, resolved)
                         }
-                    }
-                } else if let Some(name) = name {
-                    if args.is_empty() {
-                        return scalar(name)
-                            .ok_or_else(|| invalid(span, format!("unknown type {name}")));
-                    }
-                    let inner = |this: &mut Self, arg: &TypeArgument| match arg {
-                        TypeArgument::Type(ty) => this.ty(ty),
-                        _ => Err(invalid(span, "expected a type argument")),
-                    };
-                    match (name, args.as_slice()) {
-                        ("Array", [elem, len]) => {
-                            let elem = Box::new(inner(self, elem)?);
-                            let len = match len {
-                                TypeArgument::Constant(expr) => self.length(expr)?,
-                                TypeArgument::Type(ast::Type {
-                                    kind: TypeKind::Path(parts),
-                                    ..
-                                }) => {
-                                    let Some(Binding::Declaration(id)) =
-                                        self.lookup(span, parts.iter().map(|p| p.name.as_str()))?
-                                    else {
-                                        return Err(invalid(span, "unknown array length constant"));
-                                    };
-                                    let (_, value) = self.constant(id)?;
-                                    as_length(value, span)?
-                                }
-                                _ => return Err(invalid(span, "expected an integer array length")),
-                            };
-                            Type::Array { elem, len }
+                        Declaration::Enum(id) => {
+                            let expected_arity = self.checked.enums[id.0].generics.params.len();
+                            if args.len() != expected_arity {
+                                return Err(invalid(
+                                    span,
+                                    format!(
+                                        "{} expects {expected_arity} type arguments, found {}",
+                                        end.name,
+                                        args.len()
+                                    ),
+                                ));
+                            }
+                            let resolved = self.resolve_type_args(args, env, span)?;
+                            self.check_nominal_enum_instantiation(id, &resolved, env, span)?;
+                            Type::Enum(id, resolved)
                         }
-                        ("Span", [arg]) => Type::Span(Box::new(inner(self, arg)?)),
-                        ("MutSpan", [arg]) => Type::MutSpan(Box::new(inner(self, arg)?)),
-                        ("Option", [arg]) => Type::Option(Box::new(inner(self, arg)?)),
-                        ("Range", [arg]) => Type::Range(Box::new(inner(self, arg)?)),
-                        ("Result", [ok, err]) => Type::result(inner(self, ok)?, inner(self, err)?),
                         _ => {
-                            return Err(invalid(
-                                span,
-                                format!("unknown type or invalid arguments for {name}"),
-                            ));
+                            return Err(invalid(span, format!("{} is not a type", end.name)));
                         }
                     }
                 } else {
-                    return Err(invalid(span, format!("unknown type {}", end.name)));
+                    let name = match &binding {
+                        Some(Binding::Standard(path)) => path.last().map(String::as_str),
+                        None if segments.len() == 1 => Some(end.name.as_str()),
+                        _ => None,
+                    };
+                    if let Some(name) = name {
+                        if args.is_empty() {
+                            return scalar(name)
+                                .ok_or_else(|| invalid(span, format!("unknown type {name}")));
+                        }
+                        match (name, args.as_slice()) {
+                            ("Array", [elem, len]) => {
+                                let TypeArgument::Type(elem) = elem else {
+                                    return Err(invalid(span, "expected a type argument"));
+                                };
+                                let elem = Box::new(self.ty_in(elem, env)?);
+                                let len = match len {
+                                    TypeArgument::Constant(expr) => self.length(expr)?,
+                                    TypeArgument::Type(ast::Type {
+                                        kind: TypeKind::Path(parts),
+                                        ..
+                                    }) => {
+                                        let Some(Binding::Declaration(id)) = self
+                                            .lookup(span, parts.iter().map(|p| p.name.as_str()))?
+                                        else {
+                                            return Err(invalid(
+                                                span,
+                                                "unknown array length constant",
+                                            ));
+                                        };
+                                        let (_, value) = self.constant(id)?;
+                                        as_length(value, span)?
+                                    }
+                                    _ => {
+                                        return Err(invalid(
+                                            span,
+                                            "expected an integer array length",
+                                        ));
+                                    }
+                                };
+                                Type::Array { elem, len }
+                            }
+                            ("Span", [TypeArgument::Type(arg)]) => {
+                                Type::Span(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("MutSpan", [TypeArgument::Type(arg)]) => {
+                                Type::MutSpan(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Option", [TypeArgument::Type(arg)]) => {
+                                Type::Option(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Range", [TypeArgument::Type(arg)]) => {
+                                Type::Range(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Result", [TypeArgument::Type(ok), TypeArgument::Type(err)]) => {
+                                Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?)
+                            }
+                            _ => {
+                                return Err(invalid(
+                                    span,
+                                    format!("unknown type or invalid arguments for {name}"),
+                                ));
+                            }
+                        }
+                    } else {
+                        return Err(invalid(span, format!("unknown type {}", end.name)));
+                    }
                 }
             }
             _ => return Err(unsupported(span, "type expression")),
         })
     }
 
-    fn fields(&mut self, fields: &[ast::Field]) -> Result<Vec<CheckedField>> {
+    fn resolve_type_args(
+        &mut self,
+        args: &[TypeArgument],
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let mut resolved = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg {
+                TypeArgument::Type(ty) => resolved.push(self.ty_in(ty, env)?),
+                _ => return Err(invalid(span, "expected a type argument")),
+            }
+        }
+        Ok(resolved)
+    }
+
+    pub(super) fn check_nominal_struct_instantiation(
+        &self,
+        id: StructId,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if !self.validate_bounds {
+            return Ok(());
+        }
+        let s = &self.checked.structs[id.0];
+        for (i, gp) in s.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
+                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            args[i].display_in(&self.checked, &env.generics),
+                            sub.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        self.check_view_storage(&Type::Struct(id, args.to_vec()), env, span)
+    }
+
+    pub(super) fn check_nominal_enum_instantiation(
+        &self,
+        id: EnumId,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if !self.validate_bounds {
+            return Ok(());
+        }
+        let e = &self.checked.enums[id.0];
+        for (i, gp) in e.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
+                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            args[i].display_in(&self.checked, &env.generics),
+                            sub.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        self.check_view_storage(&Type::Enum(id, args.to_vec()), env, span)
+    }
+
+    /// Validate the visible type after substitution, including nominal types
+    /// introduced by an inferred result. Abstract leaves do not, by themselves,
+    /// make a generic nominal declaration invalid.
+    pub(super) fn check_view_storage(&self, ty: &Type, env: &TypeEnv, span: Span) -> Result<()> {
+        let program = &self.checked;
+        let mut pending = vec![(ty.clone(), 0)];
+        let mut seen = BTreeSet::new();
+        while let Some((ty, depth)) = pending.pop() {
+            let ty = ty.normalize(program, &env.generics);
+            if !seen.insert(ty.clone()) {
+                continue;
+            }
+            if depth > 128 {
+                return Err(Diagnostic::new(
+                    "V1011",
+                    DiagClass::ImplementationLimit,
+                    "nominal storage type depth exceeds 128",
+                )
+                .at(span));
+            }
+            let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    (
+                        s.fields.iter().map(|f| f.ty.substitute(&args)).collect(),
+                        (!s.is_view).then_some("an owning struct cannot store a dependent view"),
+                    )
+                }
+                Type::Enum(id, args) => (
+                    super::types::enum_payload_types(&program.enums[id.0], &args),
+                    Some("an enum cannot store a dependent view"),
+                ),
+                Type::Array { elem, .. }
+                | Type::Option(elem)
+                | Type::Span(elem)
+                | Type::MutSpan(elem) => (vec![*elem], None),
+                Type::Result { ok, err } => (vec![*ok, *err], None),
+                Type::Tuple(items) => (items, None),
+                _ => continue,
+            };
+            if let Some(message) = restriction
+                && children
+                    .iter()
+                    .any(|ty| ty.is_view_in(program, &env.generics))
+            {
+                return Err(Diagnostic::invalid("V1006", message).at(span));
+            }
+            pending.extend(children.into_iter().map(|ty| (ty, depth + 1)));
+        }
+        Ok(())
+    }
+
+    fn resolve_assoc_proj(
+        &self,
+        base: Type,
+        assoc: &str,
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<Type> {
+        // If inside a trait impl and base == self_ty, resolve directly from the impl's bindings.
+        if let Some((_, bindings)) = &env.impl_trait
+            && env.self_ty.as_ref() == Some(&base)
+            && let Some((_, ty)) = bindings.iter().find(|(n, _)| n == assoc)
+        {
+            return Ok(ty.clone());
+        }
+        let bounds = collect_bound_traits(&self.checked, &env.generics, &base);
+        let mut candidates = Vec::new();
+        for b in bounds {
+            if self.checked.traits[b.trait_id.0]
+                .assoc_types
+                .iter()
+                .any(|a| a.name == assoc)
+            {
+                candidates.push(b);
+            }
+        }
+        match candidates.as_slice() {
+            [trait_ref] => Ok(Type::AssocProj {
+                base: Box::new(base),
+                trait_ref: trait_ref.clone(),
+                assoc: assoc.into(),
+            }
+            .normalize(&self.checked, &env.generics)),
+            [] => Err(invalid(
+                span,
+                format!(
+                    "no bound on {} declares associated type {assoc}",
+                    base.display_in(&self.checked, &env.generics)
+                ),
+            )),
+            _ => Err(invalid(
+                span,
+                format!(
+                    "ambiguous associated type {assoc} on {}; use type[T as Trait].{assoc}",
+                    base.display_in(&self.checked, &env.generics)
+                ),
+            )),
+        }
+    }
+
+    fn fields_in(&mut self, fields: &[ast::Field], env: &mut TypeEnv) -> Result<Vec<CheckedField>> {
         let mut names = BTreeSet::new();
         fields
             .iter()
@@ -457,38 +2231,39 @@ impl Checker<'_> {
                 Ok(CheckedField {
                     name: field.name.clone(),
                     is_pub: field.public,
-                    ty: self.ty(&field.ty)?,
+                    ty: self.ty_in(&field.ty, env)?,
                     span: field.span,
                 })
             })
             .collect()
     }
 
-    fn validate_nominals(&self) -> Result<()> {
+    fn validate_nominal_layouts(&self) -> Result<()> {
         let program = &self.checked;
         for s in &program.structs {
             for field in &s.fields {
-                if !s.is_view && field.ty.is_view(program) {
+                if !s.is_view && field.ty.is_view_in(program, &s.generics) {
                     return Err(Diagnostic::invalid(
                         "V1006",
                         "an owning struct cannot store a dependent view",
                     )
                     .at(field.span));
                 }
-                self.markers(&field.ty, s.is_copy, s.is_debug, field.span)?;
             }
         }
         for e in &program.enums {
+            if e.is_builtin {
+                continue;
+            }
             for variant in &e.variants {
                 for ty in payload_types(&variant.payload) {
-                    if ty.is_view(program) {
+                    if ty.is_view_in(program, &e.generics) {
                         return Err(Diagnostic::invalid(
                             "V1006",
                             "an enum cannot store a dependent view",
                         )
                         .at(e.span));
                     }
-                    self.markers(ty, e.is_copy, e.is_debug, e.span)?;
                 }
             }
         }
@@ -499,11 +2274,13 @@ impl Checker<'_> {
             let mut dependencies = BTreeSet::new();
             while let Some(ty) = fields.pop() {
                 match ty {
-                    Type::Struct(id) => {
+                    Type::Struct(id, args) => {
                         dependencies.insert(DeclarationKey::Struct(*id));
+                        fields.extend(args);
                     }
-                    Type::Enum(id) => {
+                    Type::Enum(id, args) => {
                         dependencies.insert(DeclarationKey::Enum(*id));
+                        fields.extend(args);
                     }
                     Type::Array { elem, .. } | Type::Option(elem) => fields.push(elem),
                     Type::Tuple(items) => fields.extend(items),
@@ -549,12 +2326,189 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn markers(&self, ty: &Type, copy: bool, debug: bool, span: Span) -> Result<()> {
-        if copy && !ty.is_copy(&self.checked) {
-            return Err(invalid(span, "deriving Copy requires Copy components"));
+    fn validate_derives(&self) -> Result<()> {
+        let program = &self.checked;
+        let b = program.builtins;
+        let check_derive = |generics: &GenericParams,
+                            types: &[&Type],
+                            trait_id: TraitId,
+                            msg: &str,
+                            span: Span|
+         -> Result<()> {
+            // Conditional derives: assume each type param satisfies `trait_id` when validating
+            // the declaration itself; concrete instantiations verify the actual type args.
+            let mut assumed = generics.clone();
+            let tr = TraitRef {
+                trait_id,
+                args: Vec::new(),
+            };
+            for gp in &mut assumed.params {
+                if !gp.bounds.contains(&tr) {
+                    gp.bounds.push(tr.clone());
+                }
+            }
+            for ty in types {
+                if !ty.implements_trait(program, &assumed, &tr) {
+                    return Err(invalid(span, msg));
+                }
+            }
+            Ok(())
+        };
+
+        for s in &program.structs {
+            if s.is_order && !s.is_equal {
+                return Err(invalid(s.span, "deriving Order requires Equal"));
+            }
+            let fields: Vec<&Type> = s.fields.iter().map(|f| &f.ty).collect();
+            if s.is_copy {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.copy_trait,
+                    "deriving Copy requires Copy components",
+                    s.span,
+                )?;
+            }
+            if s.is_clone {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.clone_trait,
+                    "deriving Clone requires Clone components",
+                    s.span,
+                )?;
+            }
+            if s.is_equal {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.equal_trait,
+                    "deriving Equal requires Equal components",
+                    s.span,
+                )?;
+            }
+            if s.is_order {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.order_trait,
+                    "deriving Order requires Order components",
+                    s.span,
+                )?;
+            }
+            if s.is_debug {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.debug_trait,
+                    "deriving Debug requires Debug components",
+                    s.span,
+                )?;
+            }
         }
-        if debug && !ty.is_debug(&self.checked) {
-            return Err(invalid(span, "deriving Debug requires Debug components"));
+        for e in &program.enums {
+            if e.is_builtin {
+                continue;
+            }
+            if e.is_order && !e.is_equal {
+                return Err(invalid(e.span, "deriving Order requires Equal"));
+            }
+            let fields: Vec<&Type> = e
+                .variants
+                .iter()
+                .flat_map(|v| payload_types(&v.payload))
+                .collect();
+            if e.is_copy {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.copy_trait,
+                    "deriving Copy requires Copy components",
+                    e.span,
+                )?;
+            }
+            if e.is_clone {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.clone_trait,
+                    "deriving Clone requires Clone components",
+                    e.span,
+                )?;
+            }
+            if e.is_equal {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.equal_trait,
+                    "deriving Equal requires Equal components",
+                    e.span,
+                )?;
+            }
+            if e.is_order {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.order_trait,
+                    "deriving Order requires Order components",
+                    e.span,
+                )?;
+            }
+            if e.is_debug {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.debug_trait,
+                    "deriving Debug requires Debug components",
+                    e.span,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_impl_supertraits_and_assocs(&self) -> Result<()> {
+        let program = &self.checked;
+        for imp in &program.impls {
+            let tr = &program.traits[imp.trait_ref.trait_id.0];
+            let mut sub = vec![imp.target_ty.clone()];
+            sub.extend(imp.trait_ref.args.iter().cloned());
+            for sup in &tr.supertraits {
+                let req = sup.substitute_and_normalize(program, &imp.generics, &sub);
+                if !imp.target_ty.implements_trait(program, &imp.generics, &req) {
+                    return Err(invalid(
+                        imp.span,
+                        format!(
+                            "impl of {} for {} requires supertrait {}",
+                            tr.name,
+                            imp.target_ty.display_in(program, &imp.generics),
+                            req.display_in(program, &imp.generics)
+                        ),
+                    ));
+                }
+            }
+            for assoc_def in &tr.assoc_types {
+                if let Some((_, bound_ty)) = imp
+                    .assoc_bindings
+                    .iter()
+                    .find(|(n, _)| *n == assoc_def.name)
+                {
+                    for b in &assoc_def.bounds {
+                        let req = b.substitute_and_normalize(program, &imp.generics, &sub);
+                        if !bound_ty.implements_trait(program, &imp.generics, &req) {
+                            return Err(invalid(
+                                imp.span,
+                                format!(
+                                    "associated type {} = {} does not satisfy bound {}",
+                                    assoc_def.name,
+                                    bound_ty.display_in(program, &imp.generics),
+                                    req.display_in(program, &imp.generics)
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -569,23 +2523,37 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn result(&mut self, written: Option<&ast::Type>) -> Result<(Type, Option<Type>)> {
+    fn result_in(
+        &mut self,
+        written: Option<&ast::Type>,
+        env: &mut TypeEnv,
+    ) -> Result<(Type, Option<Type>)> {
         match written {
             Some(ast::Type {
                 kind: TypeKind::Result(ok, err),
                 ..
-            }) => Ok((self.ty(ok)?, Some(self.ty(err)?))),
-            Some(ty) => Ok((self.ty(ty)?, None)),
+            }) => Ok((self.ty_in(ok, env)?, Some(self.ty_in(err, env)?))),
+            Some(ty) => Ok((self.ty_in(ty, env)?, None)),
             None => Ok((Type::Void, None)),
         }
     }
 
-    fn reserve_function(&mut self, decl: &ast::Decl, inherent_on: Option<Type>) -> FnId {
+    fn reserve_function(
+        &mut self,
+        decl: &ast::Decl,
+        inherent_on: Option<Type>,
+        impl_trait: Option<ImplId>,
+        impl_generic_count: usize,
+    ) -> FnId {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
             name: decl.name().unwrap().into(),
             inherent_on,
+            impl_trait,
+            impl_generic_count,
             is_pub: decl.public,
+            is_builtin: false,
+            generics: GenericParams::default(),
             params: Vec::new(),
             return_ty: Type::Void,
             result_header_err: None,
@@ -598,101 +2566,385 @@ impl Checker<'_> {
         id
     }
 
-    fn header(&mut self, decl: &ast::Decl, index: FnId) -> Result<()> {
-        let receiver = self.checked.functions[index.0].inherent_on.clone();
-        let DeclKind::Function(f) = &decl.kind else {
+    fn header(&mut self, pending: &PendingFn<'_>) -> Result<()> {
+        let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
-        if !matches!(f.flavor, ast::FunctionFlavor::Normal)
-            || !f.generics.is_empty()
-            || !f.predicates.is_empty()
-        {
-            return Err(unsupported(
-                decl.span,
-                "function flavor or generic signature",
+        if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+            return Err(unsupported(pending.decl.span, "function flavor"));
+        }
+        let mut env =
+            TypeEnv::from_generics(pending.impl_generics.clone(), pending.self_ty.clone());
+        if let Some((impl_id, trait_id, _)) = pending.impl_trait {
+            env.impl_trait = Some((
+                trait_id,
+                self.checked.impls[impl_id.0].assoc_bindings.clone(),
             ));
         }
-        let (ret, err) = self.result(f.result.as_ref())?;
-        let mut names = BTreeMap::new();
-        let params = f
-            .parameters
-            .iter()
-            .enumerate()
-            .map(|(index, p)| {
-                if names.insert(p.name.as_str(), index).is_some() {
-                    return Err(invalid(p.span, "duplicate parameter"));
-                }
-                if p.default.is_some()
-                    || p.accesses.len() > 1
-                    || p.accesses.iter().any(|a| !a.regions.is_empty())
+        let impl_base = env.generics.params.len();
+        // If the binders are omitted, introduce their declaration names before resolving any
+        // explicit where predicates or parameter types in this implementation.
+        if f.generics.is_empty()
+            && let Some((_, trait_id, method_idx)) = pending.impl_trait
+        {
+            for param in &self.checked.traits[trait_id.0].methods[method_idx]
+                .generics
+                .params
+            {
+                if env
+                    .generics
+                    .params
+                    .iter()
+                    .any(|other| other.name == param.name)
                 {
-                    return Err(unsupported(p.span, "parameter defaults or region access"));
+                    return Err(invalid(
+                        pending.decl.span,
+                        format!(
+                            "inherited method parameter {} conflicts with an impl parameter",
+                            param.name,
+                        ),
+                    ));
                 }
-                let intent = p
-                    .accesses
-                    .first()
-                    .map_or(ParamIntent::Read, |a| match a.intent {
-                        ast::Intent::Read => ParamIntent::Read,
-                        ast::Intent::Mut => ParamIntent::Mut,
-                        ast::Intent::Take => ParamIntent::Take,
-                    });
-                let ty = if let Some(ty) = &p.ty {
-                    self.ty(ty)?
-                } else if p.name == "self" {
-                    receiver
-                        .clone()
-                        .ok_or_else(|| invalid(p.span, "self is only available in methods"))?
-                } else {
-                    return Err(invalid(p.span, "parameter type required"));
-                };
-                Ok(CheckedParam {
-                    local: LocalId(index),
-                    name: p.name.clone(),
-                    intent,
-                    ty,
-                    span: p.span,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let view =
-            ret.is_view(&self.checked) || err.as_ref().is_some_and(|ty| ty.is_view(&self.checked));
-        let mut from = Vec::new();
-        let eligible =
-            |p: &CheckedParam| p.intent != ParamIntent::Take || p.ty.is_view(&self.checked);
-        for name in &f.from {
-            let index = *names
-                .get(name.as_str())
-                .ok_or_else(|| invalid(decl.span, format!("unknown from parameter {name}")))?;
-            if !view || !eligible(&params[index]) || from.contains(&index) {
+                env.generics.params.push(GenericParam {
+                    name: param.name.clone(),
+                    bounds: Vec::new(),
+                    implicit: param.implicit,
+                });
+            }
+        }
+        let mut method_own =
+            self.append_generics(&mut env, &f.generics, &f.predicates, pending.decl.span)?;
+        if f.generics.is_empty() {
+            method_own.params = env.generics.params[impl_base..].to_vec();
+            method_own
+                .predicates
+                .retain(|(ty, _)| !matches!(ty, Type::Param(index) if *index >= impl_base));
+        }
+
+        // For trait impl methods, compute the expected substituted trait method signature.
+        let expected_trait_sig = if let Some((impl_id, trait_id, method_idx)) = pending.impl_trait {
+            let imp = &self.checked.impls[impl_id.0];
+            let tr = &self.checked.traits[trait_id.0];
+            let tm = &tr.methods[method_idx];
+            if method_own.params.len() != tm.generics.params.len() {
                 return Err(invalid(
-                    decl.span,
-                    format!("invalid from dependency on {name}"),
+                    pending.decl.span,
+                    format!(
+                        "impl method {} expects {} generic parameters, found {}",
+                        f.name,
+                        tm.generics.params.len(),
+                        method_own.params.len()
+                    ),
                 ));
             }
-            from.push(index);
-        }
-        if view
-            && from.is_empty()
-            && params
-                .first()
-                .is_some_and(|p| p.name == "self" && eligible(p))
-        {
-            from.push(0);
-        }
-        if view && from.is_empty() {
-            let mut inputs = params.iter().enumerate().filter(|(_, p)| eligible(p));
-            if let Some((index, _)) = inputs.next()
-                && inputs.next().is_none()
-            {
-                from.push(index);
+            let mut sub =
+                Vec::with_capacity(1 + imp.trait_ref.args.len() + method_own.params.len());
+            sub.push(imp.target_ty.clone());
+            sub.extend(imp.trait_ref.args.iter().cloned());
+            for i in 0..method_own.params.len() {
+                sub.push(Type::Param(impl_base + i));
             }
-        }
-        let checked = &mut self.checked.functions[index.0];
+            let expected_bounds = tm
+                .generics
+                .params
+                .iter()
+                .map(|param| {
+                    param
+                        .bounds
+                        .iter()
+                        .map(|bound| {
+                            bound.substitute_and_normalize(&self.checked, &env.generics, &sub)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            let expected_predicates = tm
+                .generics
+                .predicates
+                .iter()
+                .map(|(ty, bounds)| {
+                    (
+                        ty.substitute_and_normalize(&self.checked, &env.generics, &sub),
+                        bounds
+                            .iter()
+                            .map(|bound| {
+                                bound.substitute_and_normalize(&self.checked, &env.generics, &sub)
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let bounds_agree = |a: &[TraitRef], b: &[TraitRef]| {
+                a.iter()
+                    .map(|bound| bound.normalize(&self.checked, &env.generics))
+                    .collect::<BTreeSet<_>>()
+                    == b.iter().cloned().collect()
+            };
+            let predicate_set = |predicates: &[(Type, Vec<TraitRef>)]| {
+                predicates
+                    .iter()
+                    .flat_map(|(ty, bounds)| {
+                        bounds.iter().map(|bound| {
+                            (
+                                ty.normalize(&self.checked, &env.generics),
+                                bound.normalize(&self.checked, &env.generics),
+                            )
+                        })
+                    })
+                    .collect::<BTreeSet<_>>()
+            };
+            if method_own
+                .params
+                .iter()
+                .zip(&expected_bounds)
+                .any(|(actual, expected)| {
+                    !actual.bounds.is_empty() && !bounds_agree(&actual.bounds, expected)
+                })
+                || (!method_own.predicates.is_empty()
+                    && predicate_set(&method_own.predicates) != predicate_set(&expected_predicates))
+            {
+                return Err(invalid(
+                    pending.decl.span,
+                    format!(
+                        "impl method {} generic bounds do not match trait requirement",
+                        f.name,
+                    ),
+                ));
+            }
+            for (param, bounds) in env.generics.params[impl_base..]
+                .iter_mut()
+                .zip(expected_bounds)
+            {
+                param.bounds = bounds;
+            }
+            for (ty, bounds) in expected_predicates {
+                if let Type::Param(index) = ty {
+                    env.generics.params[index].bounds.extend(bounds);
+                } else {
+                    env.generics.predicates.push((ty, bounds));
+                }
+            }
+            let expected_params: Vec<CheckedParam> = tm
+                .params
+                .iter()
+                .map(|p| CheckedParam {
+                    local: p.local,
+                    name: p.name.clone(),
+                    intent: p.intent,
+                    ty: p
+                        .ty
+                        .substitute_and_normalize(&self.checked, &env.generics, &sub),
+                    span: p.span,
+                })
+                .collect();
+            let expected_ret =
+                tm.return_ty
+                    .substitute_and_normalize(&self.checked, &env.generics, &sub);
+            let expected_err = tm
+                .result_header_err
+                .as_ref()
+                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub));
+            Some((
+                expected_params,
+                expected_ret,
+                expected_err,
+                tm.from_params.clone(),
+            ))
+        } else {
+            None
+        };
+
+        let (params, ret, err, from) = self.resolve_fn_signature(
+            f,
+            pending.decl.span,
+            &mut env,
+            pending.self_ty.clone(),
+            expected_trait_sig.as_ref(),
+        )?;
+
+        let checked = &mut self.checked.functions[pending.id.0];
+        checked.generics = env.generics;
         checked.params = params;
         checked.return_ty = ret;
         checked.result_header_err = err;
         checked.from_params = from;
         Ok(())
+    }
+
+    fn resolve_fn_signature(
+        &mut self,
+        f: &ast::Function,
+        decl_span: Span,
+        env: &mut TypeEnv,
+        receiver: Option<Type>,
+        expected_trait: Option<&FnSignature>,
+    ) -> Result<FnSignature> {
+        if let Some((expected_params, _, _, _)) = expected_trait
+            && f.parameters.len() != expected_params.len()
+        {
+            return Err(invalid(
+                decl_span,
+                format!(
+                    "impl method {} expects {} parameters, found {}",
+                    f.name,
+                    expected_params.len(),
+                    f.parameters.len()
+                ),
+            ));
+        }
+
+        let mut names = BTreeMap::new();
+        env.allow_some = expected_trait.is_none();
+        let mut params = Vec::with_capacity(f.parameters.len());
+        for (index, p) in f.parameters.iter().enumerate() {
+            if names.insert(p.name.as_str(), index).is_some() {
+                return Err(invalid(p.span, "duplicate parameter"));
+            }
+            if p.default.is_some()
+                || p.accesses.len() > 1
+                || p.accesses.iter().any(|a| !a.regions.is_empty())
+            {
+                return Err(unsupported(p.span, "parameter defaults or region access"));
+            }
+            let trait_param = expected_trait.map(|(ep, _, _, _)| &ep[index]);
+            let intent = if let Some(a) = p.accesses.first() {
+                match a.intent {
+                    ast::Intent::Read => ParamIntent::Read,
+                    ast::Intent::Mut => ParamIntent::Mut,
+                    ast::Intent::Take => ParamIntent::Take,
+                }
+            } else if let Some(tp) = trait_param
+                && p.ty.is_none()
+                && p.name != "self"
+            {
+                tp.intent
+            } else {
+                ParamIntent::Read
+            };
+            let ty = if let Some(ty) = &p.ty {
+                self.ty_in(ty, env)?
+            } else if p.name == "self" {
+                receiver
+                    .clone()
+                    .ok_or_else(|| invalid(p.span, "self is only available in methods"))?
+            } else if let Some(tp) = trait_param {
+                tp.ty.clone()
+            } else {
+                return Err(invalid(p.span, "parameter type required"));
+            };
+            if let Some(tp) = trait_param {
+                if intent != tp.intent {
+                    return Err(invalid(
+                        p.span,
+                        format!(
+                            "impl method parameter {} intent does not match trait requirement",
+                            p.name
+                        ),
+                    ));
+                }
+                let norm_ty = ty.normalize(&self.checked, &env.generics);
+                let norm_tp = tp.ty.normalize(&self.checked, &env.generics);
+                if norm_ty != norm_tp {
+                    return Err(invalid(
+                        p.span,
+                        format!(
+                            "impl method parameter {} has type {}, expected {}",
+                            p.name,
+                            norm_ty.display_in(&self.checked, &env.generics),
+                            norm_tp.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+            params.push(CheckedParam {
+                local: LocalId(index),
+                name: p.name.clone(),
+                intent,
+                ty,
+                span: p.span,
+            });
+        }
+        env.allow_some = false;
+
+        let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
+            if f.result.is_none() {
+                (exp_ret.clone(), exp_err.clone())
+            } else {
+                let (r, e) = self.result_in(f.result.as_ref(), env)?;
+                let nr = r.normalize(&self.checked, &env.generics);
+                let ne = e
+                    .as_ref()
+                    .map(|ty| ty.normalize(&self.checked, &env.generics));
+                let er = exp_ret.normalize(&self.checked, &env.generics);
+                let ee = exp_err
+                    .as_ref()
+                    .map(|ty| ty.normalize(&self.checked, &env.generics));
+                if nr != er || ne != ee {
+                    return Err(invalid(
+                        decl_span,
+                        format!(
+                            "impl method {} return type does not match trait requirement",
+                            f.name
+                        ),
+                    ));
+                }
+                (r, e)
+            }
+        } else {
+            self.result_in(f.result.as_ref(), env)?
+        };
+
+        let carries = ret.may_carry_view(&self.checked, &env.generics)
+            || err
+                .as_ref()
+                .is_some_and(|ty| ty.may_carry_view(&self.checked, &env.generics));
+        let mut from = Vec::new();
+        let eligible = |p: &CheckedParam| {
+            p.intent != ParamIntent::Take || p.ty.may_carry_view(&self.checked, &env.generics)
+        };
+        for name in &f.from {
+            let index = *names
+                .get(name.as_str())
+                .ok_or_else(|| invalid(decl_span, format!("unknown from parameter {name}")))?;
+            if !carries || !eligible(&params[index]) || from.contains(&index) {
+                return Err(invalid(
+                    decl_span,
+                    format!("invalid from dependency on {name}"),
+                ));
+            }
+            from.push(index);
+        }
+        if let Some((_, _, _, exp_from)) = expected_trait {
+            if f.from.is_empty() {
+                from = exp_from.clone();
+            } else if from != *exp_from {
+                return Err(invalid(
+                    decl_span,
+                    format!(
+                        "impl method {} `from` dependencies do not match trait requirement",
+                        f.name
+                    ),
+                ));
+            }
+        } else {
+            if carries
+                && from.is_empty()
+                && params
+                    .first()
+                    .is_some_and(|p| p.name == "self" && eligible(p))
+            {
+                from.push(0);
+            }
+            if carries && from.is_empty() {
+                let mut inputs = params.iter().enumerate().filter(|(_, p)| eligible(p));
+                if let Some((index, _)) = inputs.next()
+                    && inputs.next().is_none()
+                {
+                    from.push(index);
+                }
+            }
+        }
+        Ok((params, ret, err, from))
     }
 
     fn constant(&mut self, id: DeclId) -> Result<(Type, Constant)> {
@@ -714,14 +2966,15 @@ impl Checker<'_> {
             )
             .at(decl.span));
         }
-        let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+        let mut env = TypeEnv::default();
+        let ty = ty.as_ref().map(|ty| self.ty_in(ty, &mut env)).transpose()?;
         let evaluated = self.eval(value, ty.as_ref())?;
         self.active_consts.remove(&id);
         self.constants.insert(id, evaluated.clone());
         Ok(evaluated)
     }
 
-    fn length(&mut self, expr: &ast::Expr) -> Result<u64> {
+    pub(super) fn length(&mut self, expr: &ast::Expr) -> Result<u64> {
         let (_, value) = self.eval(expr, None)?;
         as_length(value, expr.span)
     }
@@ -817,6 +3070,88 @@ impl Checker<'_> {
         }
         Ok((ty, value))
     }
+
+    /// Collect all traits currently in scope for dot-method resolution in `file`.
+    /// Note (Ch 1): A module alias alone brings none of its traits into scope.
+    pub(super) fn traits_in_scope(&self, file: FileId) -> Vec<TraitId> {
+        let mut traits = Vec::new();
+        let mut push = |id: TraitId| {
+            if !traits.contains(&id) {
+                traits.push(id);
+            }
+        };
+        let b = self.checked.builtins;
+        // Prelude traits
+        for id in [
+            b.copy_trait,
+            b.clone_trait,
+            b.equal_trait,
+            b.order_trait,
+            b.debug_trait,
+            b.drop_trait,
+        ] {
+            push(id);
+        }
+        let hir_file = &self.hir.files[&file];
+        let module = &self.hir.modules[&hir_file.module];
+        // Declarations in current module
+        for &decl_id in module.declarations.values() {
+            if let Some(Declaration::Trait(id)) = self.declarations.get(&decl_id) {
+                push(*id);
+            }
+        }
+        // Explicit imports in file and exports in module (NOT module aliases!)
+        for binding in hir_file.imports.values().chain(module.exports.values()) {
+            match binding {
+                Binding::Declaration(id) => {
+                    if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {
+                        push(*tid);
+                    }
+                }
+                Binding::Standard(path) => {
+                    if let Some(Declaration::Trait(tid)) = self.resolve_standard(path) {
+                        push(tid);
+                    }
+                }
+                Binding::Module(_) => {}
+            }
+        }
+        // Wildcard imports (transitively through wildcard-imported modules)
+        let mut pending: Vec<&Binding> =
+            hir_file.wildcards.iter().chain(&module.wildcards).collect();
+        let mut visited = BTreeSet::new();
+        while let Some(binding) = pending.pop() {
+            match binding {
+                Binding::Module(path) if visited.insert(path) => {
+                    let target = &self.hir.modules[path];
+                    for exp in target.exports.values() {
+                        match exp {
+                            Binding::Declaration(id) => {
+                                if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {
+                                    push(*tid);
+                                }
+                            }
+                            Binding::Standard(std_path) => {
+                                if let Some(Declaration::Trait(tid)) =
+                                    self.resolve_standard(std_path)
+                                {
+                                    push(tid);
+                                }
+                            }
+                            Binding::Module(_) => {}
+                        }
+                    }
+                    pending.extend(&target.wildcards);
+                }
+                Binding::Standard(path) if path.as_slice() == ["io"] => {
+                    push(b.write_trait);
+                    push(b.progress_write_trait);
+                }
+                _ => {}
+            }
+        }
+        traits
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -825,7 +3160,7 @@ enum DeclarationKey {
     Enum(EnumId),
 }
 
-fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
+pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     match payload {
         VariantPayload::Unit => Vec::new(),
         VariantPayload::Tuple(types) => types.iter().collect(),
@@ -833,7 +3168,7 @@ fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     }
 }
 
-fn scalar(name: &str) -> Option<Type> {
+pub(super) fn scalar(name: &str) -> Option<Type> {
     Some(match name {
         "bool" => Type::Bool,
         "int" => Type::Int,
@@ -855,7 +3190,7 @@ fn scalar(name: &str) -> Option<Type> {
     })
 }
 
-fn path(expr: &ast::Expr) -> Vec<&str> {
+pub(super) fn path(expr: &ast::Expr) -> Vec<&str> {
     match &expr.kind {
         ExprKind::Name(name) => vec![name],
         ExprKind::Field(base, name) => {
@@ -881,29 +3216,40 @@ fn as_length(value: Constant, span: Span) -> Result<u64> {
     ))
 }
 
-fn expect(
+pub(super) fn expect(
     program: &CheckedProgram,
     span: Span,
     actual: &Type,
     expected: Option<&Type>,
 ) -> Result<()> {
-    if let Some(expected) = expected
-        && actual != expected
-        && *actual != Type::Never
-    {
-        return Err(invalid(
-            span,
-            format!(
-                "expected {}, found {}",
-                expected.display_name(program),
-                actual.display_name(program)
-            ),
-        ));
+    expect_in(program, &GenericParams::default(), span, actual, expected)
+}
+
+pub(super) fn expect_in(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    span: Span,
+    actual: &Type,
+    expected: Option<&Type>,
+) -> Result<()> {
+    if let Some(expected) = expected {
+        let actual_n = actual.normalize(program, generics);
+        let expected_n = expected.normalize(program, generics);
+        if actual_n != expected_n && actual_n != Type::Never {
+            return Err(invalid(
+                span,
+                format!(
+                    "expected {}, found {}",
+                    expected_n.display_in(program, generics),
+                    actual_n.display_in(program, generics)
+                ),
+            ));
+        }
     }
     Ok(())
 }
 
-fn is_number(ty: &Type) -> bool {
+pub(super) fn is_number(ty: &Type) -> bool {
     ty.integer_bounds().is_some() || matches!(ty, Type::F32 | Type::F64)
 }
 
@@ -918,7 +3264,7 @@ fn check_integer(ty: &Type, n: i128, span: Span) -> Result<()> {
     }
 }
 
-fn literal(
+pub(super) fn literal(
     lit: &Literal,
     expected: Option<&Type>,
     negative: bool,
@@ -981,7 +3327,7 @@ fn literal(
     })
 }
 
-fn binary_op(op: &str, span: Span) -> Result<BinaryOp> {
+pub(super) fn binary_op(op: &str, span: Span) -> Result<BinaryOp> {
     use BinaryOp::*;
     Ok(match op {
         "+" => Add,
@@ -1006,7 +3352,7 @@ fn binary_op(op: &str, span: Span) -> Result<BinaryOp> {
     })
 }
 
-fn comparison(op: BinaryOp) -> bool {
+pub(super) fn comparison(op: BinaryOp) -> bool {
     matches!(
         op,
         BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
