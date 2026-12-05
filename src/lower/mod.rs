@@ -645,6 +645,25 @@ impl Specializer<'_> {
         }
     }
 
+    fn request_call_instance(
+        &mut self,
+        function: FnId,
+        type_args: Vec<Type>,
+        args: &[CheckedArgument],
+        src_subst: &[Type],
+    ) -> FnId {
+        let f = &self.src.functions[function.0];
+        let shapes = args
+            .iter()
+            .filter_map(|arg| {
+                let p = &f.params[arg.parameter];
+                matches!(p.ty, Type::Callable(_))
+                    .then(|| (p.local, self.expression_type(&arg.value, src_subst)))
+            })
+            .collect();
+        self.request_shaped_fn(function, type_args, shapes)
+    }
+
     fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
         if matches!(expr.ty, Type::Callable(_)) {
             let CheckedExprKind::Place(place) = &expr.kind else {
@@ -748,16 +767,8 @@ impl Specializer<'_> {
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
-                        let f = &self.src.functions[fn_id.0];
-                        let shapes = args
-                            .iter()
-                            .filter_map(|arg| {
-                                let p = &f.params[arg.parameter];
-                                matches!(p.ty, Type::Callable(_))
-                                    .then(|| (p.local, self.expression_type(&arg.value, src_subst)))
-                            })
-                            .collect();
-                        let mono_fn = self.request_shaped_fn(*fn_id, concrete_args, shapes);
+                        let mono_fn =
+                            self.request_call_instance(*fn_id, concrete_args, args, src_subst);
                         CallTarget::Function(mono_fn, Vec::new())
                     }
                     CallTarget::Callable {
@@ -805,6 +816,9 @@ impl Specializer<'_> {
                             &concrete_recv,
                             &concrete_trait_args,
                             &concrete_fn_args,
+                            |spec, function, type_args| {
+                                spec.request_call_instance(function, type_args, args, src_subst)
+                            },
                         );
                         CallTarget::Function(mono_fn, Vec::new())
                     }
@@ -959,6 +973,7 @@ impl Specializer<'_> {
         concrete_recv: &Type,
         concrete_trait_args: &[Type],
         concrete_fn_args: &[Type],
+        instantiate: impl FnOnce(&mut Self, FnId, Vec<Type>) -> FnId,
     ) -> FnId {
         let empty = GenericParams::default();
         let tr = &self.src.traits[trait_id.0];
@@ -976,13 +991,13 @@ impl Specializer<'_> {
             if let Some((_, fn_id)) = imp.methods.iter().find(|(n, _)| *n == method.name) {
                 let mut full_subst = impl_subst;
                 full_subst.extend(concrete_fn_args.iter().cloned());
-                return self.request_fn(*fn_id, full_subst);
+                return instantiate(self, *fn_id, full_subst);
             }
             if let Some(default_fn) = method.default_body {
                 let mut full_subst = vec![concrete_recv.clone()];
                 full_subst.extend(concrete_trait_args.iter().cloned());
                 full_subst.extend(concrete_fn_args.iter().cloned());
-                return self.request_fn(default_fn, full_subst);
+                return instantiate(self, default_fn, full_subst);
             }
             unreachable!("checked impl missing required method {}", method.name);
         }
@@ -1058,7 +1073,8 @@ impl Specializer<'_> {
         let empty = GenericParams::default();
         // Explicit impl always wins over structural/primitive.
         if find_matching_impl(self.src, &empty, b.equal_trait, src_ty, &[]).is_some() {
-            let fn_id = self.resolve_trait_dispatch(b.equal_trait, 0, src_ty, &[], &[]);
+            let fn_id =
+                self.resolve_trait_dispatch(b.equal_trait, 0, src_ty, &[], &[], Self::request_fn);
             return self.synth_node(
                 Type::Bool,
                 CheckedExprKind::Call(
@@ -1608,7 +1624,7 @@ impl Specializer<'_> {
         let b = self.src.builtins;
         let empty = GenericParams::default();
         let fn_id = if find_matching_impl(self.src, &empty, b.order_trait, src_ty, &[]).is_some() {
-            self.resolve_trait_dispatch(b.order_trait, 0, src_ty, &[], &[])
+            self.resolve_trait_dispatch(b.order_trait, 0, src_ty, &[], &[], Self::request_fn)
         } else {
             self.request_derive_cmp(src_ty)
         };
@@ -2019,7 +2035,8 @@ impl Specializer<'_> {
         let b = self.src.builtins;
         let empty = GenericParams::default();
         if find_matching_impl(self.src, &empty, b.clone_trait, src_ty, &[]).is_some() {
-            let fn_id = self.resolve_trait_dispatch(b.clone_trait, 0, src_ty, &[], &[]);
+            let fn_id =
+                self.resolve_trait_dispatch(b.clone_trait, 0, src_ty, &[], &[], Self::request_fn);
             let mono_ty = value.ty.clone();
             return self.synth_node(
                 mono_ty,

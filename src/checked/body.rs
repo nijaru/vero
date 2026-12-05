@@ -2770,7 +2770,7 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &tm.params[index];
-            let hint = partial_subst(&p.ty, &solved);
+            let hint = self.argument_hint(p, &solved, arg.value.span)?;
             let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -3028,7 +3028,7 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &tm.params[index];
-            let hint = partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved);
+            let hint = self.argument_hint(p, &solved, arg.value.span)?;
             let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -3233,13 +3233,7 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &f.params[index];
-            let hint = partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved);
-            if matches!(p.ty, Type::Callable(_)) && hint.is_none() {
-                return Err(unsupported(
-                    arg.value.span,
-                    "callback signature inference before its generic arguments are known; supply explicit type arguments",
-                ));
-            }
+            let hint = self.argument_hint(p, &solved, arg.value.span)?;
             let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -3338,6 +3332,22 @@ impl Body<'_, '_> {
             ret_ty,
             C::Call(CallTarget::Function(id, type_args), checked),
         ))
+    }
+
+    fn argument_hint(
+        &self,
+        param: &CheckedParam,
+        solved: &[Option<Type>],
+        span: Span,
+    ) -> Result<Option<Type>> {
+        let hint = partial_subst_and_norm(self.program(), &self.env.generics, &param.ty, solved);
+        if matches!(param.ty, Type::Callable(_)) && hint.is_none() {
+            return Err(unsupported(
+                span,
+                "callback signature inference before its generic arguments are known; supply explicit type arguments",
+            ));
+        }
+        Ok(hint)
     }
 
     fn verify_arg_type(

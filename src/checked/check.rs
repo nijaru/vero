@@ -296,12 +296,6 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         Some(Type::Param(0)),
                         None,
                     )?;
-                    if params.iter().any(|p| matches!(p.ty, Type::Callable(_))) {
-                        return Err(unsupported(
-                            member.span,
-                            "scoped callable parameters on trait methods",
-                        ));
-                    }
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
@@ -2885,12 +2879,6 @@ impl Checker<'_> {
             expected_trait_sig.as_ref(),
         )?;
 
-        if pending.self_ty.is_some() && params.iter().any(|p| matches!(p.ty, Type::Callable(_))) {
-            return Err(unsupported(
-                pending.decl.span,
-                "scoped callable parameters on methods",
-            ));
-        }
         let (accessor, ret) = if is_accessor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,

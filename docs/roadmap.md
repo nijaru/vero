@@ -120,10 +120,12 @@ those routes are available.
   through body, accessor, and caller cleanup, in that order. The checker
   rejects overlapping receiver access and views that escape the continuation.
 - [Scoped callback regressions](../tests/closures.rs) exercise cross-module
-  forwarding, disjoint mutable captures, and early `?`. Concrete owned and
-  once closures and safe native function pointers also run natively. Scoped
-  specialization emits direct calls without heap allocation. Opaque owned
-  returns and erased callables are not part of this checkpoint.
+  forwarding, disjoint mutable captures, and early `?`, and
+  [scoped method callbacks](../tests/callback_methods.rs) cover inherent and
+  static trait methods. Concrete owned and once closures and safe native
+  function pointers also run natively. Scoped specialization emits direct calls
+  without heap allocation. Opaque owned returns and erased callables are not
+  part of this checkpoint.
 - Gates 1 and 2 remain open. Gate 1 needs the four traversal routes, including
   cleanup of the unvisited owned suffix. Native builds currently reject custom
   `Drop` rather than silently omit it. The accessor checkpoint does not cover
