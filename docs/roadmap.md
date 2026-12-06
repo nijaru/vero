@@ -302,8 +302,10 @@ those routes are available.
   Fedora 44 x86-64; generated dual-artifact Linux binaries passed live
   under Fedora Lavapipe with Khronos validation enabled (transpose, masked
   I/O, reductions, histogram, strict `f64`, dropped-ticket readback, and
-  CUDA-to-Vulkan fallback), while live RTX 4090 execution awaits a free
-  device and Linux MLIR tools (`mlir-opt`/`mlir-translate`).
+  CUDA-to-Vulkan fallback). A later LLVM/MLIR 23.1.7 container build of the
+  full transpose specimen also passed on bare Fedora 44 with the Lavapipe
+  ICD forced. This exercises Vulkan software execution, not NVIDIA hardware.
+  Live RTX 4090 execution still requires an available device.
 - The [networking regressions](../tests/net_io.rs) qualify fiber-parking
   readiness I/O on `kqueue` (macOS) and `epoll` (Linux) with `std.net`
   (`SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket`), `ProgressWrite`
@@ -341,6 +343,12 @@ The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.
 The Zed extension has a buildable WebAssembly adapter for the optional
 `vero lsp` server. Grammar and adapter builds do not qualify in-app behavior.
+
+At `c9e8b4e`, the full Cargo test run reported 299 passes on macOS arm64
+with LLVM 23 and 300 on Linux x86-64 with Rust 1.99 and LLVM/MLIR 23.1.7
+in a Debian 13 container on Fedora 44. The Linux run did not enable GPU
+hardware cases. The separate Lavapipe execution above qualifies the
+transpose specimen on the software Vulkan route.
 
 ### Tooling and incremental builds
 

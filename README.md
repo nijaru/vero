@@ -34,9 +34,9 @@ fn main() {
 Use an `Arena` for scoped bulk reclamation, `Pool[T]` with typed `Id[T]`
 handles for individually removable objects, and `Table[T]` when named fields
 belong in contiguous columns. Hosted lightweight tasks use `scope` and
-`spawn` around ordinary functions. The design calls for direct MLIR lowering
-for CPU and GPU code, with explicit `unsafe` operations and `extern "C"`
-interfaces at the low-level boundary.
+`spawn` around ordinary functions. Native CPU code lowers through MLIR;
+accelerator kernels compile from the same checked program. The low-level
+boundary uses explicit `unsafe` operations and `extern "C"` interfaces.
 
 ## Clean-Slate design
 
