@@ -1,0 +1,248 @@
+use super::expr::untyped_number;
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn builtin(
+        &mut self,
+        name: &str,
+        args: &[&ast::Expr],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let (ty, op, values) = match (name, args) {
+            ("assert", [arg]) => (
+                Type::Void,
+                BuiltinOp::Assert,
+                vec![self.argument(arg, 0, ParamIntent::Read, Some(&Type::Bool))?],
+            ),
+            ("drop", [arg]) => (
+                Type::Void,
+                BuiltinOp::Drop,
+                vec![self.argument(arg, 0, ParamIntent::Take, None)?],
+            ),
+            ("min" | "max", [left, right]) => {
+                let (left, right) =
+                    if expected.is_none() && untyped_number(left) && !untyped_number(right) {
+                        let right = self.argument(right, 1, ParamIntent::Read, None)?;
+                        (
+                            self.argument(left, 0, ParamIntent::Read, Some(&right.value.ty))?,
+                            right,
+                        )
+                    } else {
+                        let left = self.argument(left, 0, ParamIntent::Read, expected)?;
+                        let right =
+                            self.argument(right, 1, ParamIntent::Read, Some(&left.value.ty))?;
+                        (left, right)
+                    };
+                if left.value.ty.integer_bounds().is_none() {
+                    return Err(invalid(span, "min and max require integer operands"));
+                }
+                (
+                    left.value.ty.clone(),
+                    if name == "min" {
+                        BuiltinOp::Min
+                    } else {
+                        BuiltinOp::Max
+                    },
+                    vec![left, right],
+                )
+            }
+            _ => return Err(invalid(span, "incorrect number of builtin arguments")),
+        };
+        Ok((ty, C::Call(CallTarget::Builtin(op), values)))
+    }
+
+    pub(super) fn convert(
+        &mut self,
+        target: Type,
+        fallible: bool,
+        args: &[&ast::Expr],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let [arg] = args else {
+            return Err(invalid(span, "conversion requires one operand"));
+        };
+        let argument = self.argument(arg, 0, ParamIntent::Read, None)?;
+        if target.integer_bounds().is_none() || argument.value.ty.integer_bounds().is_none() {
+            return Err(invalid(
+                span,
+                "expected integer types for scalar conversion",
+            ));
+        }
+        let ty = if fallible {
+            Type::result(target.clone(), Type::NumericError)
+        } else {
+            target.clone()
+        };
+        Ok((
+            ty,
+            C::Call(
+                CallTarget::Builtin(BuiltinOp::Convert { target, fallible }),
+                vec![argument],
+            ),
+        ))
+    }
+
+    pub(super) fn try_builtin_method(
+        &mut self,
+        base: &CheckedExpr,
+        name: &str,
+        args: &[&ast::Expr],
+        span: Span,
+    ) -> Result<Option<(Type, C)>> {
+        let elem = base.ty.element();
+        let sequence = elem.is_some() || base.ty == Type::Str;
+        let range = Type::Range(Box::new(Type::Int));
+        let (op, ty, access, parameter) = match name {
+            "wrapping_add" if base.ty.integer_bounds().is_some() => (
+                BuiltinOp::WrappingAdd,
+                base.ty.clone(),
+                Acquisition::Copy,
+                Some(&base.ty),
+            ),
+            "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
+            "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
+            "contains" if let Some(elem) = elem => {
+                if !elem.is_equal_in(self.program(), &self.env.generics) {
+                    return Err(invalid(span, "contains requires Equal elements"));
+                }
+                (
+                    BuiltinOp::SequenceContains(None),
+                    Type::Bool,
+                    Acquisition::Read,
+                    Some(elem),
+                )
+            }
+            "span"
+                if matches!(
+                    base.ty,
+                    Type::Array { .. } | Type::Span(_) | Type::MutSpan(_) | Type::List(_)
+                ) =>
+            {
+                (
+                    BuiltinOp::Span,
+                    Type::Span(Box::new(elem.unwrap().clone())),
+                    Acquisition::Span,
+                    None,
+                )
+            }
+            "as_span" if matches!(base.ty, Type::MutSpan(_)) => (
+                BuiltinOp::Span,
+                Type::Span(Box::new(elem.unwrap().clone())),
+                Acquisition::Span,
+                None,
+            ),
+            "span_mut"
+                if matches!(
+                    base.ty,
+                    Type::Array { .. } | Type::MutSpan(_) | Type::List(_)
+                ) =>
+            {
+                (
+                    BuiltinOp::SpanMut,
+                    Type::MutSpan(Box::new(elem.unwrap().clone())),
+                    Acquisition::MutSpan,
+                    None,
+                )
+            }
+            "as_bytes" if base.ty == Type::Str => (
+                BuiltinOp::AsBytes,
+                Type::Span(Box::new(Type::U8)),
+                Acquisition::Read,
+                None,
+            ),
+            "get" if sequence => {
+                let elem = elem.cloned().unwrap_or(Type::U8);
+                if !self.is_copy(&elem) {
+                    return Err(invalid(span, "get requires a Copy element"));
+                }
+                (
+                    BuiltinOp::Get,
+                    Type::Option(Box::new(elem)),
+                    Acquisition::Read,
+                    Some(&Type::Int),
+                )
+            }
+            "slice" | "try_slice" if sequence => {
+                let access = if matches!(base.ty, Type::MutSpan(_)) {
+                    Acquisition::MutSpan
+                } else if matches!(base.ty, Type::Array { .. } | Type::List(_)) {
+                    Acquisition::Span
+                } else {
+                    Acquisition::Read
+                };
+                let ty = match &base.ty {
+                    Type::Array { elem, .. } | Type::List(elem) => Type::Span(elem.clone()),
+                    ty => ty.clone(),
+                };
+                let fallible = name == "try_slice";
+                let ty = if fallible {
+                    Type::result(ty, Type::SliceError)
+                } else {
+                    ty
+                };
+                (BuiltinOp::Slice { fallible }, ty, access, Some(&range))
+            }
+            "split_at" if elem.is_some() => {
+                let (ty, access) = if matches!(base.ty, Type::MutSpan(_) | Type::List(_)) {
+                    (
+                        Type::MutSpan(Box::new(elem.unwrap().clone())),
+                        Acquisition::MutSpan,
+                    )
+                } else {
+                    (
+                        Type::Span(Box::new(elem.unwrap().clone())),
+                        Acquisition::Span,
+                    )
+                };
+                (
+                    BuiltinOp::SplitAt,
+                    Type::Tuple(vec![ty.clone(), ty]),
+                    access,
+                    Some(&Type::Int),
+                )
+            }
+            _ if elem == Some(&Type::U8) && matches!(base.ty, Type::Span(_) | Type::MutSpan(_)) => {
+                let (stripped, fallible) = name
+                    .strip_prefix("try_")
+                    .map_or((name, false), |name| (name, true));
+                let (width, scalar) = match stripped {
+                    "read_u16_be" | "read_u16_le" => (2, Type::U16),
+                    "read_u32_be" | "read_u32_le" => (4, Type::U32),
+                    "read_u64_be" | "read_u64_le" => (8, Type::U64),
+                    _ => return Ok(None),
+                };
+                let ty = if fallible {
+                    Type::result(scalar, Type::SliceError)
+                } else {
+                    scalar
+                };
+                (
+                    BuiltinOp::ReadEndian {
+                        width,
+                        little: stripped.ends_with("_le"),
+                        fallible,
+                    },
+                    ty,
+                    Acquisition::Read,
+                    Some(&Type::Int),
+                )
+            }
+            _ => return Ok(None),
+        };
+        if matches!(access, Acquisition::Mut | Acquisition::MutSpan) {
+            self.writable_expr(base)?;
+        }
+        let mut values = vec![CheckedArgument {
+            parameter: 0,
+            acquisition: access,
+            value: base.clone(),
+        }];
+        match (parameter, args) {
+            (None, []) => {}
+            (Some(ty), [arg]) => values.push(self.argument(arg, 1, ParamIntent::Read, Some(ty))?),
+            _ => return Err(invalid(span, "incorrect method arity")),
+        }
+        Ok(Some((ty, C::Call(CallTarget::Builtin(op), values))))
+    }
+}

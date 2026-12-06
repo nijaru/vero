@@ -1,0 +1,202 @@
+use super::place::is_fallible_traversal;
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn block(
+        &mut self,
+        source: &ast::Block,
+        expected: Option<&Type>,
+        owning_tail: bool,
+    ) -> Result<CheckedBlock> {
+        self.scopes.push(BTreeMap::new());
+        let mut block = empty_block(source.span);
+        for stmt in &source.statements {
+            let checked = match &stmt.kind {
+                StmtKind::Binding {
+                    mutable,
+                    pattern,
+                    ty,
+                    value,
+                    otherwise,
+                } => {
+                    let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+                    let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
+                    let value = self.pattern_value(value, ty.as_ref(), destructure)?;
+                    if matches!(&pattern.kind, P::Wildcard) {
+                        scope::check_discard(&value)?;
+                        if is_fallible_traversal(&value) {
+                            return Err(invalid(
+                                value.span,
+                                "fallible traversal result must be used",
+                            ));
+                        }
+                    }
+                    let otherwise = otherwise
+                        .as_ref()
+                        .map(|b| self.block(b, None, true))
+                        .transpose()?;
+                    if let Some(otherwise) = &otherwise
+                        && otherwise.ty != Type::Never
+                    {
+                        return Err(invalid(otherwise.span, "let else block must diverge"));
+                    }
+                    let pattern = self.pattern_for_value(
+                        pattern,
+                        ty.as_ref().unwrap_or(&value.ty),
+                        &value,
+                        *mutable,
+                    )?;
+                    if otherwise.is_none() && !self.irrefutable(&pattern) {
+                        return Err(invalid(pattern.span, "refutable binding requires let else"));
+                    }
+                    if value.ty == Type::Never {
+                        block.ty = Type::Never;
+                    }
+                    CheckedStmt::Bind {
+                        pattern,
+                        value,
+                        otherwise,
+                    }
+                }
+                StmtKind::Assign { op, place, value } => {
+                    let mut destination = self.expr_with_access(place, None, true)?;
+                    super::super::pool::reject_pool_view_write(&destination)?;
+                    if Self::column_acquisition(&destination).is_some() {
+                        return Err(invalid(
+                            place.span,
+                            "cannot replace a table column descriptor",
+                        ));
+                    }
+                    let C::Place(place) =
+                        std::mem::replace(&mut destination.kind, C::Tuple(Vec::new()))
+                    else {
+                        return Err(invalid(place.span, "assignment requires a place"));
+                    };
+                    if matches!(place.ty, Type::Dyn(_)) {
+                        return Err(invalid(place.span, "cannot assign to a bare dyn place"));
+                    }
+                    self.writable(&place)?;
+                    let value = self.value(value, Some(&place.ty))?;
+                    let op = (*op != "=")
+                        .then(|| binary_op(op.trim_end_matches('='), stmt.span))
+                        .transpose()?;
+                    if let Some(op) = op {
+                        self.binary_types(op, &place.ty, &value.ty, stmt.span)?;
+                    }
+                    if value.ty == Type::Never {
+                        block.ty = Type::Never;
+                    }
+                    CheckedStmt::Assign { place, op, value }
+                }
+                StmtKind::Expression(expr) => {
+                    let expr = self.value(expr, None)?;
+                    scope::check_discard(&expr)?;
+                    if is_fallible_traversal(&expr) {
+                        return Err(invalid(expr.span, "fallible traversal result must be used"));
+                    }
+                    if expr.ty == Type::Never {
+                        block.ty = Type::Never;
+                    }
+                    CheckedStmt::Expression(expr)
+                }
+                StmtKind::Yield(expr) => self.yield_place(expr, stmt.span)?,
+                StmtKind::Defer(expr) => {
+                    let was_deferred = std::mem::replace(&mut self.in_defer, true);
+                    let expr = self.expr(expr, Some(&Type::Void))?;
+                    self.in_defer = was_deferred;
+                    let id = DeferId(self.next_defer);
+                    self.next_defer += 1;
+                    CheckedStmt::Defer(id, expr)
+                }
+                _ => return Err(unsupported(stmt.span, "statement")),
+            };
+            block.statements.push(checked);
+        }
+        if let Some(tail) = &source.tail {
+            let expr = self.expr(
+                tail,
+                if block.ty == Type::Never {
+                    None
+                } else {
+                    expected
+                },
+            )?;
+            if block.ty != Type::Never {
+                block.ty = expr.ty.clone();
+            }
+            block.tail = Some(Box::new(if owning_tail { self.own(expr)? } else { expr }));
+        }
+        self.scopes.pop();
+        self.expect(source.span, &block.ty, expected)?;
+        Ok(block)
+    }
+
+    pub(super) fn ensure_transfer(&self, span: Span) -> Result<()> {
+        if self.in_defer {
+            return Err(invalid(span, "defer cannot transfer control"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn transfer(
+        &mut self,
+        kind: &str,
+        label: Option<&str>,
+        value: Option<&ast::Expr>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        self.ensure_transfer(span)?;
+        if matches!(kind, "break" | "continue") {
+            let index = self
+                .loops
+                .iter()
+                .rposition(|context| label.is_none() || context.label.as_deref() == label)
+                .ok_or_else(|| invalid(span, "loop transfer has no matching loop"))?;
+            let id = self.loops[index].id;
+            if kind == "continue" {
+                return Ok(self.route_exit(span, Exit::Continue(id), None));
+            }
+            let hint = self.loops[index].result.clone();
+            let value = value
+                .map(|value| self.value(value, hint.as_ref()))
+                .transpose()?
+                .map(Box::new);
+            let ty = value.as_ref().map_or(&Type::Void, |value| &value.ty);
+            self.expect(span, ty, hint.as_ref())?;
+            if *ty != Type::Never {
+                self.loops[index].breaks = true;
+                self.loops[index].result = Some(ty.clone());
+            }
+            return Ok(self.route_exit(span, Exit::Break(id), value));
+        }
+        let (exit, ty) = match kind {
+            "return" => (
+                if self.err.is_some() {
+                    Exit::ReturnOk
+                } else {
+                    Exit::Return
+                },
+                self.ret.clone(),
+            ),
+            "fail" => (
+                Exit::Fail,
+                self.err
+                    .clone()
+                    .ok_or_else(|| invalid(span, "fail requires a written fallible header"))?,
+            ),
+            _ => unreachable!(),
+        };
+        if value.is_none() && ty != Type::Void {
+            return Err(invalid(span, "transfer requires a value"));
+        }
+        let hint = self.return_hint(&ty);
+        let value = value
+            .map(|value| {
+                let value = self.value(value, hint.as_ref())?;
+                self.infer_hidden(&ty, &value.ty, value.span)?;
+                Ok(Box::new(value))
+            })
+            .transpose()?;
+        Ok(self.route_exit(span, exit, value))
+    }
+}

@@ -1,0 +1,993 @@
+use super::closure::is_scoped_callable;
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn call(
+        &mut self,
+        callee: &ast::Expr,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+        projection: Option<ProjectionUse<'_>>,
+    ) -> Result<CheckedExpr> {
+        if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
+            || matches!(
+                callee.kind,
+                E::Group(_) | E::Closure { .. } | E::Call(..) | E::Block(_) | E::Unsafe(_)
+            )
+        {
+            let callee = self.expr(callee, None)?;
+            return self.invoke(callee, args, expected, span);
+        }
+        // Peel off optional explicit specialization on the callee: `f[int](x)` or `x.m[int](y)`
+        let (inner_callee, explicit_fn_args) = match &callee.kind {
+            E::Specialize(inner, raw_args) => {
+                let types = self.resolve_explicit_type_args(raw_args, ffi::is_cast(inner))?;
+                (inner.as_ref(), Some(types))
+            }
+            E::Index(inner, raw_args) => {
+                // Distinguish `f[int](x)` / `x.m[int](y)` from indexing (indexing result isn't callable in Slice 2.1).
+                let is_type_spec = match &inner.kind {
+                    E::Field(_, _) => true,
+                    _ => self.lookup_decl(inner)?.is_some(),
+                };
+                if is_type_spec {
+                    let types = self.resolve_expr_type_args(raw_args, ffi::is_cast(inner))?;
+                    (inner.as_ref(), Some(types))
+                } else {
+                    (callee, None)
+                }
+            }
+            _ => (callee, None),
+        };
+
+        let binding = self.lookup(inner_callee)?;
+        let declaration = match &binding {
+            Some(Binding::Declaration(id)) => Some(self.checker.declarations[id]),
+            Some(Binding::Standard(path)) => self
+                .checker
+                .resolve_standard(path)
+                .filter(|decl| matches!(decl, Declaration::Function(_))),
+            _ => None,
+        };
+        let (ty, kind) = match declaration {
+            Some(decl) => {
+                ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
+                let Declaration::Function(id) = decl else {
+                    return Err(invalid(callee.span, "declaration is not a function"));
+                };
+                self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
+            }
+            _ => {
+                let positional = || {
+                    args.iter()
+                        .map(|arg| {
+                            if arg.name.is_some() {
+                                Err(invalid(arg.value.span, "expected a positional argument"))
+                            } else {
+                                Ok(&arg.value)
+                            }
+                        })
+                        .collect::<Result<Vec<_>>>()
+                };
+                match &inner_callee.kind {
+                    E::Field(base, name) => {
+                        if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
+                            ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
+                            match decl {
+                                Declaration::Trait(trait_id) => {
+                                    // Qualified trait method call: `Trait.method(x, ...)`
+                                    self.qualified_trait_call(
+                                        trait_id,
+                                        head_type_args,
+                                        name,
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        expected,
+                                        span,
+                                    )?
+                                }
+                                Declaration::Table(TableKind::Owned) if name == "new" => self
+                                    .table_new(
+                                        head_type_args,
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        expected,
+                                        span,
+                                    )?,
+                                Declaration::Table(kind) => {
+                                    return Err(invalid(
+                                        span,
+                                        format!("{} has no such associated function", kind.name()),
+                                    ));
+                                }
+                                Declaration::RawPtr(_)
+                                | Declaration::RawSpan(_)
+                                | Declaration::CInteger(_) => self.ffi_associated(
+                                    decl,
+                                    head_type_args,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?,
+                                Declaration::Struct(_)
+                                | Declaration::Enum(_)
+                                | Declaration::Map
+                                | Declaration::List
+                                | Declaration::Box
+                                | Declaration::Arena
+                                | Declaration::ArenaVal
+                                | Declaration::File
+                                | Declaration::Text(_)
+                                | Declaration::Pool(_)
+                                | Declaration::Sync(_) => {
+                                    // Associated inherent function or enum variant constructor
+                                    if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
+                                        decl,
+                                        head_type_args.as_deref(),
+                                        name,
+                                        span,
+                                    )? {
+                                        self.function_call_with_impl_subst(
+                                            fn_id,
+                                            impl_subst,
+                                            None,
+                                            explicit_fn_args.as_deref(),
+                                            args,
+                                            expected,
+                                            span,
+                                        )?
+                                    } else {
+                                        if matches!(
+                                            decl,
+                                            Declaration::Map
+                                                | Declaration::List
+                                                | Declaration::Box
+                                                | Declaration::Arena
+                                                | Declaration::ArenaVal
+                                                | Declaration::File
+                                                | Declaration::Text(_)
+                                                | Declaration::Pool(_)
+                                                | Declaration::Sync(_)
+                                        ) {
+                                            return Err(invalid(
+                                                span,
+                                                "type has no such associated function",
+                                            ));
+                                        }
+                                        let mut expr = self.construct_variant(
+                                            inner_callee,
+                                            positional()?,
+                                            expected,
+                                        )?;
+                                        expr.span = span;
+                                        return Ok(expr);
+                                    }
+                                }
+                                _ => return Err(invalid(callee.span, "unresolved callable")),
+                            }
+                        } else if let E::Name(target) = &base.kind
+                            && self.lookup(base)?.is_none()
+                            && self.find_local(target).is_none()
+                            && let Some(target) = scalar(target)
+                            && target.integer_bounds().is_some()
+                            && matches!(name.as_str(), "parse" | "parse_radix")
+                        {
+                            self.parse_integer(target, name == "parse_radix", &positional()?, span)?
+                        } else if let E::Name(target) = &base.kind
+                            && self.lookup(base)?.is_none()
+                            && self.find_local(target).is_none()
+                            && let Some(target) = scalar(target)
+                            && matches!(name.as_str(), "from" | "try_from")
+                        {
+                            self.convert(target, name == "try_from", &positional()?, span)?
+                        } else {
+                            // Dot method call: Ch 1 order:
+                            // 1. Inherent method on receiver type
+                            // 2. Built-in method on built-in sequence/str/etc.
+                            // 3. In-scope trait / declared bound method
+                            let base = self.expr(base, None)?;
+                            let recv_ty = self.normalize(&base.ty);
+                            if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
+                                let (ty, kind) = self.dyn_method(
+                                    base,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    span,
+                                )?;
+                                self.expect(span, &ty, expected)?;
+                                return Ok(self.node(span, ty, kind));
+                            }
+                            let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
+                                && !self.has_box_trait_method(&base.ty, name, span)
+                            {
+                                (self.box_payload(base)?, (**elem).clone())
+                            } else {
+                                (base, recv_ty)
+                            };
+                            if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
+                                self.scope_method(
+                                    base,
+                                    recv_ty,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    span,
+                                )?
+                            } else if let Some((id, impl_subst)) =
+                                self.inherent(&recv_ty, name, span)?
+                            {
+                                if let Some(projection) = projection
+                                    && self.program().functions[id.0].accessor.is_some()
+                                {
+                                    let (_, type_args, args) = self.function_arguments(
+                                        id,
+                                        impl_subst,
+                                        Some(base),
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        None,
+                                        span,
+                                    )?;
+                                    let kind =
+                                        self.projection_if(id, type_args, args, span, projection)?;
+                                    return Ok(self.node(span, Type::Void, kind));
+                                }
+                                self.function_call_with_impl_subst(
+                                    id,
+                                    impl_subst,
+                                    Some(base),
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?
+                            } else if let Some(res) = self.table_method(
+                                &base,
+                                name,
+                                explicit_fn_args.as_deref(),
+                                args,
+                                span,
+                            )? {
+                                res
+                            } else if let Some(res) = self.raw_method(
+                                &base,
+                                name,
+                                explicit_fn_args.as_deref(),
+                                args,
+                                expected,
+                                span,
+                            )? {
+                                res
+                            } else if let Ok((index, ty @ Type::FnPointer(_))) =
+                                self.field(&base.ty, name, span)
+                            {
+                                let callee =
+                                    self.project(base, Projection::Field(index), ty, span, None)?;
+                                return self.invoke(callee, args, expected, span);
+                            } else if let Some(res) =
+                                self.try_builtin_method(&base, name, &positional()?, span)?
+                            {
+                                res
+                            } else {
+                                self.dot_trait_method(
+                                    base,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?
+                            }
+                        }
+                    }
+                    E::Name(name)
+                        if binding.is_none()
+                            && matches!(name.as_str(), "print" | "print_or_exit" | "print_to") =>
+                    {
+                        self.print_arguments(name, args, span)?
+                    }
+                    E::Name(name)
+                        if (binding.is_none() && self.find_local(name).is_none()
+                            || matches!(binding, Some(Binding::Standard(_))))
+                            && matches!(name.as_str(), "assert" | "drop" | "min" | "max") =>
+                    {
+                        self.builtin(name, &positional()?, expected, span)?
+                    }
+                    E::Case(_) => {
+                        let mut expr =
+                            self.construct_variant(inner_callee, positional()?, expected)?;
+                        expr.span = span;
+                        return Ok(expr);
+                    }
+                    E::Name(name)
+                        if binding.is_none()
+                            && matches!(name.as_str(), "Some" | "None" | "Ok" | "Err") =>
+                    {
+                        let mut expr =
+                            self.construct_variant(inner_callee, positional()?, expected)?;
+                        expr.span = span;
+                        return Ok(expr);
+                    }
+                    _ => return Err(invalid(callee.span, "unresolved callable")),
+                }
+            }
+        };
+        self.expect(span, &ty, expected)?;
+        if let C::Call(CallTarget::Function(..) | CallTarget::TraitMethod { .. }, args) = &kind {
+            self.checker.check_view_storage(&ty, &self.env, span)?;
+            for arg in args {
+                self.checker
+                    .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
+            }
+        }
+        Ok(self.node(span, ty, kind))
+    }
+
+    fn function_call(
+        &mut self,
+        id: FnId,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let impl_count = self.program().functions[id.0].impl_generic_count;
+        self.function_call_with_impl_subst(
+            id,
+            vec![None; impl_count],
+            receiver,
+            explicit_type_args,
+            args,
+            expected,
+            span,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn function_call_with_impl_subst(
+        &mut self,
+        id: FnId,
+        impl_bindings: Vec<Option<Type>>,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        self.require_callable_unsafe(self.program().functions[id.0].boundary.abi(), span)?;
+        if self.program().functions[id.0].accessor.is_some() {
+            return Err(invalid(
+                span,
+                "an accessor must be invoked by a yielding if let",
+            ));
+        }
+        let (ret, type_args, args) = self.function_arguments(
+            id,
+            impl_bindings,
+            receiver,
+            explicit_type_args,
+            args,
+            expected,
+            span,
+        )?;
+        Ok((ret, C::Call(CallTarget::Function(id, type_args), args)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn function_arguments(
+        &mut self,
+        id: FnId,
+        impl_bindings: Vec<Option<Type>>,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
+        let f = self.program().functions[id.0].clone();
+        let total_generics = f.generics.params.len();
+        let mut solved: Vec<Option<Type>> = vec![None; total_generics];
+        for (i, b) in impl_bindings.into_iter().enumerate() {
+            if i < total_generics {
+                solved[i] = b;
+            }
+        }
+        if let Some(explicit) = explicit_type_args {
+            let own_explicit_indices: Vec<usize> = (f.impl_generic_count..total_generics)
+                .filter(|&i| !f.generics.params[i].implicit)
+                .collect();
+            if explicit.len() != own_explicit_indices.len() {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "{} expects {} explicit type arguments, found {}",
+                        f.name,
+                        own_explicit_indices.len(),
+                        explicit.len()
+                    ),
+                ));
+            }
+            for (slot, ty) in own_explicit_indices.into_iter().zip(explicit) {
+                solved[slot] = Some(ty.clone());
+            }
+        }
+
+        self.infer_box_constructor(&f, expected, &mut solved);
+        let mut checked = Vec::new();
+        let mut used = BTreeSet::new();
+        if let Some(mut value) = receiver {
+            let param = f
+                .params
+                .first()
+                .filter(|p| p.name == "self")
+                .ok_or_else(|| invalid(span, "associated function requires a type name"))?;
+            let acquisition = match param.intent {
+                ParamIntent::Read => Acquisition::Read,
+                ParamIntent::Mut => {
+                    self.writable_expr(&value)?;
+                    Acquisition::Mut
+                }
+                ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
+                ParamIntent::Take => {
+                    value = self.take_box_receiver(value)?;
+                    Acquisition::Move
+                }
+            };
+            let norm = self.normalize(&value.ty);
+            unify_pattern(&param.ty, &norm, &mut solved);
+            checked.push(CheckedArgument {
+                parameter: 0,
+                acquisition,
+                value,
+            });
+            used.insert(0);
+        }
+        let offset = checked.len();
+        let atomic = super::super::sync::atomic_method(&f);
+        if f.params.len() < args.len() + offset
+            || (atomic.is_none() && f.params.len() != args.len() + offset)
+        {
+            return Err(invalid(span, "incorrect number of arguments"));
+        }
+        for (position, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(name) => f
+                    .params
+                    .iter()
+                    .position(|p| &p.name == name)
+                    .ok_or_else(|| {
+                        invalid(arg.value.span, format!("unknown parameter label {name}"))
+                    })?,
+                None => position + offset,
+            };
+            if !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            let p = &f.params[index];
+            let hint = self.argument_hint(p, &solved, arg.value.span)?;
+            let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
+            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
+            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
+            // If hint was None (generic param) and array->span coercion applies now that we know p.ty:
+            if hint.is_none()
+                && let Some(sub_p) =
+                    partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved)
+            {
+                match (p.intent, &sub_p, &checked_arg.value.ty) {
+                    (
+                        ParamIntent::Read,
+                        Type::Span(want),
+                        Type::Array { elem, .. } | Type::List(elem),
+                    ) if elem == want => {
+                        checked_arg.acquisition = Acquisition::Span;
+                    }
+                    (
+                        ParamIntent::Mut,
+                        Type::MutSpan(want),
+                        Type::Array { elem, .. } | Type::List(elem),
+                    ) if elem == want => {
+                        self.writable_expr(&checked_arg.value)?;
+                        checked_arg.acquisition = Acquisition::MutSpan;
+                    }
+                    _ => {}
+                }
+            }
+            checked.push(checked_arg);
+        }
+        if let Some(op) = atomic
+            && (0..f.params.len()).any(|i| {
+                !used.contains(&i) && !super::super::sync::atomic_order_slots(op).contains(&i)
+            })
+        {
+            return Err(invalid(span, "missing required atomic argument"));
+        }
+        let call_ret_template = f.call_type();
+        if let Some(exp) = expected {
+            let norm_exp = self.normalize(exp);
+            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
+        }
+        let type_args: Vec<Type> = solved
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt)| {
+                opt.ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot infer type argument for {} in call to {}",
+                            f.generics.params[i].name, f.name
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<_>>()?;
+
+        // Verify all declared generic bounds & where predicates on `f`.
+        for (i, gp) in f.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+                if !type_args[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            type_args[i].display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        for (pred_ty, bounds) in &f.generics.predicates {
+            let sub_ty =
+                pred_ty.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+            for bound in bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
+                if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            sub_ty.display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        // Re-verify all arguments against substituted & normalized param types.
+        for checked_arg in checked.iter().skip(offset) {
+            let want = f.params[checked_arg.parameter].ty.substitute_and_normalize(
+                self.program(),
+                &self.env.generics,
+                &type_args,
+            );
+            self.verify_arg_type(checked_arg, f.params[checked_arg.parameter].intent, &want)?;
+        }
+        let ret_ty = call_ret_template.substitute_and_normalize(
+            self.program(),
+            &self.env.generics,
+            &type_args,
+        );
+        if let Some(op) = atomic {
+            self.checker
+                .finish_atomic_arguments(op, &type_args[0], &mut checked, span)?;
+        }
+        Ok((ret_ty, type_args, checked))
+    }
+
+    pub(super) fn trait_argument(
+        &mut self,
+        param: &CheckedParam,
+        source: &ast::Expr,
+        solved: &mut [Option<Type>],
+    ) -> Result<CheckedArgument> {
+        // A projecting callback can infer its result type once the visit's
+        // parameter types are known. Check the closure only once.
+        let (mut inner, intent) = argument_intent(source);
+        while let E::Group(expr) = &inner.kind {
+            inner = expr;
+        }
+        if let Type::Callable(sig) = &param.ty
+            && partial_subst(&sig.result, solved).is_none()
+            && intent.is_none_or(|written| written == param.intent)
+            && let Some(params) = sig
+                .params
+                .iter()
+                .map(|(intent, ty)| {
+                    Some((
+                        *intent,
+                        partial_subst_and_norm(self.program(), &self.env.generics, ty, solved)?,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let value = match &inner.kind {
+                E::Closure {
+                    mode,
+                    parameters,
+                    result,
+                    body,
+                } => self.closure(
+                    inner.span,
+                    *mode,
+                    parameters,
+                    result.as_ref(),
+                    body,
+                    None,
+                    Some(&params),
+                    None,
+                )?,
+                _ => {
+                    let hint = match self.lookup_decl(inner)? {
+                        Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(
+                            super::super::ffi::function_signature(&self.program().functions[id.0]),
+                        ))),
+                        _ => None,
+                    };
+                    self.expr(inner, hint.as_ref())?
+                }
+            };
+            let actual = self
+                .callable_signature(&value.ty)
+                .ok_or_else(|| invalid(value.span, "expected a callable argument"))?;
+            if !unify_pattern(&sig.result, &self.normalize(&actual.result), solved) {
+                return Err(invalid(
+                    value.span,
+                    "callback result does not match the method signature",
+                ));
+            }
+            return self.callback_argument(value, param.local.0, param.intent);
+        }
+        let hint = self.argument_hint(param, solved, source.span)?;
+        let checked = self.argument(source, param.local.0, param.intent, hint.as_ref())?;
+        let actual = self.normalize(&checked.value.ty);
+        unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
+        Ok(checked)
+    }
+
+    fn callback_argument(
+        &self,
+        value: CheckedExpr,
+        parameter: usize,
+        intent: ParamIntent,
+    ) -> Result<CheckedArgument> {
+        let acquisition = if matches!(value.ty, Type::FnPointer(_)) {
+            Acquisition::Copy
+        } else if intent == ParamIntent::Take {
+            Acquisition::Move
+        } else if self
+            .callable_signature(&value.ty)
+            .is_some_and(|sig| sig.owned && sig.mode == CallableMode::Mut)
+        {
+            Acquisition::Mut
+        } else {
+            Acquisition::Read
+        };
+        self.check_callable_access(&value, acquisition)?;
+        Ok(CheckedArgument {
+            parameter,
+            acquisition,
+            value,
+        })
+    }
+
+    fn argument_hint(
+        &self,
+        param: &CheckedParam,
+        solved: &[Option<Type>],
+        span: Span,
+    ) -> Result<Option<Type>> {
+        let hint = partial_subst_and_norm(self.program(), &self.env.generics, &param.ty, solved);
+        if matches!(param.ty, Type::Callable(_)) && hint.is_none() {
+            return Err(unsupported(
+                span,
+                "callback signature inference before its generic arguments are known; supply explicit type arguments",
+            ));
+        }
+        Ok(hint)
+    }
+
+    pub(super) fn verify_arg_type(
+        &self,
+        arg: &CheckedArgument,
+        intent: ParamIntent,
+        want: &Type,
+    ) -> Result<()> {
+        let coerced = match (intent, want, &arg.value.ty) {
+            (ParamIntent::Read, Type::Span(w), Type::Array { elem, .. } | Type::List(elem))
+                if self.normalize(elem) == self.normalize(w)
+                    && arg.acquisition == Acquisition::Span =>
+            {
+                true
+            }
+            (ParamIntent::Mut, Type::MutSpan(w), Type::Array { elem, .. } | Type::List(elem))
+                if self.normalize(elem) == self.normalize(w)
+                    && arg.acquisition == Acquisition::MutSpan =>
+            {
+                true
+            }
+            _ => false,
+        };
+        if !coerced {
+            self.expect(arg.value.span, &arg.value.ty, Some(want))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn argument(
+        &mut self,
+        source: &ast::Expr,
+        parameter: usize,
+        intent: ParamIntent,
+        expected: Option<&Type>,
+    ) -> Result<CheckedArgument> {
+        let (source, written) = argument_intent(source);
+        if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
+            || written.is_some_and(|written| written != intent)
+        {
+            return Err(Diagnostic::invalid(
+                "V1003",
+                "argument intent does not match the parameter; exclusive access requires mut",
+            )
+            .at(source.span));
+        }
+        let view = matches!(
+            (intent, expected),
+            (ParamIntent::Read, Some(Type::Span(_))) | (ParamIntent::Mut, Some(Type::MutSpan(_)))
+        );
+        let array = if view && let Some(Type::Span(elem) | Type::MutSpan(elem)) = expected {
+            let len = match &source.kind {
+                E::Array(items) => Some(items.len() as u64),
+                E::Repeat(_, len) => Some(self.checker.length(len)?),
+                _ => None,
+            };
+            len.map(|len| Type::Array {
+                elem: elem.clone(),
+                len,
+            })
+        } else {
+            None
+        };
+        let box_target = expected.filter(|ty| erased_box(ty).is_some());
+        let dyn_target = match expected {
+            Some(Type::Dyn(interface)) => Some(interface),
+            _ => None,
+        };
+        let hint = if view {
+            array.as_ref()
+        } else if box_target.is_some() || dyn_target.is_some() {
+            None
+        } else {
+            expected
+        };
+        let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
+        if matches!(expected, Some(Type::Callable(_))) {
+            self.expect(source.span, &value.ty, expected)?;
+            return self.callback_argument(value, parameter, intent);
+        }
+        if let Some(target) = dyn_target {
+            value = self.erase_borrow(value, target, intent)?;
+            return Ok(CheckedArgument {
+                parameter,
+                acquisition: if intent == ParamIntent::Mut {
+                    Acquisition::Mut
+                } else {
+                    Acquisition::Read
+                },
+                value,
+            });
+        }
+        if matches!(value.ty, Type::Dyn(_)) {
+            return Err(invalid(
+                value.span,
+                "a bare dyn place requires an explicit dyn parameter",
+            ));
+        }
+        if let Some(target) = box_target
+            && intent == ParamIntent::Take
+        {
+            if written == Some(ParamIntent::Take) {
+                value = self.own(value)?;
+            }
+            value = self.erase_owner(value, target)?;
+        }
+        if is_scoped_callable(&value.ty) {
+            return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
+        }
+        let coercion = match (intent, expected, &value.ty) {
+            (
+                ParamIntent::Read,
+                Some(Type::Span(want)),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::Span),
+            (
+                ParamIntent::Mut,
+                Some(Type::MutSpan(want)),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::MutSpan),
+            _ => None,
+        };
+        if coercion.is_none() {
+            self.expect(source.span, &value.ty, expected)?;
+        }
+        let acquisition = match intent {
+            ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
+            ParamIntent::Mut => {
+                let place = value
+                    .place()
+                    .ok_or_else(|| invalid(value.span, "mut argument requires a writable place"))?;
+                self.writable(place)?;
+                coercion.unwrap_or(Acquisition::Mut)
+            }
+            ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
+            ParamIntent::Take => {
+                if value.place().is_some() && written != Some(ParamIntent::Take) {
+                    return Err(Diagnostic::invalid(
+                        "V1002",
+                        "passing a named affine value requires take",
+                    )
+                    .at(value.span));
+                }
+                value = self.own(value)?;
+                Acquisition::Move
+            }
+        };
+        if value.place().is_some() && acquisition == Acquisition::Copy {
+            value.acquisition = Some(Acquisition::Copy);
+        }
+        Ok(CheckedArgument {
+            parameter,
+            acquisition,
+            value,
+        })
+    }
+}
+
+pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
+    if solved.is_empty() {
+        return Some(ty.clone());
+    }
+    match ty {
+        Type::Callable(sig) | Type::FnPointer(sig) => {
+            let signature = Box::new(CallableSignature {
+                abi: sig.abi,
+                owned: sig.owned,
+                mode: sig.mode,
+                params: sig
+                    .params
+                    .iter()
+                    .map(|(intent, ty)| Some((*intent, partial_subst(ty, solved)?)))
+                    .collect::<Option<_>>()?,
+                result: partial_subst(&sig.result, solved)?,
+            });
+            Some(if matches!(ty, Type::Callable(_)) {
+                Type::Callable(signature)
+            } else {
+                Type::FnPointer(signature)
+            })
+        }
+        Type::Param(i) => solved.get(*i).and_then(Clone::clone),
+        Type::Array { elem, len } => Some(Type::Array {
+            elem: Box::new(partial_subst(elem, solved)?),
+            len: *len,
+        }),
+        Type::RawPtr(m, elem) => Some(Type::RawPtr(*m, Box::new(partial_subst(elem, solved)?))),
+        Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
+        Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
+        Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
+        Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
+        Type::Box(elem) => Some(Type::Box(Box::new(partial_subst(elem, solved)?))),
+        Type::Dyn(interface) => {
+            let mut missing = false;
+            let interface = interface.map_types(|ty| {
+                partial_subst(ty, solved).unwrap_or_else(|| {
+                    missing = true;
+                    Type::Void
+                })
+            });
+            (!missing).then(|| Type::Dyn(Box::new(interface)))
+        }
+        Type::Sync(kind, elem) => Some(Type::Sync(*kind, Box::new(partial_subst(elem, solved)?))),
+        Type::TaskHandle(elem) => Some(Type::TaskHandle(Box::new(partial_subst(elem, solved)?))),
+        Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),
+        Type::Pool(kind, elem) => Some(Type::pool(*kind, partial_subst(elem, solved)?)),
+        Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
+        Type::Option(elem) => Some(Type::Option(Box::new(partial_subst(elem, solved)?))),
+        Type::Result { ok, err } => Some(Type::result(
+            partial_subst(ok, solved)?,
+            partial_subst(err, solved)?,
+        )),
+        Type::Tuple(items) => Some(Type::Tuple(
+            items
+                .iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Struct(id, args) => Some(Type::Struct(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Enum(id, args) => Some(Type::Enum(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Opaque(id, args) => Some(Type::Opaque(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Map { key, value } => Some(Type::Map {
+            key: Box::new(partial_subst(key, solved)?),
+            value: Box::new(partial_subst(value, solved)?),
+        }),
+        Type::AssocProj {
+            base,
+            trait_ref,
+            assoc,
+        } => Some(Type::AssocProj {
+            base: Box::new(partial_subst(base, solved)?),
+            trait_ref: TraitRef {
+                trait_id: trait_ref.trait_id,
+                args: trait_ref
+                    .args
+                    .iter()
+                    .map(|ty| partial_subst(ty, solved))
+                    .collect::<Option<_>>()?,
+            },
+            assoc: assoc.clone(),
+        }),
+        _ => Some(ty.clone()),
+    }
+}
+
+fn partial_subst_and_norm(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+    solved: &[Option<Type>],
+) -> Option<Type> {
+    partial_subst(ty, solved).map(|t| t.normalize(program, env))
+}
+
+fn unify_arg_with_coercion(
+    param_ty: &Type,
+    arg_ty: &Type,
+    intent: ParamIntent,
+    solved: &mut [Option<Type>],
+) {
+    if !unify_pattern(param_ty, arg_ty, solved) {
+        match (intent, param_ty, arg_ty) {
+            (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. } | Type::List(elem))
+            | (
+                ParamIntent::Mut,
+                Type::MutSpan(want),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) => {
+                unify_pattern(want, elem, solved);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIntent>) {
+    match &source.kind {
+        E::Unary("mut", inner) => (inner, Some(ParamIntent::Mut)),
+        E::Unary("take", inner) => (inner, Some(ParamIntent::Take)),
+        E::Group(inner) => argument_intent(inner),
+        _ => (source, None),
+    }
+}

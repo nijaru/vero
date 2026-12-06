@@ -1,0 +1,776 @@
+use super::*;
+use crate::checked::types::stable_traversal;
+
+impl Specializer<'_> {
+    pub(super) fn lower_block(&mut self, block: &CheckedBlock, src_subst: &[Type]) -> CheckedBlock {
+        let statements = block
+            .statements
+            .iter()
+            .map(|s| self.lower_stmt(s, src_subst))
+            .collect();
+        let tail = block
+            .tail
+            .as_ref()
+            .map(|e| Box::new(self.lower_expr(e, src_subst)));
+        let ty_c = self.concrete(&block.ty, src_subst);
+        CheckedBlock {
+            span: block.span,
+            statements,
+            tail,
+            ty: self.mono_type(&ty_c),
+            cleanup: block.cleanup.clone(),
+            exit: block.exit,
+        }
+    }
+
+    fn lower_stmt(&mut self, stmt: &CheckedStmt, src_subst: &[Type]) -> CheckedStmt {
+        match stmt {
+            CheckedStmt::Bind {
+                pattern,
+                value,
+                otherwise,
+            } => CheckedStmt::Bind {
+                pattern: self.lower_pattern(pattern, src_subst),
+                value: self.lower_expr(value, src_subst),
+                otherwise: otherwise.as_ref().map(|b| self.lower_block(b, src_subst)),
+            },
+            CheckedStmt::Assign { place, op, value } => CheckedStmt::Assign {
+                place: self.lower_place(place, src_subst),
+                op: *op,
+                value: self.lower_expr(value, src_subst),
+            },
+            CheckedStmt::Defer(id, expr) => {
+                CheckedStmt::Defer(*id, self.lower_expr(expr, src_subst))
+            }
+            CheckedStmt::Expression(expr) => {
+                CheckedStmt::Expression(self.lower_expr(expr, src_subst))
+            }
+            CheckedStmt::Yield(place) => CheckedStmt::Yield(self.lower_expr(place, src_subst)),
+            CheckedStmt::YieldIfPresent(place) => {
+                CheckedStmt::YieldIfPresent(self.lower_expr(place, src_subst))
+            }
+        }
+    }
+
+    fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
+        let ty_c = if matches!(place.ty, Type::Callable(_)) {
+            self.active_shapes[&place.root].clone()
+        } else {
+            self.concrete(&place.ty, src_subst)
+        };
+        CheckedPlace {
+            root: place.root,
+            projections: place
+                .projections
+                .iter()
+                .map(|p| self.lower_projection(p, src_subst))
+                .collect(),
+            ty: self.mono_type(&ty_c),
+            span: place.span,
+        }
+    }
+
+    fn lower_projection(&mut self, proj: &Projection, src_subst: &[Type]) -> Projection {
+        match proj {
+            Projection::BoxPayload => Projection::BoxPayload,
+            Projection::Field(i) => Projection::Field(*i),
+            Projection::Column(i, ty) => {
+                Projection::Column(*i, self.mono_type(&self.concrete(ty, src_subst)))
+            }
+            Projection::Index(idx) => Projection::Index(Box::new(self.lower_expr(idx, src_subst))),
+        }
+    }
+
+    fn lower_pattern(&mut self, pattern: &CheckedPattern, src_subst: &[Type]) -> CheckedPattern {
+        let ty_c = self.concrete(&pattern.ty, src_subst);
+        let mono_ty = self.mono_type(&ty_c);
+        let kind = match &pattern.kind {
+            CheckedPatternKind::Wildcard => CheckedPatternKind::Wildcard,
+            CheckedPatternKind::Bind(id) => CheckedPatternKind::Bind(*id),
+            CheckedPatternKind::Literal(c) => CheckedPatternKind::Literal(c.clone()),
+            CheckedPatternKind::Tuple(parts) => CheckedPatternKind::Tuple(
+                parts
+                    .iter()
+                    .map(|p| self.lower_pattern(p, src_subst))
+                    .collect(),
+            ),
+            CheckedPatternKind::Record(_, fields) => {
+                let Type::Struct(mono_id, _) = &mono_ty else {
+                    unreachable!("record pattern must have struct type")
+                };
+                CheckedPatternKind::Record(
+                    *mono_id,
+                    fields
+                        .iter()
+                        .map(|(i, p)| (*i, self.lower_pattern(p, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedPatternKind::Variant(vid, fields) => {
+                let mono_vid = match vid {
+                    VariantId::Enum(_, vidx) => {
+                        let Type::Enum(mono_id, _) = &mono_ty else {
+                            unreachable!("enum variant pattern must have enum type")
+                        };
+                        VariantId::Enum(*mono_id, *vidx)
+                    }
+                    other => *other,
+                };
+                CheckedPatternKind::Variant(
+                    mono_vid,
+                    fields
+                        .iter()
+                        .map(|(i, p)| (*i, self.lower_pattern(p, src_subst)))
+                        .collect(),
+                )
+            }
+        };
+        CheckedPattern {
+            ty: mono_ty,
+            span: pattern.span,
+            kind,
+        }
+    }
+
+    fn lower_condition(&mut self, cond: &CheckedCondition, src_subst: &[Type]) -> CheckedCondition {
+        match cond {
+            CheckedCondition::Value(e) => CheckedCondition::Value(self.lower_expr(e, src_subst)),
+            CheckedCondition::Let(p, e) => CheckedCondition::Let(
+                self.lower_pattern(p, src_subst),
+                self.lower_expr(e, src_subst),
+            ),
+        }
+    }
+
+    fn lower_arm(&mut self, arm: &CheckedArm, src_subst: &[Type]) -> CheckedArm {
+        CheckedArm {
+            pattern: self.lower_pattern(&arm.pattern, src_subst),
+            guard: arm.guard.as_ref().map(|g| self.lower_expr(g, src_subst)),
+            body: self.lower_expr(&arm.body, src_subst),
+            cleanup: arm.cleanup.clone(),
+        }
+    }
+
+    fn request_call_instance(
+        &mut self,
+        function: FnId,
+        type_args: Vec<Type>,
+        args: &[CheckedArgument],
+        src_subst: &[Type],
+    ) -> FnId {
+        let f = &self.src.functions[function.0];
+        let shapes = args
+            .iter()
+            .filter_map(|arg| {
+                let p = &f.params[arg.parameter];
+                matches!(p.ty, Type::Callable(_))
+                    .then(|| (p.local, self.expression_type(&arg.value, src_subst)))
+            })
+            .collect();
+        self.request_shaped_fn(function, type_args, shapes)
+    }
+
+    fn lower_arguments(
+        &mut self,
+        args: &[CheckedArgument],
+        src_subst: &[Type],
+    ) -> Vec<CheckedArgument> {
+        args.iter()
+            .map(|a| CheckedArgument {
+                parameter: a.parameter,
+                acquisition: a.acquisition,
+                value: self.lower_expr(&a.value, src_subst),
+            })
+            .collect()
+    }
+
+    fn request_closure(&mut self, shape: crate::checked::ClosureShape) -> FnId {
+        let f = &self.src.functions[shape.function.0];
+        let shapes = shape
+            .fields
+            .iter()
+            .zip(&f.params)
+            .filter(|(_, param)| matches!(param.ty, Type::Callable(_)))
+            .map(|((_, ty), param)| (param.local, ty.clone()))
+            .collect();
+        self.request_shaped_fn(shape.function, shape.type_args, shapes)
+    }
+
+    fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
+        if matches!(expr.ty, Type::Callable(_)) {
+            let CheckedExprKind::Place(place) = &expr.kind else {
+                unreachable!("scoped parameters are not first-class values")
+            };
+            return self.active_shapes[&place.root].clone();
+        }
+        if let CheckedExprKind::Closure(captures) = &expr.kind
+            && let Type::Closure(mut shape) = self.concrete(&expr.ty, src_subst)
+        {
+            for ((_, ty), capture) in shape.fields.iter_mut().zip(captures) {
+                if matches!(ty, Type::Callable(_)) {
+                    *ty = self.expression_type(&capture.value, src_subst);
+                }
+            }
+            return Type::Closure(shape);
+        }
+        self.concrete(&expr.ty, src_subst)
+    }
+
+    fn lower_expr(&mut self, expr: &CheckedExpr, src_subst: &[Type]) -> CheckedExpr {
+        let ty_c = self.expression_type(expr, src_subst);
+        let mono_ty = self.mono_type(&ty_c);
+        let kind = match &expr.kind {
+            CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
+            CheckedExprKind::Const(id) => CheckedExprKind::Const(*id),
+            CheckedExprKind::Place(place) => {
+                CheckedExprKind::Place(self.lower_place(place, src_subst))
+            }
+            CheckedExprKind::Closure(captures) => CheckedExprKind::Closure(
+                captures
+                    .iter()
+                    .map(|c| Capture {
+                        name: c.name.clone(),
+                        intent: c.intent,
+                        formation: c.formation,
+                        value: self.lower_expr(&c.value, src_subst),
+                        accesses: c.accesses.clone(),
+                    })
+                    .collect(),
+            ),
+            CheckedExprKind::FunctionAddress(id, args) => {
+                let args = args.iter().map(|t| self.concrete(t, src_subst)).collect();
+                let prev = self.call_site.replace(expr.span);
+                let mono = self.request_fn(*id, args);
+                self.call_site = prev;
+                CheckedExprKind::FunctionAddress(mono, vec![])
+            }
+            CheckedExprKind::Block(b) | CheckedExprKind::Traversal(b) => {
+                CheckedExprKind::Block(self.lower_block(b, src_subst))
+            }
+            CheckedExprKind::Scope {
+                registrar,
+                deadline,
+                body,
+            } => CheckedExprKind::Scope {
+                registrar: *registrar,
+                deadline: deadline
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                body: self.lower_block(body, src_subst),
+            },
+            CheckedExprKind::Spawn {
+                registrar,
+                task,
+                direct,
+            } => {
+                let Type::Closure(shape) = self.expression_type(task, src_subst) else {
+                    unreachable!("checked task must have a concrete closure environment")
+                };
+                debug_assert_eq!(shape.function, *direct);
+                let prev = self.call_site.replace(expr.span);
+                let direct = self.request_closure(*shape);
+                self.call_site = prev;
+                CheckedExprKind::Spawn {
+                    registrar: Box::new(self.lower_expr(registrar, src_subst)),
+                    task: Box::new(self.lower_expr(task, src_subst)),
+                    direct,
+                }
+            }
+            CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
+                items
+                    .iter()
+                    .map(|e| self.lower_expr(e, src_subst))
+                    .collect(),
+            ),
+            CheckedExprKind::Array(items) => CheckedExprKind::Array(
+                items
+                    .iter()
+                    .map(|e| self.lower_expr(e, src_subst))
+                    .collect(),
+            ),
+            CheckedExprKind::Repeat(item, len) => {
+                CheckedExprKind::Repeat(Box::new(self.lower_expr(item, src_subst)), *len)
+            }
+            CheckedExprKind::Record(_, fields) => {
+                let Type::Struct(mono_id, _) = &mono_ty else {
+                    unreachable!("record expr must have struct type")
+                };
+                CheckedExprKind::Record(
+                    *mono_id,
+                    fields
+                        .iter()
+                        .map(|(i, e)| (*i, self.lower_expr(e, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedExprKind::Variant(vid, fields) => {
+                let mono_vid = match vid {
+                    VariantId::Enum(_, vidx) => {
+                        let Type::Enum(mono_id, _) = &mono_ty else {
+                            unreachable!("enum variant expr must have enum type")
+                        };
+                        VariantId::Enum(*mono_id, *vidx)
+                    }
+                    other => *other,
+                };
+                CheckedExprKind::Variant(
+                    mono_vid,
+                    fields
+                        .iter()
+                        .map(|(i, e)| (*i, self.lower_expr(e, src_subst)))
+                        .collect(),
+                )
+            }
+            CheckedExprKind::Project(base, proj) => CheckedExprKind::Project(
+                Box::new(self.lower_expr(base, src_subst)),
+                self.lower_projection(proj, src_subst),
+            ),
+            CheckedExprKind::Call(target, args) => {
+                let lowered_args = self.lower_arguments(args, src_subst);
+                let prev = self.call_site.replace(expr.span);
+                let mono_target = match target {
+                    CallTarget::Function(fn_id, call_args) => {
+                        let concrete_args: Vec<Type> = call_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        let mono_fn =
+                            self.request_call_instance(*fn_id, concrete_args, args, src_subst);
+                        CallTarget::Function(mono_fn, Vec::new())
+                    }
+                    CallTarget::Callable {
+                        callee,
+                        acquisition,
+                        signature,
+                        ..
+                    } => {
+                        let direct = match self.expression_type(callee, src_subst) {
+                            Type::Closure(shape) => Some(self.request_closure(*shape)),
+                            Type::FnPointer(_) => None,
+                            _ => unreachable!("invocation needs a concrete callable"),
+                        };
+                        CallTarget::Callable {
+                            callee: Box::new(self.lower_expr(callee, src_subst)),
+                            acquisition: *acquisition,
+                            signature: signature.map_types(|t| {
+                                let t = self.concrete(t, src_subst);
+                                self.mono_type(&t)
+                            }),
+                            direct,
+                        }
+                    }
+                    CallTarget::TraitMethod {
+                        trait_id,
+                        method_index,
+                        receiver_ty,
+                        trait_args,
+                        fn_args,
+                    } => {
+                        let concrete_recv = self.concrete(receiver_ty, src_subst);
+                        let concrete_trait_args: Vec<Type> = trait_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        let concrete_fn_args: Vec<Type> = fn_args
+                            .iter()
+                            .map(|t| self.concrete(t, src_subst))
+                            .collect();
+                        if *method_index == 0
+                            && stable_traversal(self.src, &concrete_recv, *trait_id)
+                                .is_some_and(|tr| tr.args == concrete_trait_args)
+                        {
+                            let item_intent = if *trait_id == self.src.builtins.each_mut_trait {
+                                ParamIntent::Mut
+                            } else if *trait_id == self.src.builtins.each_take_trait {
+                                ParamIntent::Take
+                            } else {
+                                ParamIntent::Read
+                            };
+                            let visitor =
+                                &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
+                            let visit = match self.expression_type(visitor, src_subst) {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) => None,
+                                _ => unreachable!("checked traversal callback"),
+                            };
+                            CallTarget::Builtin(crate::checked::BuiltinOp::Traverse {
+                                intent: item_intent,
+                                visit,
+                            })
+                        } else {
+                            let mono_fn = self.resolve_trait_dispatch(
+                                *trait_id,
+                                *method_index,
+                                &concrete_recv,
+                                &concrete_trait_args,
+                                &concrete_fn_args,
+                                |spec, function, type_args| {
+                                    spec.request_call_instance(function, type_args, args, src_subst)
+                                },
+                            );
+                            CallTarget::Function(mono_fn, Vec::new())
+                        }
+                    }
+                    CallTarget::DynMethod { .. } | CallTarget::Erase(_) => {
+                        self.lower_erasure(target, args, src_subst)
+                    }
+                    CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        crate::checked::BuiltinOp::DisplayScalar(_) => {
+                            let sink = self.concrete(&args[1].value.ty, src_subst);
+                            let write = self.resolve_trait_dispatch(
+                                self.src.builtins.text_sink_trait,
+                                0,
+                                &sink,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::DisplayScalar(Some(write))
+                        }
+                        crate::checked::BuiltinOp::WriteSink(_) => {
+                            let writer = self.concrete(&Type::Param(0), src_subst);
+                            let write = self.resolve_trait_dispatch(
+                                self.src.builtins.write_trait,
+                                0,
+                                &writer,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::WriteSink(Some(write))
+                        }
+                        crate::checked::BuiltinOp::Print { trap, to, .. } => {
+                            let b = self.src.builtins;
+                            let sink = if *to {
+                                Type::Struct(
+                                    b.writer_sink,
+                                    vec![self.concrete(&args[0].value.ty, src_subst)],
+                                )
+                            } else {
+                                Type::Struct(b.stdout_sink, vec![])
+                            };
+                            let write = self.resolve_trait_dispatch(
+                                b.text_sink_trait,
+                                0,
+                                &sink,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            let renders = self.render_pack(
+                                args.iter().filter(|arg| arg.parameter == 2),
+                                src_subst,
+                                &sink,
+                            );
+                            crate::checked::BuiltinOp::Print {
+                                trap: *trap,
+                                to: *to,
+                                sink: Some(self.mono_type(&sink)),
+                                write: Some(write),
+                                renders,
+                            }
+                        }
+                        crate::checked::BuiltinOp::Interpolate(_) => {
+                            crate::checked::BuiltinOp::Interpolate(self.render_pack(
+                                args.iter(),
+                                src_subst,
+                                &Type::TextBuilder,
+                            ))
+                        }
+                        crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
+                            let visit = match self.expression_type(&args[1].value, src_subst) {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) => None,
+                                _ => unreachable!("checked traversal callback"),
+                            };
+                            crate::checked::BuiltinOp::HashTraverse {
+                                item: *item,
+                                intent: *intent,
+                                visit,
+                            }
+                        }
+                        crate::checked::BuiltinOp::Set(op, None) => {
+                            use crate::checked::{BuiltinOp, SetOp};
+                            let dispatch = if matches!(op, SetOp::New | SetOp::Len) {
+                                None
+                            } else {
+                                let Type::Struct(_, type_args) =
+                                    self.concrete(&args[0].value.ty, src_subst)
+                                else {
+                                    unreachable!()
+                                };
+                                Some(self.map_dispatch(&type_args[0]))
+                            };
+                            BuiltinOp::Set(*op, dispatch)
+                        }
+                        crate::checked::BuiltinOp::SequenceContains(None) => {
+                            let elem = self.concrete(&args[1].value.ty, src_subst);
+                            let equal = self.resolve_trait_dispatch(
+                                self.src.builtins.equal_trait,
+                                0,
+                                &elem,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::SequenceContains(Some(equal))
+                        }
+                        crate::checked::BuiltinOp::Map(op, None) => {
+                            use crate::checked::{BuiltinOp, MapOp};
+                            let dispatch = if matches!(op, MapOp::New | MapOp::Len) {
+                                None
+                            } else {
+                                let key = self.concrete(&args[1].value.ty, src_subst);
+                                Some(self.map_dispatch(&key))
+                            };
+                            BuiltinOp::Map(*op, dispatch)
+                        }
+                        crate::checked::BuiltinOp::Raw(crate::checked::RawOp::Offset(elem)) => {
+                            let concrete = self.concrete(elem, src_subst);
+                            crate::checked::BuiltinOp::Raw(crate::checked::RawOp::Offset(
+                                self.mono_type(&concrete),
+                            ))
+                        }
+                        crate::checked::BuiltinOp::Convert { target, fallible } => {
+                            let c = self.concrete(target, src_subst);
+                            crate::checked::BuiltinOp::Convert {
+                                target: self.mono_type(&c),
+                                fallible: *fallible,
+                            }
+                        }
+                        other => other.clone(),
+                    }),
+                };
+                self.call_site = prev;
+                CheckedExprKind::Call(mono_target, lowered_args)
+            }
+            CheckedExprKind::Unary(op, inner) => {
+                CheckedExprKind::Unary(*op, Box::new(self.lower_expr(inner, src_subst)))
+            }
+            CheckedExprKind::Binary(op, left, right) => CheckedExprKind::Binary(
+                *op,
+                Box::new(self.lower_expr(left, src_subst)),
+                Box::new(self.lower_expr(right, src_subst)),
+            ),
+            CheckedExprKind::Range {
+                inclusive,
+                start,
+                end,
+            } => CheckedExprKind::Range {
+                inclusive: *inclusive,
+                start: start
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                end: end
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+            },
+            CheckedExprKind::Propagate {
+                value,
+                failure,
+                cleanup,
+            } => CheckedExprKind::Propagate {
+                value: Box::new(self.lower_expr(value, src_subst)),
+                failure: *failure,
+                cleanup: cleanup.clone(),
+            },
+            CheckedExprKind::Catch(val, arm) => CheckedExprKind::Catch(
+                Box::new(self.lower_expr(val, src_subst)),
+                Box::new(self.lower_arm(arm, src_subst)),
+            ),
+            CheckedExprKind::Coalesce(l, r) => CheckedExprKind::Coalesce(
+                Box::new(self.lower_expr(l, src_subst)),
+                Box::new(self.lower_expr(r, src_subst)),
+            ),
+            CheckedExprKind::If(cond, body, otherwise, cleanup) => CheckedExprKind::If(
+                Box::new(self.lower_condition(cond, src_subst)),
+                self.lower_block(body, src_subst),
+                otherwise
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                cleanup.clone(),
+            ),
+            CheckedExprKind::WithProjection {
+                accessor,
+                type_args,
+                args,
+                binding,
+                body,
+                otherwise,
+            } => {
+                let lowered_args = self.lower_arguments(args, src_subst);
+                let prev = self.call_site.replace(expr.span);
+                let type_args = type_args
+                    .iter()
+                    .map(|t| self.concrete(t, src_subst))
+                    .collect();
+                let accessor = self.request_call_instance(*accessor, type_args, args, src_subst);
+                self.call_site = prev;
+                CheckedExprKind::WithProjection {
+                    accessor,
+                    type_args: Vec::new(),
+                    args: lowered_args,
+                    binding: *binding,
+                    body: self.lower_block(body, src_subst),
+                    otherwise: otherwise
+                        .as_ref()
+                        .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                }
+            }
+            CheckedExprKind::Match(scrutinee, arms) => CheckedExprKind::Match(
+                Box::new(self.lower_expr(scrutinee, src_subst)),
+                arms.iter().map(|a| self.lower_arm(a, src_subst)).collect(),
+            ),
+            CheckedExprKind::Loop(id, head, body, cleanup) => {
+                let lowered_head = match head.as_ref() {
+                    CheckedLoopHead::Loop => CheckedLoopHead::Loop,
+                    CheckedLoopHead::While(c) => {
+                        CheckedLoopHead::While(self.lower_condition(c, src_subst))
+                    }
+                    CheckedLoopHead::For(p, r) => CheckedLoopHead::For(
+                        self.lower_pattern(p, src_subst),
+                        self.lower_expr(r, src_subst),
+                    ),
+                };
+                CheckedExprKind::Loop(
+                    *id,
+                    Box::new(lowered_head),
+                    self.lower_block(body, src_subst),
+                    cleanup.clone(),
+                )
+            }
+            CheckedExprKind::Transfer {
+                exit,
+                value,
+                cleanup,
+            } => CheckedExprKind::Transfer {
+                exit: *exit,
+                value: value
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                cleanup: cleanup.clone(),
+            },
+        };
+        let loans = expr
+            .loans
+            .iter()
+            .map(|loan| crate::checked::CheckedLoan {
+                root: loan.root,
+                path: loan
+                    .path
+                    .iter()
+                    .map(|p| match p {
+                        LoanProjection::Variant(VariantId::Enum(eid, vidx)) => {
+                            if let Some(&mono_eid) = self.enum_map.get(&(*eid, Vec::new())) {
+                                LoanProjection::Variant(VariantId::Enum(mono_eid, *vidx))
+                            } else {
+                                *p
+                            }
+                        }
+                        other => *other,
+                    })
+                    .collect(),
+                exclusive: loan.exclusive,
+            })
+            .collect();
+        CheckedExpr {
+            id: expr.id,
+            span: expr.span,
+            ty: mono_ty,
+            origins: expr.origins.clone(),
+            loans,
+            acquisition: expr.acquisition,
+            kind,
+        }
+    }
+
+    fn render_pack<'a>(
+        &mut self,
+        args: impl Iterator<Item = &'a CheckedArgument>,
+        subst: &[Type],
+        sink: &Type,
+    ) -> Vec<FnId> {
+        args.map(|arg| {
+            let ty = self.concrete(&arg.value.ty, subst);
+            self.resolve_trait_dispatch(
+                self.src.builtins.display_trait,
+                0,
+                &ty,
+                &[],
+                std::slice::from_ref(sink),
+                Self::request_fn,
+            )
+        })
+        .collect()
+    }
+
+    pub(super) fn resolve_trait_dispatch(
+        &mut self,
+        trait_id: TraitId,
+        method_index: usize,
+        concrete_recv: &Type,
+        concrete_trait_args: &[Type],
+        concrete_fn_args: &[Type],
+        instantiate: impl FnOnce(&mut Self, FnId, Vec<Type>) -> FnId,
+    ) -> FnId {
+        let empty = GenericParams::default();
+        let tr = &self.src.traits[trait_id.0];
+        let method = &tr.methods[method_index];
+
+        // 1. Check explicit CheckedImpl blocks in `self.src.impls`.
+        if let Some((impl_id, impl_subst)) = find_matching_impl(
+            self.src,
+            &empty,
+            trait_id,
+            concrete_recv,
+            concrete_trait_args,
+        ) {
+            let imp = &self.src.impls[impl_id.0];
+            if let Some((_, fn_id)) = imp.methods.iter().find(|(n, _)| *n == method.name) {
+                let mut full_subst = impl_subst;
+                full_subst.extend(concrete_fn_args.iter().cloned());
+                return instantiate(self, *fn_id, full_subst);
+            }
+            if let Some(default_fn) = method.default_body {
+                let mut full_subst = vec![concrete_recv.clone()];
+                full_subst.extend(concrete_trait_args.iter().cloned());
+                full_subst.extend(concrete_fn_args.iter().cloned());
+                return instantiate(self, default_fn, full_subst);
+            }
+            unreachable!("checked impl missing required method {}", method.name);
+        }
+
+        if let Some(default_fn) = method.default_body
+            && stable_traversal(self.src, concrete_recv, trait_id)
+                .is_some_and(|tr| tr.args == concrete_trait_args)
+        {
+            let mut full_subst = vec![concrete_recv.clone()];
+            full_subst.extend_from_slice(concrete_trait_args);
+            full_subst.extend_from_slice(concrete_fn_args);
+            return instantiate(self, default_fn, full_subst);
+        }
+
+        // 2. Built-in / `@derive` implementations of Equal, Order, Clone.
+        let b = self.src.builtins;
+        if trait_id == b.equal_trait && method_index == 0 {
+            return self.request_derive_eq(concrete_recv);
+        }
+        if trait_id == b.order_trait && method_index == 0 {
+            return self.request_derive_cmp(concrete_recv);
+        }
+        if trait_id == b.clone_trait && method_index == 0 {
+            return self.request_derive_clone(concrete_recv);
+        }
+        if trait_id == b.hash_trait && method_index == 0 {
+            return self.request_derive_hash(concrete_recv, &concrete_fn_args[0]);
+        }
+        if trait_id == b.hasher_trait && *concrete_recv == Type::NativeHasher {
+            return self.request_native_hasher_write();
+        }
+
+        unreachable!(
+            "checked trait method {}.{} has no concrete impl for {:?}",
+            tr.name, method.name, concrete_recv
+        );
+    }
+}

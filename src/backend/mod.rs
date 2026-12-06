@@ -19,17 +19,23 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
+
+const RUNTIME_CACHE_LIMIT: usize = 4;
 
 enum RuntimeDir {
-    Cached(PathBuf),
+    Cached {
+        path: PathBuf,
+        // Keep both artifacts available until the last linker using them is done.
+        _lease: fs::File,
+    },
     Temp(TempDir),
 }
 
 impl RuntimeDir {
     fn path(&self) -> &Path {
         match self {
-            Self::Cached(path) => path,
+            Self::Cached { path, .. } => path,
             Self::Temp(dir) => dir.path(),
         }
     }
@@ -52,7 +58,67 @@ impl Runtime {
     }
 }
 
-fn load_cached_runtime(cache_dir: &Path) -> Option<(String, String, String)> {
+// A path can be removed and republished between open and lock. Check that the
+// lock protects the directory currently at the path, not a stale inode.
+fn locked_cache_metadata(path: &Path, file: &fs::File) -> Option<fs::Metadata> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        let locked = file.metadata().ok()?;
+        let current = fs::symlink_metadata(path).ok()?;
+        (current.is_dir() && locked.dev() == current.dev() && locked.ino() == current.ino())
+            .then_some(locked)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, file);
+        None
+    }
+}
+
+fn cache_lease(path: &Path) -> Option<fs::File> {
+    let file = fs::File::open(path).ok()?;
+    file.try_lock_shared().ok()?;
+    locked_cache_metadata(path, &file)?;
+    Some(file)
+}
+
+fn prune_runtime_cache(root: &Path, active: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_name().as_encoded_bytes().starts_with(b"v1-")
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        if let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) {
+            let path = entry.path();
+            candidates.push((modified, path == active, path));
+        }
+    }
+    candidates.sort_unstable_by(|a, b| b.cmp(a));
+    for (modified, is_active, path) in candidates.into_iter().skip(RUNTIME_CACHE_LIMIT) {
+        if is_active {
+            continue;
+        }
+        // Readers hold a shared lease. Skip busy, vanished, or recently used
+        // entries and let a later publication try again.
+        if let Ok(file) = fs::File::open(&path)
+            && file.try_lock().is_ok()
+            && let Some(meta) = locked_cache_metadata(&path, &file)
+            && meta.modified().is_ok_and(|current| current == modified)
+        {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+fn load_cached_runtime(cache_dir: &Path) -> Option<(RuntimeDir, String, String, String)> {
+    let lease = cache_lease(cache_dir)?;
     let meta = fs::read_to_string(cache_dir.join("meta.txt")).ok()?;
     if !cache_dir.join("libvero_runtime.a").is_file()
         || !cache_dir.join("vero_runtime.ll").is_file()
@@ -64,7 +130,12 @@ fn load_cached_runtime(cache_dir: &Path) -> Option<(String, String, String)> {
     let data_layout = lines.next()?.to_owned();
     let native_libraries = lines.next()?.to_owned();
     validate_native_target(&triple, std::env::consts::OS, std::env::consts::ARCH).ok()?;
-    Some((triple, data_layout, native_libraries))
+    let _ = lease.set_modified(SystemTime::now());
+    let directory = RuntimeDir::Cached {
+        path: cache_dir.to_path_buf(),
+        _lease: lease,
+    };
+    Some((directory, triple, data_layout, native_libraries))
 }
 
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
@@ -105,9 +176,11 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     hash_input.extend_from_slice(text_source.as_bytes());
     let cache_root = std::env::temp_dir().join("vero-runtime-cache");
     let cache_dir = cache_root.join(format!("v1-{}", sha256_hex16(&hash_input)));
-    if let Some((triple, data_layout, native_libraries)) = load_cached_runtime(&cache_dir) {
+    if let Some((directory, triple, data_layout, native_libraries)) =
+        load_cached_runtime(&cache_dir)
+    {
         return Ok(Runtime {
-            directory: RuntimeDir::Cached(cache_dir),
+            directory,
             tools: Tools::discover()?,
             triple,
             data_layout,
@@ -166,10 +239,17 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
     let meta = format!("{triple}\n{data_layout}\n{native_libraries}\n");
     let _ = write(&directory.path().join("meta.txt"), &meta);
-    let stored = if fs::rename(directory.path(), &cache_dir).is_ok()
-        || load_cached_runtime(&cache_dir).is_some()
+    let stored = if let Some(lease) = cache_lease(directory.path())
+        && fs::rename(directory.path(), &cache_dir).is_ok()
     {
-        RuntimeDir::Cached(cache_dir)
+        let _ = lease.set_modified(SystemTime::now());
+        prune_runtime_cache(&cache_root, &cache_dir);
+        RuntimeDir::Cached {
+            path: cache_dir,
+            _lease: lease,
+        }
+    } else if let Some((stored, ..)) = load_cached_runtime(&cache_dir) {
+        stored
     } else {
         RuntimeDir::Temp(directory)
     };
@@ -711,3 +791,88 @@ pub fn test(
 
 #[cfg(test)]
 mod container_tests;
+
+#[cfg(all(test, unix))]
+mod runtime_cache_tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn entry(root: &Path, name: &str, seconds: u64) -> PathBuf {
+        let path = root.join(name);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("libvero_runtime.a"), b"archive").unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn prunes_older_entries_but_keeps_the_active_entry_and_unrelated_paths() {
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temp.path();
+        let active = entry(root, "v1-active", 1);
+        let old = entry(root, "v1-old", 2);
+        let older = entry(root, "v1-older", 1);
+        let newest = ["v1-d", "v1-b", "v1-c", "v1-a"]
+            .map(|name| entry(root, name, 3 + u64::from(name.as_bytes()[3] - b'a')));
+        let staging = entry(root, "vero-staging", 1);
+        let other_version = entry(root, "v2-other", 1);
+        let file = root.join("v1-file");
+        fs::write(&file, b"unrelated").unwrap();
+
+        prune_runtime_cache(root, &active);
+
+        assert!(!old.exists());
+        assert!(!older.exists());
+        for path in newest.into_iter().chain([active, staging, other_version]) {
+            assert_eq!(
+                fs::read(path.join("libvero_runtime.a")).unwrap(),
+                b"archive"
+            );
+        }
+        assert_eq!(fs::read(file).unwrap(), b"unrelated");
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn cache_hit_refreshes_directory_mtime() {
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = entry(temp.path(), "v1-hit", 1);
+        let os = if cfg!(target_os = "macos") {
+            "darwin"
+        } else {
+            "linux"
+        };
+        let triple = format!("{}-unknown-{os}", std::env::consts::ARCH);
+        fs::write(path.join("meta.txt"), format!("{triple}\nlayout\nlibs\n")).unwrap();
+        fs::write(path.join("vero_runtime.ll"), b"ir").unwrap();
+        let before = UNIX_EPOCH + Duration::from_secs(1);
+        fs::File::open(&path).unwrap().set_modified(before).unwrap();
+
+        assert!(load_cached_runtime(&path).is_some());
+        assert!(fs::metadata(path).unwrap().modified().unwrap() > before);
+    }
+
+    #[test]
+    fn skips_entries_with_a_reader_lease() {
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temp.path();
+        let busy = entry(root, "v1-busy", 1);
+        let lease = cache_lease(&busy).unwrap();
+        for n in 2..=4 {
+            entry(root, &format!("v1-{n}"), n);
+        }
+        let active = entry(root, "v1-active", 5);
+
+        prune_runtime_cache(root, &active);
+        assert!(busy.join("libvero_runtime.a").is_file());
+
+        // Other tests can spawn children that briefly inherit the descriptor
+        // between fork and exec. Explicitly release the test's shared lock.
+        lease.unlock().unwrap();
+        prune_runtime_cache(root, &active);
+        assert!(!busy.exists());
+    }
+}

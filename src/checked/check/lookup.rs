@@ -1,0 +1,283 @@
+use super::*;
+
+impl Checker<'_> {
+    pub(in crate::checked) fn resolve_standard(&self, path: &[String]) -> Option<Declaration> {
+        let b = self.checked.builtins;
+        let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+        match parts.as_slice() {
+            ["io", "read_file"] => Some(Declaration::Function(b.read_file)),
+            ["io", name] => io::io_declaration(name, b),
+            ["text", name] => text::text_declaration(name, b),
+            ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
+            ["env", "args"] => Some(Declaration::Function(b.env_args)),
+            ["collections", name] => self.resolve_collection(name),
+            ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
+            ["time", name] => self.resolve_time(name),
+            ["Send" | "Share"] => self.resolve_sync(parts[0]),
+            ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
+            ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
+            ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
+            ["mem", "Box"] => Some(Declaration::Box),
+            ["mem", "Arena"] => Some(Declaration::Arena),
+            ["mem", "ArenaVal"] => Some(Declaration::ArenaVal),
+            ["mem", "AllocationError"] | ["AllocationError"] => {
+                Some(Declaration::Enum(b.allocation_error_enum))
+            }
+            ["ffi", name] => ffi::ffi_declaration(name),
+            ["mem", name] => {
+                ffi::pointer_declaration(name).or_else(|| pool::pool_declaration(name, b))
+            }
+            ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
+            ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
+            ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
+            ["Debug"] => Some(Declaration::Trait(b.debug_trait)),
+            ["Drop"] => Some(Declaration::Trait(b.drop_trait)),
+            ["prelude", name] => self.resolve_prelude(name),
+            _ => None,
+        }
+    }
+
+    fn resolve_collection(&self, name: &str) -> Option<Declaration> {
+        let b = self.checked.builtins;
+        Some(match name {
+            "Control" => Declaration::Enum(b.control_enum),
+            "Map" => Declaration::Map,
+            "Set" => Declaration::Struct(b.set_struct),
+            "List" => Declaration::List,
+            "Box" => Declaration::Box,
+            "Hasher" => Declaration::Trait(b.hasher_trait),
+            "AllocationError" => Declaration::Enum(b.allocation_error_enum),
+            "Each" => Declaration::Trait(b.each_trait),
+            "EachStream" => Declaration::Trait(b.each_stream_trait),
+            "EachMut" => Declaration::Trait(b.each_mut_trait),
+            "EachTake" => Declaration::Trait(b.each_take_trait),
+            _ => return Self::table_declaration(name).or_else(|| pool::pool_declaration(name, b)),
+        })
+    }
+
+    pub(in crate::checked) fn resolve_prelude(&self, name: &str) -> Option<Declaration> {
+        if let Some(table) = Self::table_declaration(name) {
+            return Some(table);
+        }
+        let b = self.checked.builtins;
+        match name {
+            "Span" => Some(Declaration::RawSpan(false)),
+            "MutSpan" => Some(Declaration::RawSpan(true)),
+            "Control" => Some(Declaration::Enum(b.control_enum)),
+            "Ordering" => Some(Declaration::Enum(b.ordering_enum)),
+            "Copy" => Some(Declaration::Trait(b.copy_trait)),
+            "Clone" => Some(Declaration::Trait(b.clone_trait)),
+            "Equal" => Some(Declaration::Trait(b.equal_trait)),
+            "Hash" => Some(Declaration::Trait(b.hash_trait)),
+            "Order" => Some(Declaration::Trait(b.order_trait)),
+            "Debug" => Some(Declaration::Trait(b.debug_trait)),
+            "Drop" => Some(Declaration::Trait(b.drop_trait)),
+            "Arena" => Some(Declaration::Arena),
+            "ArenaVal" => Some(Declaration::ArenaVal),
+            "Hasher" => None,
+            "Send" | "Share" => self.resolve_sync(name),
+            _ => self
+                .resolve_scope(name)
+                .or_else(|| self.resolve_collection(name))
+                .or_else(|| text::text_declaration(name, b)),
+        }
+    }
+
+    pub(in crate::checked) fn lookup_decl(
+        &self,
+        span: Span,
+        names: &[&str],
+    ) -> Result<Option<Declaration>> {
+        match self.lookup(span, names.iter().copied())? {
+            Some(Binding::Declaration(id)) => Ok(self.declarations.get(&id).copied()),
+            Some(Binding::Standard(path)) => Ok(self.resolve_standard(&path)),
+            None if names.len() == 1 => Ok(self.resolve_prelude(names[0])),
+            _ => Ok(None),
+        }
+    }
+
+    pub(super) fn exports(&self, root: &std::path::Path) -> Result<Vec<(String, Declaration)>> {
+        let mut names = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        let mut pending = vec![root];
+        while let Some(path) = pending.pop() {
+            if !visited.insert(path) {
+                continue;
+            }
+            let module = &self.hir.modules[path];
+            names.extend(module.exports.keys());
+            pending.extend(module.wildcards.iter().filter_map(|binding| match binding {
+                Binding::Module(path) => Some(path.as_path()),
+                _ => None,
+            }));
+        }
+        let Some(&file) = self.hir.modules[root].files.first() else {
+            return Ok(Vec::new());
+        };
+        let site = Span {
+            file,
+            start: 0,
+            end: 0,
+        };
+        let mut exports = Vec::new();
+        for name in names {
+            match self.hir.public_member(root, name, site) {
+                Ok(Some(Binding::Declaration(id))) => {
+                    exports.push((name.clone(), self.declarations[&id]))
+                }
+                Ok(Some(Binding::Standard(path))) => {
+                    if let Some(decl) = self.resolve_standard(&path) {
+                        exports.push((name.clone(), decl));
+                    }
+                }
+                // Wildcard ambiguity is diagnosed when a source use resolves it.
+                Err(error) if error.code != "V0404" => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(exports)
+    }
+
+    pub(in crate::checked) fn module(&self, file: FileId) -> &std::path::Path {
+        if file == builtin_span().file {
+            std::path::Path::new("std")
+        } else {
+            &self.hir.files[&file].module
+        }
+    }
+
+    pub(in crate::checked) fn lookup<'a>(
+        &self,
+        span: Span,
+        mut path: impl Iterator<Item = &'a str>,
+    ) -> Result<Option<Binding>> {
+        if span.file == builtin_span().file {
+            return Ok(None);
+        }
+        let Some(first) = path.next() else {
+            return Ok(None);
+        };
+        let mut binding = self.hir.lookup(span.file, first, span)?;
+        for name in path {
+            binding = match binding {
+                Some(Binding::Module(module)) => {
+                    match self.hir.public_member(&module, name, span)? {
+                        Some(found) => Some(found),
+                        None => {
+                            return Err(invalid(
+                                span,
+                                format!("{name} is private or absent in this module"),
+                            ));
+                        }
+                    }
+                }
+                Some(Binding::Standard(mut prefix)) => {
+                    prefix.push(name.into());
+                    Some(Binding::Standard(prefix))
+                }
+                _ => return Ok(None),
+            };
+        }
+        Ok(binding)
+    }
+
+    /// Collect all traits currently in scope for dot-method resolution in `file`.
+    /// Note (Ch 1): A module alias alone brings none of its traits into scope.
+    pub(in crate::checked) fn traits_in_scope(&self, file: FileId) -> Vec<TraitId> {
+        let mut traits = Vec::new();
+        let mut push = |id: TraitId| {
+            if !traits.contains(&id) {
+                traits.push(id);
+            }
+        };
+        let b = self.checked.builtins;
+        // Prelude traits
+        for id in [
+            b.copy_trait,
+            b.clone_trait,
+            b.equal_trait,
+            b.hash_trait,
+            b.order_trait,
+            b.debug_trait,
+            b.display_trait,
+            b.text_sink_trait,
+            b.drop_trait,
+        ] {
+            push(id);
+        }
+        let hir_file = &self.hir.files[&file];
+        let module = &self.hir.modules[&hir_file.module];
+        // Declarations in current module
+        for &decl_id in module.declarations.values() {
+            if let Some(Declaration::Trait(id)) = self.declarations.get(&decl_id) {
+                push(*id);
+            }
+        }
+        // Explicit imports in file and exports in module (NOT module aliases!)
+        for binding in hir_file.imports.values().chain(module.exports.values()) {
+            match binding {
+                Binding::Declaration(id) => {
+                    if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {
+                        push(*tid);
+                    }
+                }
+                Binding::Standard(path) => {
+                    if let Some(Declaration::Trait(tid)) = self.resolve_standard(path) {
+                        push(tid);
+                    }
+                }
+                Binding::Module(_) => {}
+            }
+        }
+        // Wildcard imports (transitively through wildcard-imported modules)
+        let mut pending: Vec<&Binding> =
+            hir_file.wildcards.iter().chain(&module.wildcards).collect();
+        let mut visited = BTreeSet::new();
+        while let Some(binding) = pending.pop() {
+            match binding {
+                Binding::Module(path) if visited.insert(path) => {
+                    let target = &self.hir.modules[path];
+                    for exp in target.exports.values() {
+                        match exp {
+                            Binding::Declaration(id) => {
+                                if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {
+                                    push(*tid);
+                                }
+                            }
+                            Binding::Standard(std_path) => {
+                                if let Some(Declaration::Trait(tid)) =
+                                    self.resolve_standard(std_path)
+                                {
+                                    push(tid);
+                                }
+                            }
+                            Binding::Module(_) => {}
+                        }
+                    }
+                    pending.extend(&target.wildcards);
+                }
+                Binding::Standard(path) if path.as_slice() == ["io"] => {
+                    push(b.write_trait);
+                    push(b.output_trait);
+                    push(b.progress_write_trait);
+                }
+                _ => {}
+            }
+        }
+        traits
+    }
+}
+
+pub(in crate::checked) fn path(expr: &ast::Expr) -> Vec<&str> {
+    match &expr.kind {
+        ExprKind::Name(name) => vec![name],
+        ExprKind::Field(base, name) => {
+            let mut path = path(base);
+            if !path.is_empty() {
+                path.push(name);
+            }
+            path
+        }
+        _ => Vec::new(),
+    }
+}

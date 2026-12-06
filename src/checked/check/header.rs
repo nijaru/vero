@@ -1,0 +1,591 @@
+use super::*;
+
+impl Checker<'_> {
+    pub(super) fn require_debug(&self, ty: Option<&Type>, span: Span) -> Result<()> {
+        if ty.is_some_and(|ty| !ty.is_debug(&self.checked)) {
+            return Err(invalid(
+                span,
+                "a fallible main or test requires a Debug error type",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_function(
+        &mut self,
+        decl: &ast::Decl,
+        inherent_on: Option<Type>,
+        impl_trait: Option<ImplId>,
+        impl_generic_count: usize,
+    ) -> FnId {
+        let id = FnId(self.checked.functions.len());
+        self.checked.functions.push(CheckedFunction {
+            name: decl.name().unwrap().into(),
+            accessor: None,
+            inherent_on,
+            impl_trait,
+            impl_generic_count,
+            is_pub: decl.public,
+            is_builtin: false,
+            generics: GenericParams::default(),
+            params: Vec::new(),
+            return_ty: Type::Void,
+            result_header_err: None,
+            from_params: Vec::new(),
+            locals: Vec::new(),
+            body: empty_block(decl.span),
+            boundary: ffi::boundary(decl),
+            may_suspend: false,
+            once_captures: Vec::new(),
+            span: decl.span,
+        });
+        id
+    }
+
+    pub(super) fn header(&mut self, pending: &PendingFn<'_>) -> Result<()> {
+        let DeclKind::Function(f) = &pending.decl.kind else {
+            unreachable!()
+        };
+        let is_accessor = f.flavor == ast::FunctionFlavor::Accessor;
+        if !is_accessor
+            && !matches!(
+                f.flavor,
+                ast::FunctionFlavor::Normal
+                    | ast::FunctionFlavor::Unsafe
+                    | ast::FunctionFlavor::ExternC
+            )
+        {
+            return Err(unsupported(pending.decl.span, "function flavor"));
+        }
+        if is_accessor {
+            if pending.self_ty.is_none() || pending.impl_trait.is_some() {
+                return Err(invalid(
+                    pending.decl.span,
+                    "an accessor must be an inherent method",
+                ));
+            }
+            let Some(receiver) = f
+                .parameters
+                .first()
+                .filter(|p| p.name == "self" && p.ty.is_none())
+            else {
+                return Err(invalid(
+                    pending.decl.span,
+                    "an accessor requires a self receiver",
+                ));
+            };
+            if receiver
+                .accesses
+                .iter()
+                .any(|a| a.intent == ast::Intent::Take)
+            {
+                return Err(invalid(
+                    receiver.span,
+                    "an accessor must borrow its receiver",
+                ));
+            }
+            if !f.from.is_empty() || f.requires.is_some() {
+                return Err(unsupported(
+                    pending.decl.span,
+                    "accessor from or requires clauses",
+                ));
+            }
+        }
+        if f.flavor == ast::FunctionFlavor::ExternC {
+            ffi::validate_header(f, pending.self_ty.is_some(), pending.decl.span)?;
+        }
+        let mut env =
+            TypeEnv::from_generics(pending.impl_generics.clone(), pending.self_ty.clone());
+        if let Some((impl_id, trait_id, _)) = pending.impl_trait {
+            env.impl_trait = Some((
+                trait_id,
+                self.checked.impls[impl_id.0].assoc_bindings.clone(),
+            ));
+        }
+        let impl_base = env.generics.params.len();
+        // If the binders are omitted, introduce their declaration names before resolving any
+        // explicit where predicates or parameter types in this implementation.
+        if f.generics.is_empty()
+            && let Some((_, trait_id, method_idx)) = pending.impl_trait
+        {
+            for param in &self.checked.traits[trait_id.0].methods[method_idx]
+                .generics
+                .params
+            {
+                if env
+                    .generics
+                    .params
+                    .iter()
+                    .any(|other| other.name == param.name)
+                {
+                    return Err(invalid(
+                        pending.decl.span,
+                        format!(
+                            "inherited method parameter {} conflicts with an impl parameter",
+                            param.name,
+                        ),
+                    ));
+                }
+                env.generics.params.push(GenericParam {
+                    name: param.name.clone(),
+                    bounds: Vec::new(),
+                    implicit: param.implicit,
+                });
+            }
+        }
+        let mut method_own =
+            self.append_generics(&mut env, &f.generics, &f.predicates, pending.decl.span)?;
+        if f.generics.is_empty() {
+            method_own.params = env.generics.params[impl_base..].to_vec();
+            method_own
+                .predicates
+                .retain(|(ty, _)| !matches!(ty, Type::Param(index) if *index >= impl_base));
+        }
+
+        // For trait impl methods, compute the expected substituted trait method signature.
+        let expected_trait_sig = if let Some((impl_id, trait_id, method_idx)) = pending.impl_trait {
+            let imp = &self.checked.impls[impl_id.0];
+            let tr = &self.checked.traits[trait_id.0];
+            let tm = &tr.methods[method_idx];
+            if method_own.params.len() != tm.generics.params.len() {
+                return Err(invalid(
+                    pending.decl.span,
+                    format!(
+                        "impl method {} expects {} generic parameters, found {}",
+                        f.name,
+                        tm.generics.params.len(),
+                        method_own.params.len()
+                    ),
+                ));
+            }
+            let mut sub =
+                Vec::with_capacity(1 + imp.trait_ref.args.len() + method_own.params.len());
+            sub.push(imp.target_ty.clone());
+            sub.extend(imp.trait_ref.args.iter().cloned());
+            for i in 0..method_own.params.len() {
+                sub.push(Type::Param(impl_base + i));
+            }
+            let expected_bounds = tm
+                .generics
+                .params
+                .iter()
+                .map(|param| {
+                    param
+                        .bounds
+                        .iter()
+                        .map(|bound| {
+                            bound.substitute_and_normalize(&self.checked, &env.generics, &sub)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            let expected_predicates = tm
+                .generics
+                .predicates
+                .iter()
+                .map(|(ty, bounds)| {
+                    (
+                        ty.substitute_and_normalize(&self.checked, &env.generics, &sub),
+                        bounds
+                            .iter()
+                            .map(|bound| {
+                                bound.substitute_and_normalize(&self.checked, &env.generics, &sub)
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let bounds_agree = |a: &[TraitRef], b: &[TraitRef]| {
+                a.iter()
+                    .map(|bound| bound.normalize(&self.checked, &env.generics))
+                    .collect::<BTreeSet<_>>()
+                    == b.iter().cloned().collect()
+            };
+            let predicate_set = |predicates: &[(Type, Vec<TraitRef>)]| {
+                predicates
+                    .iter()
+                    .flat_map(|(ty, bounds)| {
+                        bounds.iter().map(|bound| {
+                            (
+                                ty.normalize(&self.checked, &env.generics),
+                                bound.normalize(&self.checked, &env.generics),
+                            )
+                        })
+                    })
+                    .collect::<BTreeSet<_>>()
+            };
+            if method_own
+                .params
+                .iter()
+                .zip(&expected_bounds)
+                .any(|(actual, expected)| {
+                    !actual.bounds.is_empty() && !bounds_agree(&actual.bounds, expected)
+                })
+                || (!method_own.predicates.is_empty()
+                    && predicate_set(&method_own.predicates) != predicate_set(&expected_predicates))
+            {
+                return Err(invalid(
+                    pending.decl.span,
+                    format!(
+                        "impl method {} generic bounds do not match trait requirement",
+                        f.name,
+                    ),
+                ));
+            }
+            for (param, bounds) in env.generics.params[impl_base..]
+                .iter_mut()
+                .zip(expected_bounds)
+            {
+                param.bounds = bounds;
+            }
+            for (ty, bounds) in expected_predicates {
+                if let Type::Param(index) = ty {
+                    env.generics.params[index].bounds.extend(bounds);
+                } else {
+                    env.generics.predicates.push((ty, bounds));
+                }
+            }
+            let expected_params: Vec<CheckedParam> = tm
+                .params
+                .iter()
+                .map(|p| CheckedParam {
+                    local: p.local,
+                    name: p.name.clone(),
+                    intent: p.intent,
+                    regions: Vec::new(),
+                    ty: p
+                        .ty
+                        .substitute_and_normalize(&self.checked, &env.generics, &sub),
+                    span: p.span,
+                })
+                .collect();
+            let expected_ret =
+                tm.return_ty
+                    .substitute_and_normalize(&self.checked, &env.generics, &sub);
+            let expected_err = tm
+                .result_header_err
+                .as_ref()
+                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub))
+                .filter(|e| *e != Type::Never);
+            Some((
+                expected_params,
+                expected_ret,
+                expected_err,
+                tm.from_params.clone(),
+            ))
+        } else {
+            None
+        };
+
+        let (params, ret, err, from) = self.resolve_fn_signature(
+            f,
+            pending.decl.span,
+            &mut env,
+            pending.self_ty.clone(),
+            expected_trait_sig.as_ref(),
+            !is_accessor,
+        )?;
+
+        if pending
+            .impl_trait
+            .is_some_and(|(_, id, _)| id == self.checked.builtins.drop_trait)
+            && (ret != Type::Void || err.is_some())
+        {
+            return Err(invalid(
+                pending.decl.span,
+                "Drop.drop must be non-fallible and non-suspending",
+            ));
+        }
+        let (accessor, ret) = if is_accessor {
+            let intent = match f.result_intent {
+                Some(ast::Intent::Read) => ProjectionIntent::Read,
+                Some(ast::Intent::Mut) if params[0].intent == ParamIntent::Mut => {
+                    ProjectionIntent::Mut
+                }
+                Some(ast::Intent::Mut) => {
+                    return Err(invalid(
+                        params[0].span,
+                        "mutable yield requires a mut receiver footprint",
+                    ));
+                }
+                _ => {
+                    return Err(invalid(
+                        pending.decl.span,
+                        "accessor result requires read or mut intent",
+                    ));
+                }
+            };
+            if matches!(ret, Type::Void | Type::Never) {
+                return Err(invalid(
+                    pending.decl.span,
+                    "accessor result must describe a place type",
+                ));
+            }
+            if err.is_some()
+                || ret.is_view_in(&self.checked, &env.generics)
+                || params[0].ty.is_view_in(&self.checked, &env.generics)
+            {
+                return Err(unsupported(
+                    pending.decl.span,
+                    "fallible accessors or accessors with view-bearing receivers or yielded types",
+                ));
+            }
+            (Some(CheckedAccessor { intent, ty: ret }), Type::Void)
+        } else {
+            (None, ret)
+        };
+        let id = pending.id.0;
+        let checked = &mut self.checked.functions[id];
+        checked.accessor = accessor;
+        checked.generics = env.generics;
+        checked.params = params;
+        checked.return_ty = ret;
+        checked.result_header_err = err;
+        checked.from_params = from;
+        if checked.boundary.abi() == CallableAbi::C {
+            let signature = ffi::function_signature(checked);
+            ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn resolve_fn_signature(
+        &mut self,
+        f: &ast::Function,
+        decl_span: Span,
+        env: &mut TypeEnv,
+        receiver: Option<Type>,
+        expected_trait: Option<&FnSignature>,
+        allow_opaque_result: bool,
+    ) -> Result<FnSignature> {
+        if let Some((expected_params, _, _, _)) = expected_trait
+            && f.parameters.len() != expected_params.len()
+        {
+            return Err(invalid(
+                decl_span,
+                format!(
+                    "impl method {} expects {} parameters, found {}",
+                    f.name,
+                    expected_params.len(),
+                    f.parameters.len()
+                ),
+            ));
+        }
+
+        let mut names = BTreeMap::new();
+        env.allow_some = expected_trait.is_none();
+        let mut params = Vec::with_capacity(f.parameters.len());
+        for (index, p) in f.parameters.iter().enumerate() {
+            if names.insert(p.name.as_str(), index).is_some() {
+                return Err(invalid(p.span, "duplicate parameter"));
+            }
+            if p.default.is_some() {
+                return Err(unsupported(p.span, "parameter defaults"));
+            }
+            let regions = regions::receiver(
+                &self.checked,
+                p,
+                receiver.as_ref(),
+                expected_trait.is_some(),
+            )?;
+            let trait_param = expected_trait.map(|(ep, _, _, _)| &ep[index]);
+            let intent = if !regions.is_empty() {
+                if regions
+                    .iter()
+                    .any(|grant| grant.intent == ProjectionIntent::Mut)
+                {
+                    ParamIntent::Mut
+                } else {
+                    ParamIntent::Read
+                }
+            } else if let Some(a) = p.accesses.first() {
+                match a.intent {
+                    ast::Intent::Read => ParamIntent::Read,
+                    ast::Intent::Mut => ParamIntent::Mut,
+                    ast::Intent::Take => ParamIntent::Take,
+                }
+            } else if let Some(tp) = trait_param
+                && p.ty.is_none()
+                && p.name != "self"
+            {
+                tp.intent
+            } else {
+                ParamIntent::Read
+            };
+            let mut intent = intent;
+            let ty = if let Some(ty) = &p.ty {
+                if matches!(
+                    ty.kind,
+                    TypeKind::Callable {
+                        mode: None | Some("mut" | "once" | "own" | "own mut" | "own once"),
+                        ..
+                    }
+                ) {
+                    if !p.accesses.is_empty() {
+                        return Err(invalid(
+                            p.span,
+                            "declare callback invocation mode on its type, not the parameter binding",
+                        ));
+                    }
+                    let signature = self.callable_signature(ty, env)?;
+                    if signature.owned {
+                        return Err(unsupported(ty.span, "owned callable parameter interfaces"));
+                    }
+                    if signature.mode == CallableMode::Once {
+                        intent = ParamIntent::Take;
+                    }
+                    Type::Callable(Box::new(signature))
+                } else if let TypeKind::Bound {
+                    mode: "dyn",
+                    bounds,
+                } = &ty.kind
+                {
+                    self.dyn_type(bounds, env, ty.span)?
+                } else {
+                    self.ty_in(ty, env)?
+                }
+            } else if p.name == "self" {
+                receiver
+                    .clone()
+                    .ok_or_else(|| invalid(p.span, "self is only available in methods"))?
+            } else if let Some(tp) = trait_param {
+                tp.ty.clone()
+            } else {
+                return Err(invalid(p.span, "parameter type required"));
+            };
+            if matches!(ty, Type::Dyn(_)) && intent == ParamIntent::Take {
+                return Err(invalid(p.span, "a bare dyn parameter cannot use take"));
+            }
+            if let Some(tp) = trait_param {
+                if intent != tp.intent {
+                    return Err(invalid(
+                        p.span,
+                        format!(
+                            "impl method parameter {} intent does not match trait requirement",
+                            p.name
+                        ),
+                    ));
+                }
+                let norm_ty = ty.normalize(&self.checked, &env.generics);
+                let norm_tp = tp.ty.normalize(&self.checked, &env.generics);
+                if norm_ty != norm_tp {
+                    return Err(invalid(
+                        p.span,
+                        format!(
+                            "impl method parameter {} has type {}, expected {}",
+                            p.name,
+                            norm_ty.display_in(&self.checked, &env.generics),
+                            norm_tp.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+            params.push(CheckedParam {
+                local: LocalId(index),
+                name: p.name.clone(),
+                intent,
+                regions,
+                ty,
+                span: p.span,
+            });
+        }
+        env.allow_some = false;
+
+        let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
+            if f.result.is_none() {
+                (exp_ret.clone(), exp_err.clone())
+            } else {
+                let (r, e) = self.result_in(f.result.as_ref(), env)?;
+                let nr = r.normalize(&self.checked, &env.generics);
+                let ne = e
+                    .as_ref()
+                    .map(|ty| ty.normalize(&self.checked, &env.generics));
+                let er = exp_ret.normalize(&self.checked, &env.generics);
+                let ee = exp_err
+                    .as_ref()
+                    .map(|ty| ty.normalize(&self.checked, &env.generics));
+                if nr != er || ne != ee {
+                    return Err(invalid(
+                        decl_span,
+                        format!(
+                            "impl method {} return type does not match trait requirement",
+                            f.name
+                        ),
+                    ));
+                }
+                (r, e)
+            }
+        } else if allow_opaque_result && let Some(written) = &f.result {
+            let dependent = !f.from.is_empty();
+            match &written.kind {
+                TypeKind::Result(ok, err) => (
+                    self.opaque_result(ok, env, dependent)?,
+                    Some(self.ty_in(err, env)?),
+                ),
+                _ => (self.opaque_result(written, env, dependent)?, None),
+            }
+        } else {
+            self.result_in(f.result.as_ref(), env)?
+        };
+
+        let carries = ret.may_carry_view(&self.checked, &env.generics)
+            || err
+                .as_ref()
+                .is_some_and(|ty| ty.may_carry_view(&self.checked, &env.generics));
+        let mut from = Vec::new();
+        let eligible = |p: &CheckedParam| {
+            p.intent != ParamIntent::Take || p.ty.may_carry_view(&self.checked, &env.generics)
+        };
+        for name in &f.from {
+            let index = *names
+                .get(name.as_str())
+                .ok_or_else(|| invalid(decl_span, format!("unknown from parameter {name}")))?;
+            if !carries || !eligible(&params[index]) || from.contains(&index) {
+                return Err(invalid(
+                    decl_span,
+                    format!("invalid from dependency on {name}"),
+                ));
+            }
+            from.push(index);
+        }
+        if let Some((_, _, _, exp_from)) = expected_trait {
+            if f.from.is_empty() {
+                from = exp_from.clone();
+            } else if from != *exp_from {
+                return Err(invalid(
+                    decl_span,
+                    format!(
+                        "impl method {} `from` dependencies do not match trait requirement",
+                        f.name
+                    ),
+                ));
+            }
+        } else {
+            if carries
+                && from.is_empty()
+                && params
+                    .first()
+                    .is_some_and(|p| p.name == "self" && eligible(p))
+            {
+                from.push(0);
+            }
+            if carries && from.is_empty() {
+                let mut inputs = params.iter().enumerate().filter(|(_, p)| eligible(p));
+                if let Some((index, _)) = inputs.next()
+                    && inputs.next().is_none()
+                {
+                    from.push(index);
+                }
+            }
+        }
+        Ok((params, ret, err, from))
+    }
+}
+
+pub(in crate::checked) fn param_intent(intent: Option<ast::Intent>) -> ParamIntent {
+    match intent {
+        Some(ast::Intent::Mut) => ParamIntent::Mut,
+        Some(ast::Intent::Take) => ParamIntent::Take,
+        None | Some(ast::Intent::Read) => ParamIntent::Read,
+    }
+}

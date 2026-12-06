@@ -1,0 +1,797 @@
+use super::*;
+use super::{call::argument_intent, place::is_fallible_traversal};
+use crate::syntax::lexer::Literal;
+
+impl Body<'_, '_> {
+    pub(super) fn value(
+        &mut self,
+        expr: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let expr = self.expr(expr, expected)?;
+        self.own(expr)
+    }
+
+    pub(super) fn expr(
+        &mut self,
+        expr: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        self.expr_with_access(expr, expected, false)
+    }
+
+    pub(super) fn expr_inner(
+        &mut self,
+        expr: &ast::Expr,
+        expected: Option<&Type>,
+        exclusive: bool,
+    ) -> Result<CheckedExpr> {
+        let span = expr.span;
+        let (ty, kind) = match &expr.kind {
+            E::Scope {
+                name,
+                options,
+                body,
+            } => self.scope_block(name.as_deref(), options, body, expected, span)?,
+            E::Literal(lit) => {
+                let (ty, constant) = literal(lit, expected, false, span)?;
+                (ty, C::Literal(constant))
+            }
+            E::Interpolated(parts) => self.interpolate(parts, span)?,
+            E::Group(inner) => {
+                let mut resolved = self.expr_with_access(inner, expected, exclusive)?;
+                resolved.span = span;
+                return Ok(resolved);
+            }
+            E::Name(name) if self.find_local(name).is_some() => {
+                let id = self.find_local(name).unwrap();
+                let mut place =
+                    self.visit_places
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| CheckedPlace {
+                            root: id,
+                            projections: Vec::new(),
+                            ty: self.locals[id.0].ty.clone(),
+                            span,
+                        });
+                place.span = span;
+                (place.ty.clone(), C::Place(place))
+            }
+            E::Name(_) | E::Case(_) => return self.named(expr, expected),
+            E::Closure {
+                mode,
+                parameters,
+                result,
+                body,
+            } => {
+                return self.closure(
+                    span,
+                    *mode,
+                    parameters,
+                    result.as_ref(),
+                    body,
+                    expected,
+                    None,
+                    None,
+                );
+            }
+            E::Field(base, field) => {
+                if let E::Name(name) = &base.kind
+                    && self.find_local(name).is_none()
+                    && self.lookup(base)?.is_none()
+                    && let Some(ty) = scalar(name)
+                    && let Some((min, max)) = ty.integer_bounds()
+                    && matches!(field.as_str(), "min" | "max")
+                {
+                    self.expect(span, &ty, expected)?;
+                    return Ok(self.node(
+                        span,
+                        ty,
+                        C::Literal(Constant::Integer(if field == "min" { min } else { max })),
+                    ));
+                }
+                if field == "drop"
+                    && matches!(self.type_head_expr(base)?, Some((Declaration::Trait(id), _)) if id == self.program().builtins.drop_trait)
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1011",
+                        "Drop.drop cannot be used as a function value; use drop(take x)",
+                    )
+                    .at(span));
+                }
+                match self.lookup(expr)? {
+                    Some(Binding::Declaration(id))
+                        if matches!(
+                            self.checker.declarations[&id],
+                            Declaration::Const(_) | Declaration::Function(_)
+                        ) =>
+                    {
+                        return self.named(expr, expected);
+                    }
+                    _ => {}
+                }
+                if self.enum_head_expr(base)?.is_some() {
+                    return self.construct_variant(expr, Vec::new(), expected);
+                }
+                let base = self.expr_with_access(base, None, exclusive)?;
+                let base = self.box_payload(base)?;
+                if matches!(base.ty, Type::Table(..)) {
+                    return self.table_column(base, field, span, expected, exclusive);
+                }
+                let (field, ty) = match self.field(&base.ty, field, span) {
+                    Err(_)
+                        if field == "drop"
+                            && ownership::may_have_custom_drop(
+                                self.program(),
+                                &self.env.generics,
+                                &base.ty,
+                            ) =>
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1011",
+                            "Drop.drop cannot be used as a function value; use drop(take x)",
+                        )
+                        .at(span));
+                    }
+                    result => result?,
+                };
+                return self.project(base, Projection::Field(field), ty, span, expected);
+            }
+            E::Index(base, args) => {
+                let base = self.expr_with_access(base, None, exclusive)?;
+                let [arg] = args.as_slice() else {
+                    return Err(invalid(span, "indexing requires one index"));
+                };
+                let ty = base
+                    .ty
+                    .element()
+                    .cloned()
+                    .ok_or_else(|| invalid(span, "type does not support indexing"))?;
+                let index = self.expr(arg, Some(&Type::Int))?;
+                return self.project(base, Projection::Index(Box::new(index)), ty, span, expected);
+            }
+            E::Tuple(items) => {
+                if items.is_empty() {
+                    (Type::Void, C::Tuple(Vec::new()))
+                } else {
+                    let hints = match expected {
+                        Some(Type::Tuple(hints)) if hints.len() == items.len() => Some(hints),
+                        _ => None,
+                    };
+                    let items = items
+                        .iter()
+                        .enumerate()
+                        .map(|(i, item)| self.value(item, hints.map(|hints| &hints[i])))
+                        .collect::<Result<Vec<_>>>()?;
+                    (
+                        Type::Tuple(items.iter().map(|item| item.ty.clone()).collect()),
+                        C::Tuple(items),
+                    )
+                }
+            }
+            E::Array(items) => {
+                let element = self.array_hint(expected, items.len() as u64, span)?;
+                let elem = match element {
+                    Some(elem) => elem.clone(),
+                    None => {
+                        let hint = items
+                            .iter()
+                            .find(|item| !untyped_number(item))
+                            .or_else(|| items.first())
+                            .ok_or_else(|| {
+                                invalid(span, "empty array requires a contextual element type")
+                            })?;
+                        // Keep the checked inference operand for reuse below.
+                        let probe = self.value(hint, None)?;
+                        let elem = probe.ty.clone();
+                        let mut saved = Some(probe);
+                        let items = items
+                            .iter()
+                            .map(|item| {
+                                if std::ptr::eq(item, hint) {
+                                    Ok(saved.take().unwrap())
+                                } else {
+                                    self.value(item, Some(&elem))
+                                }
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        return Ok(self.node(
+                            span,
+                            Type::Array {
+                                elem: Box::new(elem),
+                                len: items.len() as u64,
+                            },
+                            C::Array(items),
+                        ));
+                    }
+                };
+                let items = items
+                    .iter()
+                    .map(|item| self.value(item, Some(&elem)))
+                    .collect::<Result<Vec<_>>>()?;
+                (
+                    Type::Array {
+                        elem: Box::new(elem),
+                        len: items.len() as u64,
+                    },
+                    C::Array(items),
+                )
+            }
+            E::Repeat(value, len) => {
+                let len = self.checker.length(len)?;
+                let value = self.value(value, self.array_hint(expected, len, span)?)?;
+                if len > 1 && !self.is_copy(&value.ty) {
+                    return Err(invalid(value.span, "repetition requires a Copy element"));
+                }
+                (
+                    Type::Array {
+                        elem: Box::new(value.ty.clone()),
+                        len,
+                    },
+                    C::Repeat(Box::new(value), len),
+                )
+            }
+            E::Record {
+                constructor,
+                fields,
+            } => return self.record(constructor, fields, expected, span),
+            E::Call(callee, args) => return self.call(callee, args, expected, span, None),
+            E::Unary("-", inner)
+                if matches!(
+                    inner.kind,
+                    E::Literal(Literal::Integer { .. } | Literal::Float { .. })
+                ) =>
+            {
+                let E::Literal(lit) = &inner.kind else {
+                    unreachable!()
+                };
+                let (ty, constant) = literal(lit, expected, true, span)?;
+                (ty, C::Literal(constant))
+            }
+            E::Unary("mut", inner) => return self.exclusive_column(inner, expected, span),
+            E::Unary("take", inner) => {
+                let e = self.expr(inner, expected)?;
+                let mut e = self.own(e)?;
+                e.span = span;
+                return Ok(e);
+            }
+            E::Unary(op, inner) => {
+                let inner = self.expr(inner, expected)?;
+                let unary = match *op {
+                    "-" if is_number(&inner.ty)
+                        && inner.ty.integer_bounds().is_none_or(|(lo, _)| lo < 0) =>
+                    {
+                        UnaryOp::Negate
+                    }
+                    "~" if inner.ty.integer_bounds().is_some() => UnaryOp::BitNot,
+                    "not" if inner.ty == Type::Bool => UnaryOp::Not,
+                    _ => return Err(invalid(span, format!("invalid operand for {op}"))),
+                };
+                (inner.ty.clone(), C::Unary(unary, Box::new(inner)))
+            }
+            E::Binary("??", left, right) => {
+                let hint = expected.cloned().map(|ty| Type::Option(Box::new(ty)));
+                let left = self.sum_value(left, hint.as_ref())?;
+                let Type::Option(elem) = &left.ty else {
+                    return Err(invalid(left.span, "?? requires Option"));
+                };
+                let right = self.value(right, Some(elem))?;
+                (*elem.clone(), C::Coalesce(Box::new(left), Box::new(right)))
+            }
+            E::Binary(op, left, right) => {
+                let op = binary_op(op, span)?;
+                let hint = if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                    Some(&Type::Bool)
+                } else {
+                    expected.filter(|_| !comparison(op))
+                };
+                let (left, right) =
+                    if hint.is_none() && untyped_number(left) && !untyped_number(right) {
+                        let right = self.expr(right, None)?;
+                        (self.expr(left, Some(&right.ty))?, right)
+                    } else {
+                        let left = self.expr(left, hint)?;
+                        let right = self.expr(right, Some(&left.ty))?;
+                        (left, right)
+                    };
+                let expr = self.build_binary(op, left, right, span)?;
+                self.expect(span, &expr.ty, expected)?;
+                return Ok(expr);
+            }
+            E::Range {
+                inclusive,
+                start,
+                end,
+            } => {
+                let start = start
+                    .as_ref()
+                    .map(|expr| self.expr(expr, Some(&Type::Int)))
+                    .transpose()?
+                    .map(Box::new);
+                let end = end
+                    .as_ref()
+                    .map(|expr| self.expr(expr, Some(&Type::Int)))
+                    .transpose()?
+                    .map(Box::new);
+                (
+                    Type::Range(Box::new(Type::Int)),
+                    C::Range {
+                        inclusive: *inclusive,
+                        start,
+                        end,
+                    },
+                )
+            }
+            E::Propagate(inner) => {
+                self.ensure_transfer(span)?;
+                let value = self.sum_value(inner, None)?;
+                let norm_ret = self.normalize(&self.ret);
+                let norm_err = self.err.as_ref().map(|e| self.normalize(e));
+                let (ty, failure) = match self.normalize(&value.ty) {
+                    Type::Result { ok, err } if *err == Type::Never => (*ok, None),
+                    Type::Result { ok, err } if norm_err.as_ref() == Some(&*err) => {
+                        (*ok, Some(Exit::Fail))
+                    }
+                    Type::Result { ok, err }
+                        if self.err.is_none()
+                            && matches!(&norm_ret, Type::Result { err: target, .. } if *target == err) =>
+                    {
+                        (*ok, Some(Exit::ReturnErr))
+                    }
+                    Type::Option(elem)
+                        if self.err.is_none() && matches!(norm_ret, Type::Option(_)) =>
+                    {
+                        (*elem, Some(Exit::ReturnNone))
+                    }
+                    _ => {
+                        return Err(invalid(
+                            span,
+                            "? requires an enclosing compatible Result or Option return",
+                        ));
+                    }
+                };
+                if let Some(exit) = failure
+                    && self.visit.is_some()
+                {
+                    let result = self.visit_propagation(span, ty, value, exit)?;
+                    self.expect(span, &result.ty, expected)?;
+                    return Ok(result);
+                }
+                (
+                    ty,
+                    C::Propagate {
+                        value: Box::new(value),
+                        failure,
+                        cleanup: Vec::new(),
+                    },
+                )
+            }
+            E::Catch { value, handler } => {
+                let value = self.pattern_value(value, None, true)?;
+                let Type::Result { ok, err } = self.normalize(&value.ty) else {
+                    return Err(invalid(value.span, "catch requires Result"));
+                };
+                if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&ok) {
+                    return Err(Diagnostic::invalid(
+                        "V1002",
+                        "extracting an affine success payload from a named Result requires take",
+                    )
+                    .at(value.span));
+                }
+                let handler = self.arm(handler, &err, Some(&ok), Some(&value))?;
+                if !self.irrefutable(&handler.pattern) {
+                    return Err(invalid(
+                        handler.pattern.span,
+                        "catch pattern must cover every error",
+                    ));
+                }
+                (*ok, C::Catch(Box::new(value), Box::new(handler)))
+            }
+            E::Unsafe(b) => self.unsafe_block(b, expected)?,
+            E::Block(b) => {
+                let b = self.block(b, expected, true)?;
+                (b.ty.clone(), C::Block(b))
+            }
+            E::If {
+                condition,
+                body,
+                otherwise,
+            } => {
+                self.scopes.push(BTreeMap::new());
+                let condition = if let Condition::Let(pattern, source) = condition.as_ref() {
+                    let mut source = source;
+                    while let E::Group(inner) = &source.kind {
+                        source = inner;
+                    }
+                    if let E::Call(callee, args) = &source.kind {
+                        let projection = ProjectionUse {
+                            pattern,
+                            body,
+                            otherwise: otherwise.as_deref(),
+                        };
+                        let value = self.call(callee, args, None, source.span, Some(projection))?;
+                        if matches!(value.kind, C::WithProjection { .. }) {
+                            self.scopes.pop();
+                            self.expect(span, &Type::Void, expected)?;
+                            return Ok(value);
+                        }
+                        let value = self.acquire_pattern_value(value, true)?;
+                        CheckedCondition::Let(
+                            self.pattern_for_value(pattern, &value.ty, &value, false)?,
+                            value,
+                        )
+                    } else {
+                        self.condition(condition)?
+                    }
+                } else {
+                    self.condition(condition)?
+                };
+                let body = self.block(
+                    body,
+                    if otherwise.is_some() {
+                        expected
+                    } else {
+                        Some(&Type::Void)
+                    },
+                    true,
+                )?;
+                self.scopes.pop();
+                let fallback = expected.or_else(|| (body.ty != Type::Never).then_some(&body.ty));
+                let otherwise = otherwise
+                    .as_ref()
+                    .map(|expr| self.value(expr, fallback))
+                    .transpose()?
+                    .map(Box::new);
+                let ty = self.join(
+                    &body.ty,
+                    otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
+                    span,
+                )?;
+                (ty, C::If(Box::new(condition), body, otherwise, Vec::new()))
+            }
+            E::Match { scrutinee, arms } => {
+                let scrutinee = self.pattern_value(scrutinee, None, true)?;
+                let mut ty = Type::Never;
+                let mut checked = Vec::new();
+                for arm in arms {
+                    let arm = self.arm(
+                        arm,
+                        &scrutinee.ty,
+                        expected.or_else(|| (ty != Type::Never).then_some(&ty)),
+                        Some(&scrutinee),
+                    )?;
+                    ty = self.join(&ty, &arm.body.ty, arm.body.span)?;
+                    checked.push(arm);
+                }
+                self.exhaustive(&scrutinee.ty, &checked, span)?;
+                (ty, C::Match(Box::new(scrutinee), checked))
+            }
+            E::Loop { label, head, body } => {
+                let id = LoopId(self.next_loop);
+                self.next_loop += 1;
+                let range = if let LoopHead::For(pattern, source) = head.as_ref() {
+                    let (source, written) = argument_intent(source);
+                    let (pattern, mutable) = match &pattern.kind {
+                        P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
+                        P::Access(..) => {
+                            return Err(invalid(pattern.span, "invalid for binding intent"));
+                        }
+                        _ => (pattern, false),
+                    };
+                    let source = self.expr(source, None)?;
+                    if source.ty == Type::Never {
+                        return Ok(source);
+                    }
+                    if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
+                        let value = self
+                            .traversal(id, label, pattern, mutable, written, source, body, span)?;
+                        if expected == Some(&Type::Void) && is_fallible_traversal(&value) {
+                            return Err(invalid(span, "fallible traversal result must be used"));
+                        }
+                        self.expect(span, &value.ty, expected)?;
+                        return Ok(value);
+                    }
+                    Some(source)
+                } else {
+                    None
+                };
+                let result = match head.as_ref() {
+                    LoopHead::Loop => expected.cloned(),
+                    _ => Some(Type::Void),
+                };
+                self.loops.push(LoopContext {
+                    id,
+                    label: label.clone(),
+                    breaks: false,
+                    result,
+                });
+                self.scopes.push(BTreeMap::new());
+                let head = match head.as_ref() {
+                    LoopHead::Loop => CheckedLoopHead::Loop,
+                    LoopHead::While(condition) => {
+                        CheckedLoopHead::While(self.condition(condition)?)
+                    }
+                    LoopHead::For(pattern, _) => {
+                        let range = range.unwrap();
+                        let Type::Range(elem) = &range.ty else {
+                            return Err(invalid(range.span, "for requires an integer range"));
+                        };
+                        if matches!(range.kind, C::Range { start: None, .. }) {
+                            return Err(invalid(range.span, "for range requires a start"));
+                        }
+                        let pattern = self.pattern(pattern, elem, false)?;
+                        if !self.irrefutable(&pattern) {
+                            return Err(invalid(pattern.span, "for pattern must be irrefutable"));
+                        }
+                        CheckedLoopHead::For(pattern, range)
+                    }
+                };
+                let body = self.block(body, Some(&Type::Void), true)?;
+                self.scopes.pop();
+                let context = self.loops.pop().unwrap();
+                let ty = if matches!(head, CheckedLoopHead::Loop) && !context.breaks {
+                    Type::Never
+                } else {
+                    context.result.unwrap_or(Type::Void)
+                };
+                (ty, C::Loop(id, Box::new(head), body, Vec::new()))
+            }
+            E::Transfer { kind, label, value } => {
+                return self.transfer(kind, label.as_deref(), value.as_deref(), span);
+            }
+            _ => return Err(unsupported(span, "expression")),
+        };
+        self.expect(span, &ty, expected)?;
+        Ok(self.node(span, ty, kind))
+    }
+
+    fn build_binary(
+        &mut self,
+        op: BinaryOp,
+        left: CheckedExpr,
+        right: CheckedExpr,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        use BinaryOp::*;
+        self.expect(span, &right.ty, Some(&left.ty))?;
+        let lhs_ty = self.normalize(&left.ty);
+        if lhs_ty == Type::Never || right.ty == Type::Never {
+            let ty = if matches!(op, And | Or) && lhs_ty != Type::Never {
+                Type::Bool
+            } else {
+                Type::Never
+            };
+            return Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))));
+        }
+        // Primitive comparisons and operators stay as direct BinaryOp.
+        let primitive_cmp = is_number(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
+        if matches!(op, Eq | Ne) && !primitive_cmp {
+            if !lhs_ty.is_equal_in(self.program(), &self.env.generics) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "type {} does not implement Equal",
+                        lhs_ty.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+            let eq_call = self.node(
+                span,
+                Type::Bool,
+                C::Call(
+                    CallTarget::TraitMethod {
+                        trait_id: self.program().builtins.equal_trait,
+                        method_index: 0,
+                        receiver_ty: lhs_ty,
+                        trait_args: Vec::new(),
+                        fn_args: Vec::new(),
+                    },
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: left,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: right,
+                        },
+                    ],
+                ),
+            );
+            return Ok(if op == Ne {
+                self.node(span, Type::Bool, C::Unary(UnaryOp::Not, Box::new(eq_call)))
+            } else {
+                eq_call
+            });
+        }
+        if matches!(op, Lt | Le | Gt | Ge) && !primitive_cmp {
+            if !lhs_ty.is_order_in(self.program(), &self.env.generics) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "type {} does not implement Order",
+                        lhs_ty.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+            let ordering_enum = self.program().builtins.ordering_enum;
+            let ordering_ty = Type::Enum(ordering_enum, Vec::new());
+            let cmp_call = self.node(
+                span,
+                ordering_ty.clone(),
+                C::Call(
+                    CallTarget::TraitMethod {
+                        trait_id: self.program().builtins.order_trait,
+                        method_index: 0,
+                        receiver_ty: lhs_ty,
+                        trait_args: Vec::new(),
+                        fn_args: Vec::new(),
+                    },
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: left,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: right,
+                        },
+                    ],
+                ),
+            );
+            let (less_val, eq_val, greater_val) = match op {
+                Lt => (true, false, false),
+                Le => (true, true, false),
+                Gt => (false, false, true),
+                Ge => (false, true, true),
+                _ => unreachable!(),
+            };
+            let arm = |this: &mut Self, idx: usize, val: bool| CheckedArm {
+                pattern: CheckedPattern {
+                    ty: ordering_ty.clone(),
+                    span,
+                    kind: Pat::Variant(VariantId::Enum(ordering_enum, idx), Vec::new()),
+                },
+                guard: None,
+                body: this.node(span, Type::Bool, C::Literal(Constant::Bool(val))),
+                cleanup: Vec::new(),
+            };
+            let arms = vec![
+                arm(self, 0, less_val),
+                arm(self, 1, eq_val),
+                arm(self, 2, greater_val),
+            ];
+            return Ok(self.node(span, Type::Bool, C::Match(Box::new(cmp_call), arms)));
+        }
+
+        let ty = self.binary_types(op, &left.ty, &right.ty, span)?;
+        Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))))
+    }
+
+    fn array_hint<'t>(
+        &self,
+        expected: Option<&'t Type>,
+        len: u64,
+        span: Span,
+    ) -> Result<Option<&'t Type>> {
+        match expected {
+            Some(Type::Array { len: want, .. }) if *want != len => Err(invalid(
+                span,
+                format!("expected {want} array elements, found {len}"),
+            )),
+            Some(Type::Array { elem, .. }) => Ok(Some(elem)),
+            _ => Ok(None),
+        }
+    }
+
+    fn join(&self, left: &Type, right: &Type, span: Span) -> Result<Type> {
+        if *left == Type::Never {
+            return Ok(right.clone());
+        }
+        self.expect(span, right, Some(left))?;
+        Ok(left.clone())
+    }
+
+    pub(super) fn binary_types(
+        &self,
+        op: BinaryOp,
+        left: &Type,
+        right: &Type,
+        span: Span,
+    ) -> Result<Type> {
+        use BinaryOp::*;
+        self.expect(span, right, Some(left))?;
+        if *left == Type::Never || *right == Type::Never {
+            return Ok(if matches!(op, And | Or) && *left != Type::Never {
+                Type::Bool
+            } else {
+                Type::Never
+            });
+        }
+        let valid = match op {
+            Eq | Ne | Lt | Le | Gt | Ge => {
+                is_number(left) || matches!(left, Type::Bool | Type::Str)
+            }
+            Add | Sub | Mul | Div => is_number(left),
+            Rem | Shl | Shr | BitAnd | BitOr | BitXor => left.integer_bounds().is_some(),
+            And | Or => *left == Type::Bool,
+        };
+        if !valid {
+            return Err(invalid(
+                span,
+                "operator is not available for this operand type",
+            ));
+        }
+        Ok(if comparison(op) {
+            Type::Bool
+        } else {
+            left.clone()
+        })
+    }
+
+    fn named(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
+        if let Some(Binding::Declaration(id)) = self.lookup(expr)?
+            && let Declaration::Const(id) = self.checker.declarations[&id]
+        {
+            let ty = self.program().consts[id.0].ty.clone();
+            self.expect(expr.span, &ty, expected)?;
+            return Ok(self.node(expr.span, ty, C::Const(id)));
+        }
+        if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
+            let f = &self.program().functions[id.0];
+            if !f.generics.is_empty()
+                || f.is_builtin
+                || f.params.iter().any(|p| matches!(p.ty, Type::Callable(_)))
+            {
+                return Err(unsupported(
+                    expr.span,
+                    "generic, builtin or callback-taking function values",
+                ));
+            }
+            if !f.from_params.is_empty() {
+                return Err(invalid(
+                    expr.span,
+                    "function value would erase a return backing dependency",
+                ));
+            }
+            let signature = super::super::ffi::function_signature(f);
+            let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
+                (
+                    Type::Closure(Box::new(ClosureShape {
+                        function: id,
+                        type_args: vec![],
+                        signature,
+                        fields: vec![],
+                    })),
+                    C::Closure(vec![]),
+                )
+            } else {
+                (
+                    Type::FnPointer(Box::new(signature)),
+                    C::FunctionAddress(id, vec![]),
+                )
+            };
+            self.expect(expr.span, &ty, expected)?;
+            return Ok(self.node(expr.span, ty, kind));
+        }
+        if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
+            return self.construct_variant(expr, Vec::new(), expected);
+        }
+        Err(invalid(expr.span, "expected a value"))
+    }
+}
+
+pub(super) fn untyped_number(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        E::Group(expr) | E::Unary("-", expr) => untyped_number(expr),
+        E::Literal(Literal::Integer { suffix: None, .. } | Literal::Float { suffix: None, .. }) => {
+            true
+        }
+        _ => false,
+    }
+}

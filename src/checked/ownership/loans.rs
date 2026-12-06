@@ -1,0 +1,259 @@
+use super::*;
+
+pub(super) fn refine_variant(
+    values: &mut Dependencies,
+    prefix: &[Part],
+    tag: VariantId,
+    matches: bool,
+) {
+    values.retain(|dep| {
+        if dep.role == DependencyRole::Provenance
+            && dep.component.starts_with(prefix)
+            && let Some(Part::Variant(variant)) = dep.component.get(prefix.len())
+        {
+            (*variant == tag) == matches
+        } else {
+            true
+        }
+    });
+}
+
+pub(super) fn payload_path(tag: VariantId) -> Path {
+    vec![Part::Variant(tag), Part::Field(0)]
+}
+
+pub(super) fn alias_backing(origin: BackingOrigin, loan: &Loan, path: &[Part]) -> Footprint {
+    let mut backing = loan.backing.clone();
+    if !matches!(origin, BackingOrigin::Projection(_)) {
+        backing.path.extend(path);
+    }
+    backing
+}
+
+pub(super) fn may_own_backing(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> bool {
+    let owns = |ty: &Type| may_own_backing(program, generics, ty);
+    let field =
+        |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
+    match ty {
+        Type::Sync(SyncKind::Shared | SyncKind::Arc | SyncKind::MutexGuard, _) => true,
+        Type::Array { .. }
+        | Type::List(_)
+        | Type::Arena
+        | Type::ArenaVal(_)
+        | Type::Param(_)
+        | Type::AssocProj { .. } => true,
+        Type::Tuple(items) => items.iter().any(owns),
+        Type::Option(inner) => owns(inner),
+        Type::Result { ok, err } => owns(ok) || owns(err),
+        Type::Struct(id, args) => program.structs[id.0]
+            .fields
+            .iter()
+            .any(|f| field(&f.ty, args)),
+        Type::Enum(id, args) => {
+            program.enums[id.0]
+                .variants
+                .iter()
+                .any(|variant| match &variant.payload {
+                    VariantPayload::Unit => false,
+                    VariantPayload::Tuple(types) => types.iter().any(|ty| field(ty, args)),
+                    VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, args)),
+                })
+        }
+        _ => false,
+    }
+}
+pub(super) fn span_key(span: Span) -> (FileId, u32, u32) {
+    (span.file, span.start, span.end)
+}
+
+fn part_matches(a: Part, b: Part) -> bool {
+    a == b
+        || matches!(
+            (a, b),
+            (Part::Index(None), Part::Index(_)) | (Part::Index(_), Part::Index(None))
+        )
+}
+
+pub(super) fn starts_with(path: &[Part], prefix: &[Part]) -> bool {
+    path.len() >= prefix.len() && path.iter().zip(prefix).all(|(&a, &b)| part_matches(a, b))
+}
+
+pub(super) fn definite_prefix(path: &[Part], prefix: &[Part]) -> bool {
+    path.starts_with(prefix) && !prefix.contains(&Part::Index(None))
+}
+
+pub(super) fn overlaps(program: &CheckedProgram, a: &Footprint, b: &Footprint) -> bool {
+    a.root == b.root && paths_overlap(program, &a.path, &b.path)
+}
+
+pub(super) fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) -> bool {
+    for (index, (&left, &right)) in a.iter().zip(b).enumerate() {
+        if left != right {
+            return match (left, right) {
+                (Part::Field(a), Part::Field(b)) | (Part::Column(a), Part::Column(b)) => a == b,
+                (Part::Index(Some(a)), Part::Index(Some(b))) => a == b,
+                (Part::Region(a), Part::Region(b)) => a == b,
+                (Part::Region(region), Part::Field(field)) => {
+                    regions::overlaps_member(program, region, field, &b[index + 1..])
+                }
+                (Part::Field(field), Part::Region(region)) => {
+                    regions::overlaps_member(program, region, field, &a[index + 1..])
+                }
+                (
+                    Part::Split {
+                        operation: a,
+                        right: left,
+                    },
+                    Part::Split {
+                        operation: b,
+                        right,
+                    },
+                ) => a != b || left == right,
+                (Part::Referent, _) | (_, Part::Referent) => false,
+                _ => true,
+            };
+        }
+        if matches!(left, Part::Index(None)) {
+            return true;
+        }
+    }
+    let common = a.len().min(b.len());
+    !a[common..]
+        .iter()
+        .chain(&b[common..])
+        .any(|part| *part == Part::Referent)
+}
+
+pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
+    deps.into_iter()
+        .flatten()
+        .filter(|dep| {
+            dep.role == DependencyRole::Provenance
+                || (matches!(dep.role, DependencyRole::Admission(_))
+                    && dep.component.starts_with(path))
+        })
+        .filter_map(|dep| {
+            let mut dep = dep.clone();
+            if starts_with(&dep.component, path) {
+                dep.component.drain(..path.len());
+            } else if starts_with(path, &dep.component) {
+                if let Some(loan) = &mut dep.loan {
+                    loan.backing
+                        .path
+                        .extend(column_parts(&path[dep.component.len()..]));
+                }
+                dep.component.clear();
+            } else {
+                return None;
+            }
+            Some(dep)
+        })
+        .collect()
+}
+
+fn column_parts(path: &[Part]) -> impl Iterator<Item = Part> + '_ {
+    path.iter()
+        .copied()
+        .filter(|part| matches!(part, Part::Column(_)))
+}
+
+pub(super) fn dereferenced(
+    deps: Option<&Dependencies>,
+    path: &[Part],
+) -> Vec<(Footprint, BTreeSet<LoanId>)> {
+    let mut results = Vec::new();
+    for (index, part) in path.iter().enumerate() {
+        if !matches!(part, Part::Index(_) | Part::Column(_)) {
+            continue;
+        }
+        for dep in deps.into_iter().flatten() {
+            if dep.role == DependencyRole::Provenance
+                && starts_with(&path[..index], &dep.component)
+                && let Some(loan) = &dep.loan
+                && !loan.lifetime_only
+            {
+                let mut authority = loan.parents.clone();
+                authority.insert(loan.id);
+                // A span may start at a dynamic offset. Its indices do not identify
+                // offsets in the backing array. Preserve only the proven region.
+                let mut backing = loan.backing.clone();
+                backing
+                    .path
+                    .extend(column_parts(&path[dep.component.len()..=index]));
+                results.push((backing, authority));
+            }
+        }
+    }
+    results
+}
+
+pub(super) fn carrier_paths(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> Vec<Path> {
+    let nested = |ty: &Type, prefix: Path| {
+        carrier_paths(program, generics, ty)
+            .into_iter()
+            .map(move |path| {
+                let mut extended = prefix.clone();
+                extended.extend(path);
+                extended
+            })
+    };
+    // Nominal views are opaque to callers. Wrapper variants are observable.
+    match ty {
+        Type::TaskHandle(result) => std::iter::once(vec![])
+            .chain(nested(result, vec![Part::TaskResult]))
+            .collect(),
+        Type::Option(elem) => nested(elem, payload_path(VariantId::Some)).collect(),
+        Type::Result { ok, err } => nested(ok, payload_path(VariantId::Ok))
+            .chain(nested(err, payload_path(VariantId::Err)))
+            .collect(),
+        Type::Tuple(items) => items
+            .iter()
+            .enumerate()
+            .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
+            .collect(),
+        Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
+        ty if ty.may_carry_view(program, generics) => vec![vec![]],
+        _ => vec![],
+    }
+}
+
+pub(super) fn input_paths(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> Vec<Path> {
+    let mut pending = vec![(vec![], ty.clone())];
+    let mut paths = Vec::new();
+    while let Some((path, ty)) = pending.pop() {
+        match &ty {
+            Type::Struct(id, args) if program.structs[id.0].is_view => {
+                for (i, field) in program.structs[id.0].fields.iter().enumerate() {
+                    let mut nested = path.clone();
+                    nested.push(Part::Field(i));
+                    pending.push((
+                        nested,
+                        field.ty.substitute_and_normalize(program, generics, args),
+                    ));
+                }
+            }
+            _ => paths.extend(
+                carrier_paths(program, generics, &ty)
+                    .into_iter()
+                    .map(|component| {
+                        let mut path = path.clone();
+                        path.extend(component);
+                        path
+                    }),
+            ),
+        }
+    }
+    paths
+}

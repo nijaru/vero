@@ -1,6 +1,5 @@
 //! Hosted stackful scheduler. A worker owns a fiber's machine context until
 //! it has switched back to its own stack, including during the park handshake.
-#![allow(dead_code)] // Some scheduler hooks are also used by later hosted I/O/sync.
 
 use super::__vero_instant_now_ns as now;
 use std::alloc::{Layout, alloc, dealloc};

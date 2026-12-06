@@ -1,0 +1,660 @@
+use super::*;
+
+impl Checker<'_> {
+    pub(super) fn register_builtins(&mut self) {
+        let span = builtin_span();
+        let unit_variant = |name: &str| CheckedVariant {
+            name: name.into(),
+            payload: VariantPayload::Unit,
+        };
+
+        // Built-in enums: Control, Ordering, IoError
+        let control_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "Control".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: true,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: vec![unit_variant("More"), unit_variant("Stop")],
+            span,
+        });
+
+        let ordering_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "Ordering".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: true,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: vec![
+                unit_variant("Less"),
+                unit_variant("Equal"),
+                unit_variant("Greater"),
+            ],
+            span,
+        });
+
+        let io_error_enum = self.register_io_error();
+
+        // Built-in traits: Copy, Clone, Equal, Order, Debug, Drop, Write, ProgressWrite
+        let copy_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Copy".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: Vec::new(),
+            span,
+        });
+
+        let clone_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Clone".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "clone".into(),
+                generics: GenericParams::default(),
+                params: vec![CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Read,
+                    regions: Vec::new(),
+                    ty: Type::Param(0),
+                    span,
+                }],
+                return_ty: Type::Param(0),
+                result_header_err: None,
+                from_params: vec![0],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let equal_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Equal".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "eq".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Read,
+                        regions: Vec::new(),
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "other".into(),
+                        intent: ParamIntent::Read,
+                        regions: Vec::new(),
+                        ty: Type::Param(0),
+                        span,
+                    },
+                ],
+                return_ty: Type::Bool,
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let order_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Order".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            defaults: Vec::new(),
+            supertraits: vec![TraitRef {
+                trait_id: equal_trait,
+                args: Vec::new(),
+            }],
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "cmp".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Read,
+                        regions: Vec::new(),
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "other".into(),
+                        intent: ParamIntent::Read,
+                        regions: Vec::new(),
+                        ty: Type::Param(0),
+                        span,
+                    },
+                ],
+                return_ty: Type::Enum(ordering_enum, Vec::new()),
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let debug_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Debug".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: Vec::new(),
+            span,
+        });
+
+        let drop_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Drop".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: Vec::new(),
+            methods: vec![CheckedTraitMethod {
+                name: "drop".into(),
+                generics: GenericParams::default(),
+                params: vec![CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Mut,
+                    regions: Vec::new(),
+                    ty: Type::Param(0),
+                    span,
+                }],
+                return_ty: Type::Void,
+                result_header_err: None,
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let write_trait = TraitId(self.checked.traits.len());
+        let write_err = Type::AssocProj {
+            base: Box::new(Type::Param(0)),
+            trait_ref: TraitRef {
+                trait_id: write_trait,
+                args: Vec::new(),
+            },
+            assoc: "Error".into(),
+        };
+        self.checked.traits.push(CheckedTrait {
+            name: "Write".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: Vec::new(),
+                span,
+            }],
+            methods: vec![CheckedTraitMethod {
+                name: "write_all".into(),
+                generics: GenericParams::default(),
+                params: vec![
+                    CheckedParam {
+                        local: LocalId(0),
+                        name: "self".into(),
+                        intent: ParamIntent::Mut,
+                        regions: Vec::new(),
+                        ty: Type::Param(0),
+                        span,
+                    },
+                    CheckedParam {
+                        local: LocalId(1),
+                        name: "input".into(),
+                        intent: ParamIntent::Read,
+                        regions: Vec::new(),
+                        ty: Type::Span(Box::new(Type::U8)),
+                        span,
+                    },
+                ],
+                return_ty: Type::Void,
+                result_header_err: Some(write_err),
+                from_params: Vec::new(),
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+
+        let progress_write_trait = TraitId(self.checked.traits.len());
+        let pw_err = Type::AssocProj {
+            base: Box::new(Type::Param(0)),
+            trait_ref: TraitRef {
+                trait_id: progress_write_trait,
+                args: Vec::new(),
+            },
+            assoc: "Error".into(),
+        };
+        let pw_default_fn = self.build_write_progress_default(progress_write_trait, &pw_err, span);
+        self.checked.traits.push(CheckedTrait {
+            name: "ProgressWrite".into(),
+            is_pub: true,
+            is_builtin: true,
+            defaults: Vec::new(),
+            generics: GenericParams::default(),
+            supertraits: Vec::new(),
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: Vec::new(),
+                span,
+            }],
+            methods: vec![
+                CheckedTraitMethod {
+                    name: "write_some".into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: ParamIntent::Mut,
+                            regions: Vec::new(),
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "input".into(),
+                            intent: ParamIntent::Read,
+                            regions: Vec::new(),
+                            ty: Type::Span(Box::new(Type::U8)),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Tuple(vec![
+                        Type::Int,
+                        Type::result(Type::Void, pw_err.clone()),
+                    ]),
+                    result_header_err: None,
+                    from_params: Vec::new(),
+                    default_body: None,
+                    span,
+                },
+                CheckedTraitMethod {
+                    name: "write_progress".into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: ParamIntent::Mut,
+                            regions: Vec::new(),
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "bytes".into(),
+                            intent: ParamIntent::Read,
+                            regions: Vec::new(),
+                            ty: Type::Span(Box::new(Type::U8)),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Int,
+                    result_header_err: Some(pw_err),
+                    from_params: Vec::new(),
+                    default_body: Some(pw_default_fn),
+                    span,
+                },
+            ],
+            span,
+        });
+
+        let mut traversal = |name: &str, method: &str, receiver, item| {
+            let id = TraitId(self.checked.traits.len());
+            self.checked.traits.push(CheckedTrait {
+                name: name.into(),
+                is_pub: true,
+                is_builtin: true,
+                generics: GenericParams {
+                    params: ["Item", "E"]
+                        .into_iter()
+                        .map(|name| GenericParam {
+                            name: name.into(),
+                            bounds: Vec::new(),
+                            implicit: false,
+                        })
+                        .collect(),
+                    predicates: Vec::new(),
+                },
+                defaults: vec![None, Some(Type::Never)],
+                supertraits: Vec::new(),
+                assoc_types: Vec::new(),
+                methods: vec![CheckedTraitMethod {
+                    name: method.into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: receiver,
+                            regions: Vec::new(),
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "visit".into(),
+                            intent: ParamIntent::Read,
+                            regions: Vec::new(),
+                            ty: Type::Callable(Box::new(CallableSignature {
+                                abi: CallableAbi::Native,
+                                owned: false,
+                                mode: CallableMode::Serial,
+                                params: vec![(item, Type::Param(1))],
+                                result: Type::Enum(control_enum, Vec::new()),
+                            })),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Void,
+                    result_header_err: Some(Type::Param(2)),
+                    from_params: Vec::new(),
+                    default_body: None,
+                    span,
+                }],
+                span,
+            });
+            id
+        };
+        use ParamIntent::{Mut, Read, Take};
+        let each_trait = traversal("Each", "each", Read, Read);
+        let each_stream_trait = traversal("EachStream", "each_stream", Mut, Read);
+        let each_mut_trait = traversal("EachMut", "each_mut", Mut, Mut);
+        let each_take_trait = traversal("EachTake", "each_take", Take, Take);
+
+        let (hash_trait, hasher_trait, allocation_error_enum) = self.register_hash(equal_trait);
+        let pool_error_enum = self.register_pool_error();
+        self.checked.builtins = Builtins {
+            pool_error_enum,
+            copy_trait,
+            clone_trait,
+            equal_trait,
+            hash_trait,
+            hasher_trait,
+            allocation_error_enum,
+            order_trait,
+            debug_trait,
+            drop_trait,
+            write_trait,
+            progress_write_trait,
+            control_enum,
+            each_trait,
+            each_stream_trait,
+            each_mut_trait,
+            each_take_trait,
+            ordering_enum,
+            io_error_enum,
+            ..Builtins::default()
+        };
+        self.register_sync();
+        self.register_hosted_sync();
+        self.register_scope();
+        self.register_time();
+        self.register_map();
+        self.register_pool();
+        self.register_arena();
+        self.register_list();
+        self.register_box();
+        self.register_search_defaults();
+    }
+
+    fn build_write_progress_default(
+        &mut self,
+        progress_write_trait: TraitId,
+        pw_err: &Type,
+        span: Span,
+    ) -> FnId {
+        let mut next_id = || {
+            let id = ExprId(self.next_expr);
+            self.next_expr += 1;
+            id
+        };
+        let bytes_ty = Type::Span(Box::new(Type::U8));
+        let outcome_ty = Type::result(Type::Void, pw_err.clone());
+        let pair_ty = Type::Tuple(vec![Type::Int, outcome_ty.clone()]);
+        let make_expr =
+            |id: ExprId, ty: Type, acq: Option<Acquisition>, kind: CheckedExprKind| CheckedExpr {
+                id,
+                span,
+                ty,
+                origins: OriginSet::new(),
+                loans: Vec::new(),
+                acquisition: acq,
+                kind,
+            };
+        let self_arg = make_expr(
+            next_id(),
+            Type::Param(0),
+            Some(Acquisition::Mut),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(0),
+                projections: Vec::new(),
+                ty: Type::Param(0),
+                span,
+            }),
+        );
+        let bytes_arg = make_expr(
+            next_id(),
+            bytes_ty.clone(),
+            Some(Acquisition::Read),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(1),
+                projections: Vec::new(),
+                ty: bytes_ty.clone(),
+                span,
+            }),
+        );
+        let call_write_some = make_expr(
+            next_id(),
+            pair_ty.clone(),
+            None,
+            CheckedExprKind::Call(
+                CallTarget::TraitMethod {
+                    trait_id: progress_write_trait,
+                    method_index: 0,
+                    receiver_ty: Type::Param(0),
+                    trait_args: Vec::new(),
+                    fn_args: Vec::new(),
+                },
+                vec![
+                    CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Mut,
+                        value: self_arg,
+                    },
+                    CheckedArgument {
+                        parameter: 1,
+                        acquisition: Acquisition::Read,
+                        value: bytes_arg,
+                    },
+                ],
+            ),
+        );
+        let bind_stmt = CheckedStmt::Bind {
+            pattern: CheckedPattern {
+                ty: pair_ty,
+                span,
+                kind: CheckedPatternKind::Tuple(vec![
+                    CheckedPattern {
+                        ty: Type::Int,
+                        span,
+                        kind: CheckedPatternKind::Bind(LocalId(2)),
+                    },
+                    CheckedPattern {
+                        ty: outcome_ty.clone(),
+                        span,
+                        kind: CheckedPatternKind::Bind(LocalId(3)),
+                    },
+                ]),
+            },
+            value: call_write_some,
+            otherwise: None,
+        };
+        let outcome_place = make_expr(
+            next_id(),
+            outcome_ty,
+            Some(Acquisition::Move),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(3),
+                projections: Vec::new(),
+                ty: Type::result(Type::Void, pw_err.clone()),
+                span,
+            }),
+        );
+        let prop_expr = make_expr(
+            next_id(),
+            Type::Void,
+            None,
+            CheckedExprKind::Propagate {
+                value: Box::new(outcome_place),
+                failure: Some(Exit::Fail),
+                cleanup: Vec::new(),
+            },
+        );
+        let accepted_tail = make_expr(
+            next_id(),
+            Type::Int,
+            Some(Acquisition::Copy),
+            CheckedExprKind::Place(CheckedPlace {
+                root: LocalId(2),
+                projections: Vec::new(),
+                ty: Type::Int,
+                span,
+            }),
+        );
+        let id = FnId(self.checked.functions.len());
+        self.checked.functions.push(CheckedFunction {
+            name: "write_progress".into(),
+            accessor: None,
+            inherent_on: None,
+            impl_trait: None,
+            impl_generic_count: 1,
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams {
+                params: vec![GenericParam {
+                    name: "Self".into(),
+                    bounds: vec![TraitRef {
+                        trait_id: progress_write_trait,
+                        args: Vec::new(),
+                    }],
+                    implicit: false,
+                }],
+                predicates: Vec::new(),
+            },
+            params: vec![
+                CheckedParam {
+                    local: LocalId(0),
+                    name: "self".into(),
+                    intent: ParamIntent::Mut,
+                    regions: Vec::new(),
+                    ty: Type::Param(0),
+                    span,
+                },
+                CheckedParam {
+                    local: LocalId(1),
+                    name: "bytes".into(),
+                    intent: ParamIntent::Read,
+                    regions: Vec::new(),
+                    ty: bytes_ty.clone(),
+                    span,
+                },
+            ],
+            return_ty: Type::Int,
+            result_header_err: Some(pw_err.clone()),
+            from_params: Vec::new(),
+            locals: vec![
+                CheckedLocal {
+                    name: "self".into(),
+                    ty: Type::Param(0),
+                    mutable: true,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "bytes".into(),
+                    ty: bytes_ty,
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "accepted".into(),
+                    ty: Type::Int,
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+                CheckedLocal {
+                    name: "outcome".into(),
+                    ty: Type::result(Type::Void, pw_err.clone()),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                },
+            ],
+            body: CheckedBlock {
+                span,
+                statements: vec![bind_stmt, CheckedStmt::Expression(prop_expr)],
+                tail: Some(Box::new(accepted_tail)),
+                ty: Type::Int,
+                cleanup: Vec::new(),
+                exit: Some(Exit::ReturnOk),
+            },
+            boundary: FunctionBoundary::Safe,
+            may_suspend: false,
+            once_captures: Vec::new(),
+            span,
+        });
+        id
+    }
+}

@@ -1,0 +1,543 @@
+use super::call::partial_subst;
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn resolve_explicit_type_args(
+        &mut self,
+        args: &[ast::TypeArgument],
+        pointee: bool,
+    ) -> Result<Vec<Type>> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg {
+                ast::TypeArgument::Type(ty) if pointee => {
+                    out.push(self.checker.raw_pointee(ty, &mut self.env)?)
+                }
+                ast::TypeArgument::Type(ty) => out.push(self.ty(ty)?),
+                _ => {
+                    return Err(invalid(
+                        Span {
+                            file: FileId(0),
+                            start: 0,
+                            end: 0,
+                        },
+                        "expected a type argument",
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub(super) fn resolve_expr_type_args(
+        &mut self,
+        args: &[ast::Expr],
+        pointee: bool,
+    ) -> Result<Vec<Type>> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            let ast_ty = expr_to_ast_type(arg)?;
+            out.push(if pointee {
+                self.checker.raw_pointee(&ast_ty, &mut self.env)?
+            } else {
+                self.ty(&ast_ty)?
+            });
+        }
+        Ok(out)
+    }
+
+    /// Parse a nominal head expression such as `Foo`, `Foo[int]`, `Self`, or `mod.Foo[int]`.
+    /// Returns the declaration and written type arguments for a type or trait head.
+    pub(super) fn type_head_expr(
+        &mut self,
+        expr: &ast::Expr,
+    ) -> Result<Option<(Declaration, Option<Vec<Type>>)>> {
+        if let E::Name(name) = &expr.kind
+            && name == "Self"
+            && self.find_local("Self").is_none()
+            && let Some(self_ty) = &self.env.self_ty
+        {
+            return Ok(match self_ty.clone() {
+                Type::Struct(id, args) => Some((Declaration::Struct(id), Some(args))),
+                Type::Enum(id, args) => Some((Declaration::Enum(id), Some(args))),
+                _ => None,
+            });
+        }
+        let is_type_head = |decl| {
+            matches!(
+                decl,
+                Declaration::Struct(_)
+                    | Declaration::Enum(_)
+                    | Declaration::Trait(_)
+                    | Declaration::Map
+                    | Declaration::List
+                    | Declaration::Box
+                    | Declaration::Arena
+                    | Declaration::ArenaVal
+                    | Declaration::File
+                    | Declaration::Text(_)
+                    | Declaration::Table(_)
+                    | Declaration::Pool(_)
+                    | Declaration::Sync(_)
+                    | Declaration::RawPtr(_)
+                    | Declaration::RawSpan(_)
+                    | Declaration::CInteger(_)
+            )
+        };
+        match &expr.kind {
+            E::Specialize(inner, raw_args) => {
+                if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
+                    let args = self.resolve_explicit_type_args(
+                        raw_args,
+                        matches!(decl, Declaration::RawPtr(_)),
+                    )?;
+                    return Ok(Some((decl, Some(args))));
+                }
+            }
+            E::Index(inner, raw_args) => {
+                if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
+                    let args = self
+                        .resolve_expr_type_args(raw_args, matches!(decl, Declaration::RawPtr(_)))?;
+                    return Ok(Some((decl, Some(args))));
+                }
+            }
+            _ => {
+                if let Some(decl) = self.lookup_decl(expr)?.filter(|&decl| is_type_head(decl)) {
+                    return Ok(Some((decl, None)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn enum_head_expr(
+        &mut self,
+        expr: &ast::Expr,
+    ) -> Result<Option<(EnumId, Option<Vec<Type>>)>> {
+        Ok(match self.type_head_expr(expr)? {
+            Some((Declaration::Enum(id), args)) => Some((id, args)),
+            _ => None,
+        })
+    }
+
+    fn nominal_expr(&mut self, expr: &ast::Expr) -> Result<Option<Type>> {
+        match self.type_head_expr(expr)? {
+            Some((Declaration::Struct(id), explicit)) => {
+                let arity = self.program().structs[id.0].generics.params.len();
+                let args = match explicit {
+                    Some(args) => {
+                        if args.len() != arity {
+                            return Err(invalid(expr.span, "incorrect number of type arguments"));
+                        }
+                        self.checker
+                            .check_nominal_struct_instantiation(id, &args, &self.env, expr.span)?;
+                        args
+                    }
+                    None if arity == 0 => Vec::new(),
+                    None => return Ok(None),
+                };
+                Ok(Some(Type::Struct(id, args)))
+            }
+            Some((Declaration::Enum(id), explicit)) => {
+                let arity = self.program().enums[id.0].generics.params.len();
+                let args = match explicit {
+                    Some(args) => {
+                        if args.len() != arity {
+                            return Err(invalid(expr.span, "incorrect number of type arguments"));
+                        }
+                        self.checker
+                            .check_nominal_enum_instantiation(id, &args, &self.env, expr.span)?;
+                        args
+                    }
+                    None if arity == 0 => Vec::new(),
+                    None => return Ok(None),
+                };
+                Ok(Some(Type::Enum(id, args)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(super) fn record(
+        &mut self,
+        constructor: &ast::Expr,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        if let Some((Declaration::Struct(id), explicit)) = self.type_head_expr(constructor)? {
+            let s = self.program().structs[id.0].clone();
+            let arity = s.generics.params.len();
+            let mut solved: Vec<Option<Type>> = vec![None; arity];
+            if let Some(explicit_args) = explicit {
+                if explicit_args.len() != arity {
+                    return Err(invalid(
+                        constructor.span,
+                        format!("{} expects {arity} type arguments", s.name),
+                    ));
+                }
+                for (slot, ty) in solved.iter_mut().zip(explicit_args) {
+                    *slot = Some(ty);
+                }
+            } else if let Some(Type::Struct(eid, eargs)) = expected.map(|t| self.normalize(t))
+                && eid == id
+                && eargs.len() == arity
+            {
+                for (slot, ty) in solved.iter_mut().zip(eargs) {
+                    *slot = Some(ty);
+                }
+            }
+            let values = self.record_values_inferred(&s.fields, s.span, args, &mut solved, span)?;
+            let final_args: Vec<Type> = solved
+                .into_iter()
+                .enumerate()
+                .map(|(i, opt)| {
+                    opt.ok_or_else(|| {
+                        invalid(
+                            span,
+                            format!(
+                                "cannot infer type argument for {} in {}",
+                                s.generics.params[i].name, s.name
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<_>>()?;
+            self.checker
+                .check_nominal_struct_instantiation(id, &final_args, &self.env, span)?;
+            for (index, val) in &values {
+                let want = s.fields[*index].ty.substitute_and_normalize(
+                    self.program(),
+                    &self.env.generics,
+                    &final_args,
+                );
+                self.expect(val.span, &val.ty, Some(&want))?;
+            }
+            let ty = Type::Struct(id, final_args);
+            self.expect(span, &ty, expected)?;
+            return Ok(self.node(span, ty, C::Record(id, values)));
+        }
+        let (ty, id, payload, owner) = self.variant_expr(constructor, expected)?;
+        let VariantPayload::Record(fields) = payload else {
+            return Err(invalid(span, "constructor does not have record fields"));
+        };
+        let mut none_solved = Vec::new();
+        let values = self.record_values_inferred(&fields, owner, args, &mut none_solved, span)?;
+        self.expect(span, &ty, expected)?;
+        Ok(self.node(span, ty, C::Variant(id, values)))
+    }
+
+    fn record_values_inferred(
+        &mut self,
+        fields: &[CheckedField],
+        owner: Span,
+        args: &[ast::Argument],
+        solved: &mut [Option<Type>],
+        span: Span,
+    ) -> Result<Vec<(usize, CheckedExpr)>> {
+        let mut seen = BTreeSet::new();
+        let mut values = Vec::new();
+        for arg in args {
+            let name = arg.name.as_deref().unwrap();
+            let (index, field) = self.visible_field(fields, owner, name, arg.value.span)?;
+            if !seen.insert(index) {
+                return Err(invalid(arg.value.span, format!("duplicate field {name}")));
+            }
+            let hint = partial_subst(&field.ty, solved);
+            let value = self.value(&arg.value, hint.as_ref())?;
+            let norm_val = self.normalize(&value.ty);
+            if !solved.is_empty() && !unify_pattern(&field.ty, &norm_val, solved) {
+                // Error will be reported by final field expectation check.
+            }
+            values.push((index, value));
+        }
+        if fields.len() != values.len() {
+            return Err(invalid(span, "record literal must initialize every field"));
+        }
+        Ok(values)
+    }
+
+    fn variant_expr(
+        &mut self,
+        expr: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<(Type, VariantId, VariantPayload, Span)> {
+        match &expr.kind {
+            E::Case(name) => self.variant(expected, name, expr.span),
+            E::Name(name) if self.lookup(expr)?.is_none() => {
+                self.variant(expected, name, expr.span)
+            }
+            E::Field(base, name) => {
+                if let Some((enum_id, explicit)) = self.enum_head_expr(base)? {
+                    let e = self.program().enums[enum_id.0].clone();
+                    let arity = e.generics.params.len();
+                    let args = if let Some(explicit) = explicit {
+                        if explicit.len() != arity {
+                            return Err(invalid(base.span, "incorrect number of type arguments"));
+                        }
+                        self.checker.check_nominal_enum_instantiation(
+                            enum_id, &explicit, &self.env, base.span,
+                        )?;
+                        explicit
+                    } else if arity == 0 {
+                        Vec::new()
+                    } else if let Some(Type::Enum(eid, eargs)) = expected.map(|t| self.normalize(t))
+                        && eid == enum_id
+                        && eargs.len() == arity
+                    {
+                        eargs
+                    } else {
+                        return Err(invalid(
+                            expr.span,
+                            format!("{} requires explicit or contextual type arguments", e.name),
+                        ));
+                    };
+                    let ty = Type::Enum(enum_id, args);
+                    return self.variant(Some(&ty), name, expr.span);
+                }
+                let ty = self.nominal_expr(base)?;
+                self.variant(ty.as_ref(), name, expr.span)
+            }
+            _ => Err(invalid(expr.span, "expected a variant constructor")),
+        }
+    }
+
+    pub(super) fn variant(
+        &self,
+        ty: Option<&Type>,
+        name: &str,
+        span: Span,
+    ) -> Result<(Type, VariantId, VariantPayload, Span)> {
+        let ty = ty.map(|t| self.normalize(t)).ok_or_else(|| {
+            invalid(
+                span,
+                format!("{name} requires a contextual enum or wrapper type"),
+            )
+        })?;
+        let tuple = |ty: &Type| VariantPayload::Tuple(vec![ty.clone()]);
+        let (id, payload, owner) = match (&ty, name) {
+            (Type::Enum(id, args), _) => {
+                let e = &self.program().enums[id.0];
+                let (index, variant) = e
+                    .variants
+                    .iter()
+                    .enumerate()
+                    .find(|(_, v)| v.name == name)
+                    .ok_or_else(|| invalid(span, format!("unknown enum variant {name}")))?;
+                let payload =
+                    substitute_payload(self.program(), &self.env.generics, &variant.payload, args);
+                (VariantId::Enum(*id, index), payload, e.span)
+            }
+            (Type::Option(_), "None") => (VariantId::None, VariantPayload::Unit, span),
+            (Type::Option(elem), "Some") => (VariantId::Some, tuple(elem), span),
+            (Type::Result { ok, .. }, "Ok") => (VariantId::Ok, tuple(ok), span),
+            (Type::Result { err, .. }, "Err") => (VariantId::Err, tuple(err), span),
+            _ => {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "invalid variant {name} for {}",
+                        ty.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+        };
+        Ok((ty, id, payload, owner))
+    }
+
+    pub(super) fn construct_variant(
+        &mut self,
+        constructor: &ast::Expr,
+        args: Vec<&ast::Expr>,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let span = constructor
+            .span
+            .join(args.last().map_or(constructor.span, |arg| arg.span));
+        // Some carries enough information to infer its wrapper without context.
+        if expected.is_none()
+            && matches!(&constructor.kind, E::Name(name) | E::Case(name) if name == "Some")
+            && let [source] = args.as_slice()
+        {
+            let value = self.value(source, None)?;
+            return Ok(self.node(
+                span,
+                Type::Option(Box::new(value.ty.clone())),
+                C::Variant(VariantId::Some, vec![(0, value)]),
+            ));
+        }
+        // Generic enum variant constructor with inference from payload args: e.g. `DeliveryError.Sink(err)`
+        if let E::Field(base, name) = &constructor.kind
+            && let Some((enum_id, None)) = self.enum_head_expr(base)?
+            && !self.program().enums[enum_id.0].generics.params.is_empty()
+            && !matches!(expected.map(|t| self.normalize(t)), Some(Type::Enum(eid, _)) if eid == enum_id)
+        {
+            let e = self.program().enums[enum_id.0].clone();
+            let (vidx, variant) = e
+                .variants
+                .iter()
+                .enumerate()
+                .find(|(_, v)| v.name == *name)
+                .ok_or_else(|| invalid(constructor.span, format!("unknown enum variant {name}")))?;
+            let VariantPayload::Tuple(raw_types) = &variant.payload else {
+                return Err(invalid(
+                    span,
+                    "variant requires explicit type arguments or record fields",
+                ));
+            };
+            if args.len() != raw_types.len() {
+                return Err(invalid(span, "incorrect variant arity"));
+            }
+            let mut solved = vec![None; e.generics.params.len()];
+            let mut values = Vec::with_capacity(args.len());
+            for (i, (arg, raw_ty)) in args.iter().zip(raw_types).enumerate() {
+                let hint = partial_subst(raw_ty, &solved);
+                let val = self.value(arg, hint.as_ref())?;
+                let norm = self.normalize(&val.ty);
+                unify_pattern(raw_ty, &norm, &mut solved);
+                values.push((i, val));
+            }
+            let final_args: Vec<Type> = solved
+                .into_iter()
+                .enumerate()
+                .map(|(i, opt)| {
+                    opt.ok_or_else(|| {
+                        invalid(
+                            span,
+                            format!(
+                                "cannot infer type argument for {} in {}",
+                                e.generics.params[i].name, e.name
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<_>>()?;
+            self.checker
+                .check_nominal_enum_instantiation(enum_id, &final_args, &self.env, span)?;
+            for ((_, val), raw_ty) in values.iter().zip(raw_types) {
+                let want = raw_ty.substitute_and_normalize(
+                    self.program(),
+                    &self.env.generics,
+                    &final_args,
+                );
+                self.expect(val.span, &val.ty, Some(&want))?;
+            }
+            let ty = Type::Enum(enum_id, final_args);
+            self.expect(span, &ty, expected)?;
+            return Ok(self.node(span, ty, C::Variant(VariantId::Enum(enum_id, vidx), values)));
+        }
+        let (ty, id, payload, _) = self.variant_expr(constructor, expected)?;
+        self.expect(span, &ty, expected)?;
+        let types = match payload {
+            VariantPayload::Unit => Vec::new(),
+            VariantPayload::Tuple(types) => types,
+            VariantPayload::Record(_) => {
+                return Err(invalid(span, "variant requires named fields"));
+            }
+        };
+        if args.len() != types.len() {
+            return Err(invalid(span, "incorrect variant arity"));
+        }
+        let values = args
+            .into_iter()
+            .zip(&types)
+            .enumerate()
+            .map(|(i, (arg, ty))| Ok((i, self.value(arg, Some(ty))?)))
+            .collect::<Result<_>>()?;
+        Ok(self.node(span, ty, C::Variant(id, values)))
+    }
+}
+
+/// Convert an expression parsed inside brackets `f[T, U]` into an `ast::Type`.
+fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
+    let span = expr.span;
+    let kind = match &expr.kind {
+        E::Group(inner) => return expr_to_ast_type(inner),
+        E::Name(name) if name == "void" => TypeKind::Void,
+        E::Name(name) if name == "never" => TypeKind::Never,
+        E::Name(name) => TypeKind::Path(vec![ast::TypeSegment {
+            name: name.clone(),
+            arguments: Vec::new(),
+        }]),
+        E::Field(base, name) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type path")),
+            };
+            segs.push(ast::TypeSegment {
+                name: name.clone(),
+                arguments: Vec::new(),
+            });
+            TypeKind::Path(segs)
+        }
+        E::Index(base, args) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type name")),
+            };
+            let converted = args
+                .iter()
+                .map(|a| {
+                    if matches!(a.kind, E::Literal(_)) {
+                        Ok(TypeArgument::Constant(a.clone()))
+                    } else {
+                        Ok(TypeArgument::Type(expr_to_ast_type(a)?))
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?;
+            segs.last_mut().unwrap().arguments = converted;
+            TypeKind::Path(segs)
+        }
+        E::Specialize(base, args) => {
+            let mut segs = match expr_to_ast_type(base)?.kind {
+                TypeKind::Path(segs) => segs,
+                _ => return Err(invalid(span, "expected a type name")),
+            };
+            segs.last_mut().unwrap().arguments = args.clone();
+            TypeKind::Path(segs)
+        }
+        E::Tuple(items) => {
+            if items.is_empty() {
+                TypeKind::Void
+            } else {
+                TypeKind::Tuple(
+                    items
+                        .iter()
+                        .map(expr_to_ast_type)
+                        .collect::<Result<Vec<_>>>()?,
+                )
+            }
+        }
+        E::Propagate(inner) => TypeKind::Option(Box::new(expr_to_ast_type(inner)?)),
+        _ => return Err(invalid(span, "expected a type argument")),
+    };
+    Ok(ast::Type { span, kind })
+}
+
+pub(super) fn substitute_payload(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    payload: &VariantPayload,
+    args: &[Type],
+) -> VariantPayload {
+    match payload {
+        VariantPayload::Unit => VariantPayload::Unit,
+        VariantPayload::Tuple(types) => VariantPayload::Tuple(
+            types
+                .iter()
+                .map(|t| t.substitute_and_normalize(program, env, args))
+                .collect(),
+        ),
+        VariantPayload::Record(fields) => VariantPayload::Record(
+            fields
+                .iter()
+                .map(|f| CheckedField {
+                    name: f.name.clone(),
+                    is_pub: f.is_pub,
+                    ty: f.ty.substitute_and_normalize(program, env, args),
+                    span: f.span,
+                })
+                .collect(),
+        ),
+    }
+}

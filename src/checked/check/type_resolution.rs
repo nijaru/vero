@@ -1,0 +1,891 @@
+use super::constant::as_length;
+use super::*;
+use crate::checked::types::collect_bound_traits;
+
+impl Checker<'_> {
+    pub(super) fn trait_scope_env(&self, trait_id: TraitId) -> TypeEnv {
+        let tr = &self.checked.traits[trait_id.0];
+        let mut params = Vec::with_capacity(1 + tr.generics.params.len());
+        let trait_args: Vec<Type> = (0..tr.generics.params.len())
+            .map(|i| Type::Param(i + 1))
+            .collect();
+        params.push(GenericParam {
+            name: "Self".into(),
+            bounds: vec![TraitRef {
+                trait_id,
+                args: trait_args,
+            }],
+            implicit: false,
+        });
+        for gp in &tr.generics.params {
+            params.push(GenericParam {
+                name: gp.name.clone(),
+                bounds: gp
+                    .bounds
+                    .iter()
+                    .map(|b| TraitRef {
+                        trait_id: b.trait_id,
+                        args: b.args.iter().map(|t| t.shift_params(1)).collect(),
+                    })
+                    .collect(),
+                implicit: gp.implicit,
+            });
+        }
+        TypeEnv::from_generics(
+            GenericParams {
+                params,
+                predicates: Vec::new(),
+            },
+            Some(Type::Param(0)),
+        )
+    }
+
+    pub(super) fn resolve_generics(
+        &mut self,
+        generics: &[ast::Generic],
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+        self_ty: Option<Type>,
+        span: Span,
+    ) -> Result<GenericParams> {
+        let mut env = TypeEnv::from_generics(reserve_generic_names(generics, span)?, self_ty);
+        for (i, g) in generics.iter().enumerate() {
+            let mut bounds = Vec::new();
+            for b in &g.bounds {
+                bounds.push(self.resolve_trait_ref(b, &mut env)?);
+            }
+            env.generics.params[i].bounds = bounds;
+        }
+        self.apply_predicates(&mut env, predicates)?;
+        Ok(env.generics)
+    }
+
+    pub(super) fn append_generics(
+        &mut self,
+        env: &mut TypeEnv,
+        generics: &[ast::Generic],
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+        span: Span,
+    ) -> Result<GenericParams> {
+        let base = env.generics.params.len();
+        let mut own = reserve_generic_names(generics, span)?;
+        for gp in &own.params {
+            if env
+                .generics
+                .params
+                .iter()
+                .any(|existing| existing.name == gp.name)
+            {
+                return Err(invalid(
+                    span,
+                    format!("duplicate generic parameter {}", gp.name),
+                ));
+            }
+            env.generics.params.push(gp.clone());
+        }
+        for (i, g) in generics.iter().enumerate() {
+            let mut bounds = Vec::new();
+            for b in &g.bounds {
+                bounds.push(self.resolve_trait_ref(b, env)?);
+            }
+            env.generics.params[base + i].bounds = bounds.clone();
+            own.params[i].bounds = bounds;
+        }
+        let inherited_bounds = env.generics.params[..base]
+            .iter()
+            .map(|param| param.bounds.len())
+            .collect::<Vec<_>>();
+        let inherited_predicates = env.generics.predicates.len();
+        self.apply_predicates(env, predicates)?;
+        own.params = env.generics.params[base..].to_vec();
+        own.predicates = env.generics.predicates[inherited_predicates..].to_vec();
+        for (index, len) in inherited_bounds.into_iter().enumerate() {
+            let bounds = &env.generics.params[index].bounds[len..];
+            if !bounds.is_empty() {
+                own.predicates.push((Type::Param(index), bounds.to_vec()));
+            }
+        }
+        Ok(own)
+    }
+
+    fn apply_predicates(
+        &mut self,
+        env: &mut TypeEnv,
+        predicates: &[(ast::Type, Vec<ast::Type>)],
+    ) -> Result<()> {
+        for (lhs, rhs_bounds) in predicates {
+            let ty = self.ty_in(lhs, env)?;
+            let mut resolved = Vec::new();
+            for b in rhs_bounds {
+                resolved.push(self.resolve_trait_ref(b, env)?);
+            }
+            if let Type::Param(idx) = ty
+                && idx < env.generics.params.len()
+            {
+                env.generics.params[idx].bounds.extend(resolved);
+            } else {
+                env.generics.predicates.push((ty, resolved));
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::checked) fn resolve_trait_ref(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+    ) -> Result<TraitRef> {
+        let span = ty.span;
+        let TypeKind::Path(segments) = &ty.kind else {
+            return Err(invalid(span, "expected a trait name"));
+        };
+        let end = segments.last().unwrap();
+        if segments[..segments.len() - 1]
+            .iter()
+            .any(|s| !s.arguments.is_empty())
+        {
+            return Err(unsupported(span, "generic qualification in trait bound"));
+        }
+        let names: Vec<&str> = segments.iter().map(|s| s.name.as_str()).collect();
+        let Some(Declaration::Trait(trait_id)) = self.lookup_decl(span, &names)? else {
+            return Err(invalid(span, format!("unknown trait {}", end.name)));
+        };
+        let mut args = Vec::with_capacity(end.arguments.len());
+        for arg in &end.arguments {
+            match arg {
+                TypeArgument::Type(ty) => args.push(self.ty_in(ty, env)?),
+                _ => return Err(invalid(span, "expected a type argument for trait")),
+            }
+        }
+        self.complete_trait_args(trait_id, &mut args, span)?;
+        Ok(TraitRef { trait_id, args })
+    }
+
+    pub(in crate::checked) fn complete_trait_args(
+        &self,
+        trait_id: TraitId,
+        args: &mut Vec<Type>,
+        span: Span,
+    ) -> Result<()> {
+        let tr = &self.checked.traits[trait_id.0];
+        let arity = tr.generics.params.len();
+        if args.len() <= arity {
+            while args.len() < arity {
+                let Some(Some(default)) = tr.defaults.get(args.len()) else {
+                    break;
+                };
+                args.push(default.substitute(args));
+            }
+            if args.len() == arity {
+                return Ok(());
+            }
+        }
+        Err(invalid(
+            span,
+            format!("trait {} expects {arity} type arguments", tr.name),
+        ))
+    }
+
+    pub(super) fn callable_signature(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+    ) -> Result<CallableSignature> {
+        let TypeKind::Callable {
+            mode,
+            parameters,
+            result,
+        } = &ty.kind
+        else {
+            unreachable!()
+        };
+        let owned = matches!(mode, Some("own" | "own mut" | "own once"));
+        let abi = match *mode {
+            Some("unsafe fn") => CallableAbi::Unsafe,
+            Some("extern C fn") => CallableAbi::C,
+            _ => CallableAbi::Native,
+        };
+        let mode = match *mode {
+            None | Some("fn" | "unsafe fn" | "extern C fn" | "own") => CallableMode::Serial,
+            Some("mut" | "own mut") => CallableMode::Mut,
+            Some("once" | "own once") => CallableMode::Once,
+            _ => {
+                return Err(unsupported(
+                    ty.span,
+                    "owned callable interfaces or unsafe function pointers",
+                ));
+            }
+        };
+        let saved = std::mem::replace(&mut env.allow_some, false);
+        let signature: Result<_> = (|| {
+            Ok(CallableSignature {
+                abi,
+                owned,
+                mode,
+                params: parameters
+                    .iter()
+                    .map(|(intent, ty)| Ok((param_intent(*intent), self.ty_in(ty, env)?)))
+                    .collect::<Result<_>>()?,
+                result: self.ty_in(result, env)?,
+            })
+        })();
+        env.allow_some = saved;
+        let signature = signature?;
+        if abi == CallableAbi::C {
+            if let Some(pending) = &mut self.pending_c_signatures {
+                pending.push((signature.clone(), ty.span));
+            } else {
+                ffi::validate_signature(&self.checked, &signature, ty.span)?;
+            }
+        }
+        Ok(signature)
+    }
+
+    pub(in crate::checked) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
+        let span = ty.span;
+        Ok(match &ty.kind {
+            TypeKind::Void => Type::Void,
+            TypeKind::Never => Type::Never,
+            TypeKind::Callable {
+                mode: Some("fn" | "unsafe fn" | "extern C fn"),
+                ..
+            } => Type::FnPointer(Box::new(self.callable_signature(ty, env)?)),
+            TypeKind::Callable { .. } => {
+                return Err(unsupported(
+                    span,
+                    "callable types outside a scoped parameter or safe native function pointer",
+                ));
+            }
+            TypeKind::Bound { mode: "dyn", .. } => {
+                return Err(invalid(
+                    span,
+                    "bare dyn is only permitted as a borrowed parameter or inside Box",
+                ));
+            }
+            TypeKind::Bound { mode: "opaque", .. } => {
+                return Err(invalid(
+                    span,
+                    "`opaque` is only permitted in a function result",
+                ));
+            }
+            TypeKind::Tuple(types) => {
+                if types.is_empty() {
+                    Type::Void
+                } else {
+                    Type::Tuple(
+                        types
+                            .iter()
+                            .map(|ty| self.ty_in(ty, env))
+                            .collect::<Result<_>>()?,
+                    )
+                }
+            }
+            TypeKind::Option(elem) => Type::Option(Box::new(self.ty_in(elem, env)?)),
+            TypeKind::Result(ok, err) => Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?),
+            TypeKind::Bound {
+                mode: "some",
+                bounds,
+            } => {
+                if !env.allow_some {
+                    return Err(invalid(
+                        span,
+                        "`some Trait` is only permitted in function parameter types",
+                    ));
+                }
+                let mut resolved_bounds = Vec::with_capacity(bounds.len());
+                for b in bounds {
+                    resolved_bounds.push(self.resolve_trait_ref(b, env)?);
+                }
+                let idx = env.generics.params.len();
+                env.generics.params.push(GenericParam {
+                    name: format!("$some{idx}"),
+                    bounds: resolved_bounds,
+                    implicit: true,
+                });
+                Type::Param(idx)
+            }
+            TypeKind::Projection {
+                receiver,
+                trait_,
+                name,
+            } => {
+                let base = self.ty_in(receiver, env)?;
+                let trait_ref = self.resolve_trait_ref(trait_, env)?;
+                let tr = &self.checked.traits[trait_ref.trait_id.0];
+                if !tr.assoc_types.iter().any(|a| a.name == *name) {
+                    return Err(invalid(
+                        span,
+                        format!("trait {} has no associated type {name}", tr.name),
+                    ));
+                }
+                if self.validate_bounds
+                    && !base.implements_trait(&self.checked, &env.generics, &trait_ref)
+                {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            base.display_in(&self.checked, &env.generics),
+                            trait_ref.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+                Type::AssocProj {
+                    base: Box::new(base),
+                    trait_ref,
+                    assoc: name.clone(),
+                }
+                .normalize(&self.checked, &env.generics)
+            }
+            TypeKind::Path(segments) => {
+                // 1. Check `Self` / `Self.Assoc`
+                if segments[0].name == "Self" && segments[0].arguments.is_empty() {
+                    let Some(self_ty) = env.self_ty.clone() else {
+                        return Err(invalid(
+                            span,
+                            "`Self` is only available in traits and impls",
+                        ));
+                    };
+                    if segments.len() == 1 {
+                        return Ok(self_ty);
+                    }
+                    if segments.len() == 2 && segments[1].arguments.is_empty() {
+                        return self.resolve_assoc_proj(self_ty, &segments[1].name, env, span);
+                    }
+                    return Err(invalid(span, "invalid `Self` type path"));
+                }
+
+                // 2. Check generic type parameter `T` or associated projection `T.Assoc`
+                if let Some(idx) = env
+                    .generics
+                    .params
+                    .iter()
+                    .position(|gp| gp.name == segments[0].name)
+                    && segments[0].arguments.is_empty()
+                {
+                    let base = Type::Param(idx);
+                    if segments.len() == 1 {
+                        return Ok(base);
+                    }
+                    if segments.len() == 2 && segments[1].arguments.is_empty() {
+                        return self.resolve_assoc_proj(base, &segments[1].name, env, span);
+                    }
+                    return Err(invalid(span, "invalid associated type path"));
+                }
+
+                let end = segments.last().unwrap();
+                if segments[..segments.len() - 1]
+                    .iter()
+                    .any(|segment| !segment.arguments.is_empty())
+                {
+                    return Err(unsupported(span, "generic qualification"));
+                }
+                let names: Vec<&str> = segments.iter().map(|s| s.name.as_str()).collect();
+                let binding = self.lookup(span, names.iter().copied())?;
+                let decl = match &binding {
+                    Some(Binding::Declaration(id)) => self.declarations.get(id).copied(),
+                    Some(Binding::Standard(path)) => self.resolve_standard(path),
+                    None if segments.len() == 1 => self.resolve_prelude(&end.name),
+                    _ => None,
+                };
+                let args = &end.arguments;
+                if let Some(decl) = decl {
+                    match decl {
+                        Declaration::RawPtr(_)
+                        | Declaration::RawSpan(_)
+                        | Declaration::CVoid
+                        | Declaration::CInteger(_) => self.ffi_type(decl, args, env, span)?,
+                        Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
+                        Declaration::Arena => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "Arena does not take type arguments"));
+                            }
+                            Type::Arena
+                        }
+                        Declaration::Box => self.box_type(args, env, span)?,
+                        Declaration::List | Declaration::ArenaVal => {
+                            let [elem] = self
+                                .resolve_type_args(args, env, span)?
+                                .try_into()
+                                .map_err(|_| {
+                                    invalid(span, format!("{} expects one type argument", end.name))
+                                })?;
+                            let list = matches!(decl, Declaration::List);
+                            self.check_region_item(
+                                if list { "List" } else { "Arena" },
+                                &elem,
+                                env,
+                                span,
+                            )?;
+                            if list {
+                                Type::List(Box::new(elem))
+                            } else {
+                                Type::ArenaVal(Box::new(elem))
+                            }
+                        }
+                        Declaration::Text(kind) => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "type does not take arguments"));
+                            }
+                            kind.ty()
+                        }
+                        Declaration::File => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "File does not take type arguments"));
+                            }
+                            Type::File
+                        }
+                        Declaration::Scope | Declaration::TaskHandle => body::scope::scope_type(
+                            decl,
+                            self.resolve_type_args(args, env, span)?,
+                            span,
+                        )?,
+                        Declaration::Sync(kind) => {
+                            let ty = sync::sync_type(
+                                kind,
+                                self.resolve_type_args(args, env, span)?,
+                                span,
+                            )?;
+                            self.check_view_storage(&ty, env, span)?;
+                            ty
+                        }
+                        Declaration::Pool(kind) => {
+                            let ty = pool::pool_type(
+                                kind,
+                                self.resolve_type_args(args, env, span)?,
+                                span,
+                            )?;
+                            self.check_view_storage(&ty, env, span)?;
+                            ty
+                        }
+                        Declaration::Map => {
+                            let [key, value] = self
+                                .resolve_type_args(args, env, span)?
+                                .try_into()
+                                .map_err(|_| invalid(span, "Map expects two type arguments"))?;
+                            if self.validate_bounds {
+                                self.check_map_arguments(&key, &value, &env.generics, span)?;
+                            } else {
+                                // Key implementations may be declared later in this package.
+                                self.pending_maps.push((
+                                    key.clone(),
+                                    value.clone(),
+                                    env.generics.clone(),
+                                    span,
+                                ));
+                            }
+                            Type::map(key, value)
+                        }
+                        Declaration::Struct(id) => {
+                            let expected_arity = self.checked.structs[id.0].generics.params.len();
+                            if args.len() != expected_arity {
+                                return Err(invalid(
+                                    span,
+                                    format!(
+                                        "{} expects {expected_arity} type arguments, found {}",
+                                        end.name,
+                                        args.len()
+                                    ),
+                                ));
+                            }
+                            let resolved = self.resolve_type_args(args, env, span)?;
+                            self.check_nominal_struct_instantiation(id, &resolved, env, span)?;
+                            Type::Struct(id, resolved)
+                        }
+                        Declaration::Enum(id) => {
+                            let expected_arity = self.checked.enums[id.0].generics.params.len();
+                            if args.len() != expected_arity {
+                                return Err(invalid(
+                                    span,
+                                    format!(
+                                        "{} expects {expected_arity} type arguments, found {}",
+                                        end.name,
+                                        args.len()
+                                    ),
+                                ));
+                            }
+                            let resolved = self.resolve_type_args(args, env, span)?;
+                            self.check_nominal_enum_instantiation(id, &resolved, env, span)?;
+                            Type::Enum(id, resolved)
+                        }
+                        _ => {
+                            return Err(invalid(span, format!("{} is not a type", end.name)));
+                        }
+                    }
+                } else {
+                    let name = match &binding {
+                        Some(Binding::Standard(path)) => path.last().map(String::as_str),
+                        None if segments.len() == 1 => Some(end.name.as_str()),
+                        _ => None,
+                    };
+                    if let Some(name) = name {
+                        if args.is_empty() {
+                            return scalar(name)
+                                .ok_or_else(|| invalid(span, format!("unknown type {name}")));
+                        }
+                        match (name, args.as_slice()) {
+                            ("Array", [elem, len]) => {
+                                let TypeArgument::Type(elem) = elem else {
+                                    return Err(invalid(span, "expected a type argument"));
+                                };
+                                let elem = Box::new(self.ty_in(elem, env)?);
+                                let len = match len {
+                                    TypeArgument::Constant(expr) => self.length(expr)?,
+                                    TypeArgument::Type(ast::Type {
+                                        kind: TypeKind::Path(parts),
+                                        ..
+                                    }) => {
+                                        let Some(Binding::Declaration(id)) = self
+                                            .lookup(span, parts.iter().map(|p| p.name.as_str()))?
+                                        else {
+                                            return Err(invalid(
+                                                span,
+                                                "unknown array length constant",
+                                            ));
+                                        };
+                                        let (_, value) = self.constant(id)?;
+                                        as_length(value, span)?
+                                    }
+                                    _ => {
+                                        return Err(invalid(
+                                            span,
+                                            "expected an integer array length",
+                                        ));
+                                    }
+                                };
+                                Type::Array { elem, len }
+                            }
+                            ("Span", [TypeArgument::Type(arg)]) => {
+                                Type::Span(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("MutSpan", [TypeArgument::Type(arg)]) => {
+                                Type::MutSpan(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Option", [TypeArgument::Type(arg)]) => {
+                                Type::Option(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Range", [TypeArgument::Type(arg)]) => {
+                                Type::Range(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Result", [TypeArgument::Type(ok), TypeArgument::Type(err)]) => {
+                                Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?)
+                            }
+                            _ => {
+                                return Err(invalid(
+                                    span,
+                                    format!("unknown type or invalid arguments for {name}"),
+                                ));
+                            }
+                        }
+                    } else {
+                        return Err(invalid(span, format!("unknown type {}", end.name)));
+                    }
+                }
+            }
+            _ => return Err(unsupported(span, "type expression")),
+        })
+    }
+
+    pub(super) fn resolve_type_args(
+        &mut self,
+        args: &[TypeArgument],
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let mut resolved = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg {
+                TypeArgument::Type(ty) => resolved.push(self.ty_in(ty, env)?),
+                _ => return Err(invalid(span, "expected a type argument")),
+            }
+        }
+        Ok(resolved)
+    }
+
+    pub(in crate::checked) fn check_nominal_struct_instantiation(
+        &self,
+        id: StructId,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if !self.validate_bounds {
+            return Ok(());
+        }
+        let s = &self.checked.structs[id.0];
+        for (i, gp) in s.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
+                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            args[i].display_in(&self.checked, &env.generics),
+                            sub.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        self.check_view_storage(&Type::Struct(id, args.to_vec()), env, span)
+    }
+
+    pub(in crate::checked) fn check_nominal_enum_instantiation(
+        &self,
+        id: EnumId,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if !self.validate_bounds {
+            return Ok(());
+        }
+        let e = &self.checked.enums[id.0];
+        for (i, gp) in e.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
+                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            args[i].display_in(&self.checked, &env.generics),
+                            sub.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        self.check_view_storage(&Type::Enum(id, args.to_vec()), env, span)
+    }
+
+    /// Validate the visible type after substitution, including nominal types
+    /// introduced by an inferred result. Abstract leaves do not, by themselves,
+    /// make a generic nominal declaration invalid.
+    pub(in crate::checked) fn check_view_storage(
+        &self,
+        ty: &Type,
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        let program = &self.checked;
+        let mut pending = vec![(ty.clone(), 0)];
+        let mut seen = BTreeSet::new();
+        while let Some((ty, depth)) = pending.pop() {
+            let ty = ty.normalize(program, &env.generics);
+            if !seen.insert(ty.clone()) {
+                continue;
+            }
+            if depth > 128 {
+                return Err(Diagnostic::new(
+                    "V1011",
+                    DiagClass::ImplementationLimit,
+                    "nominal storage type depth exceeds 128",
+                )
+                .at(span));
+            }
+            let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Sync(kind, elem) => {
+                    self.check_sync_item(kind, &elem, env, span)?;
+                    (vec![*elem], None)
+                }
+                Type::Table(_, row) => {
+                    if self.validate_bounds {
+                        self.check_table_row(&row, &env.generics, span)?;
+                    }
+                    (vec![*row], None)
+                }
+                Type::Box(elem) => {
+                    if matches!(*elem, Type::Dyn(_)) {
+                        continue;
+                    }
+                    self.check_region_item("Box", &elem, env, span)?;
+                    (vec![*elem], None)
+                }
+                Type::ArenaVal(ref elem) | Type::List(ref elem) => {
+                    self.check_region_item(
+                        if matches!(ty, Type::List(_)) {
+                            "List"
+                        } else {
+                            "Arena"
+                        },
+                        elem,
+                        env,
+                        span,
+                    )?;
+                    (vec![(**elem).clone()], None)
+                }
+                Type::Pool(PoolKind::Pool, elem) => {
+                    self.check_pool_item(&elem, env, span)?;
+                    (vec![*elem], None)
+                }
+                Type::Map { key, value } => {
+                    if self.validate_bounds {
+                        self.check_map_arguments(&key, &value, &env.generics, span)?;
+                    }
+                    (vec![*key, *value], None)
+                }
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    (
+                        s.fields.iter().map(|f| f.ty.substitute(&args)).collect(),
+                        (!s.is_view).then_some("an owning struct cannot store a dependent view"),
+                    )
+                }
+                Type::Enum(id, args) => (
+                    types::enum_payload_types(&program.enums[id.0], &args),
+                    Some("an enum cannot store a dependent view"),
+                ),
+                Type::Array { elem, .. }
+                | Type::Option(elem)
+                | Type::Span(elem)
+                | Type::MutSpan(elem) => (vec![*elem], None),
+                Type::Result { ok, err } => (vec![*ok, *err], None),
+                Type::Tuple(items) => (items, None),
+                _ => continue,
+            };
+            if let Some(message) = restriction
+                && children
+                    .iter()
+                    .any(|ty| ty.is_view_in(program, &env.generics))
+            {
+                return Err(Diagnostic::invalid("V1006", message).at(span));
+            }
+            pending.extend(children.into_iter().map(|ty| (ty, depth + 1)));
+        }
+        Ok(())
+    }
+
+    fn resolve_assoc_proj(
+        &self,
+        base: Type,
+        assoc: &str,
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<Type> {
+        // If inside a trait impl and base == self_ty, resolve directly from the impl's bindings.
+        if let Some((_, bindings)) = &env.impl_trait
+            && env.self_ty.as_ref() == Some(&base)
+            && let Some((_, ty)) = bindings.iter().find(|(n, _)| n == assoc)
+        {
+            return Ok(ty.clone());
+        }
+        let bounds = collect_bound_traits(&self.checked, &env.generics, &base);
+        let mut candidates = Vec::new();
+        for b in bounds {
+            if self.checked.traits[b.trait_id.0]
+                .assoc_types
+                .iter()
+                .any(|a| a.name == assoc)
+            {
+                candidates.push(b);
+            }
+        }
+        match candidates.as_slice() {
+            [trait_ref] => Ok(Type::AssocProj {
+                base: Box::new(base),
+                trait_ref: trait_ref.clone(),
+                assoc: assoc.into(),
+            }
+            .normalize(&self.checked, &env.generics)),
+            [] => Err(invalid(
+                span,
+                format!(
+                    "no bound on {} declares associated type {assoc}",
+                    base.display_in(&self.checked, &env.generics)
+                ),
+            )),
+            _ => Err(invalid(
+                span,
+                format!(
+                    "ambiguous associated type {assoc} on {}; use type[T as Trait].{assoc}",
+                    base.display_in(&self.checked, &env.generics)
+                ),
+            )),
+        }
+    }
+
+    pub(super) fn fields_in(
+        &mut self,
+        fields: &[ast::Field],
+        env: &mut TypeEnv,
+    ) -> Result<Vec<CheckedField>> {
+        let mut names = BTreeSet::new();
+        fields
+            .iter()
+            .map(|field| {
+                if !names.insert(&field.name) {
+                    return Err(invalid(field.span, "duplicate field"));
+                }
+                Ok(CheckedField {
+                    name: field.name.clone(),
+                    is_pub: field.public,
+                    ty: self.ty_in(&field.ty, env)?,
+                    span: field.span,
+                })
+            })
+            .collect()
+    }
+
+    pub(in crate::checked) fn result_in(
+        &mut self,
+        written: Option<&ast::Type>,
+        env: &mut TypeEnv,
+    ) -> Result<(Type, Option<Type>)> {
+        match written {
+            Some(ast::Type {
+                kind: TypeKind::Result(ok, err),
+                ..
+            }) => Ok((self.ty_in(ok, env)?, Some(self.ty_in(err, env)?))),
+            Some(ty) => Ok((self.ty_in(ty, env)?, None)),
+            None => Ok((Type::Void, None)),
+        }
+    }
+
+    pub(super) fn opaque_result(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+        dependent: bool,
+    ) -> Result<Type> {
+        let TypeKind::Bound {
+            mode: "opaque",
+            bounds,
+        } = &ty.kind
+        else {
+            return self.ty_in(ty, env);
+        };
+        let (callable, bounds) = if let [bound] = bounds.as_slice()
+            && matches!(bound.kind, TypeKind::Callable { .. })
+        {
+            let signature = self.callable_signature(bound, env)?;
+            if !signature.owned {
+                return Err(invalid(
+                    bound.span,
+                    "an opaque callable result requires `own`",
+                ));
+            }
+            (Some(signature), Vec::new())
+        } else {
+            (
+                None,
+                bounds
+                    .iter()
+                    .map(|b| self.resolve_trait_ref(b, env))
+                    .collect::<Result<_>>()?,
+            )
+        };
+        let id = OpaqueId(self.checked.opaques.len());
+        self.checked.opaques.push(CheckedOpaque {
+            bounds,
+            callable,
+            dependent,
+            hidden: None,
+            span: ty.span,
+        });
+        Ok(Type::Opaque(
+            id,
+            (0..env.generics.params.len()).map(Type::Param).collect(),
+        ))
+    }
+}
