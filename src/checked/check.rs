@@ -15,6 +15,11 @@ mod compute;
 mod constant;
 mod container;
 mod ffi;
+mod gpu_affine;
+#[path = "check/gpu.rs"]
+pub(super) mod gpu_decl;
+mod gpu_graph;
+mod gpu_proof;
 mod header;
 mod io;
 mod list;
@@ -924,6 +929,25 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         }
     }
 
+    for pending in &functions {
+        let DeclKind::Function(f) = &pending.decl.kind else {
+            unreachable!()
+        };
+        if let Some(source) = &f.requires
+            && checker.checked.gpu.kernels.contains_key(&pending.id)
+        {
+            let params = checker.checked.functions[pending.id.0].params.clone();
+            let value = body::gpu_admission(&mut checker, &params, source)?;
+            checker
+                .checked
+                .gpu
+                .kernels
+                .get_mut(&pending.id)
+                .unwrap()
+                .requires = Some(value);
+        }
+    }
+
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
     ffi::validate_symbols(&checker.checked)?;
     checker.check_search_defaults()?;
@@ -1029,6 +1053,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
+    gpu_graph::check(&mut checker.checked)?;
+    gpu_proof::check(&mut checker.checked)?;
     portable::check(&checker.checked, &checker.compute_callbacks)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     time::check_suspension(&mut checker.checked)?;

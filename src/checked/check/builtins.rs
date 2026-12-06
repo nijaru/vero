@@ -449,6 +449,7 @@ impl Checker<'_> {
         self.register_transfer_markers();
         self.register_compute();
         self.register_simd_traits();
+        self.register_gpu();
         self.register_sync();
         self.register_hosted_sync();
         self.register_scope();

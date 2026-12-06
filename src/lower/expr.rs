@@ -445,6 +445,19 @@ impl Specializer<'_> {
                         self.lower_erasure(target, args, src_subst)
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Submit(id)) => BuiltinOp::Gpu(
+                            crate::checked::gpu::GpuOp::Submit(self.request_fn(*id, vec![])),
+                        ),
+                        BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Tabulate(_)) => {
+                            let Type::Closure(shape) =
+                                self.expression_type(&args[1].value, src_subst)
+                            else {
+                                unreachable!()
+                            };
+                            BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Tabulate(Some(
+                                self.request_closure(*shape),
+                            )))
+                        }
                         crate::checked::BuiltinOp::Compute(op) => {
                             use crate::checked::{BuiltinOp, ComputeOp};
                             let mut callback = |index: usize| match self

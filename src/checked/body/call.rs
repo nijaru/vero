@@ -311,6 +311,10 @@ impl Body<'_, '_> {
                                     args,
                                     span,
                                 )?
+                            } else if let Some(res) =
+                                self.gpu_method(&base, name, written, args, span)?
+                            {
+                                res
                             } else if let Some((id, impl_subst)) =
                                 self.inherent(&recv_ty, name, span)?
                             {
@@ -449,6 +453,12 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
+        if self.program().gpu.kernels.contains_key(&id) {
+            return Err(invalid(
+                span,
+                "GPU kernels must be invoked through Device.submit",
+            ));
+        }
         self.require_callable_unsafe(self.program().functions[id.0].boundary.abi(), span)?;
         if self.program().functions[id.0].accessor.is_some() {
             return Err(invalid(
@@ -467,6 +477,10 @@ impl Body<'_, '_> {
         )?;
         self.checker
             .check_compute_call(id, &type_args, &args, &self.env.generics)?;
+        if let Some(op) = super::super::check::gpu_decl::intrinsic(&self.program().functions[id.0])
+        {
+            return Ok((ret, C::Call(CallTarget::Builtin(BuiltinOp::Gpu(op)), args)));
+        }
         Ok((ret, C::Call(CallTarget::Function(id, type_args), args)))
     }
 

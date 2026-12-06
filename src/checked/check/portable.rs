@@ -10,6 +10,8 @@ pub(super) fn check(program: &CheckedProgram, callbacks: &[compute::Callback]) -
     let mut pending = program
         .portable_functions
         .iter()
+        // Device-specific uses have a separate checked operational ceiling.
+        .filter(|id| !program.gpu.device_functions.contains(id))
         .copied()
         .collect::<Vec<_>>();
     for callback in callbacks {

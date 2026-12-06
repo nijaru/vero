@@ -183,6 +183,15 @@ impl Body<'_, '_> {
                 let [arg] = args.as_slice() else {
                     return Err(invalid(span, "indexing requires one index"));
                 };
+                if let Some((ty, index)) = self.gpu_subscript(&base.ty, arg, span)? {
+                    return self.project(
+                        base,
+                        Projection::Index(Box::new(index)),
+                        ty,
+                        span,
+                        expected,
+                    );
+                }
                 let ty = base
                     .ty
                     .element()
@@ -509,7 +518,14 @@ impl Body<'_, '_> {
                     if source.ty == Type::Never {
                         return Ok(source);
                     }
-                    if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
+                    if self.gpu_partition_element(&source.ty).is_some() {
+                        if !mutable || written.is_some() {
+                            return Err(invalid(
+                                source.span,
+                                "GPU partition requires a mutable iteration binding",
+                            ));
+                        }
+                    } else if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
                         let value = self
                             .traversal(id, label, pattern, mutable, written, source, body, span)?;
                         if expected == Some(&Type::Void) && is_fallible_traversal(&value) {
@@ -542,13 +558,22 @@ impl Body<'_, '_> {
                     }
                     LoopHead::For(pattern, _) => {
                         let range = range.unwrap();
-                        let Type::Range(elem) = &range.ty else {
-                            return Err(invalid(range.span, "for requires an integer range"));
+                        let (pattern, elem, mutable) = if let Type::Range(elem) = &range.ty {
+                            if matches!(range.kind, C::Range { start: None, .. }) {
+                                return Err(invalid(range.span, "for range requires a start"));
+                            }
+                            (pattern, (**elem).clone(), false)
+                        } else if let Some(elem) = self.gpu_partition_element(&range.ty)
+                            && let P::Access(ast::Intent::Mut, inner) = &pattern.kind
+                        {
+                            (inner.as_ref(), elem, true)
+                        } else {
+                            return Err(invalid(
+                                range.span,
+                                "for requires an integer range or lane partition",
+                            ));
                         };
-                        if matches!(range.kind, C::Range { start: None, .. }) {
-                            return Err(invalid(range.span, "for range requires a start"));
-                        }
-                        let pattern = self.pattern(pattern, elem, false)?;
+                        let pattern = self.pattern(pattern, &elem, mutable)?;
                         if !self.irrefutable(&pattern) {
                             return Err(invalid(pattern.span, "for pattern must be irrefutable"));
                         }
@@ -829,6 +854,12 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<CheckedExpr> {
         let f = &self.program().functions[id.0];
+        if self.program().gpu.kernels.contains_key(&id) {
+            return Err(invalid(
+                span,
+                "GPU kernel reference is only valid in Device.submit",
+            ));
+        }
         if args.len() != f.generics.params.len()
             || f.is_builtin
             || f.params.iter().any(|p| matches!(p.ty, Type::Callable(_)))

@@ -1,0 +1,487 @@
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+const MAIN: &str = include_str!("../docs/specimens/gpu-transpose/main.vro");
+const KERNELS: &str = include_str!("../docs/specimens/gpu-transpose/kernels/lib.vro");
+const MANIFEST: &str = include_str!("../docs/specimens/gpu-transpose/vero.toml");
+const METAL: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+struct Fixture(TempDir);
+impl Fixture {
+    fn new(main: &str, kernels: &str) -> Self {
+        let this = Self(TempDir::new(&std::env::temp_dir()).unwrap());
+        this.write("vero.toml", MANIFEST);
+        this.write("main.vro", main);
+        this.write("kernels/lib.vro", kernels);
+        this
+    }
+    fn write(&self, path: &str, text: &str) {
+        let path = self.0.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    fn cli(&self, args: &[&str]) -> Output {
+        cli(self.0.path(), args)
+    }
+    fn reject(&self, file: &str, site: &str, needle: &str) {
+        let output = self.cli(&["check", "--message-format", "json"]);
+        assert!(!output.status.success(), "accepted {file}: {site}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let path = self.0.path().join(file).canonicalize().unwrap();
+        let source = fs::read_to_string(&path).unwrap();
+        assert!(
+            stderr
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .any(|d| {
+                    let line = d["primary"]["line"].as_u64().unwrap_or(0);
+                    d["class"] == "invalid_source"
+                        && d["primary"]["file"].as_str() == path.to_str()
+                        && line != 0
+                        && source
+                            .lines()
+                            .nth(line as usize - 1)
+                            .unwrap_or("")
+                            .contains(site)
+                        && d["message"].as_str().is_some_and(|m| m.contains(needle))
+                }),
+            "expected {needle:?} on {file}: {site}\n{stderr}"
+        );
+    }
+}
+
+fn cli(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir)
+        .env("VERO_METAL_DIAGNOSTICS", "1")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn ok(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{output:?}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+fn refused(output: Output, expected: &str) {
+    assert!(!output.status.success(), "unexpected success: {output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(expected),
+        "expected {expected:?} in {stderr}"
+    );
+}
+
+#[test]
+fn unchanged_specimen_qualifies_and_exports_admission() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let specimen = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/gpu-transpose");
+    let manifest = specimen.join("vero.toml");
+    let manifest = manifest.to_str().unwrap();
+    ok(cli(dir.path(), &["check", "--manifest", manifest]));
+    let kernels = specimen.join("kernels");
+    let text = ok(cli(
+        dir.path(),
+        &[
+            "inspect",
+            "--manifest",
+            manifest,
+            kernels.to_str().unwrap(),
+            "--api",
+        ],
+    ));
+    let api: Value = serde_json::from_slice(&text).unwrap();
+    let rendered = api.to_string();
+    assert!(rendered.contains("kernel[gpu] fn transpose"), "{api}");
+    assert!(rendered.contains("\"shape\":[2,2]"), "{api}");
+    assert!(
+        rendered.contains("\"requires\":{\"kind\":\"binary\""),
+        "{api}"
+    );
+    if METAL {
+        // The original program asserts every cell, including [1, 36, 121]
+        // and [25, 100, 225]. Run it both directly and as its built artifact.
+        ok(cli(dir.path(), &["run", "--manifest", manifest]));
+        ok(cli(
+            dir.path(),
+            &["build", "--manifest", manifest, "-o", "transpose"],
+        ));
+        ok(Command::new(dir.path().join("transpose")).output().unwrap());
+    }
+}
+
+#[test]
+fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
+    let main = MAIN.replace("    host[0] = 0.0\n", "");
+    let fixture = Fixture::new(&main, KERNELS);
+    for early in [
+        "    host[0] = 0.0\n    downloaded.wait()?",
+        "    drop(take downloaded)\n    host[0] = 0.0",
+        "    host[0] = 0.0",
+    ] {
+        fixture.write("main.vro", &main.replace("    downloaded.wait()?", early));
+        fixture.reject(
+            "main.vro",
+            "host[0] = 0.0",
+            "GPU loan protected through completion",
+        );
+    }
+    let early = MAIN.replace(
+        "    squared.wait()?",
+        "    drop(take squared)\n    let _ = source.span_mut()",
+    );
+    fixture.write("main.vro", &early);
+    fixture.reject(
+        "main.vro",
+        "let _ = source.span_mut()",
+        "GPU loan protected through completion",
+    );
+
+    let discard = main.replace(
+        "    let downloaded = device.download_async(output.span(), mut host)?\n    downloaded.wait()?",
+        "    {\n        let downloaded = device.download_async(output.span(), mut host)?\n        drop(take downloaded)\n    }",
+    );
+    for retired in [
+        discard.clone(),
+        discard.replace("        drop(take downloaded)\n", ""),
+    ] {
+        fixture.write("main.vro", &retired);
+        ok(fixture.cli(&["check"]));
+        if METAL {
+            ok(fixture.cli(&["run"]));
+        }
+    }
+    let escaped = main.replace(
+        "    let downloaded = device.download_async(output.span(), mut host)?\n    downloaded.wait()?",
+        "    let downloaded = { device.download_async(output.span(), mut host)? }\n    downloaded.wait()?",
+    );
+    fixture.write("main.vro", &escaped);
+    fixture.reject(
+        "main.vro",
+        "let downloaded = {",
+        "cannot outlive its lexical admission scope",
+    );
+}
+
+#[test]
+fn shape_disjointness_sparse_coverage_and_admission_are_independent() {
+    let fixture = Fixture::new(MAIN, KERNELS);
+    let wrong = MAIN.replace("gpu.tiled[2, 2](groups)", "gpu.tiled[3, 3](groups)");
+    fixture.write("main.vro", &wrong);
+    fixture.reject(
+        "main.vro",
+        "gpu.tiled[3, 3](groups)",
+        "expected Launch[2, 2], found Launch[3, 3]",
+    );
+    fixture.write(
+        "kernels/lib.vro",
+        &KERNELS.replace("gpu.Grid[2, 2]", "gpu.Grid[3, 3]"),
+    );
+    fixture.reject(
+        "kernels/lib.vro",
+        "dst[index] = value",
+        "GPU disjointness proof failed",
+    );
+
+    let bad = MAIN.replace("gpu.tiled[2, 2](groups)", "gpu.tiled[2, 2]((2, 2))");
+    fixture.write("main.vro", &bad);
+    fixture.write("kernels/lib.vro", KERNELS);
+    ok(fixture.cli(&["check"]));
+    if METAL {
+        refused(fixture.cli(&["run"]), "Admission");
+    }
+
+    fixture.write("main.vro", MAIN);
+    fixture.write(
+        "kernels/lib.vro",
+        &KERNELS.replace("index < dst.len()", "index < dst.len() and index != 0"),
+    );
+    ok(fixture.cli(&["check"]));
+    if METAL {
+        refused(fixture.cli(&["run"]), "assertion failed");
+        let sparse = MAIN.replace(
+            "    check(host)",
+            "    assert(host[0] == 0.0)\n    host[0] = 1.0\n    check(host)",
+        );
+        fixture.write("main.vro", &sparse);
+        ok(fixture.cli(&["run"]));
+    }
+}
+
+#[test]
+fn collectives_require_uniform_participation_across_calls() {
+    let fixture = Fixture::new(MAIN, KERNELS);
+    for site in ["let tile = block.tabulate", "block.sync()"] {
+        fixture.write(
+            "kernels/lib.vro",
+            &KERNELS.replace(
+                &format!("    {site}"),
+                &format!("    if lx == 0 {{ return }}\n    {site}"),
+            ),
+        );
+        fixture.reject("kernels/lib.vro", site, "workgroup-uniform participation");
+    }
+    fixture.write(
+        "helpers/lib.vro",
+        "import std.gpu\npub fn barrier(block: gpu.Block[2, 2]) { block.sync() }\n",
+    );
+    let imported = format!(
+        "import ..helpers.barrier\n{}",
+        KERNELS.replace("block.sync()", "barrier(block)")
+    );
+    fixture.write(
+        "kernels/lib.vro",
+        &imported.replace(
+            "    barrier(block)",
+            "    if lx == 0 { return }\n    barrier(block)",
+        ),
+    );
+    fixture.reject(
+        "helpers/lib.vro",
+        "block.sync()",
+        "workgroup-uniform participation",
+    );
+    let reconverged = imported.replace(
+        "    barrier(block)",
+        "    if lx == 0 { let _ = tile[lx][ly] }\n    barrier(block)",
+    );
+    fixture.write("kernels/lib.vro", &reconverged);
+    ok(fixture.cli(&["check"]));
+    if METAL {
+        ok(fixture.cli(&["run"]));
+    }
+
+    let tabulation = KERNELS
+        .split_once("    let tile = ")
+        .unwrap()
+        .1
+        .split_once("\n\n    #")
+        .unwrap()
+        .0;
+    let helper = format!(
+        "import std.gpu\nimport std.compute.{{DeviceSpan, Tile}}\npub fn tile_cells(block: gpu.Block[2, 2], src: DeviceSpan[f32], bx: int, by: int, width: int, height: int, side: int) -> Tile[f32, 2, 2] from block {{\n    {tabulation}\n}}\n"
+    );
+    fixture.write("helpers/lib.vro", &helper);
+    let crossed = format!(
+        "import ..helpers.tile_cells\n{}",
+        KERNELS.replace(
+            tabulation,
+            "tile_cells(block, src, bx, by, width, height, side)"
+        )
+    );
+    fixture.write("kernels/lib.vro", &crossed);
+    ok(fixture.cli(&["check"]));
+    if METAL {
+        ok(fixture.cli(&["run"]));
+    }
+    fixture.write(
+        "kernels/lib.vro",
+        &crossed.replace(
+            "    let tile =",
+            "    if lx == 0 { return }\n    let tile =",
+        ),
+    );
+    fixture.reject(
+        "helpers/lib.vro",
+        "block.tabulate",
+        "workgroup-uniform participation",
+    );
+
+    fixture.write(
+        "kernels/lib.vro",
+        &KERNELS.replace("    block.sync()", "    let _ = 1 / lx\n    block.sync()"),
+    );
+    fixture.reject(
+        "kernels/lib.vro",
+        "1 / lx",
+        "individual-lane arithmetic trap",
+    );
+    fixture.write(
+        "kernels/lib.vro",
+        &KERNELS.replace("tile[lx][ly]", "tile[0][ly]"),
+    );
+    fixture.reject("kernels/lib.vro", "tile[0][ly]", "expected Index");
+}
+
+#[test]
+fn cross_lane_reads_race_even_through_an_imported_helper() {
+    const RACE: &str = r#"
+import std.gpu
+import std.compute.DeviceMutSpan
+kernel[gpu] fn swap(grid: gpu.Grid[1, 2], mut xs: DeviceMutSpan[f32])
+    requires grid.groups().0 == 1 and grid.groups().1 == 1 and xs.len() >= 2
+{
+    let (i, _) = grid.block().lane()
+    xs[i] = xs[1 - i]
+}
+"#;
+    let f = Fixture::new(RACE, "");
+    f.reject("main.vro", "xs[i] =", "unordered cross-lane");
+    f.write("kernels/lib.vro", "import std.compute.DeviceMutSpan\npub portable fn load_cell(xs: DeviceMutSpan[f32], i: int) -> f32 { xs[i] }\n");
+    f.write(
+        "main.vro",
+        &format!(
+            "import .kernels.load_cell\n{}",
+            RACE.replace("xs[1 - i]", "load_cell(xs, 1 - i)")
+        ),
+    );
+    f.reject("main.vro", "xs[i] =", "unordered cross-lane");
+}
+
+#[test]
+fn device_views_are_not_host_addressable_and_zeroable_is_nominal() {
+    let f = Fixture::new(
+        r#"
+import std.gpu
+import std.compute.DeviceSpan
+fn bad(xs: DeviceSpan[f32]) -> f32 { xs[0] }
+"#,
+        "",
+    );
+    f.reject("main.vro", "xs[0]", "Host cannot address Device");
+    f.write(
+        "main.vro",
+        r#"
+import std.gpu
+import .kernels.Cell
+fn main() -> ! gpu.Error {
+    let d = gpu.Device.open()?
+    let output = d.allocate_zeroed[Cell](1)?
+    assert(output.len() == 1)
+}
+"#,
+    );
+    f.write("kernels/lib.vro", "pub struct Cell { v: u32 }\n");
+    f.reject(
+        "main.vro",
+        "allocate_zeroed[Cell]",
+        "does not implement Zeroable",
+    );
+    f.write(
+        "kernels/lib.vro",
+        "@derive(Zeroable)\npub struct Cell { v: u32 }\n",
+    );
+    ok(f.cli(&["check"]));
+    if METAL {
+        ok(f.cli(&["run"]));
+    }
+}
+
+#[test]
+fn refuses_before_launch_or_transfer_and_accepts_empty_partition() {
+    let f = Fixture::new(
+        r#"
+import std.gpu
+import std.compute.DeviceMutSpan
+
+kernel[gpu] fn reject_overflow(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[u8])
+    requires grid.groups().0 * 9223372036854775807 + 1 > 0
+{
+    for mut x in grid.partition(mut xs) { x = x.wrapping_add(1) }
+}
+
+kernel[gpu] fn bump(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[u8]) {
+    for mut x in grid.partition(mut xs) {
+        for step in 0..2 { x = x.wrapping_add(1) }
+    }
+}
+
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    let other = gpu.open()?
+    var data = d.allocate_filled[u8](3, 9)?
+    var empty = d.allocate_zeroed[u8](0)?
+    var xs = data.span_mut()
+    match d.submit(reject_overflow, gpu.linear(1), mut xs) {
+        Ok(h) => { h.wait()?; assert(false) },
+        Err(e) => assert(e == .Admission),
+    }
+    match d.submit(bump, gpu.linear(0), mut xs) {
+        Ok(h) => { h.wait()?; assert(false) },
+        Err(e) => assert(e == .Admission),
+    }
+    var none = empty.span_mut()
+    d.submit(bump, gpu.linear(0), mut none)?.wait()?
+    d.submit(bump, gpu.linear(5), mut xs)?.wait()?
+    var short = [4u8; 2]
+    match d.download_async(data.span(), mut short) {
+        Ok(h) => { h.wait()?; assert(false) },
+        Err(e) => { assert(e == .Admission); short[0] = 7 },
+    }
+    assert(short[0] == 7 and short[1] == 4)
+    var host = [0u8; 3]
+    match other.download_async(data.span(), mut host) {
+        Ok(h) => { h.wait()?; assert(false) },
+        Err(e) => assert(e == .Admission),
+    }
+    d.download_async(data.span(), mut host)?.wait()?
+    assert(host[0] == 11 and host[1] == 11 and host[2] == 11)
+}
+"#,
+        "",
+    );
+    ok(f.cli(&["check"]));
+    if METAL {
+        ok(f.cli(&["run"]));
+    }
+}
+
+#[test]
+fn masked_device_io_and_partition_tails_execute_natively() {
+    let f = Fixture::new(
+        r#"
+import std.gpu
+import std.compute.{DeviceSpan, DeviceMutSpan}
+import std.simd.{Simd, Mask}
+
+kernel[gpu] fn copy_masked(grid: gpu.Grid[1, 1], src: DeviceSpan[f32], mut dst: DeviceMutSpan[f32])
+    requires grid.groups().1 == 1
+{
+    let (bx, _) = grid.block().index()
+    let base = bx * 4
+    let mask = Mask[4].from([
+        base < src.len() and base < dst.len(),
+        false,
+        base + 2 < src.len() and base + 2 < dst.len(),
+        false,
+    ])
+    let value = src.masked_load[4](base, mask, Simd[f32, 4].splat(0.0))
+    dst.masked_store[4](base, mask, value * Simd[f32, 4].splat(2.0))
+}
+
+kernel[gpu] fn square(grid: gpu.Grid[1, 2], mut xs: DeviceMutSpan[f32]) {
+    for mut x in grid.partition(mut xs) { x = x * x }
+}
+
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var input = d.upload[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])?
+    var output = d.allocate_filled[f32](7, -1.0)?
+    var xs = input.span_mut()
+    assert(xs.len() == 7)
+    assert(xs.as_span().len() == 7)
+    # More elements than lanes: the final cyclic visits must not be omitted.
+    d.submit(square, gpu.tiled[1, 2]((3, 1)), mut xs)?.wait()?
+    var dst = output.span_mut()
+    d.submit(copy_masked, gpu.linear(2), input.span(), mut dst)?.wait()?
+    var host = [0.0f32; 7]
+    d.download_async(output.span(), mut host)?.wait()?
+    assert(host[0] == 2.0 and host[1] == -1.0 and host[2] == 18.0 and host[3] == -1.0)
+    assert(host[4] == 50.0 and host[5] == -1.0 and host[6] == 98.0)
+}
+"#,
+        "",
+    );
+    ok(f.cli(&["check"]));
+    if METAL {
+        ok(f.cli(&["run"]));
+    }
+}

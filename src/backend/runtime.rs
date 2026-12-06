@@ -10,6 +10,8 @@ use std::time::Instant;
 mod runtime_sched;
 mod runtime_text;
 mod runtime_sync;
+#[cfg(vero_gpu_runtime)]
+mod runtime_gpu;
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_instant_now_ns() -> u64 {

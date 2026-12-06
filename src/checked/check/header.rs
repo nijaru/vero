@@ -61,6 +61,7 @@ impl Checker<'_> {
                     | ast::FunctionFlavor::Const
                     | ast::FunctionFlavor::Unsafe
                     | ast::FunctionFlavor::ExternC
+                    | ast::FunctionFlavor::Kernel(_)
             )
         {
             return Err(unsupported(pending.decl.span, "function flavor"));
@@ -405,6 +406,9 @@ impl Checker<'_> {
         if checked.boundary.abi() == CallableAbi::C {
             let signature = ffi::function_signature(checked);
             ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
+        }
+        if let ast::FunctionFlavor::Kernel(profile) = &f.flavor {
+            self.gpu_header(pending.id, profile)?;
         }
         Ok(())
     }

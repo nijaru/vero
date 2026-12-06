@@ -133,8 +133,7 @@ pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependenc
         .flatten()
         .filter(|dep| {
             dep.role == DependencyRole::Provenance
-                || (matches!(dep.role, DependencyRole::Admission(_))
-                    && dep.component.starts_with(path))
+                || (dep.role.is_token() && dep.component.starts_with(path))
         })
         .filter_map(|dep| {
             let mut dep = dep.clone();
@@ -234,7 +233,9 @@ pub(super) fn input_paths(
     let mut paths = Vec::new();
     while let Some((path, ty)) = pending.pop() {
         match &ty {
-            Type::Struct(id, args) if program.structs[id.0].is_view => {
+            Type::Struct(id, args)
+                if program.structs[id.0].is_view && program.gpu.kind(&ty).is_none() =>
+            {
                 for (i, field) in program.structs[id.0].fields.iter().enumerate() {
                     let mut nested = path.clone();
                     nested.push(Part::Field(i));

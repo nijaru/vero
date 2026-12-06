@@ -9,6 +9,7 @@ mod analysis;
 mod annotate;
 mod expr;
 mod flow;
+mod gpu;
 mod loans;
 mod regions;
 mod scope;
@@ -59,6 +60,7 @@ enum LoanId {
 enum BackingOrigin {
     Known(Origin),
     Projection(LocalId),
+    GpuScope(usize),
     Temporary(FileId, u32, u32),
 }
 
@@ -77,6 +79,13 @@ enum DependencyRole {
     PatternSource,
     Alias,
     Admission(scope::Admission),
+    GpuTicket(ExprId),
+}
+
+impl DependencyRole {
+    fn is_token(self) -> bool {
+        matches!(self, Self::Admission(_) | Self::GpuTicket(_))
+    }
 }
 
 type Dependencies = BTreeSet<Dependency>;
@@ -86,6 +95,7 @@ struct State {
     values: BTreeMap<Slot, Dependencies>,
     moved: BTreeMap<Footprint, Span>,
     tasks: BTreeSet<scope::DrainLoan>,
+    gpu: BTreeSet<gpu::JobLoan>,
 }
 
 #[derive(Clone, Debug)]
@@ -129,11 +139,22 @@ enum Event {
         task: bool,
     },
     Spawn(scope::Spawn),
+    GpuAdmit {
+        out: Slot,
+        scope: usize,
+        inputs: Vec<Slot>,
+        span: Span,
+    },
+    GpuWait {
+        out: Slot,
+        handle: Slot,
+    },
     JoinTask {
         out: Slot,
         handle: Slot,
     },
     DrainScope(LocalId),
+    DrainGpu(usize, Span),
     Refine {
         source: Slot,
         place: Option<Footprint>,
@@ -198,6 +219,7 @@ enum Cleanup {
     Projection(LocalId, Vec<Slot>),
     GuardInput(ExprId),
     DrainScope(LocalId),
+    DrainGpu(usize, Span),
     EndCancelContext(ExprId),
 }
 
@@ -216,6 +238,8 @@ struct Builder<'a> {
     current: Option<Node>,
     cleanup: Vec<Vec<Cleanup>>,
     full_expressions: Vec<usize>,
+    gpu_scopes: Vec<usize>,
+    next_gpu_scope: usize,
     loops: BTreeMap<LoopId, LoopTargets>,
     exprs: BTreeMap<ExprId, InspectedExpr>,
     defers: BTreeMap<DeferId, CheckedExpr>,
@@ -427,6 +451,8 @@ impl<'a> Builder<'a> {
                     .collect(),
             ],
             full_expressions: Vec::new(),
+            gpu_scopes: Vec::new(),
+            next_gpu_scope: 0,
             loops: BTreeMap::new(),
             exprs: BTreeMap::new(),
             defers: BTreeMap::new(),
@@ -529,7 +555,12 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
     if ty.is_copy_in(program, env) {
         return false;
     }
-    if may_have_custom_drop(program, env, &ty) {
+    if program
+        .gpu
+        .kind(&ty)
+        .is_some_and(super::gpu::GpuType::owns_resource)
+        || may_have_custom_drop(program, env, &ty)
+    {
         return true;
     }
     let component = |ty: &Type| may_need_drop(program, env, ty);

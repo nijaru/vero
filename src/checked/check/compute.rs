@@ -202,6 +202,7 @@ impl Checker<'_> {
         let b = self.checked.builtins.compute;
         Some(match name {
             "Index" => Declaration::Index,
+            "DeviceSpan" | "DeviceMutSpan" | "Tile" => return self.resolve_gpu(name),
             "Tensor" => Declaration::Struct(b.tensor),
             "Target" => Declaration::Enum(b.target),
             "GpuTarget" => Declaration::Struct(b.gpu_target),

@@ -16,6 +16,9 @@ mod expr;
 mod ffi;
 #[path = "body/flow.rs"]
 mod flow;
+#[path = "body/gpu.rs"]
+mod gpu;
+pub(super) use gpu::gpu_admission;
 #[path = "body/method.rs"]
 mod method;
 #[path = "body/numeric.rs"]
@@ -142,7 +145,11 @@ pub(super) fn const_expression(
     source: &ast::Expr,
     hint: Option<&Type>,
 ) -> Result<CheckedExpr> {
-    let mut body = Body {
+    expression_body(checker, env).expr(source, hint)
+}
+
+fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'a, 'h> {
+    Body {
         checker,
         env,
         ret: Type::Void,
@@ -163,8 +170,7 @@ pub(super) fn const_expression(
         visit: None,
         visit_places: BTreeMap::new(),
         widen_index_at: None,
-    };
-    body.expr(source, hint)
+    }
 }
 
 #[derive(Clone)]

@@ -1,0 +1,579 @@
+//! The native GPU ABI. Generated code owns the typed values and their lexical
+//! loans; a ticket owns the command buffer and retires it exactly once.
+#[repr(C)]
+struct Argument {
+    buffer: *mut std::ffi::c_void,
+    scalar: *const u8,
+    extent: i64, // elements for a buffer; bytes for an inline scalar
+}
+
+const UNAVAILABLE: i32 = 0;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod platform {
+    use super::Argument;
+    use std::ffi::{CStr, c_char, c_void};
+    use std::ptr::{null, null_mut};
+
+    type Id = *mut c_void;
+    const ALLOCATION: i32 = 1;
+    const ADMISSION: i32 = 2;
+    const EXECUTION: i32 = 3;
+    const OK: i32 = -1;
+
+    unsafe extern "C" {
+        fn objc_msgSend();
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Id;
+        fn objc_retain(obj: Id) -> Id;
+        fn objc_release(obj: Id);
+        fn objc_autoreleasePoolPush() -> Id;
+        fn objc_autoreleasePoolPop(pool: Id);
+        fn MTLCreateSystemDefaultDevice() -> Id;
+    }
+
+    // Each invocation supplies the SDK's exact return and argument ABI. In
+    // particular MTLSize is a three-NSUInteger struct, not three arguments.
+    macro_rules! send {
+        ($obj:expr, $sel:literal, $ret:ty $(, $arg:expr => $typ:ty)*) => {{
+            let f: unsafe extern "C" fn(Id, Id $(, $typ)*) -> $ret =
+                std::mem::transmute(objc_msgSend as *const ());
+            f($obj, sel_registerName($sel.as_ptr()) $(, $arg)*)
+        }};
+    }
+
+    struct Object(Id);
+    impl Object {
+        fn new(id: Id) -> Option<Self> {
+            (!id.is_null()).then_some(Self(id))
+        }
+        fn get(&self) -> Id {
+            self.0
+        }
+    }
+    impl Drop for Object {
+        fn drop(&mut self) {
+            unsafe { objc_release(self.0) }
+        }
+    }
+    struct Pool(Id);
+    impl Pool {
+        fn enter() -> Self {
+            Self(unsafe { objc_autoreleasePoolPush() })
+        }
+    }
+    impl Drop for Pool {
+        fn drop(&mut self) {
+            unsafe { objc_autoreleasePoolPop(self.0) }
+        }
+    }
+
+    struct Device {
+        metal: Object,
+        queue: Object,
+    }
+    struct Buffer {
+        metal: Object,
+        queue: Object,
+        elements: i64,
+        stride: usize,
+    }
+    struct Readback {
+        staging: Object,
+        dst: *mut u8,
+        bytes: usize,
+    }
+    struct Completion {
+        command: Option<Object>,
+        readback: Option<Readback>,
+    }
+
+    impl Completion {
+        fn wait(&mut self) -> i32 {
+            if let Some(command) = self.command.take() {
+                let _pool = Pool::enter();
+                unsafe {
+                    send!(command.get(), c"waitUntilCompleted", ());
+                    // MTLCommandBufferStatusCompleted. Error is also terminal,
+                    // but cannot publish bytes from an unsuccessful readback.
+                    if send!(command.get(), c"status", usize) != 4 {
+                        return EXECUTION;
+                    }
+                    if let Some(readback) = self.readback.take() {
+                        let data = send!(readback.staging.get(), c"contents", *const u8);
+                        std::ptr::copy_nonoverlapping(data, readback.dst, readback.bytes);
+                    }
+                }
+            }
+            OK
+        }
+    }
+    impl Drop for Completion {
+        fn drop(&mut self) {
+            self.wait();
+        }
+    }
+
+    fn result<T>(result: Result<T, i32>, status: *mut i32) -> Id {
+        match result {
+            Ok(value) => {
+                unsafe { *status = OK };
+                Box::into_raw(Box::new(value)).cast()
+            }
+            Err(error) => {
+                unsafe { *status = error };
+                null_mut()
+            }
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+        let _pool = Pool::enter();
+        result(
+            (|| unsafe {
+                let metal =
+                    Object::new(MTLCreateSystemDefaultDevice()).ok_or(super::UNAVAILABLE)?;
+                let queue = Object::new(send!(metal.get(), c"newCommandQueue", Id))
+                    .ok_or(super::UNAVAILABLE)?;
+                Ok(Device { metal, queue })
+            })(),
+            status,
+        )
+    }
+
+    fn bytes(elements: i64, stride: usize) -> Option<usize> {
+        usize::try_from(elements)
+            .ok()?
+            .checked_mul(stride)
+            .filter(|n| *n <= isize::MAX as usize)
+    }
+
+    fn copy_capacity(bytes: usize) -> Option<usize> {
+        // Use aligned offsets and extents for Metal blits, even for u8 or
+        // odd-length u16 buffers. Padding never reaches a typed host value.
+        Some(bytes.checked_add(3)? & !3)
+    }
+
+    unsafe fn buffer(dev: &Device, count: usize) -> Result<Object, i32> {
+        let count = copy_capacity(count).ok_or(ALLOCATION)?;
+        unsafe {
+            if count > send!(dev.metal.get(), c"maxBufferLength", usize) {
+                return Err(ALLOCATION);
+            }
+            // Shared storage on Apple Silicon. Metal rejects zero-byte buffers;
+            // the descriptor still describes precisely zero logical elements.
+            Object::new(send!(dev.metal.get(), c"newBufferWithLength:options:", Id,
+                count.max(1) => usize, 0 => usize))
+            .ok_or(ALLOCATION)
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_buffer(
+        dev: Id,
+        elements: i64,
+        stride: usize,
+        initial: *const u8,
+        mode: i32,
+        status: *mut i32,
+    ) -> Id {
+        let _pool = Pool::enter();
+        result(
+            (|| unsafe {
+                let dev = &*dev.cast::<Device>();
+                let size = bytes(elements, stride).ok_or(ADMISSION)?;
+                let metal = buffer(dev, size)?;
+                let data = send!(metal.get(), c"contents", *mut u8);
+                if size != 0 {
+                    match mode {
+                        0 => data.write_bytes(0, size),
+                        1 => std::ptr::copy_nonoverlapping(initial, data, size),
+                        2 => {
+                            for i in 0..elements as usize {
+                                std::ptr::copy_nonoverlapping(
+                                    initial,
+                                    data.add(i * stride),
+                                    stride,
+                                );
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let queue = Object(objc_retain(dev.queue.get()));
+                Ok(Buffer {
+                    metal,
+                    queue,
+                    elements,
+                    stride,
+                })
+            })(),
+            status,
+        )
+    }
+
+    fn conforms(dev: &Device, buffer: &Buffer, extent: i64) -> bool {
+        dev.queue.get() == buffer.queue.get() && extent == buffer.elements
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_download(
+        dev: Id,
+        src: Id,
+        count: i64,
+        dst: *mut u8,
+        dst_len: i64,
+        status: *mut i32,
+    ) -> Id {
+        let _pool = Pool::enter();
+        result(
+            (|| unsafe {
+                let dev = &*dev.cast::<Device>();
+                let src = &*src.cast::<Buffer>();
+                if count != dst_len || !conforms(dev, src, count) {
+                    return Err(ADMISSION);
+                }
+                let size = bytes(count, src.stride).ok_or(ADMISSION)?;
+                if size == 0 {
+                    return Ok(Completion {
+                        command: None,
+                        readback: None,
+                    });
+                }
+                let staging = buffer(dev, size)?;
+                let capacity = copy_capacity(size).ok_or(ADMISSION)?;
+                let cmd = send!(dev.queue.get(), c"commandBuffer", Id);
+                if cmd.is_null() {
+                    return Err(ADMISSION);
+                }
+                let enc = send!(cmd, c"blitCommandEncoder", Id);
+                if enc.is_null() {
+                    return Err(ADMISSION);
+                }
+                send!(enc, c"copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:", (),
+                src.metal.get() => Id, 0 => usize, staging.get() => Id, 0 => usize, capacity => usize);
+                send!(enc, c"endEncoding", ());
+                let command = Object(objc_retain(cmd));
+                send!(cmd, c"commit", ());
+                Ok(Completion {
+                    command: Some(command),
+                    readback: Some(Readback {
+                        staging,
+                        dst,
+                        bytes: size,
+                    }),
+                })
+            })(),
+            status,
+        )
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size {
+        width: usize,
+        height: usize,
+        depth: usize,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_submit(
+        dev: Id,
+        gx: i64,
+        gy: i64,
+        rows: i64,
+        cols: i64,
+        raw_args: *const Argument,
+        count: usize,
+        source: *const u8,
+        source_len: usize,
+        predicate: *const u8,
+        predicate_len: usize,
+        partitioned: u64,
+        status: *mut i32,
+    ) -> Id {
+        let _pool = Pool::enter();
+        result(
+            (|| unsafe {
+                let dev = &*dev.cast::<Device>();
+                let args = std::slice::from_raw_parts(raw_args, count);
+                let group = Size {
+                    width: usize::try_from(gx).map_err(|_| ADMISSION)?,
+                    height: usize::try_from(gy).map_err(|_| ADMISSION)?,
+                    depth: 1,
+                };
+                let block = Size {
+                    width: usize::try_from(cols).map_err(|_| ADMISSION)?,
+                    height: usize::try_from(rows).map_err(|_| ADMISSION)?,
+                    depth: 1,
+                };
+                let threads = block
+                    .height
+                    .checked_mul(block.width)
+                    .filter(|n| *n > 0)
+                    .ok_or(ADMISSION)?;
+                let limit = send!(dev.metal.get(), c"maxThreadsPerThreadgroup", Size);
+                if group.width > u32::MAX as usize
+                    || group.height > u32::MAX as usize
+                    || block.width > limit.width
+                    || block.height > limit.height
+                    || count > 30
+                {
+                    return Err(ADMISSION);
+                }
+                let lanes = group
+                    .width
+                    .checked_mul(group.height)
+                    .and_then(|n| n.checked_mul(threads))
+                    .filter(|n| *n <= i64::MAX as usize)
+                    .ok_or(ADMISSION)?;
+                let mut lengths = [0_i64; 31];
+                for (i, a) in args.iter().enumerate() {
+                    if !a.buffer.is_null() {
+                        if !conforms(dev, &*a.buffer.cast::<Buffer>(), a.extent) {
+                            return Err(ADMISSION);
+                        }
+                        if lanes == 0 && a.extent != 0 && (partitioned & (1 << i)) != 0 {
+                            return Err(ADMISSION);
+                        }
+                        lengths[i] = a.extent;
+                    } else if !(1..=4096).contains(&a.extent) {
+                        return Err(ADMISSION);
+                    }
+                }
+                let mut predicate = std::slice::from_raw_parts(predicate, predicate_len);
+                if evaluate(&mut predicate, [gx, gy], &lengths, true, 0) != Some(1)
+                    || !predicate.is_empty()
+                {
+                    return Err(ADMISSION);
+                }
+                // Empty (but admitted) work executes no threads.
+                if lanes == 0 {
+                    return Ok(Completion {
+                        command: None,
+                        readback: None,
+                    });
+                }
+
+                let string = objc_getClass(c"NSString".as_ptr());
+                let src = send!(string, c"alloc", Id);
+                let Some(src) = Object::new(send!(src, c"initWithBytes:length:encoding:", Id,
+                    source => *const u8, source_len => usize, 4 => usize))
+                else {
+                    return Err(ADMISSION);
+                };
+                let opts = Object::new(send!(
+                    objc_getClass(c"MTLCompileOptions".as_ptr()),
+                    c"new",
+                    Id
+                ))
+                .ok_or(ADMISSION)?;
+                send!(opts.get(), c"setFastMathEnabled:", (), false => bool);
+                if send!(opts.get(), c"respondsToSelector:", bool, sel_registerName(c"setMathMode:".as_ptr()) => Id)
+                {
+                    send!(opts.get(), c"setMathMode:", (), 0 => isize); // MTLMathModeSafe
+                    send!(opts.get(), c"setMathFloatingPointFunctions:", (), 1 => isize); // Precise
+                }
+                let mut error = null_mut();
+                let lib = Object::new(
+                    send!(dev.metal.get(), c"newLibraryWithSource:options:error:", Id,
+                src.get() => Id, opts.get() => Id, &mut error => *mut Id),
+                )
+                .ok_or_else(|| metal_error(error))?;
+                let name = send!(string, c"stringWithUTF8String:", Id, c"vero_kernel".as_ptr() => *const c_char);
+                let fun = Object::new(send!(lib.get(), c"newFunctionWithName:", Id, name => Id))
+                    .ok_or(ADMISSION)?;
+                let pipe = Object::new(
+                    send!(dev.metal.get(), c"newComputePipelineStateWithFunction:error:", Id,
+                fun.get() => Id, &mut error => *mut Id),
+                )
+                .ok_or_else(|| metal_error(error))?;
+                if threads > send!(pipe.get(), c"maxTotalThreadsPerThreadgroup", usize) {
+                    return Err(ADMISSION);
+                }
+                let cmd = send!(dev.queue.get(), c"commandBuffer", Id);
+                if cmd.is_null() {
+                    return Err(ADMISSION);
+                }
+                let enc = send!(cmd, c"computeCommandEncoder", Id);
+                if enc.is_null() {
+                    return Err(ADMISSION);
+                }
+                send!(enc, c"setComputePipelineState:", (), pipe.get() => Id);
+                send!(enc, c"setBytes:length:atIndex:", (), lengths.as_ptr().cast() => *const u8, (count.max(1)*8) => usize, 0 => usize);
+                for (i, a) in args.iter().enumerate() {
+                    if a.buffer.is_null() {
+                        send!(enc, c"setBytes:length:atIndex:", (), a.scalar => *const u8, a.extent as usize => usize, i + 1 => usize);
+                    } else {
+                        let buf = &*a.buffer.cast::<Buffer>();
+                        send!(enc, c"setBuffer:offset:atIndex:", (), buf.metal.get() => Id, 0 => usize, i + 1 => usize);
+                    }
+                }
+                send!(enc, c"dispatchThreadgroups:threadsPerThreadgroup:", (), group => Size, block => Size);
+                send!(enc, c"endEncoding", ());
+                let command = Object(objc_retain(cmd));
+                send!(cmd, c"commit", ());
+                Ok(Completion {
+                    command: Some(command),
+                    readback: None,
+                })
+            })(),
+            status,
+        )
+    }
+
+    unsafe fn metal_error(error: Id) -> i32 {
+        if !error.is_null() && std::env::var_os("VERO_METAL_DIAGNOSTICS").is_some() {
+            unsafe {
+                let desc = send!(error, c"localizedDescription", Id);
+                let utf = send!(desc, c"UTF8String", *const c_char);
+                if utf != null() {
+                    eprintln!("Metal: {}", CStr::from_ptr(utf).to_string_lossy());
+                }
+            }
+        }
+        ADMISSION
+    }
+
+    // Prefix encoding of the checked admission tree. Inactive operands are
+    // traversed without doing checked arithmetic, preserving short circuit.
+    fn evaluate(
+        code: &mut &[u8],
+        groups: [i64; 2],
+        lengths: &[i64],
+        active: bool,
+        depth: usize,
+    ) -> Option<i64> {
+        if depth > 128 {
+            return None;
+        }
+        let (&op, rest) = code.split_first()?;
+        *code = rest;
+        let child = |code: &mut &[u8], active| evaluate(code, groups, lengths, active, depth + 1);
+        match op {
+            0 => {
+                let (bytes, rest) = code.split_first_chunk::<8>()?;
+                *code = rest;
+                Some(i64::from_le_bytes(*bytes))
+            }
+            1 | 2 => Some(groups[(op - 1) as usize]),
+            3 => {
+                let (&i, rest) = code.split_first()?;
+                *code = rest;
+                lengths.get(i as usize).copied()
+            }
+            4 => Some((child(code, active)? == 0).into()),
+            5..=17 => {
+                let a = child(code, active)?;
+                let b = child(
+                    code,
+                    active && !((op == 16 && a == 0) || (op == 17 && a != 0)),
+                )?;
+                if !active {
+                    return Some(0);
+                }
+                match op {
+                    5 => a.checked_add(b),
+                    6 => a.checked_sub(b),
+                    7 => a.checked_mul(b),
+                    8 => a.checked_div(b),
+                    9 => a.checked_rem(b),
+                    10 => Some((a == b).into()),
+                    11 => Some((a != b).into()),
+                    12 => Some((a < b).into()),
+                    13 => Some((a <= b).into()),
+                    14 => Some((a > b).into()),
+                    15 => Some((a >= b).into()),
+                    16 => Some((a != 0 && b != 0).into()),
+                    17 => Some((a != 0 || b != 0).into()),
+                    _ => unreachable!(),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_wait(value: Id) -> i32 {
+        let mut ticket = unsafe { Box::from_raw(value.cast::<Completion>()) };
+        ticket.wait()
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_drop(value: Id, kind: i32) {
+        if value.is_null() {
+            return;
+        }
+        unsafe {
+            match kind {
+                0 => drop(Box::from_raw(value.cast::<Device>())),
+                1 => drop(Box::from_raw(value.cast::<Buffer>())),
+                2 => drop(Box::from_raw(value.cast::<Completion>())),
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+mod platform {
+    use super::Argument;
+    use std::ffi::c_void;
+    type Id = *mut c_void;
+
+    unsafe fn unavailable(status: *mut i32) -> Id {
+        unsafe { *status = super::UNAVAILABLE };
+        std::ptr::null_mut()
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+        unsafe { unavailable(status) }
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_buffer(
+        _: Id,
+        _: i64,
+        _: usize,
+        _: *const u8,
+        _: i32,
+        status: *mut i32,
+    ) -> Id {
+        unsafe { unavailable(status) }
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_download(
+        _: Id,
+        _: Id,
+        _: i64,
+        _: *mut u8,
+        _: i64,
+        status: *mut i32,
+    ) -> Id {
+        unsafe { unavailable(status) }
+    }
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_gpu_submit(
+        _: Id,
+        _: i64,
+        _: i64,
+        _: i64,
+        _: i64,
+        _: *const Argument,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: u64,
+        status: *mut i32,
+    ) -> Id {
+        unsafe { unavailable(status) }
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_gpu_wait(_: Id) -> i32 {
+        super::UNAVAILABLE
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_gpu_drop(_: Id, _: i32) {}
+}

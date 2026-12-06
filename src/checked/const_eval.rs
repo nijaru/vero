@@ -106,6 +106,16 @@ impl CheckedProgram {
                 ));
             }
         }
+        if let Some((kind, args)) = self.gpu.descriptor(ty) {
+            for dim in kind
+                .dimensions(args)
+                .iter()
+                .filter(|dim| !dim.has_generic())
+            {
+                let value = self.eval_const_type(dim, span)?;
+                super::check::gpu_decl::dimension(&value, span)?;
+            }
+        }
         let mut result = Ok(());
         ty.map_children(|child| {
             if result.is_ok() {

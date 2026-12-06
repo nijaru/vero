@@ -6,7 +6,7 @@
 
 use crate::checked::types::find_matching_impl;
 use crate::checked::{
-    Acquisition, BinaryOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
+    Acquisition, BinaryOp, BuiltinOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
     CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
     CheckedField, CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
     CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
@@ -62,6 +62,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             partial_initializations: program.partial_initializations.clone(),
             proven_indexes: program.proven_indexes.clone(),
             builtins: Builtins::default(),
+            gpu: Default::default(),
         },
         drop_hooks: BTreeMap::new(),
         vtables: Vec::new(),
@@ -423,6 +424,19 @@ impl Specializer<'_> {
             })
             .collect();
         self.out.structs[mono_id.0].fields = fields;
+        if let Some((kind, _)) = self.src.gpu.types.get(&id) {
+            let args = src_args
+                .iter()
+                .map(|arg| {
+                    if matches!(arg, Type::Const(_)) {
+                        arg.clone()
+                    } else {
+                        self.mono_type(arg)
+                    }
+                })
+                .collect();
+            self.out.gpu.types.insert(mono_id, (*kind, args));
+        }
         self.register_drop_hook(
             Type::Struct(id, src_args.to_vec()),
             Type::Struct(mono_id, vec![]),
@@ -566,6 +580,12 @@ impl Specializer<'_> {
         let orig = key.function;
         let src_subst = &key.type_args;
         let f = &self.src.functions[orig.0];
+        if let Some(kernel) = self.src.gpu.kernels.get(&orig) {
+            self.out.gpu.kernels.insert(mono_id, kernel.clone());
+        }
+        if self.src.gpu.device_functions.contains(&orig) {
+            self.out.gpu.device_functions.insert(mono_id);
+        }
         let limit = if depth > MAX_SPECIALIZATION_DEPTH {
             Some(format!(
                 "{MAX_SPECIALIZATION_DEPTH} generic instances on one discovery path"

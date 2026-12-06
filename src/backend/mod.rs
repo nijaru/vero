@@ -3,6 +3,7 @@ mod erasure_tests;
 mod layout;
 #[cfg(test)]
 mod map_tests;
+mod metal;
 mod mlir;
 #[cfg(test)]
 mod pool_tests;
@@ -139,6 +140,10 @@ fn load_cached_runtime(cache_dir: &Path) -> Option<(RuntimeDir, String, String, 
 }
 
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
+    prepare_runtime_for_target(source, false)
+}
+
+fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String> {
     if !cfg!(all(
         target_pointer_width = "64",
         any(target_os = "macos", target_os = "linux"),
@@ -149,6 +154,7 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     let sched_source = include_str!("runtime_sched.rs");
     let sync_source = include_str!("runtime_sync.rs");
     let text_source = include_str!("runtime_text.rs");
+    let gpu_source = include_str!("runtime_gpu.rs");
     let rustc_bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let rustc_version = Command::new(&rustc_bin)
         .arg("--version")
@@ -157,8 +163,9 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         .filter(|o| o.status.success())
         .map(|o| o.stdout)
         .unwrap_or_default();
-    // Hash all runtime sources, including the hosted text and file ABI.
+    // Hash all runtime sources, including the hosted text, file, and GPU ABI.
     // Length-prefix each input so source boundaries are part of the key.
+    let gpu_flag = [u8::from(gpu)];
     let mut hash_input = Vec::new();
     for input in [
         rustc_version.as_slice(),
@@ -166,6 +173,8 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         sched_source.as_bytes(),
         sync_source.as_bytes(),
         text_source.as_bytes(),
+        gpu_flag.as_slice(),
+        gpu_source.as_bytes(),
     ] {
         hash_input.extend_from_slice(&(input.len() as u64).to_le_bytes());
         hash_input.extend_from_slice(input);
@@ -198,7 +207,11 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     write(&directory.path().join("runtime_sched.rs"), sched_source)?;
     write(&directory.path().join("runtime_sync.rs"), sync_source)?;
     write(&directory.path().join("runtime_text.rs"), text_source)?;
+    write(&directory.path().join("runtime_gpu.rs"), gpu_source)?;
     let mut rustc = Command::new(&rustc_bin);
+    if gpu {
+        rustc.args(["--cfg", "vero_gpu_runtime"]);
+    }
     let runtime = rustc
         .args([
             "--edition=2024",
@@ -233,6 +246,11 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     let triple = llvm_header(&runtime_text, "target triple")?;
     validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
+    let native_libraries = if gpu && cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        format!("{native_libraries} -framework Metal -framework Foundation -lobjc")
+    } else {
+        native_libraries.to_owned()
+    };
     let meta = format!("{triple}\n{data_layout}\n{native_libraries}\n");
     let _ = write(&directory.path().join("meta.txt"), &meta);
     let stored = if let Some(lease) = cache_lease(directory.path())
@@ -254,7 +272,7 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         tools: tools?,
         triple: triple.into(),
         data_layout: data_layout.into(),
-        native_libraries: native_libraries.into(),
+        native_libraries,
     })
 }
 
@@ -536,7 +554,14 @@ fn native(
     directory: &Path,
 ) -> DiagnosticResult<PathBuf> {
     let mono = crate::lower::specialize(program)?;
-    let runtime = prepare_runtime(include_str!("runtime.rs")).map_err(native_error)?;
+    let gpu = mono
+        .checked
+        .gpu
+        .types
+        .values()
+        .any(|(kind, _)| kind.owns_resource());
+    let runtime =
+        prepare_runtime_for_target(include_str!("runtime.rs"), gpu).map_err(native_error)?;
     let library = matches!(entry, mlir::Entry::Library);
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {

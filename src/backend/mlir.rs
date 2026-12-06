@@ -13,6 +13,7 @@ mod expr;
 mod ffi;
 mod float;
 mod flow;
+mod gpu;
 mod hash;
 mod io;
 mod list;
@@ -75,7 +76,7 @@ pub(super) fn lower_with_ffi(
         drop_hooks: &native.drop_hooks,
         drop_ids: BTreeMap::new(),
         drop_worklist: Vec::new(),
-        unsupported_drop: None,
+        lowering_error: None,
         sources,
         globals: BTreeMap::new(),
         functions: String::new(),
@@ -92,9 +93,13 @@ pub(super) fn lower_with_ffi(
         time_runtime: false,
         uses_pool_identity: false,
         io_runtime: false,
+        gpu_runtime: false,
         ffi: ffi::Foreign::default(),
     };
     for (index, function) in program.functions.iter().enumerate() {
+        if program.gpu.device_functions.contains(&FnId(index)) {
+            continue;
+        }
         use crate::checked::FunctionBoundary;
         match function.boundary {
             FunctionBoundary::CImport => continue,
@@ -124,7 +129,7 @@ pub(super) fn lower_with_ffi(
     let mut erasure_globals = String::new();
     module.emit_vtables(&native.vtables, &mut erasure_globals);
     module.emit_drop_glue();
-    if let Some(diagnostic) = module.unsupported_drop {
+    if let Some(diagnostic) = module.lowering_error {
         return Err(diagnostic);
     }
     if module.oversized.get() {
@@ -168,6 +173,9 @@ pub(super) fn lower_with_ffi(
     }
     if module.io_runtime {
         text.push_str(io::DECLARATIONS);
+    }
+    if module.gpu_runtime {
+        text.push_str(gpu::RUNTIME);
     }
     if module.sync_runtime {
         text.push_str(sync::RUNTIME);
@@ -220,7 +228,7 @@ struct Module<'p> {
     drop_hooks: &'p BTreeMap<Type, FnId>,
     drop_ids: BTreeMap<Type, Option<usize>>,
     drop_worklist: Vec<Type>,
-    unsupported_drop: Option<Diagnostic>,
+    lowering_error: Option<Diagnostic>,
     sources: &'p SourceMap,
     globals: BTreeMap<Vec<u8>, usize>,
     functions: String,
@@ -237,6 +245,7 @@ struct Module<'p> {
     time_runtime: bool,
     uses_pool_identity: bool,
     io_runtime: bool,
+    gpu_runtime: bool,
     ffi: ffi::Foreign,
 }
 

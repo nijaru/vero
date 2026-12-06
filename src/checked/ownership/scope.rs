@@ -344,10 +344,7 @@ pub(super) fn invalidate_admissions(
     values: &mut Dependencies,
     path: &[Part],
 ) {
-    values.retain(|dep| {
-        !matches!(dep.role, DependencyRole::Admission(_))
-            || !paths_overlap(program, &dep.component, path)
-    });
+    values.retain(|dep| !dep.role.is_token() || !paths_overlap(program, &dep.component, path));
 }
 
 // Loan sets are may facts (union). A Result proves a refusal only if it
@@ -360,18 +357,14 @@ pub(super) fn merge_values(
     for (slot, deps) in prior.iter_mut() {
         let other = incoming.remove(slot).unwrap_or_default();
         let len = deps.len();
-        deps.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)) || other.contains(dep));
+        deps.retain(|dep| !dep.role.is_token() || other.contains(dep));
         changed |= deps.len() != len;
         let len = deps.len();
-        deps.extend(
-            other
-                .into_iter()
-                .filter(|dep| !matches!(dep.role, DependencyRole::Admission(_))),
-        );
+        deps.extend(other.into_iter().filter(|dep| !dep.role.is_token()));
         changed |= deps.len() != len;
     }
     for (slot, mut deps) in incoming {
-        deps.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)));
+        deps.retain(|dep| !dep.role.is_token());
         if !deps.is_empty() {
             prior.insert(slot, deps);
             changed = true;

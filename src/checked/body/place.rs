@@ -292,6 +292,24 @@ impl Body<'_, '_> {
         for part in &place.projections {
             ty = match (part, self.normalize(&ty)) {
                 (Projection::BoxPayload, Type::Box(elem)) => *elem,
+                (Projection::Index(_), ty) if self.program().gpu.descriptor(&ty).is_some() => {
+                    use super::super::gpu::GpuType;
+                    let (kind, args) = self.program().gpu.descriptor(&ty).unwrap();
+                    writable &= kind == GpuType::MutSpan;
+                    if kind == GpuType::Tile {
+                        let id = self
+                            .program()
+                            .gpu
+                            .types
+                            .iter()
+                            .find(|(_, (k, _))| *k == GpuType::TileRow)
+                            .unwrap()
+                            .0;
+                        Type::Struct(*id, vec![args[0].clone(), args[2].clone()])
+                    } else {
+                        args[0].clone()
+                    }
+                }
                 (Projection::Index(_), Type::Span(elem)) => {
                     writable = false;
                     *elem

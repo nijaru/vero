@@ -503,14 +503,17 @@ fn declaration(
             let facts = transfer::facts(program, g, &function.call_type());
             let is_const = program.const_functions.contains(&id);
             let portable = program.portable_functions.contains(&id);
-            let flavor = if is_const {
+            let kernel = program.gpu.kernels.get(&id);
+            let flavor = if kernel.is_some() {
+                "kernel[gpu] fn"
+            } else if is_const {
                 "const fn"
             } else if portable {
                 "portable fn"
             } else {
                 function.boundary.abi().prefix()
             };
-            json!({
+            let mut interface = json!({
                 "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable,
                 "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
                 "unsafe": function.boundary != FunctionBoundary::Safe,
@@ -521,7 +524,14 @@ fn declaration(
                 "return_markers": {"transfer": facts.transfer, "zeroable": facts.zeroable},
                 "from": from, "from_params": function.from_params, "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
-            })
+            });
+            if let Some(k) = kernel {
+                interface["kernel"] =
+                    json!({"target": "gpu", "shape": k.shape, "requires": k.requires});
+            } else if program.gpu.device_functions.contains(&id) {
+                interface["device_only"] = json!(true);
+            }
+            interface
         }
         Declaration::Struct(id) => {
             let item = &program.structs[id.0];

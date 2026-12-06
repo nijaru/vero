@@ -1,0 +1,119 @@
+//! Checked GPU descriptors and launch metadata, shared by checking and lowering.
+use super::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum GpuType {
+    Device,
+    Buffer,
+    Span,
+    MutSpan,
+    Launch,
+    Grid,
+    Block,
+    Tile,
+    TileRow,
+    Partition,
+    Completion,
+}
+
+impl GpuType {
+    pub(crate) fn dimensions(self, args: &[Type]) -> &[Type] {
+        match self {
+            Self::Grid | Self::Block | Self::Launch => args,
+            Self::Tile | Self::TileRow => &args[1..],
+            _ => &[],
+        }
+    }
+
+    pub(crate) fn owns_resource(self) -> bool {
+        matches!(self, Self::Device | Self::Buffer | Self::Completion)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct GpuProgram {
+    pub types: BTreeMap<StructId, (GpuType, Vec<Type>)>,
+    pub kernels: BTreeMap<FnId, Kernel>,
+    pub device_functions: std::collections::BTreeSet<FnId>,
+}
+
+impl GpuProgram {
+    pub fn kind(&self, ty: &Type) -> Option<GpuType> {
+        self.descriptor(ty).map(|(kind, _)| kind)
+    }
+
+    pub fn descriptor<'a>(&'a self, ty: &'a Type) -> Option<(GpuType, &'a [Type])> {
+        let Type::Struct(id, args) = ty else {
+            return None;
+        };
+        let (kind, concrete) = self.types.get(id)?;
+        Some((*kind, if args.is_empty() { concrete } else { args }))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Kernel {
+    pub shape: [i64; 2],
+    pub requires: Option<Admission>,
+    pub partitioned: Vec<usize>,
+}
+
+/// Only expressions that can be evaluated on the host before dispatch.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub(crate) enum Admission {
+    Integer(i64),
+    Bool(bool),
+    Groups(usize),
+    Length(usize),
+    Binary {
+        op: BinaryOp,
+        left: Box<Self>,
+        right: Box<Self>,
+    },
+    Not(Box<Self>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuOp {
+    Open,
+    Linear,
+    Tiled,
+    Upload,
+    Zeroed,
+    Filled,
+    Span,
+    SpanMut,
+    AsSpan,
+    Len,
+    Download,
+    Wait,
+    Submit(FnId),
+    Groups,
+    Block,
+    Index,
+    Lane,
+    Tabulate(Option<FnId>),
+    Sync,
+    Partition,
+    MaskedLoad,
+    MaskedStore,
+}
+
+impl GpuOp {
+    pub(crate) fn device_only(self) -> bool {
+        matches!(
+            self,
+            Self::Groups
+                | Self::Block
+                | Self::Index
+                | Self::Lane
+                | Self::Tabulate(_)
+                | Self::Sync
+                | Self::Partition
+                | Self::MaskedLoad
+                | Self::MaskedStore
+        )
+    }
+}

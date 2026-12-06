@@ -120,6 +120,28 @@ impl Analyzer<'_> {
                 state.values.insert(*out, values);
             }
             Event::Spawn(spawn) => self.admit_task(state, spawn, validate)?,
+            Event::GpuAdmit {
+                out,
+                scope,
+                inputs,
+                span,
+            } => gpu::admit(state, *out, *scope, inputs, *span, validate)?,
+            Event::DrainGpu(scope, span) => {
+                if validate
+                    && self.live[node]
+                        .iter()
+                        .flat_map(|slot| state.values.get(slot).into_iter().flatten())
+                        .any(|dep| dep.origin == BackingOrigin::GpuScope(*scope))
+                {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "GPU completion cannot outlive its lexical admission scope",
+                    )
+                    .at(*span));
+                }
+                state.gpu.retain(|job| job.scope != *scope);
+            }
+            Event::GpuWait { out, handle } => gpu::wait(state, *out, *handle),
             Event::JoinTask { out, handle } => scope::join_task(state, *out, *handle),
             Event::DrainScope(registrar) => self.drain_scope(node, state, *registrar, validate)?,
             Event::Refine {
@@ -129,6 +151,7 @@ impl Analyzer<'_> {
                 matches,
             } => {
                 scope::refine_admission(state, *source, place.as_ref(), *tag, *matches);
+                gpu::refine(state, *source, place.as_ref(), *tag, *matches);
                 if let Some(values) = state.values.get_mut(source) {
                     refine_variant(values, &[], *tag, *matches);
                 }
@@ -427,7 +450,7 @@ impl Analyzer<'_> {
                     }
                 }
                 if let Some(places) = invalidated {
-                    values.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)));
+                    values.retain(|dep| !dep.role.is_token());
                     for place in places {
                         if let Some(values) = state.values.get_mut(&Slot::Local(place.root)) {
                             scope::invalidate_admissions(self.program, values, &place.path);
@@ -518,7 +541,7 @@ impl Analyzer<'_> {
                     let values = state.values.entry(slot).or_default();
                     values.retain(|dep| match dep.role {
                         DependencyRole::Alias => true,
-                        DependencyRole::Admission(_) => {
+                        DependencyRole::Admission(_) | DependencyRole::GpuTicket(_) => {
                             !paths_overlap(self.program, &dep.component, &place.path)
                         }
                         _ => {
@@ -526,7 +549,7 @@ impl Analyzer<'_> {
                         }
                     });
                     values.extend(incoming.into_iter().filter_map(|mut dep| {
-                        if matches!(dep.role, DependencyRole::Admission(_))
+                        if dep.role.is_token()
                             && (*alias || place.path.contains(&Part::Index(None)))
                         {
                             return None;
@@ -549,11 +572,11 @@ impl Analyzer<'_> {
                         } else {
                             let target = state.values.entry(Slot::Local(actual.root)).or_default();
                             target.retain(|dep| {
-                                !matches!(dep.role, DependencyRole::Admission(_))
+                                !dep.role.is_token()
                                     || !paths_overlap(self.program, &dep.component, &actual.path)
                             });
                             for dep in &incoming {
-                                if matches!(dep.role, DependencyRole::Admission(_)) {
+                                if dep.role.is_token() {
                                     continue;
                                 }
                                 let mut forwarded = dep.clone();
@@ -567,6 +590,9 @@ impl Analyzer<'_> {
                 }
             }
             Event::EndLocal(id) => {
+                // Live ticket provenance still rejects escaping past its backing.
+                // An abandoned ticket has already drained in lexical cleanup.
+                state.gpu.retain(|job| job.loan.backing.root != *id);
                 if validate {
                     self.conflict(
                         node,
@@ -586,12 +612,19 @@ impl Analyzer<'_> {
             Event::Exit { payload, span } if validate => {
                 if let Some(payload) = payload {
                     for dep in state.values.get(payload).into_iter().flatten() {
-                        if matches!(dep.role, DependencyRole::Admission(_)) {
+                        if dep.role.is_token() {
                             continue;
                         }
                         let cause = match dep.origin {
                             BackingOrigin::Projection(local) => {
                                 return Err(self.projection_escape(*span, local));
+                            }
+                            BackingOrigin::GpuScope(_) => {
+                                return Err(Diagnostic::invalid(
+                                    "V1005",
+                                    "GPU completion cannot escape its lexical admission scope",
+                                )
+                                .at(*span));
                             }
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(index))
@@ -846,6 +879,23 @@ impl Analyzer<'_> {
             .filter_map(|slot| state.values.get(slot))
             .flatten()
             .filter_map(|dep| dep.loan.as_ref());
+        for job in &state.gpu {
+            if (exclusive || job.loan.exclusive)
+                && overlaps(self.program, actual, &job.loan.backing)
+            {
+                let (file, start, end) = job.loan.span;
+                let mut error = Diagnostic::invalid(
+                    "V1004",
+                    "access conflicts with a GPU loan protected through completion",
+                )
+                .at(site);
+                error.related.push((
+                    Span { file, start, end },
+                    "GPU backing borrowed here".into(),
+                ));
+                return Err(error);
+            }
+        }
         for active in live.chain(state.tasks.iter().map(|task| &task.loan)) {
             if (exclusive || active.exclusive)
                 && !authority.contains(&active.id)
@@ -875,6 +925,8 @@ impl Event {
             | Self::CallResult { out, .. }
             | Self::Environment { out, .. }
             | Self::JoinTask { out, .. }
+            | Self::GpuAdmit { out, .. }
+            | Self::GpuWait { out, .. }
             | Self::Spawn(scope::Spawn { out, .. }) => Some(*out),
             Self::Assign {
                 place,
@@ -896,7 +948,8 @@ impl Event {
                 captures.iter().map(|(slot, _, _)| *slot).collect()
             }
             Self::Spawn(spawn) => spawn.uses(),
-            Self::JoinTask { handle, .. } => vec![*handle],
+            Self::JoinTask { handle, .. } | Self::GpuWait { handle, .. } => vec![*handle],
+            Self::GpuAdmit { inputs, .. } => inputs.clone(),
             Self::Access { access, .. } => vec![Slot::Local(access.place.root)],
             Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
@@ -967,6 +1020,9 @@ impl State {
         let len = self.tasks.len();
         self.tasks.extend(other.tasks);
         changed |= self.tasks.len() != len;
+        let len = self.gpu.len();
+        self.gpu.extend(other.gpu);
+        changed |= self.gpu.len() != len;
         for (place, site) in other.moved {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.moved.entry(place) {
                 entry.insert(site);

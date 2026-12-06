@@ -132,8 +132,8 @@ impl Checker<'_> {
 }
 
 /// Effects are computed on checked bodies, including deferred expressions and
-/// accessor activations. Implicit destruction is non-suspending by construction:
-/// all user Drop hooks are validated below and native drop glue does not park.
+/// accessor activations. GPU admissions can wait directly or at lexical
+/// retirement; either route disqualifies a non-suspending Drop hook.
 pub(super) fn check_suspension(program: &mut CheckedProgram) -> Result<()> {
     let mut callers = vec![vec![]; program.functions.len()];
     let mut pending = Vec::new();
@@ -471,6 +471,11 @@ impl Calls<'_> {
                     }
                     CallTarget::Builtin(
                         BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
+                        | BuiltinOp::Gpu(
+                            crate::checked::gpu::GpuOp::Wait
+                            | crate::checked::gpu::GpuOp::Submit(_)
+                            | crate::checked::gpu::GpuOp::Download,
+                        )
                         | BuiltinOp::TaskJoin
                         | BuiltinOp::Sync(SyncOp::Hosted(
                             HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,

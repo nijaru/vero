@@ -15,8 +15,12 @@ impl Builder<'_> {
         block: &mut CheckedBlock,
         out: Option<Slot>,
         root: Option<Exit>,
-        entries: Vec<Cleanup>,
+        mut entries: Vec<Cleanup>,
     ) {
+        let scope = self.next_gpu_scope;
+        self.next_gpu_scope += 1;
+        self.gpu_scopes.push(scope);
+        entries.insert(0, Cleanup::DrainGpu(scope, block.span));
         self.cleanup.push(entries);
         for stmt in &mut block.statements {
             match stmt {
@@ -99,6 +103,7 @@ impl Builder<'_> {
             self.emit(Event::Use(vec![protected]));
         }
         self.cleanup.pop();
+        self.gpu_scopes.pop();
     }
 
     pub(super) fn run_cleanup(&mut self, depth: usize, protect: bool) -> Vec<CleanupStep> {
@@ -146,6 +151,9 @@ impl Builder<'_> {
                     self.emit(Event::DrainScope(local));
                     self.emit(Event::EndLocal(local));
                     plan.push(CleanupStep::DrainScope(local));
+                }
+                Cleanup::DrainGpu(scope, span) => {
+                    self.emit(Event::DrainGpu(scope, span));
                 }
                 Cleanup::EndCancelContext(id) => plan.push(CleanupStep::EndCancelContext(id)),
                 Cleanup::Projection(local, arguments) => {

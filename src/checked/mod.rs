@@ -3,6 +3,7 @@
 mod check;
 mod const_eval;
 mod const_expr;
+pub(crate) mod gpu;
 pub mod inspect;
 mod ownership;
 mod regions;
@@ -156,6 +157,7 @@ pub struct CheckedProgram {
     /// Array index operands proved in bounds by checking, not by lowering.
     pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
+    pub(crate) gpu: gpu::GpuProgram,
 }
 
 #[derive(Clone, Debug)]
@@ -1012,6 +1014,7 @@ pub enum TextOp {
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
     Compute(ComputeOp),
+    Gpu(gpu::GpuOp),
     IndexTryFrom,
     IndexWiden,
     Simd(SimdOp),
@@ -1220,7 +1223,8 @@ pub enum HashPlan {
     Array(FnId),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BinaryOp {
     Add,
     Sub,

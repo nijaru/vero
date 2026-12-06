@@ -31,10 +31,16 @@ impl Module<'_> {
                 | Type::Arena => true,
                 Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
                 Type::ArenaVal(elem) => self.drop_id(elem).is_some(),
-                Type::Struct(id, _) => self.program.structs[id.0]
-                    .fields
-                    .iter()
-                    .any(|f| self.drop_id(&f.ty).is_some()),
+                Type::Struct(id, _) => {
+                    self.program
+                        .gpu
+                        .kind(ty)
+                        .is_some_and(crate::checked::gpu::GpuType::owns_resource)
+                        || self.program.structs[id.0]
+                            .fields
+                            .iter()
+                            .any(|f| self.drop_id(&f.ty).is_some())
+                }
                 Type::Tuple(fields) => fields.iter().any(|ty| self.drop_id(ty).is_some()),
                 Type::Array { elem, len } => {
                     len.array_length() != 0 && self.drop_id(elem).is_some()
@@ -84,6 +90,16 @@ impl Module<'_> {
                 Type::List(elem) => emit.drop_list(&arg, elem),
                 Type::Sync(kind, elem) => emit.drop_sync(&arg, *kind, elem),
                 Type::TaskHandle(_) => emit.drop_task(&arg),
+                Type::Struct(..)
+                    if emit
+                        .module
+                        .program
+                        .gpu
+                        .kind(&ty)
+                        .is_some_and(crate::checked::gpu::GpuType::owns_resource) =>
+                {
+                    emit.drop_gpu(&arg, emit.module.program.gpu.kind(&ty).unwrap(), &ty);
+                }
                 Type::Struct(..) | Type::Tuple(_) => {
                     let count = match &ty {
                         Type::Struct(id, _) => emit.module.program.structs[id.0].fields.len(),
@@ -274,7 +290,7 @@ impl Function<'_, '_> {
     }
 
     pub(super) fn partial_drop_limit(&mut self, span: Span) {
-        self.module.unsupported_drop.get_or_insert_with(|| {
+        self.module.lowering_error.get_or_insert_with(|| {
             Diagnostic::new(
                 "V0610",
                 DiagClass::ImplementationLimit,

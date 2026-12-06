@@ -155,7 +155,13 @@ impl Builder<'_> {
                             | Type::MutSpan(_)
                             | Type::Str
                             | Type::Pool(PoolKind::PoolView, _)
-                    )),
+                    ))
+                    || matches!(
+                        self.program.gpu.kind(&expr.ty),
+                        Some(
+                            super::super::gpu::GpuType::Span | super::super::gpu::GpuType::MutSpan
+                        )
+                    ),
                 // Locking lends a guard tied to the owner's lifetime, not
                 // a loan of the protected payload through the mutex handle.
                 lifetime_only: matches!(
@@ -345,6 +351,14 @@ impl Builder<'_> {
                     handle: Slot::Expr(handle.id),
                 });
             }
+            Call(
+                CallTarget::Builtin(BuiltinOp::Gpu(
+                    op @ (super::super::gpu::GpuOp::Submit(_)
+                    | super::super::gpu::GpuOp::Download
+                    | super::super::gpu::GpuOp::Wait),
+                )),
+                args,
+            ) => self.gpu_call(out, *op, args, span),
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
                 let carriers = carrier_paths(self.program, self.env(), &expr.ty);
@@ -386,6 +400,14 @@ impl Builder<'_> {
                             } => self.program.traits[trait_id.0].methods[*method_index]
                                 .from_params
                                 .contains(&arg.parameter),
+                            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
+                                super::super::gpu::GpuOp::Span
+                                | super::super::gpu::GpuOp::SpanMut
+                                | super::super::gpu::GpuOp::AsSpan
+                                | super::super::gpu::GpuOp::Tabulate(_) => arg.parameter == 0,
+                                super::super::gpu::GpuOp::Partition => arg.parameter == 1,
+                                _ => false,
+                            },
                             CallTarget::Builtin(op) => {
                                 arg.parameter == 0
                                     && matches!(
@@ -428,7 +450,10 @@ impl Builder<'_> {
                 self.emit(Event::Use(all));
                 // Raw intrinsics may borrow a descriptor or an owner, but do
                 // not write back through those checked borrows.
-                if !matches!(target, CallTarget::Builtin(BuiltinOp::Raw(_))) {
+                if !matches!(
+                    target,
+                    CallTarget::Builtin(BuiltinOp::Raw(_) | BuiltinOp::Gpu(_))
+                ) {
                     self.mutate_arguments(
                         args,
                         match target {
@@ -860,6 +885,7 @@ impl Builder<'_> {
                     _ => unreachable!("checked Box projection"),
                 },
                 Projection::Field(i) => ty.project_field(self.program, self.env(), *i),
+                Projection::Index(_) if self.program.gpu.kind(&ty).is_some() => return false,
                 Projection::Index(_) => ty
                     .element()
                     .expect("checked index projection")
