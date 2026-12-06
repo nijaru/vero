@@ -238,7 +238,11 @@ fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
     age(&check_record);
     build();
     success(execute(&default));
-    fs::write(&default, b"old output").unwrap();
+    // Replace the output path, not the inode of an executable that can still
+    // be mapped by a terminating worker on Linux.
+    let stale = default.with_extension("stale");
+    fs::write(&stale, b"old output").unwrap();
+    fs::rename(stale, &default).unwrap();
     build();
     success(execute(&default));
     success(vero(
