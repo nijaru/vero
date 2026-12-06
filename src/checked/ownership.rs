@@ -493,7 +493,7 @@ impl<'a> Builder<'a> {
                             .iter()
                             .map(|p| match p {
                                 Projection::Field(i) => Part::Field(*i),
-                                Projection::Index(_) => {
+                                Projection::Column(..) | Projection::Index(_) => {
                                     unreachable!("capture paths are field prefixes")
                                 }
                             })
@@ -711,6 +711,7 @@ impl<'a> Builder<'a> {
     fn part(&mut self, projection: &mut Projection) -> Part {
         match projection {
             Projection::Field(field) => Part::Field(*field),
+            Projection::Column(field, _) => Part::Column(*field),
             Projection::Index(index) => {
                 self.expr(index);
                 let n = match &index.kind {
@@ -812,6 +813,27 @@ impl<'a> Builder<'a> {
     }
 
     fn acquire(&mut self, expr: &mut CheckedExpr, acquisition: Acquisition, carry_backing: bool) {
+        let column = match &expr.kind {
+            CheckedExprKind::Place(place) => place.projections.last(),
+            CheckedExprKind::Project(_, projection) => Some(projection),
+            _ => None,
+        };
+        // Passing a column descriptor by value transfers the reborrow, not
+        // a part of the table owner. Form the reborrow even for value bindings.
+        let column = match column {
+            Some(Projection::Column(_, ty)) => Some(matches!(ty, Type::MutSpan(_))),
+            _ => None,
+        };
+        let acquisition = if let Some(mutable) = column {
+            if mutable && acquisition != Acquisition::Read {
+                Acquisition::MutSpan
+            } else {
+                Acquisition::Span
+            }
+        } else {
+            acquisition
+        };
+        let carry_backing = carry_backing || column.is_some();
         self.inspect(expr, Some(acquisition));
         if matches!(
             expr.kind,
@@ -828,7 +850,11 @@ impl<'a> Builder<'a> {
                 acquisition,
                 span: expr.span,
                 carry: expr.ty.may_carry_view(self.program, self.generics) || carry_backing,
-                descriptor: matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str),
+                descriptor: matches!(
+                    expr.ty,
+                    Type::Table(TableKind::Shared | TableKind::Exclusive, _)
+                ) || (column.is_none()
+                    && matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str)),
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
             });
@@ -973,6 +999,9 @@ impl<'a> Builder<'a> {
                     vec![(vec![Part::Index(None)], Slot::Expr(item.id), vec![])],
                 );
             }
+            Project(_, Projection::Column(..)) => {
+                self.acquire(expr, expr.acquisition.unwrap_or(Acquisition::Read), true);
+            }
             Project(source, projection) => {
                 self.expr(source);
                 self.extend_temporary(source);
@@ -1034,6 +1063,9 @@ impl<'a> Builder<'a> {
                                             | BuiltinOp::SplitAt
                                             | BuiltinOp::AsBytes
                                             | BuiltinOp::Get
+                                            | BuiltinOp::Table(
+                                                TableOp::Span | TableOp::MutSpan | TableOp::SplitAt
+                                            )
                                     )
                             }
                         };
@@ -1060,8 +1092,10 @@ impl<'a> Builder<'a> {
                 self.cleanup.pop();
                 self.emit(Event::Use(all));
                 self.mutate_arguments(args);
-                if matches!(target, CallTarget::Builtin(BuiltinOp::SplitAt))
-                    && let Some((source, _)) = deps.first().cloned()
+                if matches!(
+                    target,
+                    CallTarget::Builtin(BuiltinOp::SplitAt | BuiltinOp::Table(TableOp::SplitAt))
+                ) && let Some((source, _)) = deps.first().cloned()
                 {
                     self.emit(Event::Split { out, source, id });
                 } else {
@@ -1379,6 +1413,7 @@ impl<'a> Builder<'a> {
         for arg in args {
             if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
+                && !matches!(place.path.last(), Some(Part::Column(_)))
             {
                 let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
                 if !carriers.is_empty() {
@@ -1475,7 +1510,11 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
     let field =
         |ty: &Type, args: &[Type]| component(&ty.substitute_and_normalize(program, env, args));
     match ty {
-        Type::Param(_) | Type::AssocProj { .. } | Type::Callable(_) | Type::Opaque(..) => true,
+        Type::Param(_)
+        | Type::AssocProj { .. }
+        | Type::Callable(_)
+        | Type::Opaque(..)
+        | Type::Table(TableKind::Owned, _) => true,
         Type::Struct(id, args) => program.structs[id.0]
             .fields
             .iter()
@@ -1831,7 +1870,7 @@ impl Analyzer<'_> {
                                     .ty
                                     .substitute_and_normalize(self.program, self.generics, &args),
                                 (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
-                                (Part::Index(_), _) => break, // Indexed moves are rejected below.
+                                (Part::Index(_) | Part::Column(_), _) => break, // Not movable.
                                 _ => unreachable!("checked place projection"),
                             };
                         }
@@ -2461,7 +2500,7 @@ fn overlaps(a: &Footprint, b: &Footprint) -> bool {
     for (&left, &right) in a.path.iter().zip(&b.path) {
         if left != right {
             return match (left, right) {
-                (Part::Field(a), Part::Field(b)) => a == b,
+                (Part::Field(a), Part::Field(b)) | (Part::Column(a), Part::Column(b)) => a == b,
                 (Part::Index(Some(a)), Part::Index(Some(b))) => a == b,
                 (
                     Part::Split {
@@ -2497,6 +2536,11 @@ fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
             if starts_with(&dep.component, path) {
                 dep.component.drain(..path.len());
             } else if starts_with(path, &dep.component) {
+                if let Some(loan) = &mut dep.loan {
+                    loan.backing
+                        .path
+                        .extend(column_parts(&path[dep.component.len()..]));
+                }
                 dep.component.clear();
             } else {
                 return None;
@@ -2506,10 +2550,16 @@ fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
         .collect()
 }
 
+fn column_parts(path: &[Part]) -> impl Iterator<Item = Part> + '_ {
+    path.iter()
+        .copied()
+        .filter(|part| matches!(part, Part::Column(_)))
+}
+
 fn dereferenced(deps: Option<&Dependencies>, path: &[Part]) -> Vec<(Footprint, BTreeSet<LoanId>)> {
     let mut results = Vec::new();
     for (index, part) in path.iter().enumerate() {
-        if !matches!(part, Part::Index(_)) {
+        if !matches!(part, Part::Index(_) | Part::Column(_)) {
             continue;
         }
         for dep in deps.into_iter().flatten() {
@@ -2521,7 +2571,11 @@ fn dereferenced(deps: Option<&Dependencies>, path: &[Part]) -> Vec<(Footprint, B
                 authority.insert(loan.id);
                 // A span may start at a dynamic offset. Its indices do not identify
                 // offsets in the backing array. Preserve only the proven region.
-                results.push((loan.backing.clone(), authority));
+                let mut backing = loan.backing.clone();
+                backing
+                    .path
+                    .extend(column_parts(&path[dep.component.len()..=index]));
+                results.push((backing, authority));
             }
         }
     }

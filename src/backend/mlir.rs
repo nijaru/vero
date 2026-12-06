@@ -6,6 +6,7 @@ mod drop;
 mod hash;
 mod map;
 mod numeric;
+mod table;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
 use crate::checked::{
@@ -46,7 +47,8 @@ pub(super) fn lower(
         globals: BTreeMap::new(),
         functions: String::new(),
         oversized: Cell::new(false),
-        map_alloc: false,
+        alloc_zeroed: false,
+        table_zst: false,
     };
     for (index, function) in program.functions.iter().enumerate() {
         if function.accessor.is_some() {
@@ -99,8 +101,13 @@ pub(super) fn lower(
   llvm.func @__vero_debug_finish(!llvm.ptr, i32)
 "#,
     );
-    if module.map_alloc {
+    if module.alloc_zeroed {
         text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
+    }
+    if module.table_zst {
+        text.push_str(
+            "  llvm.mlir.global private @table_zst(0 : i64) {alignment = 8 : i64} : i64\n",
+        );
     }
     let mut globals = module.globals.into_iter().collect::<Vec<_>>();
     globals.sort_unstable_by_key(|(_, index)| *index);
@@ -130,7 +137,8 @@ struct Module<'p> {
     globals: BTreeMap<Vec<u8>, usize>,
     functions: String,
     oversized: Cell<bool>,
-    map_alloc: bool,
+    alloc_zeroed: bool,
+    table_zst: bool,
 }
 
 #[derive(Clone)]
@@ -213,6 +221,7 @@ fn indirect(param: &CheckedParam) -> bool {
                     | Type::Option(_)
                     | Type::Result { .. }
                     | Type::Map { .. }
+                    | Type::Table(crate::checked::TableKind::Owned, _)
             ))
 }
 
@@ -686,6 +695,10 @@ impl<'m, 'p> Function<'m, 'p> {
             Projection::Field(index) => {
                 let ptr = self.gep(&ptr, &self.ty(ty), &format!("0, {index}"), "");
                 Some((ptr, layout::field(self.module.program, ty, *index)))
+            }
+            Projection::Column(index, column_ty) => {
+                let view = self.table_column(&ptr, ty, *index);
+                Some((self.spill(&view), column_ty))
             }
             Projection::Index(index) => {
                 let index = self.expr(index)?;

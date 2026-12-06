@@ -265,7 +265,7 @@ impl<'p> Function<'_, 'p> {
         slots: &layout::Layout,
         incoming_hash: &Value,
     ) -> Value {
-        self.module.map_alloc = true;
+        self.module.alloc_zeroed = true;
         let zero = self.int("i64", 0);
         let eight = self.int("i64", 8);
         let empty = self.icmp("eq", &old.cap, &zero);

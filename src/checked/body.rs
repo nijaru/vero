@@ -1,3 +1,5 @@
+#[path = "body/table.rs"]
+mod table;
 #[path = "body/traversal.rs"]
 mod traversal;
 
@@ -400,7 +402,9 @@ impl Body<'_, '_> {
             )
             .at(expr.span));
         }
-        if expr.place().is_some() && expr.acquisition.is_none() {
+        if let Some(access) = Self::column_acquisition(&expr) {
+            expr.acquisition = Some(access);
+        } else if expr.place().is_some() && expr.acquisition.is_none() {
             expr.acquisition = Some(if self.is_copy(&expr.ty) {
                 Acquisition::Copy
             } else {
@@ -607,7 +611,13 @@ impl Body<'_, '_> {
                     }
                 }
                 StmtKind::Assign { op, place, value } => {
-                    let mut destination = self.expr(place, None)?;
+                    let mut destination = self.expr_with_access(place, None, true)?;
+                    if Self::column_acquisition(&destination).is_some() {
+                        return Err(invalid(
+                            place.span,
+                            "cannot replace a table column descriptor",
+                        ));
+                    }
                     let C::Place(place) =
                         std::mem::replace(&mut destination.kind, C::Tuple(Vec::new()))
                     else {
@@ -669,6 +679,15 @@ impl Body<'_, '_> {
     }
 
     fn expr(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
+        self.expr_with_access(expr, expected, false)
+    }
+
+    fn expr_with_access(
+        &mut self,
+        expr: &ast::Expr,
+        expected: Option<&Type>,
+        exclusive: bool,
+    ) -> Result<CheckedExpr> {
         let span = expr.span;
         let (ty, kind) = match &expr.kind {
             E::Literal(lit) => {
@@ -676,7 +695,7 @@ impl Body<'_, '_> {
                 (ty, C::Literal(constant))
             }
             E::Group(inner) => {
-                let mut resolved = self.expr(inner, expected)?;
+                let mut resolved = self.expr_with_access(inner, expected, exclusive)?;
                 resolved.span = span;
                 return Ok(resolved);
             }
@@ -736,7 +755,10 @@ impl Body<'_, '_> {
                 if self.enum_head_expr(base)?.is_some() {
                     return self.construct_variant(expr, Vec::new(), expected);
                 }
-                let base = self.expr(base, None)?;
+                let base = self.expr_with_access(base, None, exclusive)?;
+                if matches!(base.ty, Type::Table(..)) {
+                    return self.table_column(base, field, span, expected, exclusive);
+                }
                 let (field, ty) = match self.field(&base.ty, field, span) {
                     Err(_)
                         if field == "drop"
@@ -757,7 +779,7 @@ impl Body<'_, '_> {
                 return self.project(base, Projection::Field(field), ty, span, expected);
             }
             E::Index(base, args) => {
-                let base = self.expr(base, None)?;
+                let base = self.expr_with_access(base, None, exclusive)?;
                 let [arg] = args.as_slice() else {
                     return Err(invalid(span, "indexing requires one index"));
                 };
@@ -867,6 +889,7 @@ impl Body<'_, '_> {
                 let (ty, constant) = literal(lit, expected, true, span)?;
                 (ty, C::Literal(constant))
             }
+            E::Unary("mut", inner) => return self.exclusive_column(inner, expected, span),
             E::Unary("take", inner) => {
                 let e = self.expr(inner, expected)?;
                 let mut e = self.own(e)?;
@@ -1655,6 +1678,10 @@ impl Body<'_, '_> {
                     .ty
                     .substitute_and_normalize(self.program(), &self.env.generics, &args),
                 (Projection::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                (Projection::Column(_, ty), Type::Table(..)) => {
+                    writable &= matches!(ty, Type::MutSpan(_));
+                    ty.clone()
+                }
                 _ => unreachable!("checked projection"),
             };
         }
@@ -1800,6 +1827,7 @@ impl Body<'_, '_> {
                     | Declaration::Enum(_)
                     | Declaration::Trait(_)
                     | Declaration::Map
+                    | Declaration::Table(_)
             )
         };
         match &expr.kind {
@@ -2754,6 +2782,20 @@ impl Body<'_, '_> {
                                         span,
                                     )?
                                 }
+                                Declaration::Table(TableKind::Owned) if name == "new" => self
+                                    .table_new(
+                                        head_type_args,
+                                        explicit_fn_args.as_deref(),
+                                        args,
+                                        expected,
+                                        span,
+                                    )?,
+                                Declaration::Table(kind) => {
+                                    return Err(invalid(
+                                        span,
+                                        format!("{} has no such associated function", kind.name()),
+                                    ));
+                                }
                                 Declaration::Struct(_)
                                 | Declaration::Enum(_)
                                 | Declaration::Map => {
@@ -2831,6 +2873,14 @@ impl Body<'_, '_> {
                                     expected,
                                     span,
                                 )?
+                            } else if let Some(res) = self.table_method(
+                                &base,
+                                name,
+                                explicit_fn_args.as_deref(),
+                                args,
+                                span,
+                            )? {
+                                res
                             } else if let Some(res) =
                                 self.try_builtin_method(&base, name, &positional()?, span)?
                             {
@@ -3807,7 +3857,7 @@ impl Body<'_, '_> {
             None
         };
         let hint = if view { array.as_ref() } else { expected };
-        let mut value = self.expr(source, hint)?;
+        let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
         if matches!(expected, Some(Type::Callable(_))) {
             self.expect(source.span, &value.ty, expected)?;
             return self.callback_argument(value, parameter, intent);
@@ -4131,6 +4181,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         }),
         Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
+        Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
         Type::Option(elem) => Some(Type::Option(Box::new(partial_subst(elem, solved)?))),
         Type::Result { ok, err } => Some(Type::result(

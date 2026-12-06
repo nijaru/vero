@@ -12,6 +12,23 @@ pub use types::{
     ParamIntent, TraitRef, Type,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum TableKind {
+    Owned,
+    Shared,
+    Exclusive,
+}
+
+impl TableKind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Owned => "Table",
+            Self::Shared => "TableSpan",
+            Self::Exclusive => "MutTableSpan",
+        }
+    }
+}
+
 use crate::diag::{FileId, Span};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -89,6 +106,7 @@ pub struct CheckedModule {
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
     Map,
+    Table(TableKind),
     Struct(StructId),
     Enum(EnumId),
     Trait(TraitId),
@@ -423,6 +441,8 @@ pub struct CheckedPlace {
 #[derive(Clone, Debug)]
 pub enum Projection {
     Field(usize),
+    /// A synthesized span descriptor over one column, not a stored struct field.
+    Column(usize, Type),
     Index(Box<CheckedExpr>),
 }
 
@@ -451,6 +471,7 @@ pub struct CheckedLoan {
 #[serde(rename_all = "snake_case")]
 pub enum LoanProjection {
     Field(usize),
+    Column(usize),
     Variant(VariantId),
     Index(Option<i128>),
     Split { operation: ExprId, right: bool },
@@ -565,6 +586,7 @@ pub enum CallTarget {
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
     Map(MapOp, Option<MapDispatch>),
+    Table(TableOp),
     Hash(HashPlan),
     HasherWrite,
     Traverse {
@@ -597,6 +619,19 @@ pub enum BuiltinOp {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TableOp {
+    New,
+    Len,
+    Push,
+    TryPush,
+    SwapRemove,
+    Span,
+    MutSpan,
+    SplitAt,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MapOp {
     New,
     Len,

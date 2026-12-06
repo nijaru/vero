@@ -60,6 +60,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         accessor_calls: BTreeMap::new(),
         validate_bounds: false,
         pending_maps: Vec::new(),
+        pending_tables: Vec::new(),
     };
     checker.register_builtins();
 
@@ -766,6 +767,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         checker.check_map_arguments(&key, &value, &generics, span)?;
     }
 
+    for (row, generics, span) in std::mem::take(&mut checker.pending_tables) {
+        checker.check_table_row(&row, &generics, span)?;
+    }
+
     // Pass 5: Resolve function & impl method headers.
     for pending in &functions {
         checker.header(pending)?;
@@ -1029,8 +1034,10 @@ pub(super) struct Checker<'a> {
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
+    pending_tables: Vec<(Type, GenericParams, Span)>,
 }
 mod map;
+mod table;
 impl Checker<'_> {
     fn register_builtins(&mut self) {
         let span = builtin_span();
@@ -1717,11 +1724,14 @@ impl Checker<'_> {
             "EachStream" => Declaration::Trait(b.each_stream_trait),
             "EachMut" => Declaration::Trait(b.each_mut_trait),
             "EachTake" => Declaration::Trait(b.each_take_trait),
-            _ => return None,
+            _ => return Self::table_declaration(name),
         })
     }
 
     pub(super) fn resolve_prelude(&self, name: &str) -> Option<Declaration> {
+        if let Some(table) = Self::table_declaration(name) {
+            return Some(table);
+        }
         let b = self.checked.builtins;
         match name {
             "Control" => Some(Declaration::Enum(b.control_enum)),
@@ -2217,6 +2227,7 @@ impl Checker<'_> {
                 let args = &end.arguments;
                 if let Some(decl) = decl {
                     match decl {
+                        Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
                         Declaration::Map => {
                             let [key, value] = self
                                 .resolve_type_args(args, env, span)?
@@ -2440,6 +2451,12 @@ impl Checker<'_> {
                 .at(span));
             }
             let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Table(_, row) => {
+                    if self.validate_bounds {
+                        self.check_table_row(&row, &env.generics, span)?;
+                    }
+                    (vec![*row], None)
+                }
                 Type::Map { key, value } => {
                     if self.validate_bounds {
                         self.check_map_arguments(&key, &value, &env.generics, span)?;
@@ -2588,7 +2605,9 @@ impl Checker<'_> {
                         dependencies.insert(DeclarationKey::Enum(*id));
                         fields.extend(args);
                     }
-                    Type::Array { elem, .. } | Type::Option(elem) => fields.push(elem),
+                    Type::Array { elem, .. } | Type::Option(elem) | Type::Table(_, elem) => {
+                        fields.push(elem);
+                    }
                     Type::Tuple(items) => fields.extend(items),
                     Type::Result { ok, err } => fields.extend([ok.as_ref(), err.as_ref()]),
                     Type::Map { key, value } => fields.extend([key.as_ref(), value.as_ref()]),

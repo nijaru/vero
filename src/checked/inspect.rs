@@ -300,6 +300,11 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::Table(kind) => {
+            json!({"kind": "struct", "name": name, "public": true,
+                "signature": format!("pub struct {name}[T]"),
+                "view": kind != TableKind::Owned, "copy": kind == TableKind::Shared, "fields": []})
+        }
         Declaration::Map => {
             let constructor = program
                 .functions

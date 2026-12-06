@@ -145,6 +145,7 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             Type::Array { elem, .. }
             | Type::Span(elem)
             | Type::MutSpan(elem)
+            | Type::Table(_, elem)
             | Type::Range(elem)
             | Type::Option(elem) => pending.push(elem),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
@@ -267,6 +268,7 @@ impl Specializer<'_> {
             },
             Type::Span(elem) => Type::Span(Box::new(self.mono_type(elem))),
             Type::MutSpan(elem) => Type::MutSpan(Box::new(self.mono_type(elem))),
+            Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
             Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),
@@ -632,6 +634,9 @@ impl Specializer<'_> {
     fn lower_projection(&mut self, proj: &Projection, src_subst: &[Type]) -> Projection {
         match proj {
             Projection::Field(i) => Projection::Field(*i),
+            Projection::Column(i, ty) => {
+                Projection::Column(*i, self.mono_type(&self.concrete(ty, src_subst)))
+            }
             Projection::Index(idx) => Projection::Index(Box::new(self.lower_expr(idx, src_subst))),
         }
     }

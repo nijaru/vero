@@ -4,6 +4,8 @@ mod layout;
 #[cfg(test)]
 mod map_tests;
 mod mlir;
+#[cfg(test)]
+mod table_tests;
 
 use crate::checked::CheckedProgram;
 use crate::diag::{DiagClass, Diagnostic, Result as DiagnosticResult, SourceMap};

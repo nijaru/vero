@@ -1,6 +1,6 @@
 //! Native 64-bit storage for the already resolved checked types.
 
-use crate::checked::{CheckedProgram, Type, VariantId, VariantPayload};
+use crate::checked::{CheckedProgram, TableKind, Type, VariantId, VariantPayload};
 
 pub(super) const UNIT: &str = "!llvm.struct<()>";
 pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
@@ -63,6 +63,7 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::F64 => Layout::new("f64", 8, 8),
         Type::Str | Type::Span(_) | Type::MutSpan(_) => Layout::new(VIEW, 16, 8),
         Type::Map { .. } => Layout::new(MAP, 24, 8),
+        Type::Table(kind, row) => table(*kind, row_fields(program, row).len()),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {
             let elem = of(program, elem);
@@ -118,6 +119,24 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
             unreachable!("monomorphized before native layout")
         }
     }
+}
+
+pub(super) fn table(kind: TableKind, columns: usize) -> Layout {
+    let header = if kind == TableKind::Owned { 2 } else { 1 };
+    product(
+        std::iter::repeat_n(Layout::new("i64", 8, 8), header)
+            .chain(std::iter::repeat_n(Layout::new("!llvm.ptr", 8, 8), columns)),
+    )
+}
+
+pub(super) fn row_fields<'p>(
+    program: &'p CheckedProgram,
+    row: &Type,
+) -> &'p [crate::checked::CheckedField] {
+    let Type::Struct(id, _) = row else {
+        unreachable!("checked Table row")
+    };
+    &program.structs[id.0].fields
 }
 
 pub(super) fn variants(program: &CheckedProgram, ty: &Type) -> Vec<VariantId> {

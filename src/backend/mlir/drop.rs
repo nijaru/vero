@@ -2,7 +2,9 @@
 //! not bits in the value's representation.
 
 use super::{Function, Module, Span, Type, UNIT, Value, layout};
-use crate::checked::{CheckedExpr, CheckedExprKind, CheckedPattern, CheckedPatternKind, LocalId};
+use crate::checked::{
+    CheckedExpr, CheckedExprKind, CheckedPattern, CheckedPatternKind, LocalId, TableKind,
+};
 use crate::diag::{DiagClass, Diagnostic};
 use std::fmt::Write;
 
@@ -20,7 +22,7 @@ impl Module<'_> {
         }
         let needs_drop = self.drop_hooks.contains_key(ty)
             || match ty {
-                Type::Map { .. } => true,
+                Type::Map { .. } | Type::Table(TableKind::Owned, _) => true,
                 Type::Struct(id, _) => self.program.structs[id.0]
                     .fields
                     .iter()
@@ -63,6 +65,7 @@ impl Module<'_> {
             // The hook can replace its receiver, including changing an enum's tag.
             match &ty {
                 Type::Map { key, value } => emit.drop_map(&arg, key, value),
+                Type::Table(TableKind::Owned, row) => emit.drop_table(&arg, &ty, row),
                 Type::Struct(..) | Type::Tuple(_) => {
                     let count = match &ty {
                         Type::Struct(id, _) => emit.module.program.structs[id.0].fields.len(),

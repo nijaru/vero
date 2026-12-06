@@ -1,6 +1,6 @@
 use super::{
-    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, StructId, TraitId,
-    VariantPayload,
+    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, StructId, TableKind,
+    TraitId, VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -29,6 +29,7 @@ pub enum Type {
     },
     Span(Box<Type>),
     MutSpan(Box<Type>),
+    Table(TableKind, Box<Type>),
     Map {
         key: Box<Type>,
         value: Box<Type>,
@@ -239,6 +240,7 @@ impl Type {
             },
             Self::Span(elem) => Self::Span(Box::new(map(elem))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
+            Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
@@ -284,6 +286,7 @@ impl Type {
             },
             Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
+            Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
             Self::Map { key, value } => Self::map(key.substitute(args), value.substitute(args)),
@@ -335,6 +338,7 @@ impl Type {
             },
             Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
+            Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
             Self::Map { key, value } => {
@@ -387,7 +391,8 @@ impl Type {
             | Self::Span(elem)
             | Self::MutSpan(elem)
             | Self::Range(elem)
-            | Self::Option(elem) => elem.contains_param(idx),
+            | Self::Option(elem)
+            | Self::Table(_, elem) => elem.contains_param(idx),
             Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
@@ -412,7 +417,8 @@ impl Type {
             | Self::Span(elem)
             | Self::MutSpan(elem)
             | Self::Range(elem)
-            | Self::Option(elem) => elem.has_generic(),
+            | Self::Option(elem)
+            | Self::Table(_, elem) => elem.has_generic(),
             Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
@@ -452,6 +458,7 @@ impl Type {
                 Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
             Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
+            Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
             Self::Result { ok, err } => Self::Result {
                 ok: Box::new(ok.normalize_depth(program, env, depth + 1)),
                 err: Box::new(err.normalize_depth(program, env, depth + 1)),
@@ -597,6 +604,7 @@ impl Type {
         let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
         match self.normalize(program, env) {
             Self::Str | Self::Span(_) | Self::MutSpan(_) => true,
+            Self::Table(kind, _) => kind != TableKind::Owned,
             Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
             Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
@@ -719,6 +727,7 @@ impl Type {
             Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
+            Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
             Self::NativeHasher => "<native hasher>".into(),
             Self::Range(elem) => format!("Range[{}]", name(elem)),
@@ -968,7 +977,12 @@ fn implements_trait_depth(
     if stable_traversal(program, &ty, target.trait_id).as_ref() == Some(&target) {
         return true;
     }
-    if target.args.is_empty() && !matches!(ty, Type::Map { .. }) {
+    if let Type::Table(kind, _) = ty
+        && [b.copy_trait, b.clone_trait].contains(&target.trait_id)
+    {
+        return kind == TableKind::Shared && target.args.is_empty();
+    }
+    if target.args.is_empty() && !matches!(ty, Type::Map { .. } | Type::Table(..)) {
         if target.trait_id == b.copy_trait {
             let builtin_copy = match &ty {
                 Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
@@ -1337,6 +1351,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
                 err: err_b,
             },
         ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
+        (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
         }
@@ -1421,7 +1436,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::Span(elem)
         | Type::MutSpan(elem)
         | Type::Range(elem)
-        | Type::Option(elem) => occurs(var, &elem, env),
+        | Type::Option(elem)
+        | Type::Table(_, elem) => occurs(var, &elem, env),
         Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
@@ -1465,6 +1481,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {
             unify_two(&oa, &ob, env) && unify_two(&ea, &eb, env)
         }
+        (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_two(&a, &b, env) && unify_two(&av, &bv, env)
         }
