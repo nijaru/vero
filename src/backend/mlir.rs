@@ -730,7 +730,12 @@ impl<'m, 'p> Function<'m, 'p> {
         ))
     }
 
-    fn function_call(&mut self, id: FnId, args: &'p [CheckedArgument]) -> Option<Value> {
+    fn function_call(
+        &mut self,
+        id: FnId,
+        args: &'p [CheckedArgument],
+        expected: &Type,
+    ) -> Option<Value> {
         let callee = &self.module.program.functions[id.0];
         let (args, owners) = self.prepare_arguments(&callee.params, args)?;
         for owner in owners {
@@ -738,7 +743,14 @@ impl<'m, 'p> Function<'m, 'p> {
         }
         let ret = callee.call_type();
         let value = self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(&ret));
-        self.call_result(value, &ret)
+        let value = self.call_result(value, &ret)?;
+        // A generic caller can still have a Result ABI when its concrete
+        // traversal witness is known to be infallible.
+        if matches!(expected, Type::Result { ok, err } if **ok == ret && **err == Type::Never) {
+            Some(self.sum(expected, VariantId::Ok, &[(0, value)]))
+        } else {
+            Some(value)
+        }
     }
 
     fn callable_call(
@@ -771,20 +783,7 @@ impl<'m, 'p> Function<'m, 'p> {
             } else {
                 (self.address(callee)?, None)
             };
-            let mut operands = Vec::new();
-            for (i, (field, param)) in fields.iter().zip(params).enumerate() {
-                let slot = self.gep(&env, &self.ty(&callee.ty), &format!("0, {i}"), "");
-                let address = if *field == Type::CaptureAddress {
-                    self.load(&slot, "!llvm.ptr")
-                } else {
-                    slot
-                };
-                operands.push(if indirect(param) {
-                    address
-                } else {
-                    self.load(&address, &self.ty(&param.ty))
-                });
-            }
+            let mut operands = self.closure_operands(&env, &callee.ty, *id);
             let (args, owners) = self.prepare_arguments(&params[fields.len()..], args)?;
             operands.extend(args);
             for owner in owners {
@@ -846,6 +845,28 @@ impl<'m, 'p> Function<'m, 'p> {
             self.prologue, self.code
         )
         .unwrap();
+    }
+
+    fn closure_operands(&mut self, env: &Value, ty: &Type, id: FnId) -> Vec<Value> {
+        let Type::Tuple(fields) = ty else {
+            unreachable!("specialized callable environment")
+        };
+        let params = &self.module.program.functions[id.0].params;
+        let mut operands = Vec::new();
+        for (i, (field, param)) in fields.iter().zip(params).enumerate() {
+            let slot = self.gep(env, &self.ty(ty), &format!("0, {i}"), "");
+            let address = if *field == Type::CaptureAddress {
+                self.load(&slot, "!llvm.ptr")
+            } else {
+                slot
+            };
+            operands.push(if indirect(param) {
+                address
+            } else {
+                self.load(&address, &self.ty(&param.ty))
+            });
+        }
+        operands
     }
 }
 
@@ -1207,7 +1228,7 @@ impl<'p> Function<'_, 'p> {
                 }
                 self.load(&ptr, &ir)
             }
-            Expr::Block(block) => return self.block(block),
+            Expr::Block(block) | Expr::Traversal(block) => return self.block(block),
             Expr::Tuple(items) | Expr::Array(items) => {
                 let mut aggregate = self.zero(&ir);
                 let mut owners = Vec::new();
@@ -1265,7 +1286,9 @@ impl<'p> Function<'_, 'p> {
                 let ptr = self.address(expr)?;
                 self.load(&ptr, &ir)
             }
-            Expr::Call(CallTarget::Function(id, _), args) => return self.function_call(*id, args),
+            Expr::Call(CallTarget::Function(id, _), args) => {
+                return self.function_call(*id, args, ty);
+            }
             Expr::Call(target @ CallTarget::Callable { .. }, args) => {
                 return self.callable_call(target, args);
             }
@@ -1682,6 +1705,10 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn counted(&mut self, count: &Value, body: impl FnOnce(&mut Self, Value)) {
+        self.counted_until(count, |this, index, _| body(this, index));
+    }
+
+    fn counted_until(&mut self, count: &Value, body: impl FnOnce(&mut Self, Value, usize)) {
         let counter = self.slot("i64");
         let zero = self.int("i64", 0);
         self.store(&counter, &zero);
@@ -1694,7 +1721,7 @@ impl<'p> Function<'_, 'p> {
         let valid = self.icmp("ult", &index, count);
         self.conditional(&valid, step, end);
         self.begin(step);
-        body(self, index.clone());
+        body(self, index.clone(), end);
         if self.live {
             let one = self.int("i64", 1);
             let next = self.op("add", &index, &one);

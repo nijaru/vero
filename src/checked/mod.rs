@@ -3,6 +3,7 @@
 mod check;
 pub mod inspect;
 mod ownership;
+mod stop;
 pub mod types;
 
 pub use check::check_package;
@@ -46,6 +47,10 @@ pub struct Builtins {
     pub write_trait: TraitId,
     pub progress_write_trait: TraitId,
     pub control_enum: EnumId,
+    pub each_trait: TraitId,
+    pub each_stream_trait: TraitId,
+    pub each_mut_trait: TraitId,
+    pub each_take_trait: TraitId,
     pub ordering_enum: EnumId,
     pub io_error_enum: EnumId,
 }
@@ -144,6 +149,7 @@ pub struct CheckedTrait {
     /// Trait type parameters (`Param(0)` is `Self`, trait params are `Param(1..)`).
     pub generics: GenericParams,
     pub supertraits: Vec<TraitRef>,
+    pub defaults: Vec<Option<Type>>,
     pub assoc_types: Vec<CheckedAssocType>,
     pub methods: Vec<CheckedTraitMethod>,
     pub span: Span,
@@ -339,6 +345,7 @@ pub enum CheckedExprKind {
     Const(ConstId),
     Place(CheckedPlace),
     Block(CheckedBlock),
+    Traversal(CheckedBlock),
     Tuple(Vec<CheckedExpr>),
     Array(Vec<CheckedExpr>),
     Repeat(Box<CheckedExpr>, u64),
@@ -537,6 +544,10 @@ pub enum CallTarget {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Traverse {
+        intent: ParamIntent,
+        visit: Option<FnId>,
+    },
     Assert,
     Drop,
     Min,

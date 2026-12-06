@@ -1,0 +1,764 @@
+//! Path-sensitive checking of the scoped Control callback protocol.
+//!
+//! A callback invocation creates an obligation, discharged by discriminating
+//! its Control or forwarding it as a Control return. Checked interfaces are
+//! compositional: a helper returning Control exposes the same obligation;
+//! a helper returning void or Result[void, E] may hide a Stop, but can only
+//! return successfully on that path. No caller inspects a specialized body.
+use super::*;
+use crate::diag::{Diagnostic, Result};
+use CheckedExprKind as C;
+use CheckedPatternKind as Pat;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum Value {
+    #[default]
+    Unknown,
+    Bool(bool),
+    Tag(VariantId),
+    Visit(ExprId, VariantId),
+}
+
+impl Value {
+    fn tag(self) -> Option<VariantId> {
+        match self {
+            Self::Tag(tag) | Self::Visit(_, tag) => Some(tag),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum Phase {
+    #[default]
+    Ready,
+    Unchecked(ExprId),
+    Stopped,
+}
+
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+struct State {
+    phase: Phase,
+    locals: BTreeMap<LocalId, Value>,
+}
+
+#[derive(Clone, Copy)]
+enum Flow {
+    Value(Value),
+    Exit(Exit, Value, Span),
+}
+
+type Paths = Vec<(State, Flow)>;
+
+fn violation(span: Span, message: &str) -> Diagnostic {
+    Diagnostic::invalid("V1012", message).at(span)
+}
+
+pub(super) fn check(program: &CheckedProgram) -> Result<()> {
+    let control = Type::Enum(program.builtins.control_enum, Vec::new());
+    for function in &program.functions {
+        let callbacks = function
+            .params
+            .iter()
+            .filter_map(|p| returns_control(&p.ty, &control).then_some(p.local))
+            .collect::<BTreeSet<_>>();
+        if callbacks.is_empty() || function.is_builtin {
+            continue;
+        }
+        let checker = Protocol {
+            program,
+            callbacks,
+            control: &control,
+            more: VariantId::Enum(program.builtins.control_enum, 0),
+            stop: VariantId::Enum(program.builtins.control_enum, 1),
+        };
+        for (state, flow) in checker.block(&function.body, State::default())? {
+            let (exit, value, span) = match flow {
+                Flow::Value(value) => (
+                    function.body.exit.unwrap_or(Exit::Return),
+                    value,
+                    function.body.span,
+                ),
+                Flow::Exit(exit, value, span) => (exit, value, span),
+            };
+            checker.finish(function, state, exit, value, span)?;
+        }
+    }
+    Ok(())
+}
+
+fn returns_control(ty: &Type, control: &Type) -> bool {
+    match ty {
+        Type::Callable(sig) | Type::FnPointer(sig) => &sig.result == control,
+        Type::Closure(shape) => &shape.signature.result == control,
+        _ => false,
+    }
+}
+
+struct Protocol<'a> {
+    program: &'a CheckedProgram,
+    callbacks: BTreeSet<LocalId>,
+    control: &'a Type,
+    more: VariantId,
+    stop: VariantId,
+}
+
+impl Protocol<'_> {
+    fn finish(
+        &self,
+        f: &CheckedFunction,
+        state: State,
+        exit: Exit,
+        value: Value,
+        span: Span,
+    ) -> Result<()> {
+        let ret = f.call_type();
+        if let Phase::Unchecked(pending) = state.phase {
+            if ret == *self.control
+                && matches!(exit, Exit::Return)
+                && matches!(value, Value::Visit(id, _) if pending == id)
+            {
+                return Ok(());
+            }
+            return Err(violation(
+                span,
+                "visit result must be checked or forwarded as Control",
+            ));
+        }
+        if state.phase == Phase::Stopped {
+            let success = match (&ret, exit) {
+                (Type::Void, Exit::Return) => true,
+                (Type::Result { ok, .. }, Exit::ReturnOk) => **ok == Type::Void,
+                (Type::Result { ok, .. }, Exit::Return) => {
+                    **ok == Type::Void && value.tag() == Some(VariantId::Ok)
+                }
+                (ty, Exit::Return) if ty == self.control => value.tag() == Some(self.stop),
+                _ => false,
+            };
+            if !success {
+                return Err(violation(
+                    span,
+                    "after .Stop, return successful void or forward .Stop",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn before_step(&self, state: &State, span: Span) -> Result<()> {
+        match state.phase {
+            Phase::Ready => Ok(()),
+            Phase::Unchecked(_) => Err(violation(
+                span,
+                "check the visit result before another visit or fallible step",
+            )),
+            Phase::Stopped => Err(violation(
+                span,
+                "cannot visit or perform a fallible step after .Stop",
+            )),
+        }
+    }
+
+    fn observe(&self, state: &mut State, value: Value) {
+        if let Value::Visit(id, tag) = value
+            && state.phase == Phase::Unchecked(id)
+        {
+            state.phase = if tag == self.stop {
+                Phase::Stopped
+            } else {
+                Phase::Ready
+            };
+            // ExprIds are reused on backedges. An earlier value cannot check
+            // the obligation from a later invocation of the same call site.
+            for value in state.locals.values_mut() {
+                if let Value::Visit(prior, tag) = *value
+                    && prior == id
+                {
+                    *value = Value::Tag(tag);
+                }
+            }
+        }
+    }
+
+    fn value(state: State, value: Value) -> Paths {
+        vec![(state, Flow::Value(value))]
+    }
+
+    fn then(&self, paths: Paths, f: impl Fn(State, Value) -> Result<Paths>) -> Result<Paths> {
+        let mut out = Vec::new();
+        for (state, flow) in paths {
+            match flow {
+                Flow::Value(value) => out.extend(f(state, value)?),
+                Flow::Exit(..) => out.push((state, flow)),
+            }
+        }
+        if out.len() > 4096 {
+            return Err(violation(
+                self.program.enums[self.program.builtins.control_enum.0].span,
+                "visit protocol analysis exceeded its path limit",
+            ));
+        }
+        Ok(out)
+    }
+
+    fn discard(&self, state: &State, value: Value, span: Span) -> Result<()> {
+        if matches!(value, Value::Visit(id, _) if state.phase == Phase::Unchecked(id)) {
+            return Err(violation(span, "visit result cannot be ignored"));
+        }
+        Ok(())
+    }
+
+    fn block(&self, block: &CheckedBlock, state: State) -> Result<Paths> {
+        let mut live = Self::value(state, Value::Unknown);
+        let mut done = Vec::new();
+        let mut defers = Vec::new();
+        let mut bindings = BTreeSet::new();
+        for stmt in &block.statements {
+            if live.is_empty() {
+                break;
+            }
+            if let CheckedStmt::Defer(_, expr) = stmt {
+                defers.push(expr);
+                continue;
+            }
+            if let CheckedStmt::Bind { pattern, .. } = stmt {
+                Self::bindings(pattern, &mut bindings);
+            }
+            let paths = self.then(live, |s, _| self.stmt(stmt, s))?;
+            live = Vec::new();
+            for (state, flow) in paths {
+                match flow {
+                    Flow::Value(_) => live.push((state, flow)),
+                    Flow::Exit(..) => done.extend(self.cleanup(state, flow, &defers, &bindings)?),
+                }
+            }
+            let mut seen = BTreeSet::new();
+            live.retain(|(s, _)| seen.insert(s.clone()));
+        }
+        let paths = self.then(live, |s, _| {
+            block.tail.as_ref().map_or_else(
+                || Ok(Self::value(s.clone(), Value::Unknown)),
+                |tail| self.expr(tail, s.clone()),
+            )
+        })?;
+        for (state, flow) in paths {
+            done.extend(self.cleanup(state, flow, &defers, &bindings)?);
+        }
+        Ok(done)
+    }
+
+    fn cleanup(
+        &self,
+        state: State,
+        flow: Flow,
+        defers: &[&CheckedExpr],
+        bindings: &BTreeSet<LocalId>,
+    ) -> Result<Paths> {
+        let mut paths = Self::value(state, Value::Unknown);
+        for defer in defers.iter().rev() {
+            paths = self.then(paths, |s, _| self.expr(defer, s))?;
+        }
+        for (state, current) in &mut paths {
+            if matches!(current, Flow::Value(_)) {
+                *current = flow;
+            }
+            for id in bindings {
+                state.locals.remove(id);
+            }
+        }
+        Ok(paths)
+    }
+
+    fn bindings(pattern: &CheckedPattern, out: &mut BTreeSet<LocalId>) {
+        match &pattern.kind {
+            Pat::Bind(id) => {
+                out.insert(*id);
+            }
+            Pat::Tuple(parts) => parts.iter().for_each(|p| Self::bindings(p, out)),
+            Pat::Variant(_, fields) | Pat::Record(_, fields) => {
+                fields.iter().for_each(|(_, p)| Self::bindings(p, out))
+            }
+            _ => {}
+        }
+    }
+
+    fn pattern(
+        &self,
+        pattern: &CheckedPattern,
+        value: Value,
+        mut state: State,
+    ) -> (Option<State>, Option<State>) {
+        match pattern.kind {
+            Pat::Bind(id) => {
+                state.locals.insert(id, value);
+                (Some(state), None)
+            }
+            Pat::Wildcard => (Some(state), None),
+            Pat::Variant(tag, ref fields) => {
+                if matches!(tag, VariantId::Enum(..)) {
+                    self.observe(&mut state, value);
+                }
+                let actual = value.tag();
+                let matched = actual.is_none_or(|v| v == tag);
+                let mut yes = state.clone();
+                let mut binds = BTreeSet::new();
+                Self::bindings(pattern, &mut binds);
+                for id in binds {
+                    yes.locals.remove(&id);
+                }
+                let refutable = fields.iter().any(|(_, p)| !irrefutable(p));
+                (
+                    matched.then_some(yes),
+                    (actual != Some(tag) || refutable).then_some(state),
+                )
+            }
+            _ => {
+                let mut yes = state.clone();
+                let mut binds = BTreeSet::new();
+                Self::bindings(pattern, &mut binds);
+                for id in binds {
+                    yes.locals.remove(&id);
+                }
+                (Some(yes), (!irrefutable(pattern)).then_some(state))
+            }
+        }
+    }
+
+    fn stmt(&self, stmt: &CheckedStmt, state: State) -> Result<Paths> {
+        match stmt {
+            CheckedStmt::Bind {
+                pattern,
+                value,
+                otherwise,
+            } => self.then(self.expr(value, state)?, |s, v| {
+                if matches!(pattern.kind, Pat::Wildcard) {
+                    self.discard(&s, v, value.span)?;
+                }
+                let (yes, no) = self.pattern(pattern, v, s);
+                let mut paths = Vec::new();
+                if let Some(s) = yes {
+                    paths.extend(Self::value(s, Value::Unknown));
+                }
+                if let (Some(s), Some(b)) = (no, otherwise) {
+                    paths.extend(self.block(b, s)?);
+                }
+                Ok(paths)
+            }),
+            CheckedStmt::Assign { place, op, value } => {
+                self.then(self.expr(value, state)?, |s, v| {
+                    self.then(self.indices(place, s)?, |mut s, _| {
+                        if place.projections.is_empty() && op.is_none() {
+                            s.locals.insert(place.root, v);
+                        } else {
+                            s.locals.remove(&place.root);
+                        }
+                        Ok(Self::value(s, Value::Unknown))
+                    })
+                })
+            }
+            CheckedStmt::Expression(expr) | CheckedStmt::Yield(expr) => {
+                self.then(self.expr(expr, state)?, |s, v| {
+                    self.discard(&s, v, expr.span)?;
+                    Ok(Self::value(s, Value::Unknown))
+                })
+            }
+            CheckedStmt::Defer(..) => unreachable!(),
+        }
+    }
+
+    fn indices(&self, place: &CheckedPlace, state: State) -> Result<Paths> {
+        let mut paths = Self::value(state, Value::Unknown);
+        for part in &place.projections {
+            if let Projection::Index(expr) = part {
+                paths = self.then(paths, |s, _| self.expr(expr, s))?;
+            }
+        }
+        Ok(paths)
+    }
+
+    fn sequence<'a>(
+        &self,
+        exprs: impl IntoIterator<Item = &'a CheckedExpr>,
+        state: State,
+    ) -> Result<Paths> {
+        let mut paths = Self::value(state, Value::Unknown);
+        for expr in exprs {
+            paths = self.then(paths, |s, _| self.expr(expr, s))?;
+        }
+        Ok(paths)
+    }
+
+    fn condition(
+        &self,
+        condition: &CheckedCondition,
+        state: State,
+        yes: impl Fn(State) -> Result<Paths>,
+        no: impl Fn(State) -> Result<Paths>,
+    ) -> Result<Paths> {
+        let value = match condition {
+            CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => e,
+        };
+        self.then(self.expr(value, state)?, |s, v| {
+            let (hit, miss) = match condition {
+                CheckedCondition::Value(_) => (
+                    (v != Value::Bool(false)).then_some(s.clone()),
+                    (v != Value::Bool(true)).then_some(s),
+                ),
+                CheckedCondition::Let(p, _) => self.pattern(p, v, s),
+            };
+            let mut paths = Vec::new();
+            if let Some(s) = hit {
+                paths.extend(yes(s)?);
+            }
+            if let Some(s) = miss {
+                paths.extend(no(s)?);
+            }
+            Ok(paths)
+        })
+    }
+
+    fn arms(&self, arms: &[CheckedArm], state: State, value: Value) -> Result<Paths> {
+        let Some((arm, remaining)) = arms.split_first() else {
+            return Ok(Vec::new());
+        };
+        let (hit, miss) = self.pattern(&arm.pattern, value, state);
+        let mut paths = Vec::new();
+        if let Some(s) = hit {
+            if let Some(guard) = &arm.guard {
+                paths.extend(self.then(self.expr(guard, s)?, |s, v| {
+                    let mut paths = Vec::new();
+                    if v != Value::Bool(false) {
+                        paths.extend(self.expr(&arm.body, s.clone())?);
+                    }
+                    if v != Value::Bool(true) {
+                        paths.extend(self.arms(remaining, s, value)?);
+                    }
+                    Ok(paths)
+                })?);
+            } else {
+                paths.extend(self.expr(&arm.body, s)?);
+            }
+        }
+        if let Some(s) = miss {
+            paths.extend(self.arms(remaining, s, value)?);
+        }
+        Ok(paths)
+    }
+
+    fn iteration(
+        &self,
+        id: LoopId,
+        head: &CheckedLoopHead,
+        body: &CheckedBlock,
+        state: State,
+        span: Span,
+    ) -> Result<Paths> {
+        let startup = if let CheckedLoopHead::For(_, source) = head {
+            self.expr(source, state)?
+        } else {
+            Self::value(state, Value::Unknown)
+        };
+        let mut done = Vec::new();
+        let mut queue = VecDeque::new();
+        let mut seen = BTreeSet::new();
+        for (s, f) in startup {
+            match f {
+                Flow::Value(_) => queue.push_back(s),
+                Flow::Exit(..) => done.push((s, f)),
+            }
+        }
+        while let Some(s) = queue.pop_front() {
+            if !seen.insert(s.clone()) {
+                continue;
+            }
+            if seen.len() > 4096 {
+                return Err(violation(
+                    span,
+                    "visit protocol analysis exceeded its loop limit",
+                ));
+            }
+            // Mark the iteration-miss edge as a local break so it is not a backedge.
+            let miss = |state| {
+                Ok(vec![(
+                    state,
+                    Flow::Exit(Exit::Break(id), Value::Unknown, span),
+                )])
+            };
+            let paths = match head {
+                CheckedLoopHead::Loop => self.block(body, s)?,
+                CheckedLoopHead::While(cond) => {
+                    self.condition(cond, s, |s| self.block(body, s), miss)?
+                }
+                CheckedLoopHead::For(..) => {
+                    let mut paths = miss(s.clone())?;
+                    paths.extend(self.block(body, s)?);
+                    paths
+                }
+            };
+            for (s, flow) in paths {
+                match flow {
+                    Flow::Value(_) => queue.push_back(s),
+                    Flow::Exit(Exit::Continue(target), _, _) if target == id => queue.push_back(s),
+                    Flow::Exit(Exit::Break(target), value, _) if target == id => {
+                        done.push((s, Flow::Value(value)))
+                    }
+                    _ => done.push((s, flow)),
+                }
+            }
+        }
+        Ok(done)
+    }
+
+    fn protocol_place(&self, expr: &CheckedExpr) -> bool {
+        expr.place()
+            .is_some_and(|p| p.projections.is_empty() && self.callbacks.contains(&p.root))
+    }
+
+    fn call(
+        &self,
+        expr: &CheckedExpr,
+        target: &CallTarget,
+        args: &[CheckedArgument],
+        state: State,
+    ) -> Result<Paths> {
+        if matches!(target, CallTarget::TraitMethod { trait_id, .. } if *trait_id == self.program.builtins.equal_trait)
+            && args.len() == 2
+            && args.iter().all(|a| &a.value.ty == self.control)
+        {
+            return self.then(self.expr(&args[0].value, state)?, |s, lhs| {
+                self.then(self.expr(&args[1].value, s)?, |mut s, rhs| {
+                    // Comparing two copies of the same unhandled result does
+                    // not discriminate it.
+                    if matches!((lhs, rhs), (Value::Visit(a, _), Value::Visit(b, _)) if a == b) {
+                        return Ok(Self::value(s, Value::Bool(true)));
+                    }
+                    if let (Some(a), Some(b)) = (lhs.tag(), rhs.tag()) {
+                        self.observe(&mut s, lhs);
+                        self.observe(&mut s, rhs);
+                        Ok(Self::value(s, Value::Bool(a == b)))
+                    } else {
+                        Ok(Self::value(s, Value::Unknown))
+                    }
+                })
+            });
+        }
+        let callee = match target {
+            CallTarget::Callable { callee, .. } => Some(callee.as_ref()),
+            _ => None,
+        };
+        let direct = callee.is_some_and(|e| self.protocol_place(e));
+        let forwarded = args.iter().any(|arg| self.protocol_place(&arg.value));
+        let traversal = direct
+            || forwarded
+            || args
+                .iter()
+                .any(|a| returns_control(&a.value.ty, self.control));
+        let fallible = matches!(&expr.ty, Type::Result { err, .. } if **err != Type::Never);
+        let paths = self.sequence(
+            callee.into_iter().chain(args.iter().map(|a| &a.value)),
+            state,
+        )?;
+        self.then(paths, |mut s, _| {
+            if traversal || fallible { self.before_step(&s, expr.span)?; }
+            for arg in args {
+                if matches!(arg.acquisition, Acquisition::Mut | Acquisition::MutSpan)
+                    && let Some(place) = arg.value.place() { s.locals.remove(&place.root); }
+            }
+            if direct || (forwarded && &expr.ty == self.control) {
+                s.phase = Phase::Unchecked(expr.id);
+                let mut paths = Self::value(s.clone(), Value::Visit(expr.id, self.more));
+                paths.extend(Self::value(s, Value::Visit(expr.id, self.stop)));
+                return Ok(paths);
+            }
+            if forwarded {
+                let mut stop = s.clone();
+                stop.phase = Phase::Stopped;
+                return Ok(match &expr.ty {
+                    Type::Void => vec![(s, Flow::Value(Value::Unknown)), (stop, Flow::Value(Value::Unknown))],
+                    Type::Result { ok, .. } if **ok == Type::Void => vec![
+                        (s.clone(), Flow::Value(Value::Tag(VariantId::Ok))),
+                        (s, Flow::Value(Value::Tag(VariantId::Err))),
+                        (stop, Flow::Value(Value::Tag(VariantId::Ok))),
+                    ],
+                    _ => return Err(violation(expr.span, "helper receiving visit must return Control or successful void after .Stop")),
+                });
+            }
+            Ok(Self::value(s, Value::Unknown))
+        })
+    }
+
+    fn expr(&self, expr: &CheckedExpr, state: State) -> Result<Paths> {
+        match &expr.kind {
+            C::Literal(Constant::Bool(value)) => Ok(Self::value(state, Value::Bool(*value))),
+            C::Place(p) => self.then(self.indices(p, state)?, |s, _| {
+                let value = if p.projections.is_empty() {
+                    s.locals.get(&p.root).copied().unwrap_or_default()
+                } else {
+                    Value::Unknown
+                };
+                Ok(Self::value(s, value))
+            }),
+            C::Variant(tag, fields) => self.then(
+                self.sequence(fields.iter().map(|(_, e)| e), state)?,
+                |s, _| Ok(Self::value(s, Value::Tag(*tag))),
+            ),
+            C::Record(_, fields) => self.sequence(fields.iter().map(|(_, e)| e), state),
+            C::Block(block) | C::Traversal(block) => self.block(block, state),
+            C::Tuple(items) | C::Array(items) => self.then(self.sequence(items, state)?, |s, _| {
+                Ok(Self::value(s, Value::Unknown))
+            }),
+            C::Repeat(value, _) => self.then(self.expr(value, state)?, |s, _| {
+                Ok(Self::value(s, Value::Unknown))
+            }),
+            C::Project(base, part) => self.then(self.expr(base, state)?, |s, _| match part {
+                Projection::Index(index) => self.then(self.expr(index, s)?, |s, _| {
+                    Ok(Self::value(s, Value::Unknown))
+                }),
+                _ => Ok(Self::value(s, Value::Unknown)),
+            }),
+            C::Closure(captures) => {
+                if captures.iter().any(|c| self.protocol_place(&c.value)) {
+                    return Err(violation(
+                        expr.span,
+                        "pass visit directly to helpers so its Stop contract is preserved",
+                    ));
+                }
+                self.then(
+                    self.sequence(captures.iter().map(|c| &c.value), state)?,
+                    |s, _| Ok(Self::value(s, Value::Unknown)),
+                )
+            }
+            C::Call(target, args) => self.call(expr, target, args, state),
+            C::Unary(op, value) => self.then(self.expr(value, state)?, |s, v| {
+                Ok(Self::value(
+                    s,
+                    match (op, v) {
+                        (UnaryOp::Not, Value::Bool(b)) => Value::Bool(!b),
+                        _ => Value::Unknown,
+                    },
+                ))
+            }),
+            C::Binary(op, left, right) => self.then(self.expr(left, state)?, |s, lhs| {
+                let and = *op == BinaryOp::And;
+                let short = and || *op == BinaryOp::Or;
+                let mut paths = Vec::new();
+                if short && lhs != Value::Bool(and) {
+                    paths.extend(Self::value(s.clone(), Value::Bool(!and)));
+                }
+                if !short || lhs != Value::Bool(!and) {
+                    paths.extend(self.then(self.expr(right, s)?, |s, v| {
+                        Ok(Self::value(s, if short { v } else { Value::Unknown }))
+                    })?);
+                }
+                Ok(paths)
+            }),
+            C::Range { start, end, .. } => {
+                self.sequence(start.iter().chain(end).map(Box::as_ref), state)
+            }
+            C::If(cond, body, otherwise, _) => self.condition(
+                cond,
+                state,
+                |s| self.block(body, s),
+                |s| {
+                    if let Some(otherwise) = otherwise {
+                        self.expr(otherwise, s)
+                    } else {
+                        Ok(Self::value(s, Value::Unknown))
+                    }
+                },
+            ),
+            C::Match(value, arms) => {
+                self.then(self.expr(value, state)?, |s, v| self.arms(arms, s, v))
+            }
+            C::Catch(value, handler) => self.then(self.expr(value, state)?, |s, v| {
+                let mut paths = Vec::new();
+                if v.tag() != Some(VariantId::Err) {
+                    paths.extend(Self::value(s.clone(), Value::Unknown));
+                }
+                if v.tag() != Some(VariantId::Ok) {
+                    paths.extend(self.arms(std::slice::from_ref(handler), s, Value::Unknown)?);
+                }
+                Ok(paths)
+            }),
+            C::Coalesce(value, other) => self.then(self.expr(value, state)?, |s, v| {
+                let mut paths = Vec::new();
+                if v.tag() != Some(VariantId::None) {
+                    paths.extend(Self::value(s.clone(), Value::Unknown));
+                }
+                if v.tag() != Some(VariantId::Some) {
+                    paths.extend(self.expr(other, s)?);
+                }
+                Ok(paths)
+            }),
+            C::Propagate { value, failure, .. } => self.then(self.expr(value, state)?, |s, v| {
+                let mut paths = Vec::new();
+                let (ok, err) = if matches!(value.ty, Type::Option(_)) {
+                    (VariantId::Some, VariantId::None)
+                } else {
+                    (VariantId::Ok, VariantId::Err)
+                };
+                if v.tag() != Some(err) {
+                    paths.extend(Self::value(s.clone(), Value::Unknown));
+                }
+                if let Some(exit) = failure
+                    && v.tag() != Some(ok)
+                {
+                    self.before_step(&s, expr.span)?;
+                    paths.push((s, Flow::Exit(*exit, Value::Unknown, expr.span)));
+                }
+                Ok(paths)
+            }),
+            C::Transfer { exit, value, .. } => {
+                let paths = if let Some(value) = value {
+                    self.expr(value, state)?
+                } else {
+                    Self::value(state, Value::Unknown)
+                };
+                self.then(paths, |s, v| {
+                    if *exit == Exit::Fail {
+                        self.before_step(&s, expr.span)?;
+                    }
+                    Ok(vec![(s, Flow::Exit(*exit, v, expr.span))])
+                })
+            }
+            C::Loop(id, head, body, _) => self.iteration(*id, head, body, state, expr.span),
+            C::WithProjection {
+                args,
+                body,
+                otherwise,
+                ..
+            } => {
+                if args.iter().any(|arg| self.protocol_place(&arg.value)) {
+                    return Err(violation(
+                        expr.span,
+                        "pass visit directly to helpers so its Stop contract is preserved",
+                    ));
+                }
+                self.then(
+                    self.sequence(args.iter().map(|a| &a.value), state)?,
+                    |s, _| {
+                        // Accessor activations are separately checked definitions.
+                        let mut paths = self.block(body, s.clone())?;
+                        if let Some(otherwise) = otherwise {
+                            paths.extend(self.expr(otherwise, s)?);
+                        } else {
+                            paths.extend(Self::value(s, Value::Unknown));
+                        }
+                        Ok(paths)
+                    },
+                )
+            }
+            _ => Ok(Self::value(state, Value::Unknown)),
+        }
+    }
+}
+
+fn irrefutable(p: &CheckedPattern) -> bool {
+    match &p.kind {
+        Pat::Bind(_) | Pat::Wildcard => true,
+        Pat::Tuple(parts) => parts.iter().all(irrefutable),
+        Pat::Record(_, fields) => fields.iter().all(|(_, p)| irrefutable(p)),
+        _ => false,
+    }
+}

@@ -341,6 +341,15 @@ fn native(
     compile_mlir(&runtime, &text, libraries, directory, library).map_err(native_error)
 }
 
+pub fn emit_mlir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
+    let mono = crate::lower::specialize(program)?;
+    let entry = mono
+        .checked
+        .entry
+        .map_or(mlir::Entry::Library, mlir::Entry::Executable);
+    mlir::lower(&mono, sources, entry, "", "")
+}
+
 pub fn build(
     program: &CheckedProgram,
     sources: &SourceMap,

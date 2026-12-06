@@ -121,7 +121,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     Declaration::Enum(index)
                 }
                 DeclKind::Trait { generics, .. } => {
-                    let generic_params = reserve_generic_names(generics, span)?;
+                    let generic_params = reserve_trait_names(generics, span)?;
                     let index = TraitId(checker.checked.traits.len());
                     checker.checked.traits.push(CheckedTrait {
                         name,
@@ -129,6 +129,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         is_builtin: false,
                         generics: generic_params,
                         supertraits: Vec::new(),
+                        defaults: Vec::new(),
                         assoc_types: Vec::new(),
                         methods: Vec::new(),
                         span,
@@ -183,8 +184,29 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         }
     }
 
-    // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
     let declarations = checker.declarations.clone();
+    for (&id, &entry) in &declarations {
+        let decl = hir.declaration(id);
+        if let (DeclKind::Trait { generics, .. }, Declaration::Trait(index)) = (&decl.kind, entry) {
+            let params = checker.checked.traits[index.0].generics.clone();
+            let mut env = TypeEnv::from_generics(GenericParams::default(), None);
+            let mut defaults = Vec::new();
+            for (g, param) in generics.iter().zip(params.params) {
+                defaults.push(match &g.default {
+                    Some(TypeArgument::Type(ty)) => Some(checker.ty_in(ty, &mut env)?),
+                    Some(_) => return Err(invalid(decl.span, "expected a type default for trait")),
+                    None if defaults.iter().any(Option::is_some) => {
+                        return Err(invalid(decl.span, "trait defaults must be trailing"));
+                    }
+                    None => None,
+                });
+                env.generics.params.push(param);
+            }
+            checker.checked.traits[index.0].defaults = defaults;
+        }
+    }
+
+    // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
     for (&id, &entry) in &declarations {
         let decl = hir.declaration(id);
         match (&decl.kind, entry) {
@@ -197,8 +219,15 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 checker.checked.enums[index.0].generics = resolved;
             }
             (DeclKind::Trait { generics, .. }, Declaration::Trait(index)) => {
-                let resolved = checker.resolve_generics(generics, &[], None, decl.span)?;
-                checker.checked.traits[index.0].generics = resolved;
+                let mut env =
+                    TypeEnv::from_generics(reserve_trait_names(generics, decl.span)?, None);
+                for (i, param) in generics.iter().enumerate() {
+                    for bound in &param.bounds {
+                        let bound = checker.resolve_trait_ref(bound, &mut env)?;
+                        env.generics.params[i].bounds.push(bound);
+                    }
+                }
+                checker.checked.traits[index.0].generics = env.generics;
             }
             _ => {}
         }
@@ -855,6 +884,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
+    super::stop::check(&checker.checked)?;
     Ok(checker.checked)
 }
 
@@ -945,14 +975,18 @@ fn validate_derive_names(decl: &ast::Decl) -> Result<()> {
 }
 
 fn reserve_generic_names(generics: &[ast::Generic], span: Span) -> Result<GenericParams> {
+    if generics.iter().any(|g| g.default.is_some()) {
+        return Err(unsupported(span, "generic defaults outside traits"));
+    }
+    reserve_trait_names(generics, span)
+}
+
+fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericParams> {
     let mut seen = BTreeSet::new();
     let mut params = Vec::with_capacity(generics.len());
     for g in generics {
-        if g.constant || g.pack || g.default.is_some() {
-            return Err(unsupported(
-                span,
-                "const generics, variadic packs, or generic defaults",
-            ));
+        if g.constant || g.pack {
+            return Err(unsupported(span, "const generics or variadic packs"));
         }
         if !seen.insert(g.name.as_str()) {
             return Err(invalid(
@@ -971,7 +1005,6 @@ fn reserve_generic_names(generics: &[ast::Generic], span: Span) -> Result<Generi
         predicates: Vec::new(),
     })
 }
-
 pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
@@ -1056,6 +1089,7 @@ impl Checker<'_> {
             name: "Copy".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
@@ -1068,6 +1102,7 @@ impl Checker<'_> {
             name: "Clone".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
@@ -1095,6 +1130,7 @@ impl Checker<'_> {
             name: "Equal".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
@@ -1132,6 +1168,7 @@ impl Checker<'_> {
             is_pub: true,
             is_builtin: true,
             generics: GenericParams::default(),
+            defaults: Vec::new(),
             supertraits: vec![TraitRef {
                 trait_id: equal_trait,
                 args: Vec::new(),
@@ -1170,6 +1207,7 @@ impl Checker<'_> {
             name: "Debug".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
@@ -1182,6 +1220,7 @@ impl Checker<'_> {
             name: "Drop".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: Vec::new(),
@@ -1217,6 +1256,7 @@ impl Checker<'_> {
             name: "Write".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: vec![CheckedAssocType {
@@ -1266,6 +1306,7 @@ impl Checker<'_> {
             name: "ProgressWrite".into(),
             is_pub: true,
             is_builtin: true,
+            defaults: Vec::new(),
             generics: GenericParams::default(),
             supertraits: Vec::new(),
             assoc_types: vec![CheckedAssocType {
@@ -1331,6 +1372,66 @@ impl Checker<'_> {
             span,
         });
 
+        let mut traversal = |name: &str, method: &str, receiver, item| {
+            let id = TraitId(self.checked.traits.len());
+            self.checked.traits.push(CheckedTrait {
+                name: name.into(),
+                is_pub: true,
+                is_builtin: true,
+                generics: GenericParams {
+                    params: ["Item", "E"]
+                        .into_iter()
+                        .map(|name| GenericParam {
+                            name: name.into(),
+                            bounds: Vec::new(),
+                            implicit: false,
+                        })
+                        .collect(),
+                    predicates: Vec::new(),
+                },
+                defaults: vec![None, Some(Type::Never)],
+                supertraits: Vec::new(),
+                assoc_types: Vec::new(),
+                methods: vec![CheckedTraitMethod {
+                    name: method.into(),
+                    generics: GenericParams::default(),
+                    params: vec![
+                        CheckedParam {
+                            local: LocalId(0),
+                            name: "self".into(),
+                            intent: receiver,
+                            ty: Type::Param(0),
+                            span,
+                        },
+                        CheckedParam {
+                            local: LocalId(1),
+                            name: "visit".into(),
+                            intent: ParamIntent::Read,
+                            ty: Type::Callable(Box::new(CallableSignature {
+                                owned: false,
+                                mode: CallableMode::Serial,
+                                params: vec![(item, Type::Param(1))],
+                                result: Type::Enum(control_enum, Vec::new()),
+                            })),
+                            span,
+                        },
+                    ],
+                    return_ty: Type::Void,
+                    result_header_err: Some(Type::Param(2)),
+                    from_params: Vec::new(),
+                    default_body: None,
+                    span,
+                }],
+                span,
+            });
+            id
+        };
+        use ParamIntent::{Mut, Read, Take};
+        let each_trait = traversal("Each", "each", Read, Read);
+        let each_stream_trait = traversal("EachStream", "each_stream", Mut, Read);
+        let each_mut_trait = traversal("EachMut", "each_mut", Mut, Mut);
+        let each_take_trait = traversal("EachTake", "each_take", Take, Take);
+
         self.checked.builtins = Builtins {
             copy_trait,
             clone_trait,
@@ -1341,6 +1442,10 @@ impl Checker<'_> {
             write_trait,
             progress_write_trait,
             control_enum,
+            each_trait,
+            each_stream_trait,
+            each_mut_trait,
+            each_take_trait,
             ordering_enum,
             io_error_enum,
         };
@@ -1561,7 +1666,7 @@ impl Checker<'_> {
             ["io", "IoError"] => Some(Declaration::Enum(b.io_error_enum)),
             ["io", "Write"] => Some(Declaration::Trait(b.write_trait)),
             ["io", "ProgressWrite"] => Some(Declaration::Trait(b.progress_write_trait)),
-            ["collections", "Control"] => Some(Declaration::Enum(b.control_enum)),
+            ["collections", name] => self.resolve_collection(name),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
@@ -1572,6 +1677,18 @@ impl Checker<'_> {
             ["prelude", name] => self.resolve_prelude(name),
             _ => None,
         }
+    }
+
+    fn resolve_collection(&self, name: &str) -> Option<Declaration> {
+        let b = self.checked.builtins;
+        Some(match name {
+            "Control" => Declaration::Enum(b.control_enum),
+            "Each" => Declaration::Trait(b.each_trait),
+            "EachStream" => Declaration::Trait(b.each_stream_trait),
+            "EachMut" => Declaration::Trait(b.each_mut_trait),
+            "EachTake" => Declaration::Trait(b.each_take_trait),
+            _ => return None,
+        })
     }
 
     pub(super) fn resolve_prelude(&self, name: &str) -> Option<Declaration> {
@@ -1585,7 +1702,7 @@ impl Checker<'_> {
             "Order" => Some(Declaration::Trait(b.order_trait)),
             "Debug" => Some(Declaration::Trait(b.debug_trait)),
             "Drop" => Some(Declaration::Trait(b.drop_trait)),
-            _ => None,
+            _ => self.resolve_collection(name),
         }
     }
 
@@ -1744,17 +1861,6 @@ impl Checker<'_> {
         let Some(Declaration::Trait(trait_id)) = self.lookup_decl(span, &names)? else {
             return Err(invalid(span, format!("unknown trait {}", end.name)));
         };
-        let expected_arity = self.checked.traits[trait_id.0].generics.params.len();
-        if end.arguments.len() != expected_arity {
-            return Err(invalid(
-                span,
-                format!(
-                    "trait {} expects {expected_arity} type arguments, found {}",
-                    end.name,
-                    end.arguments.len()
-                ),
-            ));
-        }
         let mut args = Vec::with_capacity(end.arguments.len());
         for arg in &end.arguments {
             match arg {
@@ -1762,7 +1868,33 @@ impl Checker<'_> {
                 _ => return Err(invalid(span, "expected a type argument for trait")),
             }
         }
+        self.complete_trait_args(trait_id, &mut args, span)?;
         Ok(TraitRef { trait_id, args })
+    }
+
+    pub(super) fn complete_trait_args(
+        &self,
+        trait_id: TraitId,
+        args: &mut Vec<Type>,
+        span: Span,
+    ) -> Result<()> {
+        let tr = &self.checked.traits[trait_id.0];
+        let arity = tr.generics.params.len();
+        if args.len() <= arity {
+            while args.len() < arity {
+                let Some(Some(default)) = tr.defaults.get(args.len()) else {
+                    break;
+                };
+                args.push(default.substitute(args));
+            }
+            if args.len() == arity {
+                return Ok(());
+            }
+        }
+        Err(invalid(
+            span,
+            format!("trait {} expects {arity} type arguments", tr.name),
+        ))
     }
 
     fn validate_trait_cycles(&self) -> Result<()> {
@@ -2940,7 +3072,8 @@ impl Checker<'_> {
             let expected_err = tm
                 .result_header_err
                 .as_ref()
-                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub));
+                .map(|e| e.substitute_and_normalize(&self.checked, &env.generics, &sub))
+                .filter(|e| *e != Type::Never);
             Some((
                 expected_params,
                 expected_ret,

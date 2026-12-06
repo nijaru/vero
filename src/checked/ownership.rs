@@ -317,7 +317,7 @@ pub(super) fn captures(
     generics: &GenericParams,
     locals: &[CheckedLocal],
     block: &CheckedBlock,
-    outer_count: usize,
+    is_outer: impl Fn(LocalId) -> bool,
 ) -> BTreeMap<CapturePlace, (ParamIntent, Span)> {
     let no_bindings = BTreeMap::new();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
@@ -342,7 +342,7 @@ pub(super) fn captures(
             Event::Assign { place, span, .. } => (place, ParamIntent::Mut, span),
             _ => continue,
         };
-        if place.root.0 >= outer_count {
+        if !is_outer(place.root) {
             continue;
         }
         // Fields have stable addresses; indexed places are captured at the
@@ -931,7 +931,7 @@ impl<'a> Builder<'a> {
                     fixed,
                 });
             }
-            Block(block) => self.block(block, Some(out), None),
+            Block(block) | Traversal(block) => self.block(block, Some(out), None),
             Tuple(items) | Array(items) => {
                 let array = matches!(expr.ty, Type::Array { .. });
                 let mut inputs = Vec::new();
@@ -2612,7 +2612,7 @@ fn annotate(
                 annotate_part(part, exprs, defers);
             }
         }
-        Block(block) => annotate_block(block, exprs, defers),
+        Block(block) | Traversal(block) => annotate_block(block, exprs, defers),
         Tuple(items) | Array(items) => {
             for item in items {
                 annotate(item, exprs, defers);

@@ -137,9 +137,19 @@ those routes are available.
   moves out of custom-`Drop` types, and direct `Drop.drop` calls or function
   values; native lowering refuses partial moves out of non-`Drop` places needing
   field-level drop flags (`V0610`) instead of leaking or double-dropping.
-- Gates 1 and 2 remain open. Gate 1 needs the four traversal routes and
-  unvisited owned-suffix cleanup. Gate 2 still needs dynamic `Map.entry` and
-  regional footprints.
+- [Gate 1 traversal regressions](../tests/each.rs) qualify `Control`, the four
+  `std.collections` traversal traits (`Each`, `EachStream`, `EachMut`,
+  `EachTake` with `E = never` defaults), scoped `for`-loop desugaring,
+  captured outer scoped callbacks (`find_with`, `find_map`), pending body exit
+  resumption after producer cleanup and before `catch`/`?`, unvisited owned
+  suffix destruction with custom `Drop` on `EachTake`, and check-once `.Stop`
+  protocol enforcement across extracted helpers. Lowered MLIR inspection
+  confirms specialized traversal loops emit direct calls with no indirect
+  dispatch or heap allocation.
+- Gate 1 is qualified natively on macOS arm64. Gate 2 still needs dynamic
+  `Map.entry` (`Map[K, V]` with `Equal`/`Hash` lookup) and regional footprints;
+  opaque owned returns, erased callables, `File.lines()`, and `Scope` tasks
+  remain ahead for the full streaming processor.
 
 ### Tooling and incremental builds
 

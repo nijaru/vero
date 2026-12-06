@@ -1,5 +1,7 @@
-use super::{BinaryOp, Function, Span, Type, Value, VariantId, numeric};
-use crate::checked::{BuiltinOp, CheckedArgument, CheckedExpr};
+use super::{BinaryOp, Function, Span, Type, Value, VariantId, indirect, numeric};
+use crate::checked::{
+    Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, LocalId, ParamIntent,
+};
 
 impl<'p> Function<'_, 'p> {
     fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
@@ -20,6 +22,7 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
+            Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
             Assert => {
                 let valid = self.expr(receiver)?;
                 self.require(&valid, span, "assertion failed");
@@ -137,6 +140,113 @@ impl<'p> Function<'_, 'p> {
             }
         };
         Some(value)
+    }
+
+    fn traverse(
+        &mut self,
+        args: &'p [CheckedArgument],
+        intent: ParamIntent,
+        visit: Option<FnId>,
+        ty: &Type,
+    ) -> Option<Value> {
+        let mut sequence = None;
+        let mut owned_array = None;
+        let mut callback = None;
+        for arg in args {
+            if arg.parameter == 0 {
+                sequence = Some(if let Type::Array { len, .. } = arg.value.ty {
+                    let ptr = if intent == ParamIntent::Take {
+                        let value = self.expr(&arg.value)?;
+                        let ptr = self.spill(&value);
+                        owned_array = self.own_temporary(&ptr, &arg.value.ty);
+                        ptr
+                    } else if arg.acquisition == Acquisition::Copy {
+                        let value = self.expr(&arg.value)?;
+                        self.spill(&value)
+                    } else {
+                        self.address(&arg.value)?
+                    };
+                    (ptr, self.int("i64", len))
+                } else {
+                    let view = self.expr(&arg.value)?;
+                    self.view_parts(&view)
+                });
+            } else {
+                callback = Some(if visit.is_some() {
+                    self.address(&arg.value)?
+                } else {
+                    self.expr(&arg.value)?
+                });
+            }
+        }
+        let (base, len) = sequence.unwrap();
+        let callback = callback.unwrap();
+        self.relinquish(owned_array);
+        let source = &args.iter().find(|arg| arg.parameter == 0).unwrap().value;
+        let visitor = &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
+        let item = source.ty.element().unwrap();
+        let ret = if let Some(id) = visit {
+            &self.module.program.functions[id.0].return_ty
+        } else {
+            let Type::FnPointer(signature) = &visitor.ty else {
+                unreachable!()
+            };
+            &signature.result
+        };
+        let Type::Enum(control, _) = ret else {
+            unreachable!()
+        };
+        let ir = self.ty(item);
+        let control_ir = self.ty(ret);
+        let param = CheckedParam {
+            local: LocalId(0),
+            name: String::new(),
+            intent,
+            ty: item.clone(),
+            span: source.span,
+        };
+        let drop_suffix = intent == ParamIntent::Take && self.module.drop_id(item).is_some();
+        self.counted_until(&len, |this, index, end| {
+            let address = this.element_ptr(&base, &ir, &index);
+            let value = if indirect(&param) {
+                address
+            } else {
+                this.load(&address, &ir)
+            };
+            let result = if let Some(id) = visit {
+                let mut operands = this.closure_operands(&callback, &visitor.ty, id);
+                operands.push(value);
+                this.call(&format!("vero_fn_{}", id.0), &operands, &control_ir)
+            } else {
+                this.emit_call(&callback.name, "!llvm.ptr, ", &[value], &control_ir)
+            };
+            let stopped = this.tag_is(&result, VariantId::Enum(*control, 1));
+            let advance = this.label();
+            if drop_suffix {
+                let cleanup = this.label();
+                this.conditional(&stopped, cleanup, advance);
+                this.begin(cleanup);
+                let one = this.int("i64", 1);
+                let next = this.op("add", &index, &one);
+                let remaining = this.op("sub", &len, &next);
+                let last = this.op("sub", &len, &one);
+                this.counted(&remaining, |this, offset| {
+                    let reverse = this.op("sub", &last, &offset);
+                    let slot = this.element_ptr(&base, &ir, &reverse);
+                    this.drop_ptr(&slot, item);
+                });
+                this.jump(end);
+            } else {
+                this.conditional(&stopped, end, advance);
+            }
+            this.begin(advance);
+        });
+        let unit = self.unit();
+        Some(if matches!(ty, Type::Result { .. }) {
+            self.sum(ty, VariantId::Ok, &[(0, unit)])
+        } else {
+            unit
+        })
     }
 
     fn checked_builtin(

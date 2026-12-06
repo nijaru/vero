@@ -1,4 +1,7 @@
-use super::types::{collect_bound_traits, unify_pattern};
+#[path = "body/traversal.rs"]
+mod traversal;
+
+use super::types::{collect_bound_traits, stable_traversal, unify_pattern};
 use super::*;
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
@@ -38,6 +41,8 @@ pub(super) fn check(
         receiver_projections: BTreeSet::new(),
         guard_bindings: BTreeSet::new(),
         outer_count: None,
+        visit: None,
+        visit_places: BTreeMap::new(),
     };
     for p in params {
         body.local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span);
@@ -167,11 +172,25 @@ impl YieldShape {
     }
 }
 
+#[derive(Clone)]
 struct LoopContext {
     id: LoopId,
     label: Option<String>,
     breaks: bool,
     result: Option<Type>,
+}
+
+struct Visit {
+    id: LoopId,
+    outer_loops: usize,
+    pending: Vec<PendingExit>,
+}
+
+struct PendingExit {
+    slot: LocalId,
+    exit: Exit,
+    payload: Type,
+    span: Span,
 }
 
 struct ProjectionUse<'a> {
@@ -196,6 +215,8 @@ struct Body<'a, 'h> {
     receiver_projections: BTreeSet<LocalId>,
     guard_bindings: BTreeSet<LocalId>,
     outer_count: Option<usize>,
+    visit: Option<Visit>,
+    visit_places: BTreeMap<LocalId, CheckedPlace>,
 }
 
 impl Body<'_, '_> {
@@ -465,6 +486,12 @@ impl Body<'_, '_> {
                     let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
+                    if matches!(&pattern.kind, P::Wildcard) && is_fallible_traversal(&value) {
+                        return Err(invalid(
+                            value.span,
+                            "fallible traversal result must be used",
+                        ));
+                    }
                     let otherwise = otherwise
                         .as_ref()
                         .map(|b| self.block(b, None, true))
@@ -514,6 +541,9 @@ impl Body<'_, '_> {
                 }
                 StmtKind::Expression(expr) => {
                     let expr = self.value(expr, None)?;
+                    if is_fallible_traversal(&expr) {
+                        return Err(invalid(expr.span, "fallible traversal result must be used"));
+                    }
                     if expr.ty == Type::Never {
                         block.ty = Type::Never;
                     }
@@ -564,20 +594,19 @@ impl Body<'_, '_> {
                 return Ok(resolved);
             }
             E::Name(name) if self.find_local(name).is_some() => {
-                let root = self.find_local(name).unwrap();
-                let ty = self.locals[root.0].ty.clone();
-                if self.outer_count.is_some_and(|count| root.0 < count) && is_scoped_callable(&ty) {
-                    return Err(unsupported(span, "capturing a scoped callable"));
-                }
-                (
-                    ty.clone(),
-                    C::Place(CheckedPlace {
-                        root,
-                        projections: Vec::new(),
-                        ty,
-                        span,
-                    }),
-                )
+                let id = self.find_local(name).unwrap();
+                let mut place =
+                    self.visit_places
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| CheckedPlace {
+                            root: id,
+                            projections: Vec::new(),
+                            ty: self.locals[id.0].ty.clone(),
+                            span,
+                        });
+                place.span = span;
+                (place.ty.clone(), C::Place(place))
             }
             E::Name(_) | E::Case(_) => return self.named(expr, expected),
             E::Closure {
@@ -844,6 +873,13 @@ impl Body<'_, '_> {
                         ));
                     }
                 };
+                if let Some(exit) = failure
+                    && self.visit.is_some()
+                {
+                    let result = self.visit_propagation(span, ty, value, exit)?;
+                    self.expect(span, &result.ty, expected)?;
+                    return Ok(result);
+                }
                 (
                     ty,
                     C::Propagate {
@@ -955,8 +991,29 @@ impl Body<'_, '_> {
             E::Loop { label, head, body } => {
                 let id = LoopId(self.next_loop);
                 self.next_loop += 1;
-                let range = if let LoopHead::For(_, range) = head.as_ref() {
-                    Some(self.expr(range, Some(&Type::Range(Box::new(Type::Int))))?)
+                let range = if let LoopHead::For(pattern, source) = head.as_ref() {
+                    let (source, written) = argument_intent(source);
+                    let (pattern, mutable) = match &pattern.kind {
+                        P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
+                        P::Access(..) => {
+                            return Err(invalid(pattern.span, "invalid for binding intent"));
+                        }
+                        _ => (pattern, false),
+                    };
+                    let source = self.expr(source, None)?;
+                    if source.ty == Type::Never {
+                        return Ok(source);
+                    }
+                    if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
+                        let value = self
+                            .traversal(id, label, pattern, mutable, written, source, body, span)?;
+                        if expected == Some(&Type::Void) && is_fallible_traversal(&value) {
+                            return Err(invalid(span, "fallible traversal result must be used"));
+                        }
+                        self.expect(span, &value.ty, expected)?;
+                        return Ok(value);
+                    }
+                    Some(source)
                 } else {
                     None
                 };
@@ -1215,15 +1272,7 @@ impl Body<'_, '_> {
                 .ok_or_else(|| invalid(span, "loop transfer has no matching loop"))?;
             let id = self.loops[index].id;
             if kind == "continue" {
-                return Ok(self.node(
-                    span,
-                    Type::Never,
-                    C::Transfer {
-                        exit: Exit::Continue(id),
-                        value: None,
-                        cleanup: Vec::new(),
-                    },
-                ));
+                return Ok(self.route_exit(span, Exit::Continue(id), None));
             }
             let hint = self.loops[index].result.clone();
             let value = value
@@ -1236,15 +1285,7 @@ impl Body<'_, '_> {
                 self.loops[index].breaks = true;
                 self.loops[index].result = Some(ty.clone());
             }
-            return Ok(self.node(
-                span,
-                Type::Never,
-                C::Transfer {
-                    exit: Exit::Break(id),
-                    value,
-                    cleanup: Vec::new(),
-                },
-            ));
+            return Ok(self.route_exit(span, Exit::Break(id), value));
         }
         let (exit, ty) = match kind {
             "return" => (
@@ -1270,15 +1311,7 @@ impl Body<'_, '_> {
             .map(|value| self.value(value, Some(&ty)))
             .transpose()?
             .map(Box::new);
-        Ok(self.node(
-            span,
-            Type::Never,
-            C::Transfer {
-                exit,
-                value,
-                cleanup: Vec::new(),
-            },
-        ))
+        Ok(self.route_exit(span, exit, value))
     }
 
     fn yield_place(&mut self, source: &ast::Expr, span: Span) -> Result<CheckedStmt> {
@@ -2257,6 +2290,8 @@ impl Body<'_, '_> {
             receiver_projections: BTreeSet::new(),
             guard_bindings: self.guard_bindings.clone(),
             outer_count: Some(outer_count),
+            visit: None,
+            visit_places: self.visit_places.clone(),
         };
         if owned {
             // A copied or moved capture occupies new storage. Whether that
@@ -2294,7 +2329,7 @@ impl Body<'_, '_> {
                 span,
             });
         }
-        let mut body = if let E::Block(block) = &source.kind {
+        let body = if let E::Block(block) = &source.kind {
             child.block(block, ret_hint.as_ref(), true)?
         } else {
             let value = child.value(source, ret_hint.as_ref())?;
@@ -2304,6 +2339,39 @@ impl Body<'_, '_> {
             body
         };
         let ret = ret_hint.unwrap_or_else(|| body.ty.clone());
+        child.finish_closure(
+            span,
+            source.span,
+            expected,
+            explicit,
+            body,
+            ret,
+            err,
+            mode,
+            owned,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_closure(
+        &mut self,
+        span: Span,
+        body_span: Span,
+        expected: Option<&Type>,
+        explicit: Vec<CheckedParam>,
+        mut body: CheckedBlock,
+        ret: Type,
+        err: Option<Type>,
+        mode: CallableMode,
+        owned: bool,
+    ) -> Result<CheckedExpr> {
+        let child = self;
+        let outer_count = child.outer_count.unwrap();
+        let pending: BTreeSet<_> = child
+            .visit
+            .iter()
+            .flat_map(|v| v.pending.iter().map(|p| p.slot))
+            .collect();
         if ret.has_generic() || err.as_ref().is_some_and(Type::has_generic) {
             return Err(unsupported(
                 span,
@@ -2327,7 +2395,7 @@ impl Body<'_, '_> {
             &child.env.generics,
             &child.locals,
             &body,
-            outer_count,
+            |local| local.0 < outer_count || pending.contains(&local),
         ) {
             let root = capture.root;
             let original = child.locals[root.0].clone();
@@ -2348,6 +2416,22 @@ impl Body<'_, '_> {
                     "a native function pointer requires a capture-free closure",
                 ));
             }
+            if is_scoped_callable(&ty) {
+                if owned {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "owned closure cannot capture a scoped callable",
+                    )
+                    .at(site));
+                }
+                if intent == ParamIntent::Take {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "cannot consume a scoped callable captured from an outer scope",
+                    )
+                    .at(site));
+                }
+            }
             if intent == ParamIntent::Take && mode != CallableMode::Once {
                 return Err(Diagnostic::invalid(
                     "V1002",
@@ -2361,7 +2445,8 @@ impl Body<'_, '_> {
                     "mutating an owned capture requires an own mut or own once closure",
                 ));
             }
-            if ty.has_generic() && (owned || intent != ParamIntent::Read) {
+            if ty.has_generic() && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
+            {
                 return Err(unsupported(
                     site,
                     "capture with unresolved view dependencies",
@@ -2440,12 +2525,14 @@ impl Body<'_, '_> {
         )?;
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
-        for local in &mut child.locals[..outer_count] {
-            local.ty = Type::Void;
-            local.borrowed = false;
+        for (i, local) in child.locals.iter_mut().enumerate() {
+            if i < outer_count || pending.contains(&LocalId(i)) {
+                local.ty = Type::Void;
+                local.borrowed = false;
+            }
         }
         let fun = FnId(child.checker.checked.functions.len());
-        let generics = child.env.generics;
+        let generics = child.env.generics.clone();
         let type_args = (0..generics.params.len())
             .map(Type::Param)
             .collect::<Vec<_>>();
@@ -2462,11 +2549,11 @@ impl Body<'_, '_> {
             return_ty: ret,
             result_header_err: err,
             from_params: Vec::new(),
-            locals: child.locals,
+            locals: std::mem::take(&mut child.locals),
             body,
             may_suspend: false,
             once_captures,
-            span: source.span,
+            span: body_span,
         });
         if matches!(expected, Some(Type::FnPointer(_))) {
             let ty = Type::FnPointer(Box::new(CallableSignature {
@@ -2474,13 +2561,13 @@ impl Body<'_, '_> {
                 mode: CallableMode::Serial,
                 ..signature
             }));
-            self.expect(span, &ty, expected)?;
-            return Ok(self.node(span, ty, C::FunctionAddress(fun, type_args)));
+            child.expect(span, &ty, expected)?;
+            return Ok(child.node(span, ty, C::FunctionAddress(fun, type_args)));
         }
         let captures: Vec<_> = sources
             .into_iter()
             .map(|(name, intent, formation, place)| {
-                let value = self.node(place.span, place.ty.clone(), C::Place(place));
+                let value = child.node(place.span, place.ty.clone(), C::Place(place));
                 Capture {
                     name,
                     intent,
@@ -2499,8 +2586,8 @@ impl Body<'_, '_> {
             signature,
             fields,
         }));
-        self.expect(span, &ty, expected)?;
-        Ok(self.node(span, ty, C::Closure(captures)))
+        child.expect(span, &ty, expected)?;
+        Ok(child.node(span, ty, C::Closure(captures)))
     }
 
     fn call(
@@ -2808,13 +2895,9 @@ impl Body<'_, '_> {
         // Substitution slots: [Self, trait_args..., fn_args...]
         let total = 1 + trait_arity + fn_arity;
         let mut solved: Vec<Option<Type>> = vec![None; total];
-        if let Some(targs) = explicit_trait_args {
-            if targs.len() != trait_arity {
-                return Err(invalid(
-                    span,
-                    format!("trait {} expects {trait_arity} type arguments", tr.name),
-                ));
-            }
+        if let Some(mut targs) = explicit_trait_args {
+            self.checker
+                .complete_trait_args(trait_id, &mut targs, span)?;
             for (i, t) in targs.into_iter().enumerate() {
                 solved[1 + i] = Some(t);
             }
@@ -2907,11 +2990,7 @@ impl Body<'_, '_> {
                 .substitute_and_normalize(self.program(), &self.env.generics, &full_subst);
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
-        let ret_ty = call_ret_template.substitute_and_normalize(
-            self.program(),
-            &self.env.generics,
-            &full_subst,
-        );
+        let ret_ty = self.method_result(&tm, &full_subst);
         Ok((
             ret_ty,
             C::Call(
@@ -2998,7 +3077,11 @@ impl Body<'_, '_> {
                         })
                         .collect()
                 };
-                for tr in matched_refs {
+                for tr in
+                    matched_refs
+                        .into_iter()
+                        .chain(stable_traversal(self.program(), &recv_ty, tid))
+                {
                     if let Some(m_idx) = self.program().traits[tid.0]
                         .methods
                         .iter()
@@ -3146,11 +3229,7 @@ impl Body<'_, '_> {
                 .substitute_and_normalize(self.program(), &self.env.generics, &full_subst);
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
-        let ret_ty = call_ret_template.substitute_and_normalize(
-            self.program(),
-            &self.env.generics,
-            &full_subst,
-        );
+        let ret_ty = self.method_result(&tm, &full_subst);
         Ok((
             ret_ty,
             C::Call(
@@ -3954,6 +4033,10 @@ fn projects_through_span(expr: &CheckedExpr) -> bool {
         current = base;
     }
     false
+}
+
+fn is_fallible_traversal(expr: &CheckedExpr) -> bool {
+    matches!(expr.ty, Type::Result { .. }) && matches!(expr.kind, C::Traversal(_))
 }
 
 fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIntent>) {

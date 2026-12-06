@@ -1,0 +1,532 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(out: Output) {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+const PRODUCER: &str = r#"
+import std.collections.{Control, EachStream}
+
+pub enum ScanError { Refused }
+pub struct Reader { buffer: Array[u8, 2], cursor: int, fills: int, cleanups: int }
+
+impl Reader {
+    pub fn new() -> Reader { Reader { buffer: [0; 2], cursor: 2, fills: 0, cleanups: 0 } }
+    pub fn fills(self) -> int { self.fills }
+    pub fn cleanups(self) -> int { self.cleanups }
+}
+
+fn offer(item: Span[u8], visit: (Span[u8]) -> Control) -> Control {
+    visit(item)
+}
+
+impl EachStream[Span[u8], ScanError] for Reader {
+    fn each_stream(mut self, visit) {
+        defer {
+            self.cleanups += 1
+            if self.cursor > 0 { self.buffer[self.cursor - 1] = 0 }
+        }
+        loop {
+            if self.cursor == 2 {
+                if self.fills == 2 { fail .Refused }
+                self.buffer = [u8.from(self.fills * 2 + 1), u8.from(self.fills * 2 + 2)]
+                self.fills += 1
+                self.cursor = 0
+            }
+            let start = self.cursor
+            self.cursor += 1
+            if let .Stop = offer(self.buffer.slice(start..self.cursor), visit) { return }
+        }
+    }
+}
+
+pub fn find_with(
+    mut reader: Reader,
+    pred: (Span[u8]) -> bool,
+    on_match: (Span[u8]) -> void,
+) -> bool ! ScanError {
+    var matched = false
+    for item in mut reader {
+        if pred(item) {
+            on_match(item)
+            matched = true
+            break
+        }
+    }?
+    matched
+}
+
+pub fn find_map[T](
+    mut reader: Reader,
+    project: (Span[u8]) -> Option[T],
+) -> Option[T] ! ScanError {
+    var answer: Option[T] = None
+    for item in mut reader {
+        if let Some(value) = project(item) {
+            answer = Some(take value)
+            break
+        }
+    }?
+    answer
+}
+
+pub fn find(mut reader: Reader, needle: u8) -> Option[u8] ! ScanError {
+    find_map[u8](mut reader, |item| {
+        if item[0] == needle {
+            Some(item[0])
+        } else {
+            None
+        }
+    })?
+}
+"#;
+
+fn project(producer: &str, main: &str) -> TempDir {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'each_gate'\nroot = '.'\nentry = 'app'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("app/source")).unwrap();
+    fs::write(root.join("app/source/reader.vro"), producer).unwrap();
+    fs::write(
+        root.join("app/main.vro"),
+        format!("import .source.{{Reader, ScanError, find, find_map, find_with}}\n{main}"),
+    )
+    .unwrap();
+    dir
+}
+
+const NATIVE: &str = r#"
+import std.collections.{Each, EachMut, EachTake}
+
+struct Item { n: int }
+struct Bag { item: Item }
+
+impl Each[int] for Bag {
+    fn each(self, visit) { if let .Stop = visit(self.item.n) { return } }
+}
+impl EachMut[Item] for Bag {
+    fn each_mut(mut self, visit) { if let .Stop = visit(mut self.item) { return } }
+}
+impl EachTake[Item] for Bag {
+    fn each_take(take self, visit) { if let .Stop = visit(take self.item) { return } }
+}
+
+fn count[S: Each[int]](source: S) -> int {
+    var total = 0
+    for x in source { total += x }
+    total
+}
+
+struct Payload { value: int }
+enum BodyError { Body(Payload), Wrapped(ScanError) }
+fn refuse(n: u8) -> void ! BodyError { fail .Body(Payload { value: int.from(n) }) }
+
+fn drain_wrapped(mut reader: Reader) -> void ! BodyError {
+    for item in mut reader {
+        let _ = item[0]
+    } catch e => {
+        # Producer cleanup runs before the catch error handler executes.
+        assert(reader.cleanups() == 5)
+        fail .Wrapped(e)
+    }
+}
+
+fn pending(mut reader: Reader, mut trace: int) -> void ! BodyError {
+    defer {
+        assert(reader.cleanups() == 3)
+        trace = trace * 10 + 9
+    }
+    for item in mut reader {
+        defer { trace = trace * 10 + int.from(item[0]) }
+        refuse(item[0])?
+    } catch _ => { assert(false) }
+}
+
+fn exercise() {
+    var reader = Reader.new()
+    var seen_first: u8 = 0
+    let .Ok(true) = find_with(mut reader, |item| item[0] == 1, |item| { seen_first = item[0] }) else {
+        assert(false)
+        return
+    }
+    assert(seen_first == 1)
+    let .Ok(.Some(2)) = find(mut reader, 2) else { assert(false); return }
+    assert(reader.fills() == 1)
+    var trace = 0
+    let .Err(.Body(payload)) = pending(mut reader, mut trace) else { assert(false); return }
+    assert(payload.value == 3)
+    assert(trace == 39)
+    # Local break on a fallible loop yields Ok(()), leaving producer cleanup complete.
+    var stopped_at: u8 = 0
+    let .Ok(_) = for item in mut reader {
+        stopped_at = item[0]
+        break
+    } else { assert(false); return }
+    assert(stopped_at == 4)
+    assert(reader.cleanups() == 4)
+    let .Err(.Wrapped(.Refused)) = drain_wrapped(mut reader) else { assert(false); return }
+
+    var bag = Bag { item: Item { n: 7 } }
+    assert(count(bag) == 7)
+    for mut item in bag { item.n += 1 }
+    let first = 'out: loop {
+        for item in take bag { break 'out take item }
+        break 'out Item { n: 0 }
+    }
+    assert(first.n == 8)
+    let other = Bag { item: Item { n: 9 } }
+    for item in take other {
+        let owned = take item
+        assert(owned.n == 9)
+        break
+    }
+
+    var xs = [1, 2, 3]
+    for mut x in xs { x *= 2 }
+    let shared = xs.span()
+    assert(count(shared) == 12)
+    var total = 0
+    for x in xs {
+        if x == 2 { continue }
+        total += x
+        if x == 4 { break }
+    }
+    assert(total == 4)
+    var window = xs.span_mut()
+    for mut x in window { x += 1 }
+    assert(count(xs) == 15)
+    var range_sum = 0
+    'outer: for n in 0..=2 {
+        for x in xs {
+            range_sum += x + n
+            continue 'outer
+        }
+        assert(false)
+    }
+    assert(range_sum == 12)
+}
+
+fn main() { exercise() }
+test "all traversal routes" { exercise() }
+"#;
+
+#[test]
+fn refill_stop_resume_and_native_traversal_modes() {
+    let dir = project(PRODUCER, NATIVE);
+    let root = dir.path();
+    for command in ["check", "run", "build", "test"] {
+        success(vero(root, &[command, "--manifest", "vero.toml"]));
+    }
+}
+
+fn reject(producer: &str, main: &str, message: &str) {
+    let dir = project(producer, main);
+    let out = vero(
+        dir.path(),
+        &[
+            "check",
+            "--manifest",
+            "vero.toml",
+            "--message-format",
+            "json",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "accepted: {main}\n{producer}");
+    assert!(stderr.contains(message), "{message}: {stderr}");
+}
+
+#[test]
+fn rejects_escape_overlap_discard_and_moves() {
+    for (main, message) in [
+        (
+            "fn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { saved = item } }",
+            "view dependency",
+        ),
+        (
+            "fn bad(mut r: Reader, backup: Span[u8]) -> Span[u8] from backup { let _ = for item in mut r { return item }; backup }",
+            "view dependency",
+        ),
+        (
+            "fn use_cb(f: (Span[u8]) -> void, item: Span[u8]) { f(item) }\nfn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { use_cb(|line| { saved = line }, item) } }",
+            "view dependency",
+        ),
+        (
+            "fn bad(mut r: Reader) -> Option[Span[u8]] ! ScanError from r { find_map[Span[u8]](mut r, |item| Some(item))? }",
+            "returned view would escape",
+        ),
+        (
+            "fn bad(cb: (int) -> int) { let f = own || cb(1); let _ = f }",
+            "owned closure cannot capture a scoped callable",
+        ),
+        (
+            "fn bad(mut r: Reader) { for item in mut r {} }",
+            "fallible traversal result must be used",
+        ),
+        (
+            "fn bad(mut r: Reader) -> void ! ScanError { for item in mut r {} }",
+            "fallible traversal result must be used",
+        ),
+        (
+            "fn bad() { var a = [1, 2]; for mut item in a { item += a[0] } }",
+            "access conflicts with a live loan",
+        ),
+        (
+            "struct Item { n: int }; fn bad() { let a = [Item { n: 1 }]; for item in a { let owned = take item } }",
+            "cannot move out of a borrowed parameter",
+        ),
+        (
+            "struct Item { n: int }; fn bad() { let a = [Item { n: 1 }]; for item in take a { break }; assert(a[0].n == 1) }",
+            "moved",
+        ),
+        (
+            "fn bad(xs: Span[int]) { for x in take xs {} }",
+            "missing EachTake traversal witness",
+        ),
+    ] {
+        reject(PRODUCER, main, message);
+    }
+}
+
+#[test]
+fn each_take_drops_unvisited_drop_suffix_and_temporary_each_arrays() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+view struct Counter {
+    cell: MutSpan[int],
+    id: int,
+}
+
+impl Drop for Counter {
+    fn drop(mut self) {
+        self.cell[0] += 1
+    }
+}
+
+fn counter(mut cell: Array[int, 1], id: int) -> Counter from cell {
+    Counter { cell: cell.span_mut(), id: id }
+}
+
+struct OwnedToken {
+    id: int,
+}
+
+impl Drop for OwnedToken {
+    fn drop(mut self) {
+        assert(self.id > 0)
+    }
+}
+
+struct TakeError {
+    failed: OwnedToken,
+}
+
+fn fail_with(take tok: OwnedToken) -> void ! TakeError {
+    fail TakeError { failed: take tok }
+}
+
+fn early_fail() -> void ! TakeError {
+    let items = [
+        OwnedToken { id: 1 },
+        OwnedToken { id: 2 },
+        OwnedToken { id: 3 },
+        OwnedToken { id: 4 },
+    ]
+    for item in take items {
+        if item.id == 2 {
+            fail_with(take item)?
+        }
+    }
+}
+
+fn main() {
+    # 1. Early break on EachTake[Counter] drops visited items 1 and 2 in visit
+    #    cleanup and unvisited suffix items 3 and 4 exactly once before exit.
+    var c1 = [0]
+    var c2 = [0]
+    var c3 = [0]
+    var c4 = [0]
+    {
+        let items = [
+            counter(mut c1, 1),
+            counter(mut c2, 2),
+            counter(mut c3, 3),
+            counter(mut c4, 4),
+        ]
+        var visited = 0
+        for item in take items {
+            visited += item.id
+            if item.id == 2 {
+                break
+            }
+        }
+        assert(visited == 3)
+        assert(c1[0] == 1)
+        assert(c2[0] == 1)
+        assert(c3[0] == 1)
+        assert(c4[0] == 1)
+    }
+    assert(c1[0] == 1)
+    assert(c2[0] == 1)
+    assert(c3[0] == 1)
+    assert(c4[0] == 1)
+
+    # 2. Early labeled break keeps moved owned Drop item alive while dropping
+    #    unvisited suffix items once.
+    let kept = 'keep: loop {
+        let items = [
+            OwnedToken { id: 1 },
+            OwnedToken { id: 2 },
+            OwnedToken { id: 3 },
+            OwnedToken { id: 4 },
+        ]
+        for item in take items {
+            if item.id == 2 {
+                break 'keep Some(take item)
+            }
+        }
+        break 'keep None
+    }
+    let Some(taken) = take kept else { assert(false); return }
+    assert(taken.id == 2)
+
+    # 3. Full EachTake traversal drops every element exactly once.
+    var f1 = [0]
+    var f2 = [0]
+    var f3 = [0]
+    let full = [counter(mut f1, 1), counter(mut f2, 2), counter(mut f3, 3)]
+    var seen = 0
+    for item in take full {
+        seen += item.id
+    }
+    assert(seen == 6)
+    assert(f1[0] == 1)
+    assert(f2[0] == 1)
+    assert(f3[0] == 1)
+
+    # 4. Pending ? exit preserves owned Drop error payload while dropping
+    #    unvisited suffix items before returning.
+    match early_fail() {
+        Ok(_) => assert(false),
+        Err(err) => assert(err.failed.id == 2),
+    }
+
+    # 5. Temporary array traversed by Each stays alive during visits and drops once after.
+    var t1 = [0]
+    var t2 = [0]
+    var sum = 0
+    for item in [counter(mut t1, 10), counter(mut t2, 20)] {
+        sum += item.id
+    }
+    assert(sum == 30)
+    assert(t1[0] == 1)
+    assert(t2[0] == 1)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+}
+
+#[test]
+fn specialized_traversal_mlir_has_no_indirect_calls_or_heap_allocation() {
+    let dir = project(PRODUCER, NATIVE);
+    let root = dir.path();
+    let manifest = root.join("vero.toml");
+    let graph = vero::pkg::load(
+        root,
+        None,
+        Some(&manifest),
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    assert!(
+        mlir.contains("llvm.call @vero_fn_"),
+        "expected specialized direct function calls in MLIR"
+    );
+    assert!(
+        !mlir.contains("llvm.call %"),
+        "specialized traversal must not emit indirect virtual calls:\n{mlir}"
+    );
+    for alloc in ["malloc", "calloc", "realloc", "__vero_alloc"] {
+        assert!(
+            !mlir.contains(alloc),
+            "specialized traversal must not emit heap allocation ({alloc})"
+        );
+    }
+}
+
+#[test]
+fn rejects_stop_contract_violations_without_native_execution() {
+    for (body, message) in [
+        ("visit(1)", "visit result cannot be ignored"),
+        (
+            "if let .Stop = visit(1) { if let .Stop = visit(2) { return } }",
+            "after .Stop",
+        ),
+        ("if let .Stop = visit(1) { fail .Refused }", "after .Stop"),
+        ("if let .Stop = visit(1) { step(visit)? }", "after .Stop"),
+        (
+            "step(visit)?; if let .Stop = visit(2) { return }",
+            "after .Stop",
+        ),
+        (
+            "let decision = decision(visit); step(visit)?; if let .Stop = decision { return }",
+            "check the visit result",
+        ),
+        (
+            "defer { let _ = step(visit) }; if let .Stop = visit(1) { return }",
+            "after .Stop",
+        ),
+        (
+            "let b = Boxed { v: 1 }; if let x = b.peek(visit) { let _ = x }",
+            "pass visit directly",
+        ),
+    ] {
+        reject(
+            PRODUCER,
+            &format!(
+                r#"
+struct Boxed {{ v: int }}
+impl Boxed {{
+    accessor peek(self, cb: (int) -> Control) -> read int {{
+        yield self.v
+    }}
+}}
+fn decision(visit: (int) -> Control) -> Control {{ visit(1) }}
+fn step(visit: (int) -> Control) -> void ! ScanError {{ if let .Stop = decision(visit) {{ return }} }}
+fn broken(visit: (int) -> Control) -> void ! ScanError {{ {body}; return }}
+"#
+            ),
+            message,
+        );
+    }
+}

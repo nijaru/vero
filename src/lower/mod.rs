@@ -4,7 +4,7 @@
 //! Invariant: consumes ONLY `&CheckedProgram` and performs pure type substitution
 //! and trait dispatch resolution — never rescans source or rechecks generic bodies.
 
-use crate::checked::types::find_matching_impl;
+use crate::checked::types::{find_matching_impl, stable_traversal};
 use crate::checked::{
     Acquisition, BinaryOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
     CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
@@ -714,12 +714,34 @@ impl Specializer<'_> {
             .collect()
     }
 
+    fn request_closure(&mut self, shape: crate::checked::ClosureShape) -> FnId {
+        let f = &self.src.functions[shape.function.0];
+        let shapes = shape
+            .fields
+            .iter()
+            .zip(&f.params)
+            .filter(|(_, param)| matches!(param.ty, Type::Callable(_)))
+            .map(|((_, ty), param)| (param.local, ty.clone()))
+            .collect();
+        self.request_shaped_fn(shape.function, shape.type_args, shapes)
+    }
+
     fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
         if matches!(expr.ty, Type::Callable(_)) {
             let CheckedExprKind::Place(place) = &expr.kind else {
                 unreachable!("scoped parameters are not first-class values")
             };
             return self.active_shapes[&place.root].clone();
+        }
+        if let CheckedExprKind::Closure(captures) = &expr.kind
+            && let Type::Closure(mut shape) = self.concrete(&expr.ty, src_subst)
+        {
+            for ((_, ty), capture) in shape.fields.iter_mut().zip(captures) {
+                if matches!(ty, Type::Callable(_)) {
+                    *ty = self.expression_type(&capture.value, src_subst);
+                }
+            }
+            return Type::Closure(shape);
         }
         self.concrete(&expr.ty, src_subst)
     }
@@ -751,7 +773,9 @@ impl Specializer<'_> {
                 self.call_site = prev;
                 CheckedExprKind::FunctionAddress(mono, vec![])
             }
-            CheckedExprKind::Block(b) => CheckedExprKind::Block(self.lower_block(b, src_subst)),
+            CheckedExprKind::Block(b) | CheckedExprKind::Traversal(b) => {
+                CheckedExprKind::Block(self.lower_block(b, src_subst))
+            }
             CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
                 items
                     .iter()
@@ -821,9 +845,7 @@ impl Specializer<'_> {
                         ..
                     } => {
                         let direct = match self.expression_type(callee, src_subst) {
-                            Type::Closure(shape) => {
-                                Some(self.request_fn(shape.function, shape.type_args))
-                            }
+                            Type::Closure(shape) => Some(self.request_closure(*shape)),
                             Type::FnPointer(_) => None,
                             _ => unreachable!("invocation needs a concrete callable"),
                         };
@@ -853,17 +875,40 @@ impl Specializer<'_> {
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
-                        let mono_fn = self.resolve_trait_dispatch(
-                            *trait_id,
-                            *method_index,
-                            &concrete_recv,
-                            &concrete_trait_args,
-                            &concrete_fn_args,
-                            |spec, function, type_args| {
-                                spec.request_call_instance(function, type_args, args, src_subst)
-                            },
-                        );
-                        CallTarget::Function(mono_fn, Vec::new())
+                        if stable_traversal(self.src, &concrete_recv, *trait_id)
+                            .is_some_and(|tr| tr.args == concrete_trait_args)
+                        {
+                            let item_intent = if *trait_id == self.src.builtins.each_mut_trait {
+                                ParamIntent::Mut
+                            } else if *trait_id == self.src.builtins.each_take_trait {
+                                ParamIntent::Take
+                            } else {
+                                ParamIntent::Read
+                            };
+                            let visitor =
+                                &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
+                            let visit = match self.expression_type(visitor, src_subst) {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) => None,
+                                _ => unreachable!("checked traversal callback"),
+                            };
+                            CallTarget::Builtin(crate::checked::BuiltinOp::Traverse {
+                                intent: item_intent,
+                                visit,
+                            })
+                        } else {
+                            let mono_fn = self.resolve_trait_dispatch(
+                                *trait_id,
+                                *method_index,
+                                &concrete_recv,
+                                &concrete_trait_args,
+                                &concrete_fn_args,
+                                |spec, function, type_args| {
+                                    spec.request_call_instance(function, type_args, args, src_subst)
+                                },
+                            );
+                            CallTarget::Function(mono_fn, Vec::new())
+                        }
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
                         crate::checked::BuiltinOp::Convert { target, fallible } => {
