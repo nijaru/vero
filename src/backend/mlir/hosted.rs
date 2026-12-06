@@ -1,6 +1,6 @@
 //! Lower checked hosted primitives to the native runtime ABI.
 
-use super::{Function, Span, Type, UNIT, Value, VariantId};
+use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, FsChange, FsProbe, HostedOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -15,6 +15,9 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_fs_remove_dir(!llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_rename(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_read_dir(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_dir_entries_open(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_dir_entries_next(!llvm.ptr, !llvm.ptr) -> i32
+  llvm.func @__vero_dir_entries_drop(!llvm.ptr)
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
@@ -22,6 +25,11 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_command_new(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64)
   llvm.func @__vero_command_output(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_command_stream_start(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_command_stream_next(!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i32
+  llvm.func @__vero_command_stream_finish(!llvm.ptr, !llvm.ptr) -> i32
+  llvm.func @__vero_command_stream_stop(!llvm.ptr) -> i32
+  llvm.func @__vero_command_stream_drop(!llvm.ptr)
   llvm.func @__vero_command_drop(!llvm.ptr)
   llvm.func @__vero_process_exit(i32)
 "#;
@@ -71,7 +79,8 @@ impl<'p> Function<'_, 'p> {
                 let args = self.host_view_arg(args, 0)?;
                 Some(self.call(symbol, &args, "i1"))
             }
-            ReadDir | FileSize | CurrentDir | CommandOutput => {
+            ReadDir | FileSize | CurrentDir | CommandOutput | CommandStreamStart
+            | CommandStreamFinish => {
                 let (symbol, mut operands) = match op {
                     ReadDir => {
                         let [p, n] = self.host_view_arg(args, 0)?;
@@ -87,6 +96,16 @@ impl<'p> Function<'_, 'p> {
                         let timeout_ms = self.expr(&args[2].value)?;
                         ("__vero_command_output", vec![handle, max_bytes, timeout_ms])
                     }
+                    CommandStreamStart | CommandStreamFinish => {
+                        let owner = self.expr(&args[0].value)?;
+                        let handle = self.extract(&owner, 0, PTR);
+                        if matches!(op, CommandStreamStart) {
+                            let timeout_ms = self.expr(&args[1].value)?;
+                            ("__vero_command_stream_start", vec![handle, timeout_ms])
+                        } else {
+                            ("__vero_command_stream_finish", vec![handle])
+                        }
+                    }
                     _ => unreachable!(),
                 };
                 let Type::Result { ok, .. } = ty else {
@@ -97,6 +116,46 @@ impl<'p> Function<'_, 'p> {
                 operands.push(out.clone());
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |this| Some(this.load(&out, &ir)))
+            }
+            OpenDirEntries => {
+                let [p, n] = self.host_view_arg(args, 0)?;
+                let out = self.io_slot(PTR);
+                let status = self.call("__vero_dir_entries_open", &[p, n, out.clone()], "i32");
+                let Type::Result { ok, .. } = ty else {
+                    unreachable!("fallible directory open")
+                };
+                self.host_outcome(ty, &status, |this| {
+                    let handle = this.load(&out, PTR);
+                    let wrapper = this.zero(&this.ty(ok));
+                    Some(this.insert(&wrapper, 0, &handle))
+                })
+            }
+            NextDirEntry => {
+                let cursor = self.expr(&args[0].value)?;
+                let handle = self.extract(&cursor, 0, PTR);
+                let out = self.io_slot(layout::VIEW);
+                let status = self.call("__vero_dir_entries_next", &[handle, out.clone()], "i32");
+                let Type::Result { ok, .. } = ty else {
+                    unreachable!("fallible directory step")
+                };
+                self.host_outcome(ty, &status, |this| {
+                    let name = this.load(&out, layout::VIEW);
+                    let (_, len) = this.view_parts(&name);
+                    // An empty name denotes EOF; no directory entry can have one.
+                    let zero = this.int("i64", 0);
+                    let present = this.icmp("ne", &len, &zero);
+                    this.choose(
+                        &present,
+                        &this.ty(ok),
+                        |this| Some(this.sum(ok, VariantId::Some, &[(0, name)])),
+                        |this| Some(this.sum(ok, VariantId::None, &[])),
+                    )
+                })
+            }
+            DropDirEntries => {
+                let cursor = self.expr(&args[0].value)?;
+                let handle = self.extract(&cursor, 0, PTR);
+                Some(self.call("__vero_dir_entries_drop", &[handle], UNIT))
             }
             EnvGetVar => {
                 let args = self.host_view_arg(args, 0)?;
@@ -116,15 +175,63 @@ impl<'p> Function<'_, 'p> {
                 let wrapper = self.zero(&self.ty(ty));
                 Some(self.insert(&wrapper, 0, &handle))
             }
-            CommandArg | CommandDrop => {
+            CommandArg | CommandDrop | CommandStreamDrop | CommandStreamStop => {
                 let wrapper = self.expr(&args[0].value)?;
                 let handle = self.extract(&wrapper, 0, PTR);
-                if matches!(op, CommandArg) {
-                    let [p, n] = self.host_view_arg(args, 1)?;
-                    Some(self.call("__vero_command_arg", &[handle, p, n], UNIT))
-                } else {
-                    Some(self.call("__vero_command_drop", &[handle], UNIT))
+                match op {
+                    CommandArg => {
+                        let [p, n] = self.host_view_arg(args, 1)?;
+                        Some(self.call("__vero_command_arg", &[handle, p, n], UNIT))
+                    }
+                    CommandDrop => Some(self.call("__vero_command_drop", &[handle], UNIT)),
+                    CommandStreamDrop => {
+                        Some(self.call("__vero_command_stream_drop", &[handle], UNIT))
+                    }
+                    CommandStreamStop => {
+                        let status = self.call("__vero_command_stream_stop", &[handle], "i32");
+                        self.host_outcome(ty, &status, |_| None)
+                    }
+                    _ => unreachable!(),
                 }
+            }
+            CommandStreamNext => {
+                let owner = self.expr(&args[0].value)?;
+                let handle = self.extract(&owner, 0, PTR);
+                let channel = self.io_slot("i32");
+                let view = self.io_slot(layout::VIEW);
+                let status = self.call(
+                    "__vero_command_stream_next",
+                    &[handle, channel.clone(), view.clone()],
+                    "i32",
+                );
+                let Type::Result { ok, .. } = ty else {
+                    unreachable!()
+                };
+                let Type::Option(batch) = &**ok else {
+                    unreachable!()
+                };
+                let Type::Tuple(fields) = &**batch else {
+                    unreachable!()
+                };
+                self.host_outcome(ty, &status, |this| {
+                    let tag = this.load(&channel, "i32");
+                    let eof = this.int("i32", -1);
+                    let found = this.icmp("ne", &tag, &eof);
+                    this.choose(
+                        &found,
+                        &this.ty(ok),
+                        |this| {
+                            let channel = this.zero(&this.ty(&fields[0]));
+                            let channel = this.insert(&channel, 0, &tag);
+                            let view = this.load(&view, layout::VIEW);
+                            let pair = this.zero(&this.ty(batch));
+                            let pair = this.insert(&pair, 0, &channel);
+                            let pair = this.insert(&pair, 1, &view);
+                            Some(this.sum(ok, VariantId::Some, &[(0, pair)]))
+                        },
+                        |this| Some(this.sum(ok, VariantId::None, &[])),
+                    )
+                })
             }
             ProcessSuccess => {
                 let output = self.expr(&args[0].value)?;

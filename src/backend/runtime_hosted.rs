@@ -1,7 +1,9 @@
 //! Hosted filesystem, environment, and child-process operations.
 
+mod dir_entries;
+
 use super::file_io::{close_fd, retry};
-use super::runtime_text::{__vero_text_release, Buffer, NativeList, bytes, new_buffer};
+use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
 use std::alloc::{Layout, handle_alloc_error};
 use std::ffi::OsStr;
 use std::fs;
@@ -119,6 +121,11 @@ fn utf8_buffer(bytes: Vec<u8>) -> Result<*mut Buffer, Error> {
     }
 }
 
+fn open_dir(bytes: &[u8]) -> Result<fs::ReadDir, Error> {
+    let p = path(bytes)?;
+    retry(|| fs::read_dir(p)).map_err(|_| Error::Open)
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_read_dir(
     p: *const u8,
@@ -128,8 +135,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
 ) -> i32 {
     status((|| {
         let max_entries = u64::try_from(max_entries).map_err(|_| Error::Argument)?;
-        let p = path(unsafe { bytes(p, n) })?;
-        let entries = retry(|| fs::read_dir(p)).map_err(|_| Error::Open)?;
+        let entries = open_dir(unsafe { bytes(p, n) })?;
         let mut names = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|_| Error::Read)?;
@@ -202,7 +208,7 @@ struct ProcessOutput {
     stderr: NativeList<u8>,
 }
 
-// Retain validation failure until output(), the first fallible operation.
+// Retain validation failure until the command is run.
 struct CommandBuilder(Result<Command, Error>);
 
 #[unsafe(no_mangle)]
@@ -259,65 +265,103 @@ impl Deadline {
     }
 }
 
+const PROCESS_CHUNK: usize = 8192;
+
+struct OutputPipes {
+    stdout: ChildStdout,
+    stderr: ChildStderr,
+    fds: [PollFd; 2],
+}
+
+impl OutputPipes {
+    fn take(child: &mut Child) -> Self {
+        const POLLIN: i16 = 1;
+        let stdout = child.stdout.take().expect("configured stdout pipe");
+        let stderr = child.stderr.take().expect("configured stderr pipe");
+        let fds = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        });
+        Self {
+            stdout,
+            stderr,
+            fds,
+        }
+    }
+
+    fn next(
+        &mut self,
+        chunk: &mut [u8],
+        deadline: &Deadline,
+    ) -> Result<Option<(usize, usize)>, Error> {
+        unsafe extern "C" {
+            fn poll(fds: *mut PollFd, count: PollCount, timeout: i32) -> i32;
+        }
+        while self.fds.iter().any(|fd| fd.fd >= 0) {
+            let remaining = deadline.remaining()?;
+            // Consume both readiness events before polling again, so a busy
+            // stdout cannot starve a ready stderr across visits.
+            if let Some(i) = self.fds.iter().position(|fd| fd.revents != 0) {
+                let fd = &mut self.fds[i];
+                fd.revents = 0;
+                // No other reader: readiness (including HUP) permits one read.
+                let read = if i == 0 {
+                    self.stdout.read(chunk)
+                } else {
+                    self.stderr.read(chunk)
+                };
+                match read {
+                    Ok(0) => fd.fd = -1,
+                    Ok(n) => return Ok(Some((i, n))),
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => return Err(Error::Read),
+                }
+                continue;
+            }
+            let timeout_ms = remaining.as_nanos().div_ceil(1_000_000);
+            let timeout_ms = timeout_ms.min(i32::MAX as u128) as i32;
+            match unsafe { poll(self.fds.as_mut_ptr(), 2, timeout_ms) } {
+                -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {
+                    for fd in &mut self.fds {
+                        fd.revents = 0;
+                    }
+                }
+                -1 => return Err(Error::Read),
+                _ => {} // The poll interval can be shorter than the deadline.
+            }
+        }
+        Ok(None)
+    }
+}
+
 fn capture(
-    mut stdout: ChildStdout,
-    mut stderr: ChildStderr,
+    mut pipes: OutputPipes,
     mut remaining_bytes: u64,
     deadline: &Deadline,
 ) -> Result<[Vec<u8>; 2], Error> {
-    unsafe extern "C" {
-        fn poll(fds: *mut PollFd, count: PollCount, timeout: i32) -> i32;
-    }
-    const POLLIN: i16 = 1;
-    let mut fds = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| PollFd {
-        fd,
-        events: POLLIN,
-        revents: 0,
-    });
-    let pipes: [&mut dyn Read; 2] = [&mut stdout, &mut stderr];
     let mut buffers = [Vec::new(), Vec::new()];
-    let mut chunk = [0; 8192];
-    let mut open = pipes.len();
-    while open != 0 {
-        let timeout_ms = deadline.remaining()?.as_nanos().div_ceil(1_000_000);
-        let timeout_ms = timeout_ms.min(i32::MAX as u128) as i32;
-        match unsafe { poll(fds.as_mut_ptr(), 2, timeout_ms) } {
-            0 => continue, // The poll interval can be shorter than the deadline.
-            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
-            -1 => return Err(Error::Read),
-            _ => {}
-        }
-        // These pipes have no other readers, so readiness (including HUP)
-        // makes one read safe even without setting nonblocking mode.
-        for (i, fd) in fds.iter_mut().enumerate() {
-            if fd.fd < 0 || fd.revents == 0 {
-                continue;
-            }
-            deadline.remaining()?;
-            let offered = (remaining_bytes + 1).min(chunk.len() as u64) as usize;
-            let n = match pipes[i].read(&mut chunk[..offered]) {
-                Ok(n) => n,
-                // Return to poll so the retry checks the same deadline.
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => return Err(Error::Read),
-            };
-            if n == 0 {
-                fd.fd = -1;
-                open -= 1;
-            } else {
-                remaining_bytes = remaining_bytes.checked_sub(n as u64).ok_or(Error::TooLarge)?;
-                buffers[i].try_reserve(n).map_err(|_| Error::Read)?;
-                buffers[i].extend_from_slice(&chunk[..n]);
-            }
-        }
+    let mut chunk = [0; PROCESS_CHUNK];
+    loop {
+        let offered = (remaining_bytes + 1).min(PROCESS_CHUNK as u64) as usize;
+        let Some((i, n)) = pipes.next(&mut chunk[..offered], deadline)? else {
+            return Ok(buffers);
+        };
+        remaining_bytes = remaining_bytes
+            .checked_sub(n as u64)
+            .ok_or(Error::TooLarge)?;
+        buffers[i].try_reserve(n).map_err(|_| Error::Read)?;
+        buffers[i].extend_from_slice(&chunk[..n]);
     }
-    Ok(buffers)
 }
 
 // Do not block in wait if the OS refused the kill and the child is still
 // running. Do not signal a PID after a wait error (it may no longer be ours).
 fn stop_child(child: &mut Child) -> Result<(), Error> {
-    if retry(|| child.try_wait()).map_err(|_| Error::Close)?.is_some() {
+    if retry(|| child.try_wait())
+        .map_err(|_| Error::Close)?
+        .is_some()
+    {
         return Ok(());
     }
     if retry(|| child.kill()).is_err() {
@@ -344,6 +388,31 @@ fn wait_until(child: &mut Child, deadline: &Deadline) -> Result<ExitStatus, Erro
     }
 }
 
+fn spawn(cmd: &mut CommandBuilder, timeout_ms: i64) -> Result<(Child, Deadline), Error> {
+    let timeout_ms = u64::try_from(timeout_ms).map_err(|_| Error::Argument)?;
+    let builder = cmd.0.as_mut().map_err(|error| *error)?;
+    let deadline = Deadline {
+        start: Instant::now(),
+        budget: Duration::from_millis(timeout_ms),
+    };
+    loop {
+        deadline.remaining()?;
+        match builder.spawn() {
+            Ok(child) => return Ok((child, deadline)),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                deadline.remaining()?;
+                return Err(Error::Open);
+            }
+        }
+    }
+}
+
+fn exit_code(exit: ExitStatus) -> i32 {
+    exit.code()
+        .unwrap_or_else(|| 128 + exit.signal().expect("wait returned a terminal status"))
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_output(
     cmd: &mut CommandBuilder,
@@ -353,26 +422,8 @@ unsafe extern "C" fn __vero_command_output(
 ) -> i32 {
     status((|| {
         let max_bytes = u64::try_from(max_bytes).map_err(|_| Error::Argument)?;
-        let timeout_ms = u64::try_from(timeout_ms).map_err(|_| Error::Argument)?;
-        let builder = cmd.0.as_mut().map_err(|error| *error)?;
-        let deadline = Deadline {
-            start: Instant::now(),
-            budget: Duration::from_millis(timeout_ms),
-        };
-        let mut child = loop {
-            deadline.remaining()?;
-            match builder.spawn() {
-                Ok(child) => break child,
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => {
-                    deadline.remaining()?;
-                    return Err(Error::Open);
-                }
-            }
-        };
-        let stdout = child.stdout.take().expect("configured stdout pipe");
-        let stderr = child.stderr.take().expect("configured stderr pipe");
-        let result = capture(stdout, stderr, max_bytes, &deadline)
+        let (mut child, deadline) = spawn(cmd, timeout_ms)?;
+        let result = capture(OutputPipes::take(&mut child), max_bytes, &deadline)
             .and_then(|streams| Ok((streams, wait_until(&mut child, &deadline)?)));
         let ([stdout, stderr], exit) = match result {
             Ok(output) => output,
@@ -382,18 +433,124 @@ unsafe extern "C" fn __vero_command_output(
                 return Err(error);
             }
         };
-        let code = exit
-            .code()
-            .unwrap_or_else(|| 128 + exit.signal().expect("wait returned a terminal status"));
         unsafe {
             out.write(ProcessOutput {
-                status: code,
+                status: exit_code(exit),
                 stdout: stdout.into(),
                 stderr: stderr.into(),
             });
         }
         Ok(())
     })())
+}
+
+// Only the private checked stream wrapper can use this owner. `next` lends
+// its scratch buffer from an exclusive receiver until the end of a visit.
+struct ProcessStream {
+    pipes: Option<OutputPipes>,
+    child: Option<Child>,
+    deadline: Deadline,
+    chunk: [u8; PROCESS_CHUNK],
+}
+
+impl ProcessStream {
+    fn stop(&mut self) -> Result<(), Error> {
+        drop(self.pipes.take());
+        match self.child.take() {
+            Some(mut child) => stop_child(&mut child),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for ProcessStream {
+    fn drop(&mut self) {
+        // Normal exits close explicitly so any cleanup error is reported.
+        let _ = self.stop();
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_stream_start(
+    cmd: &mut CommandBuilder,
+    timeout_ms: i64,
+    out: *mut *mut ProcessStream,
+) -> i32 {
+    status((|| {
+        // Set aside the fixed chunk buffer before starting an external child.
+        let storage = Box::<ProcessStream>::new_uninit();
+        let (mut child, deadline) = spawn(cmd, timeout_ms)?;
+        let pipes = OutputPipes::take(&mut child);
+        let stream = Box::write(storage, ProcessStream {
+            pipes: Some(pipes),
+            child: Some(child),
+            deadline,
+            chunk: [0; PROCESS_CHUNK],
+        });
+        unsafe { out.write(Box::into_raw(stream)) };
+        Ok(())
+    })())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_stream_next(
+    stream: &mut ProcessStream,
+    channel: *mut i32,
+    view: *mut View,
+) -> i32 {
+    status((|| {
+        let pipes = stream.pipes.as_mut().expect("active stream");
+        let next = pipes
+            .next(&mut stream.chunk, &stream.deadline)
+            .and_then(|next| {
+                stream.deadline.remaining()?;
+                Ok(next)
+            });
+        match next {
+            Ok(Some((i, n))) => unsafe {
+                channel.write(i as i32);
+                view.write(View::of(&stream.chunk[..n]));
+            },
+            Ok(None) => unsafe { channel.write(-1) },
+            Err(error) => {
+                stream.stop()?;
+                return Err(error);
+            }
+        }
+        Ok(())
+    })())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_stream_finish(
+    stream: &mut ProcessStream,
+    out: *mut i32,
+) -> i32 {
+    status((|| {
+        drop(stream.pipes.take());
+        let child = stream.child.as_mut().expect("active stream");
+        match wait_until(child, &stream.deadline) {
+            Ok(exit) => {
+                stream.child = None;
+                unsafe { out.write(exit_code(exit)) };
+                Ok(())
+            }
+            Err(error) => {
+                stream.stop()?;
+                Err(error)
+            }
+        }
+    })())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_command_stream_stop(stream: &mut ProcessStream) -> i32 {
+    status(stream.stop())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_stream_drop(stream: *mut ProcessStream) {
+    drop(unsafe { Box::from_raw(stream) });
 }
 
 #[unsafe(no_mangle)]

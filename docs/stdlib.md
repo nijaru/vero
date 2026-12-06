@@ -953,6 +953,7 @@ fn create_dir_all(path: Str) -> void ! IoError
 fn remove_file(path: Str) -> void ! IoError
 fn remove_dir(path: Str) -> void ! IoError
 fn rename(from: Str, to: Str) -> void ! IoError
+fn entries(path: Str) -> DirEntries ! IoError
 fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
 fn file_size(path: Str) -> int ! IoError
 ```
@@ -969,15 +970,31 @@ on replacement or moves across filesystems.
 The metadata probes follow symlinks and return `false` when metadata is
 unavailable, including for invalid paths or dangling symlinks. `file_size`
 returns the size of a regular file in bytes, follows symlinks, and reports
-`IoError.TooLarge` if the size does not fit in `int`. `read_dir` returns
-owned entry names, not paths, in OS iteration order, with no `.` or `..`
-entries. The limit counts entries, not bytes. A negative limit returns
-`IoError.Argument` before opening the directory. Exactly `max_entries`
-entries are allowed, so zero succeeds only for an empty directory. One
-more entry returns `IoError.TooLarge`. A non-UTF-8 name within the limit
-returns `IoError.InvalidUtf8`. On failure, the directory is closed and
-collected names are discarded. Use `std.path.join` to join an entry name
-to the query directory.
+`IoError.TooLarge` if the size does not fit in `int`.
+
+Both `entries` and `read_dir` yield names, not paths, in OS iteration
+order, without `.` or `..`. Use `std.path.join` to join a name to the
+query directory.
+
+`entries` opens an affine `DirEntries` cursor implementing
+`EachStream[Str, IoError]`. Traversal is synchronous and advances one
+entry at a time without collecting the directory. Each name is valid
+only during its visit; use `Text.from(name)` to keep an owned copy.
+The cursor keeps one name at a time; the host directory iterator can
+buffer entries and allocate the current name.
+When a loop breaks or `.find` matches, the cursor stays immediately
+after that entry. Later traversals at EOF succeed without visits.
+An invalid UTF-8 name returns `IoError.InvalidUtf8` and consumes that
+entry, so a later traversal can try the remaining entries. An OS iteration
+error returns `IoError.Read`; resumption after that error is not guaranteed.
+Dropping the cursor closes the directory.
+
+`read_dir` collects owned names. The limit counts entries, not bytes.
+A negative limit returns `IoError.Argument` before opening the directory.
+Exactly `max_entries` entries are allowed, so zero succeeds only for an
+empty directory. One more entry returns `IoError.TooLarge`. A non-UTF-8
+name within the limit returns `IoError.InvalidUtf8`. On failure, the
+directory is closed and collected names are discarded.
 
 Fallible operations reject empty paths and embedded NUL as
 `IoError.InvalidPath`. Filesystem failures are categorized by operation:
@@ -1155,7 +1172,9 @@ permissions. These operations allocate for owned results.
 fn new(program: Str) -> Command
 fn arg(mut self, arg: Str) -> void
 fn output(mut self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
+fn stream(mut self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
 
+pub enum OutputChannel { Stdout, Stderr }
 pub struct ProcessOutput { pub status: i32, pub stdout: Bytes, pub stderr: Bytes }
 fn success(self) -> bool
 
@@ -1165,32 +1184,52 @@ fn exit(code: i32) -> never
 `Command` owns the program and copies each argument as written. It does
 not split arguments or parse a shell command line. The child inherits
 the current environment and directory. For a program without a slash,
-the OS command lookup uses `PATH`. `output` runs the command with closed
-input (the null device), drains both output streams, and waits for the
-child. It blocks the calling worker. Both output buffers own arbitrary
-bytes. `max_bytes` limits the combined length of stdout and stderr.
-Exactly the limit is allowed; one more byte returns `IoError.TooLarge`.
-A zero byte limit allows only empty output. Negative limits or timeouts
-return `IoError.Argument` before spawning.
+the OS command lookup uses `PATH`. Both `output` and `stream` use the null
+device for stdin and poll both output pipes. Subprocess I/O blocks the
+calling worker without fiber parking or cancellation.
 
-One monotonic deadline starts before spawn and covers both pipe EOFs and
-the direct child's exit. A zero timeout returns `IoError.Timeout` without
-spawning a valid command. Capture can time out even after the direct child
-exits if a descendant keeps a pipe open. On capture failure or timeout,
-the runtime closes both pipes, kills the direct child if still running,
-and reaps it. If it cannot establish that the child was reaped, it reports
-`IoError.Close` instead of the original error. It never waits for or kills
-a process group. OS spawn and cleanup can delay the return past the deadline.
-Failure returns no partial output and does not undo child side effects.
+`output` collects arbitrary bytes into two owned buffers. `max_bytes` limits
+their combined length: exactly the limit is allowed; one more byte returns
+`IoError.TooLarge`. A zero byte limit allows only empty output. Dropping
+`ProcessOutput` releases the buffers it still owns. `success` tests for
+status zero.
 
-An unsuccessful child exit is a successful capture: `status` holds the
-exit code, or `128 + signal` after termination by a signal. `success`
-tests for status zero. An invalid program path returns `IoError.InvalidPath`.
-A NUL in an argument invalidates the builder; subsequent `output` calls
-return `IoError.Argument`. Spawn errors report `IoError.Open`; other
-capture or wait failures report `IoError.Read`. A valid builder remains
-reusable after success or failure. Dropping it releases its configuration;
-dropping `ProcessOutput` releases any output buffers it still owns.
+`stream` calls `visit` serially with a channel and a nonempty chunk of at
+most 8192 bytes. It preserves byte order within each channel, but neither
+chunk boundaries nor the order between channels are specified. A chunk can
+contain arbitrary bytes, including NUL or invalid UTF-8. The span borrows a
+single reusable buffer without copying, only for that visit. The operation
+uses bounded memory regardless of total output; any memory used by the
+visitor is separate. Use `std.collections.Control`: `.More` continues the
+drain, and `.Stop` ends it. A nonfallible visitor can be used with an adapter
+such as `|channel, chunk| Ok(visit(channel, chunk))`. Use `stream` to inspect
+or filter bytes as they arrive; direct file redirection alone does not let
+the caller inspect each chunk.
+
+Both operations use one monotonic deadline starting before spawn and
+covering pipe drain and the direct child's exit. `stream` checks that same
+deadline before offering another visit. A visitor that stops or fails is
+handled before checking the deadline again. Negative limits or timeouts return
+`IoError.Argument` before spawning; a zero timeout returns `IoError.Timeout`
+without spawning a valid command. A descendant keeping a pipe open can
+cause a timeout even after the direct child exits. A visitor, OS spawn, or
+cleanup may delay the return past the deadline.
+
+After both EOFs and reaping the direct child, `stream` returns `Some(status)`.
+On `.Stop`, a visitor error, an I/O error, or timeout, the runtime closes
+both pipes, kills the direct child if still running, and reaps it. If reaping
+cannot be established, the result is `IoError.Close`; otherwise `.Stop`
+returns `None` and errors propagate unchanged. The runtime neither waits
+for nor kills a process group. Failure returns no partial capture and does
+not undo chunks already delivered or any other completed effects.
+
+A nonzero child status is not an I/O error. The status is the exit code, or
+`128 + signal` after termination by a signal. An invalid program path
+returns `IoError.InvalidPath`. A NUL in an argument invalidates the builder;
+subsequent runs return `IoError.Argument`. Spawn errors report `IoError.Open`;
+other pipe or wait failures report `IoError.Read`. A valid builder remains
+reusable after completion, stop, or failure. Dropping it releases its
+configuration.
 `exit` terminates the entire process with the given status, without
 running Vero lexical cleanup or defers. On POSIX, the process's parent
 observes only the low eight bits of the status.

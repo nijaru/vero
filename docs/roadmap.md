@@ -335,9 +335,15 @@ file imports through `std.io`. The [hosted library suite](../tests/stdlib_module
 checks standard streams, closed pipes, bounded line and directory reads,
 lexical path views, environment lookups, child output limits and deadlines,
 scalar math, and affine List mutation. It also covers the existing endian
-read and Table removal contracts. [Reference libraries](../comparisons/README.md#standard-library-organization)
-inform the next API work: streaming directory traversal, lower-level process
-control, and moving pure utilities out of compiler primitives into Vero.
+read and Table removal contracts. The [directory cursor suite](../tests/dir_entries.rs)
+checks resumption across helpers, scoped names, and descriptor cleanup.
+The [process stream suite](../tests/process_stream.rs) checks bounded buffers,
+both output pipes, visitor failure, timeouts, and direct-child reaping.
+The [path module](../stdlib/path.vro) is Vero source bundled with the compiler;
+it uses the ordinary loading and checking route and is sealed by the compiler
+fingerprint. [Reference libraries](../comparisons/README.md#standard-library-organization)
+inform further work on stream composition, OS-name fidelity, and moving pure
+utilities out of compiler primitives.
 
 The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.

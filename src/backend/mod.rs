@@ -160,6 +160,10 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
     let sources = [
         ("runtime.rs", source),
         ("runtime_hosted.rs", include_str!("runtime_hosted.rs")),
+        (
+            "runtime_hosted/dir_entries.rs",
+            include_str!("runtime_hosted/dir_entries.rs"),
+        ),
         ("runtime_sched.rs", include_str!("runtime_sched.rs")),
         ("runtime_sync.rs", include_str!("runtime_sync.rs")),
         ("runtime_text.rs", include_str!("runtime_text.rs")),

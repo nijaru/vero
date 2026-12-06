@@ -137,10 +137,18 @@ This is an API comparison, not a benchmark or a claim of equivalent coverage.
 
 The [Vero module map](../docs/stdlib.md) is the authority on import paths.
 The [hosted tests](../tests/stdlib_modules.rs) exercise a command that exceeds
-its combined capture cap and a listing that runs over its entry limit. A
-next step is a directory scanner that stops after the first match without
-collecting the directory, and a process API that streams output instead of
-capturing it. These are separate contracts from the bounded batch calls.
+its combined capture cap and a listing that runs over its entry limit.
+Like Rust's `ReadDir`, Vero's `std.fs.entries` advances a directory cursor
+one entry at a time. Rust yields owned `DirEntry` values with OS-native names;
+Vero lends a UTF-8 name only for the visit. Go's
+[`File.ReadDir(n)`](https://pkg.go.dev/os@go1.26.0#File.ReadDir) resumes in
+directory order too, but returns a slice of up to `n` entries when `n > 0`.
+The [Vero cursor test](../tests/dir_entries.rs) stops at the first match and
+resumes on the same cursor without collecting a listing. The
+[process stream test](../tests/process_stream.rs) writes and inspects both
+pipes through an imported helper. It compares the result with bounded
+capture and direct redirection: capture retains both outputs, and direct
+redirection does not expose bytes to a visitor.
 
 ## Evidence limits
 

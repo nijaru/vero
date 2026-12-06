@@ -8,7 +8,7 @@ impl Checker<'_> {
     pub(super) fn register_hosted(&mut self) {
         use HostedOp::*;
         let io_error = Type::Enum(self.checked.builtins.io_error_enum, vec![]);
-        let fallible = Some(io_error);
+        let fallible = Some(io_error.clone());
         let byte_span = Type::Span(Box::new(Type::U8));
         let path = ("path", Read, Type::Str);
         let path_arg = std::slice::from_ref(&path);
@@ -70,6 +70,7 @@ impl Checker<'_> {
             None,
         );
         self.host_int_defaults(read_dir, &[None, Some(65_536)]);
+        self.register_dir_entries(path_arg, io_error.clone());
         self.host_function(
             "fs",
             io_function("file_size", params(path_arg), Type::Int, fallible.clone()),
@@ -100,13 +101,15 @@ impl Checker<'_> {
             None,
         );
 
-        let command = self.process_struct(
+        let command = self.host_struct(
+            Some("process"),
             "Command",
             false,
             &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
         );
         let byte_list = Type::List(Box::new(Type::U8));
-        let output = self.process_struct(
+        let output = self.host_struct(
+            Some("process"),
             "ProcessOutput",
             true,
             &[
@@ -139,7 +142,7 @@ impl Checker<'_> {
                     ("timeout_ms", Read, Type::Int),
                 ]),
                 output.clone(),
-                fallible,
+                fallible.clone(),
             ),
         ] {
             let id = self.primitive(
@@ -164,7 +167,7 @@ impl Checker<'_> {
             None,
         );
         self.io_impl(
-            command,
+            command.clone(),
             trait_ref(self.checked.builtins.drop_trait),
             vec![],
             drop,
@@ -180,6 +183,33 @@ impl Checker<'_> {
             ),
             None,
         );
+        let channel = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "OutputChannel".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: false,
+            is_debug: true,
+            generics: GenericParams::default(),
+            // Tags match the pipe indices returned by the runtime.
+            variants: ["Stdout", "Stderr"]
+                .map(|name| CheckedVariant {
+                    from: false,
+                    name: name.into(),
+                    payload: VariantPayload::Unit,
+                })
+                .into(),
+            span: builtin_span(),
+        });
+        self.hosted
+            .entry("process")
+            .or_default()
+            .insert("OutputChannel".into(), Declaration::Enum(channel));
+        self.register_process_stream(command, Type::Enum(channel, vec![]), io_error);
         self.host_function(
             "process",
             io_function(
@@ -191,6 +221,186 @@ impl Checker<'_> {
             Exit,
             None,
         );
+    }
+
+    fn register_dir_entries(&mut self, path_arg: &[(&str, ParamIntent, Type)], error: Type) {
+        let b = self.checked.builtins;
+        let cursor = self.host_struct(
+            Some("fs"),
+            "DirEntries",
+            false,
+            &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
+        );
+        self.host_function(
+            "fs",
+            io_function(
+                "entries",
+                params(path_arg),
+                cursor.clone(),
+                Some(error.clone()),
+            ),
+            HostedOp::OpenDirEntries,
+            None,
+        );
+        let receiver = [("self", Mut, cursor.clone())];
+        let next = self.primitive(
+            BuiltinOp::Hosted(HostedOp::NextDirEntry),
+            Some(cursor.clone()),
+            io_function(
+                "next_entry",
+                params(&receiver),
+                Type::Option(Box::new(Type::Str)),
+                Some(error.clone()),
+            ),
+            Some(0),
+        );
+        self.checked.functions[next.0].is_pub = false;
+        let drop = self.primitive(
+            BuiltinOp::Hosted(HostedOp::DropDirEntries),
+            None,
+            io_function("drop", params(&receiver), Type::Void, None),
+            None,
+        );
+        self.io_impl(cursor.clone(), trait_ref(b.drop_trait), vec![], drop);
+
+        let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
+            .ty
+            .substitute(&[cursor.clone(), Type::Str, error.clone()]);
+        let mut each = io_function(
+            "each_stream",
+            params(&[("self", Mut, cursor.clone()), ("visit", Read, visit)]),
+            Type::Void,
+            Some(error.clone()),
+        );
+        self.check_io_body(
+            &mut each,
+            r#"
+            fn body() {
+                loop {
+                    let Some(name) = self.next_entry()? else { return }
+                    match visit(name) {
+                        .Stop => return,
+                        .More => (),
+                    }
+                }
+            }
+        "#,
+        );
+        let each = self.push_io_function(each);
+        let stream = TraitRef {
+            trait_id: b.each_stream_trait,
+            args: vec![Type::Str, error],
+        };
+        self.io_impl(cursor, stream, vec![], each);
+    }
+
+    fn register_process_stream(&mut self, command: Type, channel: Type, error: Type) {
+        use HostedOp::*;
+        let stream = self.host_struct(
+            None,
+            "ProcessStream",
+            false,
+            &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
+        );
+        let chunk = Type::Span(Box::new(Type::U8));
+        let batch = Type::Option(Box::new(Type::Tuple(vec![channel.clone(), chunk.clone()])));
+        let status = Type::Option(Box::new(Type::I32));
+        let stream_receiver = [("self", Mut, stream.clone())];
+        for (name, op, owner, parameters, ret, from) in [
+            (
+                "start_stream",
+                CommandStreamStart,
+                command.clone(),
+                params(&[
+                    ("self", Mut, command.clone()),
+                    ("timeout_ms", Read, Type::Int),
+                ]),
+                stream.clone(),
+                None,
+            ),
+            (
+                "next",
+                CommandStreamNext,
+                stream.clone(),
+                params(&stream_receiver),
+                batch,
+                Some(0),
+            ),
+            (
+                "finish",
+                CommandStreamFinish,
+                stream.clone(),
+                params(&stream_receiver),
+                Type::I32,
+                None,
+            ),
+            (
+                "stop",
+                CommandStreamStop,
+                stream.clone(),
+                params(&stream_receiver),
+                Type::Void,
+                None,
+            ),
+        ] {
+            let mut f = io_function(name, parameters, ret, Some(error.clone()));
+            f.is_pub = false;
+            self.primitive(BuiltinOp::Hosted(op), Some(owner), f, from);
+        }
+        let drop = self.primitive(
+            BuiltinOp::Hosted(CommandStreamDrop),
+            None,
+            io_function("drop", params(&stream_receiver), Type::Void, None),
+            None,
+        );
+        self.io_impl(
+            stream,
+            trait_ref(self.checked.builtins.drop_trait),
+            vec![],
+            drop,
+        );
+
+        let control = Type::Enum(self.checked.builtins.control_enum, vec![]);
+        let visit = Type::Callable(Box::new(CallableSignature {
+            abi: CallableAbi::Native,
+            owned: false,
+            mode: CallableMode::Serial,
+            params: vec![(Read, channel), (Read, chunk)],
+            result: Type::result(control, error.clone()),
+        }));
+        let mut f = io_function(
+            "stream",
+            params(&[
+                ("self", Mut, command.clone()),
+                ("visit", Read, visit),
+                ("timeout_ms", Read, Type::Int),
+            ]),
+            status,
+            Some(error),
+        );
+        f.inherent_on = Some(command);
+        // The checked wrapper makes the scoped call and observes its result
+        // before the buffer can be refilled. Primitives own OS cleanup on I/O errors.
+        self.check_io_body(
+            &mut f,
+            r#"
+            fn body() {
+                var stream = self.start_stream(timeout_ms)?
+                loop {
+                    let Some((channel, chunk)) = stream.next()? else {
+                        return Some(stream.finish()?)
+                    }
+                    match visit(channel, chunk) {
+                        Ok(.More) => (),
+                        Ok(.Stop) => { stream.stop()?; return None },
+                        Err(error) => { stream.stop()?; fail error },
+                    }
+                }
+            }
+        "#,
+        );
+        let id = self.push_io_function(f);
+        self.host_int_defaults(id, &[None, None, Some(30_000)]);
     }
 
     fn host_function(
@@ -226,8 +436,9 @@ impl Checker<'_> {
         );
     }
 
-    fn process_struct(
+    fn host_struct(
         &mut self,
+        module: Option<&'static str>,
         name: &'static str,
         public_fields: bool,
         fields: &[(&str, Type)],
@@ -236,7 +447,7 @@ impl Checker<'_> {
         let span = builtin_span();
         self.checked.structs.push(CheckedStruct {
             name: name.into(),
-            is_pub: true,
+            is_pub: module.is_some(),
             is_view: false,
             repr_c: false,
             is_hash: false,
@@ -258,10 +469,12 @@ impl Checker<'_> {
             regions: vec![],
             span,
         });
-        self.hosted
-            .entry("process")
-            .or_default()
-            .insert(name.into(), Declaration::Struct(id));
+        if let Some(module) = module {
+            self.hosted
+                .entry(module)
+                .or_default()
+                .insert(name.into(), Declaration::Struct(id));
+        }
         Type::Struct(id, vec![])
     }
 }

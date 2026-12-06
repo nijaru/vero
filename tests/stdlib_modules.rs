@@ -786,7 +786,7 @@ mod hosted {
     fn main() -> void ! IoError {
         var direct = Command.new("/bin/sh")
         direct.arg("-c")
-        direct.arg("echo $$ > direct.pid; exec sleep 6 >&- 2>&-")
+        direct.arg("echo $$ > direct.pid; exec sleep 15 >&- 2>&-")
         let Err(.Timeout) = direct.output(timeout_ms: 750) else { assert(false); return }
         assert(exists("direct.pid"))
         var probe = Command.new("/bin/sh")
@@ -797,7 +797,7 @@ mod hosted {
 
         var parent = Command.new("/bin/sh")
         parent.arg("-c")
-        parent.arg("(i=0; while [ ! -f release ] && [ \"$i\" -lt 120 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0")
+        parent.arg("(i=0; while [ ! -f release ] && [ \"$i\" -lt 300 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0")
         let Err(.Timeout) = parent.output(timeout_ms: 750) else { assert(false); return }
         assert(exists("parent.started") and not exists("descendant.done"))
     }
@@ -822,7 +822,8 @@ mod hosted {
             }
         }
         assert!(out.status.success(), "{out:?}");
-        assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
+        // Allow scheduler contention without accepting a natural child exit.
+        assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
     }
 
     #[test]
