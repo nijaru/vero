@@ -13,7 +13,13 @@ impl Checker<'_> {
             ["collections", name] => self.resolve_collection(name),
             ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
             ["time", name] => self.resolve_time(name),
+            ["compute", "Index"] => Some(Declaration::Index),
+            ["simd", "Simd"] => Some(Declaration::Simd),
+            ["simd", "Mask"] => Some(Declaration::Mask),
+            ["simd", "SimdLane"] => Some(Declaration::Trait(b.simd_lane_trait)),
             ["Send" | "Share"] => self.resolve_sync(parts[0]),
+            ["Transfer"] => Some(Declaration::Trait(b.transfer_trait)),
+            ["Zeroable"] => Some(Declaration::Trait(b.zeroable_trait)),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
@@ -61,6 +67,7 @@ impl Checker<'_> {
         }
         let b = self.checked.builtins;
         match name {
+            "Index" => Some(Declaration::Index),
             "Span" => Some(Declaration::RawSpan(false)),
             "MutSpan" => Some(Declaration::RawSpan(true)),
             "Control" => Some(Declaration::Enum(b.control_enum)),
@@ -76,6 +83,8 @@ impl Checker<'_> {
             "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
             "Send" | "Share" => self.resolve_sync(name),
+            "Transfer" => Some(Declaration::Trait(b.transfer_trait)),
+            "Zeroable" => Some(Declaration::Trait(b.zeroable_trait)),
             _ => self
                 .resolve_scope(name)
                 .or_else(|| self.resolve_collection(name))

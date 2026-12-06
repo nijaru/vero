@@ -187,9 +187,19 @@ impl Function<'_, '_> {
             }
             Type::NumericError => self.append(out, "NumericError"),
             Type::SliceError => self.append(out, "SliceError"),
+            Type::Simd(_, _) | Type::Mask(_) => {
+                let (elem, n) = match ty {
+                    Type::Simd(elem, n) => (elem.as_ref(), n),
+                    Type::Mask(n) => (&Type::Bool, n),
+                    _ => unreachable!(),
+                };
+                let ptr = self.spill(value);
+                let len = self.int("i64", n.array_length());
+                self.debug_items(out, &ptr, &len, elem);
+            }
             Type::Array { elem, len } => {
                 let ptr = self.spill(value);
-                let len = self.int("i64", len);
+                let len = self.int("i64", len.array_length());
                 self.debug_items(out, &ptr, &len, elem);
             }
             Type::Span(elem) | Type::MutSpan(elem) => {

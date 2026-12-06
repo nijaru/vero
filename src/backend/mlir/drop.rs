@@ -36,7 +36,9 @@ impl Module<'_> {
                     .iter()
                     .any(|f| self.drop_id(&f.ty).is_some()),
                 Type::Tuple(fields) => fields.iter().any(|ty| self.drop_id(ty).is_some()),
-                Type::Array { elem, len } => *len != 0 && self.drop_id(elem).is_some(),
+                Type::Array { elem, len } => {
+                    len.array_length() != 0 && self.drop_id(elem).is_some()
+                }
                 Type::Enum(..) | Type::Option(_) | Type::Result { .. } => {
                     layout::variants(self.program, ty).iter().any(|&variant| {
                         layout::fields(self.program, ty, variant)
@@ -92,9 +94,9 @@ impl Module<'_> {
                         emit.drop_field(&arg, &ty, i);
                     }
                 }
-                Type::Array { elem, len } if *len != 0 => {
-                    let count = emit.int("i64", len);
-                    let last = emit.int("i64", len - 1);
+                Type::Array { elem, len } if len.array_length() != 0 => {
+                    let count = emit.int("i64", len.array_length());
+                    let last = emit.int("i64", len.array_length() - 1);
                     emit.counted(&count, |this, index| {
                         let reverse = this.op("sub", &last, &index);
                         let ptr = this.element_ptr(&arg, &this.ty(elem), &reverse);

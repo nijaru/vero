@@ -15,7 +15,7 @@ use crate::checked::{
     TraitId, Type, VariantId, VariantPayload,
 };
 use crate::diag::{DiagClass, Diagnostic, Result, Span};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SPECIALIZATION_DEPTH: usize = 32;
 const MAX_SPECIALIZATION_TYPE_NODES: usize = 4096;
@@ -26,6 +26,7 @@ struct FnJob {
     depth: usize,
     requested_at: Option<Span>,
 }
+mod comptime;
 mod derive;
 mod erasure;
 mod expr;
@@ -46,12 +47,19 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             traits: Vec::new(),
             impls: Vec::new(),
             consts: Vec::new(),
+            const_functions: Default::default(),
+            portable_functions: Default::default(),
+            pending_const_bodies: Default::default(),
+            parameter_defaults: Default::default(),
             functions: Vec::new(),
             opaques: Vec::new(),
             tests: Vec::new(),
             entry: None,
             inspected_exprs: Vec::new(),
+            zeroable_structs: Default::default(),
+            zeroable_enums: Default::default(),
             partial_initializations: program.partial_initializations.clone(),
+            proven_indexes: program.proven_indexes.clone(),
             builtins: Builtins::default(),
         },
         drop_hooks: BTreeMap::new(),
@@ -70,7 +78,12 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
         active_shapes: BTreeMap::new(),
         depth: 0,
         call_site: None,
+        const_error: Default::default(),
         next_expr: 1_000_000,
+        expansion_left: comptime::MAX_EXPANDED_ITERATIONS,
+        induction_values: BTreeMap::new(),
+        comptime_error: None,
+        used_locals: BTreeSet::new(),
     };
 
     // Monomorphize constants (always concrete, 1-to-1 ConstId preservation).
@@ -103,18 +116,12 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
 
     for test in &program.tests {
         let err_ty = test.err_ty.as_ref().map(|t| spec.mono_type(t));
-        let locals = test
-            .locals
-            .iter()
-            .map(|l| CheckedLocal {
-                name: l.name.clone(),
-                ty: spec.mono_type(&l.ty),
-                mutable: l.mutable,
-                borrowed: l.borrowed,
-                span: l.span,
-            })
-            .collect();
+        spec.used_locals.clear();
         let body = spec.lower_block(&test.body, &[]);
+        if let Some(error) = spec.comptime_error.take() {
+            return Err(error);
+        }
+        let locals = spec.lower_locals(&test.locals, &[]);
         spec.out.tests.push(CheckedTest {
             name: test.name.clone(),
             id_json: test.id_json.clone(),
@@ -128,9 +135,15 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
     // Explore depth first so a branching expansion hits the path limit
     // without first materializing an entire breadth-first frontier.
     while let Some(job) = spec.worklist.pop() {
+        if let Some(error) = spec.const_error.take() {
+            return Err(error);
+        }
         spec.specialize_fn(job)?;
     }
 
+    if let Some(error) = spec.const_error.take() {
+        return Err(error);
+    }
     spec.out.functions = spec
         .functions
         .into_iter()
@@ -213,10 +226,41 @@ struct Specializer<'a> {
     depth: usize,
     // The checked call currently being resolved, also used by its derived helpers.
     call_site: Option<Span>,
+    const_error: std::cell::RefCell<Option<Diagnostic>>,
     next_expr: usize,
+    expansion_left: usize,
+    induction_values: BTreeMap<LocalId, Constant>,
+    comptime_error: Option<Diagnostic>,
+    used_locals: BTreeSet<LocalId>,
 }
 
 impl Specializer<'_> {
+    /// Keep LocalIds stable for cleanup plans, but don't instantiate types
+    /// used only in a discarded compile-time branch.
+    fn lower_locals(&mut self, locals: &[CheckedLocal], subst: &[Type]) -> Vec<CheckedLocal> {
+        locals
+            .iter()
+            .enumerate()
+            .map(|(index, local)| {
+                let id = LocalId(index);
+                let ty = if self.used_locals.contains(&id) {
+                    let concrete = self
+                        .active_shapes
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| self.concrete(&local.ty, subst));
+                    self.mono_type(&concrete)
+                } else {
+                    Type::Void
+                };
+                CheckedLocal {
+                    ty,
+                    ..local.clone()
+                }
+            })
+            .collect()
+    }
+
     fn fresh_expr_id(&mut self) -> ExprId {
         let id = ExprId(self.next_expr);
         self.next_expr += 1;
@@ -225,8 +269,14 @@ impl Specializer<'_> {
 
     fn concrete(&self, ty: &Type, src_subst: &[Type]) -> Type {
         let empty = GenericParams::default();
-        self.reveal(&ty.substitute(src_subst))
-            .normalize(self.src, &empty)
+        let ty = self.reveal(&ty.substitute(src_subst));
+        if let Err(e) = self
+            .src
+            .validate_const_type(&ty, self.call_site.unwrap_or_else(|| self.src.const_span()))
+        {
+            self.const_error.borrow_mut().get_or_insert(e);
+        }
+        ty.normalize(self.src, &empty)
     }
 
     fn reveal(&self, ty: &Type) -> Type {
@@ -296,13 +346,16 @@ impl Specializer<'_> {
             | Type::Args => ty.clone(),
             Type::Array { elem, len } => Type::Array {
                 elem: Box::new(self.mono_type(elem)),
-                len: *len,
+                len: len.clone(),
             },
             Type::Span(elem) => Type::Span(Box::new(self.mono_type(elem))),
             Type::MutSpan(elem) => Type::MutSpan(Box::new(self.mono_type(elem))),
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
+            // Bounds are compile-time identity, not stored values.
+            Type::Index(_) | Type::Mask(_) => ty.clone(),
+            Type::Simd(elem, n) => Type::Simd(Box::new(self.mono_type(elem)), n.clone()),
             Type::Box(_) | Type::Dyn(_) => ty.map_children(|t| self.mono_type(t)),
             Type::Sync(kind, elem) => Type::Sync(*kind, Box::new(self.mono_type(elem))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
@@ -322,7 +375,7 @@ impl Specializer<'_> {
                 let mono_id = self.mono_enum(*id, args);
                 Type::Enum(mono_id, Vec::new())
             }
-            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
+            Type::Const(_) | Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
                 unreachable!("unresolved generic type reached monomorphization: {ty:?}")
             }
         }
@@ -336,6 +389,9 @@ impl Specializer<'_> {
         let s = &self.src.structs[id.0];
         let mono_id = StructId(self.out.structs.len());
         self.struct_map.insert(key, mono_id);
+        if self.src.zeroable_structs.contains(&id) {
+            self.out.zeroable_structs.insert(mono_id);
+        }
         self.out.structs.push(CheckedStruct {
             name: s.name.clone(),
             is_pub: s.is_pub,
@@ -381,6 +437,9 @@ impl Specializer<'_> {
         let e = &self.src.enums[id.0];
         let mono_id = EnumId(self.out.enums.len());
         self.enum_map.insert(key, mono_id);
+        if self.src.zeroable_enums.contains(&id) {
+            self.out.zeroable_enums.insert(mono_id);
+        }
         self.out.enums.push(CheckedEnum {
             name: e.name.clone(),
             is_pub: e.is_pub,
@@ -555,26 +614,6 @@ impl Specializer<'_> {
             let ec = self.concrete(e, src_subst);
             self.mono_type(&ec)
         });
-        let locals = f
-            .locals
-            .iter()
-            .enumerate()
-            .map(|(i, l)| {
-                let lc = key
-                    .shapes
-                    .get(&LocalId(i))
-                    .cloned()
-                    .unwrap_or_else(|| self.concrete(&l.ty, src_subst));
-                CheckedLocal {
-                    name: l.name.clone(),
-                    ty: self.mono_type(&lc),
-                    mutable: l.mutable,
-                    borrowed: l.borrowed,
-                    span: l.span,
-                }
-            })
-            .collect();
-
         let accessor = f
             .accessor
             .as_ref()
@@ -583,7 +622,14 @@ impl Specializer<'_> {
                 intent: a.intent,
             });
         self.active_shapes = key.shapes;
+        self.used_locals.clear();
+        self.used_locals
+            .extend(params.iter().map(|param| param.local));
         let body = self.lower_block(&f.body, src_subst);
+        if let Some(error) = self.comptime_error.take() {
+            return Err(error);
+        }
+        let locals = self.lower_locals(&f.locals, src_subst);
         self.functions[mono_id.0] = Some(CheckedFunction {
             accessor,
             name: f.name.clone(),

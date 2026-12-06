@@ -29,6 +29,49 @@ impl Body<'_, '_> {
         Ok(out)
     }
 
+    pub(super) fn written_generic_args(
+        &mut self,
+        decl: Declaration,
+        args: &[ast::TypeArgument],
+        span: Span,
+    ) -> Result<Option<Vec<Type>>> {
+        let (params, nominal) = match decl {
+            Declaration::Function(id) => {
+                self.checker.prepare_const_header(id)?;
+                let f = &self.program().functions[id.0];
+                (
+                    GenericParams {
+                        params: f.generics.params[f.impl_generic_count..].to_vec(),
+                        predicates: vec![],
+                    },
+                    false,
+                )
+            }
+            Declaration::Struct(id) => (self.program().structs[id.0].generics.clone(), true),
+            Declaration::Enum(id) => (self.program().enums[id.0].generics.clone(), true),
+            Declaration::Trait(id) => (self.program().traits[id.0].generics.clone(), false),
+            _ => return Ok(None),
+        };
+        if nominal {
+            self.checker
+                .resolve_nominal_args(args, &params, &mut self.env, span)
+                .map(Some)
+        } else {
+            self.checker
+                .resolve_written_generic_args(args, &params.params, &mut self.env, span)
+                .map(Some)
+        }
+    }
+
+    pub(super) fn expr_generic_args(args: &[ast::Expr]) -> Vec<ast::TypeArgument> {
+        args.iter()
+            .map(|arg| match expr_to_ast_type(arg) {
+                Ok(ty) => ast::TypeArgument::Type(ty),
+                Err(_) => ast::TypeArgument::Constant(arg.clone()),
+            })
+            .collect()
+    }
+
     pub(super) fn resolve_expr_type_args(
         &mut self,
         args: &[ast::Expr],
@@ -82,22 +125,69 @@ impl Body<'_, '_> {
                     | Declaration::RawPtr(_)
                     | Declaration::RawSpan(_)
                     | Declaration::CInteger(_)
+                    | Declaration::Index
+                    | Declaration::Simd
+                    | Declaration::Mask
             )
         };
         match &expr.kind {
             E::Specialize(inner, raw_args) => {
                 if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
-                    let args = self.resolve_explicit_type_args(
-                        raw_args,
-                        matches!(decl, Declaration::RawPtr(_)),
-                    )?;
+                    if matches!(
+                        decl,
+                        Declaration::Index | Declaration::Simd | Declaration::Mask
+                    ) {
+                        let ty =
+                            self.checker
+                                .simd_type(decl, raw_args, &mut self.env, expr.span)?;
+                        return Ok(Some((decl, Some(simd_type_arguments(ty)))));
+                    }
+                    let args =
+                        if let Some(args) = self.written_generic_args(decl, raw_args, expr.span)? {
+                            args
+                        } else {
+                            self.resolve_explicit_type_args(
+                                raw_args,
+                                matches!(decl, Declaration::RawPtr(_)),
+                            )?
+                        };
                     return Ok(Some((decl, Some(args))));
                 }
             }
             E::Index(inner, raw_args) => {
                 if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
-                    let args = self
-                        .resolve_expr_type_args(raw_args, matches!(decl, Declaration::RawPtr(_)))?;
+                    if matches!(
+                        decl,
+                        Declaration::Index | Declaration::Simd | Declaration::Mask
+                    ) {
+                        let args = raw_args
+                            .iter()
+                            .enumerate()
+                            .map(|(i, arg)| {
+                                if matches!(decl, Declaration::Simd) && i == 0 {
+                                    Ok(TypeArgument::Type(expr_to_ast_type(arg)?))
+                                } else {
+                                    Ok(TypeArgument::Constant(arg.clone()))
+                                }
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        let ty = self
+                            .checker
+                            .simd_type(decl, &args, &mut self.env, expr.span)?;
+                        return Ok(Some((decl, Some(simd_type_arguments(ty)))));
+                    }
+                    let args = if let Some(args) = self.written_generic_args(
+                        decl,
+                        &Self::expr_generic_args(raw_args),
+                        expr.span,
+                    )? {
+                        args
+                    } else {
+                        self.resolve_expr_type_args(
+                            raw_args,
+                            matches!(decl, Declaration::RawPtr(_)),
+                        )?
+                    };
                     return Ok(Some((decl, Some(args))));
                 }
             }
@@ -188,21 +278,8 @@ impl Body<'_, '_> {
                 }
             }
             let values = self.record_values_inferred(&s.fields, s.span, args, &mut solved, span)?;
-            let final_args: Vec<Type> = solved
-                .into_iter()
-                .enumerate()
-                .map(|(i, opt)| {
-                    opt.ok_or_else(|| {
-                        invalid(
-                            span,
-                            format!(
-                                "cannot infer type argument for {} in {}",
-                                s.generics.params[i].name, s.name
-                            ),
-                        )
-                    })
-                })
-                .collect::<Result<_>>()?;
+            let final_args =
+                self.complete_inferred_args(&s.generics.params, solved, &s.name, span)?;
             self.checker
                 .check_nominal_struct_instantiation(id, &final_args, &self.env, span)?;
             for (index, val) in &values {
@@ -225,6 +302,32 @@ impl Body<'_, '_> {
         let values = self.record_values_inferred(&fields, owner, args, &mut none_solved, span)?;
         self.expect(span, &ty, expected)?;
         Ok(self.node(span, ty, C::Variant(id, values)))
+    }
+
+    pub(super) fn complete_inferred_args(
+        &self,
+        params: &[GenericParam],
+        inferred: Vec<Option<Type>>,
+        owner: &str,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let mut result = Vec::with_capacity(params.len());
+        for (param, inferred) in params.iter().zip(inferred) {
+            let value = inferred
+                .or_else(|| param.default.as_ref().map(|d| d.substitute(&result)))
+                .ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot infer generic argument for {} in {owner}",
+                            param.name
+                        ),
+                    )
+                })?;
+            self.program().validate_const_type(&value, span)?;
+            result.push(self.normalize(&value));
+        }
+        Ok(result)
     }
 
     fn record_values_inferred(
@@ -397,21 +500,8 @@ impl Body<'_, '_> {
                 unify_pattern(raw_ty, &norm, &mut solved);
                 values.push((i, val));
             }
-            let final_args: Vec<Type> = solved
-                .into_iter()
-                .enumerate()
-                .map(|(i, opt)| {
-                    opt.ok_or_else(|| {
-                        invalid(
-                            span,
-                            format!(
-                                "cannot infer type argument for {} in {}",
-                                e.generics.params[i].name, e.name
-                            ),
-                        )
-                    })
-                })
-                .collect::<Result<_>>()?;
+            let final_args =
+                self.complete_inferred_args(&e.generics.params, solved, &e.name, span)?;
             self.checker
                 .check_nominal_enum_instantiation(enum_id, &final_args, &self.env, span)?;
             for ((_, val), raw_ty) in values.iter().zip(raw_types) {
@@ -449,7 +539,7 @@ impl Body<'_, '_> {
 }
 
 /// Convert an expression parsed inside brackets `f[T, U]` into an `ast::Type`.
-fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
+pub(super) fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
     let span = expr.span;
     let kind = match &expr.kind {
         E::Group(inner) => return expr_to_ast_type(inner),
@@ -512,6 +602,14 @@ fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
         _ => return Err(invalid(span, "expected a type argument")),
     };
     Ok(ast::Type { span, kind })
+}
+
+fn simd_type_arguments(ty: Type) -> Vec<Type> {
+    match ty {
+        Type::Index(n) | Type::Mask(n) => vec![*n],
+        Type::Simd(elem, n) => vec![*elem, *n],
+        _ => unreachable!("SIMD type head"),
+    }
 }
 
 pub(super) fn substitute_payload(

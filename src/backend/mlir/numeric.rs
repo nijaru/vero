@@ -32,6 +32,28 @@ impl Function<'_, '_> {
         }
     }
 
+    pub(super) fn fcmp(&mut self, predicate: &str, a: &Value, b: &Value) -> Value {
+        self.value(
+            "i1",
+            format_args!(
+                "llvm.fcmp \"{predicate}\" {}, {} : {}",
+                a.name, b.name, a.ir
+            ),
+        )
+    }
+
+    /// A float constant of the requested IR width, materialized from bits so
+    /// the exact value (including subnormals and signed zero) survives.
+    pub(super) fn float_const(&mut self, ir: &str, value: f64) -> Value {
+        if ir == "f32" {
+            let bits = self.int("i32", (value as f32).to_bits());
+            self.cast("bitcast", &bits, ir)
+        } else {
+            let bits = self.int("i64", value.to_bits());
+            self.cast("bitcast", &bits, ir)
+        }
+    }
+
     pub(super) fn icmp(&mut self, predicate: &str, a: &Value, b: &Value) -> Value {
         self.value(
             "i1",
@@ -65,6 +87,13 @@ impl Function<'_, '_> {
     }
 
     pub(super) fn unary(&mut self, op: UnaryOp, ty: &Type, value: &Value, span: Span) -> Value {
+        if let Type::Simd(elem, n) = ty {
+            let ir = self.ty(elem);
+            return self.simd_map(&value.ir, n.array_length(), |this, i| {
+                let lane = this.extract(value, i, &ir);
+                this.unary(op, elem, &lane, span)
+            });
+        }
         match op {
             UnaryOp::BitNot | UnaryOp::Not => self.invert(value),
             UnaryOp::Negate if matches!(ty, Type::F32 | Type::F64) => self.value(
@@ -87,6 +116,14 @@ impl Function<'_, '_> {
         span: Span,
     ) -> Value {
         use BinaryOp::*;
+        if let Type::Simd(elem, n) = ty {
+            let ir = self.ty(elem);
+            return self.simd_map(&a.ir, n.array_length(), |this, i| {
+                let left = this.extract(a, i, &ir);
+                let right = this.extract(b, i, &ir);
+                this.binary(op, elem, &left, &right, span)
+            });
+        }
         if matches!(ty, Type::F32 | Type::F64) {
             if let Some(predicate) = comparison(op) {
                 let order = if op == Ne { "u" } else { "o" };

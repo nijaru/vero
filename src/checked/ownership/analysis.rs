@@ -37,6 +37,20 @@ impl Analyzer<'_> {
         }
         for (node, state) in states.iter().enumerate() {
             if let Some(state) = state {
+                if let Event::ComptimeBackEdge { entry } = self.graph[node].event {
+                    let initial = states[entry].as_ref().expect("loop back edge has an entry");
+                    if let Some((_, span)) = state.moved.iter().find(|(moved, _)| {
+                        !initial.moved.keys().any(|prior| {
+                            prior.root == moved.root && definite_prefix(&moved.path, &prior.path)
+                        })
+                    }) {
+                        return Err(Diagnostic::invalid(
+                            "V1002",
+                            "comptime for back edge carries a moved-out place",
+                        )
+                        .at(*span));
+                    }
+                }
                 self.apply(node, &mut state.clone(), true)?;
             }
         }
@@ -55,7 +69,7 @@ impl Analyzer<'_> {
         event: &Event,
     ) -> Result<()> {
         match event {
-            Event::Nop | Event::Use(_) => {}
+            Event::Nop | Event::ComptimeBackEdge { .. } | Event::Use(_) => {}
             Event::Value { out, inputs, fixed } => {
                 let mut values = fixed.clone();
                 for (into, source, from) in inputs {

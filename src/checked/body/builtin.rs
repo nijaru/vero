@@ -63,7 +63,29 @@ impl Body<'_, '_> {
             return Err(invalid(span, "conversion requires one operand"));
         };
         let argument = self.argument(arg, 0, ParamIntent::Read, None)?;
-        if target.integer_bounds().is_none() || argument.value.ty.integer_bounds().is_none() {
+        if target.integer_bounds().is_none() {
+            return Err(invalid(
+                span,
+                "expected integer types for scalar conversion",
+            ));
+        }
+        if argument.value.ty.integer_bounds().is_none() {
+            if matches!(argument.value.ty, Type::F32 | Type::F64) {
+                if fallible {
+                    let ty = Type::result(target.clone(), Type::NumericError);
+                    return Ok((
+                        ty,
+                        C::Call(
+                            CallTarget::Builtin(BuiltinOp::FloatToIntExact { target }),
+                            vec![argument],
+                        ),
+                    ));
+                }
+                return Err(invalid(
+                    span,
+                    "float sources convert to integers with from_trunc or try_from_trunc",
+                ));
+            }
             return Err(invalid(
                 span,
                 "expected integer types for scalar conversion",
@@ -90,6 +112,25 @@ impl Body<'_, '_> {
         args: &[&ast::Expr],
         span: Span,
     ) -> Result<Option<(Type, C)>> {
+        if name == "mul_add" && matches!(base.ty, Type::F32 | Type::F64) {
+            let [left, right] = args else {
+                return Err(invalid(span, "mul_add requires two operands"));
+            };
+            let ty = base.ty.clone();
+            let values = vec![
+                CheckedArgument {
+                    parameter: 0,
+                    acquisition: Acquisition::Copy,
+                    value: base.clone(),
+                },
+                self.argument(left, 1, ParamIntent::Read, Some(&ty))?,
+                self.argument(right, 2, ParamIntent::Read, Some(&ty))?,
+            ];
+            return Ok(Some((
+                ty,
+                C::Call(CallTarget::Builtin(BuiltinOp::MulAdd), values),
+            )));
+        }
         let elem = base.ty.element();
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
@@ -145,6 +186,16 @@ impl Body<'_, '_> {
                     None,
                 )
             }
+            "to_bits" if matches!(base.ty, Type::F32 | Type::F64) => (
+                BuiltinOp::ToBits,
+                if base.ty == Type::F32 {
+                    Type::U32
+                } else {
+                    Type::U64
+                },
+                Acquisition::Copy,
+                None,
+            ),
             "as_bytes" if base.ty == Type::Str => (
                 BuiltinOp::AsBytes,
                 Type::Span(Box::new(Type::U8)),

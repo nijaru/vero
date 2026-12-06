@@ -361,6 +361,8 @@ impl Checker<'_> {
                             name: name.into(),
                             bounds: Vec::new(),
                             implicit: false,
+                            const_ty: None,
+                            default: None,
                         })
                         .collect(),
                     predicates: Vec::new(),
@@ -435,6 +437,8 @@ impl Checker<'_> {
             io_error_enum,
             ..Builtins::default()
         };
+        self.register_transfer_markers();
+        self.register_simd_traits();
         self.register_sync();
         self.register_hosted_sync();
         self.register_scope();
@@ -588,6 +592,8 @@ impl Checker<'_> {
                         args: Vec::new(),
                     }],
                     implicit: false,
+                    const_ty: None,
+                    default: None,
                 }],
                 predicates: Vec::new(),
             },

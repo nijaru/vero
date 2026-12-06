@@ -42,8 +42,8 @@ impl Builder<'_> {
                     this.cleanup.push(vec![Cleanup::Argument(value.id)]);
                     let footprint = this.place(place);
                     this.cleanup.pop();
-                    if place.ty.may_carry_view(this.program, this.generics)
-                        && may_need_drop(this.program, this.generics, &place.ty)
+                    if place.ty.may_carry_view(this.program, this.env())
+                        && may_need_drop(this.program, this.env(), &place.ty)
                     {
                         // Overwrite observes the old owner's dependencies during destruction.
                         this.emit(Event::Use(vec![
@@ -116,9 +116,9 @@ impl Builder<'_> {
             match entry {
                 Cleanup::Local(id) => {
                     let local = &self.locals[id.0];
-                    if !local.borrowed && !local.ty.is_copy_in(self.program, self.generics) {
-                        if local.ty.may_carry_view(self.program, self.generics)
-                            && may_need_drop(self.program, self.generics, &local.ty)
+                    if !local.borrowed && !local.ty.is_copy_in(self.program, self.env()) {
+                        if local.ty.may_carry_view(self.program, self.env())
+                            && may_need_drop(self.program, self.env(), &local.ty)
                         {
                             self.emit(Event::Use(vec![Slot::Local(id)]));
                         }
@@ -167,7 +167,7 @@ impl Builder<'_> {
                         source,
                         from,
                     });
-                } else if pattern.ty.may_carry_view(self.program, self.generics) {
+                } else if pattern.ty.may_carry_view(self.program, self.env()) {
                     self.project(Slot::Local(*id), source, from);
                 } else {
                     self.emit(Event::Use(vec![source]));
@@ -239,6 +239,13 @@ impl Builder<'_> {
     pub(super) fn condition(&mut self, condition: &mut CheckedCondition, yes: Node, no: Node) {
         let value = match condition {
             CheckedCondition::Value(expr) | CheckedCondition::Let(_, expr) => expr,
+            CheckedCondition::Comptime(_) => {
+                // Neither constant selection nor a capability query is a
+                // runtime access. Analyze both arms even for a literal query.
+                self.fork(yes, no);
+                self.current = Some(yes);
+                return;
+            }
         };
         self.full_expression(|this| {
             this.expr(value);
@@ -247,6 +254,7 @@ impl Builder<'_> {
         match condition {
             CheckedCondition::Value(_) => self.fork(yes, no),
             CheckedCondition::Let(pattern, expr) => self.test_pattern(pattern, expr, yes, no),
+            CheckedCondition::Comptime(_) => unreachable!(),
         }
         self.current = Some(yes);
         if let CheckedCondition::Let(pattern, expr) = condition {
@@ -302,8 +310,8 @@ impl Builder<'_> {
             expr.kind,
             CheckedExprKind::Place(_) | CheckedExprKind::Project(..)
         ) || expr.acquisition == Some(Acquisition::Move))
-            && expr.ty.may_carry_view(self.program, self.generics)
-            && may_need_drop(self.program, self.generics, &expr.ty)
+            && expr.ty.may_carry_view(self.program, self.env())
+            && may_need_drop(self.program, self.env(), &expr.ty)
         {
             // Native borrowing materializes this owner. Its destructor can use
             // the backing storage even after the borrowing operation completes.

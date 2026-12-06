@@ -398,6 +398,11 @@ impl Protocol<'_> {
     ) -> Result<Paths> {
         let value = match condition {
             CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => e,
+            CheckedCondition::Comptime(_) => {
+                let mut paths = yes(state.clone())?;
+                paths.extend(no(state)?);
+                return Ok(paths);
+            }
         };
         self.then(self.expr(value, state)?, |s, v| {
             let (hit, miss) = match condition {
@@ -406,6 +411,7 @@ impl Protocol<'_> {
                     (v != Value::Bool(true)).then_some(s),
                 ),
                 CheckedCondition::Let(p, _) => self.pattern(p, v, s),
+                CheckedCondition::Comptime(_) => unreachable!(),
             };
             let mut paths = Vec::new();
             if let Some(s) = hit {
@@ -490,11 +496,12 @@ impl Protocol<'_> {
                 CheckedLoopHead::While(cond) => {
                     self.condition(cond, s, |s| self.block(body, s), miss)?
                 }
-                CheckedLoopHead::For(..) => {
+                CheckedLoopHead::For(..) | CheckedLoopHead::ComptimeFor(..) => {
                     let mut paths = miss(s.clone())?;
                     paths.extend(self.block(body, s)?);
                     paths
                 }
+                CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),
             };
             for (s, flow) in paths {
                 match flow {

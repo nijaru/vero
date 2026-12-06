@@ -1,4 +1,3 @@
-use super::constant::as_length;
 use super::*;
 use crate::checked::types::collect_bound_traits;
 
@@ -6,8 +5,12 @@ impl Checker<'_> {
     pub(super) fn trait_scope_env(&self, trait_id: TraitId) -> TypeEnv {
         let tr = &self.checked.traits[trait_id.0];
         let mut params = Vec::with_capacity(1 + tr.generics.params.len());
-        let trait_args: Vec<Type> = (0..tr.generics.params.len())
-            .map(|i| Type::Param(i + 1))
+        let trait_args: Vec<Type> = tr
+            .generics
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| p.argument(i).shift_params(1))
             .collect();
         params.push(GenericParam {
             name: "Self".into(),
@@ -16,6 +19,8 @@ impl Checker<'_> {
                 args: trait_args,
             }],
             implicit: false,
+            const_ty: None,
+            default: None,
         });
         for gp in &tr.generics.params {
             params.push(GenericParam {
@@ -29,6 +34,8 @@ impl Checker<'_> {
                     })
                     .collect(),
                 implicit: gp.implicit,
+                const_ty: gp.const_ty.as_ref().map(|t| t.shift_params(1)),
+                default: gp.default.as_ref().map(|t| t.shift_params(1)),
             });
         }
         TypeEnv::from_generics(
@@ -47,15 +54,8 @@ impl Checker<'_> {
         self_ty: Option<Type>,
         span: Span,
     ) -> Result<GenericParams> {
-        let mut env = TypeEnv::from_generics(reserve_generic_names(generics, span)?, self_ty);
-        for (i, g) in generics.iter().enumerate() {
-            let mut bounds = Vec::new();
-            for b in &g.bounds {
-                bounds.push(self.resolve_trait_ref(b, &mut env)?);
-            }
-            env.generics.params[i].bounds = bounds;
-        }
-        self.apply_predicates(&mut env, predicates)?;
+        let mut env = TypeEnv::from_generics(GenericParams::default(), self_ty);
+        self.append_generics(&mut env, generics, predicates, span)?;
         Ok(env.generics)
     }
 
@@ -83,12 +83,41 @@ impl Checker<'_> {
             env.generics.params.push(gp.clone());
         }
         for (i, g) in generics.iter().enumerate() {
+            let index = base + i;
+            let mut earlier = env.clone();
+            earlier.generics.params.truncate(index);
+            if g.constant {
+                let [ty] = g.bounds.as_slice() else {
+                    return Err(invalid(
+                        span,
+                        "const generic parameter requires a scalar type",
+                    ));
+                };
+                let ty = self.ty_in(ty, &mut earlier)?;
+                if !matches!(ty, Type::Bool | Type::Index(_)) && ty.integer_bounds().is_none() {
+                    return Err(invalid(
+                        span,
+                        "const generic parameter requires bool, an integer, or Index",
+                    ));
+                }
+                env.generics.params[index].const_ty = Some(ty.clone());
+                if let Some(value) = &g.default {
+                    env.generics.params[index].default =
+                        Some(self.const_argument(value, &ty, &mut earlier)?);
+                }
+            } else if let Some(default) = &g.default {
+                let TypeArgument::Type(ty) = default else {
+                    return Err(invalid(span, "expected a type default"));
+                };
+                env.generics.params[index].default = Some(self.ty_in(ty, &mut earlier)?);
+            }
+        }
+        for (i, g) in generics.iter().enumerate().filter(|(_, g)| !g.constant) {
             let mut bounds = Vec::new();
             for b in &g.bounds {
                 bounds.push(self.resolve_trait_ref(b, env)?);
             }
-            env.generics.params[base + i].bounds = bounds.clone();
-            own.params[i].bounds = bounds;
+            env.generics.params[base + i].bounds = bounds;
         }
         let inherited_bounds = env.generics.params[..base]
             .iter()
@@ -149,13 +178,9 @@ impl Checker<'_> {
         let Some(Declaration::Trait(trait_id)) = self.lookup_decl(span, &names)? else {
             return Err(invalid(span, format!("unknown trait {}", end.name)));
         };
-        let mut args = Vec::with_capacity(end.arguments.len());
-        for arg in &end.arguments {
-            match arg {
-                TypeArgument::Type(ty) => args.push(self.ty_in(ty, env)?),
-                _ => return Err(invalid(span, "expected a type argument for trait")),
-            }
-        }
+        let params = self.checked.traits[trait_id.0].generics.clone();
+        let mut args =
+            self.resolve_written_generic_args(&end.arguments, &params.params, env, span)?;
         self.complete_trait_args(trait_id, &mut args, span)?;
         Ok(TraitRef { trait_id, args })
     }
@@ -173,7 +198,9 @@ impl Checker<'_> {
                 let Some(Some(default)) = tr.defaults.get(args.len()) else {
                     break;
                 };
-                args.push(default.substitute(args));
+                let default = default.substitute(args);
+                self.checked.validate_const_type(&default, span)?;
+                args.push(default.normalize(&self.checked, &GenericParams::default()));
             }
             if args.len() == arity {
                 return Ok(());
@@ -300,6 +327,8 @@ impl Checker<'_> {
                     name: format!("$some{idx}"),
                     bounds: resolved_bounds,
                     implicit: true,
+                    const_ty: None,
+                    default: None,
                 });
                 Type::Param(idx)
             }
@@ -362,6 +391,12 @@ impl Checker<'_> {
                     .position(|gp| gp.name == segments[0].name)
                     && segments[0].arguments.is_empty()
                 {
+                    if env.generics.params[idx].const_ty.is_some() {
+                        return Err(invalid(
+                            span,
+                            "a const generic parameter is a value, not a type",
+                        ));
+                    }
                     let base = Type::Param(idx);
                     if segments.len() == 1 {
                         return Ok(base);
@@ -394,6 +429,9 @@ impl Checker<'_> {
                         | Declaration::RawSpan(_)
                         | Declaration::CVoid
                         | Declaration::CInteger(_) => self.ffi_type(decl, args, env, span)?,
+                        Declaration::Index | Declaration::Simd | Declaration::Mask => {
+                            self.simd_type(decl, args, env, span)?
+                        }
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
                         Declaration::Arena => {
                             if !args.is_empty() {
@@ -476,34 +514,16 @@ impl Checker<'_> {
                             Type::map(key, value)
                         }
                         Declaration::Struct(id) => {
-                            let expected_arity = self.checked.structs[id.0].generics.params.len();
-                            if args.len() != expected_arity {
-                                return Err(invalid(
-                                    span,
-                                    format!(
-                                        "{} expects {expected_arity} type arguments, found {}",
-                                        end.name,
-                                        args.len()
-                                    ),
-                                ));
-                            }
-                            let resolved = self.resolve_type_args(args, env, span)?;
+                            let params = self.checked.structs[id.0].generics.clone();
+                            let resolved = self.resolve_nominal_args(args, &params, env, span)?;
+                            self.require_nominal_simd_bounds(&params, &resolved, env, span)?;
                             self.check_nominal_struct_instantiation(id, &resolved, env, span)?;
                             Type::Struct(id, resolved)
                         }
                         Declaration::Enum(id) => {
-                            let expected_arity = self.checked.enums[id.0].generics.params.len();
-                            if args.len() != expected_arity {
-                                return Err(invalid(
-                                    span,
-                                    format!(
-                                        "{} expects {expected_arity} type arguments, found {}",
-                                        end.name,
-                                        args.len()
-                                    ),
-                                ));
-                            }
-                            let resolved = self.resolve_type_args(args, env, span)?;
+                            let params = self.checked.enums[id.0].generics.clone();
+                            let resolved = self.resolve_nominal_args(args, &params, env, span)?;
+                            self.require_nominal_simd_bounds(&params, &resolved, env, span)?;
                             self.check_nominal_enum_instantiation(id, &resolved, env, span)?;
                             Type::Enum(id, resolved)
                         }
@@ -528,30 +548,7 @@ impl Checker<'_> {
                                     return Err(invalid(span, "expected a type argument"));
                                 };
                                 let elem = Box::new(self.ty_in(elem, env)?);
-                                let len = match len {
-                                    TypeArgument::Constant(expr) => self.length(expr)?,
-                                    TypeArgument::Type(ast::Type {
-                                        kind: TypeKind::Path(parts),
-                                        ..
-                                    }) => {
-                                        let Some(Binding::Declaration(id)) = self
-                                            .lookup(span, parts.iter().map(|p| p.name.as_str()))?
-                                        else {
-                                            return Err(invalid(
-                                                span,
-                                                "unknown array length constant",
-                                            ));
-                                        };
-                                        let (_, value) = self.constant(id)?;
-                                        as_length(value, span)?
-                                    }
-                                    _ => {
-                                        return Err(invalid(
-                                            span,
-                                            "expected an integer array length",
-                                        ));
-                                    }
-                                };
+                                let len = Box::new(self.array_length_argument(len, env, span)?);
                                 Type::Array { elem, len }
                             }
                             ("Span", [TypeArgument::Type(arg)]) => {
@@ -583,6 +580,100 @@ impl Checker<'_> {
             }
             _ => return Err(unsupported(span, "type expression")),
         })
+    }
+
+    pub(in crate::checked) fn resolve_written_generic_args(
+        &mut self,
+        arguments: &[TypeArgument],
+        params: &[GenericParam],
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        self.resolve_generic_suffix(arguments, params, &[], env, span)
+    }
+
+    pub(in crate::checked) fn resolve_generic_suffix(
+        &mut self,
+        arguments: &[TypeArgument],
+        params: &[GenericParam],
+        prefix: &[Type],
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let explicit: Vec<_> = params.iter().filter(|p| !p.implicit).collect();
+        let mut ordered = vec![None; explicit.len()];
+        let mut next = 0;
+        for argument in arguments {
+            let (slot, value) = match argument {
+                TypeArgument::Named(name, value) => {
+                    let slot = explicit
+                        .iter()
+                        .position(|p| &p.name == name)
+                        .ok_or_else(|| {
+                            invalid(span, format!("unknown generic parameter {name}"))
+                        })?;
+                    (slot, &**value)
+                }
+                _ => {
+                    let i = next;
+                    next += 1;
+                    (i, argument)
+                }
+            };
+            let Some(entry) = ordered.get_mut(slot) else {
+                return Err(invalid(span, "too many generic arguments"));
+            };
+            if entry.replace(value).is_some() {
+                return Err(invalid(span, "generic parameter supplied twice"));
+            }
+        }
+        let mut out = prefix.to_vec();
+        let count = ordered
+            .iter()
+            .rposition(Option::is_some)
+            .map_or(0, |i| i + 1);
+        for (i, (source, param)) in ordered.into_iter().zip(explicit).take(count).enumerate() {
+            let ty = match (source, &param.const_ty) {
+                (Some(source), Some(ty)) => {
+                    let ty = ty.substitute(&out).normalize(&self.checked, &env.generics);
+                    self.const_argument(source, &ty, env)?
+                }
+                (Some(TypeArgument::Type(ty)), None) => self.ty_in(ty, env)?,
+                (Some(_), None) => return Err(invalid(span, "expected a type argument")),
+                (None, _) => param
+                    .default
+                    .as_ref()
+                    .map(|t| t.substitute(&out))
+                    .ok_or_else(|| {
+                        invalid(
+                            span,
+                            format!("missing generic argument {} at slot {}", param.name, i + 1),
+                        )
+                    })?,
+            };
+            out.push(ty);
+        }
+        Ok(out.split_off(prefix.len()))
+    }
+
+    pub(in crate::checked) fn resolve_nominal_args(
+        &mut self,
+        arguments: &[TypeArgument],
+        params: &GenericParams,
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let mut args = self.resolve_written_generic_args(arguments, &params.params, env, span)?;
+        for p in &params.params[args.len()..] {
+            let t = p
+                .default
+                .as_ref()
+                .ok_or_else(|| invalid(span, format!("missing generic argument {}", p.name)))?
+                .substitute(&args);
+            self.checked.validate_const_type(&t, span)?;
+            args.push(t.normalize(&self.checked, &env.generics));
+        }
+        Ok(args)
     }
 
     pub(super) fn resolve_type_args(
@@ -685,6 +776,12 @@ impl Checker<'_> {
                 .at(span));
             }
             let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Simd(..) | Type::Mask(_) => {
+                    if self.validate_bounds {
+                        self.require_simd_type(&ty, &mut env.clone(), span)?;
+                    }
+                    continue;
+                }
                 Type::Sync(kind, elem) => {
                     self.check_sync_item(kind, &elem, env, span)?;
                     (vec![*elem], None)
@@ -885,7 +982,12 @@ impl Checker<'_> {
         });
         Ok(Type::Opaque(
             id,
-            (0..env.generics.params.len()).map(Type::Param).collect(),
+            env.generics
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| p.argument(i))
+                .collect(),
         ))
     }
 }

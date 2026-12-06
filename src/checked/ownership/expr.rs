@@ -144,7 +144,7 @@ impl Builder<'_> {
                 place: footprint,
                 acquisition,
                 span: expr.span,
-                carry: expr.ty.may_carry_view(self.program, self.generics) || carry_backing,
+                carry: expr.ty.may_carry_view(self.program, self.env()) || carry_backing,
                 descriptor: matches!(
                     expr.ty,
                     Type::Table(TableKind::Shared | TableKind::Exclusive, _)
@@ -201,11 +201,11 @@ impl Builder<'_> {
             }
             if carry_backing
                 && !matches!(expr.ty, Type::Closure(_))
-                && (!expr.ty.may_carry_view(self.program, self.generics)
-                    || may_own_backing(self.program, self.generics, &expr.ty))
+                && (!expr.ty.may_carry_view(self.program, self.env())
+                    || may_own_backing(self.program, self.env(), &expr.ty))
             {
                 let (file, start, end) = span_key(expr.span);
-                let inputs = if expr.ty.may_carry_view(self.program, self.generics) {
+                let inputs = if expr.ty.may_carry_view(self.program, self.env()) {
                     vec![(vec![], Slot::Expr(expr.id), vec![])]
                 } else {
                     vec![]
@@ -233,7 +233,7 @@ impl Builder<'_> {
         if !matches!(expr.kind, Place(_)) {
             self.inspect(expr, expr.acquisition);
         }
-        let carries = expr.ty.may_carry_view(self.program, self.generics);
+        let carries = expr.ty.may_carry_view(self.program, self.env());
         match &mut expr.kind {
             Place(_) => {
                 let acquisition = expr.acquisition.unwrap_or(Acquisition::Read);
@@ -251,7 +251,7 @@ impl Builder<'_> {
                 task,
                 direct,
             } => self.spawn(out, registrar, task, *direct),
-            Literal(_) | Const(_) => {
+            Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) => {
                 let fixed = if carries {
                     [Dependency {
                         origin: BackingOrigin::Known(Origin::Static),
@@ -307,7 +307,7 @@ impl Builder<'_> {
                 self.expr(item);
                 self.finish_value(
                     out,
-                    carries && *len != 0,
+                    carries && len.as_const_integer() != Some(0),
                     vec![(vec![Part::Index(None)], Slot::Expr(item.id), vec![])],
                 );
             }
@@ -347,7 +347,7 @@ impl Builder<'_> {
             }
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
-                let carriers = carrier_paths(self.program, self.generics, &expr.ty);
+                let carriers = carrier_paths(self.program, self.env(), &expr.ty);
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
                 if let CallTarget::Callable {
@@ -605,9 +605,23 @@ impl Builder<'_> {
                 let join = self.label();
                 self.cleanup.push(Vec::new());
                 self.condition(condition, yes, no);
+                let refined =
+                    if let CheckedCondition::Comptime(ComptimePredicate::Capability(ty, witness)) =
+                        condition.as_ref()
+                    {
+                        let mut env = self.env().clone();
+                        env.assume_trait(ty, witness);
+                        self.refinements.push(env);
+                        true
+                    } else {
+                        false
+                    };
                 self.block(body, Some(out), None);
                 *cleanup = self.run_cleanup(self.cleanup.len() - 1, true);
                 self.cleanup.pop();
+                if refined {
+                    self.refinements.pop();
+                }
                 self.jump(join);
                 self.current = Some(no);
                 if let Some(otherwise) = otherwise {
@@ -693,11 +707,17 @@ impl Builder<'_> {
                 let iterate = self.label();
                 let enter = self.label();
                 let end = self.label();
+                let (entry, latch) = if matches!(head.as_ref(), CheckedLoopHead::ComptimeFor(..)) {
+                    let entry = self.label();
+                    (entry, self.node(Event::ComptimeBackEdge { entry }))
+                } else {
+                    (iterate, iterate)
+                };
                 self.loops.insert(
                     *id,
                     LoopTargets {
                         scope: self.cleanup.len(),
-                        head: iterate,
+                        head: latch,
                         end,
                         output: out,
                     },
@@ -722,11 +742,29 @@ impl Builder<'_> {
                         self.current = Some(enter);
                         self.bind(pattern, Slot::Expr(range.id), vec![]);
                     }
+                    CheckedLoopHead::ComptimeFor(pattern, bound) => {
+                        self.jump(entry);
+                        self.current = Some(entry);
+                        self.jump(iterate);
+                        self.current = Some(iterate);
+                        self.fork(enter, end);
+                        self.current = Some(enter);
+                        // The immutable int binding is freshly initialized in
+                        // each visit with the induction value in 0..bound.
+                        let source = Slot::Expr(bound.id);
+                        self.set(source, vec![]);
+                        self.bind(pattern, source, vec![]);
+                    }
+                    CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),
                 }
                 self.block(body, None, None);
                 *cleanup = self.run_cleanup(self.cleanup.len() - 1, false);
                 self.cleanup.pop();
-                self.jump(iterate);
+                self.jump(latch);
+                if latch != iterate {
+                    self.current = Some(latch);
+                    self.jump(iterate);
+                }
                 self.loops.remove(id);
                 self.current = Some(end);
                 if !matches!(head.as_ref(), CheckedLoopHead::Loop) {
@@ -803,7 +841,7 @@ impl Builder<'_> {
     pub(super) fn projects_arena_payload(&self, place: &CheckedPlace) -> bool {
         let mut ty = self.locals[place.root.0]
             .ty
-            .normalize(self.program, self.generics);
+            .normalize(self.program, self.env());
         for part in &place.projections {
             if matches!(ty, Type::ArenaVal(_)) {
                 return true;
@@ -813,12 +851,12 @@ impl Builder<'_> {
                     Type::Box(elem) => *elem,
                     _ => unreachable!("checked Box projection"),
                 },
-                Projection::Field(i) => ty.project_field(self.program, self.generics, *i),
+                Projection::Field(i) => ty.project_field(self.program, self.env(), *i),
                 Projection::Index(_) => ty
                     .element()
                     .expect("checked index projection")
-                    .normalize(self.program, self.generics),
-                Projection::Column(_, col) => col.normalize(self.program, self.generics),
+                    .normalize(self.program, self.env()),
+                Projection::Column(_, col) => col.normalize(self.program, self.env()),
             };
         }
         false

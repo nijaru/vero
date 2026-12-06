@@ -76,15 +76,13 @@ pub(in crate::checked) fn literal(
                         .cloned()
                 })
                 .unwrap_or(Type::F64);
-            let n = digits
-                .parse::<f64>()
-                .map_err(|_| invalid(span, "invalid float literal"))?
-                * sign as f64;
             let n = if ty == Type::F32 {
-                f64::from(n as f32)
+                digits.parse::<f32>().map(f64::from)
             } else {
-                n
-            };
+                digits.parse::<f64>()
+            }
+            .map_err(|_| invalid(span, "invalid float literal"))?
+                * sign as f64;
             if !n.is_finite() || !matches!(ty, Type::F32 | Type::F64) {
                 return Err(invalid(span, "float literal is out of range for its type"));
             }

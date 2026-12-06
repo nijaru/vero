@@ -183,6 +183,7 @@ impl Body<'_, '_> {
                     pending: Vec::new(),
                 }),
                 visit_places: self.visit_places.clone(),
+                widen_index_at: None,
             };
             child.scopes.push(BTreeMap::new());
             child.loops.push(LoopContext {
@@ -190,6 +191,8 @@ impl Body<'_, '_> {
                 label: label.clone(),
                 breaks: false,
                 result: Some(Type::Void),
+                induction: None,
+                induction_bound: None,
             });
             let pattern = child.pattern(pattern, item, mutable)?;
             if !child.irrefutable(&pattern) {

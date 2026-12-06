@@ -48,6 +48,7 @@ impl Specializer<'_> {
             | Type::U32
             | Type::U64
             | Type::RawPtr(..)
+            | Type::Index(_)
             | Type::Str
             | Type::Text => self.synth_node(
                 Type::Bool,
@@ -163,6 +164,7 @@ impl Specializer<'_> {
             | Type::U16
             | Type::U32
             | Type::U64
+            | Type::Index(_)
             | Type::Str
             | Type::Text
             | Type::RawPtr(..)
@@ -220,7 +222,9 @@ impl Specializer<'_> {
                 ];
                 self.synth_sum_eq(&mono_ty, &variants, &mut locals)
             }
-            Type::Array { elem, len } => self.synth_seq_eq(elem, Some(*len), &mono_ty, &mut locals),
+            Type::Array { elem, len } => {
+                self.synth_seq_eq(elem, Some(len.array_length()), &mono_ty, &mut locals)
+            }
             Type::Span(elem) | Type::MutSpan(elem) => {
                 self.synth_seq_eq(elem, None, &mono_ty, &mut locals)
             }

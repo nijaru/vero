@@ -284,6 +284,9 @@ impl<'p> Function<'_, 'p> {
         cleanup: &[CleanupStep],
         ir: &str,
     ) -> Option<Value> {
+        if let CheckedLoopHead::Expanded(iterations) = head {
+            return self.expanded_iteration(id, iterations, cleanup);
+        }
         let start = self.label();
         let enter = self.label();
         let end = self.label();
@@ -342,6 +345,9 @@ impl<'p> Function<'_, 'p> {
                 self.conditional(&valid, bind, end);
                 self.begin(bind);
                 self.pattern(pattern, &index, None, enter, end);
+            }
+            CheckedLoopHead::ComptimeFor(..) | CheckedLoopHead::Expanded(_) => {
+                unreachable!("native runtime iteration requires a runtime loop")
             }
         }
         if self.begin(enter) && self.block(body).is_some() && self.cleanup(cleanup).is_some() {

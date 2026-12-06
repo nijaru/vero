@@ -138,6 +138,7 @@ impl Body<'_, '_> {
             outer_count: Some(outer_count),
             visit: None,
             visit_places: self.visit_places.clone(),
+            widen_index_at: None,
         };
         if owned {
             // A copied or moved capture occupies new storage. Whether that
@@ -415,8 +416,11 @@ impl Body<'_, '_> {
         }
         let fun = FnId(child.checker.checked.functions.len());
         let generics = child.env.generics.clone();
-        let type_args = (0..generics.params.len())
-            .map(Type::Param)
+        let type_args = generics
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, param)| param.argument(i))
             .collect::<Vec<_>>();
         child.checker.checked.functions.push(CheckedFunction {
             name: format!("closure@{}", span.start),

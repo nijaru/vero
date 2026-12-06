@@ -58,6 +58,22 @@ impl Body<'_, '_> {
                 place.span = span;
                 (place.ty.clone(), C::Place(place))
             }
+            E::Name(name)
+                if let Some((index, ty)) = self
+                    .env
+                    .generics
+                    .params
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, p)| {
+                        (p.name == *name)
+                            .then_some(p.const_ty.as_ref())
+                            .flatten()
+                            .map(|ty| (i, ty))
+                    }) =>
+            {
+                (ty.clone(), C::ConstParam(index))
+            }
             E::Name(_) | E::Case(_) => return self.named(expr, expected),
             E::Closure {
                 mode,
@@ -148,7 +164,10 @@ impl Body<'_, '_> {
                     .element()
                     .cloned()
                     .ok_or_else(|| invalid(span, "type does not support indexing"))?;
-                let index = self.expr(arg, Some(&Type::Int))?;
+                let index = self.integer_operand(arg)?;
+                if self.prove_array_index(&base.ty, &index) {
+                    self.checker.checked.proven_indexes.insert(index.id);
+                }
                 return self.project(base, Projection::Index(Box::new(index)), ty, span, expected);
             }
             E::Tuple(items) => {
@@ -171,7 +190,8 @@ impl Body<'_, '_> {
                 }
             }
             E::Array(items) => {
-                let element = self.array_hint(expected, items.len() as u64, span)?;
+                let length = Type::const_integer(items.len() as i128);
+                let element = self.array_hint(expected, &length, span)?;
                 let elem = match element {
                     Some(elem) => elem.clone(),
                     None => {
@@ -200,7 +220,7 @@ impl Body<'_, '_> {
                             span,
                             Type::Array {
                                 elem: Box::new(elem),
-                                len: items.len() as u64,
+                                len: Box::new(length),
                             },
                             C::Array(items),
                         ));
@@ -213,23 +233,26 @@ impl Body<'_, '_> {
                 (
                     Type::Array {
                         elem: Box::new(elem),
-                        len: items.len() as u64,
+                        len: Box::new(length),
                     },
                     C::Array(items),
                 )
             }
             E::Repeat(value, len) => {
-                let len = self.checker.length(len)?;
-                let value = self.value(value, self.array_hint(expected, len, span)?)?;
-                if len > 1 && !self.is_copy(&value.ty) {
+                let len = self
+                    .checker
+                    .const_expression_type(len, &Type::Int, &self.env)?;
+                self.checker.check_length(&len, span)?;
+                let value = self.value(value, self.array_hint(expected, &len, span)?)?;
+                if len.as_const_integer().is_none_or(|n| n > 1) && !self.is_copy(&value.ty) {
                     return Err(invalid(value.span, "repetition requires a Copy element"));
                 }
                 (
                     Type::Array {
                         elem: Box::new(value.ty.clone()),
-                        len,
+                        len: Box::new(len.clone()),
                     },
-                    C::Repeat(Box::new(value), len),
+                    C::Repeat(Box::new(value), Box::new(len)),
                 )
             }
             E::Record {
@@ -257,14 +280,26 @@ impl Body<'_, '_> {
                 return Ok(e);
             }
             E::Unary(op, inner) => {
-                let inner = self.expr(inner, expected)?;
+                let inner = if matches!(*op, "-" | "~") {
+                    self.numeric_operand(
+                        inner,
+                        expected.filter(|ty| !matches!(ty, Type::Index(_))),
+                    )?
+                } else {
+                    self.expr(inner, expected)?
+                };
+                let ty = self.normalize(&inner.ty);
+                let operand = match &ty {
+                    Type::Simd(elem, _) => elem,
+                    _ => &ty,
+                };
                 let unary = match *op {
-                    "-" if is_number(&inner.ty)
-                        && inner.ty.integer_bounds().is_none_or(|(lo, _)| lo < 0) =>
+                    "-" if is_number(operand)
+                        && operand.integer_bounds().is_none_or(|(lo, _)| lo < 0) =>
                     {
                         UnaryOp::Negate
                     }
-                    "~" if inner.ty.integer_bounds().is_some() => UnaryOp::BitNot,
+                    "~" if operand.integer_bounds().is_some() => UnaryOp::BitNot,
                     "not" if inner.ty == Type::Bool => UnaryOp::Not,
                     _ => return Err(invalid(span, format!("invalid operand for {op}"))),
                 };
@@ -284,15 +319,22 @@ impl Body<'_, '_> {
                 let hint = if matches!(op, BinaryOp::And | BinaryOp::Or) {
                     Some(&Type::Bool)
                 } else {
-                    expected.filter(|_| !comparison(op))
+                    expected.filter(|ty| !comparison(op) && !matches!(ty, Type::Index(_)))
+                };
+                let mut operand = |source, hint| {
+                    if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                        self.expr(source, hint)
+                    } else {
+                        self.numeric_operand(source, hint)
+                    }
                 };
                 let (left, right) =
                     if hint.is_none() && untyped_number(left) && !untyped_number(right) {
-                        let right = self.expr(right, None)?;
-                        (self.expr(left, Some(&right.ty))?, right)
+                        let right = operand(right, None)?;
+                        (operand(left, Some(&right.ty))?, right)
                     } else {
-                        let left = self.expr(left, hint)?;
-                        let right = self.expr(right, Some(&left.ty))?;
+                        let left = operand(left, hint)?;
+                        let right = operand(right, Some(&left.ty))?;
                         (left, right)
                     };
                 let expr = self.build_binary(op, left, right, span)?;
@@ -306,12 +348,12 @@ impl Body<'_, '_> {
             } => {
                 let start = start
                     .as_ref()
-                    .map(|expr| self.expr(expr, Some(&Type::Int)))
+                    .map(|expr| self.integer_operand(expr))
                     .transpose()?
                     .map(Box::new);
                 let end = end
                     .as_ref()
-                    .map(|expr| self.expr(expr, Some(&Type::Int)))
+                    .map(|expr| self.integer_operand(expr))
                     .transpose()?
                     .map(Box::new);
                 (
@@ -389,6 +431,7 @@ impl Body<'_, '_> {
                 (*ok, C::Catch(Box::new(value), Box::new(handler)))
             }
             E::Unsafe(b) => self.unsafe_block(b, expected)?,
+            E::Comptime(form) => self.comptime(form, expected)?,
             E::Block(b) => {
                 let b = self.block(b, expected, true)?;
                 (b.ty.clone(), C::Block(b))
@@ -505,6 +548,8 @@ impl Body<'_, '_> {
                     label: label.clone(),
                     breaks: false,
                     result,
+                    induction: None,
+                    induction_bound: None,
                 });
                 self.scopes.push(BTreeMap::new());
                 let head = match head.as_ref() {
@@ -676,20 +721,26 @@ impl Body<'_, '_> {
     fn array_hint<'t>(
         &self,
         expected: Option<&'t Type>,
-        len: u64,
+        len: &Type,
         span: Span,
     ) -> Result<Option<&'t Type>> {
         match expected {
-            Some(Type::Array { len: want, .. }) if *want != len => Err(invalid(
-                span,
-                format!("expected {want} array elements, found {len}"),
-            )),
+            Some(Type::Array { len: want, .. }) if self.normalize(want) != self.normalize(len) => {
+                Err(invalid(
+                    span,
+                    format!(
+                        "expected {} array elements, found {}",
+                        want.display_in(self.program(), &self.env.generics),
+                        len.display_in(self.program(), &self.env.generics)
+                    ),
+                ))
+            }
             Some(Type::Array { elem, .. }) => Ok(Some(elem)),
             _ => Ok(None),
         }
     }
 
-    fn join(&self, left: &Type, right: &Type, span: Span) -> Result<Type> {
+    pub(super) fn join(&self, left: &Type, right: &Type, span: Span) -> Result<Type> {
         if *left == Type::Never {
             return Ok(right.clone());
         }
@@ -713,12 +764,18 @@ impl Body<'_, '_> {
                 Type::Never
             });
         }
+        let lane = match left {
+            Type::Simd(elem, _) => Some(elem.as_ref()),
+            _ => None,
+        };
         let valid = match op {
             Eq | Ne | Lt | Le | Gt | Ge => {
                 is_number(left) || matches!(left, Type::Bool | Type::Str)
             }
-            Add | Sub | Mul | Div => is_number(left),
-            Rem | Shl | Shr | BitAnd | BitOr | BitXor => left.integer_bounds().is_some(),
+            Add | Sub | Mul | Div => lane.is_some() || is_number(left),
+            Rem | Shl | Shr | BitAnd | BitOr | BitXor => {
+                lane.unwrap_or(left).integer_bounds().is_some()
+            }
             And | Or => *left == Type::Bool,
         };
         if !valid {
@@ -735,14 +792,20 @@ impl Body<'_, '_> {
     }
 
     fn named(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
-        if let Some(Binding::Declaration(id)) = self.lookup(expr)?
-            && let Declaration::Const(id) = self.checker.declarations[&id]
+        if let Some(Binding::Declaration(decl)) = self.lookup(expr)?
+            && let Declaration::Const(id) = self.checker.declarations[&decl]
         {
-            let ty = self.program().consts[id.0].ty.clone();
+            let (ty, kind) = if let Some(constant) = self.program().consts.get(id.0) {
+                (constant.ty.clone(), C::Const(id))
+            } else {
+                let (ty, value) = self.checker.constant(decl)?;
+                (ty, C::Literal(value))
+            };
             self.expect(expr.span, &ty, expected)?;
-            return Ok(self.node(expr.span, ty, C::Const(id)));
+            return Ok(self.node(expr.span, ty, kind));
         }
         if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
+            self.checker.prepare_const_header(id)?;
             let f = &self.program().functions[id.0];
             if !f.generics.is_empty()
                 || f.is_builtin

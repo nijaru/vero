@@ -32,6 +32,7 @@ impl<'p> Function<'_, 'p> {
                 self.frame.temporaries.truncate(depth);
                 input?;
             }
+            CheckedCondition::Comptime(_) => unreachable!("compile-time predicate in native IR"),
         }
         Some(())
     }

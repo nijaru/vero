@@ -1,8 +1,8 @@
-use super::literal::check_integer;
 use super::*;
+use crate::checked::const_eval::validate_scalar_block;
 
 impl Checker<'_> {
-    pub(super) fn constant(&mut self, id: DeclId) -> Result<(Type, Constant)> {
+    pub(in crate::checked) fn constant(&mut self, id: DeclId) -> Result<(Type, Constant)> {
         if let Some(value) = self.constants.get(&id) {
             return Ok(value.clone());
         }
@@ -14,185 +14,312 @@ impl Checker<'_> {
             return Err(invalid(decl.span, "cyclic constant definition"));
         }
         if self.active_consts.len() > 128 {
-            return Err(Diagnostic::new(
-                "V1011",
-                DiagClass::ImplementationLimit,
+            return Err(crate::checked::const_expr::limit(
+                decl.span,
                 "constant dependency depth exceeds 128",
-            )
-            .at(decl.span));
+            ));
         }
         let mut env = TypeEnv::default();
         let ty = ty.as_ref().map(|ty| self.ty_in(ty, &mut env)).transpose()?;
-        let evaluated = self.eval(value, ty.as_ref())?;
+        let checked = self.check_const_expression(value, ty.as_ref(), &env)?;
+        let value = self.checked.eval_scalar(&checked, &[])?;
+        let result = (checked.ty, value);
         self.active_consts.remove(&id);
-        self.constants.insert(id, evaluated.clone());
-        Ok(evaluated)
+        self.constants.insert(id, result.clone());
+        Ok(result)
     }
 
-    pub(in crate::checked) fn length(&mut self, expr: &ast::Expr) -> Result<u64> {
-        let (_, value) = self.eval(expr, None)?;
-        as_length(value, expr.span)
+    pub(in crate::checked) fn is_constant_context(&self) -> bool {
+        self.const_context != 0
     }
 
-    fn eval(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<(Type, Constant)> {
-        let span = expr.span;
-        let (ty, value) = match &expr.kind {
-            ExprKind::Literal(lit) => literal(lit, expected, false, span)?,
-            ExprKind::Group(inner) => return self.eval(inner, expected),
-            ExprKind::Name(_) | ExprKind::Field(..) => {
-                let Some(Binding::Declaration(id)) =
-                    self.lookup(span, path(expr).iter().copied())?
-                else {
-                    return Err(invalid(span, "unknown constant"));
-                };
-                self.constant(id)?
-            }
-            ExprKind::Unary("-", inner) if matches!(inner.kind, ExprKind::Literal(_)) => {
-                let ExprKind::Literal(lit) = &inner.kind else {
-                    unreachable!()
-                };
-                literal(lit, expected, true, span)?
-            }
-            ExprKind::Unary(op, inner) => {
-                let (ty, value) = self.eval(inner, expected)?;
-                let value = match (*op, value) {
-                    ("-", Constant::Integer(n)) => n.checked_neg().map(Constant::Integer),
-                    ("-", Constant::Float(n)) => Some(Constant::Float(-n)),
-                    ("~", Constant::Integer(n)) => Some(Constant::Integer(bit_not(n, &ty))),
-                    ("not", Constant::Bool(b)) => Some(Constant::Bool(!b)),
-                    _ => None,
-                }
-                .ok_or_else(|| invalid(span, "invalid constant unary operation"))?;
-                (ty, value)
-            }
-            ExprKind::Binary(op, left, right) => {
-                let op = binary_op(op, span)?;
-                let (ty, left) = self.eval(left, expected.filter(|_| !comparison(op)))?;
-                if matches!(
-                    (op, &left),
-                    (BinaryOp::And, Constant::Bool(false)) | (BinaryOp::Or, Constant::Bool(true))
-                ) {
-                    self.eval(right, Some(&ty))?;
-                    return Ok((ty, left));
-                }
-                let (_, right) = self.eval(right, Some(&ty))?;
-                if matches!(op, BinaryOp::Shl | BinaryOp::Shr)
-                    && let (Some((min, max)), Constant::Integer(shift)) =
-                        (ty.integer_bounds(), &right)
-                    && !(0..i128::from((max - min + 1).ilog2())).contains(shift)
-                {
-                    return Err(invalid(span, "constant shift count is out of range"));
-                }
-                let value = const_binary(op, &left, &right)
-                    .ok_or_else(|| invalid(span, "invalid or overflowing constant operation"))?;
-                let value = match value {
-                    Constant::Float(n) if ty == Type::F32 => Constant::Float(f64::from(n as f32)),
-                    value => value,
-                };
-                (if comparison(op) { Type::Bool } else { ty }, value)
-            }
-            ExprKind::Call(callee, args) => {
-                let ExprKind::Field(base, name) = &callee.kind else {
-                    return Err(unsupported(span, "constant call"));
-                };
-                let [arg] = args.as_slice() else {
-                    return Err(invalid(span, "constant conversion requires one argument"));
-                };
-                let ExprKind::Name(target) = &base.kind else {
-                    return Err(unsupported(span, "constant call"));
-                };
-                let Some(target_ty) = scalar(target) else {
-                    return Err(unsupported(span, "constant call"));
-                };
-                if name != "from"
-                    || arg.name.is_some()
-                    || self.lookup(span, [target.as_str()].into_iter())?.is_some()
-                {
-                    return Err(unsupported(span, "constant call"));
-                }
-                let (_, value) = self.eval(&arg.value, None)?;
-                let Constant::Integer(n) = value else {
-                    return Err(invalid(span, "constant conversion requires integer types"));
-                };
-                check_integer(&target_ty, n, span)?;
-                (target_ty, value)
-            }
-            _ => return Err(unsupported(span, "constant expression")),
+    pub(in crate::checked) fn prepare_const_header(&mut self, id: FnId) -> Result<()> {
+        let Some(&decl) = self.const_sources.get(&id) else {
+            return Ok(());
         };
-        expect(&self.checked, span, &ty, expected)?;
-        if let Constant::Integer(value) = value {
-            check_integer(&ty, value, span)?;
+        if self.const_headers_done.contains(&id) {
+            return Ok(());
         }
-        Ok((ty, value))
+        if !self.const_headers_active.insert(id) {
+            return Err(invalid(decl.span, "cyclic const fn signature"));
+        }
+        let pending = PendingFn {
+            id,
+            decl,
+            impl_generics: GenericParams::default(),
+            self_ty: None,
+            impl_trait: None,
+        };
+        self.header(&pending)?;
+        self.const_headers_active.remove(&id);
+        self.const_headers_done.insert(id);
+        Ok(())
     }
-}
 
-pub(super) fn as_length(value: Constant, span: Span) -> Result<u64> {
-    if let Constant::Integer(n) = value
-        && (0..=isize::MAX as i128).contains(&n)
-    {
-        return Ok(n as u64);
+    pub(in crate::checked) fn prepare_const_fn(&mut self, id: FnId) -> Result<()> {
+        let Some(&decl) = self.const_sources.get(&id) else {
+            return Ok(());
+        };
+        self.prepare_const_header(id)?;
+        if !self.const_bodies_started.insert(id) {
+            return Ok(());
+        }
+        let DeclKind::Function(f) = &decl.kind else {
+            unreachable!()
+        };
+        let signature = self.checked.functions[id.0].clone();
+        if signature.result_header_err.is_some()
+            || !signature.from_params.is_empty()
+            || !const_scalar(&signature.return_ty, true)
+            || signature
+                .params
+                .iter()
+                .any(|p| p.intent == ParamIntent::Mut || !const_scalar(&p.ty, false))
+        {
+            return Err(invalid(
+                decl.span,
+                "const fn requires scalar parameters and result, without mutable access or failure",
+            ));
+        }
+        let source = f
+            .body
+            .as_ref()
+            .ok_or_else(|| invalid(decl.span, "const fn requires a body"))?;
+        self.enter_const_context(decl.span)?;
+        let result = body::check(
+            self,
+            signature.generics,
+            None,
+            None,
+            &signature.params,
+            &[],
+            signature.return_ty,
+            None,
+            None,
+            false,
+            source,
+        );
+        self.const_context -= 1;
+        let (locals, block) = result?;
+        validate_scalar_block(&self.checked, &block)?;
+        self.checked.functions[id.0].locals = locals;
+        self.checked.functions[id.0].body = block;
+        self.checked.pending_const_bodies.remove(&id);
+        Ok(())
     }
-    Err(invalid(
-        span,
-        "array length must be a nonnegative integer constant within int range",
-    ))
-}
 
-fn bit_not(n: i128, ty: &Type) -> i128 {
-    let Some((0, max)) = ty.integer_bounds() else {
-        return !n;
-    };
-    max ^ n
-}
+    fn enter_const_context(&mut self, span: Span) -> Result<()> {
+        if self.const_context >= 64 {
+            return Err(crate::checked::const_expr::limit(
+                span,
+                "constant checking dependency depth exceeds 64",
+            ));
+        }
+        self.const_context += 1;
+        Ok(())
+    }
 
-fn const_binary(op: BinaryOp, left: &Constant, right: &Constant) -> Option<Constant> {
-    use BinaryOp::*;
-    use Constant::*;
-    if let (Integer(a), Integer(b)) = (left, right) {
-        return Some(match op {
-            Add => Integer(a.checked_add(*b)?),
-            Sub => Integer(a.checked_sub(*b)?),
-            Mul => Integer(a.checked_mul(*b)?),
-            Div => Integer(a.checked_div(*b)?),
-            Rem => Integer(a.checked_rem(*b)?),
-            Shl => {
-                let shift = u32::try_from(*b).ok()?;
-                Integer(a.checked_shl(shift).filter(|n| n >> shift == *a)?)
+    fn check_const_expression(
+        &mut self,
+        source: &ast::Expr,
+        hint: Option<&Type>,
+        env: &TypeEnv,
+    ) -> Result<CheckedExpr> {
+        self.enter_const_context(source.span)?;
+        let result = body::const_expression(self, env.clone(), source, hint);
+        self.const_context -= 1;
+        let checked = result?;
+        crate::checked::const_eval::validate_scalar_expression(&self.checked, &checked)?;
+        Ok(checked)
+    }
+
+    pub(in crate::checked) fn const_argument(
+        &mut self,
+        arg: &TypeArgument,
+        expected: &Type,
+        env: &mut TypeEnv,
+    ) -> Result<Type> {
+        let expr;
+        let source = match arg {
+            TypeArgument::Constant(expr) => expr,
+            TypeArgument::Type(ty) => {
+                expr = type_as_expression(ty)?;
+                &expr
             }
-            Shr => Integer(a.checked_shr(u32::try_from(*b).ok()?)?),
-            BitAnd => Integer(a & b),
-            BitOr => Integer(a | b),
-            BitXor => Integer(a ^ b),
-            Eq => Bool(a == b),
-            Ne => Bool(a != b),
-            Lt => Bool(a < b),
-            Le => Bool(a <= b),
-            Gt => Bool(a > b),
-            Ge => Bool(a >= b),
-            _ => return None,
+            TypeArgument::Named(_, value) => {
+                return self.const_argument(value, expected, env);
+            }
+        };
+        if matches!(expected, Type::Index(_)) && integer_literal(source) {
+            // A contextually typed const literal is an Index only after
+            // its value is proved in range. This does not coerce int places
+            // or unchecked literals to Index at runtime call sites.
+            let argument = self.const_expression_type(source, &Type::Int, env)?;
+            let value = argument
+                .as_const_integer()
+                .expect("a checked integer literal");
+            let arg = ConstExpr::typed_argument(expected.clone(), ConstExprKind::Integer(value));
+            self.checked.validate_const_type(&arg, source.span)?;
+            return Ok(arg);
+        }
+        self.const_expression_type(source, expected, env)
+    }
+
+    pub(in crate::checked) fn const_expression_type(
+        &mut self,
+        source: &ast::Expr,
+        expected: &Type,
+        env: &TypeEnv,
+    ) -> Result<Type> {
+        let checked = self.check_const_expression(source, Some(expected), env)?;
+        self.expression_term(&checked)
+    }
+
+    pub(in crate::checked) fn array_length_argument(
+        &mut self,
+        arg: &TypeArgument,
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Type> {
+        let length = self.const_argument(arg, &Type::Int, env)?;
+        self.check_length(&length, span)?;
+        Ok(length)
+    }
+
+    pub(in crate::checked) fn check_length(&self, ty: &Type, span: Span) -> Result<()> {
+        self.checked.validate_const_type(
+            &Type::Array {
+                elem: Box::new(Type::Void),
+                len: Box::new(ty.clone()),
+            },
+            span,
+        )
+    }
+
+    pub(super) fn parameter_default(
+        &mut self,
+        source: &ast::Expr,
+        expected: &Type,
+        env: &TypeEnv,
+    ) -> Result<ConstExpr> {
+        let Type::Const(term) = self.const_expression_type(source, expected, env)? else {
+            unreachable!()
+        };
+        Ok(*term)
+    }
+
+    fn expression_term(&self, checked: &CheckedExpr) -> Result<Type> {
+        match expression_term(&self.checked, checked) {
+            Ok(expr) => {
+                let ty = Type::Const(Box::new(expr));
+                if ty.has_generic() {
+                    Ok(ty)
+                } else {
+                    self.checked.eval_const_type(&ty, checked.span)
+                }
+            }
+            Err(_) => {
+                let value = self.checked.eval_scalar(checked, &[])?;
+                ConstExpr::value(checked.ty.clone(), value)
+                    .ok_or_else(|| invalid(checked.span, "expected a scalar const argument"))
+            }
+        }
+    }
+}
+
+pub(super) fn const_scalar(ty: &Type, allow_void: bool) -> bool {
+    ty.integer_bounds().is_some()
+        || matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
+        || allow_void && matches!(ty, Type::Void | Type::Never)
+}
+
+pub(in crate::checked) fn expression_term(
+    program: &CheckedProgram,
+    expr: &CheckedExpr,
+) -> Result<ConstExpr> {
+    use CheckedExprKind as C;
+    use ConstExprKind as T;
+    let child = |e: &CheckedExpr| expression_term(program, e).map(Box::new);
+    let kind = match &expr.kind {
+        C::Literal(value) => literal_term(value),
+        C::Const(id) => literal_term(&program.consts[id.0].value),
+        C::ConstParam(i) => T::Param(*i),
+        C::ConstValue(e) => return Ok((**e).clone()),
+        C::Unary(op, e) => T::Unary(*op, child(e)?),
+        C::Binary(op, a, b) => T::Binary(*op, child(a)?, child(b)?),
+        C::Call(
+            CallTarget::Builtin(
+                BuiltinOp::Convert {
+                    fallible: false, ..
+                }
+                | BuiltinOp::IndexWiden,
+            ),
+            args,
+        ) => T::Convert(child(&args[0].value)?),
+        C::Call(CallTarget::Function(id, ty), args) => T::Call(
+            *id,
+            ty.clone(),
+            args.iter()
+                .map(|a| Ok((a.parameter, expression_term(program, &a.value)?)))
+                .collect::<Result<_>>()?,
+        ),
+        C::If(cond, yes, Some(no), _)
+            if yes.statements.is_empty()
+                && let CheckedCondition::Value(cond) = &**cond
+                && let Some(yes) = &yes.tail =>
+        {
+            T::If(child(cond)?, child(yes)?, child(no)?)
+        }
+        C::Block(b)
+            if b.statements.is_empty()
+                && let Some(tail) = &b.tail =>
+        {
+            return expression_term(program, tail);
+        }
+        _ => return Err(invalid(expr.span, "expected a scalar type argument")),
+    };
+    Ok(ConstExpr {
+        ty: expr.ty.clone(),
+        kind,
+    })
+}
+
+fn literal_term(value: &Constant) -> ConstExprKind {
+    match value {
+        Constant::Integer(n) => ConstExprKind::Integer(*n),
+        Constant::Bool(b) => ConstExprKind::Bool(*b),
+        Constant::Float(f) => ConstExprKind::Float(f.to_bits()),
+        Constant::Str(s) => ConstExprKind::Str(s.clone()),
+        Constant::Bytes(b) => ConstExprKind::Bytes(b.clone()),
+    }
+}
+
+fn integer_literal(expr: &ast::Expr) -> bool {
+    use crate::syntax::lexer::Literal;
+    match &expr.kind {
+        ExprKind::Literal(Literal::Integer { suffix: None, .. }) => true,
+        ExprKind::Group(expr) | ExprKind::Unary("-", expr) => integer_literal(expr),
+        _ => false,
+    }
+}
+
+fn type_as_expression(ty: &ast::Type) -> Result<ast::Expr> {
+    use ast::Expr as E;
+    let TypeKind::Path(parts) = &ty.kind else {
+        return Err(invalid(ty.span, "expected a const generic argument"));
+    };
+    let mut result = None;
+    for part in parts {
+        if !part.arguments.is_empty() {
+            return Err(invalid(ty.span, "expected a const generic argument"));
+        }
+        result = Some(E {
+            span: ty.span,
+            kind: match result {
+                None => ExprKind::Name(part.name.clone()),
+                Some(base) => ExprKind::Field(Box::new(base), part.name.clone()),
+            },
         });
     }
-    if let (Float(a), Float(b)) = (left, right) {
-        return Some(match op {
-            Add => Float(a + b),
-            Sub => Float(a - b),
-            Mul => Float(a * b),
-            Div => Float(a / b),
-            Eq => Bool(a == b),
-            Ne => Bool(a != b),
-            Lt => Bool(a < b),
-            Le => Bool(a <= b),
-            Gt => Bool(a > b),
-            Ge => Bool(a >= b),
-            _ => return None,
-        });
-    }
-    match (op, left, right) {
-        (Eq, a, b) => Some(Bool(a == b)),
-        (Ne, a, b) => Some(Bool(a != b)),
-        (And, Bool(a), Bool(b)) => Some(Bool(*a && *b)),
-        (Or, Bool(a), Bool(b)) => Some(Bool(*a || *b)),
-        _ => None,
-    }
+    Ok(result.unwrap())
 }

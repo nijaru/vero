@@ -61,7 +61,7 @@ impl<'p> Function<'_, 'p> {
                 let Type::Array { elem, len } = ty else {
                     unreachable!()
                 };
-                let count = self.int("i64", len);
+                let count = self.int("i64", len.array_length());
                 self.counted(&count, |this, i| {
                     let field = this.element_ptr(&ptr, &this.ty(elem), &i);
                     this.hash_at(*child, &field, &hasher);

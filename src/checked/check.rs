@@ -20,10 +20,13 @@ mod list;
 mod literal;
 mod lookup;
 mod map;
+mod markers;
 mod pool;
+mod portable;
 #[path = "search.rs"]
 mod search;
 mod set;
+mod simd;
 mod sync;
 mod sync_chan;
 mod table;
@@ -43,6 +46,7 @@ pub(super) struct TypeEnv {
     pub self_ty: Option<Type>,
     pub impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
     pub allow_some: bool,
+    pub infer_simd_constraints: bool,
 }
 
 impl TypeEnv {
@@ -52,6 +56,7 @@ impl TypeEnv {
             self_ty,
             impl_trait: None,
             allow_some: false,
+            infer_simd_constraints: false,
         }
     }
 }
@@ -81,6 +86,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         pending_consts: BTreeMap::new(),
         active_consts: BTreeSet::new(),
         constants: BTreeMap::new(),
+        const_sources: BTreeMap::new(),
+        const_headers_active: BTreeSet::new(),
+        const_headers_done: BTreeSet::new(),
+        const_bodies_started: BTreeSet::new(),
+        const_context: 0,
         next_expr: 0,
         accessor_calls: BTreeMap::new(),
         validate_bounds: false,
@@ -113,6 +123,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
                     let index = StructId(checker.checked.structs.len());
+                    if derives(decl, "Zeroable") {
+                        checker.checked.zeroable_structs.insert(index);
+                    }
                     checker.checked.structs.push(CheckedStruct {
                         name,
                         is_pub,
@@ -138,6 +151,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
                     let index = EnumId(checker.checked.enums.len());
+                    if derives(decl, "Zeroable") {
+                        checker.checked.zeroable_enums.insert(index);
+                    }
                     checker.checked.enums.push(CheckedEnum {
                         name,
                         is_pub,
@@ -176,8 +192,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     checker.pending_consts.insert(id, index);
                     Declaration::Const(index)
                 }
-                DeclKind::Function(_) => {
+                DeclKind::Function(f) => {
                     let index = checker.reserve_function(decl, None, None, 0);
+                    if f.flavor == ast::FunctionFlavor::Const {
+                        checker.checked.const_functions.insert(index);
+                        checker.checked.pending_const_bodies.insert(index);
+                        checker.const_sources.insert(index, decl);
+                    }
                     functions.push(PendingFn {
                         id: index,
                         decl,
@@ -219,27 +240,6 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
 
     let declarations = checker.declarations.clone();
-    for (&id, &entry) in &declarations {
-        let decl = hir.declaration(id);
-        if let (DeclKind::Trait { generics, .. }, Declaration::Trait(index)) = (&decl.kind, entry) {
-            let params = checker.checked.traits[index.0].generics.clone();
-            let mut env = TypeEnv::from_generics(GenericParams::default(), None);
-            let mut defaults = Vec::new();
-            for (g, param) in generics.iter().zip(params.params) {
-                defaults.push(match &g.default {
-                    Some(TypeArgument::Type(ty)) => Some(checker.ty_in(ty, &mut env)?),
-                    Some(_) => return Err(invalid(decl.span, "expected a type default for trait")),
-                    None if defaults.iter().any(Option::is_some) => {
-                        return Err(invalid(decl.span, "trait defaults must be trailing"));
-                    }
-                    None => None,
-                });
-                env.generics.params.push(param);
-            }
-            checker.checked.traits[index.0].defaults = defaults;
-        }
-    }
-
     // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
     for (&id, &entry) in &declarations {
         let decl = hir.declaration(id);
@@ -253,15 +253,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 checker.checked.enums[index.0].generics = resolved;
             }
             (DeclKind::Trait { generics, .. }, Declaration::Trait(index)) => {
-                let mut env =
-                    TypeEnv::from_generics(reserve_trait_names(generics, decl.span)?, None);
-                for (i, param) in generics.iter().enumerate() {
-                    for bound in &param.bounds {
-                        let bound = checker.resolve_trait_ref(bound, &mut env)?;
-                        env.generics.params[i].bounds.push(bound);
-                    }
-                }
-                checker.checked.traits[index.0].generics = env.generics;
+                let resolved = checker.resolve_generics(generics, &[], None, decl.span)?;
+                checker.checked.traits[index.0].defaults =
+                    resolved.params.iter().map(|p| p.default.clone()).collect();
+                checker.checked.traits[index.0].generics = resolved;
             }
             _ => {}
         }
@@ -359,6 +354,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         &f.predicates,
                         member.span,
                     )?;
+                    let signature_predicates = method_env.generics.predicates.len();
                     let (params, ret, err, from) = checker.resolve_fn_signature(
                         f,
                         member.span,
@@ -367,6 +363,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         None,
                         false,
                     )?;
+                    let mut method_own = method_own;
+                    method_own
+                        .predicates
+                        .extend_from_slice(&method_env.generics.predicates[signature_predicates..]);
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
@@ -415,14 +415,17 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             ) => {
                 let mut env =
                     TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
+                env.infer_simd_constraints = true;
                 let fields = checker.fields_in(fields, &mut env)?;
                 let item = &mut checker.checked.structs[index.0];
+                item.generics = env.generics;
                 item.regions = regions::declarations(regions, &fields)?;
                 item.fields = fields;
             }
             (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
                 let mut env =
                     TypeEnv::from_generics(checker.checked.enums[index.0].generics.clone(), None);
+                env.infer_simd_constraints = true;
                 let mut names = BTreeSet::new();
                 checker.checked.enums[index.0].variants = variants
                     .iter()
@@ -453,6 +456,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         })
                     })
                     .collect::<Result<_>>()?;
+                checker.checked.enums[index.0].generics = env.generics;
             }
             _ => {}
         }
@@ -548,10 +552,26 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let target_ty = checker.ty_in(target, &mut env)?;
         let trait_id = trait_ref.trait_id;
         let b = checker.checked.builtins;
+        if trait_id == b.simd_lane_trait {
+            return Err(invalid(
+                span,
+                "SimdLane is sealed and cannot be implemented explicitly",
+            ));
+        }
         if [b.send_trait, b.share_trait].contains(&trait_id) {
             return Err(invalid(
                 span,
                 "Send and Share are structural markers and cannot be implemented explicitly",
+            ));
+        }
+
+        if [b.transfer_trait, b.zeroable_trait].contains(&trait_id) {
+            return Err(invalid(
+                span,
+                format!(
+                    "{} is a structural marker and cannot be implemented explicitly",
+                    checker.checked.traits[trait_id.0].name
+                ),
             ));
         }
 
@@ -820,6 +840,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Pass 4c: Validate derives (now that all impls exist), supertraits, and assoc bounds.
     checker.validate_bounds = true;
     checker.validate_derives()?;
+    checker.validate_zeroable_derives()?;
     checker.validate_explicit_copy()?;
     checker.validate_impl_supertraits_and_assocs()?;
     for (interface, generics, span) in std::mem::take(&mut checker.pending_dyn) {
@@ -835,7 +856,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
 
     // Pass 5: Resolve function & impl method headers.
     for pending in &functions {
-        checker.header(pending)?;
+        if checker.const_sources.contains_key(&pending.id) {
+            checker.prepare_const_header(pending.id)?;
+        } else {
+            checker.header(pending)?;
+        }
     }
 
     for (path, module) in &hir.modules {
@@ -874,6 +899,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     ffi::validate_symbols(&checker.checked)?;
     checker.check_search_defaults()?;
     for pending in functions {
+        if checker.const_sources.contains_key(&pending.id) {
+            checker.prepare_const_fn(pending.id)?;
+            continue;
+        }
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
@@ -971,6 +1000,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
+    portable::check(&checker.checked)?;
     time::check_suspension(&mut checker.checked)?;
     super::stop::check(&checker.checked)?;
     Ok(checker.checked)
@@ -1050,9 +1080,15 @@ fn validate_derive_names(decl: &ast::Decl) -> Result<()> {
     for attr in &decl.attributes {
         if let ast::Attribute::Derive(markers) = attr {
             for marker in markers {
+                if marker == "Transfer" {
+                    return Err(invalid(
+                        decl.span,
+                        "Transfer is structural and cannot be derived",
+                    ));
+                }
                 if !matches!(
                     marker.as_str(),
-                    "Copy" | "Clone" | "Equal" | "Hash" | "Order" | "Debug"
+                    "Copy" | "Clone" | "Equal" | "Hash" | "Order" | "Debug" | "Zeroable"
                 ) {
                     return Err(unsupported(decl.span, &format!("@derive({marker})")));
                 }
@@ -1063,9 +1099,6 @@ fn validate_derive_names(decl: &ast::Decl) -> Result<()> {
 }
 
 fn reserve_generic_names(generics: &[ast::Generic], span: Span) -> Result<GenericParams> {
-    if generics.iter().any(|g| g.default.is_some()) {
-        return Err(unsupported(span, "generic defaults outside traits"));
-    }
     reserve_trait_names(generics, span)
 }
 
@@ -1073,8 +1106,8 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
     let mut seen = BTreeSet::new();
     let mut params = Vec::with_capacity(generics.len());
     for g in generics {
-        if g.constant || g.pack {
-            return Err(unsupported(span, "const generics or variadic packs"));
+        if g.pack {
+            return Err(unsupported(span, "variadic packs"));
         }
         if !seen.insert(g.name.as_str()) {
             return Err(invalid(
@@ -1086,6 +1119,22 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
             name: g.name.clone(),
             bounds: Vec::new(),
             implicit: false,
+            const_ty: g.constant.then(|| {
+                if let [
+                    ast::Type {
+                        kind: TypeKind::Path(parts),
+                        ..
+                    },
+                ] = g.bounds.as_slice()
+                    && let [part] = parts.as_slice()
+                    && part.arguments.is_empty()
+                    && let Some(ty) = scalar(&part.name)
+                {
+                    return ty;
+                }
+                Type::Never // resolved and validated in the binder's declaration environment
+            }),
+            default: None,
         });
     }
     Ok(GenericParams {
@@ -1100,6 +1149,11 @@ pub(super) struct Checker<'a> {
     pending_consts: BTreeMap<DeclId, ConstId>,
     active_consts: BTreeSet<DeclId>,
     constants: BTreeMap<DeclId, (Type, Constant)>,
+    const_sources: BTreeMap<FnId, &'a ast::Decl>,
+    const_headers_active: BTreeSet<FnId>,
+    const_headers_done: BTreeSet<FnId>,
+    const_bodies_started: BTreeSet<FnId>,
+    const_context: usize,
     pub(super) next_expr: usize,
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
@@ -1114,15 +1168,6 @@ pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
         VariantPayload::Tuple(types) => types.iter().collect(),
         VariantPayload::Record(fields) => fields.iter().map(|field| &field.ty).collect(),
     }
-}
-
-pub(super) fn expect(
-    program: &CheckedProgram,
-    span: Span,
-    actual: &Type,
-    expected: Option<&Type>,
-) -> Result<()> {
-    expect_in(program, &GenericParams::default(), span, actual, expected)
 }
 
 pub(super) fn expect_in(

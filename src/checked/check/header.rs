@@ -47,10 +47,18 @@ impl Checker<'_> {
             unreachable!()
         };
         let is_accessor = f.flavor == ast::FunctionFlavor::Accessor;
+        if f.flavor == ast::FunctionFlavor::Portable {
+            self.checked.portable_functions.insert(pending.id);
+        }
+        if f.flavor == ast::FunctionFlavor::Const && pending.self_ty.is_some() {
+            return Err(unsupported(pending.decl.span, "const method"));
+        }
         if !is_accessor
             && !matches!(
                 f.flavor,
                 ast::FunctionFlavor::Normal
+                    | ast::FunctionFlavor::Portable
+                    | ast::FunctionFlavor::Const
                     | ast::FunctionFlavor::Unsafe
                     | ast::FunctionFlavor::ExternC
             )
@@ -106,8 +114,11 @@ impl Checker<'_> {
         // If the binders are omitted, introduce their declaration names before resolving any
         // explicit where predicates or parameter types in this implementation.
         if f.generics.is_empty()
-            && let Some((_, trait_id, method_idx)) = pending.impl_trait
+            && let Some((impl_id, trait_id, method_idx)) = pending.impl_trait
         {
+            let implementation = &self.checked.impls[impl_id.0];
+            let mut sub = vec![implementation.target_ty.clone()];
+            sub.extend(implementation.trait_ref.args.iter().cloned());
             for param in &self.checked.traits[trait_id.0].methods[method_idx]
                 .generics
                 .params
@@ -126,11 +137,18 @@ impl Checker<'_> {
                         ),
                     ));
                 }
-                env.generics.params.push(GenericParam {
+                let inherited = GenericParam {
                     name: param.name.clone(),
                     bounds: Vec::new(),
                     implicit: param.implicit,
-                });
+                    const_ty: param
+                        .const_ty
+                        .as_ref()
+                        .map(|ty| ty.substitute_and_normalize(&self.checked, &env.generics, &sub)),
+                    default: param.default.as_ref().map(|value| value.substitute(&sub)),
+                };
+                sub.push(inherited.argument(env.generics.params.len()));
+                env.generics.params.push(inherited);
             }
         }
         let mut method_own =
@@ -162,8 +180,26 @@ impl Checker<'_> {
                 Vec::with_capacity(1 + imp.trait_ref.args.len() + method_own.params.len());
             sub.push(imp.target_ty.clone());
             sub.extend(imp.trait_ref.args.iter().cloned());
-            for i in 0..method_own.params.len() {
-                sub.push(Type::Param(impl_base + i));
+            for (i, (actual, required)) in method_own
+                .params
+                .iter()
+                .zip(&tm.generics.params)
+                .enumerate()
+            {
+                let ty = required
+                    .const_ty
+                    .as_ref()
+                    .map(|ty| ty.substitute_and_normalize(&self.checked, &env.generics, &sub));
+                if actual.const_ty != ty {
+                    return Err(invalid(
+                        pending.decl.span,
+                        format!(
+                            "impl method {} const parameter {} does not match the trait requirement",
+                            f.name, required.name
+                        ),
+                    ));
+                }
+                sub.push(actual.argument(impl_base + i));
             }
             let expected_bounds = tm
                 .generics
@@ -334,6 +370,24 @@ impl Checker<'_> {
         } else {
             (None, ret)
         };
+        let mut defaults = Vec::new();
+        for (raw, param) in f.parameters.iter().zip(&params) {
+            let default = if let Some(source) = &raw.default {
+                if param.intent == ParamIntent::Mut || param.name == "self" {
+                    return Err(invalid(
+                        source.span,
+                        "mutable parameters and receivers cannot have defaults",
+                    ));
+                }
+                Some(self.parameter_default(source, &param.ty, &env)?)
+            } else {
+                None
+            };
+            defaults.push(default);
+        }
+        if defaults.iter().any(Option::is_some) {
+            self.checked.parameter_defaults.insert(pending.id, defaults);
+        }
         let id = pending.id.0;
         let checked = &mut self.checked.functions[id];
         checked.accessor = accessor;
@@ -374,13 +428,11 @@ impl Checker<'_> {
 
         let mut names = BTreeMap::new();
         env.allow_some = expected_trait.is_none();
+        env.infer_simd_constraints = expected_trait.is_none();
         let mut params = Vec::with_capacity(f.parameters.len());
         for (index, p) in f.parameters.iter().enumerate() {
             if names.insert(p.name.as_str(), index).is_some() {
                 return Err(invalid(p.span, "duplicate parameter"));
-            }
-            if p.default.is_some() {
-                return Err(unsupported(p.span, "parameter defaults"));
             }
             let regions = regions::receiver(
                 &self.checked,
@@ -528,6 +580,7 @@ impl Checker<'_> {
             self.result_in(f.result.as_ref(), env)?
         };
 
+        env.infer_simd_constraints = false;
         let carries = ret.may_carry_view(&self.checked, &env.generics)
             || err
                 .as_ref()

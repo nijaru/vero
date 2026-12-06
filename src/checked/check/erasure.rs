@@ -252,7 +252,18 @@ impl Checker<'_> {
             if tr.trait_id == b.drop_trait {
                 return Err(no_dyn("Drop is not a dispatch interface"));
             }
-            if [b.copy_trait, b.send_trait, b.share_trait].contains(&tr.trait_id) {
+            if tr.trait_id == b.simd_lane_trait {
+                return Err(no_dyn("SimdLane is not a dispatch interface"));
+            }
+            if [
+                b.copy_trait,
+                b.send_trait,
+                b.share_trait,
+                b.transfer_trait,
+                b.zeroable_trait,
+            ]
+            .contains(&tr.trait_id)
+            {
                 if tr == &interface.primary {
                     return Err(no_dyn("a marker cannot be the primary trait"));
                 }
@@ -409,7 +420,14 @@ impl Body<'_, '_> {
             let value = self.expr_inner(expr, hint, exclusive)?;
             return self.erase_owner(value, expected);
         }
-        self.expr_inner(expr, expected, exclusive)
+        let value = self.expr_inner(expr, expected, exclusive)?;
+        if self.widen_index_at == Some(expr.span)
+            && expected.is_some_and(|ty| self.normalize(ty) == Type::Int)
+        {
+            Ok(self.widen_index(value))
+        } else {
+            Ok(value)
+        }
     }
 
     pub(super) fn infer_box_constructor(

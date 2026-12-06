@@ -1,5 +1,6 @@
 //! Native 64-bit storage for the already resolved checked types.
 
+use crate::checked::representation::{self, Bytes};
 use crate::checked::{
     CheckedProgram, PoolKind, SyncKind, TableKind, Type, VariantId, VariantPayload,
 };
@@ -30,10 +31,6 @@ impl Layout {
     }
 }
 
-fn round_up(size: u64, align: u64) -> u64 {
-    size.saturating_add(align - 1) & !(align - 1)
-}
-
 pub(super) fn aggregate(fields: impl IntoIterator<Item = String>) -> String {
     let fields = fields
         .into_iter()
@@ -44,14 +41,22 @@ pub(super) fn aggregate(fields: impl IntoIterator<Item = String>) -> String {
 }
 
 pub(super) fn product(fields: impl IntoIterator<Item = Layout>) -> Layout {
-    let (mut size, mut align) = (0, 1);
+    let mut bytes = Bytes::EMPTY;
     let mut types = Vec::new();
     for field in fields {
         types.push(field.ir);
-        size = round_up(size, field.align).saturating_add(field.size);
-        align = align.max(field.align);
+        let field = Bytes::new(field.size, field.align);
+        bytes = bytes
+            .append(field)
+            .unwrap_or_else(|| overflow(bytes.align.max(field.align)));
     }
-    Layout::new(aggregate(types), round_up(size, align), align)
+    let bytes = bytes.finish().unwrap_or_else(|| overflow(bytes.align));
+    Layout::new(aggregate(types), bytes.size, bytes.align)
+}
+
+fn overflow(align: u64) -> Bytes {
+    // Native lowering diagnoses sizes above i64::MAX before emitting IR.
+    Bytes::new(!(align - 1), align)
 }
 
 pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
@@ -65,17 +70,28 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         | Type::TextBuilder
         | Type::Scope
         | Type::TaskHandle(_) => Layout::new("!llvm.ptr", 8, 8),
-        Type::Bool => Layout::new("i1", 1, 1),
-        Type::I8 | Type::U8 => Layout::new("i8", 1, 1),
-        Type::I16 | Type::U16 => Layout::new("i16", 2, 2),
-        Type::I32 | Type::U32 | Type::Pool(PoolKind::Id, _) => Layout::new("i32", 4, 4),
+        Type::Pool(PoolKind::Id, _) => Layout::new("i32", 4, 4),
         Type::Pool(PoolKind::PoolView, _) => Layout::new("!llvm.ptr", 8, 8),
         Type::Pool(PoolKind::Pool, _) => Layout::new(POOL, 24, 8),
-        Type::Int | Type::UInt | Type::I64 | Type::U64 | Type::NativeHasher | Type::File => {
-            Layout::new("i64", 8, 8)
+        Type::NativeHasher | Type::File | Type::Index(_) => Layout::new("i64", 8, 8),
+        Type::Bool
+        | Type::I8
+        | Type::U8
+        | Type::I16
+        | Type::U16
+        | Type::I32
+        | Type::U32
+        | Type::Int
+        | Type::UInt
+        | Type::I64
+        | Type::U64
+        | Type::F32
+        | Type::F64 => {
+            let (ir, bytes) = representation::scalar(ty).expect("checked scalar type");
+            Layout::new(ir, bytes.size, bytes.align)
         }
-        Type::F32 => Layout::new("f32", 4, 4),
-        Type::F64 => Layout::new("f64", 8, 8),
+        Type::Simd(elem, n) => array_layout(of(program, elem), n.array_length()),
+        Type::Mask(n) => array_layout(of(program, &Type::Bool), n.array_length()),
         Type::Str | Type::Span(_) | Type::MutSpan(_) => Layout::new(VIEW, 16, 8),
         Type::Map { .. } => Layout::new(MAP, 24, 8),
         Type::Table(kind, row) => table(*kind, row_fields(program, row).len()),
@@ -91,13 +107,14 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::Box(_) => Layout::new("!llvm.ptr", 8, 8),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {
+            let len = len.array_length();
             let elem = of(program, elem);
             Layout::new(
                 format!(
                     "!llvm.array<{len} x {}>",
                     elem.ir.trim_start_matches("!llvm.")
                 ),
-                elem.size.saturating_mul(*len),
+                elem.size.saturating_mul(len),
                 elem.align,
             )
         }
@@ -113,30 +130,30 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         | Type::Enum(..)
         | Type::NumericError
         | Type::SliceError => {
-            let tag = Layout::new("i32", 4, 4);
-            let mut size = 0;
-            let mut align = 1;
+            let tag = Layout::new("i32", Bytes::TAG.size, Bytes::TAG.align);
+            let mut storage = Bytes::EMPTY;
             for id in variants(program, ty) {
                 let payload = product(
                     fields(program, ty, id)
                         .into_iter()
                         .map(|ty| of(program, ty)),
                 );
-                size = size.max(payload.size);
-                align = align.max(payload.align);
+                storage = storage.union(Bytes::new(payload.size, payload.align));
             }
-            let words = round_up(size, align) / align;
-            let bits = align * 8;
+            let storage = storage.finish().unwrap_or_else(|| overflow(storage.align));
+            let words = storage.size / storage.align;
+            let bits = storage.align * 8;
             product([
                 tag,
                 Layout::new(
                     format!("!llvm.array<{words} x i{bits}>"),
-                    words * align,
-                    align,
+                    storage.size,
+                    storage.align,
                 ),
             ])
         }
         Type::CVoid
+        | Type::Const(_)
         | Type::Param(_)
         | Type::AssocProj { .. }
         | Type::Callable(_)
@@ -145,6 +162,17 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
             unreachable!("monomorphized before native layout")
         }
     }
+}
+
+fn array_layout(elem: Layout, len: u64) -> Layout {
+    Layout::new(
+        format!(
+            "!llvm.array<{len} x {}>",
+            elem.ir.trim_start_matches("!llvm.")
+        ),
+        elem.size.saturating_mul(len),
+        elem.align,
+    )
 }
 
 pub(super) fn table(kind: TableKind, columns: usize) -> Layout {

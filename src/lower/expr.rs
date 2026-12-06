@@ -12,6 +12,9 @@ impl Specializer<'_> {
             .tail
             .as_ref()
             .map(|e| Box::new(self.lower_expr(e, src_subst)));
+        if self.comptime_error.is_some() {
+            return block.clone();
+        }
         let ty_c = self.concrete(&block.ty, src_subst);
         CheckedBlock {
             span: block.span,
@@ -53,6 +56,7 @@ impl Specializer<'_> {
     }
 
     fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
+        self.used_locals.insert(place.root);
         let ty_c = if matches!(place.ty, Type::Callable(_)) {
             self.active_shapes[&place.root].clone()
         } else {
@@ -81,12 +85,19 @@ impl Specializer<'_> {
         }
     }
 
-    fn lower_pattern(&mut self, pattern: &CheckedPattern, src_subst: &[Type]) -> CheckedPattern {
+    pub(super) fn lower_pattern(
+        &mut self,
+        pattern: &CheckedPattern,
+        src_subst: &[Type],
+    ) -> CheckedPattern {
         let ty_c = self.concrete(&pattern.ty, src_subst);
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &pattern.kind {
             CheckedPatternKind::Wildcard => CheckedPatternKind::Wildcard,
-            CheckedPatternKind::Bind(id) => CheckedPatternKind::Bind(*id),
+            CheckedPatternKind::Bind(id) => {
+                self.used_locals.insert(*id);
+                CheckedPatternKind::Bind(*id)
+            }
             CheckedPatternKind::Literal(c) => CheckedPatternKind::Literal(c.clone()),
             CheckedPatternKind::Tuple(parts) => CheckedPatternKind::Tuple(
                 parts
@@ -139,6 +150,9 @@ impl Specializer<'_> {
                 self.lower_pattern(p, src_subst),
                 self.lower_expr(e, src_subst),
             ),
+            CheckedCondition::Comptime(_) => {
+                unreachable!("comptime conditions specialize before runtime lowering")
+            }
         }
     }
 
@@ -216,12 +230,24 @@ impl Specializer<'_> {
         self.concrete(&expr.ty, src_subst)
     }
 
-    fn lower_expr(&mut self, expr: &CheckedExpr, src_subst: &[Type]) -> CheckedExpr {
+    pub(super) fn lower_expr(&mut self, expr: &CheckedExpr, src_subst: &[Type]) -> CheckedExpr {
+        if self.comptime_error.is_some() {
+            return expr.clone();
+        }
         let ty_c = self.expression_type(expr, src_subst);
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &expr.kind {
             CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
             CheckedExprKind::Const(id) => CheckedExprKind::Const(*id),
+            CheckedExprKind::ConstParam(_) | CheckedExprKind::ConstValue(_) => {
+                match self.src.eval_scalar(expr, src_subst) {
+                    Ok(value) => CheckedExprKind::Literal(value),
+                    Err(error) => {
+                        self.const_error.borrow_mut().get_or_insert(error);
+                        expr.kind.clone() // The specialization is discarded on error.
+                    }
+                }
+            }
             CheckedExprKind::Place(place) => {
                 CheckedExprKind::Place(self.lower_place(place, src_subst))
             }
@@ -251,13 +277,16 @@ impl Specializer<'_> {
                 registrar,
                 deadline,
                 body,
-            } => CheckedExprKind::Scope {
-                registrar: *registrar,
-                deadline: deadline
-                    .as_ref()
-                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
-                body: self.lower_block(body, src_subst),
-            },
+            } => {
+                self.used_locals.extend(*registrar);
+                CheckedExprKind::Scope {
+                    registrar: *registrar,
+                    deadline: deadline
+                        .as_ref()
+                        .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                    body: self.lower_block(body, src_subst),
+                }
+            }
             CheckedExprKind::Spawn {
                 registrar,
                 task,
@@ -288,9 +317,10 @@ impl Specializer<'_> {
                     .map(|e| self.lower_expr(e, src_subst))
                     .collect(),
             ),
-            CheckedExprKind::Repeat(item, len) => {
-                CheckedExprKind::Repeat(Box::new(self.lower_expr(item, src_subst)), *len)
-            }
+            CheckedExprKind::Repeat(item, len) => CheckedExprKind::Repeat(
+                Box::new(self.lower_expr(item, src_subst)),
+                Box::new(self.concrete(len, src_subst)),
+            ),
             CheckedExprKind::Record(_, fields) => {
                 let Type::Struct(mono_id, _) = &mono_ty else {
                     unreachable!("record expr must have struct type")
@@ -582,14 +612,32 @@ impl Specializer<'_> {
                 Box::new(self.lower_expr(l, src_subst)),
                 Box::new(self.lower_expr(r, src_subst)),
             ),
-            CheckedExprKind::If(cond, body, otherwise, cleanup) => CheckedExprKind::If(
-                Box::new(self.lower_condition(cond, src_subst)),
-                self.lower_block(body, src_subst),
-                otherwise
-                    .as_ref()
-                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
-                cleanup.clone(),
-            ),
+            CheckedExprKind::If(cond, body, otherwise, cleanup) => {
+                if let CheckedCondition::Comptime(predicate) = cond.as_ref() {
+                    match self.lower_comptime_if(
+                        predicate,
+                        body,
+                        otherwise.as_deref(),
+                        src_subst,
+                        expr.span,
+                    ) {
+                        Ok(kind) => kind,
+                        Err(error) => {
+                            self.comptime_error = Some(error);
+                            return expr.clone();
+                        }
+                    }
+                } else {
+                    CheckedExprKind::If(
+                        Box::new(self.lower_condition(cond, src_subst)),
+                        self.lower_block(body, src_subst),
+                        otherwise
+                            .as_ref()
+                            .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                        cleanup.clone(),
+                    )
+                }
+            }
             CheckedExprKind::WithProjection {
                 accessor,
                 type_args,
@@ -598,6 +646,7 @@ impl Specializer<'_> {
                 body,
                 otherwise,
             } => {
+                self.used_locals.insert(*binding);
                 let lowered_args = self.lower_arguments(args, src_subst);
                 let prev = self.call_site.replace(expr.span);
                 let type_args = type_args
@@ -621,6 +670,20 @@ impl Specializer<'_> {
                 Box::new(self.lower_expr(scrutinee, src_subst)),
                 arms.iter().map(|a| self.lower_arm(a, src_subst)).collect(),
             ),
+            CheckedExprKind::Loop(id, head, body, cleanup)
+                if matches!(head.as_ref(), CheckedLoopHead::ComptimeFor(..)) =>
+            {
+                let CheckedLoopHead::ComptimeFor(pattern, bound) = head.as_ref() else {
+                    unreachable!()
+                };
+                match self.lower_comptime_for(*id, pattern, bound, body, cleanup, src_subst) {
+                    Ok(kind) => kind,
+                    Err(error) => {
+                        self.comptime_error = Some(error);
+                        return expr.clone();
+                    }
+                }
+            }
             CheckedExprKind::Loop(id, head, body, cleanup) => {
                 let lowered_head = match head.as_ref() {
                     CheckedLoopHead::Loop => CheckedLoopHead::Loop,
@@ -631,6 +694,9 @@ impl Specializer<'_> {
                         self.lower_pattern(p, src_subst),
                         self.lower_expr(r, src_subst),
                     ),
+                    CheckedLoopHead::ComptimeFor(..) | CheckedLoopHead::Expanded(_) => {
+                        unreachable!("only checked runtime loops use this path")
+                    }
                 };
                 CheckedExprKind::Loop(
                     *id,

@@ -1,7 +1,7 @@
 //! Presentation of the interface and operation facts from the checked program.
 
-use super::regions;
 use super::*;
+use super::{regions, transfer};
 use crate::diag::{Diagnostic, Result, SourceMap};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -141,7 +141,17 @@ pub fn render(
             .iter()
             .chain(&impls)
             .chain(&tests)
-            .map(|entry| entry["signature"].as_str().unwrap())
+            .map(|entry| {
+                let mut text = entry["signature"].as_str().unwrap().to_owned();
+                show_transfer_markers(
+                    &mut text,
+                    transfer::Facts {
+                        transfer: entry["transfer"] == true,
+                        zeroable: entry["zeroable"] == true,
+                    },
+                );
+                text
+            })
             .collect::<Vec<_>>()
             .join("\n"));
     }
@@ -208,7 +218,9 @@ fn format_generics(program: &CheckedProgram, generics: &GenericParams, skip: usi
         .skip(skip)
         .filter(|p| !p.implicit)
         .map(|p| {
-            if p.bounds.is_empty() {
+            let mut binder = if let Some(ty) = &p.const_ty {
+                format!("const {}: {}", p.name, ty.display_in(program, generics))
+            } else if p.bounds.is_empty() {
                 p.name.clone()
             } else {
                 let bounds = p
@@ -218,7 +230,12 @@ fn format_generics(program: &CheckedProgram, generics: &GenericParams, skip: usi
                     .collect::<Vec<_>>()
                     .join(" + ");
                 format!("{}: {bounds}", p.name)
+            };
+            if let Some(default) = &p.default {
+                binder.push_str(" = ");
+                binder.push_str(&default.display_in(program, generics));
             }
+            binder
         })
         .collect();
     if explicit.is_empty() {
@@ -314,6 +331,15 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::Index | Declaration::Simd | Declaration::Mask => {
+            let generics = if matches!(decl, Declaration::Simd) {
+                "[T: SimdLane, const N: int]"
+            } else {
+                "[const N: int]"
+            };
+            json!({"kind": "type", "name": name, "public": true, "copy": true,
+                "signature": format!("pub type {name}{generics}")})
+        }
         Declaration::RawPtr(_)
         | Declaration::RawSpan(_)
         | Declaration::CVoid
@@ -376,6 +402,14 @@ fn declaration(
                 .iter()
                 .map(|&index| &function.params[index].name)
                 .collect();
+            let param_default = |p: &CheckedParam| {
+                program
+                    .parameter_defaults
+                    .get(&id)
+                    .and_then(|defaults| defaults.get(p.local.0))
+                    .and_then(Option::as_ref)
+                    .map(|default| default.display(program, g))
+            };
             let format_param = |p: &CheckedParam| {
                 if !p.regions.is_empty() {
                     return regions::receiver_text(program, p);
@@ -385,9 +419,20 @@ fn declaration(
                     (_, ParamIntent::Mut) => "mut ",
                     (_, ParamIntent::Take) => "take ",
                 };
-                format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
+                let mut signature = format!("{intent}{}: {}", p.name, display_with(g, &p.ty));
+                if let Some(default) = param_default(p) {
+                    signature.push_str(&format!(" = {default}"));
+                }
+                signature
             };
-            let param_json = |p: &CheckedParam| json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)});
+            let param_json = |p: &CheckedParam| {
+                let mut entry =
+                    json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)});
+                if let Some(default) = param_default(p) {
+                    entry["default"] = json!(default);
+                }
+                entry
+            };
             let err = function
                 .result_header_err
                 .as_ref()
@@ -452,14 +497,25 @@ fn declaration(
                 .map(format_param)
                 .collect::<Vec<_>>()
                 .join(", ");
+            let facts = transfer::facts(program, g, &function.call_type());
+            let is_const = program.const_functions.contains(&id);
+            let portable = program.portable_functions.contains(&id);
+            let flavor = if is_const {
+                "const fn"
+            } else if portable {
+                "portable fn"
+            } else {
+                function.boundary.abi().prefix()
+            };
             json!({
-                "kind": "function", "name": name, "public": function.is_pub || api,
-                "signature": format!("{}{} {name}{gen_str}({params}) -> {result}", prefix(function.is_pub), function.boundary.abi().prefix()),
+                "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable,
+                "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
                 "unsafe": function.boundary != FunctionBoundary::Safe,
                 "abi": if function.boundary.abi() == CallableAbi::C { "C" } else { "native" },
                 "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
+                "return_markers": {"transfer": facts.transfer, "zeroable": facts.zeroable},
                 "from": from, "from_params": function.from_params, "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             })
@@ -468,10 +524,22 @@ fn declaration(
             let item = &program.structs[id.0];
             let view = if item.is_view { "view " } else { "" };
             let gen_str = format_generics(program, &item.generics, 0);
+            let ty = Type::Struct(
+                id,
+                item.generics
+                    .params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| p.argument(i))
+                    .collect(),
+            );
+            let facts = transfer::facts(program, &item.generics, &ty);
             json!({"kind": "struct", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}{}{view}struct {name}{gen_str}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub)),
                 "repr_c": item.repr_c,
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
+                "transfer": facts.transfer, "zeroable": facts.zeroable,
+                "derive_zeroable": program.zeroable_structs.contains(&id),
                 "regions": item.regions.iter().map(|r| &r.name).collect::<Vec<_>>(),
                 "fields": fields(&item.generics, &item.fields)})
         }
@@ -479,6 +547,15 @@ fn declaration(
             let item = &program.enums[id.0];
             let g = &item.generics;
             let gen_str = format_generics(program, g, 0);
+            let ty = Type::Enum(
+                id,
+                g.params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| p.argument(i))
+                    .collect(),
+            );
+            let facts = transfer::facts(program, g, &ty);
             let cases: Vec<_> = item
                 .variants
                 .iter()
@@ -493,7 +570,9 @@ fn declaration(
                 .collect();
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}enum {name}{gen_str}", prefix(item.is_pub)),
-                "copy": item.is_copy, "debug": item.is_debug, "variants": cases})
+                "copy": item.is_copy, "debug": item.is_debug, "variants": cases,
+                "transfer": facts.transfer, "zeroable": facts.zeroable,
+                "derive_zeroable": program.zeroable_enums.contains(&id)})
         }
         Declaration::Trait(id) => {
             let item = &program.traits[id.0];
@@ -503,6 +582,8 @@ fn declaration(
                 name: "Self".into(),
                 bounds: Vec::new(),
                 implicit: false,
+                const_ty: None,
+                default: None,
             });
             scope.params.extend(item.generics.params.iter().cloned());
             let supers: Vec<String> = item
@@ -559,6 +640,14 @@ fn declaration(
     }
 }
 
+fn show_transfer_markers(text: &mut String, facts: transfer::Facts) {
+    if facts.zeroable {
+        text.push_str(" [Transfer + Zeroable]");
+    } else if facts.transfer {
+        text.push_str(" [Transfer]");
+    }
+}
+
 fn operation(
     program: &CheckedProgram,
     expr: &InspectedExpr,
@@ -580,6 +669,7 @@ fn operation(
     let empty = GenericParams::default();
     let generics = enclosing.map_or(&empty, |f| &f.generics);
     let ty = expr.ty.display_in(program, generics);
+    let facts = transfer::facts(program, generics, &expr.ty);
     let call = match &expr.call {
         Some(CallTarget::Function(id, _)) => Some(program.functions[id.0].name.clone()),
         Some(CallTarget::TraitMethod {
@@ -633,6 +723,7 @@ fn operation(
                 capture.name, capture.intent, capture.formation
             ));
         }
+        show_transfer_markers(&mut text, facts);
         return text;
     }
     let type_arguments: Vec<_> = match &expr.call {
@@ -644,6 +735,7 @@ fn operation(
     };
     json!({
         "schema_version": 1, "type": ty, "origins": expr.origins, "from": origins,
+        "transfer": facts.transfer, "zeroable": facts.zeroable,
         "span": {"file": source.path, "line": line, "col": col, "byte_start": expr.span.start, "byte_end": expr.span.end},
         "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "type_arguments": type_arguments, "loans": expr.loans, "captures": expr.captures
     })

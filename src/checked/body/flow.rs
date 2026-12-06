@@ -76,7 +76,12 @@ impl Body<'_, '_> {
                         return Err(invalid(place.span, "cannot assign to a bare dyn place"));
                     }
                     self.writable(&place)?;
-                    let value = self.value(value, Some(&place.ty))?;
+                    let value = if *op != "=" && self.normalize(&place.ty) == Type::Int {
+                        let value = self.integer_operand(value)?;
+                        self.own(value)?
+                    } else {
+                        self.value(value, Some(&place.ty))?
+                    };
                     let op = (*op != "=")
                         .then(|| binary_op(op.trim_end_matches('='), stmt.span))
                         .transpose()?;

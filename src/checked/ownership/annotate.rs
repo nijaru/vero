@@ -54,6 +54,7 @@ fn annotate_condition(
 ) {
     match condition {
         CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => annotate(e, exprs, defers),
+        CheckedCondition::Comptime(_) => {}
     }
 }
 
@@ -172,6 +173,8 @@ fn annotate(
                 CheckedLoopHead::Loop => {}
                 CheckedLoopHead::While(condition) => annotate_condition(condition, exprs, defers),
                 CheckedLoopHead::For(_, range) => annotate(range, exprs, defers),
+                CheckedLoopHead::ComptimeFor(..) => {}
+                CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),
             }
             annotate_block(body, exprs, defers);
         }
@@ -180,6 +183,6 @@ fn annotate(
                 annotate(value, exprs, defers);
             }
         }
-        Literal(_) | Const(_) | FunctionAddress(..) => {}
+        Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) | FunctionAddress(..) => {}
     }
 }

@@ -87,6 +87,7 @@ impl Specializer<'_> {
             Type::Bool
             | Type::Str
             | Type::Text
+            | Type::Index(_)
             | Type::Pool(PoolKind::Id, _)
             | Type::RawPtr(..) => HashPlan::Leaf(writer(self)),
             scalar if scalar.integer_bounds().is_some() => HashPlan::Leaf(writer(self)),

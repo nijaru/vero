@@ -112,7 +112,7 @@ impl Builder<'_> {
         let Type::Closure(shape) = &task.ty else {
             unreachable!()
         };
-        let result_paths = carrier_paths(self.program, self.generics, &shape.signature.result);
+        let result_paths = carrier_paths(self.program, self.env(), &shape.signature.result);
         self.prepare_environment(Slot::Expr(task.id), captures, true);
         let local = self
             .cleanup

@@ -91,6 +91,10 @@ struct State {
 #[derive(Clone, Debug)]
 enum Event {
     Nop,
+    /// This node is reached after iteration cleanup, on fallthrough and continue.
+    ComptimeBackEdge {
+        entry: Node,
+    },
     Value {
         out: Slot,
         /// Destination components paired with a source and its projection.
@@ -207,6 +211,7 @@ struct LoopTargets {
 struct Builder<'a> {
     program: &'a CheckedProgram,
     generics: &'a GenericParams,
+    refinements: Vec<GenericParams>,
     graph: Vec<Instruction>,
     current: Option<Node>,
     cleanup: Vec<Vec<Cleanup>>,
@@ -409,6 +414,7 @@ impl<'a> Builder<'a> {
         Self {
             program,
             generics,
+            refinements: Vec::new(),
             locals,
             capture_bindings,
             graph: Vec::new(),
@@ -427,6 +433,10 @@ impl<'a> Builder<'a> {
             places: BTreeMap::new(),
             task_inputs: None,
         }
+    }
+
+    fn env(&self) -> &GenericParams {
+        self.refinements.last().unwrap_or(self.generics)
     }
 
     fn node(&mut self, event: Event) -> Node {
@@ -549,7 +559,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
         Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
         Type::Arena | Type::Box(_) | Type::List(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
-        Type::Array { elem, len } => len != 0 && component(&elem),
+        Type::Array { elem, len } => len.as_const_integer() != Some(0) && component(&elem),
         Type::Option(elem) => component(&elem),
         Type::Result { ok, err } => component(&ok) || component(&err),
         Type::Closure(shape) => shape

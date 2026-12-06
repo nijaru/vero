@@ -209,7 +209,41 @@ impl Body<'_, '_> {
         ))
     }
 
-    pub(super) fn raw_method(
+    pub(super) fn raw_call_generics(
+        &mut self,
+        written: Option<&[TypeArgument]>,
+        pointee: bool,
+        span: Span,
+    ) -> Result<Option<Vec<Type>>> {
+        let args = written
+            .map(|args| self.resolve_explicit_type_args(args, pointee))
+            .transpose()?;
+        if !pointee {
+            reject_void_argument(args.as_deref(), span)?;
+        }
+        Ok(args)
+    }
+
+    pub(super) fn raw_method_with_generics(
+        &mut self,
+        base: &CheckedExpr,
+        name: &str,
+        written: Option<&[TypeArgument]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Option<(Type, C)>> {
+        match self.normalize(&base.ty) {
+            Type::RawPtr(..) => (),
+            Type::Span(_) if name == "as_ptr" => (),
+            Type::MutSpan(_) if name == "as_mut_ptr" => (),
+            _ => return Ok(None),
+        }
+        let explicit = self.raw_call_generics(written, name == "cast", span)?;
+        self.raw_method(base, name, explicit.as_deref(), args, expected, span)
+    }
+
+    fn raw_method(
         &mut self,
         base: &CheckedExpr,
         name: &str,

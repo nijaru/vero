@@ -17,6 +17,8 @@ impl Checker<'_> {
                     name: name.into(),
                     bounds,
                     implicit: false,
+                    const_ty: None,
+                    default: None,
                 };
                 let method_generics = GenericParams {
                     params: if project {

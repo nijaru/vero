@@ -1,0 +1,233 @@
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn simd_cli(action: &str, source: &str) -> Output {
+    let directory = TempDir::new(&std::env::temp_dir()).unwrap();
+    std::fs::write(directory.path().join("main.vro"), source).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(directory.path())
+        .args([action, "main.vro"])
+        .output()
+        .unwrap()
+}
+
+fn simd_run(source: &str) {
+    let output = simd_cli("run", source);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn simd_reject(source: &str, expected: &str) {
+    let output = simd_cli("check", source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains(expected),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn index_checks_bounds_and_widens_in_integer_expressions() {
+    simd_run(
+        r#"
+fn main() {
+    let .Ok(i) = Index[4].try_from(2) else { assert(false); return }
+    let .Ok(j) = Index[3].try_from(1) else { assert(false); return }
+    let .Err(_) = Index[-1].try_from(0) else { assert(false); return }
+    let .Err(_) = Index[0].try_from(0) else { assert(false); return }
+    let .Err(_) = Index[4].try_from(-1) else { assert(false); return }
+    let .Err(_) = Index[4].try_from(4) else { assert(false); return }
+    let values = [10, 20, 30, 40]
+    assert(values[i] == 30)
+    assert(i + j == 3)
+    assert(5 - i == 3)
+    var total = 1
+    total += i
+    for k in j..=i {
+        total += k
+    }
+    assert(total == 6)
+    let copy = i.clone()
+    var map = Map[Index[4], int].new()
+    map.insert(i, 71)
+    assert(map.contains(copy))
+}
+"#,
+    );
+}
+
+#[test]
+fn simd_masked_access_ignores_inactive_addresses() {
+    simd_run(
+        r#"
+import std.simd.{Simd, Mask}
+
+fn main() {
+    let .Ok(first) = Index[3].try_from(0) else { assert(false); return }
+    let .Ok(second) = Index[3].try_from(1) else { assert(false); return }
+    let .Ok(third) = Index[3].try_from(2) else { assert(false); return }
+    let fallback = Simd[i32, 3].splat(10)
+    let mask = Mask.from([false, true, true])
+    let never_load = Mask.from([false, false, false])
+    let input: Array[i32, 2] = [2, 5]
+    let result = Simd.masked_load(input, -1, mask, fallback)
+    assert(result.extract(first) == 10)
+    assert(result.extract(second) == 2)
+    assert(result.extract(third) == 5)
+    assert(Simd.masked_load(input, int.max, never_load, fallback).reduce_sum() == 30)
+    var output: Array[i32, 3] = [8, 9, 99]
+    result.masked_store(mut output, -1, mask)
+    result.masked_store(mut output, int.max, never_load)
+    assert(output[0] == 2 and output[1] == 5 and output[2] == 99)
+}
+"#,
+    );
+}
+
+#[test]
+fn simd_arithmetic_comparisons_and_reductions_follow_scalar_rules() {
+    simd_run(
+        r#"
+import std.simd.{Simd, Mask}
+
+fn main() {
+    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
+    let baseline: Simd[i8, 3] = Simd.splat(20)
+    let changed = baseline.replace(i, 23)
+    let doubled = changed + baseline
+    let picked = Simd.select(doubled.gt(Simd[i8, 3].splat(40)), doubled, baseline)
+    assert(picked.reduce_sum() == 83)
+    assert(picked.reduce_min() == 20)
+    assert(picked.reduce_max() == 43)
+    let wrapped = Simd[i8, 3].splat(127).wrapping_add(Simd[i8, 3].splat(1))
+    assert(wrapped.reduce_min() == -128)
+    let .Ok(k) = Index[3].try_from(0) else { assert(false); return }
+    let .Ok(j) = Index[3].try_from(2) else { assert(false); return }
+    let fp = Simd[f32, 3].splat(1.0).replace(k, 16777216.0).replace(i, -16777216.0)
+    assert(fp.reduce_sum() == 1.0)
+    let zeros = Simd[f32, 3].splat(0.0).replace(j, -0.0)
+    assert(1.0 / zeros.reduce_min() < 0.0)
+    assert(1.0 / zeros.reduce_max() > 0.0)
+    let nan: f32 = 0.0 / 0.0
+    let mixed = fp.replace(i, nan)
+    assert(mixed.reduce_min() != mixed.reduce_min())
+    assert(mixed.reduce_max() != mixed.reduce_max())
+    let single = Simd[f32, 1].splat(-0.0)
+    assert(1.0 / single.reduce_sum() < 0.0)
+}
+"#,
+    );
+}
+
+#[test]
+fn simd_signatures_supply_generic_lane_and_width_constraints() {
+    simd_run(
+        r#"
+import std.simd.{Simd, Mask}
+
+fn doubled[T, const N: int](x: Simd[T, N]) -> Simd[T, N] {
+    x + x
+}
+
+fn first[T, const N: int](x: Simd[T, N], i: Index[N]) -> T {
+    x.extract(i)
+}
+
+fn main() {
+    let .Ok(i) = Index[64].try_from(0) else { assert(false); return }
+    let x = doubled(Simd[u32, 64].splat(22))
+    assert(first(x, i) == 44)
+}
+"#,
+    );
+}
+
+#[test]
+fn simd_active_out_of_bounds_and_lane_overflow_trap() {
+    let out_of_bounds = simd_cli(
+        "run",
+        r#"
+import std.simd.{Simd, Mask}
+
+fn main() {
+    let input: Array[i32, 1] = [1337]
+    let fallback = Simd[i32, 2].splat(0)
+    let value = Simd.masked_load(input, 0, Mask.from([false, true]), fallback)
+    assert(value.reduce_sum() == 0)
+}
+"#,
+    );
+    assert!(!out_of_bounds.status.success());
+    let stderr = String::from_utf8_lossy(&out_of_bounds.stderr);
+    assert!(
+        stderr.contains("masked SIMD lane index out of bounds"),
+        "{stderr}"
+    );
+
+    let overflow = simd_cli(
+        "run",
+        r#"
+import std.simd.Simd
+
+fn main() {
+    let v = Simd[i8, 2].splat(127)
+    let w = v + Simd[i8, 2].splat(1)
+    assert(w.reduce_sum() == 0)
+}
+"#,
+    );
+    assert!(!overflow.status.success());
+    let stderr = String::from_utf8_lossy(&overflow.stderr);
+    assert!(stderr.contains("integer overflow"), "{stderr}");
+}
+
+#[test]
+fn invalid_simd_lanes_widths_and_coordinates_are_rejected() {
+    simd_reject(
+        "import std.simd.Simd\nfn bad(x: Simd[bool, 4]) {}",
+        "SimdLane",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad(x: Simd[int, 4]) {}",
+        "SimdLane",
+    );
+    simd_reject("import std.simd.Mask\nfn bad(x: Mask[65]) {}", "1..=64");
+    simd_reject("import std.simd.Mask\nfn bad(x: Mask[0]) {}", "1..=64");
+    simd_reject(
+        "import std.simd.Simd\nfn bad(x: Simd[i32, 4], i: Index[3]) -> i32 { x.extract(i) }",
+        "Index[4]",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad(x: Simd[i32, 4], i: int) -> i32 { x.extract(i) }",
+        "Index[4]",
+    );
+    simd_reject(
+        "import std.simd.SimdLane\nstruct Cell {}\nimpl SimdLane for Cell {}",
+        "sealed",
+    );
+    simd_reject(
+        "import std.simd.SimdLane\nfn bad(x: dyn SimdLane) {}",
+        "not dyn-compatible",
+    );
+    simd_reject(
+        r#"
+import std.simd.Simd
+
+fn make[T, const N: int](x: T) -> Simd[T, N] { Simd.splat(x) }
+fn main() { make[i32, 0](1); }
+"#,
+        "1..=64",
+    );
+    simd_reject(
+        r#"
+import std.simd.Simd
+
+fn make[T, const N: int](x: T) -> Simd[T, N] { Simd.splat(x) }
+fn main() { make[bool, 1](false); }
+"#,
+        "SimdLane",
+    );
+}

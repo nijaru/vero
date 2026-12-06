@@ -15,6 +15,8 @@ impl Checker<'_> {
             name: "T".into(),
             bounds: vec![],
             implicit: false,
+            const_ty: None,
+            default: None,
         });
         for variant in &mut send.variants {
             variant.payload = VariantPayload::Tuple(vec![elem.clone()]);

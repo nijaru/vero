@@ -19,6 +19,8 @@ impl Checker<'_> {
                 name: name.into(),
                 bounds,
                 implicit: false,
+                const_ty: None,
+                default: None,
             })
             .collect(),
             predicates: vec![],

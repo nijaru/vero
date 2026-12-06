@@ -19,27 +19,21 @@ impl Body<'_, '_> {
             let callee = self.expr(callee, None)?;
             return self.invoke(callee, args, expected, span);
         }
-        // Peel off optional explicit specialization on the callee: `f[int](x)` or `x.m[int](y)`
-        let (inner_callee, explicit_fn_args) = match &callee.kind {
-            E::Specialize(inner, raw_args) => {
-                let types = self.resolve_explicit_type_args(raw_args, ffi::is_cast(inner))?;
-                (inner.as_ref(), Some(types))
-            }
-            E::Index(inner, raw_args) => {
-                // Distinguish `f[int](x)` / `x.m[int](y)` from indexing (indexing result isn't callable in Slice 2.1).
-                let is_type_spec = match &inner.kind {
-                    E::Field(_, _) => true,
-                    _ => self.lookup_decl(inner)?.is_some(),
-                };
-                if is_type_spec {
-                    let types = self.resolve_expr_type_args(raw_args, ffi::is_cast(inner))?;
-                    (inner.as_ref(), Some(types))
-                } else {
-                    (callee, None)
-                }
+        // The selected declaration supplies the kind of each argument. Do not
+        // resolve a method's written arguments before checking its receiver.
+        let (inner_callee, written_args) = match &callee.kind {
+            E::Specialize(inner, raw_args) => (inner.as_ref(), Some(raw_args.clone())),
+            E::Index(inner, raw_args)
+                if matches!(inner.kind, E::Field(..)) || self.lookup_decl(inner)?.is_some() =>
+            {
+                (inner.as_ref(), Some(Self::expr_generic_args(raw_args)))
             }
             _ => (callee, None),
         };
+        let written = written_args.as_deref();
+        // Intrinsics without generic binders only need to know whether a
+        // bracket list was written, so they can diagnose its presence.
+        let explicit_presence = written.map(|_| &[][..]);
 
         let binding = self.lookup(inner_callee)?;
         let declaration = match &binding {
@@ -52,10 +46,23 @@ impl Body<'_, '_> {
         };
         let (ty, kind) = match declaration {
             Some(decl) => {
+                let explicit_fn_args = written
+                    .map(|written| self.written_generic_args(decl, written, span))
+                    .transpose()?
+                    .flatten();
                 ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
                 let Declaration::Function(id) = decl else {
                     return Err(invalid(callee.span, "declaration is not a function"));
                 };
+                if self.checker.is_constant_context()
+                    && !self.program().const_functions.contains(&id)
+                {
+                    return Err(invalid(
+                        span,
+                        "constant evaluation requires a const fn call",
+                    ));
+                }
+                self.checker.prepare_const_fn(id)?;
                 self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
             }
             _ => {
@@ -73,15 +80,30 @@ impl Body<'_, '_> {
                 match &inner_callee.kind {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
-                            ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
                             match decl {
+                                Declaration::Index | Declaration::Simd | Declaration::Mask => {
+                                    if written.is_some() {
+                                        return Err(invalid(
+                                            span,
+                                            "type arguments belong on the SIMD or Index type",
+                                        ));
+                                    }
+                                    self.simd_associated(
+                                        decl,
+                                        head_type_args,
+                                        name,
+                                        &positional()?,
+                                        expected,
+                                        span,
+                                    )?
+                                }
                                 Declaration::Trait(trait_id) => {
                                     // Qualified trait method call: `Trait.method(x, ...)`
                                     self.qualified_trait_call(
                                         trait_id,
                                         head_type_args,
                                         name,
-                                        explicit_fn_args.as_deref(),
+                                        written,
                                         args,
                                         expected,
                                         span,
@@ -90,7 +112,7 @@ impl Body<'_, '_> {
                                 Declaration::Table(TableKind::Owned) if name == "new" => self
                                     .table_new(
                                         head_type_args,
-                                        explicit_fn_args.as_deref(),
+                                        explicit_presence,
                                         args,
                                         expected,
                                         span,
@@ -103,15 +125,22 @@ impl Body<'_, '_> {
                                 }
                                 Declaration::RawPtr(_)
                                 | Declaration::RawSpan(_)
-                                | Declaration::CInteger(_) => self.ffi_associated(
-                                    decl,
-                                    head_type_args,
-                                    name,
-                                    explicit_fn_args.as_deref(),
-                                    args,
-                                    expected,
-                                    span,
-                                )?,
+                                | Declaration::CInteger(_) => {
+                                    let explicit = self.raw_call_generics(
+                                        written,
+                                        ffi::is_cast(inner_callee),
+                                        span,
+                                    )?;
+                                    self.ffi_associated(
+                                        decl,
+                                        head_type_args,
+                                        name,
+                                        explicit.as_deref(),
+                                        args,
+                                        expected,
+                                        span,
+                                    )?
+                                }
                                 Declaration::Struct(_)
                                 | Declaration::Enum(_)
                                 | Declaration::Map
@@ -130,11 +159,17 @@ impl Body<'_, '_> {
                                         name,
                                         span,
                                     )? {
+                                        let explicit = self.inherent_method_generics(
+                                            fn_id,
+                                            written,
+                                            &impl_subst,
+                                            span,
+                                        )?;
                                         self.function_call_with_impl_subst(
                                             fn_id,
                                             impl_subst,
                                             None,
-                                            explicit_fn_args.as_deref(),
+                                            explicit.as_deref(),
                                             args,
                                             expected,
                                             span,
@@ -180,9 +215,62 @@ impl Body<'_, '_> {
                             && self.lookup(base)?.is_none()
                             && self.find_local(target).is_none()
                             && let Some(target) = scalar(target)
-                            && matches!(name.as_str(), "from" | "try_from")
+                            && (target.integer_bounds().is_some()
+                                || matches!(target, Type::F32 | Type::F64))
+                            && matches!(
+                                name.as_str(),
+                                "from"
+                                    | "try_from"
+                                    | "round_from"
+                                    | "from_trunc"
+                                    | "try_from_trunc"
+                                    | "from_bits"
+                            )
                         {
-                            self.convert(target, name == "try_from", &positional()?, span)?
+                            let args = positional()?;
+                            let float = matches!(target, Type::F32 | Type::F64);
+                            match name.as_str() {
+                                "round_from" => {
+                                    if !float {
+                                        return Err(invalid(
+                                            span,
+                                            "integer destinations do not offer round_from",
+                                        ));
+                                    }
+                                    self.float_round_from(target, &args, span)?
+                                }
+                                "try_from" if float => self.float_try_from(target, &args, span)?,
+                                "from_bits" => {
+                                    if !float {
+                                        return Err(invalid(span, "from_bits targets f32 and f64"));
+                                    }
+                                    self.float_from_bits(target, &args, span)?
+                                }
+                                "from_trunc" | "try_from_trunc" => {
+                                    if float {
+                                        return Err(invalid(
+                                            span,
+                                            "from_trunc and try_from_trunc target integer types",
+                                        ));
+                                    }
+                                    self.trunc_from_float(
+                                        target,
+                                        name == "try_from_trunc",
+                                        &args,
+                                        span,
+                                    )?
+                                }
+                                "from" | "try_from" if float => {
+                                    return Err(invalid(
+                                        span,
+                                        "float destinations offer round_from and try_from",
+                                    ));
+                                }
+                                "from" | "try_from" => {
+                                    self.convert(target, name == "try_from", &args, span)?
+                                }
+                                _ => unreachable!("guarded scalar conversion names"),
+                            }
                         } else {
                             // Dot method call: Ch 1 order:
                             // 1. Inherent method on receiver type
@@ -191,13 +279,8 @@ impl Body<'_, '_> {
                             let base = self.expr(base, None)?;
                             let recv_ty = self.normalize(&base.ty);
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
-                                let (ty, kind) = self.dyn_method(
-                                    base,
-                                    name,
-                                    explicit_fn_args.as_deref(),
-                                    args,
-                                    span,
-                                )?;
+                                let (ty, kind) =
+                                    self.dyn_method(base, name, explicit_presence, args, span)?;
                                 self.expect(span, &ty, expected)?;
                                 return Ok(self.node(span, ty, kind));
                             }
@@ -213,13 +296,15 @@ impl Body<'_, '_> {
                                     base,
                                     recv_ty,
                                     name,
-                                    explicit_fn_args.as_deref(),
+                                    explicit_presence,
                                     args,
                                     span,
                                 )?
                             } else if let Some((id, impl_subst)) =
                                 self.inherent(&recv_ty, name, span)?
                             {
+                                let explicit_fn_args =
+                                    self.inherent_method_generics(id, written, &impl_subst, span)?;
                                 if let Some(projection) = projection
                                     && self.program().functions[id.0].accessor.is_some()
                                 {
@@ -245,21 +330,12 @@ impl Body<'_, '_> {
                                     expected,
                                     span,
                                 )?
-                            } else if let Some(res) = self.table_method(
-                                &base,
-                                name,
-                                explicit_fn_args.as_deref(),
-                                args,
-                                span,
-                            )? {
+                            } else if let Some(res) =
+                                self.table_method(&base, name, explicit_presence, args, span)?
+                            {
                                 res
-                            } else if let Some(res) = self.raw_method(
-                                &base,
-                                name,
-                                explicit_fn_args.as_deref(),
-                                args,
-                                expected,
-                                span,
+                            } else if let Some(res) = self.raw_method_with_generics(
+                                &base, name, written, args, expected, span,
                             )? {
                                 res
                             } else if let Ok((index, ty @ Type::FnPointer(_))) =
@@ -268,19 +344,23 @@ impl Body<'_, '_> {
                                 let callee =
                                     self.project(base, Projection::Field(index), ty, span, None)?;
                                 return self.invoke(callee, args, expected, span);
+                            } else if matches!(recv_ty, Type::Simd(..))
+                                && super::simd::has_simd_method(name)
+                            {
+                                self.simd_method(
+                                    &base,
+                                    &recv_ty,
+                                    name,
+                                    explicit_presence,
+                                    &positional()?,
+                                    span,
+                                )?
                             } else if let Some(res) =
                                 self.try_builtin_method(&base, name, &positional()?, span)?
                             {
                                 res
                             } else {
-                                self.dot_trait_method(
-                                    base,
-                                    name,
-                                    explicit_fn_args.as_deref(),
-                                    args,
-                                    expected,
-                                    span,
-                                )?
+                                self.dot_trait_method(base, name, written, args, expected, span)?
                             }
                         }
                     }
@@ -401,7 +481,7 @@ impl Body<'_, '_> {
             let own_explicit_indices: Vec<usize> = (f.impl_generic_count..total_generics)
                 .filter(|&i| !f.generics.params[i].implicit)
                 .collect();
-            if explicit.len() != own_explicit_indices.len() {
+            if explicit.len() > own_explicit_indices.len() {
                 return Err(invalid(
                     span,
                     format!(
@@ -418,6 +498,10 @@ impl Body<'_, '_> {
         }
 
         self.infer_box_constructor(&f, expected, &mut solved);
+        let call_ret_template = f.call_type();
+        if let Some(exp) = expected {
+            unify_pattern(&call_ret_template, &self.normalize(exp), &mut solved);
+        }
         let mut checked = Vec::new();
         let mut used = BTreeSet::new();
         if let Some(mut value) = receiver {
@@ -449,9 +533,7 @@ impl Body<'_, '_> {
         }
         let offset = checked.len();
         let atomic = super::super::sync::atomic_method(&f);
-        if f.params.len() < args.len() + offset
-            || (atomic.is_none() && f.params.len() != args.len() + offset)
-        {
+        if f.params.len() < args.len() + offset {
             return Err(invalid(span, "incorrect number of arguments"));
         }
         for (position, arg) in args.iter().enumerate() {
@@ -469,7 +551,18 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &f.params[index];
-            let hint = self.argument_hint(p, &solved, arg.value.span)?;
+            let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
+            if hint.is_none()
+                && let Type::Array { elem, .. } = &p.ty
+                && let E::Array(items) = &argument_intent(&arg.value).0.kind
+                && let Some(elem) =
+                    partial_subst_and_norm(self.program(), &self.env.generics, elem, &solved)
+            {
+                hint = Some(Type::Array {
+                    elem: Box::new(elem),
+                    len: Box::new(Type::const_integer(items.len() as i128)),
+                });
+            }
             let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -506,26 +599,77 @@ impl Body<'_, '_> {
         {
             return Err(invalid(span, "missing required atomic argument"));
         }
-        let call_ret_template = f.call_type();
-        if let Some(exp) = expected {
-            let norm_exp = self.normalize(exp);
-            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
-        }
-        let type_args: Vec<Type> = solved
-            .into_iter()
-            .enumerate()
-            .map(|(i, opt)| {
-                opt.ok_or_else(|| {
+        let mut type_args = Vec::with_capacity(total_generics);
+        for (gp, inferred) in f.generics.params.iter().zip(solved) {
+            let raw = inferred
+                .or_else(|| gp.default.as_ref().map(|d| d.substitute(&type_args)))
+                .ok_or_else(|| {
                     invalid(
                         span,
                         format!(
-                            "cannot infer type argument for {} in call to {}",
-                            f.generics.params[i].name, f.name
+                            "cannot infer generic argument for {} in call to {}",
+                            gp.name, f.name
                         ),
                     )
-                })
-            })
-            .collect::<Result<_>>()?;
+                })?;
+            self.program().validate_const_type(&raw, span)?;
+            let ty = self.normalize(&raw);
+            if let Some(const_ty) = &gp.const_ty {
+                let expected = const_ty
+                    .substitute(&type_args)
+                    .normalize(self.program(), &self.env.generics);
+                if !matches!(&ty, Type::Const(c) if c.ty == expected) {
+                    return Err(invalid(
+                        span,
+                        format!("incorrect const argument type for {}", gp.name),
+                    ));
+                }
+            } else if matches!(ty, Type::Const(_)) {
+                return Err(invalid(
+                    span,
+                    format!("expected a type argument for {}", gp.name),
+                ));
+            }
+            type_args.push(ty);
+        }
+        if atomic.is_none() {
+            let defaults = self
+                .program()
+                .parameter_defaults
+                .get(&id)
+                .cloned()
+                .unwrap_or_default();
+            for (i, param) in f
+                .params
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !used.contains(i))
+            {
+                let default = defaults.get(i).and_then(Option::as_ref).ok_or_else(|| {
+                    invalid(span, format!("missing required argument {}", param.name))
+                })?;
+                let raw = Type::Const(Box::new(default.clone())).substitute(&type_args);
+                self.program().validate_const_type(&raw, span)?;
+                let Type::Const(default) = self.normalize(&raw) else {
+                    unreachable!()
+                };
+                let ty = default.ty.clone();
+                let kind = match default.literal() {
+                    Some(value) => C::Literal(value),
+                    None => C::ConstValue(default),
+                };
+                let value = self.node(span, ty, kind);
+                checked.push(CheckedArgument {
+                    parameter: i,
+                    acquisition: if param.intent == ParamIntent::Read {
+                        Acquisition::Read
+                    } else {
+                        Acquisition::Copy
+                    },
+                    value,
+                });
+            }
+        }
 
         // Verify all declared generic bounds & where predicates on `f`.
         for (i, gp) in f.generics.params.iter().enumerate() {
@@ -564,6 +708,10 @@ impl Body<'_, '_> {
         }
         // Re-verify all arguments against substituted & normalized param types.
         for checked_arg in checked.iter().skip(offset) {
+            self.program().validate_const_type(
+                &f.params[checked_arg.parameter].ty.substitute(&type_args),
+                span,
+            )?;
             let want = f.params[checked_arg.parameter].ty.substitute_and_normalize(
                 self.program(),
                 &self.env.generics,
@@ -571,6 +719,8 @@ impl Body<'_, '_> {
             );
             self.verify_arg_type(checked_arg, f.params[checked_arg.parameter].intent, &want)?;
         }
+        self.program()
+            .validate_const_type(&call_ret_template.substitute(&type_args), span)?;
         let ret_ty = call_ret_template.substitute_and_normalize(
             self.program(),
             &self.env.generics,
@@ -685,7 +835,12 @@ impl Body<'_, '_> {
         solved: &[Option<Type>],
         span: Span,
     ) -> Result<Option<Type>> {
-        let hint = partial_subst_and_norm(self.program(), &self.env.generics, &param.ty, solved);
+        let hint = partial_subst(&param.ty, solved)
+            .map(|ty| {
+                self.program().validate_const_type(&ty, span)?;
+                Ok(self.normalize(&ty))
+            })
+            .transpose()?;
         if matches!(param.ty, Type::Callable(_)) && hint.is_none() {
             return Err(unsupported(
                 span,
@@ -745,13 +900,17 @@ impl Body<'_, '_> {
         );
         let array = if view && let Some(Type::Span(elem) | Type::MutSpan(elem)) = expected {
             let len = match &source.kind {
-                E::Array(items) => Some(items.len() as u64),
-                E::Repeat(_, len) => Some(self.checker.length(len)?),
+                E::Array(items) => Some(Type::const_integer(items.len() as i128)),
+                E::Repeat(_, len) => Some(self.checker.const_expression_type(
+                    len,
+                    &Type::Int,
+                    &self.env,
+                )?),
                 _ => None,
             };
             len.map(|len| Type::Array {
                 elem: elem.clone(),
-                len,
+                len: Box::new(len),
             })
         } else {
             None
@@ -875,10 +1034,35 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
             })
         }
         Type::Param(i) => solved.get(*i).and_then(Clone::clone),
+        Type::Const(_) => {
+            if solved
+                .iter()
+                .enumerate()
+                .any(|(i, v)| v.is_none() && ty.contains_param(i))
+            {
+                None
+            } else {
+                Some(
+                    ty.substitute(
+                        &solved
+                            .iter()
+                            .enumerate()
+                            .map(|(i, v)| v.clone().unwrap_or(Type::Param(i)))
+                            .collect::<Vec<_>>(),
+                    ),
+                )
+            }
+        }
         Type::Array { elem, len } => Some(Type::Array {
             elem: Box::new(partial_subst(elem, solved)?),
-            len: *len,
+            len: Box::new(partial_subst(len, solved)?),
         }),
+        Type::Index(n) => Some(Type::Index(Box::new(partial_subst(n, solved)?))),
+        Type::Mask(n) => Some(Type::Mask(Box::new(partial_subst(n, solved)?))),
+        Type::Simd(elem, n) => Some(Type::Simd(
+            Box::new(partial_subst(elem, solved)?),
+            Box::new(partial_subst(n, solved)?),
+        )),
         Type::RawPtr(m, elem) => Some(Type::RawPtr(*m, Box::new(partial_subst(elem, solved)?))),
         Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),

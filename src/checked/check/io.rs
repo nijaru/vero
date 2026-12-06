@@ -49,6 +49,8 @@ fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
             name: name.into(),
             bounds,
             implicit: false,
+            const_ty: None,
+            default: None,
         }],
         predicates: vec![],
     }

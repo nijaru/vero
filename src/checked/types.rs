@@ -22,6 +22,9 @@ pub enum Type {
     U64,
     F32,
     F64,
+    Index(Box<Type>),
+    Simd(Box<Type>, Box<Type>),
+    Mask(Box<Type>),
     Str,
     Text,
     TextBuilder,
@@ -31,8 +34,9 @@ pub enum Type {
     FileLines,
     Array {
         elem: Box<Type>,
-        len: u64,
+        len: Box<Type>,
     },
+    Const(Box<super::ConstExpr>),
     Span(Box<Type>),
     MutSpan(Box<Type>),
     Table(TableKind, Box<Type>),
@@ -218,6 +222,19 @@ pub struct GenericParam {
     pub bounds: Vec<TraitRef>,
     /// True for inline `some Trait` parameters (inference-only, occupy no explicit type arg slot).
     pub implicit: bool,
+    pub const_ty: Option<Type>,
+    pub default: Option<Type>,
+}
+
+impl GenericParam {
+    pub fn argument(&self, index: usize) -> Type {
+        match &self.const_ty {
+            Some(ty) => {
+                super::ConstExpr::typed_argument(ty.clone(), super::ConstExprKind::Param(index))
+            }
+            None => Type::Param(index),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -227,6 +244,14 @@ pub struct GenericParams {
 }
 
 impl GenericParams {
+    pub(super) fn assume_trait(&mut self, ty: &Type, witness: &TraitRef) {
+        if let Type::Param(index) = ty {
+            self.params[*index].bounds.push(witness.clone());
+        } else {
+            self.predicates.push((ty.clone(), vec![witness.clone()]));
+        }
+    }
+
     pub fn explicit_count(&self) -> usize {
         self.params.iter().filter(|p| !p.implicit).count()
     }
@@ -274,8 +299,12 @@ impl Type {
             Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(map))),
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(map(elem)),
-                len: *len,
+                len: Box::new(map(len)),
             },
+            Self::Const(e) => e.map_types(map),
+            Self::Index(n) => Self::Index(Box::new(map(n))),
+            Self::Mask(n) => Self::Mask(Box::new(map(n))),
+            Self::Simd(elem, n) => Self::Simd(Box::new(map(elem)), Box::new(map(n))),
             Self::Span(elem) => Self::Span(Box::new(map(elem))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(map(elem))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
@@ -326,17 +355,19 @@ impl Type {
             Self::Opaque(id, types) => {
                 Self::Opaque(*id, types.iter().map(|t| t.substitute(args)).collect())
             }
-            Self::Array { elem, len } => Self::Array {
-                elem: Box::new(elem.substitute(args)),
-                len: *len,
-            },
+            Self::Const(e) if let super::ConstExprKind::Param(i) = e.kind => {
+                args.get(i).cloned().unwrap_or_else(|| self.clone())
+            }
+            Self::Const(_) | Self::Array { .. } => self.map_children(|t| t.substitute(args)),
             Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
-            Self::Box(_) | Self::Dyn(_) => self.map_children(|t| t.substitute(args)),
+            Self::Box(_) | Self::Dyn(_) | Self::Index(_) | Self::Simd(..) | Self::Mask(_) => {
+                self.map_children(|t| t.substitute(args))
+            }
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.substitute(args))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
@@ -385,17 +416,22 @@ impl Type {
             Self::Opaque(id, args) => {
                 Self::Opaque(*id, args.iter().map(|t| t.shift_params(offset)).collect())
             }
-            Self::Array { elem, len } => Self::Array {
-                elem: Box::new(elem.shift_params(offset)),
-                len: *len,
-            },
+            Self::Const(e) if let super::ConstExprKind::Param(i) = e.kind => {
+                super::ConstExpr::typed_argument(
+                    e.ty.shift_params(offset),
+                    super::ConstExprKind::Param(i + offset),
+                )
+            }
+            Self::Const(_) | Self::Array { .. } => self.map_children(|t| t.shift_params(offset)),
             Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.shift_params(offset))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
-            Self::Box(_) | Self::Dyn(_) => self.map_children(|t| t.shift_params(offset)),
+            Self::Box(_) | Self::Dyn(_) | Self::Index(_) | Self::Simd(..) | Self::Mask(_) => {
+                self.map_children(|t| t.shift_params(offset))
+            }
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.shift_params(offset))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
@@ -456,6 +492,15 @@ impl Type {
         )
     }
 
+    fn any_child(&self, mut predicate: impl FnMut(&Type) -> bool) -> bool {
+        let mut found = false;
+        self.map_children(|t| {
+            found |= predicate(t);
+            t.clone()
+        });
+        found
+    }
+
     pub fn contains_param(&self, idx: usize) -> bool {
         match self {
             Self::Callable(sig) | Self::FnPointer(sig) => {
@@ -464,10 +509,16 @@ impl Type {
             }
             Self::Closure(shape) => shape.type_args.iter().any(|t| t.contains_param(idx)),
             Self::Param(i) => *i == idx,
-            Self::Box(elem) => elem.contains_param(idx),
+            Self::Const(e) => {
+                matches!(e.kind, super::ConstExprKind::Param(i) if i == idx)
+                    || self.any_child(|t| t.contains_param(idx))
+            }
+            Self::Array { elem, len } | Self::Simd(elem, len) => {
+                elem.contains_param(idx) || len.contains_param(idx)
+            }
+            Self::Box(elem) | Self::Index(elem) | Self::Mask(elem) => elem.contains_param(idx),
             Self::Dyn(interface) => interface.types().any(|ty| ty.contains_param(idx)),
-            Self::Array { elem, .. }
-            | Self::Span(elem)
+            Self::Span(elem)
             | Self::MutSpan(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
@@ -498,10 +549,16 @@ impl Type {
             }
             Self::Closure(shape) => shape.type_args.iter().any(Self::has_generic),
             Self::Param(_) | Self::AssocProj { .. } => true,
-            Self::Box(elem) => elem.has_generic(),
+            Self::Const(e) => {
+                matches!(e.kind, super::ConstExprKind::Param(_))
+                    || self.any_child(Self::has_generic)
+            }
+            Self::Array { elem, len } | Self::Simd(elem, len) => {
+                elem.has_generic() || len.has_generic()
+            }
+            Self::Box(elem) | Self::Index(elem) | Self::Mask(elem) => elem.has_generic(),
             Self::Dyn(interface) => interface.types().any(Self::has_generic),
-            Self::Array { elem, .. }
-            | Self::Span(elem)
+            Self::Span(elem)
             | Self::MutSpan(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
@@ -536,10 +593,14 @@ impl Type {
             Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(normalize))),
             Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(normalize))),
             Self::Opaque(id, args) => Self::Opaque(*id, args.iter().map(normalize).collect()),
-            Self::Array { elem, len } => Self::Array {
-                elem: Box::new(elem.normalize_depth(program, env, depth + 1)),
-                len: *len,
-            },
+            Self::Const(e) if e.literal().is_none() && !self.has_generic() => program
+                .eval_const_type(self, program.const_span())
+                .unwrap_or_else(|_| self.clone()),
+            Self::Const(_)
+            | Self::Array { .. }
+            | Self::Index(_)
+            | Self::Simd(..)
+            | Self::Mask(_) => self.map_children(normalize),
             Self::Span(elem) => Self::Span(Box::new(elem.normalize_depth(program, env, depth + 1))),
             Self::MutSpan(elem) => {
                 Self::MutSpan(Box::new(elem.normalize_depth(program, env, depth + 1)))
@@ -731,7 +792,17 @@ impl Type {
             {
                 false
             }
-            Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
+            ty @ (Self::Param(_) | Self::AssocProj { .. }) => {
+                abstract_leaf
+                    && !ty.implements_trait(
+                        program,
+                        env,
+                        &TraitRef {
+                            trait_id: program.builtins.simd_lane_trait,
+                            args: Vec::new(),
+                        },
+                    )
+            }
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
             Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
             Self::Enum(_, args) => args.iter().any(carries),
@@ -850,7 +921,11 @@ impl Type {
                 "closure {}",
                 name(&Self::Callable(Box::new(shape.signature.clone())))
             ),
-            Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
+            Self::Index(n) => format!("Index[{}]", name(n)),
+            Self::Simd(elem, n) => format!("Simd[{}, {}]", name(elem), name(n)),
+            Self::Mask(n) => format!("Mask[{}]", name(n)),
+            Self::Array { elem, len } => format!("Array[{}, {}]", name(elem), name(len)),
+            Self::Const(e) => e.display(program, generics),
             Self::RawPtr(m, elem) => {
                 format!("{}[{}]", if *m { "MutPtr" } else { "Ptr" }, name(elem))
             }
@@ -964,6 +1039,22 @@ impl Type {
             Self::SliceError => "SliceError".into(),
             _ => format!("{self:?}").to_ascii_lowercase(),
         }
+    }
+
+    pub(crate) fn is_simd_lane(&self) -> bool {
+        matches!(
+            self,
+            Self::I8
+                | Self::I16
+                | Self::I32
+                | Self::I64
+                | Self::U8
+                | Self::U16
+                | Self::U32
+                | Self::U64
+                | Self::F32
+                | Self::F64
+        )
     }
 
     pub(crate) fn integer_bounds(&self) -> Option<(i128, i128)> {
@@ -1121,10 +1212,38 @@ fn implements_trait_depth(
     let ty = ty.normalize(program, env);
     let target = target.normalize(program, env);
 
+    if target.args.is_empty() && target.trait_id == program.builtins.simd_width_trait {
+        return match ty.as_const_integer() {
+            Some(n) => (1..=64).contains(&n),
+            None => collect_bound_traits(program, env, &ty).contains(&target),
+        };
+    }
+    if target.args.is_empty() && target.trait_id == program.builtins.simd_lane_trait {
+        return ty.is_simd_lane()
+            || (matches!(
+                ty,
+                Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..)
+            ) && collect_bound_traits(program, env, &ty).contains(&target));
+    }
+
     if target.args.is_empty()
         && [program.builtins.send_trait, program.builtins.share_trait].contains(&target.trait_id)
     {
         return concurrency_marker(program, env, ty, target.trait_id, &mut BTreeSet::new());
+    }
+    if target.args.is_empty()
+        && [
+            program.builtins.transfer_trait,
+            program.builtins.zeroable_trait,
+        ]
+        .contains(&target.trait_id)
+    {
+        let facts = super::transfer::facts(program, env, &ty);
+        return if target.trait_id == program.builtins.transfer_trait {
+            facts.transfer
+        } else {
+            facts.zeroable
+        };
     }
     if matches!(ty, Type::Opaque(..)) {
         return collect_bound_traits(program, env, &ty).contains(&target);
@@ -1185,6 +1304,11 @@ fn implements_trait_depth(
             .contains(&target.trait_id);
     }
     if ty == Type::CVoid {
+        return false;
+    }
+    if matches!(ty, Type::Simd(..) | Type::Mask(_))
+        && [b.equal_trait, b.order_trait].contains(&target.trait_id)
+    {
         return false;
     }
     if stable_traversal(program, &ty, target.trait_id).as_ref() == Some(&target) {
@@ -1370,7 +1494,7 @@ fn implements_trait_depth(
         } else if target.trait_id == b.hash_trait {
             let hash = |ty: &Type| implements_trait_depth(program, env, ty, &target, depth + 1);
             let structural = match &ty {
-                Type::Bool | Type::Str | Type::Text => true,
+                Type::Bool | Type::Str | Type::Text | Type::Index(_) => true,
                 t if t.integer_bounds().is_some() => true,
                 Type::Struct(id, args) => {
                     let s = &program.structs[id.0];
@@ -1535,6 +1659,9 @@ fn concurrency_marker(
         | Type::U64
         | Type::F32
         | Type::F64
+        | Type::Index(_)
+        | Type::Simd(..)
+        | Type::Mask(_)
         | Type::Str
         | Type::NumericError
         | Type::SliceError
@@ -1692,7 +1819,8 @@ fn check_impl_bounds(
 /// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
 pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
     match (pattern, target) {
-        (Type::Param(_), Type::Dyn(_) | Type::CVoid) => false,
+        (Type::Param(_), Type::Dyn(_) | Type::CVoid | Type::Const(_)) => false,
+        (Type::Const(a), Type::Const(b)) => unify_const(a, b, bindings),
         (Type::Param(idx), target) => {
             if *idx >= bindings.len() {
                 return pattern == target;
@@ -1706,9 +1834,15 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
             }
         }
         (Type::Array { elem: a, len: la }, Type::Array { elem: b, len: lb }) => {
-            la == lb && unify_pattern(a, b, bindings)
+            let elements = unify_pattern(a, b, bindings);
+            unify_pattern(la, lb, bindings) && elements
         }
-        (Type::Span(a), Type::Span(b))
+        (Type::Simd(a, n), Type::Simd(b, m)) => {
+            unify_pattern(a, b, bindings) && unify_pattern(n, m, bindings)
+        }
+        (Type::Index(a), Type::Index(b))
+        | (Type::Mask(a), Type::Mask(b))
+        | (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
@@ -1789,6 +1923,77 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
     }
 }
 
+fn unify_const(
+    pattern: &super::ConstExpr,
+    target: &super::ConstExpr,
+    bindings: &mut [Option<Type>],
+) -> bool {
+    use super::{BinaryOp as B, ConstExprKind as K, Constant, UnaryOp};
+    if pattern.ty != target.ty {
+        return false;
+    }
+    if let K::Param(i) = pattern.kind
+        && let Some(slot) = bindings.get_mut(i)
+    {
+        let target = Type::Const(Box::new(target.clone()));
+        if let Some(existing) = slot {
+            return existing == &target;
+        }
+        *slot = Some(target);
+        return true;
+    }
+    if pattern == target {
+        return true;
+    }
+    // Invert arithmetic only where the result determines a unique operand.
+    // The ordinary substituted signature check still verifies the expression.
+    let Some(Constant::Integer(n)) = target.literal() else {
+        return false;
+    };
+    let (operand, inferred) = match &pattern.kind {
+        K::Unary(UnaryOp::Negate, operand) => (&**operand, n.checked_neg()),
+        K::Binary(op @ (B::Add | B::Sub | B::Mul), a, b) => match (a.literal(), b.literal()) {
+            (None, Some(Constant::Integer(c))) => (
+                &**a,
+                match op {
+                    B::Add => n.checked_sub(c),
+                    B::Sub => n.checked_add(c),
+                    B::Mul if c != 0 && n % c == 0 => n.checked_div(c),
+                    _ => None,
+                },
+            ),
+            (Some(Constant::Integer(c)), None) => (
+                &**b,
+                match op {
+                    B::Add => n.checked_sub(c),
+                    B::Sub => c.checked_sub(n),
+                    B::Mul if c != 0 && n % c == 0 => n.checked_div(c),
+                    _ => None,
+                },
+            ),
+            _ => return false,
+        },
+        _ => return false,
+    };
+    if let Some(n) = inferred
+        && operand
+            .ty
+            .integer_bounds()
+            .is_some_and(|(min, max)| (min..=max).contains(&n))
+    {
+        unify_const(
+            operand,
+            &super::ConstExpr {
+                ty: operand.ty.clone(),
+                kind: K::Integer(n),
+            },
+            bindings,
+        )
+    } else {
+        false
+    }
+}
+
 /// First-order unification to test whether two generic impl headers can overlap.
 pub fn types_overlap(a: &[Type], a_params: usize, b: &[Type], b_params: usize) -> bool {
     if a.len() != b.len() {
@@ -1804,7 +2009,7 @@ pub fn types_overlap(a: &[Type], a_params: usize, b: &[Type], b_params: usize) -
 
 fn resolve_var(ty: &Type, env: &[Option<Type>]) -> Type {
     let mut cur = ty.clone();
-    while let Type::Param(i) = cur {
+    while let Some(i) = variable(&cur) {
         if let Some(next) = env.get(i).and_then(|v| v.as_ref()) {
             cur = next.clone();
         } else {
@@ -1814,13 +2019,24 @@ fn resolve_var(ty: &Type, env: &[Option<Type>]) -> Type {
     cur
 }
 
+fn variable(ty: &Type) -> Option<usize> {
+    match ty {
+        Type::Param(i) => Some(*i),
+        Type::Const(e) if let super::ConstExprKind::Param(i) = e.kind => Some(i),
+        _ => None,
+    }
+}
+
 fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
     match resolve_var(ty, env) {
         Type::Param(i) => i == var,
-        Type::Box(elem) => occurs(var, &elem, env),
+        ty @ Type::Const(_) => ty.contains_param(var),
+        Type::Array { elem, len } | Type::Simd(elem, len) => {
+            occurs(var, &elem, env) || occurs(var, &len, env)
+        }
+        Type::Box(elem) | Type::Index(elem) | Type::Mask(elem) => occurs(var, &elem, env),
         Type::Dyn(interface) => interface.types().any(|t| occurs(var, t, env)),
-        Type::Array { elem, .. }
-        | Type::Span(elem)
+        Type::Span(elem)
         | Type::MutSpan(elem)
         | Type::ArenaVal(elem)
         | Type::List(elem)
@@ -1850,25 +2066,37 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         return true;
     }
     match (a, b) {
-        (Type::Param(_), Type::CVoid) | (Type::CVoid, Type::Param(_)) => false,
-        (Type::Param(i), other) if i < env.len() => {
-            if occurs(i, &other, env) {
+        (Type::Param(_), Type::CVoid | Type::Const(_))
+        | (Type::CVoid | Type::Const(_), Type::Param(_)) => false,
+        (Type::Const(a), Type::Const(b)) if a.ty != b.ty => false,
+        (lhs, rhs) if variable(&lhs).is_some_and(|i| i < env.len()) => {
+            let i = variable(&lhs).unwrap();
+            if occurs(i, &rhs, env) {
                 return false;
             }
-            env[i] = Some(other);
+            env[i] = Some(rhs);
             true
         }
-        (other, Type::Param(i)) if i < env.len() => {
-            if occurs(i, &other, env) {
+        (lhs, rhs) if variable(&rhs).is_some_and(|i| i < env.len()) => {
+            let i = variable(&rhs).unwrap();
+            if occurs(i, &lhs, env) {
                 return false;
             }
-            env[i] = Some(other);
+            env[i] = Some(lhs);
             true
+        }
+        (Type::Const(a), Type::Const(b)) => {
+            // Nontrivial symbolic arithmetic may overlap. Do not certify such
+            // implementations as disjoint without a proof.
+            a.literal().is_none() || b.literal().is_none()
         }
         (Type::Array { elem: a, len: la }, Type::Array { elem: b, len: lb }) => {
-            la == lb && unify_two(&a, &b, env)
+            unify_two(&a, &b, env) && unify_two(&la, &lb, env)
         }
-        (Type::Span(a), Type::Span(b))
+        (Type::Simd(a, n), Type::Simd(b, m)) => unify_two(&a, &b, env) && unify_two(&n, &m, env),
+        (Type::Index(a), Type::Index(b))
+        | (Type::Mask(a), Type::Mask(b))
+        | (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))

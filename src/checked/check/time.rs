@@ -347,6 +347,7 @@ impl Calls<'_> {
     fn condition(&mut self, c: &CheckedCondition) {
         match c {
             CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => self.expr(e),
+            CheckedCondition::Comptime(_) => (),
         }
     }
 
@@ -359,7 +360,7 @@ impl Calls<'_> {
         use CheckedExprKind::*;
         let span = e.span;
         match &e.kind {
-            Literal(_) | Const(_) | FunctionAddress(..) => (),
+            Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) | FunctionAddress(..) => (),
             Closure(captures) => captures.iter().for_each(|c| self.expr(&c.value)),
             Place(p) => self.place(p),
             Block(b) | Traversal(b) => self.block(b),
@@ -413,6 +414,8 @@ impl Calls<'_> {
                     CheckedLoopHead::Loop => (),
                     CheckedLoopHead::While(c) => self.condition(c),
                     CheckedLoopHead::For(_, e) => self.expr(e),
+                    CheckedLoopHead::ComptimeFor(..) => (),
+                    CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),
                 }
                 self.block(body);
             }

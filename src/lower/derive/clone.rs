@@ -41,6 +41,9 @@ impl Specializer<'_> {
             | Type::F32
             | Type::F64
             | Type::RawPtr(..)
+            | Type::Index(_)
+            | Type::Simd(..)
+            | Type::Mask(_)
             | Type::Str
             | Type::Args
             | Type::Span(_)
@@ -146,8 +149,8 @@ impl Specializer<'_> {
             }
             Type::Array { elem, len } => {
                 let elem_mono = self.mono_type(elem);
-                let mut items = Vec::with_capacity(*len as usize);
-                for i in 0..*len {
+                let mut items = Vec::with_capacity(len.array_length() as usize);
+                for i in 0..len.array_length() {
                     let idx_expr = self.synth_node(
                         Type::Int,
                         CheckedExprKind::Literal(Constant::Integer(i as i128)),

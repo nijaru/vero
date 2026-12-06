@@ -1,0 +1,216 @@
+use super::{BinaryOp, Function, Span, Type, Value, VariantId};
+use crate::checked::{CheckedArgument, SimdOp};
+
+impl<'p> Function<'_, 'p> {
+    pub(super) fn index_try_from(
+        &mut self,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        span: Span,
+    ) -> Option<Value> {
+        let Type::Result { ok, .. } = ty else {
+            unreachable!("checked Index result")
+        };
+        let Type::Index(n) = ok.as_ref() else {
+            unreachable!("checked Index")
+        };
+        let bound = n.as_const_integer().expect("specialized Index bound");
+        let value = self.expr(&args[0].value)?;
+        if bound <= 0 {
+            let error = self.sum(&Type::NumericError, VariantId::None, &[]);
+            return Some(self.sum(ty, VariantId::Err, &[(0, error)]));
+        }
+        let bound = self.int("i64", bound);
+        // Unsigned comparison also rejects negative i64 inputs.
+        let valid = self.icmp("ult", &value, &bound);
+        self.checked_builtin(&valid, true, ty, span, "Index out of bounds", |_, _| value)
+    }
+
+    pub(super) fn simd_map(
+        &mut self,
+        ir: &str,
+        n: u64,
+        mut f: impl FnMut(&mut Self, usize) -> Value,
+    ) -> Value {
+        let mut result = self.zero(ir);
+        for i in 0..n as usize {
+            let lane = f(self, i);
+            result = self.insert(&result, i, &lane);
+        }
+        result
+    }
+
+    pub(super) fn simd_operation(
+        &mut self,
+        op: SimdOp,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        span: Span,
+    ) -> Option<Value> {
+        use SimdOp::*;
+        // All intrinsic arguments evaluate exactly once in written order.
+        let values = args
+            .iter()
+            .map(|arg| {
+                if matches!((op, arg.parameter), (MaskedLoad, 0) | (MaskedStore, 1)) {
+                    self.sequence(&arg.value)
+                } else {
+                    self.expr(&arg.value)
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let a = &values[0];
+        let arg_ty = |i: usize| &args[i].value.ty;
+        let result = match op {
+            MaskFrom => a.clone(),
+            Splat => {
+                let (_, n) = shape(ty);
+                self.simd_map(&self.ty(ty), n, |_, _| a.clone())
+            }
+            Compare(cmp) => {
+                let (elem, n) = shape(arg_ty(0));
+                let lane_ir = self.ty(elem);
+                self.simd_map(&self.ty(ty), n, |this, i| {
+                    let left = this.extract(a, i, &lane_ir);
+                    let right = this.extract(&values[1], i, &lane_ir);
+                    this.binary(cmp, elem, &left, &right, span)
+                })
+            }
+            WrappingAdd => {
+                let (elem, n) = shape(ty);
+                let lane_ir = self.ty(elem);
+                self.simd_map(&a.ir, n, |this, i| {
+                    let left = this.extract(a, i, &lane_ir);
+                    let right = this.extract(&values[1], i, &lane_ir);
+                    this.op("add", &left, &right)
+                })
+            }
+            Select => {
+                let (elem, n) = shape(ty);
+                let lane_ir = self.ty(elem);
+                self.simd_map(&self.ty(ty), n, |this, i| {
+                    let active = this.extract(a, i, "i1");
+                    let yes = this.extract(&values[1], i, &lane_ir);
+                    let no = this.extract(&values[2], i, &lane_ir);
+                    this.select(&active, &yes, &no)
+                })
+            }
+            Extract | Replace => {
+                let (elem, _) = shape(arg_ty(0));
+                let lane_ir = self.ty(elem);
+                let ptr = self.spill(a);
+                // The bound of the checked Index equals this vector's width.
+                let address = self.element_ptr(&ptr, &lane_ir, &values[1]);
+                if op == Extract {
+                    self.load(&address, &lane_ir)
+                } else {
+                    self.store(&address, &values[2]);
+                    self.load(&ptr, &a.ir)
+                }
+            }
+            ReduceSum | ReduceMin | ReduceMax => {
+                let (elem, n) = shape(arg_ty(0));
+                let lane_ir = self.ty(elem);
+                let mut acc = self.extract(a, 0, &lane_ir);
+                for i in 1..n as usize {
+                    let lane = self.extract(a, i, &lane_ir);
+                    acc = match op {
+                        ReduceSum => self.binary(BinaryOp::Add, elem, &acc, &lane, span),
+                        _ => self.simd_extremum(elem, &acc, &lane, op == ReduceMin, span),
+                    };
+                }
+                acc
+            }
+            MaskedLoad => {
+                let (elem, n) = shape(ty);
+                let lane_ir = self.ty(elem);
+                let (ptr, len) = self.view_parts(a);
+                self.simd_map(&self.ty(ty), n, |this, i| {
+                    let active = this.extract(&values[2], i, "i1");
+                    this.choose(
+                        &active,
+                        &lane_ir,
+                        |this| {
+                            let addr =
+                                this.masked_address(&ptr, &len, &values[1], i, &lane_ir, span);
+                            Some(this.load(&addr, &lane_ir))
+                        },
+                        |this| Some(this.extract(&values[3], i, &lane_ir)),
+                    )
+                    .unwrap()
+                })
+            }
+            MaskedStore => {
+                let (elem, n) = shape(arg_ty(0));
+                let lane_ir = self.ty(elem);
+                let (ptr, len) = self.view_parts(&values[1]);
+                for i in 0..n as usize {
+                    let active = self.extract(&values[3], i, "i1");
+                    let yes = self.label();
+                    let next = self.label();
+                    self.conditional(&active, yes, next);
+                    self.begin(yes);
+                    let addr = self.masked_address(&ptr, &len, &values[2], i, &lane_ir, span);
+                    let lane = self.extract(a, i, &lane_ir);
+                    self.store(&addr, &lane);
+                    self.jump(next);
+                    self.begin(next);
+                }
+                self.unit()
+            }
+        };
+        Some(result)
+    }
+
+    fn masked_address(
+        &mut self,
+        ptr: &Value,
+        len: &Value,
+        base: &Value,
+        lane: usize,
+        lane_ir: &str,
+        span: Span,
+    ) -> Value {
+        // Only called in the active branch, including the checked addition.
+        let lane = self.int("i64", lane);
+        let index = self.binary(BinaryOp::Add, &Type::Int, base, &lane, span);
+        let valid = self.icmp("ult", &index, len);
+        self.require(&valid, span, "masked SIMD lane index out of bounds");
+        self.element_ptr(ptr, lane_ir, &index)
+    }
+
+    fn simd_extremum(&mut self, ty: &Type, a: &Value, b: &Value, min: bool, span: Span) -> Value {
+        let first = self.binary(
+            if min { BinaryOp::Lt } else { BinaryOp::Gt },
+            ty,
+            a,
+            b,
+            span,
+        );
+        let result = self.select(&first, a, b);
+        if !matches!(ty, Type::F32 | Type::F64) {
+            return result;
+        }
+        // Numeric equality conflates the two zeros. Their bit patterns, viewed
+        // as signed integers, put negative zero first. Other equal operands
+        // have identical bits, so the same tie break is harmless for them.
+        let ir = if *ty == Type::F32 { "i32" } else { "i64" };
+        let a_bits = self.cast("bitcast", a, ir);
+        let b_bits = self.cast("bitcast", b, ir);
+        let bits_first = self.icmp(if min { "slt" } else { "sgt" }, &a_bits, &b_bits);
+        let tied = self.select(&bits_first, a, b);
+        let equal = self.binary(BinaryOp::Eq, ty, a, b, span);
+        let result = self.select(&equal, &tied, &result);
+        let b_nan = self.binary(BinaryOp::Ne, ty, b, b, span);
+        let result = self.select(&b_nan, b, &result);
+        let a_nan = self.binary(BinaryOp::Ne, ty, a, a, span);
+        self.select(&a_nan, a, &result)
+    }
+}
+
+fn shape(ty: &Type) -> (&Type, u64) {
+    let Type::Simd(elem, n) = ty else {
+        unreachable!("checked SIMD shape")
+    };
+    (elem, n.array_length())
+}

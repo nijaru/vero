@@ -4,6 +4,8 @@ mod builtin;
 mod call;
 #[path = "body/closure.rs"]
 mod closure;
+#[path = "check/comptime.rs"]
+mod comptime;
 #[path = "body/construct.rs"]
 mod construct;
 #[path = "check/erasure.rs"]
@@ -16,12 +18,16 @@ mod ffi;
 mod flow;
 #[path = "body/method.rs"]
 mod method;
+#[path = "body/numeric.rs"]
+mod numeric;
 #[path = "body/pattern.rs"]
 mod pattern;
 #[path = "body/place.rs"]
 mod place;
 #[path = "check/scope.rs"]
 pub(super) mod scope;
+#[path = "body/simd.rs"]
+mod simd;
 #[path = "body/table.rs"]
 mod table;
 #[path = "body/text.rs"]
@@ -61,6 +67,7 @@ pub(super) fn check(
             self_ty,
             impl_trait,
             allow_some: false,
+            infer_simd_constraints: false,
         },
         ret: ret.clone(),
         defining_opaque: match ret {
@@ -82,6 +89,7 @@ pub(super) fn check(
         outer_count: None,
         visit: None,
         visit_places: BTreeMap::new(),
+        widen_index_at: None,
     };
     for p in params {
         body.local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span);
@@ -124,12 +132,45 @@ pub(super) fn check(
     Ok((body.locals, block))
 }
 
+pub(super) fn const_expression(
+    checker: &mut Checker<'_>,
+    env: TypeEnv,
+    source: &ast::Expr,
+    hint: Option<&Type>,
+) -> Result<CheckedExpr> {
+    let mut body = Body {
+        checker,
+        env,
+        ret: Type::Void,
+        defining_opaque: None,
+        err: None,
+        locals: Vec::new(),
+        scopes: vec![BTreeMap::new()],
+        loops: Vec::new(),
+        next_loop: 0,
+        next_defer: 0,
+        in_defer: false,
+        in_unsafe: false,
+        accessor: None,
+        yield_sites: BTreeMap::new(),
+        receiver_projections: BTreeSet::new(),
+        guard_bindings: BTreeSet::new(),
+        outer_count: None,
+        visit: None,
+        visit_places: BTreeMap::new(),
+        widen_index_at: None,
+    };
+    body.expr(source, hint)
+}
+
 #[derive(Clone)]
 struct LoopContext {
     id: LoopId,
     label: Option<String>,
     breaks: bool,
     result: Option<Type>,
+    induction: Option<LocalId>,
+    induction_bound: Option<Type>,
 }
 
 struct Visit {
@@ -171,6 +212,7 @@ struct Body<'a, 'h> {
     outer_count: Option<usize>,
     visit: Option<Visit>,
     visit_places: BTreeMap<LocalId, CheckedPlace>,
+    widen_index_at: Option<Span>,
 }
 
 impl Body<'_, '_> {
@@ -259,6 +301,12 @@ impl Body<'_, '_> {
             && want
                 .map_types(|t| self.normalize(t))
                 .accepts(&got.map_types(|t| self.normalize(t)))
+        {
+            return Ok(());
+        }
+        if self.widen_index_at == Some(span)
+            && expected.is_some_and(|ty| self.normalize(ty) == Type::Int)
+            && matches!(self.normalize(actual), Type::Index(_))
         {
             return Ok(());
         }

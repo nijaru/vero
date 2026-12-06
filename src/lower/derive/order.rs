@@ -134,6 +134,7 @@ impl Specializer<'_> {
             | Type::U16
             | Type::U32
             | Type::U64
+            | Type::Index(_)
             | Type::RawPtr(..)
             | Type::Str
             | Type::Text => {

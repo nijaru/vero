@@ -1,13 +1,18 @@
 //! Resolved types, operations, acquisitions, and cleanup for inspection and lowering.
 
 mod check;
+mod const_eval;
+mod const_expr;
 pub mod inspect;
 mod ownership;
 mod regions;
+pub(crate) mod representation;
 mod stop;
+mod transfer;
 pub mod types;
 
 pub use check::{DynTrait, check_package};
+pub use const_expr::{ConstExpr, ConstExprKind};
 pub use types::{
     CallableAbi, CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams,
     Origin, OriginSet, ParamIntent, TraitRef, Type,
@@ -59,6 +64,9 @@ ids!(
 pub struct Builtins {
     pub pool_error_enum: EnumId,
     pub copy_trait: TraitId,
+    pub simd_lane_trait: TraitId,
+    /// Internal obligation over a const argument, not a source trait.
+    pub simd_width_trait: TraitId,
     pub clone_trait: TraitId,
     pub equal_trait: TraitId,
     pub hash_trait: TraitId,
@@ -90,6 +98,8 @@ pub struct Builtins {
     pub write_all_progress: FnId,
     pub send_trait: TraitId,
     pub share_trait: TraitId,
+    pub transfer_trait: TraitId,
+    pub zeroable_trait: TraitId,
     pub sync_ordering_enum: EnumId,
     pub channel_error: EnumId,
     pub send_error: EnumId,
@@ -111,12 +121,21 @@ pub struct CheckedProgram {
     pub impls: Vec<CheckedImpl>,
     pub consts: Vec<CheckedConst>,
     pub functions: Vec<CheckedFunction>,
+    pub const_functions: std::collections::BTreeSet<FnId>,
+    pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
+    pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
+    pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ConstExpr>>>,
     pub opaques: Vec<CheckedOpaque>,
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
+    /// Nominal declarations whose defining modules opt in to zero initialization.
+    pub(crate) zeroable_structs: std::collections::BTreeSet<StructId>,
+    pub(crate) zeroable_enums: std::collections::BTreeSet<EnumId>,
     /// RHS IDs of projected assignments whose root might not be fully initialized.
     pub partial_initializations: std::collections::BTreeSet<ExprId>,
+    /// Array index operands proved in bounds by checking, not by lowering.
+    pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
 }
 
@@ -146,6 +165,9 @@ pub enum Declaration {
     Sync(SyncKind),
     Scope,
     TaskHandle,
+    Index,
+    Simd,
+    Mask,
     Table(TableKind),
     Struct(StructId),
     Enum(EnumId),
@@ -485,6 +507,8 @@ pub struct CheckedExpr {
 pub enum CheckedExprKind {
     Literal(Constant),
     Const(ConstId),
+    ConstParam(usize),
+    ConstValue(Box<ConstExpr>),
     Place(CheckedPlace),
     Block(CheckedBlock),
     Traversal(CheckedBlock),
@@ -500,7 +524,7 @@ pub enum CheckedExprKind {
     },
     Tuple(Vec<CheckedExpr>),
     Array(Vec<CheckedExpr>),
-    Repeat(Box<CheckedExpr>, u64),
+    Repeat(Box<CheckedExpr>, Box<Type>),
     Record(StructId, Vec<(usize, CheckedExpr)>),
     Variant(VariantId, Vec<(usize, CheckedExpr)>),
     Project(Box<CheckedExpr>, Projection),
@@ -630,6 +654,14 @@ pub struct CheckedArgument {
 pub enum CheckedCondition {
     Value(CheckedExpr),
     Let(CheckedPattern, CheckedExpr),
+    Comptime(ComptimePredicate),
+}
+
+#[derive(Clone, Debug)]
+pub enum ComptimePredicate {
+    Scalar(Box<CheckedExpr>),
+    Capability(Type, TraitRef),
+    Target(bool),
 }
 
 #[derive(Clone, Debug)]
@@ -637,6 +669,10 @@ pub enum CheckedLoopHead {
     Loop,
     While(CheckedCondition),
     For(CheckedPattern, CheckedExpr),
+    /// A half-open range whose start is zero and whose end is a checked constant expression.
+    ComptimeFor(CheckedPattern, CheckedExpr),
+    /// Present only in a native program. Each iteration already has its induction binding.
+    Expanded(Vec<CheckedBlock>),
 }
 
 #[derive(Clone, Debug)]
@@ -951,6 +987,9 @@ pub enum TextOp {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    IndexTryFrom,
+    IndexWiden,
+    Simd(SimdOp),
     Raw(RawOp),
     Box(BoxOp),
     Io(IoOp),
@@ -1014,6 +1053,45 @@ pub enum BuiltinOp {
         target: Type,
         fallible: bool,
     },
+    /// Round an int or float source into a float destination (nearest ties-to-even).
+    RoundFrom {
+        target: Type,
+    },
+    /// Exact conversion into a float destination; refuses NaN and inexact results.
+    FloatTryFrom {
+        target: Type,
+    },
+    /// Exact conversion of a float source into an integer destination.
+    FloatToIntExact {
+        target: Type,
+    },
+    /// Truncate a float source into an integer destination after finite/range checks.
+    TruncFromFloat {
+        target: Type,
+        fallible: bool,
+    },
+    /// Reinterpret float bits as u32/u64.
+    ToBits,
+    /// Reinterpret u32/u64 bits as a float.
+    FromBits,
+    /// Fused multiply-add on floats.
+    MulAdd,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SimdOp {
+    MaskFrom,
+    Splat,
+    Compare(BinaryOp),
+    Select,
+    Extract,
+    Replace,
+    ReduceSum,
+    ReduceMin,
+    ReduceMax,
+    WrappingAdd,
+    MaskedLoad,
+    MaskedStore,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1075,7 +1153,7 @@ pub enum HashPlan {
     Array(FnId),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -1097,7 +1175,7 @@ pub enum BinaryOp {
     Or,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum UnaryOp {
     Negate,
     BitNot,

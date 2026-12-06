@@ -1414,7 +1414,17 @@ impl<'a> Parser<'a> {
                 }
                 Some("comptime") => {
                     self.bump();
-                    ExprKind::Comptime(Box::new(self.expression(layout, 16)?))
+                    self.newline();
+                    let start = self.token().span;
+                    let kind = match Self::word(self.token()) {
+                        Some("if") => self.nested(Self::if_expr)?,
+                        Some("for") => self.nested(|p| p.loop_expr(None))?,
+                        _ => return Err(self.error("comptime requires if or for")),
+                    };
+                    ExprKind::Comptime(Box::new(Expr {
+                        span: self.span(start),
+                        kind,
+                    }))
                 }
                 _ => {
                     if self.eat("self") {
@@ -1549,6 +1559,17 @@ impl<'a> Parser<'a> {
             let start = self.token().span;
             let kind = if self.at("if") {
                 self.nested(Self::if_expr)?
+            } else if self.at("comptime") {
+                self.bump();
+                self.newline();
+                if !self.at("if") {
+                    return Err(self.error("else comptime requires if"));
+                }
+                let start = self.token().span;
+                ExprKind::Comptime(Box::new(Expr {
+                    kind: self.nested(Self::if_expr)?,
+                    span: self.span(start),
+                }))
             } else {
                 ExprKind::Block(self.block()?)
             };

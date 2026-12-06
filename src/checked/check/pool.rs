@@ -175,6 +175,8 @@ impl Checker<'_> {
                         name: "T".into(),
                         bounds: vec![],
                         implicit: false,
+                        const_ty: None,
+                        default: None,
                     }],
                     predicates: vec![],
                 },

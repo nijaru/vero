@@ -5,8 +5,8 @@ use crate::checked::{
 
 impl<'p> Function<'_, 'p> {
     pub(super) fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
-        match expr.ty {
-            Type::Array { len, .. } => self.array_view(expr, len),
+        match &expr.ty {
+            Type::Array { len, .. } => self.array_view(expr, len.array_length()),
             Type::List(_) => self.list_view(expr),
             _ => self.expr(expr),
         }
@@ -21,6 +21,9 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            IndexTryFrom => return self.index_try_from(args, ty, span),
+            IndexWiden => return self.expr(&args[0].value),
+            Simd(op) => return self.simd_operation(*op, args, ty, span),
             Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
             Print { .. } => return self.print(operation, args, span),
@@ -49,7 +52,10 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Raw(_)
+            IndexTryFrom
+            | IndexWiden
+            | Simd(_)
+            | Raw(_)
             | Print { .. }
             | Text(_)
             | Set(..)
@@ -106,9 +112,9 @@ impl<'p> Function<'_, 'p> {
                 self.select(&first, &a, &b)
             }
             Len | IsEmpty => {
-                let len = if let Type::Array { len, .. } = receiver.ty {
+                let len = if let Type::Array { len, .. } = &receiver.ty {
                     self.address(receiver)?;
-                    self.int("i64", len)
+                    self.int("i64", len.array_length())
                 } else {
                     let view = self.sequence(receiver)?;
                     self.extract(&view, 1, "i64")
@@ -139,6 +145,15 @@ impl<'p> Function<'_, 'p> {
                     "integer conversion out of range",
                     |_, _| converted,
                 );
+            }
+            RoundFrom { .. }
+            | FloatTryFrom { .. }
+            | FloatToIntExact { .. }
+            | TruncFromFloat { .. }
+            | ToBits
+            | FromBits
+            | MulAdd => {
+                return self.float_builtin(operation, args, ty, span);
             }
             Get => {
                 let view = self.sequence(receiver)?;
@@ -216,7 +231,7 @@ impl<'p> Function<'_, 'p> {
         let mut callback = None;
         for arg in args {
             if arg.parameter == 0 {
-                sequence = Some(if let Type::Array { len, .. } = arg.value.ty {
+                sequence = Some(if let Type::Array { len, .. } = &arg.value.ty {
                     let ptr = if intent == ParamIntent::Take {
                         let value = self.expr(&arg.value)?;
                         let ptr = self.spill(&value);
@@ -228,7 +243,7 @@ impl<'p> Function<'_, 'p> {
                     } else {
                         self.address(&arg.value)?
                     };
-                    (ptr, self.int("i64", len))
+                    (ptr, self.int("i64", len.array_length()))
                 } else {
                     let view =
                         if intent == ParamIntent::Take && matches!(arg.value.ty, Type::List(_)) {
@@ -324,7 +339,7 @@ impl<'p> Function<'_, 'p> {
         })
     }
 
-    fn checked_builtin(
+    pub(super) fn checked_builtin(
         &mut self,
         valid: &Value,
         fallible: bool,

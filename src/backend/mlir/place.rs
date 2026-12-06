@@ -70,9 +70,12 @@ impl<'p> Function<'_, 'p> {
                 Some((self.spill(&view), column_ty))
             }
             Projection::Index(index) => {
+                let proved = self.module.program.proven_indexes.contains(&index.id);
                 let index = self.expr(index)?;
                 let (ptr, len, elem) = match ty {
-                    Type::Array { elem, len } => (ptr, self.int("i64", len), elem.as_ref()),
+                    Type::Array { elem, len } => {
+                        (ptr, self.int("i64", len.array_length()), elem.as_ref())
+                    }
                     Type::List(elem) => {
                         let list = self.load(&ptr, layout::LIST);
                         let (ptr, len) = self.view_parts(&list);
@@ -85,8 +88,10 @@ impl<'p> Function<'_, 'p> {
                     }
                     _ => unreachable!("checked index projection"),
                 };
-                let valid = self.icmp("ult", &index, &len);
-                self.require(&valid, span, "index out of bounds");
+                if !proved {
+                    let valid = self.icmp("ult", &index, &len);
+                    self.require(&valid, span, "index out of bounds");
+                }
                 Some((self.element_ptr(&ptr, &self.ty(elem), &index), elem))
             }
         }

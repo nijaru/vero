@@ -2,6 +2,42 @@ use super::call::partial_subst;
 use super::*;
 
 impl Body<'_, '_> {
+    pub(super) fn inherent_method_generics(
+        &mut self,
+        id: FnId,
+        written: Option<&[TypeArgument]>,
+        prefix: &[Option<Type>],
+        span: Span,
+    ) -> Result<Option<Vec<Type>>> {
+        let Some(written) = written else {
+            return Ok(None);
+        };
+        let f = &self.program().functions[id.0];
+        let params = f.generics.params[f.impl_generic_count..].to_vec();
+        self.resolve_method_generics(&params, written, prefix, span)
+            .map(Some)
+    }
+
+    fn resolve_method_generics(
+        &mut self,
+        params: &[GenericParam],
+        written: &[TypeArgument],
+        prefix: &[Option<Type>],
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let prefix = prefix.iter().enumerate().map(|(i, ty)| {
+            ty.clone().map_or_else(|| {
+                if params.iter().any(|p| p.const_ty.as_ref().is_some_and(|ty| ty.contains_param(i))) {
+                    Err(invalid(span, "a dependent const method argument requires explicit receiver type arguments"))
+                } else {
+                    Ok(Type::Param(i))
+                }
+            }, Ok)
+        }).collect::<Result<Vec<_>>>()?;
+        self.checker
+            .resolve_generic_suffix(written, params, &prefix, &mut self.env, span)
+    }
+
     pub(super) fn find_inherent_assoc(
         &self,
         decl: Declaration,
@@ -175,7 +211,7 @@ impl Body<'_, '_> {
         trait_id: TraitId,
         explicit_trait_args: Option<Vec<Type>>,
         method_name: &str,
-        explicit_fn_args: Option<&[Type]>,
+        explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
         expected: Option<&Type>,
         span: Span,
@@ -207,15 +243,15 @@ impl Body<'_, '_> {
                 solved[1 + i] = Some(t);
             }
         }
-        if let Some(fargs) = explicit_fn_args {
-            if fargs.len() != fn_arity {
-                return Err(invalid(
-                    span,
-                    format!("method {method_name} expects {fn_arity} type arguments"),
-                ));
-            }
-            for (i, t) in fargs.iter().enumerate() {
-                solved[1 + trait_arity + i] = Some(t.clone());
+        if let Some(written) = explicit_fn_args {
+            let fargs = self.resolve_method_generics(
+                &tm.generics.params,
+                written,
+                &solved[..1 + trait_arity],
+                span,
+            )?;
+            for (i, t) in fargs.into_iter().enumerate() {
+                solved[1 + trait_arity + i] = Some(t);
             }
         }
         if tm.params.len() != args.len() {
@@ -248,21 +284,7 @@ impl Body<'_, '_> {
             let norm_exp = self.normalize(exp);
             unify_pattern(&call_ret_template, &norm_exp, &mut solved);
         }
-        let full_subst: Vec<Type> = solved
-            .into_iter()
-            .enumerate()
-            .map(|(i, opt)| {
-                opt.ok_or_else(|| {
-                    invalid(
-                        span,
-                        format!(
-                            "cannot infer type argument #{i} for {}.{}",
-                            tr.name, tm.name
-                        ),
-                    )
-                })
-            })
-            .collect::<Result<_>>()?;
+        let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let receiver_ty = full_subst[0].clone();
         let trait_args = full_subst[1..1 + trait_arity].to_vec();
         let fn_args = full_subst[1 + trait_arity..].to_vec();
@@ -310,7 +332,7 @@ impl Body<'_, '_> {
         &mut self,
         mut base: CheckedExpr,
         name: &str,
-        explicit_fn_args: Option<&[Type]>,
+        explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
         expected: Option<&Type>,
         span: Span,
@@ -444,15 +466,15 @@ impl Body<'_, '_> {
         for (i, a) in trait_ref.args.iter().enumerate() {
             solved[1 + i] = Some(a.clone());
         }
-        if let Some(fargs) = explicit_fn_args {
-            if fargs.len() != fn_arity {
-                return Err(invalid(
-                    span,
-                    format!("method {name} expects {fn_arity} type arguments"),
-                ));
-            }
-            for (i, t) in fargs.iter().enumerate() {
-                solved[1 + trait_arity + i] = Some(t.clone());
+        if let Some(written) = explicit_fn_args {
+            let fargs = self.resolve_method_generics(
+                &tm.generics.params,
+                written,
+                &solved[..1 + trait_arity],
+                span,
+            )?;
+            for (i, t) in fargs.into_iter().enumerate() {
+                solved[1 + trait_arity + i] = Some(t);
             }
         }
 
@@ -519,21 +541,7 @@ impl Body<'_, '_> {
             let norm_exp = self.normalize(exp);
             unify_pattern(&call_ret_template, &norm_exp, &mut solved);
         }
-        let full_subst: Vec<Type> = solved
-            .into_iter()
-            .enumerate()
-            .map(|(i, opt)| {
-                opt.ok_or_else(|| {
-                    invalid(
-                        span,
-                        format!(
-                            "cannot infer type argument #{i} for {}.{}",
-                            tr.name, tm.name
-                        ),
-                    )
-                })
-            })
-            .collect::<Result<_>>()?;
+        let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let fn_args = full_subst[1 + trait_arity..].to_vec();
         self.check_method_bounds(&tm.generics, &fn_args, &full_subst, span)?;
         for checked_arg in checked.iter().skip(1) {
@@ -556,6 +564,44 @@ impl Body<'_, '_> {
                 checked,
             ),
         ))
+    }
+
+    fn finish_trait_subst(
+        &self,
+        tr: &CheckedTrait,
+        method: &CheckedTraitMethod,
+        solved: Vec<Option<Type>>,
+        span: Span,
+    ) -> Result<Vec<Type>> {
+        let trait_arity = tr.generics.params.len();
+        let mut subst = Vec::with_capacity(solved.len());
+        for (i, arg) in solved.into_iter().enumerate() {
+            let default = if i == 0 {
+                None
+            } else if i <= trait_arity {
+                tr.defaults
+                    .get(i - 1)
+                    .and_then(Option::as_ref)
+                    .map(|ty| ty.substitute(&subst[1..]))
+            } else {
+                method.generics.params[i - trait_arity - 1]
+                    .default
+                    .as_ref()
+                    .map(|ty| ty.substitute(&subst))
+            };
+            let arg = arg.or(default).ok_or_else(|| {
+                invalid(
+                    span,
+                    format!(
+                        "cannot infer type argument #{i} for {}.{}",
+                        tr.name, method.name
+                    ),
+                )
+            })?;
+            self.program().validate_const_type(&arg, span)?;
+            subst.push(self.normalize(&arg));
+        }
+        Ok(subst)
     }
 
     fn check_method_bounds(

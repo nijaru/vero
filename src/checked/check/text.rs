@@ -31,6 +31,8 @@ impl Checker<'_> {
                 name: name.into(),
                 bounds: vec![trait_ref(id)],
                 implicit: false,
+                const_ty: None,
+                default: None,
             }],
             predicates: vec![],
         };

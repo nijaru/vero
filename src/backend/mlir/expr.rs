@@ -32,6 +32,7 @@ impl<'p> Function<'_, 'p> {
         let value = match &expr.kind {
             Expr::Literal(value) => self.literal(value, ty),
             Expr::Const(id) => self.literal(&self.module.program.consts[id.0].value, ty),
+            Expr::ConstParam(_) | Expr::ConstValue(_) => unreachable!("unlowered const expression"),
             Expr::Place(place) => {
                 let ptr = self.place(place)?;
                 if expr.acquisition == Some(Acquisition::Move) {
@@ -73,11 +74,11 @@ impl<'p> Function<'_, 'p> {
             }
             Expr::Repeat(item, len) => {
                 let value = self.expr(item)?;
-                if *len == 0 {
+                if len.array_length() == 0 {
                     self.prepare_owner(&value, &item.ty);
                 }
                 let item = value;
-                let count = self.int("i64", len);
+                let count = self.int("i64", len.array_length());
                 let result = self.slot(&ir);
                 self.counted(&count, |this, index| {
                     let ptr = this.element_ptr(&result, &item.ir, &index);
