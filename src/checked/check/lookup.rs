@@ -8,6 +8,7 @@ impl Checker<'_> {
             ["io", "read_file"] => Some(Declaration::Function(b.read_file)),
             ["io", "read_text"] => Some(Declaration::Function(b.read_text)),
             ["io", name] => io::io_declaration(name, b),
+            ["net", name] => self.resolve_net(name),
             ["text", name] => text::text_declaration(name, b),
             ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
             ["env", "args"] => Some(Declaration::Function(b.env_args)),

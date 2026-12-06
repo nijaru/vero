@@ -115,6 +115,25 @@ pub struct Builtins {
     pub sleep_fn: FnId,
     pub sleep_until_fn: FnId,
     pub(crate) compute: ComputeBuiltins,
+    pub(crate) net: Option<NetBuiltins>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NetBuiltins {
+    pub address: StructId,
+    pub listener: StructId,
+    pub stream: StructId,
+    pub udp: StructId,
+}
+
+impl NetBuiltins {
+    fn owns_socket(self, id: StructId) -> bool {
+        [self.listener, self.stream, self.udp].contains(&id)
+    }
+
+    fn contains(self, id: StructId) -> bool {
+        id == self.address || self.owns_socket(id)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -849,6 +868,41 @@ pub enum IoOp {
     DropLines,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NetOp {
+    V4,
+    Parse,
+    Port,
+    Format,
+    Bind { tcp: bool },
+    Connect,
+    Addr { peer: bool },
+    Accept,
+    ReadInto,
+    WriteAll,
+    WriteSome,
+    Flush,
+    SendTo,
+    RecvFrom,
+    Close,
+    Drop,
+}
+
+impl NetOp {
+    fn may_suspend(self) -> bool {
+        matches!(
+            self,
+            Self::Connect
+                | Self::Accept
+                | Self::ReadInto
+                | Self::WriteAll
+                | Self::WriteSome
+                | Self::SendTo
+                | Self::RecvFrom
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum SyncKind {
     Atomic,
@@ -1026,6 +1080,7 @@ pub enum BuiltinOp {
     Raw(RawOp),
     Box(BoxOp),
     Io(IoOp),
+    Net(NetOp),
     Print {
         trap: bool,
         to: bool,

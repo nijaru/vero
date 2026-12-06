@@ -70,11 +70,12 @@ pub fn render(
     } else {
         declarations(program, module)
     };
+    let is_net = |ty: &Type| matches!(ty, Type::Struct(id, _) if program.builtins.net.is_some_and(|net| net.contains(*id)));
     if api {
         for (i, f) in program.functions.iter().enumerate() {
             if f.is_pub
-                && !f.is_builtin
                 && let Some(owner) = &f.inherent_on
+                && (!f.is_builtin || is_net(owner))
             {
                 for (name, decl) in &module.exports {
                     if matches!((owner, decl), (Type::Struct(a, _), Declaration::Struct(b)) if a == b)
@@ -97,12 +98,26 @@ pub fn render(
     let impls: Vec<_> = program
         .impls
         .iter()
-        .filter(|imp| {
-            module.files.contains(&imp.span.file)
-                && matches!(selection, Selection::Module)
-                && (!api || impl_is_public(program, imp))
+        .filter_map(|imp| {
+            if !matches!(selection, Selection::Module) || (api && !impl_is_public(program, imp)) {
+                return None;
+            }
+            if module.files.contains(&imp.span.file) {
+                return Some(render_impl(program, imp, None));
+            }
+            // Builtin socket impls belong to the public surface of a net type
+            // re-export, not to the re-exporting source file's declarations.
+            if api
+                && is_net(&imp.target_ty)
+                && let Type::Struct(id, _) = imp.target_ty
+            {
+                return module.exports.iter().find_map(|(name, decl)| {
+                    matches!(decl, Declaration::Struct(exported) if *exported == id)
+                        .then(|| render_impl(program, imp, Some(name)))
+                });
+            }
+            None
         })
-        .map(|imp| render_impl(program, imp))
         .collect();
     let tests: Vec<_> = program
         .tests
@@ -178,10 +193,13 @@ fn impl_is_public(program: &CheckedProgram, imp: &CheckedImpl) -> bool {
     trait_pub && target_pub
 }
 
-fn render_impl(program: &CheckedProgram, imp: &CheckedImpl) -> Value {
+fn render_impl(program: &CheckedProgram, imp: &CheckedImpl, exported_name: Option<&str>) -> Value {
     let gen_str = format_generics(program, &imp.generics, 0);
     let tr = imp.trait_ref.display_in(program, &imp.generics);
-    let target = imp.target_ty.display_in(program, &imp.generics);
+    let target = exported_name.map_or_else(
+        || imp.target_ty.display_in(program, &imp.generics),
+        str::to_owned,
+    );
     let assocs: Vec<_> = imp
         .assoc_bindings
         .iter()

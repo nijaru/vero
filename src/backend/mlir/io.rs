@@ -102,7 +102,7 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    fn io_slot(&mut self, ir: &str) -> Value {
+    pub(super) fn io_slot(&mut self, ir: &str) -> Value {
         // Runtime out-parameters are passed as Rust mutable references.
         let zero = self.zero(ir);
         self.spill(&zero)
@@ -114,6 +114,30 @@ impl<'p> Function<'_, 'p> {
         status: &Value,
         error: IoErrorTag,
         success: impl FnOnce(&mut Self) -> Option<Value>,
+    ) -> Option<Value> {
+        self.io_outcome(ty, status, success, |this, err, id| {
+            let cause = this.sum(err, VariantId::Enum(id, error as usize), &[]);
+            if matches!(error, IoErrorTag::Open) {
+                let bad_path_status = this.int("i32", 2);
+                let invalid = this.icmp("eq", status, &bad_path_status);
+                let bad_path = this.sum(
+                    err,
+                    VariantId::Enum(id, IoErrorTag::InvalidPath as usize),
+                    &[],
+                );
+                this.select(&invalid, &bad_path, &cause)
+            } else {
+                cause
+            }
+        })
+    }
+
+    pub(super) fn io_outcome(
+        &mut self,
+        ty: &Type,
+        status: &Value,
+        success: impl FnOnce(&mut Self) -> Option<Value>,
+        error: impl FnOnce(&mut Self, &Type, crate::checked::EnumId) -> Value,
     ) -> Option<Value> {
         let Type::Result { err, .. } = ty else {
             unreachable!()
@@ -134,17 +158,7 @@ impl<'p> Function<'_, 'p> {
                 })
             },
             |this| {
-                let mut cause = this.sum(err, VariantId::Enum(id, error as usize), &[]);
-                if matches!(error, IoErrorTag::Open) {
-                    let bad_path_status = this.int("i32", 2);
-                    let invalid = this.icmp("eq", status, &bad_path_status);
-                    let bad_path = this.sum(
-                        err,
-                        VariantId::Enum(id, IoErrorTag::InvalidPath as usize),
-                        &[],
-                    );
-                    cause = this.select(&invalid, &bad_path, &cause);
-                }
+                let cause = error(this, err, id);
                 Some(this.sum(ty, VariantId::Err, &[(0, cause)]))
             },
         )

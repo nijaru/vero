@@ -2,6 +2,7 @@
 //! it has switched back to its own stack, including during the park handshake.
 
 use super::__vero_instant_now_ns as now;
+use super::runtime_net::Readiness;
 use std::alloc::{Layout, alloc, dealloc};
 use std::arch::naked_asm;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -664,7 +665,7 @@ impl CancelContext {
         }
     }
 
-    fn is_cancelled(&self) -> bool {
+    pub(super) fn is_cancelled(&self) -> bool {
         self.refresh_deadline();
         self.tree.lock().unwrap().nodes[&self.id].cancelled
     }
@@ -804,8 +805,7 @@ struct TimerQueue {
 struct Reactor {
     queue: Mutex<TimerQueue>,
     changed: Condvar,
-    #[cfg(target_os = "macos")]
-    event: Option<darwin::UserEvent>,
+    readiness: Option<Readiness>,
 }
 
 struct Timer {
@@ -837,14 +837,13 @@ impl Reactor {
         let reactor = REACTOR.get_or_init(|| Self {
             queue: Mutex::default(),
             changed: Condvar::new(),
-            #[cfg(target_os = "macos")]
-            event: darwin::UserEvent::new(),
+            readiness: Readiness::new().ok(),
         });
         THREAD.get_or_init(|| {
             thread::Builder::new()
-                .name("vero-timer".into())
+                .name("vero-reactor".into())
                 .spawn(move || reactor.run())
-                .unwrap_or_else(|_| trap("cannot start timer reactor"));
+                .unwrap_or_else(|_| trap("cannot start hosted reactor"));
         });
         reactor
     }
@@ -858,11 +857,11 @@ impl Reactor {
         queue.callbacks.insert(id, notify);
         queue.heap.push(Reverse((deadline, id)));
         if first {
-            #[cfg(target_os = "macos")]
-            if let Some(event) = &reactor.event {
-                event.trigger();
+            if let Some(readiness) = &reactor.readiness {
+                readiness.signal().unwrap_or_else(|_| trap("cannot signal hosted reactor"));
+            } else {
+                reactor.changed.notify_one();
             }
-            reactor.changed.notify_one();
         }
         Timer { reactor, id }
     }
@@ -888,10 +887,13 @@ impl Reactor {
                 callback();
                 queue = self.queue.lock().unwrap();
             }
-            #[cfg(target_os = "macos")]
-            if let Some(event) = &self.event {
+            if let Some(readiness) = &self.readiness {
                 drop(queue);
-                event.wait(delay);
+                if let Err(err) = readiness.dispatch(delay)
+                    && err.kind() != std::io::ErrorKind::Interrupted
+                {
+                    trap("hosted reactor wait failed");
+                }
                 continue;
             }
             if let Some(delay) = delay {
@@ -903,106 +905,8 @@ impl Reactor {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod darwin {
-    use std::ffi::c_int;
-    use std::io::Error;
-    use std::ptr;
-    use std::time::Duration;
-
-    #[repr(C)]
-    struct Event {
-        ident: u64,
-        filter: i16,
-        flags: u16,
-        fflags: u32,
-        data: i64,
-        udata: u64,
-        ext: [u64; 2],
-    }
-    #[repr(C)]
-    struct Timespec {
-        sec: i64,
-        nsec: i64,
-    }
-    unsafe extern "C" {
-        fn kqueue() -> c_int;
-        fn kevent64(
-            fd: c_int,
-            change: *const Event,
-            nchanges: c_int,
-            events: *mut Event,
-            nevents: c_int,
-            flags: u32,
-            timeout: *const Timespec,
-        ) -> c_int;
-        fn close(fd: c_int) -> c_int;
-        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
-    }
-
-    pub(super) struct UserEvent(c_int);
-    impl UserEvent {
-        fn event(flags: u16, fflags: u32) -> Event {
-            Event {
-                ident: 1,
-                filter: -10,
-                flags,
-                fflags,
-                data: 0,
-                udata: 0,
-                ext: [0; 2],
-            }
-        }
-
-        pub(super) fn new() -> Option<Self> {
-            let fd = unsafe { kqueue() };
-            if fd < 0 {
-                return None;
-            }
-            let event = Self(fd);
-            // F_SETFD / FD_CLOEXEC, EV_ADD | EV_CLEAR.
-            (unsafe { fcntl(fd, 2, 1 as c_int) } == 0 && event.change(0x21, 0)).then_some(event)
-        }
-
-        fn change(&self, flags: u16, fflags: u32) -> bool {
-            let change = Self::event(flags, fflags);
-            loop {
-                if unsafe { kevent64(self.0, &change, 1, ptr::null_mut(), 0, 0, ptr::null()) } >= 0
-                {
-                    return true;
-                }
-                if Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                    return false;
-                }
-            }
-        }
-
-        pub(super) fn trigger(&self) {
-            if !self.change(0, 0x0100_0000) {
-                super::trap("cannot signal timer reactor");
-            }
-        }
-
-        pub(super) fn wait(&self, delay: Option<Duration>) {
-            let timeout = delay.map(|d| Timespec {
-                sec: d.as_secs() as i64,
-                nsec: d.subsec_nanos().into(),
-            });
-            let mut event = Self::event(0, 0);
-            let timeout = timeout.as_ref().map_or(ptr::null(), ptr::from_ref);
-            let count = unsafe { kevent64(self.0, ptr::null(), 0, &mut event, 1, 0, timeout) };
-            if count < 0 && Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                super::trap("timer reactor wait failed");
-            }
-        }
-    }
-    impl Drop for UserEvent {
-        fn drop(&mut self) {
-            unsafe {
-                close(self.0);
-            }
-        }
-    }
+pub(super) fn socket_reactor() -> Option<&'static Readiness> {
+    Reactor::get().readiness.as_ref()
 }
 
 pub(super) fn sleep_until(deadline: u64) -> bool {
@@ -1535,10 +1439,9 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn timer_reactor_uses_kqueue() {
-        assert!(Reactor::get().event.is_some());
+    fn reactor_has_kernel_polling() {
+        assert!(Reactor::get().readiness.is_some());
     }
 
     #[test]

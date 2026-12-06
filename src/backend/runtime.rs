@@ -7,9 +7,10 @@ use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 use std::time::Instant;
 
+mod runtime_net;
 mod runtime_sched;
-mod runtime_text;
 mod runtime_sync;
+mod runtime_text;
 #[cfg(vero_gpu_runtime)]
 mod runtime_gpu;
 

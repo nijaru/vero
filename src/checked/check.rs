@@ -27,6 +27,7 @@ mod literal;
 mod lookup;
 mod map;
 mod markers;
+mod net;
 mod pool;
 mod portable;
 #[path = "search.rs"]
@@ -110,6 +111,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.register_io();
     checker.register_text();
     checker.register_presentation();
+    checker.register_net();
     checker.register_set_and_map_traversals();
 
     let mut tests = Vec::new();

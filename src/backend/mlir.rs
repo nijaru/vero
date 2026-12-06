@@ -18,6 +18,7 @@ mod hash;
 mod io;
 mod list;
 mod map;
+mod net;
 mod numeric;
 mod pattern;
 mod place;
@@ -93,6 +94,7 @@ pub(super) fn lower_with_ffi(
         time_runtime: false,
         uses_pool_identity: false,
         io_runtime: false,
+        net_runtime: false,
         gpu_runtime: false,
         ffi: ffi::Foreign::default(),
     };
@@ -174,6 +176,9 @@ pub(super) fn lower_with_ffi(
     if module.io_runtime {
         text.push_str(io::DECLARATIONS);
     }
+    if module.net_runtime {
+        text.push_str(net::DECLARATIONS);
+    }
     if module.gpu_runtime {
         text.push_str(gpu::RUNTIME);
     }
@@ -245,6 +250,7 @@ struct Module<'p> {
     time_runtime: bool,
     uses_pool_identity: bool,
     io_runtime: bool,
+    net_runtime: bool,
     gpu_runtime: bool,
     ffi: ffi::Foreign,
 }

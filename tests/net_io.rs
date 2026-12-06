@@ -1,0 +1,446 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+use vero::util::TempDir;
+
+const IMPORTS: &str = r#"
+import std.net.{SocketAddr, TcpListener, TcpStream, UdpSocket}
+import std.io.{IoError, Output, ProgressWrite, Write, write_all_progress}
+import std.time.{Duration, Instant, sleep}
+import std.sync.Atomic
+@derive(Debug)
+enum RunError { @from Io(IoError), @from Admission(SpawnError) }
+fn loopback() -> SocketAddr { SocketAddr.v4(127, 0, 0, 1, 0) }
+"#;
+
+fn cli(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_vero"));
+    cmd.current_dir(root)
+        .env_remove("VERO_FAIL_SPAWN_AT")
+        .env_remove("VERO_WORKERS");
+    cmd
+}
+
+fn success(out: Output) -> Output {
+    assert!(
+        out.status.success(),
+        "{}\n{}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    out
+}
+
+fn build(root: &Path, source: &str) {
+    fs::write(root.join("main.vro"), format!("{IMPORTS}{source}")).unwrap();
+    success(cli(root).args(["check", "main.vro"]).output().unwrap());
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+}
+
+fn execute(root: &Path, single: bool) -> Output {
+    // An OS-blocked worker may not observe the Vero deadline. Bound the
+    // native process independently; exec lets us kill the real entry point.
+    let mut cmd = Command::new("/bin/sh");
+    cmd.current_dir(root)
+        .args(["-c", "ulimit -n 64 && exec ./app"])
+        .env_remove("VERO_FAIL_SPAWN_AT")
+        .env_remove("VERO_WORKERS")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if single {
+        cmd.env("VERO_WORKERS", "1");
+    }
+    let mut child = cmd.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let out = child.wait_with_output().unwrap();
+            panic!("socket program did not drain (single={single}): {out:?}");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    success(child.wait_with_output().unwrap())
+}
+
+#[test]
+fn concurrent_echo_and_socket_cleanup() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), TCP);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+const TCP: &str = r#"
+fn echo(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
+    assert(stream.peer_addr()? == addr)
+    var buf: Array[u8, 1] = [0]
+    assert(stream.read_into(mut buf)? == 1)
+    stream.write_all(buf.span())?
+    stream.flush()?
+}
+
+fn client(addr: SocketAddr, byte: u8) -> ! IoError {
+    var socket = TcpStream.connect(addr)?
+    assert(socket.peer_addr()? == addr and socket.local_addr()?.port() != 0)
+    sleep(Duration.ms(5)) catch _ => assert(false)
+    let msg = [byte]
+    assert(socket.write_progress(msg.span())? == 1)
+    var echo: Array[u8, 1] = [0]
+    assert(socket.read_into(mut echo)? == 1 and echo[0] == byte)
+    assert(socket.read_into(mut echo)? == 0)
+}
+
+fn concurrent() -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    let addr = listener.local_addr()?
+    assert(addr.port() != 0)
+    scope s(deadline: Instant.now().after(Duration.secs(5))) {
+        s.spawn(own || {
+            let listener = take listener
+            for _ in 0..8 {
+                var (stream, peer) = listener.accept() catch _ => { assert(false); return }
+                echo(mut stream, peer) catch _ => assert(false)
+            }
+        })?;
+        for byte in "12345678".bytes() {
+            s.spawn(own || {
+                sleep(Duration.ms(5)) catch _ => assert(false)
+                client(addr, byte) catch _ => assert(false)
+            })?;
+        }
+    }
+}
+
+fn main() -> ! RunError {
+    concurrent()?
+    # Ordinary Drop has to release all three descriptor types under ulimit.
+    for _ in 0..128 {
+        let udp = UdpSocket.bind(loopback())?
+        assert(udp.local_addr()?.port() != 0)
+        let listener = TcpListener.bind(loopback())?
+        let sock = TcpStream.connect(listener.local_addr()?)?
+        let (peer, addr) = listener.accept()?
+        assert(addr == sock.local_addr()? and peer.peer_addr()? == addr)
+    }
+    var listener = TcpListener.bind(loopback())?
+    listener.close()?
+    listener.close()?
+    let Err(.Open) = listener.accept() else { assert(false); return }
+}
+"#;
+
+#[test]
+fn cancellation_deregisters_reads_accepts_and_partial_writes() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), CANCELLATION);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+const CANCELLATION: &str = r#"
+fn cancel_waits(explicit: bool) -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    var writer = TcpStream.connect(listener.local_addr()?)?
+    var (reader, _) = listener.accept()?
+    var buf: Array[u8, 2] = [42; 2]
+    let started = Atomic.new(0)
+    let start = Instant.now()
+    let budget = if explicit { Duration.secs(8) } else { Duration.ms(200) }
+    scope s(deadline: start.after(budget)) {
+        s.spawn(once || {
+            let listener = take listener
+            started.fetch_add(1);
+            let Err(.Cancelled) = listener.accept() else { assert(false); return }
+        })?;
+        s.spawn(|| {
+            started.fetch_add(1);
+            let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+        })?;
+        if explicit {
+            while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            sleep(Duration.ms(15)) catch _ => assert(false)
+            s.cancel()
+        }
+    }
+    assert(Instant.now() < start.after(Duration.secs(3)))
+    assert(started.load() == 2 and buf[0] == 42 and buf[1] == 42)
+    # Reuse the same descriptor and backing buffer in a fresh context. The
+    # cancelled wait must neither consume new input nor write to old storage.
+    scope retry(deadline: Instant.now().after(Duration.secs(5))) {
+        retry.spawn(|| {
+            sleep(Duration.ms(5)) catch _ => assert(false)
+            writer.write_all("!".bytes()) catch _ => assert(false)
+        })?;
+        assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+    }
+}
+
+fn cancel_progress() -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    var writer = TcpStream.connect(listener.local_addr()?)?
+    var (reader, _) = listener.accept()?
+    let size = 16 * 1024 * 1024
+    var payload: Bytes = Bytes.new()
+    for _ in 0..size { payload.push(b'z') }
+    var accepted = 0
+    scope s(deadline: Instant.now().after(Duration.ms(150))) {
+        s.spawn(|| {
+            match write_all_progress(mut writer, payload.span()) {
+                Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
+                _ => assert(false),
+            }
+        })?;
+    }
+    assert(accepted > 0 and accepted < size)
+    var received = 0
+    var buf: Array[u8, 4096] = [0; 4096]
+    scope drain(deadline: Instant.now().after(Duration.secs(5))) {
+        drain.spawn(once || {
+            var writer = take writer
+            writer.write_all(payload.span().slice(accepted..)) catch _ => assert(false)
+            writer.close() catch _ => assert(false)
+            writer.close() catch _ => assert(false)
+            let (count, outcome) = writer.write_some("?".bytes())
+            assert(count == 0)
+            let Err(.Write) = outcome else { assert(false); return }
+        })?;
+        loop {
+            let n = reader.read_into(mut buf)?
+            if n == 0 { break }
+            received += n
+            assert(buf[0] == b'z' and buf[n - 1] == b'z')
+        }
+    }
+    # TCP preserved the accepted prefix; retrying only the suffix must
+    # neither duplicate bytes nor omit any when the receiver resumes.
+    assert(received == size)
+}
+
+fn main() -> ! RunError {
+    cancel_waits(true)?
+    cancel_waits(false)?
+    cancel_progress()?
+}
+"#;
+
+#[test]
+fn udp_and_address_values() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), UDP);
+    for single in [false, true] {
+        let out = execute(dir.path(), single);
+        assert_eq!(out.stdout, b"127.0.0.1:4321 [::1]:4321\n");
+    }
+    let out = success(cli(dir.path()).args(["test", "main.vro"]).output().unwrap());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed, 0 failed"));
+}
+
+const UDP: &str = r#"
+fn copy_share[T: Copy + Clone + Share + Send + Equal + Hash + Debug](value: T) -> T {
+    let copied = value
+    assert(copied == value)
+    value.clone()
+}
+
+fn roundtrip(a: SocketAddr) -> ! RunError {
+    var server = UdpSocket.bind(a)?
+    var client = UdpSocket.bind(a)?
+    let server_addr = server.local_addr()?
+    let client_addr = client.local_addr()?
+    var buf: Array[u8, 3] = [0, 0, 99]
+    scope s(deadline: Instant.now().after(Duration.secs(5))) {
+        s.spawn(|| {
+            let (n, peer) = server.recv_from(mut buf) catch _ => { assert(false); return }
+            assert(n == 2 and peer == client_addr and buf[0] == b'p' and buf[2] == 99)
+            let sent = server.send_to("ok".bytes(), peer) catch _ => 0
+            assert(sent == 2)
+        })?;
+        s.spawn(|| {
+            sleep(Duration.ms(5)) catch _ => assert(false)
+            let n = client.send_to("ping".bytes().slice(..2), server_addr) catch _ => 0
+            assert(n == 2)
+            var reply: Array[u8, 2] = [0; 2]
+            let (n, peer) = client.recv_from(mut reply) catch _ => { assert(false); return }
+            assert(n == 2 and peer == server_addr and reply[1] == b'k')
+        })?;
+    }
+    server.close()?
+    let Err(.Write) = server.send_to("".bytes(), client_addr) else { assert(false); return }
+}
+
+fn addresses() -> ! RunError {
+    let ipv4 = SocketAddr.parse("127.0.0.1:4321")?
+    let ipv6 = SocketAddr.parse("[0:0:0:0:0:0:0:1]:4321")?
+    assert(ipv4 == SocketAddr.v4(127, 0, 0, 1, 4321) and ipv4 != ipv6)
+    assert(copy_share(ipv6).port() == 4321)
+    var mapping = Map[SocketAddr, int].new()
+    mapping.insert(ipv6, 4)
+    assert(mapping.get(SocketAddr.parse("[::1]:4321")?) == Some(4))
+    let Err(.Argument) = SocketAddr.parse("localhost:4321") else { assert(false); return }
+    let Err(.Argument) = SocketAddr.parse("127.0.0.1:65536") else { assert(false); return }
+}
+
+fn main() -> ! RunError {
+    addresses()?
+    roundtrip(loopback())?
+    roundtrip(SocketAddr.parse("[::1]:0")?)?
+    print(SocketAddr.parse("127.0.0.1:4321")?, SocketAddr.parse("[::1]:4321")?)
+}
+
+test "socket address and UDP" -> ! RunError {
+    addresses()?
+    roundtrip(loopback())?
+}
+"#;
+
+#[test]
+fn socket_api_effects_and_affinity_rejections() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("api.vro"),
+        "pub import std.net.{SocketAddr, TcpListener, TcpStream, UdpSocket}\n",
+    )
+    .unwrap();
+    let out = success(
+        cli(root)
+            .args(["inspect", "api.vro", "--api"])
+            .output()
+            .unwrap(),
+    );
+    let api: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let decls = api["declarations"].as_array().unwrap();
+    let info = |name: &str| decls.iter().find(|d| d["name"] == name).unwrap();
+    for (name, suspends) in [
+        ("SocketAddr.v4", false),
+        ("SocketAddr.parse", false),
+        ("SocketAddr.port", false),
+        ("TcpListener.bind", false),
+        ("TcpListener.local_addr", false),
+        ("TcpListener.accept", true),
+        ("TcpListener.close", false),
+        ("TcpStream.connect", true),
+        ("TcpStream.local_addr", false),
+        ("TcpStream.peer_addr", false),
+        ("TcpStream.read_into", true),
+        ("TcpStream.close", false),
+        ("UdpSocket.bind", false),
+        ("UdpSocket.local_addr", false),
+        ("UdpSocket.close", false),
+        ("UdpSocket.send_to", true),
+        ("UdpSocket.recv_from", true),
+    ] {
+        assert_eq!(info(name)["may_suspend"], suspends, "{name}");
+    }
+    assert_eq!(info("SocketAddr")["copy"], true);
+    assert_eq!(info("SocketAddr")["debug"], true);
+    assert!(!decls.iter().any(|d| d["name"] == "SocketAddr.format_into"));
+    let impls = api["impls"].as_array().unwrap();
+    let effect = |target: &str, tr: &str, method: &str| {
+        let imp = impls
+            .iter()
+            .find(|imp| imp["target"] == target && imp["trait"] == tr)
+            .unwrap();
+        imp["method_effects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|effect| effect["name"] == method)
+            .unwrap()["may_suspend"]
+            .as_bool()
+            .unwrap()
+    };
+    for resource in ["TcpListener", "TcpStream", "UdpSocket"] {
+        assert_eq!(info(resource)["copy"], false);
+        assert_eq!(info(resource)["fields"], serde_json::json!([]));
+        assert!(!effect(resource, "Drop", "drop"));
+    }
+    assert!(effect("TcpStream", "Write", "write_all"));
+    assert!(!effect("TcpStream", "Output", "flush"));
+    assert!(effect("TcpStream", "ProgressWrite", "write_some"));
+    assert!(effect("TcpStream", "ProgressWrite", "write_progress"));
+    assert!(effect("SocketAddr", "Display", "display"));
+
+    for (source, site, diagnostic) in [
+        (
+            r#"
+struct Guard { listener: TcpListener }
+impl Drop for Guard {
+    fn drop(mut self) {
+        match self.listener.accept() { _ => () }
+    }
+}
+"#,
+            "self.listener.accept()",
+            "Drop.drop must be non-suspending",
+        ),
+        (
+            r#"
+portable fn bad(addr: SocketAddr) {
+    match TcpStream.connect(addr) { _ => () }
+}
+"#,
+            "TcpStream.connect(addr)",
+            "portable fn",
+        ),
+        (
+            r#"
+fn shared[T: Share](value: T) {}
+fn bad(sock: UdpSocket) { shared(sock) }
+"#,
+            "shared(sock)",
+            "Share",
+        ),
+        (
+            r#"
+fn dup[T: Copy](value: T) {}
+fn bad(sock: TcpStream) { dup(sock) }
+"#,
+            "dup(sock)",
+            "Copy",
+        ),
+        (
+            r#"
+fn bad(mut sock: TcpStream, mut buf: MutSpan[u8]) -> ! RunError {
+    scope s {
+        s.spawn(|| { let _ = sock.read_into(mut buf) })?;
+        buf[0] = 42
+    }
+}
+"#,
+            "buf[0] = 42",
+            "loan",
+        ),
+    ] {
+        let source = format!("{IMPORTS}{source}");
+        let expected_line = source.lines().position(|line| line.contains(site)).unwrap() + 1;
+        fs::write(root.join("bad.vro"), source).unwrap();
+        let out = cli(root)
+            .args(["check", "bad.vro", "--message-format", "json"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && stderr.lines().any(|line| {
+                    let d: Value = serde_json::from_str(line).unwrap();
+                    d["class"] == "invalid_source"
+                        && d["primary"]["line"] == expected_line
+                        && d["message"].as_str().unwrap().contains(diagnostic)
+                }),
+            "expected {diagnostic} at line {expected_line}: {stderr}"
+        );
+    }
+}

@@ -28,6 +28,7 @@ impl<'p> Function<'_, 'p> {
             Simd(op) => return self.simd_operation(*op, args, ty, span),
             Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
+            Net(op) => return self.net_operation(*op, args, ty),
             Print { .. } => return self.print(operation, args, span),
             DisplayScalar(write) => return self.display_scalar(write.unwrap(), args, ty),
             WriteSink(write) => return self.write_sink(write.unwrap(), args, ty),
@@ -70,6 +71,7 @@ impl<'p> Function<'_, 'p> {
             | DisplayScalar(_)
             | WriteSink(_)
             | Io(_)
+            | Net(_)
             | Arena(_)
             | Box(_)
             | List(_)

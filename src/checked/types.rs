@@ -1695,6 +1695,9 @@ fn concurrency_marker(
             err: value,
         } => need(key, marker) && need(value, marker),
         Type::Tuple(fields) => fields.iter().all(|ty| need(ty, marker)),
+        Type::Struct(id, _) if b.net.is_some_and(|net| net.owns_socket(*id)) => {
+            marker == b.send_trait
+        }
         Type::Struct(id, args) => program.structs[id.0]
             .fields
             .iter()

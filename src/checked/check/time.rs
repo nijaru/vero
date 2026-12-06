@@ -469,6 +469,9 @@ impl Calls<'_> {
                         self.expr(callee);
                         self.callable(callee, *direct, span);
                     }
+                    CallTarget::Builtin(BuiltinOp::Net(op)) if op.may_suspend() => {
+                        self.suspends = Some(span);
+                    }
                     CallTarget::Builtin(
                         BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
                         | BuiltinOp::Gpu(
