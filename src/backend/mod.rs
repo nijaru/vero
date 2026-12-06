@@ -5,6 +5,8 @@ mod mlir;
 #[cfg(test)]
 mod pool_tests;
 #[cfg(test)]
+mod sync_tests;
+#[cfg(test)]
 mod table_tests;
 
 use crate::checked::CheckedProgram;

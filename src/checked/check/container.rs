@@ -97,7 +97,7 @@ impl Checker<'_> {
         );
         self.checked.functions.push(CheckedFunction {
             name: name.into(),
-            impl_generic_count: usize::from(matches!(owner, Type::List(_))),
+            impl_generic_count: usize::from(matches!(owner, Type::List(_) | Type::Sync(..))),
             inherent_on: Some(owner),
             impl_trait: None,
             is_pub: true,

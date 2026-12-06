@@ -27,12 +27,16 @@ impl<'p> Function<'_, 'p> {
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Pool(op) => return self.pool_operation(*op, args, ty),
             Table(op) => return self.table_operation(*op, args, ty, span),
+            Sync(op) => return self.sync_operation(*op, args, ty, span),
+            Time(op) => return self.time_operation(*op, args, ty),
             _ => {}
         }
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Io(_) | Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) => unreachable!(),
+            Io(_) | Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) | Sync(_) | Time(_) => {
+                unreachable!()
+            }
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),

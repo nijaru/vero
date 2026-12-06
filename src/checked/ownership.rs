@@ -1567,6 +1567,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
                 VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, &args)),
             }),
         Type::ArenaVal(elem) => component(&elem),
+        Type::Sync(kind, _) => kind != SyncKind::Atomic,
         Type::Arena | Type::List(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
         Type::Array { elem, len } => len != 0 && component(&elem),
@@ -2487,6 +2488,7 @@ fn may_own_backing(program: &CheckedProgram, generics: &GenericParams, ty: &Type
     let field =
         |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
     match ty {
+        Type::Sync(SyncKind::Shared | SyncKind::Arc, _) => true,
         Type::Array { .. }
         | Type::List(_)
         | Type::Arena

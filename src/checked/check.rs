@@ -503,6 +503,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let trait_ref = checker.resolve_trait_ref(trait_ty, &mut env)?;
         let target_ty = checker.ty_in(target, &mut env)?;
         let trait_id = trait_ref.trait_id;
+        let b = checker.checked.builtins;
+        if [b.send_trait, b.share_trait].contains(&trait_id) {
+            return Err(invalid(
+                span,
+                "Send and Share are structural markers and cannot be implemented explicitly",
+            ));
+        }
 
         // Binder determination (Ch 5): every impl binder must appear in target_ty or trait_ref.args.
         for (i, gp) in impl_generics.params.iter().enumerate() {
@@ -910,6 +917,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
+    time::check_suspension(&mut checker.checked)?;
     super::stop::check(&checker.checked)?;
     Ok(checker.checked)
 }
@@ -1050,7 +1058,9 @@ mod io;
 mod list;
 mod map;
 mod pool;
+mod sync;
 mod table;
+mod time;
 impl Checker<'_> {
     fn register_builtins(&mut self) {
         let span = builtin_span();
@@ -1471,6 +1481,8 @@ impl Checker<'_> {
             io_error_enum,
             ..Builtins::default()
         };
+        self.register_sync();
+        self.register_time();
         self.register_map();
         self.register_pool();
         self.register_arena();
@@ -1692,6 +1704,9 @@ impl Checker<'_> {
         match parts.as_slice() {
             ["io", name] => io::io_declaration(name, b),
             ["collections", name] => self.resolve_collection(name),
+            ["sync", name] => self.resolve_sync(name),
+            ["time", name] => self.resolve_time(name),
+            ["Send" | "Share"] => self.resolve_sync(parts[0]),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
@@ -1745,6 +1760,7 @@ impl Checker<'_> {
             "Arena" => Some(Declaration::Arena),
             "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
+            "Send" | "Share" => self.resolve_sync(name),
             _ => self.resolve_collection(name),
         }
     }
@@ -1997,6 +2013,11 @@ impl Checker<'_> {
                 Ok(Some(Binding::Declaration(id))) => {
                     exports.push((name.clone(), self.declarations[&id]))
                 }
+                Ok(Some(Binding::Standard(path))) => {
+                    if let Some(decl) = self.resolve_standard(&path) {
+                        exports.push((name.clone(), decl));
+                    }
+                }
                 // Wildcard ambiguity is diagnosed when a source use resolves it.
                 Err(error) if error.code != "V0404" => return Err(error),
                 _ => {}
@@ -2006,7 +2027,11 @@ impl Checker<'_> {
     }
 
     pub(super) fn module(&self, file: FileId) -> &std::path::Path {
-        &self.hir.files[&file].module
+        if file == builtin_span().file {
+            std::path::Path::new("std")
+        } else {
+            &self.hir.files[&file].module
+        }
     }
 
     pub(super) fn lookup<'a>(
@@ -2261,6 +2286,15 @@ impl Checker<'_> {
                             }
                             Type::File
                         }
+                        Declaration::Sync(kind) => {
+                            let ty = sync::sync_type(
+                                kind,
+                                self.resolve_type_args(args, env, span)?,
+                                span,
+                            )?;
+                            self.check_view_storage(&ty, env, span)?;
+                            ty
+                        }
                         Declaration::Pool(kind) => {
                             let ty = pool::pool_type(
                                 kind,
@@ -2493,6 +2527,10 @@ impl Checker<'_> {
                 .at(span));
             }
             let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Sync(kind, elem) => {
+                    self.check_sync_item(kind, &elem, env, span)?;
+                    (vec![*elem], None)
+                }
                 Type::Table(_, row) => {
                     if self.validate_bounds {
                         self.check_table_row(&row, &env.generics, span)?;
@@ -3345,18 +3383,13 @@ impl Checker<'_> {
         if pending
             .impl_trait
             .is_some_and(|(_, id, _)| id == self.checked.builtins.drop_trait)
-            && (ret != Type::Void
-                || err.is_some()
-                || self.checked.functions[pending.id.0].may_suspend)
+            && (ret != Type::Void || err.is_some())
         {
             return Err(invalid(
                 pending.decl.span,
                 "Drop.drop must be non-fallible and non-suspending",
             ));
         }
-        // Slice 2 admits only synchronous operations. This also applies to
-        // imported bodies, trait dispatch and values of native callable type:
-        // none can acquire a suspending target in the current checker.
         let (accessor, ret) = if is_accessor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,

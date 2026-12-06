@@ -1,0 +1,476 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn source(root: &Path, text: &str) {
+    fs::write(root.join("main.vro"), text).unwrap();
+}
+
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn failure(out: Output, expected: &str) {
+    assert!(!out.status.success(), "expected {expected}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(expected), "expected {expected}, got {err}");
+}
+
+#[test]
+fn structural_markers_and_generic_bounds() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(root.join("vero.toml"), "[package]\nname = \"app\"\n").unwrap();
+    fs::create_dir_all(root.join("src/payload")).unwrap();
+    let file = root.join("src/main.vro");
+    fs::write(
+        root.join("src/payload/lib.vro"),
+        r#"
+import std.sync.Shared
+pub struct Local { value: Shared[int] }
+"#,
+    )
+    .unwrap();
+    let prefix = r#"
+import std.sync.{Arc, Atomic, Shared, Weak, ArcWeak, Send as Transfer}
+import std.prelude.Share as Concurrent
+import .payload.Local
+fn send[T: Transfer]() {}
+fn share[T: Concurrent]() {}
+fn both[T: Send + Share]() { send[T](); share[T]() }
+"#;
+    fs::write(
+        &file,
+        format!(
+            r#"{prefix}
+struct Node {{ next: Arc[Node]? }}
+fn pass[T: Send + Share](x: T) {{}}
+fn transfer[T: Send](x: T) {{}}
+fn hide() -> opaque Send + Share {{ 42 }}
+trait Projection {{ type Item: Share }}
+fn from_bound[T: Projection]() {{ share[T.Item]() }}
+fn bump(mut n: int) {{ n += 1 }}
+fn main() {{
+    both[int]()
+    both[Arc[int]]()
+    both[ArcWeak[int]]()
+    both[Atomic[int]]()
+    both[List[int]]()
+    both[Pool[int]]()
+    both[Id[Local]]()
+    both[Map[int, int]]()
+    both[Node]()
+    both[Array[int, 2]]()
+    both[Span[int]]()
+    both[fn() -> void]()
+    let n = 1
+    let c = own || n
+    pass(c)
+    pass(hide())
+    var m = 1
+    let mutable = own mut || bump(mut m)
+    transfer(mutable)
+}}
+"#
+        ),
+    )
+    .unwrap();
+    success(vero(root, &["check"]));
+
+    for ty in [
+        "Arena",
+        "Shared[int]",
+        "Weak[int]",
+        "Local",
+        "Arc[Local]",
+        "ArcWeak[Local]",
+        "List[Local]",
+        "Map[int, Local]",
+        "Span[Local]",
+        "BadNode",
+    ] {
+        for (f, bound) in [("send", "Send"), ("share", "Share")] {
+            fs::write(&file, format!("{prefix}\nstruct BadNode {{ next: Arc[BadNode]?, local: Local }}\nfn main() {{ {f}[{ty}]() }}")).unwrap();
+            failure(
+                vero(root, &["check"]),
+                &format!("does not implement {bound}"),
+            );
+        }
+    }
+    for marker in ["Send", "Share", "Transfer", "Concurrent"] {
+        fs::write(
+            &file,
+            format!("{prefix}\nstruct Mine {{}}\nimpl {marker} for Mine {{}}\nfn main() {{}}"),
+        )
+        .unwrap();
+        failure(vero(root, &["check"]), "structural markers");
+    }
+    fs::write(
+        &file,
+        format!("{prefix}\nfn bad[T]() {{ send[T]() }}\nfn main() {{}}"),
+    )
+    .unwrap();
+    failure(vero(root, &["check"]), "does not implement Send");
+
+    for (body, marker) in [
+        (
+            "let a = Shared.new(1); let c = own || a.share(); pass(c)",
+            "Send",
+        ),
+        (
+            "var n = 1; let c = own mut || bump(mut n); pass(c)",
+            "Share",
+        ),
+        ("pass(hide())", "Send"),
+    ] {
+        fs::write(&file, format!("{prefix}\nfn pass[T: Send + Share](x: T) {{}}\nfn hide() -> opaque Debug {{ 1 }}\nfn bump(mut n: int) {{ n += 1 }}\nfn main() {{ {body} }}")).unwrap();
+        failure(
+            vero(root, &["check"]),
+            &format!("does not implement {marker}"),
+        );
+    }
+}
+
+#[test]
+fn suspension_is_transitive_and_public_and_drop_cannot_suspend() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let helpers = r#"
+import std.time.{Duration, sleep}
+fn wait() { sleep(Duration.ns(0)) catch _ => {} }
+fn noop() {}
+trait Work { fn work(self) -> void }
+struct Job {}
+impl Work for Job { fn work(self) { wait() } }
+struct Ready {}
+impl Work for Ready { fn work(self) {} }
+"#;
+    source(
+        root,
+        &format!(
+            r#"{helpers}
+pub import std.time.sleep as exported_sleep
+pub fn transitive() {{ wait() }}
+pub fn recursive(n: int) {{ if n == 0 {{ wait() }} else {{ recursive(n - 1) }} }}
+pub fn deferred() {{ defer wait() }}
+pub fn indirect(f: fn() -> void) {{ f() }}
+pub fn generic[T: Work](x: T) {{ x.work() }}
+pub fn trait_wait() {{ Job {{}}.work() }}
+pub fn sync_trait() {{ Ready {{}}.work() }}
+pub fn sync_direct() {{ noop() }}
+pub fn sync_closure() {{ let f = own || noop(); f() }}
+pub fn uncalled_closure() {{ let f = own || wait() }}
+fn main() {{}}
+"#
+        ),
+    );
+    let report = success(vero(root, &["inspect", "main.vro", "--api"]));
+    fn effect(j: &Value, name: &str) -> Option<bool> {
+        if j["name"] == name {
+            return j["may_suspend"].as_bool();
+        }
+        match j {
+            Value::Array(items) => items.iter().find_map(|v| effect(v, name)),
+            Value::Object(items) => items.values().find_map(|v| effect(v, name)),
+            _ => None,
+        }
+    }
+    let json: Value = serde_json::from_str(&report).unwrap();
+    for name in [
+        "exported_sleep",
+        "transitive",
+        "recursive",
+        "deferred",
+        "indirect",
+        "generic",
+        "trait_wait",
+    ] {
+        assert_eq!(effect(&json, name), Some(true), "{name}: {report}");
+    }
+    for name in [
+        "sync_trait",
+        "sync_direct",
+        "sync_closure",
+        "uncalled_closure",
+    ] {
+        assert_eq!(effect(&json, name), Some(false), "{name}: {report}");
+    }
+    for body in [
+        "sleep(Duration.ns(0)) catch _ => {}",
+        "wait()",
+        "defer wait()",
+        "Job {}.work()",
+        "(self.f)()",
+    ] {
+        source(
+            root,
+            &format!(
+                "{helpers}\nstruct Token {{ f: fn() -> void }}\nimpl Drop for Token {{ fn drop(mut self) {{ {body} }} }}\nfn main() {{}}"
+            ),
+        );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "Drop.drop must be non-suspending",
+        );
+    }
+    source(
+        root,
+        &format!(
+            "{helpers}\nstruct Token {{}}\nimpl Drop for Token {{ fn drop(mut self) {{ Ready {{}}.work() }} }}\nfn main() {{}}"
+        ),
+    );
+    success(vero(root, &["check", "main.vro"]));
+
+    fs::write(root.join("vero.toml"), "[package]\nname = \"app\"\n").unwrap();
+    fs::create_dir_all(root.join("src/clock")).unwrap();
+    fs::write(
+        root.join("src/clock/lib.vro"),
+        format!("{helpers}\npub fn park() {{ wait() }}"),
+    )
+    .unwrap();
+    let file = root.join("src/main.vro");
+    let import = "import .clock.park";
+    fs::write(
+        &file,
+        format!("{import}\npub fn through_import() {{ park() }}\nfn main() {{}}"),
+    )
+    .unwrap();
+    let report = success(vero(root, &["inspect", "--api"]));
+    assert_eq!(
+        effect(&serde_json::from_str(&report).unwrap(), "through_import"),
+        Some(true)
+    );
+    fs::write(&file, format!("{import}\nstruct Token {{}}\nimpl Drop for Token {{ fn drop(mut self) {{ park() }} }}\nfn main() {{}}" )).unwrap();
+    failure(vero(root, &["check"]), "Drop.drop must be non-suspending");
+}
+
+#[test]
+fn time_and_atomics_run_natively() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+import std.time.{Duration, Instant, sleep, sleep_until, Cancelled}
+import std.time as clock_api
+import std.sync.{Atomic, Ordering, Cancelled as SyncCancelled}
+import std.ops.Ordering as Comparison
+
+fn time() -> ! Cancelled {
+    let max: u64 = 18446744073709551615
+    assert(Duration.us(10).as_ns() == 10000)
+    assert(Duration.ns(1999999).as_ms() == 1)
+    assert(Duration.ms(10).as_ms() == 10)
+    assert(Duration.secs(1).as_ms() == 1000)
+    assert(Duration.ns(max) == Duration.secs(max))
+    assert(Duration.us(max).as_ns() == max and Duration.ms(max).as_ns() == max)
+    assert(Duration.ns(100) < Duration.us(1))
+    let start = Instant.now()
+    let end = start.after(Duration.ms(1))
+    assert(start < end and start.duration_since(end) == Duration.ns(0))
+    assert(end.duration_since(start) == Duration.ms(1))
+    let latest = start.after(Duration.ns(max))
+    assert(latest.after(Duration.ns(10)) == latest)
+    sleep(Duration.us(100))?
+    assert(start.elapsed() >= Duration.us(100))
+    sleep_until(end)?
+    assert(Instant.now() >= end)
+    clock_api.sleep_until(start)?
+    assert(Cancelled.Cancelled == SyncCancelled.Cancelled)
+}
+fn update(a: Atomic[i8]) { a.store(42) }
+fn atomics() {
+    let a = Atomic[i8].new(127)
+    assert(a.fetch_add(1) == 127)
+    assert(a.load(.Acquire) == -128)
+    assert(a.fetch_sub(1, .Release) == -128)
+    assert(a.load() == 127)
+    update(a)
+    assert(a.swap(-7, .AcqRel) == 42)
+    let previous = a.compare_exchange(-7, 8) catch _ => { assert(false); 0 }
+    assert(previous == -7)
+    let mismatch = a.compare_exchange(-7, 9, .AcqRel, .Acquire) catch actual => actual
+    assert(mismatch == 8 and a.load() == 8)
+    a.store(5, order: .Release)
+    assert(a.load(order: .Relaxed) == 5)
+    assert(Ordering.SeqCst == .SeqCst and Comparison.Equal == .Equal)
+    let b = Atomic.new(false)
+    assert(not b.load())
+    b.store(true)
+    assert(b.swap(false))
+    let was = b.compare_exchange(false, true, failure: .Relaxed) catch _ => { assert(false); true }
+    assert(not was and b.load())
+    let wide = Atomic[u64].new(18446744073709551615)
+    assert(wide.fetch_add(1) == 18446744073709551615 and wide.load() == 0)
+    let half = Atomic[i16].new(-32768)
+    assert(half.fetch_sub(1) == -32768 and half.load() == 32767)
+    let word = Atomic[u32].new(4294967295)
+    assert(word.fetch_add(1) == 4294967295 and word.load() == 0)
+}
+fn main() -> ! Cancelled { time()?; atomics() }
+test "clock and atomic operations" -> ! Cancelled { time()?; atomics() }
+"#,
+    );
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+    let result = success(vero(
+        root,
+        &["test", "main.vro", "--message-format", "json"],
+    ));
+    assert!(
+        result
+            .lines()
+            .any(|line| serde_json::from_str::<Value>(line).unwrap()["status"] == "pass"),
+        "{result}"
+    );
+}
+
+#[test]
+fn atomic_order_diagnostics_and_runtime_traps() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let imports = "import std.sync.{Atomic, Ordering}";
+    for (expression, diagnostic) in [
+        ("a.load(.Release)", "invalid atomic ordering"),
+        ("a.load(.AcqRel)", "invalid atomic ordering"),
+        ("a.store(2, .Acquire)", "invalid atomic ordering"),
+        ("a.store(2, .AcqRel)", "invalid atomic ordering"),
+        (
+            "a.compare_exchange(1, 2, .SeqCst, .Release)",
+            "failure ordering",
+        ),
+        (
+            "a.compare_exchange(1, 2, .SeqCst, .AcqRel)",
+            "failure ordering",
+        ),
+        (
+            "a.compare_exchange(1, 2, .Release, .Acquire)",
+            "failure ordering",
+        ),
+        ("a.compare_exchange(1, 2, .Relaxed)", "failure ordering"),
+        (
+            "Atomic.new(false).fetch_add(true)",
+            "require an integer scalar",
+        ),
+        (
+            "Atomic[Str].new(\"text\")",
+            "Atomic requires bool or an integer scalar",
+        ),
+    ] {
+        source(
+            root,
+            &format!(
+                "{imports}\nfn main() {{ let a = Atomic.new(1); let discarded = {expression} }}"
+            ),
+        );
+        failure(vero(root, &["check", "main.vro"]), diagnostic);
+    }
+    for (expression, order) in [
+        ("a.load(order)", "Release"),
+        ("a.store(2, order)", "Acquire"),
+        ("a.compare_exchange(1, 2, .Relaxed, order)", "Acquire"),
+    ] {
+        source(
+            root,
+            &format!(
+                "{imports}\nfn misuse(order: Ordering) {{ let a = Atomic.new(1); let discarded = {expression} }}\nfn main() {{ misuse(.{order}) }}"
+            ),
+        );
+        success(vero(root, &["check", "main.vro"]));
+        failure(
+            vero(root, &["run", "main.vro"]),
+            "trap: invalid atomic ordering",
+        );
+    }
+}
+
+#[test]
+fn shared_and_arc_release_payload_before_last_weak() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let prelude = r#"
+import std.sync.{Shared, Arc, Atomic}
+struct Payload { drops: Arc[Atomic[int]], value: int }
+impl Drop for Payload {
+    fn drop(mut self) {
+        if let drops = self.drops.inspect() { drops.fetch_add(self.value); }
+    }
+}
+fn assert_count(drops: Arc[Atomic[int]], expected: int) {
+    if let counter = drops.inspect() { assert(counter.load() == expected) }
+}
+"#;
+    for family in ["Shared", "Arc"] {
+        source(
+            root,
+            &format!(
+                r#"{prelude}
+fn main() {{
+    let drops = Arc.new(Atomic.new(0))
+    let first = {family}.new(Payload {{ drops: drops.share(), value: 1 }})
+    let retained = first.share()
+    let weak = first.downgrade()
+    let other_weak = weak.share()
+    if let p = first.inspect() {{ assert(p.value == 1) }} else {{ assert(false) }}
+    drop(take first)
+    assert_count(drops, 0)
+    let upgraded = other_weak.upgrade() ?? {{ assert(false); loop {{}} }}
+    drop(take retained)
+    assert_count(drops, 0)
+    drop(take upgraded)
+    assert_count(drops, 1)
+    if let Some(_) = weak.upgrade() {{ assert(false) }}
+    drop(take weak)
+    drop(take other_weak)
+    let accepted = {family}.try_new(Payload {{ drops: drops.share(), value: 2 }}) catch _ => {{ assert(false); loop {{}} }}
+    drop(take accepted)
+    assert_count(drops, 3)
+}}
+"#
+            ),
+        );
+        success(vero(root, &["check", "main.vro"]));
+        success(vero(root, &["build", "main.vro", "-o", "lifecycle"]));
+        success(Command::new(root.join("lifecycle")).output().unwrap());
+        source(
+            root,
+            &format!(
+                "{prelude}\nfn main() {{ var x = {family}.new(1); if let mut value = x.inspect() {{ value = 2 }} }}"
+            ),
+        );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "projection binding intent does not match",
+        );
+        source(
+            root,
+            &format!(
+                "{prelude}\nfn main() {{ let x = {family}.new(1); if let value = x.inspect() {{ drop(take x); assert(value == 1) }} }}"
+            ),
+        );
+        failure(vero(root, &["check", "main.vro"]), "loan");
+        source(
+            root,
+            &format!("{prelude}\nfn main() {{ let x = {family}.new(\"borrowed\") }}"),
+        );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "cannot store a dependent view",
+        );
+    }
+}

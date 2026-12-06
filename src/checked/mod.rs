@@ -78,6 +78,14 @@ pub struct Builtins {
     pub output_trait: TraitId,
     pub progress_error_enum: EnumId,
     pub write_all_progress: FnId,
+    pub send_trait: TraitId,
+    pub share_trait: TraitId,
+    pub sync_ordering_enum: EnumId,
+    pub cancelled_enum: EnumId,
+    pub duration_struct: StructId,
+    pub instant_struct: StructId,
+    pub sleep_fn: FnId,
+    pub sleep_until_fn: FnId,
 }
 
 #[derive(Debug, Default)]
@@ -115,6 +123,7 @@ pub enum Declaration {
     List,
     Map,
     Pool(PoolKind),
+    Sync(SyncKind),
     Table(TableKind),
     Struct(StructId),
     Enum(EnumId),
@@ -635,6 +644,63 @@ pub enum IoOp {
     DropLines,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SyncKind {
+    Atomic,
+    Shared,
+    Weak,
+    Arc,
+    ArcWeak,
+}
+
+impl SyncKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Atomic => "Atomic",
+            Self::Shared => "Shared",
+            Self::Weak => "Weak",
+            Self::Arc => "Arc",
+            Self::ArcWeak => "ArcWeak",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SyncOp {
+    AtomicNew,
+    Atomic(AtomicOp),
+    New,
+    TryNew,
+    Share,
+    Downgrade,
+    Inspect,
+    Upgrade,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum AtomicOp {
+    Load,
+    Store,
+    Swap,
+    CompareExchange,
+    FetchAdd,
+    FetchSub,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TimeOp {
+    Duration(u64),
+    AsNs,
+    AsMs,
+    Now,
+    After,
+    Since,
+    Elapsed,
+    Sleep,
+    SleepUntil,
+}
+
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
     Io(IoOp),
@@ -642,7 +708,9 @@ pub enum BuiltinOp {
     List(ListOp),
     Map(MapOp, Option<MapDispatch>),
     Pool(PoolOp),
+    Sync(SyncOp),
     Table(TableOp),
+    Time(TimeOp),
     Hash(HashPlan),
     HasherWrite,
     Traverse {

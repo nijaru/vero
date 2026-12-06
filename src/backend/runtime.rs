@@ -2,7 +2,207 @@
 
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use std::io::Write;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::OnceLock;
+use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
+use std::time::{Duration, Instant};
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_instant_now_ns() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
+// The synchronous host has no cancellation context. The scheduler can
+// replace these two hooks with cancellation-aware parking without changing
+// the checked API or the generated result representation.
+#[unsafe(no_mangle)]
+extern "C" fn __vero_sleep_ns(nanos: u64) -> bool {
+    __vero_sleep_until_ns(__vero_instant_now_ns().saturating_add(nanos))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_sleep_until_ns(deadline: u64) -> bool {
+    loop {
+        let remaining = deadline.saturating_sub(__vero_instant_now_ns());
+        if remaining == 0 {
+            return true;
+        }
+        std::thread::sleep(Duration::from_nanos(remaining));
+    }
+}
+
+fn sync_trap(message: &str) -> ! {
+    let file = b"<std.sync>";
+    unsafe {
+        __vero_trap(
+            message.as_ptr(),
+            message.len(),
+            file.as_ptr(),
+            file.len(),
+            0,
+            0,
+        )
+    }
+}
+
+fn atomic_order(tag: u32) -> Ordering {
+    match tag {
+        0 => Relaxed,
+        1 => Acquire,
+        2 => Release,
+        3 => AcqRel,
+        4 => SeqCst,
+        _ => sync_trap("invalid atomic ordering"),
+    }
+}
+
+// Width is the checked scalar's native storage size (including one byte
+// for bool). Inputs/outputs are zero-extended bit patterns, not signed values.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_atomic(
+    ptr: *mut u8,
+    width: u8,
+    op: u8,
+    value: u64,
+    desired: u64,
+    order: u32,
+    failure: u32,
+) -> u64 {
+    let order = atomic_order(order);
+    let failure = atomic_order(failure);
+    let valid = match op {
+        0 => matches!(order, Relaxed | Acquire | SeqCst),
+        1 => matches!(order, Relaxed | Release | SeqCst),
+        3 => match failure {
+            Relaxed => true,
+            Acquire => matches!(order, Acquire | AcqRel | SeqCst),
+            SeqCst => order == SeqCst,
+            _ => false,
+        },
+        _ => true,
+    };
+    if !valid {
+        sync_trap("invalid atomic ordering for this operation");
+    }
+    macro_rules! operate {
+        ($atomic:ty, $scalar:ty) => {{
+            let atom = unsafe { <$atomic>::from_ptr(ptr.cast::<$scalar>()) };
+            let value = value as $scalar;
+            let old = match op {
+                0 => atom.load(order),
+                1 => {
+                    atom.store(value, order);
+                    0
+                }
+                2 => atom.swap(value, order),
+                3 => match atom.compare_exchange(value, desired as $scalar, order, failure) {
+                    Ok(old) | Err(old) => old,
+                },
+                4 => atom.fetch_add(value, order),
+                5 => atom.fetch_sub(value, order),
+                _ => unreachable!("checked atomic operation"),
+            };
+            u64::from(old)
+        }};
+    }
+    match width {
+        1 => operate!(AtomicU8, u8),
+        2 => operate!(AtomicU16, u16),
+        4 => operate!(AtomicU32, u32),
+        8 => operate!(AtomicU64, u64),
+        _ => unreachable!("checked atomic width"),
+    }
+}
+
+#[repr(C)]
+struct RcHeader {
+    strong: AtomicUsize,
+    // Includes an implicit weak reference until payload destruction finishes.
+    weak: AtomicUsize,
+}
+
+fn rc_layout(size: usize, align: usize) -> Option<(Layout, usize)> {
+    Layout::new::<RcHeader>()
+        .extend(Layout::from_size_align(size, align).ok()?)
+        .ok()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_rc_new(size: usize, align: usize) -> *mut RcHeader {
+    let Some((layout, _)) = rc_layout(size, align) else {
+        return std::ptr::null_mut();
+    };
+    let header = __vero_alloc_zeroed(layout.size(), layout.align()).cast::<RcHeader>();
+    if !header.is_null() {
+        unsafe {
+            header.write(RcHeader {
+                strong: AtomicUsize::new(1),
+                weak: AtomicUsize::new(1),
+            })
+        };
+    }
+    header
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_rc_payload(header: *mut RcHeader, align: usize) -> *mut u8 {
+    let (_, offset) = rc_layout(0, align).unwrap();
+    unsafe { header.cast::<u8>().add(offset) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_rc_free(header: *mut RcHeader, size: usize, align: usize) {
+    let (layout, _) = rc_layout(size, align).unwrap();
+    unsafe { __vero_dealloc(header.cast(), layout.size(), layout.align()) };
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_rc_update(header: *mut RcHeader, atomic: bool, op: u8) -> bool {
+    let h = unsafe { &*header };
+    let count = match op {
+        0 | 2 | 3 => &h.strong,
+        1 | 4 => &h.weak,
+        _ => unreachable!("checked refcount operation"),
+    };
+    if op >= 3 {
+        if atomic {
+            let last = count.fetch_sub(1, Release) == 1;
+            if last {
+                fence(Acquire);
+            }
+            last
+        } else {
+            let ptr = count.as_ptr();
+            let next = unsafe { ptr.read() } - 1;
+            unsafe { ptr.write(next) };
+            next == 0
+        }
+    } else {
+        let increment = |n: usize| {
+            if n == 0 && op == 2 {
+                return None;
+            }
+            Some(
+                n.checked_add(1)
+                    .unwrap_or_else(|| sync_trap("reference count overflow")),
+            )
+        };
+        if atomic {
+            // Upgrade competes with the last strong release on this same
+            // counter. A zero count is permanent, even during destruction.
+            let ordering = if op == 2 { Acquire } else { Relaxed };
+            count.fetch_update(ordering, Relaxed, increment).is_ok()
+        } else {
+            let ptr = count.as_ptr();
+            let Some(next) = increment(unsafe { ptr.read() }) else {
+                return false;
+            };
+            unsafe { ptr.write(next) };
+            true
+        }
+    }
+}
 
 // Id's high 10 bits identify the pool. Zero is reserved for a pool that
 // could not obtain an identity; even dropping a pool cannot recycle one.
@@ -44,7 +244,16 @@ fn arena_layout(capacity: usize) -> Option<(Layout, usize)> {
 
 fn arena_trap(message: &str) -> ! {
     let file = b"<arena>";
-    unsafe { __vero_trap(message.as_ptr(), message.len(), file.as_ptr(), file.len(), 0, 0) }
+    unsafe {
+        __vero_trap(
+            message.as_ptr(),
+            message.len(),
+            file.as_ptr(),
+            file.len(),
+            0,
+            0,
+        )
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -64,7 +273,11 @@ extern "C" fn __vero_arena_new(capacity: i64) -> *mut ArenaHeader {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_arena_alloc(header: *mut ArenaHeader, size: usize, align: usize) -> *mut u8 {
+unsafe extern "C" fn __vero_arena_alloc(
+    header: *mut ArenaHeader,
+    size: usize,
+    align: usize,
+) -> *mut u8 {
     let h = unsafe { &mut *header };
     let offset = arena_layout(h.capacity).unwrap().1;
     let base = unsafe { header.cast::<u8>().add(offset) };
@@ -133,14 +346,18 @@ pub unsafe extern "C" fn __vero_trap(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __vero_write_stderr(ptr: *const u8, len: usize) {
-    let _ = std::io::stderr().lock().write_all(unsafe { bytes(ptr, len) });
+    let _ = std::io::stderr()
+        .lock()
+        .write_all(unsafe { bytes(ptr, len) });
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __vero_test_confirm(status: i32, err_ptr: *const u8, err_len: usize) {
     if let Some(path) = std::env::var_os("VERO_TEST_CONFIRM_PATH") {
         // The runner supplies a fresh path. A complete, length-framed record is required.
-        let Ok(mut file) = std::fs::File::create(path) else { return };
+        let Ok(mut file) = std::fs::File::create(path) else {
+            return;
+        };
         let _ = file
             .write_all(b"VERO\x01")
             .and_then(|()| file.write_all(&status.to_le_bytes()))
@@ -158,7 +375,12 @@ pub extern "C" fn __vero_test_index() -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn __vero_compare_bytes(a: *const u8, n: usize, b: *const u8, m: usize) -> i32 {
+pub unsafe extern "C" fn __vero_compare_bytes(
+    a: *const u8,
+    n: usize,
+    b: *const u8,
+    m: usize,
+) -> i32 {
     use std::cmp::Ordering;
     match unsafe { bytes(a, n).cmp(bytes(b, m)) } {
         Ordering::Less => -1,

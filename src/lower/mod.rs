@@ -151,7 +151,8 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::List(elem)
             | Type::Range(elem)
             | Type::Option(elem)
-            | Type::Pool(_, elem) => pending.push(elem),
+            | Type::Pool(_, elem)
+            | Type::Sync(_, elem) => pending.push(elem),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
             Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
@@ -281,6 +282,7 @@ impl Specializer<'_> {
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
+            Type::Sync(kind, elem) => Type::Sync(*kind, Box::new(self.mono_type(elem))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
             Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),

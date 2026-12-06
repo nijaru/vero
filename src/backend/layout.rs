@@ -1,6 +1,8 @@
 //! Native 64-bit storage for the already resolved checked types.
 
-use crate::checked::{CheckedProgram, PoolKind, TableKind, Type, VariantId, VariantPayload};
+use crate::checked::{
+    CheckedProgram, PoolKind, SyncKind, TableKind, Type, VariantId, VariantPayload,
+};
 
 pub(super) const UNIT: &str = "!llvm.struct<()>";
 pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
@@ -72,7 +74,11 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::Map { .. } => Layout::new(MAP, 24, 8),
         Type::Table(kind, row) => table(*kind, row_fields(program, row).len()),
         Type::Arena => Layout::new(ARENA, 8, 8),
-        Type::ArenaVal(_) => Layout::new("!llvm.ptr", 8, 8),
+        Type::Sync(SyncKind::Atomic, elem) => match **elem {
+            Type::Bool => Layout::new("i8", 1, 1),
+            _ => of(program, elem),
+        },
+        Type::ArenaVal(_) | Type::Sync(..) => Layout::new("!llvm.ptr", 8, 8),
         Type::List(_) => Layout::new(LIST, 24, 8),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {

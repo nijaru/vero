@@ -177,6 +177,18 @@ fn render_impl(program: &CheckedProgram, imp: &CheckedImpl) -> Value {
         .map(|(n, ty)| json!({"name": n, "type": ty.display_in(program, &imp.generics)}))
         .collect();
     let methods: Vec<_> = imp.methods.iter().map(|(n, _)| json!(n)).collect();
+    let method_effects: Vec<_> = program.traits[imp.trait_ref.trait_id.0]
+        .methods
+        .iter()
+        .filter_map(|method| {
+            let id = imp
+                .methods
+                .iter()
+                .find_map(|(n, id)| (n == &method.name).then_some(*id))
+                .or(method.default_body)?;
+            Some(json!({"name": method.name, "may_suspend": program.functions[id.0].may_suspend}))
+        })
+        .collect();
     json!({
         "kind": "impl",
         "signature": format!("impl{gen_str} {tr} for {target}"),
@@ -184,6 +196,7 @@ fn render_impl(program: &CheckedProgram, imp: &CheckedImpl) -> Value {
         "target": target,
         "assoc_types": assocs,
         "methods": methods,
+        "method_effects": method_effects,
     })
 }
 
@@ -318,6 +331,8 @@ fn declaration(
                 "signature": format!("pub struct {name}{generic}"),
                 "view": view, "copy": false, "fields": []})
         }
+        Declaration::Sync(_) => json!({"kind": "struct", "name": name, "public": true,
+            "signature": format!("pub struct {name}[T]"), "view": false, "copy": false, "fields": []}),
         Declaration::Pool(kind) => {
             let view = kind == PoolKind::PoolView;
             let ty = Type::pool(kind, Type::Param(0));
@@ -413,6 +428,7 @@ fn declaration(
                     "receiver": { "intent": receiver, "footprint": "whole" },
                     "params": extra.iter().map(param_json).collect::<Vec<_>>(),
                     "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty)),
+                    "may_suspend": function.may_suspend,
                     "yield": { "intent": intent, "type": yielded },
                 });
             }

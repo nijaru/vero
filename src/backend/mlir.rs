@@ -10,7 +10,9 @@ mod list;
 mod map;
 mod numeric;
 mod pool;
+mod sync;
 mod table;
+mod time;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
 use crate::checked::{
@@ -54,6 +56,8 @@ pub(super) fn lower(
         alloc_zeroed: false,
         table_zst: false,
         arena_runtime: false,
+        sync_runtime: false,
+        time_runtime: false,
         uses_pool_identity: false,
         io_runtime: false,
     };
@@ -123,6 +127,12 @@ pub(super) fn lower(
     if module.io_runtime {
         text.push_str(io::DECLARATIONS);
     }
+    if module.sync_runtime {
+        text.push_str(sync::RUNTIME);
+    }
+    if module.time_runtime {
+        text.push_str(time::RUNTIME);
+    }
     if module.uses_pool_identity {
         text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
     }
@@ -162,6 +172,8 @@ struct Module<'p> {
     alloc_zeroed: bool,
     table_zst: bool,
     arena_runtime: bool,
+    sync_runtime: bool,
+    time_runtime: bool,
     uses_pool_identity: bool,
     io_runtime: bool,
 }
@@ -240,6 +252,7 @@ fn indirect(param: &CheckedParam) -> bool {
             && matches!(
                 param.ty,
                 Type::Array { .. }
+                    | Type::Sync(crate::checked::SyncKind::Atomic, _)
                     | Type::Tuple(_)
                     | Type::Struct(..)
                     | Type::Enum(..)

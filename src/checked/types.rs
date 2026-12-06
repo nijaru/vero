@@ -1,6 +1,6 @@
 use super::{
     Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, PoolKind, StructId,
-    TableKind, TraitId, VariantPayload,
+    SyncKind, TableKind, TraitId, VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -66,6 +66,7 @@ pub enum Type {
     Arena,
     ArenaVal(Box<Type>),
     List(Box<Type>),
+    Sync(SyncKind, Box<Type>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -250,6 +251,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
             Self::List(elem) => Self::List(Box::new(map(elem))),
+            Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(map(elem))),
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
@@ -299,6 +301,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
+            Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
             Self::Pool(kind, elem) => Self::pool(*kind, elem.substitute(args)),
@@ -354,6 +357,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
+            Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
             Self::Pool(kind, elem) => Self::pool(*kind, elem.shift_params(offset)),
@@ -395,6 +399,23 @@ impl Type {
         }
     }
 
+    pub fn is_atomic_scalar(&self) -> bool {
+        matches!(
+            self,
+            Self::Bool
+                | Self::I8
+                | Self::I16
+                | Self::I32
+                | Self::I64
+                | Self::U8
+                | Self::U16
+                | Self::U32
+                | Self::U64
+                | Self::Int
+                | Self::UInt
+        )
+    }
+
     pub fn contains_param(&self, idx: usize) -> bool {
         match self {
             Self::Callable(sig) | Self::FnPointer(sig) => {
@@ -411,7 +432,8 @@ impl Type {
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem)
-            | Self::Pool(_, elem) => elem.contains_param(idx),
+            | Self::Pool(_, elem)
+            | Self::Sync(_, elem) => elem.contains_param(idx),
             Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
@@ -440,7 +462,8 @@ impl Type {
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem)
-            | Self::Pool(_, elem) => elem.has_generic(),
+            | Self::Pool(_, elem)
+            | Self::Sync(_, elem) => elem.has_generic(),
             Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
@@ -481,6 +504,7 @@ impl Type {
             }
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
+            Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(normalize(elem))),
             Self::Pool(kind, elem) => Self::pool(*kind, normalize(elem)),
             Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
@@ -774,6 +798,7 @@ impl Type {
             Self::FileLines => "<file line cursor>".into(),
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
+            Self::Sync(kind, elem) => format!("{}[{}]", kind.name(), name(elem)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
             Self::Pool(kind, elem) => format!("{kind:?}[{}]", name(elem)),
             Self::NativeHasher => "<native hasher>".into(),
@@ -1000,6 +1025,11 @@ fn implements_trait_depth(
     let ty = ty.normalize(program, env);
     let target = target.normalize(program, env);
 
+    if target.args.is_empty()
+        && [program.builtins.send_trait, program.builtins.share_trait].contains(&target.trait_id)
+    {
+        return concurrency_marker(program, env, ty, target.trait_id, &mut BTreeSet::new());
+    }
     if matches!(ty, Type::Opaque(..)) {
         return collect_bound_traits(program, env, &ty).contains(&target);
     }
@@ -1079,6 +1109,7 @@ fn implements_trait_depth(
                 | Type::List(_)
                 | Type::Arena
                 | Type::ArenaVal(_)
+                | Type::Sync(..)
         )
     {
         if target.trait_id == b.copy_trait {
@@ -1328,6 +1359,102 @@ fn implements_trait_depth(
     find_matching_impl_depth(program, env, target.trait_id, &ty, &target.args, depth + 1).is_some()
 }
 
+fn concurrency_marker(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: Type,
+    marker: TraitId,
+    active: &mut BTreeSet<(Type, TraitId)>,
+) -> bool {
+    let ty = ty.normalize(program, env);
+    let bound = TraitRef {
+        trait_id: marker,
+        args: vec![],
+    };
+    if collect_bound_traits(program, env, &ty).contains(&bound) {
+        return true;
+    }
+    let key = (ty, marker);
+    // Recursive owners satisfy the marker coinductively; every other field
+    // on the path still has to satisfy its own obligation.
+    if active.contains(&key) {
+        return true;
+    }
+    if active.len() >= 128 {
+        return false;
+    }
+    active.insert(key.clone());
+    let b = program.builtins;
+    let mut need = |ty: &Type, marker| concurrency_marker(program, env, ty.clone(), marker, active);
+    let result = match &key.0 {
+        Type::Void
+        | Type::Never
+        | Type::Bool
+        | Type::Int
+        | Type::UInt
+        | Type::I8
+        | Type::I16
+        | Type::I32
+        | Type::I64
+        | Type::U8
+        | Type::U16
+        | Type::U32
+        | Type::U64
+        | Type::F32
+        | Type::F64
+        | Type::Str
+        | Type::NumericError
+        | Type::SliceError
+        | Type::FnPointer(_)
+        | Type::Pool(PoolKind::Id, _) => true,
+        Type::File | Type::FileLines => marker == b.send_trait,
+        Type::Array { elem, .. }
+        | Type::Option(elem)
+        | Type::List(elem)
+        | Type::Range(elem)
+        | Type::MutSpan(elem)
+        | Type::Table(TableKind::Owned | TableKind::Exclusive, elem)
+        | Type::Pool(PoolKind::Pool, elem) => need(elem, marker),
+        Type::Span(elem)
+        | Type::Table(TableKind::Shared, elem)
+        | Type::Pool(PoolKind::PoolView, elem) => need(elem, b.share_trait),
+        Type::Map { key, value }
+        | Type::Result {
+            ok: key,
+            err: value,
+        } => need(key, marker) && need(value, marker),
+        Type::Tuple(fields) => fields.iter().all(|ty| need(ty, marker)),
+        Type::Struct(id, args) => program.structs[id.0]
+            .fields
+            .iter()
+            .all(|f| need(&f.ty.substitute(args), marker)),
+        Type::Enum(id, args) => enum_payload_types(&program.enums[id.0], args)
+            .iter()
+            .all(|ty| need(ty, marker)),
+        Type::Sync(SyncKind::Arc | SyncKind::ArcWeak, elem) => {
+            need(elem, b.send_trait) && need(elem, b.share_trait)
+        }
+        Type::Sync(SyncKind::Atomic, elem) => elem.is_atomic_scalar(),
+        Type::Closure(shape)
+            if marker != b.share_trait || shape.signature.mode != CallableMode::Mut =>
+        {
+            shape
+                .fields
+                .iter()
+                .all(|(intent, ty)| match (marker == b.share_trait, intent) {
+                    (true, Acquisition::Mut | Acquisition::MutSpan) => false,
+                    (_, Acquisition::Read | Acquisition::Span | Acquisition::MatchRead) => {
+                        need(ty, b.share_trait)
+                    }
+                    _ => need(ty, marker),
+                })
+        }
+        _ => false,
+    };
+    active.remove(&key);
+    result
+}
+
 pub fn enum_payload_types(e: &super::CheckedEnum, args: &[Type]) -> Vec<Type> {
     e.variants
         .iter()
@@ -1453,6 +1580,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
+        (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
         }
@@ -1541,7 +1669,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::Range(elem)
         | Type::Option(elem)
         | Type::Table(_, elem)
-        | Type::Pool(_, elem) => occurs(var, &elem, env),
+        | Type::Pool(_, elem)
+        | Type::Sync(_, elem) => occurs(var, &elem, env),
         Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
@@ -1589,6 +1718,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         }
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_two(&a, &b, env),
+        (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_two(&a, &b, env) && unify_two(&av, &bv, env)
         }

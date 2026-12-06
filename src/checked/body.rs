@@ -1847,6 +1847,7 @@ impl Body<'_, '_> {
                     | Declaration::File
                     | Declaration::Table(_)
                     | Declaration::Pool(_)
+                    | Declaration::Sync(_)
             )
         };
         match &expr.kind {
@@ -2825,7 +2826,8 @@ impl Body<'_, '_> {
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
                                 | Declaration::File
-                                | Declaration::Pool(_) => {
+                                | Declaration::Pool(_)
+                                | Declaration::Sync(_) => {
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
                                         decl,
@@ -2851,6 +2853,7 @@ impl Body<'_, '_> {
                                                 | Declaration::ArenaVal
                                                 | Declaration::File
                                                 | Declaration::Pool(_)
+                                                | Declaration::Sync(_)
                                         ) {
                                             return Err(invalid(
                                                 span,
@@ -2977,6 +2980,9 @@ impl Body<'_, '_> {
             let matches_owner = match (decl, owner) {
                 (Declaration::Struct(a), Type::Struct(b, _)) => a == *b,
                 (Declaration::Enum(a), Type::Enum(b, _)) => a == *b,
+                (Declaration::Sync(a), Type::Sync(b, _)) => {
+                    a == *b && f.params.first().is_none_or(|p| p.name != "self")
+                }
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
                 | (Declaration::Arena, Type::Arena)
@@ -2998,6 +3004,7 @@ impl Body<'_, '_> {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
                     Declaration::Pool(kind) => super::pool::pool_type(kind, args.to_vec(), span)?,
+                    Declaration::Sync(kind) => super::sync::sync_type(kind, args.to_vec(), span)?,
                     Declaration::File => {
                         if !args.is_empty() {
                             return Err(invalid(span, "File does not take type arguments"));
@@ -3056,6 +3063,7 @@ impl Body<'_, '_> {
                     | Type::Arena
                     | Type::File
                     | Type::Pool(PoolKind::Pool, _)
+                    | Type::Sync(..)
             ) && f.params.first().is_none_or(|p| p.name != "self")
             {
                 continue;
@@ -3637,7 +3645,10 @@ impl Body<'_, '_> {
             used.insert(0);
         }
         let offset = checked.len();
-        if f.params.len() != args.len() + offset {
+        let atomic = super::sync::atomic_method(&f);
+        if f.params.len() < args.len() + offset
+            || (atomic.is_none() && f.params.len() != args.len() + offset)
+        {
             return Err(invalid(span, "incorrect number of arguments"));
         }
         for (position, arg) in args.iter().enumerate() {
@@ -3684,6 +3695,12 @@ impl Body<'_, '_> {
                 }
             }
             checked.push(checked_arg);
+        }
+        if let Some(op) = atomic
+            && (0..f.params.len())
+                .any(|i| !used.contains(&i) && !super::sync::atomic_order_slots(op).contains(&i))
+        {
+            return Err(invalid(span, "missing required atomic argument"));
         }
         let call_ret_template = f.call_type();
         if let Some(exp) = expected {
@@ -3755,6 +3772,10 @@ impl Body<'_, '_> {
             &self.env.generics,
             &type_args,
         );
+        if let Some(op) = atomic {
+            self.checker
+                .finish_atomic_arguments(op, &type_args[0], &mut checked, span)?;
+        }
         Ok((ret_ty, type_args, checked))
     }
 
@@ -4267,6 +4288,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
+        Type::Sync(kind, elem) => Some(Type::Sync(*kind, Box::new(partial_subst(elem, solved)?))),
         Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),
         Type::Pool(kind, elem) => Some(Type::pool(*kind, partial_subst(elem, solved)?)),
         Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
