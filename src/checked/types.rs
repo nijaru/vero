@@ -799,9 +799,10 @@ impl Type {
                         env,
                         &TraitRef {
                             trait_id: program.builtins.simd_lane_trait,
-                            args: Vec::new(),
+                            args: vec![],
                         },
                     )
+                    && !super::transfer::facts(program, env, &ty).transfer
             }
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
             Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),

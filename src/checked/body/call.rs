@@ -152,6 +152,17 @@ impl Body<'_, '_> {
                                 | Declaration::Text(_)
                                 | Declaration::Pool(_)
                                 | Declaration::Sync(_) => {
+                                    // Tensor.from_span[T] names the constructor's element
+                                    // binder; Tensor[T].from_span names the same binder.
+                                    let (head_type_args, written) = if matches!(decl, Declaration::Struct(id) if id == self.program().builtins.compute.tensor)
+                                        && name == "from_span"
+                                        && head_type_args.is_none()
+                                        && let Some(written) = written
+                                    {
+                                        (self.written_generic_args(decl, written, span)?, None)
+                                    } else {
+                                        (head_type_args, written)
+                                    };
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
                                         decl,
@@ -455,6 +466,8 @@ impl Body<'_, '_> {
             expected,
             span,
         )?;
+        self.checker
+            .check_compute_call(id, &type_args, &args, &self.env.generics)?;
         Ok((ret, C::Call(CallTarget::Function(id, type_args), args)))
     }
 
@@ -551,6 +564,10 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
             let p = &f.params[index];
+            if matches!(p.ty, Type::Callable(_)) {
+                checked.push(self.trait_argument(p, &arg.value, &mut solved)?);
+                continue;
+            }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
             if hint.is_none()
                 && let Type::Array { elem, .. } = &p.ty
@@ -671,41 +688,7 @@ impl Body<'_, '_> {
             }
         }
 
-        // Verify all declared generic bounds & where predicates on `f`.
-        for (i, gp) in f.generics.params.iter().enumerate() {
-            for bound in &gp.bounds {
-                let sub_b =
-                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
-                if !type_args[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            type_args[i].display_in(self.program(), &self.env.generics),
-                            sub_b.display_in(self.program(), &self.env.generics)
-                        ),
-                    ));
-                }
-            }
-        }
-        for (pred_ty, bounds) in &f.generics.predicates {
-            let sub_ty =
-                pred_ty.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
-            for bound in bounds {
-                let sub_b =
-                    bound.substitute_and_normalize(self.program(), &self.env.generics, &type_args);
-                if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            sub_ty.display_in(self.program(), &self.env.generics),
-                            sub_b.display_in(self.program(), &self.env.generics)
-                        ),
-                    ));
-                }
-            }
-        }
+        self.check_function_bounds(&f, &type_args, span)?;
         // Re-verify all arguments against substituted & normalized param types.
         for checked_arg in checked.iter().skip(offset) {
             self.program().validate_const_type(
@@ -731,6 +714,49 @@ impl Body<'_, '_> {
                 .finish_atomic_arguments(op, &type_args[0], &mut checked, span)?;
         }
         Ok((ret_ty, type_args, checked))
+    }
+
+    pub(super) fn check_function_bounds(
+        &self,
+        f: &CheckedFunction,
+        type_args: &[Type],
+        span: Span,
+    ) -> Result<()> {
+        for (i, gp) in f.generics.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
+                if !type_args[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            type_args[i].display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        for (pred_ty, bounds) in &f.generics.predicates {
+            let sub_ty =
+                pred_ty.substitute_and_normalize(self.program(), &self.env.generics, type_args);
+            for bound in bounds {
+                let sub_b =
+                    bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
+                if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            sub_ty.display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn trait_argument(

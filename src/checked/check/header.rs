@@ -165,6 +165,12 @@ impl Checker<'_> {
             let imp = &self.checked.impls[impl_id.0];
             let tr = &self.checked.traits[trait_id.0];
             let tm = &tr.methods[method_idx];
+            if tm.portable && f.flavor != ast::FunctionFlavor::Portable {
+                return Err(invalid(
+                    pending.decl.span,
+                    "trait requirement needs a portable fn implementation",
+                ));
+            }
             if method_own.params.len() != tm.generics.params.len() {
                 return Err(invalid(
                     pending.decl.span,

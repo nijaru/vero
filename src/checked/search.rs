@@ -106,6 +106,7 @@ impl Checker<'_> {
                     .methods
                     .push(CheckedTraitMethod {
                         name: name.into(),
+                        portable: false,
                         generics: method_generics,
                         params,
                         return_ty: result,

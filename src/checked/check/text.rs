@@ -72,6 +72,7 @@ impl Checker<'_> {
                 assoc_types: associated,
                 methods: vec![CheckedTraitMethod {
                     name: method.into(),
+                    portable: false,
                     generics,
                     params: ps,
                     return_ty: Type::Void,

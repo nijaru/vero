@@ -37,6 +37,49 @@ impl Checker<'_> {
         from_params: Vec<usize>,
         op: BuiltinOp,
     ) {
+        let impl_generic_count = usize::from(matches!(
+            owner,
+            Type::Box(_) | Type::List(_) | Type::Sync(..)
+        ));
+        let generics = GenericParams {
+            params: generic
+                .into_iter()
+                .map(|name| GenericParam {
+                    name: name.into(),
+                    bounds: vec![],
+                    implicit: false,
+                    const_ty: None,
+                    default: None,
+                })
+                .collect(),
+            predicates: vec![],
+        };
+        self.register_intrinsic(
+            name,
+            Some(owner),
+            impl_generic_count,
+            generics,
+            inputs,
+            return_ty,
+            result_header_err,
+            from_params,
+            op,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn register_intrinsic(
+        &mut self,
+        name: &str,
+        inherent_on: Option<Type>,
+        impl_generic_count: usize,
+        generics: GenericParams,
+        inputs: Vec<(&str, ParamIntent, Type)>,
+        return_ty: Type,
+        result_header_err: Option<Type>,
+        from_params: Vec<usize>,
+        op: BuiltinOp,
+    ) -> FnId {
         let span = builtin_span();
         let mut expr = |ty, acquisition, kind| {
             let id = ExprId(self.next_expr);
@@ -96,29 +139,15 @@ impl Checker<'_> {
             None,
             CheckedExprKind::Call(CallTarget::Builtin(op), args),
         );
+        let id = FnId(self.checked.functions.len());
         self.checked.functions.push(CheckedFunction {
             name: name.into(),
-            impl_generic_count: usize::from(matches!(
-                owner,
-                Type::Box(_) | Type::List(_) | Type::Sync(..)
-            )),
-            inherent_on: Some(owner),
+            impl_generic_count,
+            inherent_on,
             impl_trait: None,
             is_pub: true,
             is_builtin: true,
-            generics: GenericParams {
-                params: generic
-                    .into_iter()
-                    .map(|name| GenericParam {
-                        name: name.into(),
-                        bounds: vec![],
-                        implicit: false,
-                        const_ty: None,
-                        default: None,
-                    })
-                    .collect(),
-                predicates: vec![],
-            },
+            generics,
             locals: params
                 .iter()
                 .map(|p| CheckedLocal {
@@ -147,5 +176,6 @@ impl Checker<'_> {
             once_captures: vec![],
             span,
         });
+        id
     }
 }

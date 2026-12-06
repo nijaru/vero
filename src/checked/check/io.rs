@@ -139,6 +139,7 @@ impl Checker<'_> {
             assoc_types: vec![],
             methods: vec![CheckedTraitMethod {
                 name: "flush".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: params(&[("self", Mut, Type::Param(0))]),
                 return_ty: Type::Void,

@@ -49,6 +49,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             consts: Vec::new(),
             const_functions: Default::default(),
             portable_functions: Default::default(),
+            unsafe_blocks: Default::default(),
             pending_const_bodies: Default::default(),
             parameter_defaults: Default::default(),
             functions: Vec::new(),

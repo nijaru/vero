@@ -170,7 +170,7 @@ struct LoopContext {
     breaks: bool,
     result: Option<Type>,
     induction: Option<LocalId>,
-    induction_bound: Option<Type>,
+    induction_bound: Option<(LocalId, Type)>,
 }
 
 struct Visit {

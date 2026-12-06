@@ -236,6 +236,11 @@ impl Calls<'_> {
 
     fn trait_call(&mut self, id: TraitId, method: usize, recv: &Type, args: &[Type], span: Span) {
         let definition = &self.program.traits[id.0].methods[method];
+        if definition.portable {
+            // All witnesses have passed the portable ceiling, even under an
+            // abstract receiver or when a default method is selected.
+            return;
+        }
         let recv = &recv.normalize(self.program, self.env);
         if recv.has_generic()
             || matches!(recv, Type::Opaque(..))

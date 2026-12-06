@@ -29,6 +29,7 @@ impl Checker<'_> {
                 vec![],
                 CheckedTraitMethod {
                     name: "write".into(),
+                    portable: false,
                     generics: GenericParams::default(),
                     params: vec![
                         param(0, "self", ParamIntent::Mut, Type::Param(0)),
@@ -51,6 +52,7 @@ impl Checker<'_> {
                 vec![bound(equal)],
                 CheckedTraitMethod {
                     name: "hash".into(),
+                    portable: false,
                     generics: GenericParams {
                         params: vec![GenericParam {
                             name: "H".into(),

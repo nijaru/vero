@@ -223,7 +223,10 @@ impl Body<'_, '_> {
             .iter()
             .flat_map(|v| v.pending.iter().map(|p| p.slot))
             .collect();
-        if !task && (ret.has_generic() || err.as_ref().is_some_and(Type::has_generic)) {
+        let unresolved_view = |ty: &Type| {
+            ty.has_generic() && ty.may_carry_view(&child.checker.checked, &child.env.generics)
+        };
+        if !task && (unresolved_view(&ret) || err.as_ref().is_some_and(unresolved_view)) {
             return Err(unsupported(
                 span,
                 "closure result with unresolved view dependencies",
@@ -302,7 +305,7 @@ impl Body<'_, '_> {
                 ));
             }
             if !task
-                && ty.has_generic()
+                && unresolved_view(&ty)
                 && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
             {
                 return Err(unsupported(

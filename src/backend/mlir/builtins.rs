@@ -21,6 +21,7 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            Compute(op) => return self.compute_operation(*op, args, ty),
             IndexTryFrom => return self.index_try_from(args, ty, span),
             IndexWiden => return self.expr(&args[0].value),
             Simd(op) => return self.simd_operation(*op, args, ty, span),
@@ -52,7 +53,8 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            IndexTryFrom
+            Compute(_)
+            | IndexTryFrom
             | IndexWiden
             | Simd(_)
             | Raw(_)

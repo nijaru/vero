@@ -4,12 +4,26 @@
 
 use super::*;
 
-pub(super) fn check(program: &CheckedProgram) -> Result<()> {
-    let portable = &program.portable_functions;
+use crate::checked::types::{enum_payload_types, find_matching_impl};
+
+pub(super) fn check(program: &CheckedProgram, callbacks: &[compute::Callback]) -> Result<()> {
+    let mut pending = program
+        .portable_functions
+        .iter()
+        .copied()
+        .collect::<Vec<_>>();
+    for callback in callbacks {
+        pending.push(callback.function);
+        pending.extend(&callback.preparation_calls);
+    }
+    let mut visited = BTreeSet::new();
     let mut remaining = BTreeMap::new();
     let mut callers: BTreeMap<FnId, Vec<FnId>> = BTreeMap::new();
     let mut ready = Vec::new();
-    for &id in portable {
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
         let function = &program.functions[id.0];
         let mut ceiling = Ceiling {
             program,
@@ -26,6 +40,7 @@ pub(super) fn check(program: &CheckedProgram) -> Result<()> {
             ready.push(id);
         }
         for callee in ceiling.calls {
+            pending.push(callee);
             callers.entry(callee).or_default().push(id);
         }
     }
@@ -46,6 +61,56 @@ pub(super) fn check(program: &CheckedProgram) -> Result<()> {
             program.functions[id.0].span,
             "recursive calls require a portable bound on recursion",
         ));
+    }
+    Ok(())
+}
+
+/// Resolve a bounded callable at its use site. The closure's identity is part
+/// of its checked type, but an ordinary function pointer place erases that identity.
+pub(super) fn callback(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    expr: &CheckedExpr,
+) -> Result<(FnId, BTreeSet<FnId>)> {
+    let function = callable(program, expr)?;
+    let mut ceiling = Ceiling {
+        program,
+        env,
+        calls: BTreeSet::new(),
+    };
+    if !matches!(expr.kind, CheckedExprKind::FunctionAddress(..)) {
+        ceiling.expr(expr)?;
+    }
+    Ok((function, ceiling.calls))
+}
+
+fn callable(program: &CheckedProgram, expr: &CheckedExpr) -> Result<FnId> {
+    match (&expr.ty, &expr.kind) {
+        (_, CheckedExprKind::FunctionAddress(id, _)) if program.portable_functions.contains(id) => {
+            Ok(*id)
+        }
+        (Type::Closure(shape), _)
+            if shape.signature.owned || program.portable_functions.contains(&shape.function) =>
+        {
+            Ok(shape.function)
+        }
+        _ => Err(outside(
+            expr.span,
+            "expected a portable fn value or a checked owned portable closure",
+        )),
+    }
+}
+
+fn captures(program: &CheckedProgram, env: &GenericParams, shape: &ClosureShape) -> Result<()> {
+    for (i, (formation, ty)) in shape.fields.iter().enumerate() {
+        if !matches!(formation, Acquisition::Copy | Acquisition::Move)
+            || !transfer::facts(program, env, ty).transfer
+        {
+            return Err(outside(
+                program.functions[shape.function.0].params[i].span,
+                "portable callback captures must be owned Transfer values",
+            ));
+        }
     }
     Ok(())
 }
@@ -71,7 +136,27 @@ impl Ceiling<'_> {
                 self.storage(ok, span)?;
                 self.storage(err, span)
             }
+            Type::Closure(shape) => captures(self.program, self.env, shape),
             _ if transfer::facts(self.program, self.env, &ty).transfer => Ok(()),
+            // Local value storage need not have a padding-free transfer
+            // representation, but its fields and implicit cleanup still fit
+            // the ceiling.
+            Type::Struct(id, args)
+                if !self.program.structs[id.0].is_view
+                    && !ownership::may_have_custom_drop(self.program, self.env, &ty) =>
+            {
+                self.program.structs[id.0]
+                    .fields
+                    .iter()
+                    .try_for_each(|f| self.storage(&f.ty.substitute(args), span))
+            }
+            Type::Enum(id, args)
+                if !ownership::may_have_custom_drop(self.program, self.env, &ty) =>
+            {
+                enum_payload_types(&self.program.enums[id.0], args)
+                    .iter()
+                    .try_for_each(|ty| self.storage(ty, span))
+            }
             _ => Err(outside(
                 span,
                 "type has no supported portable storage or cleanup",
@@ -114,10 +199,16 @@ impl Ceiling<'_> {
     fn expr(&mut self, expr: &CheckedExpr) -> Result<()> {
         use CheckedExprKind as C;
         let span = expr.span;
+        if self.program.unsafe_blocks.contains(&expr.id) {
+            return Err(outside(span, "unsafe blocks are not portable"));
+        }
         self.storage(&expr.ty, span)?;
         match &expr.kind {
             C::Literal(_) | C::Const(_) | C::ConstParam(_) | C::ConstValue(_) => Ok(()),
             C::Place(place) => self.place(place),
+            C::Closure(captures) => captures
+                .iter()
+                .try_for_each(|capture| self.expr(&capture.value)),
             C::Block(block) => self.block(block),
             C::Tuple(items) | C::Array(items) => items.iter().try_for_each(|item| self.expr(item)),
             C::Repeat(item, _) => self.expr(item),
@@ -126,7 +217,7 @@ impl Ceiling<'_> {
             }
             C::Project(value, projection) => {
                 self.expr(value)?;
-                self.projection(projection)
+                self.projection(projection, span)
             }
             C::Unary(op, value) => {
                 if *op == UnaryOp::Negate && !floating(&value.ty) {
@@ -182,6 +273,22 @@ impl Ceiling<'_> {
                     CallTarget::Function(id, _) if self.program.portable_functions.contains(id) => {
                         self.calls.insert(*id);
                     }
+                    CallTarget::TraitMethod {
+                        trait_id,
+                        method_index,
+                        receiver_ty,
+                        trait_args,
+                        ..
+                    } => {
+                        self.trait_call(*trait_id, *method_index, receiver_ty, trait_args, span)?;
+                    }
+                    CallTarget::Callable { callee, .. } => {
+                        let id = callable(self.program, callee)?;
+                        self.calls.insert(id);
+                        if !matches!(callee.kind, C::FunctionAddress(..)) {
+                            self.expr(callee)?;
+                        }
+                    }
                     CallTarget::Builtin(op) if total_builtin(op, args) => (),
                     _ => {
                         return Err(outside(
@@ -199,6 +306,52 @@ impl Ceiling<'_> {
         }
     }
 
+    fn trait_call(
+        &mut self,
+        id: TraitId,
+        index: usize,
+        recv: &Type,
+        args: &[Type],
+        span: Span,
+    ) -> Result<()> {
+        let method = &self.program.traits[id.0].methods[index];
+        let witness = |imp: &CheckedImpl| {
+            imp.methods
+                .iter()
+                .find(|(name, _)| *name == method.name)
+                .map(|(_, id)| *id)
+                .or(method.default_body)
+                .expect("checked trait witness")
+        };
+        let abstract_dispatch = recv.has_generic()
+            || matches!(recv, Type::Opaque(..))
+            || args.iter().any(Type::has_generic);
+        if !abstract_dispatch {
+            if let Some((imp, _)) = find_matching_impl(self.program, self.env, id, recv, args) {
+                let selected = witness(&self.program.impls[imp.0]);
+                if self.program.portable_functions.contains(&selected) {
+                    self.calls.insert(selected);
+                    return Ok(());
+                }
+            }
+        } else if method.portable {
+            // Abstract dispatch is bounded by the checked package graph. Check
+            // even possible edges to default/impl methods for recursion.
+            self.calls.extend(
+                self.program
+                    .impls
+                    .iter()
+                    .filter(|imp| imp.trait_ref.trait_id == id)
+                    .map(witness),
+            );
+            return Ok(());
+        }
+        Err(outside(
+            span,
+            "trait call does not have a checked portable witness",
+        ))
+    }
+
     fn optional(&mut self, expression: Option<&CheckedExpr>) -> Result<()> {
         expression.map_or(Ok(()), |expr| self.expr(expr))
     }
@@ -212,10 +365,10 @@ impl Ceiling<'_> {
         place
             .projections
             .iter()
-            .try_for_each(|projection| self.projection(projection))
+            .try_for_each(|projection| self.projection(projection, place.span))
     }
 
-    fn projection(&mut self, projection: &Projection) -> Result<()> {
+    fn projection(&mut self, projection: &Projection, span: Span) -> Result<()> {
         match projection {
             Projection::Field(_) => Ok(()),
             Projection::Index(index) if self.program.proven_indexes.contains(&index.id) => {
@@ -225,7 +378,7 @@ impl Ceiling<'_> {
                 index.span,
                 "portable indexing needs a checked bound",
             )),
-            _ => unreachable!("type checking excludes hosted projection storage"),
+            _ => Err(outside(span, "projection is not portable")),
         }
     }
 
@@ -267,6 +420,7 @@ fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
         | IsEmpty
         | Span
         | SpanMut
+        | Drop
         | Get => true,
         Simd(SimdOp::ReduceSum) => floating(&args[0].value.ty),
         Simd(SimdOp::MaskedLoad | SimdOp::MaskedStore) => false,

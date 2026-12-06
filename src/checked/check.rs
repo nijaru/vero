@@ -11,6 +11,7 @@ mod arena;
 #[path = "body.rs"]
 mod body;
 mod builtins;
+mod compute;
 mod constant;
 mod container;
 mod ffi;
@@ -97,6 +98,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         pending_maps: Vec::new(),
         pending_dyn: Vec::new(),
         pending_tables: Vec::new(),
+        compute_callbacks: Vec::new(),
         pending_c_signatures: Some(Vec::new()),
     };
     checker.register_builtins();
@@ -337,7 +339,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             "accessors cannot be declared as trait methods",
                         ));
                     }
-                    if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+                    let portable = f.flavor == ast::FunctionFlavor::Portable;
+                    if !matches!(
+                        f.flavor,
+                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable
+                    ) {
                         return Err(unsupported(member.span, "trait method flavor"));
                     }
                     if !method_names.insert(f.name.as_str()) {
@@ -370,6 +376,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
                     let default_body = if f.body.is_some() {
                         let fn_id = checker.reserve_function(member, None, None, base_len);
+                        if portable {
+                            checker.checked.portable_functions.insert(fn_id);
+                        }
                         let checked = &mut checker.checked.functions[fn_id.0];
                         checked.generics = method_env.generics.clone();
                         checked.params = params.clone();
@@ -390,6 +399,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         .methods
                         .push(CheckedTraitMethod {
                             name: f.name.clone(),
+                            portable,
                             generics: method_own,
                             params,
                             return_ty: ret,
@@ -775,7 +785,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             match &member.kind {
                 DeclKind::Type { .. } => {}
                 DeclKind::Function(f) => {
-                    if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+                    if !matches!(
+                        f.flavor,
+                        ast::FunctionFlavor::Normal | ast::FunctionFlavor::Portable
+                    ) {
                         return Err(unsupported(member.span, "impl method flavor"));
                     }
                     let Some(method_idx) = checker.checked.traits[trait_id.0]
@@ -1000,7 +1013,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             span: decl.span,
         });
     }
-    portable::check(&checker.checked)?;
+    portable::check(&checker.checked, &checker.compute_callbacks)?;
+    compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     time::check_suspension(&mut checker.checked)?;
     super::stop::check(&checker.checked)?;
     Ok(checker.checked)
@@ -1161,6 +1175,7 @@ pub(super) struct Checker<'a> {
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
+    compute_callbacks: Vec<compute::Callback>,
 }
 pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     match payload {

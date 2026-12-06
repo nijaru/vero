@@ -5,6 +5,7 @@ mod arena;
 mod builtins;
 mod call;
 mod comptime;
+mod compute;
 mod debug;
 mod drop;
 mod erasure;
@@ -310,24 +311,27 @@ fn abi_type(ir: &str) -> Option<&str> {
 fn indirect(param: &CheckedParam) -> bool {
     !matches!(param.ty, Type::Dyn(_))
         && (param.intent == ParamIntent::Mut
-            || (param.intent == ParamIntent::Read
-                && matches!(
-                    param.ty,
-                    Type::Array { .. }
-                        | Type::Sync(crate::checked::SyncKind::Atomic, _)
-                        | Type::Tuple(_)
-                        | Type::Struct(..)
-                        | Type::Enum(..)
-                        | Type::Option(_)
-                        | Type::Result { .. }
-                        | Type::Map { .. }
-                        | Type::Table(crate::checked::TableKind::Owned, _)
-                        | Type::Pool(PoolKind::Pool, _)
-                        | Type::List(_)
-                        | Type::Box(_)
-                        | Type::Scope
-                        | Type::Arena
-                )))
+            || (param.intent == ParamIntent::Read && read_indirect(&param.ty)))
+}
+
+fn read_indirect(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Array { .. }
+            | Type::Sync(crate::checked::SyncKind::Atomic, _)
+            | Type::Tuple(_)
+            | Type::Struct(..)
+            | Type::Enum(..)
+            | Type::Option(_)
+            | Type::Result { .. }
+            | Type::Map { .. }
+            | Type::Table(crate::checked::TableKind::Owned, _)
+            | Type::Pool(PoolKind::Pool, _)
+            | Type::List(_)
+            | Type::Box(_)
+            | Type::Scope
+            | Type::Arena
+    )
 }
 
 fn parameter_abi(program: &CheckedProgram, param: &CheckedParam) -> String {

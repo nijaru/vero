@@ -445,6 +445,26 @@ impl Specializer<'_> {
                         self.lower_erasure(target, args, src_subst)
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        crate::checked::BuiltinOp::Compute(op) => {
+                            use crate::checked::{BuiltinOp, ComputeOp};
+                            let mut callback = |index: usize| match self
+                                .expression_type(&args[index].value, src_subst)
+                            {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) => None,
+                                _ => unreachable!("checked compute callback"),
+                            };
+                            BuiltinOp::Compute(match op {
+                                ComputeOp::MapToHost { .. } => {
+                                    ComputeOp::MapToHost { map: callback(2) }
+                                }
+                                ComputeOp::MapReduce { .. } => ComputeOp::MapReduce {
+                                    map: callback(2),
+                                    reduce: callback(3),
+                                },
+                                _ => *op,
+                            })
+                        }
                         crate::checked::BuiltinOp::DisplayScalar(_) => {
                             let sink = self.concrete(&args[1].value.ty, src_subst);
                             let write = self.resolve_trait_dispatch(

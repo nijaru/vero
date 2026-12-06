@@ -72,6 +72,7 @@ impl Checker<'_> {
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
                 name: "clone".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: vec![CheckedParam {
                     local: LocalId(0),
@@ -101,6 +102,7 @@ impl Checker<'_> {
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
                 name: "eq".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: vec![
                     CheckedParam {
@@ -143,6 +145,7 @@ impl Checker<'_> {
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
                 name: "cmp".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: vec![
                     CheckedParam {
@@ -195,6 +198,7 @@ impl Checker<'_> {
             assoc_types: Vec::new(),
             methods: vec![CheckedTraitMethod {
                 name: "drop".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: vec![CheckedParam {
                     local: LocalId(0),
@@ -236,6 +240,7 @@ impl Checker<'_> {
             }],
             methods: vec![CheckedTraitMethod {
                 name: "write_all".into(),
+                portable: false,
                 generics: GenericParams::default(),
                 params: vec![
                     CheckedParam {
@@ -289,6 +294,7 @@ impl Checker<'_> {
             methods: vec![
                 CheckedTraitMethod {
                     name: "write_some".into(),
+                    portable: false,
                     generics: GenericParams::default(),
                     params: vec![
                         CheckedParam {
@@ -319,6 +325,7 @@ impl Checker<'_> {
                 },
                 CheckedTraitMethod {
                     name: "write_progress".into(),
+                    portable: false,
                     generics: GenericParams::default(),
                     params: vec![
                         CheckedParam {
@@ -372,6 +379,7 @@ impl Checker<'_> {
                 assoc_types: Vec::new(),
                 methods: vec![CheckedTraitMethod {
                     name: method.into(),
+                    portable: false,
                     generics: GenericParams::default(),
                     params: vec![
                         CheckedParam {
@@ -438,6 +446,7 @@ impl Checker<'_> {
             ..Builtins::default()
         };
         self.register_transfer_markers();
+        self.register_compute();
         self.register_simd_traits();
         self.register_sync();
         self.register_hosted_sync();

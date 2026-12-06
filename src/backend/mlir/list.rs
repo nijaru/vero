@@ -126,7 +126,7 @@ impl<'p> Function<'_, 'p> {
         .unwrap()
     }
 
-    fn list_bytes(&mut self, cap: &Value, elem: &Type) -> (Value, Value) {
+    pub(super) fn list_bytes(&mut self, cap: &Value, elem: &Type) -> (Value, Value) {
         let storage = layout::of(self.module.program, elem);
         let stride = self.int("i64", storage.size.max(1));
         (self.op("mul", cap, &stride), self.int("i64", storage.align))

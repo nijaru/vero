@@ -13,7 +13,7 @@ impl Checker<'_> {
             ["collections", name] => self.resolve_collection(name),
             ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
             ["time", name] => self.resolve_time(name),
-            ["compute", "Index"] => Some(Declaration::Index),
+            ["compute", name] => self.resolve_compute(name),
             ["simd", "Simd"] => Some(Declaration::Simd),
             ["simd", "Mask"] => Some(Declaration::Mask),
             ["simd", "SimdLane"] => Some(Declaration::Trait(b.simd_lane_trait)),

@@ -138,9 +138,7 @@ impl Body<'_, '_> {
         };
         let id = LoopId(self.next_loop);
         self.next_loop += 1;
-        let induction_bound = super::super::constant::expression_term(self.program(), &end)
-            .ok()
-            .map(|term| Type::Const(Box::new(term)));
+        let induction_bound = induction.zip(self.index_bound(&end));
         self.loops.push(LoopContext {
             id,
             label: label.clone(),
@@ -164,6 +162,41 @@ impl Body<'_, '_> {
         ))
     }
 
+    pub(super) fn range_index_bound(
+        &self,
+        pattern: &CheckedPattern,
+        range: &CheckedExpr,
+    ) -> Option<(LocalId, Type)> {
+        let Pat::Bind(local) = pattern.kind else {
+            return None;
+        };
+        let C::Range {
+            inclusive: false,
+            start: Some(start),
+            end: Some(end),
+        } = &range.kind
+        else {
+            return None;
+        };
+        if !matches!(start.kind, C::Literal(Constant::Integer(0))) {
+            return None;
+        }
+        self.index_bound(end).map(|bound| (local, bound))
+    }
+
+    fn index_bound(&self, end: &CheckedExpr) -> Option<Type> {
+        // Array length is fixed by its checked type, even if obtaining a
+        // reference to the array is a runtime operation.
+        if let C::Call(CallTarget::Builtin(BuiltinOp::Len), args) = &end.kind
+            && let Type::Array { len, .. } = self.normalize(&args[0].value.ty)
+        {
+            return Some(*len);
+        }
+        super::super::constant::expression_term(self.program(), end)
+            .ok()
+            .map(|term| Type::Const(Box::new(term)))
+    }
+
     pub(super) fn prove_array_index(&self, array: &Type, index: &CheckedExpr) -> bool {
         let Type::Array { len, .. } = self.normalize(array) else {
             return false;
@@ -177,8 +210,8 @@ impl Body<'_, '_> {
             C::Place(place) if place.projections.is_empty() => self
                 .loops
                 .iter()
-                .find(|context| context.induction == Some(place.root))
-                .and_then(|context| context.induction_bound.clone()),
+                .filter_map(|context| context.induction_bound.as_ref())
+                .find_map(|(local, bound)| (*local == place.root).then(|| bound.clone())),
             C::Call(CallTarget::Builtin(BuiltinOp::IndexWiden), args) => {
                 match self.normalize(&args[0].value.ty) {
                     Type::Index(bound) => Some(*bound),

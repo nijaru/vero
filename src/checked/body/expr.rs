@@ -154,7 +154,20 @@ impl Body<'_, '_> {
                 };
                 return self.project(base, Projection::Field(field), ty, span, expected);
             }
+            E::Specialize(base, args)
+                if let Some(Declaration::Function(id)) = self.lookup_decl(base)? =>
+            {
+                return self.specialized_function_value(id, args, expected, span);
+            }
             E::Index(base, args) => {
+                if let Some(Declaration::Function(id)) = self.lookup_decl(base)? {
+                    return self.specialized_function_value(
+                        id,
+                        &Self::expr_generic_args(args),
+                        expected,
+                        span,
+                    );
+                }
                 let base = self.expr_with_access(base, None, exclusive)?;
                 let [arg] = args.as_slice() else {
                     return Err(invalid(span, "indexing requires one index"));
@@ -569,6 +582,8 @@ impl Body<'_, '_> {
                         if !self.irrefutable(&pattern) {
                             return Err(invalid(pattern.span, "for pattern must be irrefutable"));
                         }
+                        let bound = self.range_index_bound(&pattern, &range);
+                        self.loops.last_mut().unwrap().induction_bound = bound;
                         CheckedLoopHead::For(pattern, range)
                     }
                 };
@@ -588,7 +603,11 @@ impl Body<'_, '_> {
             _ => return Err(unsupported(span, "expression")),
         };
         self.expect(span, &ty, expected)?;
-        Ok(self.node(span, ty, kind))
+        let resolved = self.node(span, ty, kind);
+        if matches!(expr.kind, E::Unsafe(_)) {
+            self.checker.checked.unsafe_blocks.insert(resolved.id);
+        }
+        Ok(resolved)
     }
 
     fn build_binary(
@@ -806,46 +825,82 @@ impl Body<'_, '_> {
         }
         if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
             self.checker.prepare_const_header(id)?;
-            let f = &self.program().functions[id.0];
-            if !f.generics.is_empty()
-                || f.is_builtin
-                || f.params.iter().any(|p| matches!(p.ty, Type::Callable(_)))
-            {
-                return Err(unsupported(
-                    expr.span,
-                    "generic, builtin or callback-taking function values",
-                ));
-            }
-            if !f.from_params.is_empty() {
-                return Err(invalid(
-                    expr.span,
-                    "function value would erase a return backing dependency",
-                ));
-            }
-            let signature = super::super::ffi::function_signature(f);
-            let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
-                (
-                    Type::Closure(Box::new(ClosureShape {
-                        function: id,
-                        type_args: vec![],
-                        signature,
-                        fields: vec![],
-                    })),
-                    C::Closure(vec![]),
-                )
-            } else {
-                (
-                    Type::FnPointer(Box::new(signature)),
-                    C::FunctionAddress(id, vec![]),
-                )
-            };
-            self.expect(expr.span, &ty, expected)?;
-            return Ok(self.node(expr.span, ty, kind));
+            return self.function_value(id, vec![], expected, expr.span);
         }
         if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
             return self.construct_variant(expr, Vec::new(), expected);
         }
         Err(invalid(expr.span, "expected a value"))
+    }
+
+    fn specialized_function_value(
+        &mut self,
+        id: FnId,
+        args: &[ast::TypeArgument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let mut args = self
+            .written_generic_args(Declaration::Function(id), args, span)?
+            .unwrap();
+        let f = &self.program().functions[id.0];
+        if args.len() <= f.generics.params.len() {
+            for p in &f.generics.params[args.len()..] {
+                let Some(default) = &p.default else { break };
+                args.push(self.normalize(&default.substitute(&args)));
+            }
+        }
+        self.function_value(id, args, expected, span)
+    }
+
+    fn function_value(
+        &mut self,
+        id: FnId,
+        args: Vec<Type>,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let f = &self.program().functions[id.0];
+        if args.len() != f.generics.params.len()
+            || f.is_builtin
+            || f.params.iter().any(|p| matches!(p.ty, Type::Callable(_)))
+        {
+            return Err(unsupported(
+                span,
+                "unspecialized generic, builtin or callback-taking function values",
+            ));
+        }
+        if !f.from_params.is_empty() {
+            return Err(invalid(
+                span,
+                "function value would erase a return backing dependency",
+            ));
+        }
+        self.check_function_bounds(f, &args, span)?;
+        for ty in f.params.iter().map(|p| p.ty.clone()).chain([f.call_type()]) {
+            self.program()
+                .validate_const_type(&ty.substitute(&args), span)?;
+        }
+        let signature = super::super::ffi::function_signature(f)
+            .map_types(|ty| self.normalize(&ty.substitute(&args)));
+        let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
+            (
+                Type::Closure(Box::new(ClosureShape {
+                    function: id,
+                    type_args: args,
+                    signature,
+                    fields: vec![],
+                })),
+                C::Closure(vec![]),
+            )
+        } else {
+            (
+                Type::FnPointer(Box::new(signature)),
+                C::FunctionAddress(id, args),
+            )
+        };
+        self.expect(span, &ty, expected)?;
+        Ok(self.node(span, ty, kind))
     }
 }
 

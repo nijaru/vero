@@ -110,6 +110,21 @@ pub struct Builtins {
     pub instant_struct: StructId,
     pub sleep_fn: FnId,
     pub sleep_until_fn: FnId,
+    pub(crate) compute: ComputeBuiltins,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ComputeBuiltins {
+    tensor: StructId,
+    gpu_target: StructId,
+    tensor_target: StructId,
+    target: EnumId,
+    policy: EnumId,
+    error: EnumId,
+    accelerators: FnId,
+    map_reduce: FnId,
+    map_to_host: FnId,
+    histogram: FnId,
 }
 
 #[derive(Debug, Default)]
@@ -123,6 +138,7 @@ pub struct CheckedProgram {
     pub functions: Vec<CheckedFunction>,
     pub const_functions: std::collections::BTreeSet<FnId>,
     pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
+    pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
     pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ConstExpr>>>,
     pub opaques: Vec<CheckedOpaque>,
@@ -293,6 +309,7 @@ pub struct CheckedAssocType {
 #[derive(Clone, Debug)]
 pub struct CheckedTraitMethod {
     pub name: String,
+    pub portable: bool,
     /// Method-own type parameters (indexed starting at `1 + trait.generics.params.len()`).
     pub generics: GenericParams,
     pub params: Vec<CheckedParam>,
@@ -987,6 +1004,7 @@ pub enum TextOp {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Compute(ComputeOp),
     IndexTryFrom,
     IndexWiden,
     Simd(SimdOp),
@@ -1076,6 +1094,27 @@ pub enum BuiltinOp {
     FromBits,
     /// Fused multiply-add on floats.
     MulAdd,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ComputeOp {
+    FromSpan,
+    Accelerators,
+    MapToHost {
+        map: Option<FnId>,
+    },
+    MapReduce {
+        map: Option<FnId>,
+        reduce: Option<FnId>,
+    },
+    HistogramU8,
+}
+
+impl ComputeOp {
+    pub(crate) const CPU: usize = 0;
+    pub(crate) const FIXED_TREE: usize = 0;
+    pub(crate) const ALLOCATION: usize = 0;
+    pub(crate) const UNAVAILABLE: usize = 1;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

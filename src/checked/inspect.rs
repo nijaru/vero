@@ -197,7 +197,10 @@ fn render_impl(program: &CheckedProgram, imp: &CheckedImpl) -> Value {
                 .iter()
                 .find_map(|(n, id)| (n == &method.name).then_some(*id))
                 .or(method.default_body)?;
-            Some(json!({"name": method.name, "may_suspend": program.functions[id.0].may_suspend}))
+            Some(
+                json!({"name": method.name, "may_suspend": program.functions[id.0].may_suspend,
+                "portable": program.portable_functions.contains(&id)}),
+            )
         })
         .collect();
     json!({
@@ -609,6 +612,7 @@ fn declaration(
                     mscope.params.extend(m.generics.params.iter().cloned());
                     json!({
                         "name": m.name,
+                        "portable": m.portable,
                         "has_default": m.default_body.is_some(),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
