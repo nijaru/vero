@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
 use vero::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use vero::pkg::{self, Mode, Target};
+use vero::util::TempDir;
 use vero::{backend, cache, checked, hir, lsp, syntax};
 
 /// Clean-Slate Vero compiler and toolchain.
@@ -42,6 +43,9 @@ struct Options {
     /// Select human-readable diagnostics or compiler JSONL on stderr.
     #[usage(long, choices("human", "json"), default = "human")]
     message_format: String,
+    /// Bypass compiler and native artifact caches.
+    #[usage(long)]
+    no_cache: bool,
 }
 
 #[derive(Args)]
@@ -153,13 +157,13 @@ impl Commands {
         )?;
         let package = graph.root_package();
         let selected = &graph.selected;
-        let cache = matches!(self, Self::Check(_) | Self::Build(_))
+        let cache = matches!(self, Self::Check(_) | Self::Build(_) | Self::Run(_))
             .then(|| cache::Cache::open(&graph, target))
             .flatten();
         if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
             return Ok(0);
         }
-        let native = if matches!(self, Self::Build(_)) {
+        let native = if matches!(self, Self::Build(_) | Self::Run(_)) {
             cache.as_ref().and_then(cache::Cache::native)
         } else {
             None
@@ -170,12 +174,28 @@ impl Commands {
                 .clone()
                 .unwrap_or_else(|| package.output_path(&selected[0], target, executable))
         };
-        if let (Self::Build(build), Some(native)) = (self, &native)
-            && [false, true]
-                .into_iter()
-                .any(|kind| native.restore(kind, &build_output(build, kind)))
-        {
-            return Ok(0);
+        if let Some(native) = &native {
+            match self {
+                Self::Build(build) => {
+                    if [true, false]
+                        .into_iter()
+                        .any(|kind| native.restore(kind, &build_output(build, kind)))
+                    {
+                        return Ok(0);
+                    }
+                }
+                Self::Run(run) => {
+                    // Use the same private execution staging as a cold run. The
+                    // process never depends on a cache entry surviving eviction.
+                    if let Ok(stage) = TempDir::new(&std::env::temp_dir()) {
+                        let executable = stage.path().join("program");
+                        if native.restore(true, &executable) {
+                            return backend::run_artifact(&executable, &run.arguments);
+                        }
+                    }
+                }
+                _ => unreachable!("only build and run select a native cache"),
+            }
         }
         let program = match &cache {
             Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay())?,
@@ -208,7 +228,17 @@ impl Commands {
                 })
                 .map(|()| 0)
             }
-            Self::Run(run) => backend::run(&checked, sources, &libraries, &run.arguments),
+            Self::Run(run) => backend::run_with_artifact(
+                &checked,
+                sources,
+                &libraries,
+                &run.arguments,
+                |artifact| {
+                    if let Some(native) = &native {
+                        native.store(true, artifact, &program);
+                    }
+                },
+            ),
             Self::Test(test) => backend::test(
                 &checked,
                 sources,
@@ -432,6 +462,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if cli.command.options().no_cache {
+        cache::disable_for_process();
     }
     let mut sources = SourceMap::default();
     match cli.command.execute(&mut sources) {

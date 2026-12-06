@@ -15,13 +15,17 @@ fn write(root: &Path, name: &str, contents: &str) -> PathBuf {
     path
 }
 
-fn vero(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vero"))
+fn cli(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vero"));
+    command
         .current_dir(root)
         .env_remove("VERO_NO_CACHE")
-        .args(args)
-        .output()
-        .unwrap()
+        .args(args);
+    command
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    cli(root, args).output().unwrap()
 }
 
 fn success(out: Output) {
@@ -51,10 +55,31 @@ fn pair(root: &Path, lib: &str, app: &str) -> (PathBuf, PathBuf) {
 
 fn cache_dir(root: &Path) -> PathBuf {
     let version = root.join(".vero-cache/v1");
-    let mut entries = fs::read_dir(version).unwrap();
-    let first = entries.next().unwrap().unwrap().path();
+    let mut entries = fs::read_dir(version)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.join("check.json").is_file());
+    let first = entries.next().unwrap();
     assert!(entries.next().is_none());
     first
+}
+
+fn artifacts(root: &Path) -> Vec<PathBuf> {
+    fs::read_dir(root.join(".vero-cache/v1/artifacts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+const OLD: SystemTime = SystemTime::UNIX_EPOCH;
+
+fn age(path: &Path) {
+    fs::File::open(path).unwrap().set_modified(OLD).unwrap();
+}
+
+fn mtime(path: &Path) -> SystemTime {
+    path.metadata().unwrap().modified().unwrap()
 }
 
 fn record(path: &Path) -> Value {
@@ -109,19 +134,12 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let exit_code = |out: &str| Command::new(app.join(out)).status().unwrap().code();
     build("first");
     assert_eq!(exit_code("first"), Some(17));
-    let native_record = dir.join("executable.json");
-    let first_native = record(&native_record);
-    fs::File::open(&native_record)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    let first_artifact = artifacts(&app).pop().unwrap();
+    let native_record = first_artifact.join("build.json");
+    age(&native_record);
     build("restored");
     assert_eq!(exit_code("restored"), Some(17));
-    assert_eq!(
-        native_record.metadata().unwrap().modified().unwrap(),
-        old,
-        "native cache miss"
-    );
+    assert_eq!(mtime(&native_record), OLD, "native cache miss");
 
     age_check_record();
     fs::write(&lib, lib_v1.replace("{ 17 }", "{\n    29\n}")).unwrap();
@@ -143,25 +161,17 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     );
     build("updated");
     assert_eq!(exit_code("updated"), Some(29));
-    assert_ne!(record(&native_record)["key"], first_native["key"]);
-
-    fs::write(dir.join("executable"), b"not an executable").unwrap();
+    let current = artifacts(&app);
+    assert_eq!(current.len(), 2);
+    let updated = current
+        .iter()
+        .find(|path| **path != first_artifact)
+        .unwrap();
+    fs::write(updated.join("executable"), b"not an executable").unwrap();
     build("repaired");
     assert_eq!(exit_code("repaired"), Some(29));
 
     fs::write(&check_record, "partially written JSON").unwrap();
-    success(
-        Command::new(env!("CARGO_BIN_EXE_vero"))
-            .current_dir(&app)
-            .env("VERO_NO_CACHE", "1")
-            .arg("check")
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(
-        fs::read_to_string(&check_record).unwrap(),
-        "partially written JSON"
-    );
     check();
     assert!(record(&check_record)["key"].is_string());
 
@@ -179,6 +189,238 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     assert_eq!(diagnostic["code"], "V1010");
     assert_eq!(diagnostic["message"], "expected i64, found bool");
     assert_ne!(lib_summary(&record(&deps_record))["hash"], summary["hash"]);
+    let rejected = vero(&app, &["build", "-o", "updated"]);
+    assert!(!rejected.status.success());
+    assert_eq!(
+        exit_code("updated"),
+        Some(29),
+        "failed build replaced output"
+    );
+}
+
+#[test]
+fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    for package in ["server", "storage", "checksum"] {
+        let manifest = format!("{package}/vero.toml");
+        write(
+            root,
+            &manifest,
+            &fs::read_to_string(specimen.join(&manifest)).unwrap(),
+        );
+        for entry in fs::read_dir(specimen.join(package).join("src")).unwrap() {
+            let file = entry.unwrap().path();
+            if file.extension().is_some_and(|ext| ext == "vro") {
+                write(
+                    root,
+                    file.strip_prefix(&specimen).unwrap().to_str().unwrap(),
+                    &fs::read_to_string(&file).unwrap(),
+                );
+            }
+        }
+    }
+    let server = root.join("server");
+    let execute = |path: &Path| Command::new(path).output().unwrap();
+    let build = || success(vero(root, &["build", "--manifest", "server/vero.toml"]));
+    let run = || vero(root, &["run", "--manifest", "server/vero.toml"]);
+    let default = server.join("build/bin/server");
+    let custom = root.join("nested/custom");
+
+    success(run()); // A cold run must publish something a build can restore.
+    let first = artifacts(&server);
+    assert_eq!(first.len(), 1);
+    let record = first[0].join("build.json");
+    let check_record = cache_dir(&server).join("check.json");
+    age(&record);
+    age(&check_record);
+    build();
+    success(execute(&default));
+    fs::write(&default, b"old output").unwrap();
+    build();
+    success(execute(&default));
+    success(vero(
+        root,
+        &[
+            "build",
+            "--manifest",
+            "server/vero.toml",
+            "-o",
+            "nested/custom",
+        ],
+    ));
+    success(execute(&custom));
+    success(run());
+    assert_eq!(
+        mtime(&record),
+        OLD,
+        "native build or run republished the artifact"
+    );
+    assert_eq!(
+        mtime(&check_record),
+        OLD,
+        "warm native route entered the checker"
+    );
+    assert_eq!(artifacts(&server), first);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&default, &custom, &first[0].join("executable")] {
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o755);
+        }
+    }
+
+    let codec = root.join("storage/src/codec.vro");
+    let source = fs::read_to_string(&codec).unwrap();
+    let edited = source.replacen(
+        "if key.is_empty() {",
+        "if key == \"city\" or key.is_empty() {",
+        1,
+    );
+    assert_ne!(source, edited);
+    fs::write(&codec, edited).unwrap();
+    build();
+    assert_eq!(artifacts(&server).len(), 2);
+    let updated = execute(&default);
+    assert_eq!(updated.status.code(), Some(1), "{updated:?}");
+    assert!(
+        String::from_utf8_lossy(&updated.stderr).contains("UnexpectedReply"),
+        "{updated:?}"
+    );
+    success(execute(&custom));
+
+    // A transitive link-list change must enter the linker instead of returning
+    // either prior executable (and a link failure must not replace the output).
+    let checksum = root.join("checksum/vero.toml");
+    let manifest = fs::read_to_string(&checksum).unwrap();
+    fs::write(
+        &checksum,
+        manifest.replace("\"z\"", "\"vero_cache_missing_library\""),
+    )
+    .unwrap();
+    let rejected = vero(root, &["build", "--manifest", "server/vero.toml"]);
+    assert!(!rejected.status.success());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        stderr.contains("native linker failed") && stderr.contains("vero_cache_missing_library"),
+        "{stderr}"
+    );
+    assert_eq!(artifacts(&server).len(), 2);
+    assert_eq!(execute(&default).stderr, updated.stderr);
+}
+
+#[test]
+#[cfg(unix)]
+fn no_cache_bypasses_check_build_and_runtime_caches() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(root, "main.vro", "fn main() -> i64 { 42 }\n");
+    let marker = root.join("runtime-compiled");
+    let wrapper = write(
+        root,
+        "rustc",
+        "#!/bin/sh\nif [ \"$1\" != --version ]; then : > \"$VERO_TEST_MARKER\"; fi\nexec \"$VERO_TEST_RUSTC\" \"$@\"\n",
+    );
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let build = |args: &[&str]| {
+        let mut command = cli(root, &["build", "main.vro", "-o", "app"]);
+        command
+            .args(args)
+            .env("RUSTC", &wrapper)
+            .env("VERO_TEST_MARKER", &marker)
+            .env(
+                "VERO_TEST_RUSTC",
+                std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
+            );
+        command
+    };
+    success(build(&[]).output().unwrap());
+    let entries = artifacts(root);
+    assert_eq!(entries.len(), 1);
+    let native_record = entries[0].join("build.json");
+    age(&native_record);
+    // Both bypass forms must ignore the native artifact, compile the runtime,
+    // and leave the existing check and native records untouched.
+    let check_record = cache_dir(root).join("check.json");
+    fs::write(&check_record, "partially written JSON").unwrap();
+    for (flag, env) in [(&[][..], Some("1")), (&["--no-cache"][..], None)] {
+        let bypass = |command: &mut Command| {
+            if let Some(value) = env {
+                command.env("VERO_NO_CACHE", value);
+            }
+            success(command.output().unwrap());
+        };
+        bypass(cli(root, &["check", "main.vro"]).args(flag));
+        assert_eq!(
+            fs::read_to_string(&check_record).unwrap(),
+            "partially written JSON"
+        );
+        let _ = fs::remove_file(&marker);
+        bypass(&mut build(flag));
+        assert!(marker.is_file(), "runtime compiler was not invoked");
+        assert_eq!(
+            Command::new(root.join("app")).status().unwrap().code(),
+            Some(42)
+        );
+        assert_eq!(
+            fs::read_to_string(&check_record).unwrap(),
+            "partially written JSON"
+        );
+        assert_eq!(mtime(&native_record), OLD);
+        assert_eq!(artifacts(root), entries);
+    }
+}
+
+#[test]
+fn native_artifacts_evict_the_least_recently_used_entry() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let source = write(root, "lib.vro", "pub fn value() -> i64 { 0 }\n");
+    let mut entries = Vec::new();
+    let program = |n| format!("pub fn value() -> i64 {{ {n} }}\n");
+    let build = || success(vero(root, &["build", "lib.vro", "-o", "out.a"]));
+    for n in 0..8 {
+        fs::write(&source, program(n)).unwrap();
+        build();
+        let current = artifacts(root);
+        assert_eq!(current.len(), n + 1);
+        let next = current
+            .into_iter()
+            .find(|entry| !entries.contains(entry))
+            .unwrap();
+        fs::File::open(&next)
+            .unwrap()
+            .set_modified(OLD + Duration::from_secs(n as u64))
+            .unwrap();
+        entries.push(next);
+    }
+    fs::write(&source, program(0)).unwrap();
+    let record = entries[0].join("build.json");
+    age(&record);
+    fs::remove_file(root.join("out.a")).unwrap();
+    build();
+    assert_eq!(mtime(&record), OLD, "library cache miss");
+    assert_eq!(
+        fs::read(root.join("out.a")).unwrap(),
+        fs::read(entries[0].join("library.a")).unwrap()
+    );
+    assert!(
+        mtime(&entries[0]) > OLD,
+        "cache hit did not refresh recency"
+    );
+    let rejected = vero(root, &["run", "lib.vro"]);
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("run requires an executable"));
+
+    for n in 8..10 {
+        fs::write(&source, program(n)).unwrap();
+        build();
+        assert_eq!(artifacts(root).len(), 8);
+        assert!(!entries[n - 7].exists());
+        assert!(entries[0].exists(), "recently used artifact evicted");
+    }
 }
 
 #[test]

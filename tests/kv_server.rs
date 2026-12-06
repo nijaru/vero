@@ -39,7 +39,9 @@ fn copy_dir(src: &Path, dst: &Path) {
 fn kv_server_all_packages_check_test_run_and_build() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let kv = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    let kv = root.join("specimen");
+    copy_dir(&specimen, &kv);
 
     let checksum = kv.join("checksum/vero.toml");
     let storage = kv.join("storage/vero.toml");

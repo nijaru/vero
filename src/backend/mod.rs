@@ -718,6 +718,16 @@ pub fn run(
     libraries: &[String],
     arguments: &[OsString],
 ) -> DiagnosticResult<u8> {
+    run_with_artifact(program, sources, libraries, arguments, |_| {})
+}
+
+pub fn run_with_artifact(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    arguments: &[OsString],
+    on_artifact: impl FnOnce(&Path),
+) -> DiagnosticResult<u8> {
     let entry = program.entry.ok_or_else(|| {
         Diagnostic::invalid("V0602", "run requires an executable entry module with main")
     })?;
@@ -729,6 +739,11 @@ pub fn run(
         mlir::Entry::Executable(entry),
         directory.path(),
     )?;
+    on_artifact(&executable);
+    run_artifact(&executable, arguments)
+}
+
+pub fn run_artifact(executable: &Path, arguments: &[OsString]) -> DiagnosticResult<u8> {
     let status = Command::new(executable)
         .args(arguments)
         .status()

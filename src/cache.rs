@@ -10,9 +10,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 // Bump when checked facts, cache keys, or native output semantics change.
 const COMPILER_SCHEMA_VERSION: u32 = 1;
+const NATIVE_ARTIFACT_LIMIT: usize = 8;
+static DISABLED: AtomicBool = AtomicBool::new(false);
 
 type Hashes = BTreeMap<PathBuf, String>;
 type Routes = BTreeMap<PathBuf, Option<PathBuf>>;
@@ -56,8 +60,14 @@ struct Build {
     routes: Routes,
 }
 
+/// CLI opt-out, including the runtime cache, without modifying the child environment.
+pub fn disable_for_process() {
+    DISABLED.store(true, Ordering::Relaxed);
+}
+
 pub fn enabled() -> bool {
-    std::env::var_os("VERO_NO_CACHE").as_deref() != Some(std::ffi::OsStr::new("1"))
+    !DISABLED.load(Ordering::Relaxed)
+        && std::env::var_os("VERO_NO_CACHE").as_deref() != Some(std::ffi::OsStr::new("1"))
 }
 
 fn digest(value: &impl Serialize) -> String {
@@ -68,6 +78,7 @@ pub struct Cache<'a> {
     graph: &'a PackageGraph,
     target: Target<'a>,
     directory: PathBuf,
+    artifacts: PathBuf,
     overlay: Overlay,
     files: Hashes,
     sources: Hashes,
@@ -78,18 +89,17 @@ impl<'a> Cache<'a> {
         if !enabled() {
             return None;
         }
+        let version = graph.root.parent()?.join(".vero-cache/v1");
         let mut cache = Self {
             graph,
             target,
-            directory: graph.root.parent()?.join(".vero-cache/v1"),
+            artifacts: version.join("artifacts"),
+            directory: version,
             overlay: Overlay::new(),
             files: Hashes::new(),
             sources: Hashes::new(),
         };
-        cache.directory =
-            cache
-                .directory
-                .join(cache.key(&("selection", &graph.root, &graph.selected)));
+        cache.directory = cache.directory.join(cache.selection_key());
         // Hash and parse one source snapshot. An unreadable unselected source
         // disables reuse, but must not make the normal compiler reject it.
         for file in graph
@@ -119,6 +129,10 @@ impl<'a> Cache<'a> {
             self.target.triple,
             input,
         ))
+    }
+
+    fn selection_key(&self) -> String {
+        self.key(&("selection", &self.graph.root, &self.graph.selected))
     }
 
     fn package_hashes(&self, replacements: &Hashes) -> Hashes {
@@ -326,16 +340,18 @@ impl<'a> Cache<'a> {
     }
 
     pub fn native(&self) -> Option<Native<'_>> {
-        // External link inputs are not tracked as Vero sources. Don't cache
-        // final artifacts for builds with manifest-provided libraries.
-        if self.graph.packages.values().any(|p| !p.links.is_empty()) {
-            return None;
-        }
+        // Hash all manifest link lists, including transitive ones. The subset
+        // passed to the linker is determined by the checked import graph.
+        // This does not hash the contents of the system's native libraries;
+        // use --no-cache when replacing an external link input in place.
+        let links: Vec<_> = self.graph.packages.values().map(|p| &p.links).collect();
         Some(Native {
-            directory: &self.directory,
+            directory: &self.artifacts,
             key: self.key(&(
                 "native",
+                self.selection_key(),
                 &self.sources,
+                links,
                 crate::backend::native_cache_inputs()?,
             )),
         })
@@ -346,7 +362,7 @@ impl<'a> Cache<'a> {
     }
 
     fn write<T: Serialize>(&self, name: &str, data: &T) {
-        write_record(&self.directory, name, data);
+        let _ = write_record(&self.directory, name, data);
     }
 }
 
@@ -363,15 +379,13 @@ fn read_record<T: Serialize + DeserializeOwned>(dir: &Path, name: &str) -> Optio
     .then_some(record.data)
 }
 
-fn write_record<T: Serialize>(dir: &Path, name: &str, data: &T) {
+fn write_record<T: Serialize>(dir: &Path, name: &str, data: &T) -> io::Result<()> {
     let record = Record {
         compiler_schema_version: COMPILER_SCHEMA_VERSION,
         checksum: digest(data),
         data,
     };
-    if let Ok(bytes) = serde_json::to_vec(&record) {
-        let _ = install(&dir.join(name), &bytes, None);
-    }
+    install(&dir.join(name), &serde_json::to_vec(&record)?, None)
 }
 
 fn install(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
@@ -397,33 +411,49 @@ pub struct Native<'a> {
 }
 
 impl Native<'_> {
-    fn slot(&self, executable: bool) -> (&'static str, &'static str, String) {
-        let kind = if executable { "executable" } else { "library" };
-        let (record, artifact) = if executable {
-            ("executable.json", "executable")
+    fn slot(&self, executable: bool) -> (&'static str, String) {
+        let artifact = if executable {
+            "executable"
         } else {
-            ("library.json", "library.a")
+            "library.a"
         };
-        (record, artifact, digest(&(&self.key, kind)))
+        (artifact, digest(&(&self.key, artifact)))
+    }
+
+    // Serialize publication, recency updates and eviction per manifest. Never
+    // hold the lock while compiling or running an executable.
+    fn lock(&self) -> io::Result<fs::File> {
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.directory.join(".lock"))?;
+        lock.lock()?;
+        Ok(lock)
     }
 
     pub fn restore(&self, executable: bool, output: &Path) -> bool {
-        let (record, artifact, key) = self.slot(executable);
-        let Some(record): Option<Build> = read_record(self.directory, record) else {
-            return false;
-        };
-        if record.key != key || !routes_match(&record.routes) {
-            return false;
-        }
-        let path = self.directory.join(artifact);
+        use std::io::Read;
+
         let restored = (|| -> io::Result<bool> {
-            use std::io::Read;
-            let mut file = fs::File::open(&path)?;
+            let (artifact, key) = self.slot(executable);
+            let directory = self.directory.join(&key);
+            if !directory.is_dir() {
+                return Ok(false);
+            }
+            let _lock = self.lock()?;
+            let Some(record): Option<Build> = read_record(&directory, "build.json") else {
+                return Ok(false);
+            };
+            if record.key != key || !routes_match(&record.routes) {
+                return Ok(false);
+            }
+            let mut file = fs::File::open(directory.join(artifact))?;
             let permissions = file.metadata()?.permissions();
             #[cfg(unix)]
             if executable {
                 use std::os::unix::fs::PermissionsExt;
-                if permissions.mode() & 0o100 == 0 {
+                if permissions.mode() & 0o777 != 0o755 {
                     return Ok(false);
                 }
             }
@@ -433,31 +463,76 @@ impl Native<'_> {
                 return Ok(false);
             }
             install(output, &bytes, Some(permissions))?;
+            let _ = fs::File::open(directory).and_then(|dir| dir.set_modified(SystemTime::now()));
             Ok(true)
         })();
         restored.unwrap_or(false)
     }
 
     pub fn store(&self, executable: bool, output: &Path, hir: &hir::Program) {
-        let (record, artifact, key) = self.slot(executable);
-        if let Ok(bytes) = fs::read(output)
-            && let Ok(meta) = output.metadata()
-            && install(
-                &self.directory.join(artifact),
-                &bytes,
-                Some(meta.permissions()),
-            )
-            .is_ok()
-        {
-            write_record(
-                self.directory,
-                record,
-                &Build {
-                    key,
-                    output_hash: sha256_hex(&bytes),
-                    routes: hir.import_routes.clone(),
-                },
-            );
+        let _ = self.publish(executable, output, hir);
+    }
+
+    fn publish(&self, executable: bool, output: &Path, hir: &hir::Program) -> io::Result<()> {
+        let (artifact, key) = self.slot(executable);
+        let bytes = fs::read(output)?;
+        let permissions = output.metadata()?.permissions();
+        #[cfg(unix)]
+        let permissions = if executable {
+            use std::os::unix::fs::PermissionsExt;
+            fs::Permissions::from_mode(0o755)
+        } else {
+            permissions
+        };
+        fs::create_dir_all(self.directory)?;
+        let stage = TempDir::new(self.directory)?;
+        let staged = stage.path().join(artifact);
+        fs::write(&staged, &bytes)?;
+        fs::set_permissions(staged, permissions)?;
+        write_record(
+            stage.path(),
+            "build.json",
+            &Build {
+                key: key.clone(),
+                output_hash: sha256_hex(&bytes),
+                routes: hir.import_routes.clone(),
+            },
+        )?;
+        let _lock = self.lock()?;
+        let destination = self.directory.join(key);
+        match fs::remove_dir_all(&destination) {
+            Ok(()) => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+        fs::rename(stage.path(), &destination)?;
+        let _ = fs::File::open(&destination).and_then(|dir| dir.set_modified(SystemTime::now()));
+        self.prune(&destination);
+        Ok(())
+    }
+
+    // Called with the cache lock held. Staging directories and other files
+    // aren't eviction candidates. Keep the just-published artifact even on a tie.
+    fn prune(&self, active: &Path) {
+        let Ok(entries) = fs::read_dir(self.directory) else {
+            return;
+        };
+        let mut candidates = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.as_encoded_bytes();
+            if name.len() == 64
+                && name.iter().all(u8::is_ascii_hexdigit)
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && let Ok(modified) = entry.metadata().and_then(|meta| meta.modified())
+            {
+                let path = entry.path();
+                candidates.push((path == active, modified, path));
+            }
+        }
+        candidates.sort_unstable_by(|a, b| b.cmp(a));
+        for (_, _, path) in candidates.into_iter().skip(NATIVE_ARTIFACT_LIMIT) {
+            let _ = fs::remove_dir_all(path);
         }
     }
 }

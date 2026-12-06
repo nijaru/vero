@@ -51,9 +51,10 @@ fn silent_success(output: Output) {
 #[test]
 fn fixed_page_runs_and_installs_a_native_executable() {
     let directory = temp();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = "docs/specimens/fixed-page/main.vro";
-    let binary = directory.path().join("nested/fixed-page");
+    let root = directory.path();
+    let source = "main.vro";
+    write(root, source, FIXED_PAGE);
+    let binary = root.join("nested/fixed-page");
     silent_success(output(&mut vero(root, &["run", source])));
     silent_success(output(&mut vero(
         root,
