@@ -4,14 +4,15 @@ use crate::checked::gpu::{Admission, GpuOp, GpuType};
 
 const PTR: &str = "!llvm.ptr";
 pub(super) const ARG: &str = "!llvm.struct<(ptr, ptr, i64)>";
+const ARTIFACTS: &str = "!llvm.struct<(ptr, i64, ptr, i64)>";
 pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_gpu_open(!llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_buffer(!llvm.ptr, i64, i64, !llvm.ptr, i32, !llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_download(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr) -> !llvm.ptr
-  llvm.func @__vero_gpu_submit(!llvm.ptr, i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
+  llvm.func @__vero_gpu_submit(!llvm.ptr, i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_wait(!llvm.ptr) -> i32
   llvm.func @__vero_gpu_drop(!llvm.ptr, i32)
   llvm.func @__vero_gpu_discover() -> i64
-  llvm.func @__vero_gpu_compute(i64, i32, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64) -> i32
+  llvm.func @__vero_gpu_compute(i64, i32, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, !llvm.ptr) -> i32
 "#;
 
 impl<'p> Function<'_, 'p> {
@@ -163,19 +164,20 @@ impl<'p> Function<'_, 'p> {
         let p = self.module.program;
         let kernel = &p.gpu.kernels[&id];
         let dialect = self.module.gpu_dialect.expect("native GPU target triple");
-        let shader = match super::super::shader::source(p, id, dialect) {
-            Ok(source) => source,
-            Err(error) => {
+        let source = super::super::shader::source(p, id, dialect);
+        let spirv = super::super::spirv::kernel(p, id);
+        let artifacts = match (source, spirv) {
+            (Err(error), Err(_)) => {
                 self.module.lowering_error.get_or_insert(error);
                 return Some(self.zero(&self.ty(ty)));
             }
+            (source, spirv) => self.gpu_artifacts(source.ok(), spirv.ok()),
         };
         let mut code = Vec::new();
         encode(
             kernel.requires.as_ref().unwrap_or(&Admission::Bool(true)),
             &mut code,
         );
-        let (source, source_len) = self.bytes(shader.as_bytes());
         let (admission, admission_len) = self.bytes(&code);
         let device = self.extract(&v[0], 0, PTR);
         let groups = self.extract(&v[1], 0, "!llvm.struct<(i64, i64)>");
@@ -235,8 +237,7 @@ impl<'p> Function<'_, 'p> {
                 cols,
                 slots,
                 count,
-                source,
-                source_len,
+                artifacts,
                 admission,
                 admission_len,
                 flags,
@@ -245,6 +246,23 @@ impl<'p> Function<'_, 'p> {
             PTR,
         );
         self.gpu_resource(ty, status, ptr, None)
+    }
+
+    pub(super) fn gpu_artifacts(
+        &mut self,
+        source: Option<String>,
+        spirv: Option<Vec<u32>>,
+    ) -> Value {
+        let source = source.map(|s| self.bytes(s.as_bytes()));
+        let spirv = spirv.map(|w| self.bytes(&super::super::spirv::bytes(w)));
+        let mut descriptor = self.zero(ARTIFACTS);
+        for (i, artifact) in [source, spirv].into_iter().enumerate() {
+            if let Some((ptr, len)) = artifact {
+                descriptor = self.insert(&descriptor, i * 2, &ptr);
+                descriptor = self.insert(&descriptor, i * 2 + 1, &len);
+            }
+        }
+        self.spill(&descriptor)
     }
 
     pub(super) fn drop_gpu(&mut self, addr: &Value, kind: GpuType, ty: &Type) {

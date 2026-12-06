@@ -64,27 +64,35 @@ mod tests {
         mlir::lower(&mono, &sources, entry, TRIPLE, LAYOUT).unwrap()
     }
 
-    fn sources(mlir: &str) -> Vec<String> {
+    fn artifacts(mlir: &str) -> impl Iterator<Item = Vec<u8>> {
         // Exercise target selection and the actual byte constants passed to
         // the runtime, not a separate invocation of the shader emitter.
-        mlir.lines()
-            .filter_map(|line| {
-                let (_, data) = line.split_once("llvm.mlir.global private constant @bytes_")?;
-                let (_, data) = data.split_once("(\"")?;
-                let (data, _) = data.split_once("\")")?;
-                let decoded = data
-                    .as_bytes()
+        mlir.lines().filter_map(|line| {
+            let (_, data) = line.split_once("llvm.mlir.global private constant @bytes_")?;
+            let (_, data) = data.split_once("(\"")?;
+            let (data, _) = data.split_once("\")")?;
+            Some(
+                data.as_bytes()
                     .as_chunks::<3>()
                     .0
                     .iter()
                     .map(|b| u8::from_str_radix(std::str::from_utf8(&b[1..]).unwrap(), 16).unwrap())
-                    .collect::<Vec<_>>();
-                let decoded = String::from_utf8(decoded).ok()?;
-                decoded
-                    .contains("__global__ void vero_kernel")
-                    .then_some(decoded)
-            })
-            .collect()
+                    .collect(),
+            )
+        })
+    }
+
+    fn sources(mlir: &str) -> Vec<String> {
+        let shaders: Vec<_> = artifacts(mlir)
+            .filter_map(|bytes| String::from_utf8(bytes).ok())
+            .filter(|source| source.contains("__global__ void vero_kernel"))
+            .collect();
+        let spirv = artifacts(mlir)
+            .filter(|bytes| bytes.starts_with(&[3, 2, 35, 7, 0, 3, 1, 0]))
+            .count();
+        assert_eq!(shaders.len(), spirv, "Linux must embed both artifacts");
+        assert!(mlir.contains("!llvm.struct<(ptr, i64, ptr, i64)>"));
+        shaders
     }
 
     fn syntax(dir: &Path, shaders: &[String]) {

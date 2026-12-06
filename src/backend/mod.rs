@@ -1,6 +1,7 @@
 mod cuda;
 #[cfg(test)]
 mod erasure_tests;
+mod gpu_abi;
 mod layout;
 #[cfg(test)]
 mod map_tests;
@@ -9,6 +10,7 @@ mod mlir;
 #[cfg(test)]
 mod pool_tests;
 mod shader;
+mod spirv;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
@@ -159,7 +161,9 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
         ("runtime_sync.rs", include_str!("runtime_sync.rs")),
         ("runtime_text.rs", include_str!("runtime_text.rs")),
         ("runtime_gpu.rs", include_str!("runtime_gpu.rs")),
+        ("gpu_abi.rs", include_str!("gpu_abi.rs")),
         ("runtime_cuda.rs", include_str!("runtime_cuda.rs")),
+        ("runtime_vulkan.rs", include_str!("runtime_vulkan.rs")),
         ("runtime_net.rs", include_str!("runtime_net.rs")),
         ("runtime_net/poll.rs", include_str!("runtime_net/poll.rs")),
         (

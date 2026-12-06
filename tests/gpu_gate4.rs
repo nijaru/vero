@@ -7,7 +7,19 @@ use vero::util::TempDir;
 const MAIN: &str = include_str!("../docs/specimens/gpu-transpose/main.vro");
 const KERNELS: &str = include_str!("../docs/specimens/gpu-transpose/kernels/lib.vro");
 const MANIFEST: &str = include_str!("../docs/specimens/gpu-transpose/vero.toml");
-const METAL: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+fn gpu_required() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        || std::env::var_os("VERO_TEST_VULKAN").is_some()
+}
+
+fn gpu_command(path: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(path);
+    if std::env::var_os("VERO_TEST_VULKAN").is_some() {
+        command.env("VERO_GPU_BACKEND", "vulkan");
+    }
+    command.env("VERO_VULKAN_DIAGNOSTICS", "1");
+    command
+}
 
 struct Fixture(TempDir);
 impl Fixture {
@@ -54,7 +66,7 @@ impl Fixture {
 }
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vero"))
+    gpu_command(env!("CARGO_BIN_EXE_vero"))
         .current_dir(dir)
         .env("VERO_METAL_DIAGNOSTICS", "1")
         .args(args)
@@ -106,7 +118,7 @@ fn unchanged_specimen_qualifies_and_exports_admission() {
         rendered.contains("\"requires\":{\"kind\":\"binary\""),
         "{api}"
     );
-    if METAL {
+    if gpu_required() {
         // The original program asserts every cell, including [1, 36, 121]
         // and [25, 100, 225]. Run it both directly and as its built artifact.
         ok(cli(dir.path(), &["run", "--manifest", manifest]));
@@ -114,7 +126,7 @@ fn unchanged_specimen_qualifies_and_exports_admission() {
             dir.path(),
             &["build", "--manifest", manifest, "-o", "transpose"],
         ));
-        ok(Command::new(dir.path().join("transpose")).output().unwrap());
+        ok(gpu_command(dir.path().join("transpose")).output().unwrap());
     }
 }
 
@@ -155,7 +167,7 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     ] {
         fixture.write("main.vro", &retired);
         ok(fixture.cli(&["check"]));
-        if METAL {
+        if gpu_required() {
             ok(fixture.cli(&["run"]));
         }
     }
@@ -195,7 +207,7 @@ fn shape_disjointness_sparse_coverage_and_admission_are_independent() {
     fixture.write("main.vro", &bad);
     fixture.write("kernels/lib.vro", KERNELS);
     ok(fixture.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         refused(fixture.cli(&["run"]), "Admission");
     }
 
@@ -205,7 +217,7 @@ fn shape_disjointness_sparse_coverage_and_admission_are_independent() {
         &KERNELS.replace("index < dst.len()", "index < dst.len() and index != 0"),
     );
     ok(fixture.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         refused(fixture.cli(&["run"]), "assertion failed");
         let sparse = MAIN.replace(
             "    check(host)",
@@ -255,7 +267,7 @@ fn collectives_require_uniform_participation_across_calls() {
     );
     fixture.write("kernels/lib.vro", &reconverged);
     ok(fixture.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         ok(fixture.cli(&["run"]));
     }
 
@@ -279,7 +291,7 @@ fn collectives_require_uniform_participation_across_calls() {
     );
     fixture.write("kernels/lib.vro", &crossed);
     ok(fixture.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         ok(fixture.cli(&["run"]));
     }
     fixture.write(
@@ -370,7 +382,7 @@ fn main() -> ! gpu.Error {
         "@derive(Zeroable)\npub struct Cell { v: u32 }\n",
     );
     ok(f.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         ok(f.cli(&["run"]));
     }
 }
@@ -429,7 +441,7 @@ fn main() -> ! gpu.Error {
         "",
     );
     ok(f.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         ok(f.cli(&["run"]));
     }
 }
@@ -481,7 +493,7 @@ fn main() -> ! gpu.Error {
         "",
     );
     ok(f.cli(&["check"]));
-    if METAL {
+    if gpu_required() {
         ok(f.cli(&["run"]));
     }
 }

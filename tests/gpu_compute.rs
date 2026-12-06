@@ -7,13 +7,27 @@ use vero::util::TempDir;
 fn gpu_required() -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
         || (cfg!(target_os = "linux") && std::env::var_os("VERO_TEST_CUDA").is_some())
+        || vulkan_required()
+}
+
+fn vulkan_required() -> bool {
+    std::env::var_os("VERO_TEST_VULKAN").is_some()
 }
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vero"))
+    cli_on(dir, args, vulkan_required())
+}
+
+fn cli_on(dir: &Path, args: &[&str], vulkan: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vero"));
+    if vulkan {
+        command.env("VERO_GPU_BACKEND", "vulkan");
+    }
+    command
         .current_dir(dir)
         .env("VERO_METAL_DIAGNOSTICS", "1")
         .env("VERO_CUDA_DIAGNOSTICS", "1")
+        .env("VERO_VULKAN_DIAGNOSTICS", "1")
         .args(args)
         .output()
         .unwrap()
@@ -153,6 +167,16 @@ fn main() -> ! compute.Error {
     for target in accelerators { verify(target)?; }
 }
 "#;
+
+#[test]
+fn vulkan_tracks_ieee_f64_and_transfers_aggregate_arguments() {
+    let dir = fixture(include_str!("fixtures/vulkan_checked.vro"));
+    ok(cli(dir.path(), &["check", "main.vro"]));
+    // Float64 is an optional hardware feature. Opt in on devices that have it.
+    if std::env::var_os("VERO_TEST_VULKAN_F64").is_some() {
+        ok(cli_on(dir.path(), &["run", "main.vro"], true));
+    }
+}
 
 #[test]
 fn compute_matches_cpu_on_hardware() {

@@ -143,12 +143,10 @@ impl<'p> Function<'_, 'p> {
         };
         // Some portable values exceed a device's representational ceiling
         // (e.g. f64 on Metal). Refuse placement; never execute a CPU fallback.
-        let shader =
+        let source =
             super::super::shader::compute_source(p, dialect, op, input_ty, output_ty, span);
-        let (source, source_len) = match shader {
-            Ok(shader) => self.bytes(shader.as_bytes()),
-            Err(_) => (self.zero(PTR), self.int("i64", 0)),
-        };
+        let spirv = super::super::spirv::compute(p, op, input_ty, output_ty, span);
+        let artifacts = self.gpu_artifacts(source.ok(), spirv.ok());
         let mut captures = Vec::new();
         for (arg, callback) in callbacks {
             let value = &args[arg].value;
@@ -202,8 +200,7 @@ impl<'p> Function<'_, 'p> {
                     seed.clone(),
                     slots.clone(),
                     count.clone(),
-                    source.clone(),
-                    source_len.clone(),
+                    artifacts.clone(),
                 ],
                 "i32",
             )

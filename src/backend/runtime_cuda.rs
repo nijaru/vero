@@ -61,6 +61,7 @@ macro_rules! api {
 
 api!(Driver, &[c"libcuda.so.1"], {
     init: c"cuInit"(c_uint) -> Code;
+    device_count: c"cuDeviceGetCount"(*mut c_int) -> Code;
     device: c"cuDeviceGet"(*mut c_int, c_int) -> Code;
     capability: c"cuDeviceComputeCapability"(*mut c_int, *mut c_int, c_int) -> Code;
     attribute: c"cuDeviceGetAttribute"(*mut c_int, c_int, c_int) -> Code;
@@ -163,14 +164,36 @@ unsafe impl Sync for Queue {}
 impl Queue {
     fn open() -> Result<Arc<Self>, i32> {
         let api = api()?;
+        let mut count = 0;
+        unsafe {
+            check((api.driver.init)(0), UNAVAILABLE)?;
+            check((api.driver.device_count)(&mut count), UNAVAILABLE)?;
+        }
+        for ordinal in 0..count {
+            if let Ok(queue) = Self::create(api, ordinal)
+                && queue.can_allocate()
+            {
+                return Ok(queue);
+            }
+        }
+        Err(UNAVAILABLE)
+    }
+    fn can_allocate(self: &Arc<Self>) -> bool {
+        // A context can open even when it cannot back a single allocation.
+        // Probe before choosing this backend; never switch a live device.
+        let Ok(_current) = self.current() else {
+            return false;
+        };
+        Memory::allocate(self, 1).is_ok()
+    }
+    fn create(api: &'static Api, ordinal: c_int) -> Result<Arc<Self>, i32> {
         let d = &api.driver;
         let mut device = 0;
         let mut capability = (0, 0);
         let mut context = null_mut();
         let mut limits = [0; 5];
         unsafe {
-            check((d.init)(0), UNAVAILABLE)?;
-            check((d.device)(&mut device, 0), UNAVAILABLE)?;
+            check((d.device)(&mut device, ordinal), UNAVAILABLE)?;
             check(
                 (d.capability)(&mut capability.0, &mut capability.1, device),
                 UNAVAILABLE,
@@ -428,8 +451,7 @@ fn conforms(queue: &Arc<Queue>, buffer: &Buffer, extent: i64) -> bool {
     Arc::ptr_eq(queue, &buffer.data.queue) && extent == buffer.elements
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+pub(super) unsafe fn __vero_gpu_open(status: *mut i32) -> Id {
     result(
         Queue::open().map(|queue| Device {
             queue,
@@ -439,8 +461,7 @@ extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
     )
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_gpu_buffer(
+pub(super) unsafe fn __vero_gpu_buffer(
     dev: Id,
     elements: i64,
     stride: usize,
@@ -493,8 +514,7 @@ unsafe extern "C" fn __vero_gpu_buffer(
     )
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_gpu_download(
+pub(super) unsafe fn __vero_gpu_download(
     dev: Id,
     src: Id,
     count: i64,
@@ -536,8 +556,7 @@ unsafe extern "C" fn __vero_gpu_download(
     )
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_gpu_submit(
+pub(super) unsafe fn __vero_gpu_submit(
     dev: Id,
     gx: i64,
     gy: i64,
@@ -647,14 +666,12 @@ unsafe extern "C" fn __vero_gpu_submit(
     )
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_gpu_wait(ticket: Id) -> i32 {
+pub(super) unsafe fn __vero_gpu_wait(ticket: Id) -> i32 {
     let mut ticket = unsafe { Box::from_raw(ticket.cast::<Completion>()) };
     ticket.wait().map_or_else(|error| error, |()| OK)
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_gpu_drop(value: Id, kind: i32) {
+pub(super) unsafe fn __vero_gpu_drop(value: Id, kind: i32) {
     if value.is_null() {
         return;
     }

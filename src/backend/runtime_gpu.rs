@@ -18,6 +18,10 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 type Id = *mut c_void;
 
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+#[path = "gpu_abi.rs"]
+mod gpu_abi;
+
 // Reuse the pipeline across the passes of a reduction and consecutive
 // submits of the same specialization. Tickets retain in-flight pipelines.
 #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
@@ -46,44 +50,233 @@ impl<T: Clone> ShaderCache<T> {
     }
 }
 
-// The synchronous compute placement uses the same native resource and
-// quiescence ABI as direct kernels. All output storage remains private until
-// each operation has taken its final successful completion.
-unsafe extern "C" {
-    fn __vero_gpu_open(status: *mut i32) -> Id;
-    fn __vero_gpu_buffer(
-        dev: Id,
-        len: i64,
-        stride: usize,
-        data: *const u8,
-        mode: i32,
-        status: *mut i32,
-    ) -> Id;
-    fn __vero_gpu_submit(
-        dev: Id,
-        gx: i64,
-        gy: i64,
-        rows: i64,
-        cols: i64,
-        args: *const Argument,
-        len: usize,
-        source: *const u8,
-        source_len: usize,
-        predicate: *const u8,
-        predicate_len: usize,
-        partitioned: u64,
-        status: *mut i32,
-    ) -> Id;
-    fn __vero_gpu_download(
-        dev: Id,
-        src: Id,
-        count: i64,
-        dst: *mut u8,
-        dst_len: i64,
-        status: *mut i32,
-    ) -> Id;
-    fn __vero_gpu_wait(ticket: Id) -> i32;
-    fn __vero_gpu_drop(value: Id, kind: i32);
+// Arguments and artifacts are borrowed only for admission; each backend
+// retains everything the device will need after submit returns.
+#[repr(C)]
+struct Artifacts {
+    cuda_src: *const u8, // MSL instead on Apple targets
+    cuda_len: usize,
+    spirv_bytes: *const u8,
+    spirv_len: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    #[cfg(target_os = "linux")]
+    Cuda = 1,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    Metal = 2,
+    #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+    Vulkan = 3,
+    #[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
+    Unsupported = 4,
+}
+
+macro_rules! dispatch {
+    ($backend:expr, $op:ident ($($arg:expr),* $(,)?)) => {
+        match $backend {
+            #[cfg(target_os = "linux")]
+            Backend::Cuda => cuda::$op($($arg),*),
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            Backend::Metal => metal::$op($($arg),*),
+            #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+            Backend::Vulkan => vulkan::$op($($arg),*),
+            #[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
+            Backend::Unsupported => platform::$op($($arg),*),
+        }
+    };
+}
+
+struct Handle {
+    backend: Backend,
+    raw: Id,
+}
+
+fn wrap(backend: Backend, raw: Id) -> Id {
+    if raw.is_null() {
+        return raw;
+    }
+    Box::into_raw(Box::new(Handle { backend, raw })).cast()
+}
+
+fn open_backend(backend: Backend, status: &mut i32) -> Id {
+    let raw = unsafe { dispatch!(backend, __vero_gpu_open(status)) };
+    wrap(backend, raw)
+}
+
+fn open_selected(status: &mut i32) -> Id {
+    let selection = std::env::var_os("VERO_GPU_BACKEND");
+    let selection = selection
+        .as_deref()
+        .unwrap_or_else(|| std::ffi::OsStr::new("auto"));
+    let backend = match selection.to_str() {
+        #[cfg(target_os = "linux")]
+        Some("cuda") => Backend::Cuda,
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        Some("metal") => Backend::Metal,
+        #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+        Some("vulkan") => Backend::Vulkan,
+        Some("auto") => {
+            #[cfg(target_os = "linux")]
+            {
+                let raw = open_backend(Backend::Cuda, status);
+                if !raw.is_null() {
+                    return raw;
+                }
+                Backend::Vulkan
+            }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                Backend::Metal
+            }
+            #[cfg(not(any(
+                target_os = "linux",
+                all(target_os = "macos", target_arch = "aarch64")
+            )))]
+            {
+                Backend::Unsupported
+            }
+        }
+        _ => {
+            *status = UNAVAILABLE;
+            return null_mut();
+        }
+    };
+    open_backend(backend, status)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+    open_selected(unsafe { &mut *status })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_buffer(
+    dev: Id,
+    len: i64,
+    stride: usize,
+    data: *const u8,
+    mode: i32,
+    status: *mut i32,
+) -> Id {
+    unsafe {
+        let dev = &*dev.cast::<Handle>();
+        let raw = dispatch!(
+            dev.backend,
+            __vero_gpu_buffer(dev.raw, len, stride, data, mode, status)
+        );
+        wrap(dev.backend, raw)
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_download(
+    dev: Id,
+    src: Id,
+    count: i64,
+    dst: *mut u8,
+    dst_len: i64,
+    status: *mut i32,
+) -> Id {
+    unsafe {
+        let dev = &*dev.cast::<Handle>();
+        let src = &*src.cast::<Handle>();
+        if dev.backend != src.backend {
+            *status = ADMISSION;
+            return null_mut();
+        }
+        let raw = dispatch!(
+            dev.backend,
+            __vero_gpu_download(dev.raw, src.raw, count, dst, dst_len, status)
+        );
+        wrap(dev.backend, raw)
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_submit(
+    dev: Id,
+    gx: i64,
+    gy: i64,
+    rows: i64,
+    cols: i64,
+    args: *const Argument,
+    count: usize,
+    artifacts: *const Artifacts,
+    predicate: *const u8,
+    predicate_len: usize,
+    partitioned: u64,
+    status: *mut i32,
+) -> Id {
+    unsafe {
+        let dev = &*dev.cast::<Handle>();
+        let artifacts = &*artifacts;
+        let (source, source_len) = match dev.backend {
+            #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+            Backend::Vulkan => (artifacts.spirv_bytes, artifacts.spirv_len),
+            _ => (artifacts.cuda_src, artifacts.cuda_len),
+        };
+        if source_len == 0 || count > 30 {
+            *status = ADMISSION;
+            return null_mut();
+        }
+        let mut raw_args = [Argument {
+            buffer: null_mut(),
+            scalar: null(),
+            extent: 0,
+        }; 30];
+        for (raw, arg) in raw_args
+            .iter_mut()
+            .zip(std::slice::from_raw_parts(args, count))
+        {
+            *raw = *arg;
+            if !arg.buffer.is_null() {
+                let buffer = &*arg.buffer.cast::<Handle>();
+                if dev.backend != buffer.backend {
+                    *status = ADMISSION;
+                    return null_mut();
+                }
+                raw.buffer = buffer.raw;
+            }
+        }
+        let raw = dispatch!(
+            dev.backend,
+            __vero_gpu_submit(
+                dev.raw,
+                gx,
+                gy,
+                rows,
+                cols,
+                raw_args.as_ptr(),
+                count,
+                source,
+                source_len,
+                predicate,
+                predicate_len,
+                partitioned,
+                status
+            )
+        );
+        wrap(dev.backend, raw)
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_wait(value: Id) -> i32 {
+    unsafe {
+        let value = Box::from_raw(value.cast::<Handle>());
+        dispatch!(value.backend, __vero_gpu_wait(value.raw))
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_drop(value: Id, kind: i32) {
+    if !value.is_null() {
+        unsafe {
+            let value = Box::from_raw(value.cast::<Handle>());
+            dispatch!(value.backend, __vero_gpu_drop(value.raw, kind));
+        }
+    }
 }
 
 struct Resource(Id, i32);
@@ -97,17 +290,15 @@ fn status(code: i32) -> Result<(), i32> {
     if code == OK { Ok(()) } else { Err(code) }
 }
 
-fn open() -> Result<Resource, i32> {
-    let mut code = UNAVAILABLE;
-    let handle = unsafe { __vero_gpu_open(&mut code) };
-    status(code)?;
-    Ok(Resource(handle, 0))
-}
-
-const DEFAULT_GPU: u64 = 1;
 #[unsafe(no_mangle)]
 extern "C" fn __vero_gpu_discover() -> u64 {
-    if open().is_ok() { DEFAULT_GPU } else { 0 }
+    let mut code = UNAVAILABLE;
+    let handle = open_selected(&mut code);
+    if handle.is_null() {
+        return 0;
+    }
+    let resource = Resource(handle, 0);
+    unsafe { (*resource.0.cast::<Handle>()).backend as u64 }
 }
 
 #[derive(Clone, Copy)]
@@ -131,14 +322,24 @@ unsafe extern "C" fn __vero_gpu_compute(
     seed: *const u8,
     captures: *const Argument,
     capture_count: usize,
-    source: *const u8,
-    source_len: usize,
+    artifacts: *const Artifacts,
 ) -> i32 {
-    if selector != DEFAULT_GPU {
-        return ComputeStatus::Unavailable as i32;
-    }
+    let backend = match selector {
+        #[cfg(target_os = "linux")]
+        1 => Backend::Cuda,
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        2 => Backend::Metal,
+        #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+        3 => Backend::Vulkan,
+        #[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
+        4 => Backend::Unsupported,
+        _ => return ComputeStatus::Unavailable as i32,
+    };
     let run = || -> Result<(), i32> {
-        let dev = open()?;
+        let mut code = UNAVAILABLE;
+        let handle = open_backend(backend, &mut code);
+        status(code)?;
+        let dev = Resource(handle, 0);
         if kind == 1 && len == 0 {
             unsafe {
                 std::ptr::copy_nonoverlapping(seed, output, output_stride);
@@ -155,7 +356,7 @@ unsafe extern "C" fn __vero_gpu_compute(
             return Ok(());
         }
         let max_captures = if kind == 1 { 24 } else { 28 };
-        if source_len == 0 || capture_count > max_captures {
+        if capture_count > max_captures {
             return Err(ADMISSION);
         }
         let captures = unsafe { std::slice::from_raw_parts(captures, capture_count) };
@@ -175,6 +376,11 @@ unsafe extern "C" fn __vero_gpu_compute(
         let result = make(out_len, output_stride, null(), 0)?;
         // Lengths are nonnegative; round in unsigned arithmetic without overflow.
         let ceil = |n: i64, d: i64| (n as u64).div_ceil(d as u64) as i64;
+        let width = match backend {
+            #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+            Backend::Vulkan => i64::from(gpu_abi::VULKAN_COMPUTE_WIDTH),
+            _ => 256,
+        };
         let submit = |jobs: i64, chunk: i64, args: &[Argument]| {
             const ALWAYS: [u8; 9] = [0, 1, 0, 0, 0, 0, 0, 0, 0];
             let gx = ceil(jobs, chunk).min(65535);
@@ -185,11 +391,10 @@ unsafe extern "C" fn __vero_gpu_compute(
                     gx,
                     1,
                     1,
-                    256,
+                    width,
                     args.as_ptr(),
                     args.len(),
-                    source,
-                    source_len,
+                    artifacts,
                     ALWAYS.as_ptr(),
                     ALWAYS.len(),
                     0,
@@ -245,7 +450,7 @@ unsafe extern "C" fn __vero_gpu_compute(
                     scalar(seed, output_stride as i64),
                 ]);
                 args[6..6 + captures.len()].copy_from_slice(captures);
-                submit(pairs, 256, &args[..6 + captures.len()])?;
+                submit(pairs, width, &args[..6 + captures.len()])?;
                 if last {
                     break;
                 }
@@ -261,7 +466,7 @@ unsafe extern "C" fn __vero_gpu_compute(
             args[2..2 + captures.len()].copy_from_slice(captures);
             submit(
                 len,
-                if kind == 2 { 2048 } else { 256 },
+                if kind == 2 { 2048 } else { width },
                 &args[..2 + captures.len()],
             )?;
         }
@@ -280,7 +485,7 @@ unsafe extern "C" fn __vero_gpu_compute(
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod platform {
+mod metal {
     use super::{ADMISSION, ALLOCATION, Argument, EXECUTION, Id, OK, ShaderCache, evaluate};
     use std::ffi::{CStr, c_char};
     use std::ptr::{null, null_mut};
@@ -398,8 +603,7 @@ mod platform {
         }
     }
 
-    #[unsafe(no_mangle)]
-    extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+    pub(super) unsafe fn __vero_gpu_open(status: *mut i32) -> Id {
         let _pool = Pool::enter();
         result(
             (|| unsafe {
@@ -444,8 +648,7 @@ mod platform {
         }
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_buffer(
+    pub(super) unsafe fn __vero_gpu_buffer(
         dev: Id,
         elements: i64,
         stride: usize,
@@ -492,8 +695,7 @@ mod platform {
         dev.queue.get() == buffer.queue.get() && extent == buffer.elements
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_download(
+    pub(super) unsafe fn __vero_gpu_download(
         dev: Id,
         src: Id,
         count: i64,
@@ -555,8 +757,7 @@ mod platform {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_submit(
+    pub(super) unsafe fn __vero_gpu_submit(
         dev: Id,
         gx: i64,
         gy: i64,
@@ -723,14 +924,12 @@ mod platform {
         ADMISSION
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_wait(value: Id) -> i32 {
+    pub(super) unsafe fn __vero_gpu_wait(value: Id) -> i32 {
         let mut ticket = unsafe { Box::from_raw(value.cast::<Completion>()) };
         ticket.wait()
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_drop(value: Id, kind: i32) {
+    pub(super) unsafe fn __vero_gpu_drop(value: Id, kind: i32) {
         if value.is_null() {
             return;
         }
@@ -806,7 +1005,11 @@ fn evaluate(
 
 #[cfg(target_os = "linux")]
 #[path = "runtime_cuda.rs"]
-mod platform;
+mod cuda;
+
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+#[path = "runtime_vulkan.rs"]
+mod vulkan;
 
 #[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
 mod platform {
@@ -818,12 +1021,10 @@ mod platform {
         unsafe { *status = super::UNAVAILABLE };
         std::ptr::null_mut()
     }
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_open(status: *mut i32) -> Id {
+    pub(super) unsafe fn __vero_gpu_open(status: *mut i32) -> Id {
         unsafe { unavailable(status) }
     }
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_buffer(
+    pub(super) unsafe fn __vero_gpu_buffer(
         _: Id,
         _: i64,
         _: usize,
@@ -833,8 +1034,7 @@ mod platform {
     ) -> Id {
         unsafe { unavailable(status) }
     }
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_download(
+    pub(super) unsafe fn __vero_gpu_download(
         _: Id,
         _: Id,
         _: i64,
@@ -844,8 +1044,7 @@ mod platform {
     ) -> Id {
         unsafe { unavailable(status) }
     }
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_gpu_submit(
+    pub(super) unsafe fn __vero_gpu_submit(
         _: Id,
         _: i64,
         _: i64,
@@ -862,10 +1061,8 @@ mod platform {
     ) -> Id {
         unsafe { unavailable(status) }
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn __vero_gpu_wait(_: Id) -> i32 {
+    pub(super) unsafe fn __vero_gpu_wait(_: Id) -> i32 {
         super::UNAVAILABLE
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn __vero_gpu_drop(_: Id, _: i32) {}
+    pub(super) unsafe fn __vero_gpu_drop(_: Id, _: i32) {}
 }
