@@ -316,6 +316,14 @@ fn declaration(
                 "signature": format!("pub struct {name}{generic}"),
                 "view": view, "copy": false, "fields": []})
         }
+        Declaration::Pool(kind) => {
+            let view = kind == PoolKind::PoolView;
+            let ty = Type::pool(kind, Type::Param(0));
+            let qualifier = if view { "view " } else { "" };
+            json!({"kind": "struct", "name": name, "public": true,
+                "signature": format!("pub {qualifier}struct {name}[T]"),
+                "view": view, "copy": ty.is_copy(program), "debug": ty.is_debug(program), "fields": []})
+        }
         Declaration::Map => {
             let constructor = program
                 .functions

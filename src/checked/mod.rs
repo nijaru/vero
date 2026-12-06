@@ -56,6 +56,7 @@ ids!(
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Builtins {
+    pub pool_error_enum: EnumId,
     pub copy_trait: TraitId,
     pub clone_trait: TraitId,
     pub equal_trait: TraitId,
@@ -109,6 +110,7 @@ pub enum Declaration {
     ArenaVal,
     List,
     Map,
+    Pool(PoolKind),
     Table(TableKind),
     Struct(StructId),
     Enum(EnumId),
@@ -586,11 +588,28 @@ pub enum CallTarget {
     Builtin(BuiltinOp),
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum PoolKind {
+    Pool,
+    Id,
+    PoolView,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PoolOp {
+    New,
+    TryInsert,
+    Get,
+    Project,
+    Remove,
+}
+
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
     Arena(ArenaOp),
     List(ListOp),
     Map(MapOp, Option<MapDispatch>),
+    Pool(PoolOp),
     Table(TableOp),
     Hash(HashPlan),
     HasherWrite,

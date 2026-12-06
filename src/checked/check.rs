@@ -1040,6 +1040,7 @@ mod arena;
 mod container;
 mod list;
 mod map;
+mod pool;
 mod table;
 impl Checker<'_> {
     fn register_builtins(&mut self) {
@@ -1460,7 +1461,9 @@ impl Checker<'_> {
         let each_take_trait = traversal("EachTake", "each_take", Take, Take);
 
         let (hash_trait, hasher_trait, allocation_error_enum) = self.register_hash(equal_trait);
+        let pool_error_enum = self.register_pool_error();
         self.checked.builtins = Builtins {
+            pool_error_enum,
             copy_trait,
             clone_trait,
             equal_trait,
@@ -1481,6 +1484,7 @@ impl Checker<'_> {
             io_error_enum,
         };
         self.register_map();
+        self.register_pool();
         self.register_arena();
         self.register_list();
         self.register_search_defaults();
@@ -1710,6 +1714,7 @@ impl Checker<'_> {
             ["mem", "AllocationError"] | ["AllocationError"] => {
                 Some(Declaration::Enum(b.allocation_error_enum))
             }
+            ["mem", name] => pool::pool_declaration(name, b),
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
             ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
             ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
@@ -1732,7 +1737,7 @@ impl Checker<'_> {
             "EachStream" => Declaration::Trait(b.each_stream_trait),
             "EachMut" => Declaration::Trait(b.each_mut_trait),
             "EachTake" => Declaration::Trait(b.each_take_trait),
-            _ => return Self::table_declaration(name),
+            _ => return Self::table_declaration(name).or_else(|| pool::pool_declaration(name, b)),
         })
     }
 
@@ -2264,6 +2269,15 @@ impl Checker<'_> {
                                 Type::ArenaVal(Box::new(elem))
                             }
                         }
+                        Declaration::Pool(kind) => {
+                            let ty = pool::pool_type(
+                                kind,
+                                self.resolve_type_args(args, env, span)?,
+                                span,
+                            )?;
+                            self.check_view_storage(&ty, env, span)?;
+                            ty
+                        }
                         Declaration::Map => {
                             let [key, value] = self
                                 .resolve_type_args(args, env, span)?
@@ -2505,6 +2519,10 @@ impl Checker<'_> {
                         span,
                     )?;
                     (vec![(**elem).clone()], None)
+                }
+                Type::Pool(PoolKind::Pool, elem) => {
+                    self.check_pool_item(&elem, env, span)?;
+                    (vec![*elem], None)
                 }
                 Type::Map { key, value } => {
                     if self.validate_bounds {

@@ -1,7 +1,7 @@
 //! Drop glue for concrete storage. Local and temporary flags record ownership,
 //! not bits in the value's representation.
 
-use super::{Function, Module, Span, Type, UNIT, Value, layout};
+use super::{Function, Module, PoolKind, Span, Type, UNIT, Value, layout};
 use crate::checked::{
     CheckedExpr, CheckedExprKind, CheckedPattern, CheckedPatternKind, LocalId, TableKind,
 };
@@ -24,6 +24,7 @@ impl Module<'_> {
             || match ty {
                 Type::Map { .. }
                 | Type::Table(TableKind::Owned, _)
+                | Type::Pool(PoolKind::Pool, _)
                 | Type::List(_)
                 | Type::Arena => true,
                 Type::ArenaVal(elem) => self.drop_id(elem).is_some(),
@@ -70,6 +71,7 @@ impl Module<'_> {
             match &ty {
                 Type::Map { key, value } => emit.drop_map(&arg, key, value),
                 Type::Table(TableKind::Owned, row) => emit.drop_table(&arg, &ty, row),
+                Type::Pool(PoolKind::Pool, elem) => emit.drop_pool(&arg, elem),
                 Type::Arena => emit.drop_arena(&arg),
                 Type::ArenaVal(elem) => emit.drop_arena_value(&arg, elem),
                 Type::List(elem) => emit.drop_list(&arg, elem),

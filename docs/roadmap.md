@@ -162,10 +162,31 @@ those routes are available.
   colliding custom `Hash` keys, tombstone saturation, injected allocation
   refusal preserving unaccepted `(AllocationError, K, V)` owners, and exact
   single-free ownership traces with direct `Hash`/`Equal` specialization.
-- Slice 2 (Gates 1 and 2) is qualified natively on macOS arm64. Slice 3
-  (`Arena`/`ArenaVal`, `Pool`/`Id`, `Table`) and Slice 4 (hosted tasks,
-  regional footprints, Gate 3, `File.lines()`, and the full streaming
-  processor) are ahead.
+- [SoA Table regressions](../tests/table.rs) and
+  [rollback probes](../src/backend/table_tests.rs) qualify `Table[T]`,
+  `TableSpan[T]`, and `MutTableSpan[T]` with per-field columnar buffers,
+  `push`/`try_push`/`pop`/`len`/`is_empty`/`span`/`span_mut`, zero-width
+  columns with no heap allocation, partial-growth rollback preserving owners,
+  disjoint column projection loans, and cross-module column visibility.
+- [Arena and List regressions](../tests/arena_list.rs) and
+  [cleanup ledger probes](../src/backend/container_tests.rs) qualify scoped
+  `Arena`, `ArenaVal[T]` (lifetime-only shared reclamation loans, field
+  projection, custom `Drop` retention across reset, and refusal returning
+  `(AllocationError, T)`), and growable `List[T]` (`new`, `push`, `try_push`,
+  `pop`, `len`, `span`, `span_mut`, indexing, and `Each`/`EachMut`/`EachTake`
+  traversal).
+- [Pool, Id, and request-arena regressions](../tests/pool.rs) and
+  [allocation-refusal probes](../src/backend/pool_tests.rs) qualify `Pool[T]`,
+  32-bit `Id[T]` (10-bit monotonic non-recycling pool identity, 8-bit
+  non-wrapping generation with slot retirement, 14-bit index, `Copy`/`Clone`/
+  `Equal`/`Hash`/`Debug` independent of `T`), read-only `PoolView[T]`,
+  `PoolError`, `try_insert`/`get`/`inspect`/`entry`/`remove`, and the full
+  [request-arena specimen](specimens/request-arena/main.vro) (including its
+  early-reset rejection control) across `check`, `run`, and `build`.
+- Slices 1, 2 (Gates 1 and 2), and 3 (`Arena`/`ArenaVal`, `List`, `Pool`/`Id`,
+  `Table`, and `request-arena`) are qualified natively on macOS arm64. Slice 4
+  (hosted tasks, regional footprints, Gate 3, `File.lines()`, and the full
+  streaming processor) is ahead.
 
 ### Tooling and incremental builds
 

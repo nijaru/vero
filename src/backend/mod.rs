@@ -3,6 +3,8 @@ mod layout;
 mod map_tests;
 mod mlir;
 #[cfg(test)]
+mod pool_tests;
+#[cfg(test)]
 mod table_tests;
 
 use crate::checked::CheckedProgram;

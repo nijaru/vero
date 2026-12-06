@@ -2,6 +2,17 @@
 
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+// Id's high 10 bits identify the pool. Zero is reserved for a pool that
+// could not obtain an identity; even dropping a pool cannot recycle one.
+#[unsafe(no_mangle)]
+pub extern "C" fn __vero_pool_next_id() -> u32 {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    const MAX: u32 = (1 << 10) - 1;
+    LAST.fetch_update(Relaxed, Relaxed, |last| (last < MAX).then_some(last + 1))
+        .map_or(0, |last| last + 1)
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_alloc_zeroed(size: usize, align: usize) -> *mut u8 {

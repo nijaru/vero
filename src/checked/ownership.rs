@@ -858,7 +858,13 @@ impl<'a> Builder<'a> {
                     expr.ty,
                     Type::Table(TableKind::Shared | TableKind::Exclusive, _)
                 ) || (column.is_none()
-                    && matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str)),
+                    && matches!(
+                        expr.ty,
+                        Type::Span(_)
+                            | Type::MutSpan(_)
+                            | Type::Str
+                            | Type::Pool(PoolKind::PoolView, _)
+                    )),
                 lifetime_only: expr.ty == Type::Arena && acquisition == Acquisition::Read,
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
@@ -1008,8 +1014,15 @@ impl<'a> Builder<'a> {
                 self.acquire(expr, expr.acquisition.unwrap_or(Acquisition::Read), true);
             }
             Project(source, projection) => {
-                self.expr(source);
-                self.extend_temporary(source);
+                if matches!(projection, Projection::Index(_)) && source.projects_through_pool_view()
+                {
+                    // Lowering keeps the field address, not a copy of its array,
+                    // while evaluating the index. Preserve the backing over it.
+                    self.acquire(source, Acquisition::Read, true);
+                } else {
+                    self.expr(source);
+                    self.extend_temporary(source);
+                }
                 let part = self.part(projection);
                 if matches!(part, Part::Index(_)) {
                     self.emit(Event::ReadIndex {
@@ -1539,7 +1552,8 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
         | Type::AssocProj { .. }
         | Type::Callable(_)
         | Type::Opaque(..)
-        | Type::Table(TableKind::Owned, _) => true,
+        | Type::Table(TableKind::Owned, _)
+        | Type::Pool(PoolKind::Pool, _) => true,
         Type::Struct(id, args) => program.structs[id.0]
             .fields
             .iter()

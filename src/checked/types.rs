@@ -1,6 +1,6 @@
 use super::{
-    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, StructId, TableKind,
-    TraitId, VariantPayload,
+    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, PoolKind, StructId,
+    TableKind, TraitId, VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -34,6 +34,7 @@ pub enum Type {
         key: Box<Type>,
         value: Box<Type>,
     },
+    Pool(PoolKind, Box<Type>),
     /// Private native accumulator used when specializing Map's Hash calls.
     NativeHasher,
     Range(Box<Type>),
@@ -249,6 +250,7 @@ impl Type {
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
+            Self::Pool(kind, elem) => Self::pool(*kind, map(elem)),
             Self::Map { key, value } => Self::Map {
                 key: Box::new(map(key)),
                 value: Box::new(map(value)),
@@ -296,6 +298,7 @@ impl Type {
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
+            Self::Pool(kind, elem) => Self::pool(*kind, elem.substitute(args)),
             Self::Map { key, value } => Self::map(key.substitute(args), value.substitute(args)),
             Self::Result { ok, err } => Self::Result {
                 ok: Box::new(ok.substitute(args)),
@@ -350,6 +353,7 @@ impl Type {
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
+            Self::Pool(kind, elem) => Self::pool(*kind, elem.shift_params(offset)),
             Self::Map { key, value } => {
                 Self::map(key.shift_params(offset), value.shift_params(offset))
             }
@@ -403,7 +407,8 @@ impl Type {
             | Self::List(elem)
             | Self::Range(elem)
             | Self::Option(elem)
-            | Self::Table(_, elem) => elem.contains_param(idx),
+            | Self::Table(_, elem)
+            | Self::Pool(_, elem) => elem.contains_param(idx),
             Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
@@ -431,7 +436,8 @@ impl Type {
             | Self::List(elem)
             | Self::Range(elem)
             | Self::Option(elem)
-            | Self::Table(_, elem) => elem.has_generic(),
+            | Self::Table(_, elem)
+            | Self::Pool(_, elem) => elem.has_generic(),
             Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
@@ -472,6 +478,7 @@ impl Type {
             }
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
+            Self::Pool(kind, elem) => Self::pool(*kind, normalize(elem)),
             Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
             Self::Result { ok, err } => Self::Result {
@@ -618,7 +625,11 @@ impl Type {
     ) -> bool {
         let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
         match self.normalize(program, env) {
-            Self::Str | Self::Span(_) | Self::MutSpan(_) | Self::ArenaVal(_) => true,
+            Self::Str
+            | Self::Span(_)
+            | Self::MutSpan(_)
+            | Self::ArenaVal(_)
+            | Self::Pool(PoolKind::PoolView, _) => true,
             Self::Table(kind, _) => kind != TableKind::Owned,
             Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
@@ -747,6 +758,7 @@ impl Type {
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
+            Self::Pool(kind, elem) => format!("{kind:?}[{}]", name(elem)),
             Self::NativeHasher => "<native hasher>".into(),
             Self::Range(elem) => format!("Range[{}]", name(elem)),
             Self::Option(elem) => format!("Option[{}]", name(elem)),
@@ -844,6 +856,10 @@ impl Type {
         }
     }
 
+    pub fn pool(kind: PoolKind, elem: Self) -> Self {
+        Self::Pool(kind, Box::new(elem))
+    }
+
     pub fn map(key: Self, value: Self) -> Self {
         Self::Map {
             key: Box::new(key),
@@ -858,7 +874,9 @@ impl Type {
         index: usize,
     ) -> Type {
         match self.normalize(program, env) {
-            Self::ArenaVal(elem) => elem.project_field(program, env, index),
+            Self::ArenaVal(elem) | Self::Pool(PoolKind::PoolView, elem) => {
+                elem.project_field(program, env, index)
+            }
             Self::Struct(id, args) => program.structs[id.0].fields[index]
                 .ty
                 .substitute_and_normalize(program, env, &args),
@@ -1018,6 +1036,21 @@ fn implements_trait_depth(
         && [b.copy_trait, b.clone_trait].contains(&target.trait_id)
     {
         return kind == TableKind::Shared && target.args.is_empty();
+    }
+    if let Type::Pool(kind, _) = ty {
+        return target.args.is_empty()
+            && match kind {
+                PoolKind::Pool => false,
+                PoolKind::PoolView => target.trait_id == b.copy_trait,
+                PoolKind::Id => [
+                    b.copy_trait,
+                    b.clone_trait,
+                    b.equal_trait,
+                    b.hash_trait,
+                    b.debug_trait,
+                ]
+                .contains(&target.trait_id),
+            };
     }
     if target.args.is_empty()
         && !matches!(
@@ -1396,6 +1429,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
             },
         ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
+        (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
         }
@@ -1483,7 +1517,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::List(elem)
         | Type::Range(elem)
         | Type::Option(elem)
-        | Type::Table(_, elem) => occurs(var, &elem, env),
+        | Type::Table(_, elem)
+        | Type::Pool(_, elem) => occurs(var, &elem, env),
         Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
@@ -1530,6 +1565,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
             unify_two(&oa, &ob, env) && unify_two(&ea, &eb, env)
         }
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_two(&a, &b, env),
+        (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_two(&a, &b, env) && unify_two(&av, &bv, env)
         }

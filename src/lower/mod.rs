@@ -11,7 +11,8 @@ use crate::checked::{
     CheckedField, CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
     CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
     CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, GenericParams, LoanProjection, LocalId,
-    LoopId, OriginSet, ParamIntent, Projection, StructId, TraitId, Type, VariantId, VariantPayload,
+    LoopId, OriginSet, ParamIntent, PoolKind, Projection, StructId, TraitId, Type, VariantId,
+    VariantPayload,
 };
 use crate::diag::{DiagClass, Diagnostic, FileId, Result, Span};
 use std::collections::BTreeMap;
@@ -149,7 +150,8 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::ArenaVal(elem)
             | Type::List(elem)
             | Type::Range(elem)
-            | Type::Option(elem) => pending.push(elem),
+            | Type::Option(elem)
+            | Type::Pool(_, elem) => pending.push(elem),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
             Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
@@ -276,6 +278,10 @@ impl Specializer<'_> {
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
             Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),
+            // The checked token parameter is phantom. Erase it only after
+            // type/trait dispatch, without specializing the payload's layout.
+            Type::Pool(PoolKind::Id, _) => Type::U32,
+            Type::Pool(kind, elem) => Type::pool(*kind, self.mono_type(elem)),
             Type::Map { key, value } => Type::map(self.mono_type(key), self.mono_type(value)),
             Type::Tuple(types) => Type::Tuple(types.iter().map(|t| self.mono_type(t)).collect()),
             Type::Struct(id, args) => {
@@ -1378,7 +1384,8 @@ impl Specializer<'_> {
             | Type::U16
             | Type::U32
             | Type::U64
-            | Type::Str => {
+            | Type::Str
+            | Type::Pool(PoolKind::Id, _) => {
                 let a = self.synth_local_place(LocalId(0), mono_ty.clone());
                 let b = self.synth_local_place(LocalId(1), mono_ty.clone());
                 self.synth_node(

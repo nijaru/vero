@@ -8,6 +8,7 @@ mod hash;
 mod list;
 mod map;
 mod numeric;
+mod pool;
 mod table;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
@@ -15,8 +16,8 @@ use crate::checked::{
     Acquisition, BinaryOp, CallTarget, CheckedArgument, CheckedArm, CheckedBlock, CheckedCondition,
     CheckedExpr, CheckedExprKind as Expr, CheckedLocal, CheckedLoopHead, CheckedParam,
     CheckedPattern, CheckedPatternKind as Pattern, CheckedPlace, CheckedProgram, CheckedStmt,
-    CleanupStep, Constant, DeferId, Exit, ExprId, FnId, LoopId, ParamIntent, Projection, Type,
-    UnaryOp, VariantId,
+    CleanupStep, Constant, DeferId, Exit, ExprId, FnId, LoopId, ParamIntent, PoolKind, Projection,
+    Type, UnaryOp, VariantId,
 };
 use crate::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use crate::lower::NativeProgram;
@@ -52,6 +53,7 @@ pub(super) fn lower(
         alloc_zeroed: false,
         table_zst: false,
         arena_runtime: false,
+        uses_pool_identity: false,
     };
     for (index, function) in program.functions.iter().enumerate() {
         if function.accessor.is_some() {
@@ -116,6 +118,9 @@ pub(super) fn lower(
     if module.alloc_zeroed {
         text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
     }
+    if module.uses_pool_identity {
+        text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
+    }
     if module.table_zst {
         text.push_str(
             "  llvm.mlir.global private @table_zst(0 : i64) {alignment = 8 : i64} : i64\n",
@@ -152,6 +157,7 @@ struct Module<'p> {
     alloc_zeroed: bool,
     table_zst: bool,
     arena_runtime: bool,
+    uses_pool_identity: bool,
 }
 
 #[derive(Clone)]
@@ -235,6 +241,7 @@ fn indirect(param: &CheckedParam) -> bool {
                     | Type::Result { .. }
                     | Type::Map { .. }
                     | Type::Table(crate::checked::TableKind::Owned, _)
+                    | Type::Pool(PoolKind::Pool, _)
                     | Type::List(_)
                     | Type::Arena
             ))
@@ -707,7 +714,9 @@ impl<'m, 'p> Function<'m, 'p> {
         span: Span,
     ) -> Option<(Value, &'p Type)> {
         let (ptr, ty) = match ty {
-            Type::ArenaVal(elem) if matches!(projection, Projection::Field(_)) => {
+            Type::ArenaVal(elem) | Type::Pool(PoolKind::PoolView, elem)
+                if matches!(projection, Projection::Field(_)) =>
+            {
                 (self.load(&ptr, "!llvm.ptr"), elem.as_ref())
             }
             _ => (ptr, ty),

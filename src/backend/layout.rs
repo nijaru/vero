@@ -1,9 +1,10 @@
 //! Native 64-bit storage for the already resolved checked types.
 
-use crate::checked::{CheckedProgram, TableKind, Type, VariantId, VariantPayload};
+use crate::checked::{CheckedProgram, PoolKind, TableKind, Type, VariantId, VariantPayload};
 
 pub(super) const UNIT: &str = "!llvm.struct<()>";
 pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
+pub(super) const POOL: &str = "!llvm.struct<(ptr, i32, i32, i32, i32)>";
 pub(super) const ARENA: &str = "!llvm.struct<(ptr)>";
 pub(super) const LIST: &str = "!llvm.struct<(ptr, i64, i64)>";
 pub(super) const MAP: &str = "!llvm.struct<(ptr, i64, i64)>";
@@ -57,7 +58,9 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::Bool => Layout::new("i1", 1, 1),
         Type::I8 | Type::U8 => Layout::new("i8", 1, 1),
         Type::I16 | Type::U16 => Layout::new("i16", 2, 2),
-        Type::I32 | Type::U32 => Layout::new("i32", 4, 4),
+        Type::I32 | Type::U32 | Type::Pool(PoolKind::Id, _) => Layout::new("i32", 4, 4),
+        Type::Pool(PoolKind::PoolView, _) => Layout::new("!llvm.ptr", 8, 8),
+        Type::Pool(PoolKind::Pool, _) => Layout::new(POOL, 24, 8),
         Type::Int | Type::UInt | Type::I64 | Type::U64 | Type::NativeHasher => {
             Layout::new("i64", 8, 8)
         }

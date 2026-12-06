@@ -436,6 +436,12 @@ impl Body<'_, '_> {
 
     fn check_project_move(&self, expr: &CheckedExpr) -> Result<()> {
         let mut ancestor = expr;
+        if expr.projects_through_pool_view() {
+            return Err(
+                Diagnostic::invalid("V1002", "cannot move out of a read-only PoolView")
+                    .at(expr.span),
+            );
+        }
         while let C::Project(base, _) = &ancestor.kind {
             if matches!(base.ty, Type::ArenaVal(_))
                 || ownership::may_have_custom_drop(self.program(), &self.env.generics, &base.ty)
@@ -448,6 +454,7 @@ impl Body<'_, '_> {
     }
 
     fn writable_expr(&self, expr: &CheckedExpr) -> Result<()> {
+        super::pool::reject_pool_view_write(expr)?;
         match &expr.kind {
             C::Place(place) => self.writable(place),
             C::Project(base, Projection::Index(_)) => {
@@ -614,6 +621,7 @@ impl Body<'_, '_> {
                 }
                 StmtKind::Assign { op, place, value } => {
                     let mut destination = self.expr_with_access(place, None, true)?;
+                    super::pool::reject_pool_view_write(&destination)?;
                     if Self::column_acquisition(&destination).is_some() {
                         return Err(invalid(
                             place.span,
@@ -1648,12 +1656,15 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
         self.expect(span, &ty, expected)?;
+        // A PoolView field is reached through the view's pointer, not a
+        // subplace of its local descriptor.
+        let indirect = matches!(base.ty, Type::Pool(PoolKind::PoolView, _));
         let kind = match base {
             CheckedExpr {
                 kind: C::Place(mut place),
                 acquisition: None,
                 ..
-            } => {
+            } if !indirect => {
                 place.span = span;
                 place.ty = ty.clone();
                 place.projections.push(projection);
@@ -1834,6 +1845,7 @@ impl Body<'_, '_> {
                     | Declaration::Arena
                     | Declaration::ArenaVal
                     | Declaration::Table(_)
+                    | Declaration::Pool(_)
             )
         };
         match &expr.kind {
@@ -1962,7 +1974,9 @@ impl Body<'_, '_> {
 
     fn field(&self, ty: &Type, name: &str, span: Span) -> Result<(usize, Type)> {
         match self.normalize(ty) {
-            Type::ArenaVal(elem) => self.field(&elem, name, span),
+            Type::ArenaVal(elem) | Type::Pool(PoolKind::PoolView, elem) => {
+                self.field(&elem, name, span)
+            }
             Type::Struct(id, args) => {
                 let s = &self.program().structs[id.0];
                 let (index, field) = self.visible_field(&s.fields, s.span, name, span)?;
@@ -2800,7 +2814,8 @@ impl Body<'_, '_> {
                                 | Declaration::Map
                                 | Declaration::List
                                 | Declaration::Arena
-                                | Declaration::ArenaVal => {
+                                | Declaration::ArenaVal
+                                | Declaration::Pool(_) => {
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
                                         decl,
@@ -2824,6 +2839,7 @@ impl Body<'_, '_> {
                                                 | Declaration::List
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
+                                                | Declaration::Pool(_)
                                         ) {
                                             return Err(invalid(
                                                 span,
@@ -2952,7 +2968,8 @@ impl Body<'_, '_> {
                 (Declaration::Enum(a), Type::Enum(b, _)) => a == *b,
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
-                | (Declaration::Arena, Type::Arena) => {
+                | (Declaration::Arena, Type::Arena)
+                | (Declaration::Pool(PoolKind::Pool), Type::Pool(PoolKind::Pool, _)) => {
                     if f.params.first().is_some_and(|p| p.name == "self") {
                         continue;
                     }
@@ -2968,6 +2985,7 @@ impl Body<'_, '_> {
                 let target = match decl {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
+                    Declaration::Pool(kind) => super::pool::pool_type(kind, args.to_vec(), span)?,
                     Declaration::Arena => {
                         if !args.is_empty() {
                             return Err(invalid(span, "Arena does not take type arguments"));
@@ -3013,8 +3031,10 @@ impl Body<'_, '_> {
             let Some(owner) = &f.inherent_on else {
                 continue;
             };
-            if matches!(owner, Type::Map { .. } | Type::List(_) | Type::Arena)
-                && f.params.first().is_none_or(|p| p.name != "self")
+            if matches!(
+                owner,
+                Type::Map { .. } | Type::List(_) | Type::Arena | Type::Pool(PoolKind::Pool, _)
+            ) && f.params.first().is_none_or(|p| p.name != "self")
             {
                 continue;
             }
@@ -4223,6 +4243,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
         Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),
+        Type::Pool(kind, elem) => Some(Type::pool(*kind, partial_subst(elem, solved)?)),
         Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
         Type::Option(elem) => Some(Type::Option(Box::new(partial_subst(elem, solved)?))),
         Type::Result { ok, err } => Some(Type::result(
