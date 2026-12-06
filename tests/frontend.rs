@@ -525,7 +525,7 @@ fn cli_reports_formatter_and_target_errors() {
     write(root, "vero.toml", "[package]\nname = 'test'\nentry = 'src'");
     write(root, "src/main.vro", "fn main() {}\n");
     write(root, "src/other/lib.vro", "pub fn helper() {}\n");
-    write(root, "src/smoke_test.vro", "test \"example\" {}\n");
+    write(root, "src/smoke_test.vro", "test \"example\"{}\n");
     fn invoke(root: &Path, command: &str, args: &[&str]) -> Value {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_vero"))
             .current_dir(root)
@@ -544,8 +544,8 @@ fn cli_reports_formatter_and_target_errors() {
         })
     }
     assert_eq!(
-        invoke(root, "fmt", &["--check", "src/smoke_test.vro", "src/other"])["class"],
-        "unsupported"
+        invoke(root, "fmt", &["--check", "src/smoke_test.vro", "src/other"])["code"],
+        "V0605"
     );
     assert_eq!(
         invoke(root, "check", &["src/smoke_test.vro"])["class"],

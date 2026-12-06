@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
-use vero::diag::{DiagClass, Diagnostic, Result, SourceMap};
+use vero::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use vero::pkg::{self, Mode, Target};
 use vero::{backend, checked, hir, syntax};
 
@@ -133,7 +133,7 @@ impl Commands {
             Self::Build(build) => (&build.compile, Mode::Compile),
             Self::Run(run) => (&run.compile, Mode::Compile),
             Self::Test(test) => (&test.compile, Mode::Test),
-            Self::Fmt(format) => return format.execute(&cwd, sources).map(|()| 0),
+            Self::Fmt(format) => return format.execute(&cwd, sources),
             Self::Inspect(inspect) => {
                 inspect.validate(&cwd)?;
                 (&inspect.compile, Mode::Compile)
@@ -248,7 +248,7 @@ impl Inspect {
 }
 
 impl Format {
-    fn execute(&self, cwd: &Path, sources: &mut SourceMap) -> Result<()> {
+    fn execute(&self, cwd: &Path, sources: &mut SourceMap) -> Result<u8> {
         let mut files = BTreeMap::new();
         let target = Target::host();
         let manifest = self.options.manifest.as_deref();
@@ -258,11 +258,19 @@ impl Format {
             self.paths.iter().map(|path| Some(path.as_path())).collect()
         };
         for path in paths {
-            if let Some(path) = path {
-                let real = cwd
-                    .join(path)
-                    .canonicalize()
-                    .map_err(|e| input_error(path, e))?;
+            let real = path
+                .map(|path| {
+                    cwd.join(path)
+                        .canonicalize()
+                        .map_err(|e| input_error(path, e))
+                })
+                .transpose()?;
+            // Unlike compile target selection, an explicit formatter path
+            // never inherits an unrelated manifest from the working directory.
+            let file_manifest = manifest
+                .map(|path| cwd.join(path))
+                .or_else(|| real.as_deref().and_then(pkg::enclosing_manifest));
+            if let Some(real) = &real {
                 if real.is_file() {
                     if real.extension().is_none_or(|ext| ext != "vro") {
                         return Err(Diagnostic::invalid(
@@ -270,9 +278,6 @@ impl Format {
                             format!("{} is not a .vro file", real.display()),
                         ));
                     }
-                    let file_manifest = manifest
-                        .map(|path| cwd.join(path))
-                        .or_else(|| pkg::enclosing_manifest(&real));
                     let name = file_manifest
                         .as_ref()
                         .map(|manifest| {
@@ -281,28 +286,88 @@ impl Format {
                         })
                         .transpose()?
                         .flatten();
-                    files.insert(real, name);
+                    files.insert(real.clone(), name);
                     continue;
                 }
+                if !real.is_dir() || file_manifest.is_none() {
+                    return Err(Diagnostic::invalid(
+                        "V0604",
+                        format!(
+                            "{}: expected a .vro file or a directory with an enclosing vero.toml",
+                            real.display()
+                        ),
+                    ));
+                }
             }
-            let graph = pkg::load(cwd, path, manifest, target, Mode::Format)?;
+            let graph = pkg::load(cwd, None, file_manifest.as_deref(), target, Mode::Format)?;
             let package = graph.root_package();
-            for module in &graph.selected {
-                for file in &package.modules[module] {
-                    files.insert(file.clone(), package.name.clone());
+            if let Some(dir) = &real {
+                // A package directory (or another ancestor of its source root)
+                // selects the whole source tree, not just a single module.
+                let above_root =
+                    package.root.starts_with(dir) && dir.starts_with(package.id.parent().unwrap());
+                let in_root = dir.starts_with(&package.root)
+                    && dir
+                        .ancestors()
+                        .take_while(|p| p.starts_with(&package.root))
+                        .all(|p| {
+                            let manifest = p.join("vero.toml");
+                            !manifest.is_file()
+                                || manifest.canonicalize().is_ok_and(|id| id == package.id)
+                        });
+                if !above_root && !in_root {
+                    return Err(Diagnostic::invalid(
+                        "V0604",
+                        format!(
+                            "{} is not a participating subtree in the selected package",
+                            dir.display()
+                        ),
+                    ));
+                }
+            }
+            for (module, selected) in &package.modules {
+                if real.as_ref().is_none_or(|dir| module.starts_with(dir)) {
+                    for file in selected {
+                        files.insert(file.clone(), package.name.clone());
+                    }
                 }
             }
         }
+        let mut changes = Vec::new();
+        let mut failed = false;
         for (file, package) in files {
-            let text = fs::read_to_string(&file).map_err(|e| input_error(&file, e))?;
-            let id = sources.add(file, package, text)?;
-            syntax::parse(&sources.get(id).text, id)?;
+            let result = (|| -> Result<_> {
+                let text = fs::read_to_string(&file).map_err(|e| input_error(&file, e))?;
+                let id = sources.add(file, package, text)?;
+                let source = sources.get(id);
+                let formatted = syntax::format(&source.text, id)?;
+                if formatted == source.text {
+                    return Ok(None);
+                }
+                if self.check {
+                    return Err(
+                        Diagnostic::invalid("V0605", "source needs formatting").at(Span {
+                            file: id,
+                            start: 0,
+                            end: 0,
+                        }),
+                    );
+                }
+                Ok(Some((source.path.clone(), formatted)))
+            })();
+            match result {
+                Ok(change) => changes.extend(change),
+                Err(error) if self.check => {
+                    emit(&error, sources, &self.options);
+                    failed = true;
+                }
+                Err(error) => return Err(error),
+            }
         }
-        unsupported(if self.check {
-            "canonical format checking is not implemented in Stage 1"
-        } else {
-            "canonical formatting is not implemented in Stage 1"
-        })
+        for (file, formatted) in changes {
+            fs::write(&file, formatted).map_err(|e| input_error(&file, e))?;
+        }
+        Ok(u8::from(failed))
     }
 }
 
@@ -310,8 +375,13 @@ fn input_error(path: &Path, error: std::io::Error) -> Diagnostic {
     Diagnostic::invalid("V0604", format!("{}: {error}", path.display()))
 }
 
-fn unsupported(message: impl Into<String>) -> Result<()> {
-    Err(Diagnostic::new("V0605", DiagClass::Unsupported, message))
+fn emit(error: &Diagnostic, sources: &SourceMap, options: &Options) {
+    let rendered = if options.message_format == "json" {
+        error.render_json_line(sources)
+    } else {
+        error.render_human(sources)
+    };
+    eprintln!("{rendered}");
 }
 
 fn main() -> ExitCode {
@@ -320,12 +390,7 @@ fn main() -> ExitCode {
     match cli.command.execute(&mut sources) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            let rendered = if cli.command.options().message_format == "json" {
-                error.render_json_line(&sources)
-            } else {
-                error.render_human(&sources)
-            };
-            eprintln!("{rendered}");
+            emit(&error, &sources, cli.command.options());
             ExitCode::FAILURE
         }
     }

@@ -146,6 +146,23 @@ const SYMBOLS: &[&str] = &[
 ];
 
 pub fn lex(text: &str, file: FileId) -> Result<Vec<Token>> {
+    lex_inner(text, file, None)
+}
+
+/// Report the source opener of each interpolation, indexed by its closing brace.
+pub(super) fn lex_with_interpolations(
+    text: &str,
+    file: FileId,
+    openers: &mut std::collections::HashMap<u32, u32>,
+) -> Result<Vec<Token>> {
+    lex_inner(text, file, Some(openers))
+}
+
+fn lex_inner(
+    text: &str,
+    file: FileId,
+    openers: Option<&mut std::collections::HashMap<u32, u32>>,
+) -> Result<Vec<Token>> {
     if u32::try_from(text.len()).is_err() {
         return Err(Diagnostic::new(
             "V0001",
@@ -153,13 +170,29 @@ pub fn lex(text: &str, file: FileId) -> Result<Vec<Token>> {
             "source exceeds the 32-bit byte limit",
         ));
     }
-    Lexer { text, file, pos: 0 }.tokens(false, 0)
+    Lexer {
+        text,
+        file,
+        pos: 0,
+        openers,
+    }
+    .tokens(false, 0)
+}
+
+pub(super) fn symbols_need_space(left: &str, right: &str) -> bool {
+    // Maximal munch must not turn separate source tokens into one symbol.
+    SYMBOLS.iter().any(|symbol| {
+        symbol.len() > left.len()
+            && symbol.starts_with(left)
+            && right.starts_with(&symbol[left.len()..])
+    })
 }
 
 struct Lexer<'a> {
     text: &'a str,
     file: FileId,
     pos: usize,
+    openers: Option<&'a mut std::collections::HashMap<u32, u32>>,
 }
 
 impl Lexer<'_> {
@@ -488,6 +521,7 @@ impl Lexer<'_> {
                 }
                 b'\\' => self.escape(&mut value, true)?,
                 b'{' | b'}' => {
+                    let opener = self.pos as u32;
                     self.pos += 1;
                     if self.eat(byte) {
                         value.push(byte);
@@ -495,7 +529,11 @@ impl Lexer<'_> {
                         fragments.push(Fragment::Text(
                             self.utf8(std::mem::take(&mut value), start)?,
                         ));
-                        fragments.push(Fragment::Expression(self.tokens(true, depth)?));
+                        let tokens = self.tokens(true, depth)?;
+                        if let Some(openers) = &mut self.openers {
+                            openers.insert(self.pos as u32 - 1, opener);
+                        }
+                        fragments.push(Fragment::Expression(tokens));
                     } else {
                         return Err(self.error(start, "unmatched } in interpolated string"));
                     }
