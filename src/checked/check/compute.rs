@@ -1,4 +1,4 @@
-//! The CPU compute surface. Tensor owns a private List; no backend or caller
+//! The portable compute surface. Tensor owns a private List; no backend or caller
 //! can substitute a borrowed span for that owner.
 use super::*;
 

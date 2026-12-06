@@ -939,7 +939,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             && checker.checked.gpu.kernels.contains_key(&pending.id)
         {
             let params = checker.checked.functions[pending.id.0].params.clone();
-            let value = body::gpu_admission(&mut checker, &params, source)?;
+            let generics = checker.checked.functions[pending.id.0].generics.clone();
+            let value = body::gpu_admission(&mut checker, &params, generics, source)?;
             checker
                 .checked
                 .gpu

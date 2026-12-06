@@ -367,12 +367,13 @@ impl Builder<'_> {
             }
             Call(
                 CallTarget::Builtin(BuiltinOp::Gpu(
-                    op @ (super::super::gpu::GpuOp::Submit(_)
-                    | super::super::gpu::GpuOp::Download
-                    | super::super::gpu::GpuOp::Wait),
+                    op @ (super::super::gpu::GpuOp::Download | super::super::gpu::GpuOp::Wait),
                 )),
                 args,
             ) => self.gpu_call(out, *op, args, span),
+            Call(CallTarget::Builtin(BuiltinOp::GpuSubmit(id, _)), args) => {
+                self.gpu_call(out, super::super::gpu::GpuOp::Submit(*id), args, span)
+            }
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
                 let carriers = carrier_paths(self.program, self.env(), &expr.ty);

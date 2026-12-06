@@ -17,6 +17,28 @@ use crate::checked::{
 use crate::diag::{DiagClass, Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
+fn specialize_admission(expr: &mut crate::checked::gpu::Admission, args: &[Type]) {
+    use crate::checked::gpu::Admission::*;
+    match expr {
+        ConstParam(index) => {
+            let Type::Const(value) = &args[*index] else {
+                unreachable!("checked const argument")
+            };
+            *expr = match value.literal().expect("specialized admission constant") {
+                Constant::Integer(n) => Integer(i64::try_from(n).expect("int argument")),
+                Constant::Bool(b) => Bool(b),
+                _ => unreachable!("checked admission constant type"),
+            };
+        }
+        Not(child) => specialize_admission(child, args),
+        Binary { left, right, .. } => {
+            specialize_admission(left, args);
+            specialize_admission(right, args);
+        }
+        _ => (),
+    }
+}
+
 const MAX_SPECIALIZATION_DEPTH: usize = 32;
 const MAX_SPECIALIZATION_TYPE_NODES: usize = 4096;
 
@@ -78,6 +100,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
         functions: Vec::new(),
         worklist: Vec::new(),
         active_shapes: BTreeMap::new(),
+        active_compute_callbacks: BTreeMap::new(),
         depth: 0,
         call_site: None,
         const_error: Default::default(),
@@ -205,6 +228,7 @@ struct FunctionInstance {
     function: FnId,
     type_args: Vec<Type>,
     shapes: BTreeMap<LocalId, Type>,
+    compute_callbacks: BTreeMap<LocalId, FnId>,
 }
 
 struct Specializer<'a> {
@@ -225,6 +249,7 @@ struct Specializer<'a> {
     functions: Vec<Option<CheckedFunction>>,
     worklist: Vec<FnJob>,
     active_shapes: BTreeMap<LocalId, Type>,
+    active_compute_callbacks: BTreeMap<LocalId, FnId>,
     depth: usize,
     // The checked call currently being resolved, also used by its derived helpers.
     call_site: Option<Span>,
@@ -532,7 +557,7 @@ impl Specializer<'_> {
     }
 
     fn request_fn(&mut self, orig: FnId, src_subst: Vec<Type>) -> FnId {
-        self.request_shaped_fn(orig, src_subst, BTreeMap::new())
+        self.request_shaped_fn(orig, src_subst, BTreeMap::new(), BTreeMap::new())
     }
 
     fn request_shaped_fn(
@@ -540,11 +565,13 @@ impl Specializer<'_> {
         orig: FnId,
         src_subst: Vec<Type>,
         shapes: BTreeMap<LocalId, Type>,
+        compute_callbacks: BTreeMap<LocalId, FnId>,
     ) -> FnId {
         let key = FunctionInstance {
             function: orig,
             type_args: src_subst,
             shapes,
+            compute_callbacks,
         };
         if let Some(&existing) = self.fn_map.get(&key) {
             return existing;
@@ -580,9 +607,6 @@ impl Specializer<'_> {
         let orig = key.function;
         let src_subst = &key.type_args;
         let f = &self.src.functions[orig.0];
-        if let Some(kernel) = self.src.gpu.kernels.get(&orig) {
-            self.out.gpu.kernels.insert(mono_id, kernel.clone());
-        }
         if self.src.gpu.device_functions.contains(&orig) {
             self.out.gpu.device_functions.insert(mono_id);
         }
@@ -611,6 +635,14 @@ impl Specializer<'_> {
         }
 
         self.depth = depth;
+        if let Some(kernel) = self.src.gpu.kernels.get(&orig) {
+            let mut kernel = kernel.clone();
+            kernel.shape = kernel.shape.map(|ty| self.concrete(&ty, src_subst));
+            if let Some(requires) = &mut kernel.requires {
+                specialize_admission(requires, src_subst);
+            }
+            self.out.gpu.kernels.insert(mono_id, kernel);
+        }
         let params: Vec<CheckedParam> = f
             .params
             .iter()
@@ -645,6 +677,7 @@ impl Specializer<'_> {
                 intent: a.intent,
             });
         self.active_shapes = key.shapes;
+        self.active_compute_callbacks = key.compute_callbacks;
         self.used_locals.clear();
         self.used_locals
             .extend(params.iter().map(|param| param.local));

@@ -8,6 +8,7 @@ use CheckedExprKind as C;
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
     Num(Affine),
+    ScaledLane(Var),
     Bool(Test),
     Mask(Vec<Test>),
     Tuple(Vec<Value>),
@@ -23,6 +24,7 @@ impl Value {
     fn varies(&self) -> bool {
         match self {
             Self::Num(n) => n.varies(),
+            Self::ScaledLane(_) => true,
             Self::Bool(t) => t.varies(),
             Self::Mask(lanes) => lanes.iter().any(Test::varies),
             Self::Tuple(items) => items.iter().any(Self::varies),
@@ -62,6 +64,7 @@ struct State {
     returned: bool,
     partial_return: bool,
     partition_binding: Option<LocalId>,
+    consts: BTreeMap<usize, Value>,
 }
 
 struct Effect {
@@ -92,11 +95,19 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
             steps: 0,
         };
         let mut domain = Domain {
-            shape: meta.shape,
+            shape: meta.shape.clone(),
             facts: vec![],
         };
+        for (dim, axis) in meta.shape.iter().zip([Var::Ly, Var::Lx]) {
+            if let Type::Const(c) = dim
+                && let ConstExprKind::Param(i) = c.kind
+            {
+                Test::Compare(BinaryOp::Lt, Affine::var(axis), Affine::var(Var::Const(i)))
+                    .assume(true, &mut domain.facts);
+            }
+        }
         if let Some(requirement) = &meta.requires {
-            admission_value(requirement)
+            admission_value(requirement, &domain.shape)
                 .test()
                 .assume(true, &mut domain.facts);
         }
@@ -119,6 +130,14 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
                 returned: false,
                 partial_return: false,
                 partition_binding: None,
+                consts: f
+                    .generics
+                    .params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.const_ty == Some(Type::Int))
+                    .map(|(i, _)| (i, Value::Num(Affine::var(Var::Const(i)))))
+                    .collect(),
             },
             args,
             f.span,
@@ -163,17 +182,36 @@ pub(super) fn check(program: &mut CheckedProgram) -> Result<()> {
     Ok(())
 }
 
-fn admission_value(e: &Admission) -> Value {
+fn admission_value(e: &Admission, shape: &[Type; 2]) -> Value {
     match e {
         Admission::Integer(n) => Value::Num(Affine::int((*n).into())),
+        Admission::ConstParam(i) => Value::Num(Affine::var(Var::Const(*i))),
         Admission::Bool(v) => Value::Bool(Test::Truth(*v)),
         Admission::Groups(i) => Value::Num(Affine::var([Var::Nx, Var::Ny][*i])),
         Admission::Length(i) => Value::Num(Affine::var(Var::Length(*i))),
         Admission::Binary { op, left, right } => {
-            binary(*op, admission_value(left), admission_value(right))
+            let (a, b) = (admission_value(left, shape), admission_value(right, shape));
+            tile_cells(*op, &a, &b, shape).unwrap_or_else(|| binary(*op, a, b))
         }
-        Admission::Not(e) => Value::Bool(Test::Not(Box::new(admission_value(e).test()))),
+        Admission::Not(e) => Value::Bool(Test::Not(Box::new(admission_value(e, shape).test()))),
     }
+}
+
+fn tile_cells(op: BinaryOp, a: &Value, b: &Value, shape: &[Type; 2]) -> Option<Value> {
+    let dimension = |ty: &Type| {
+        let Type::Const(c) = ty else { unreachable!() };
+        Value::Num(match c.kind {
+            ConstExprKind::Integer(n) => Affine::int(n),
+            ConstExprKind::Param(i) => Affine::var(Var::Const(i)),
+            _ => unreachable!("checked shape dimension"),
+        })
+    };
+    if op != BinaryOp::Mul || !shape.iter().any(Type::has_generic) {
+        return None;
+    }
+    let [rows, cols] = shape.each_ref().map(dimension);
+    ((a == &rows && b == &cols) || (a == &cols && b == &rows))
+        .then(|| Value::Num(Affine::var(Var::TileCells)))
 }
 
 fn binary(op: BinaryOp, l: Value, r: Value) -> Value {
@@ -246,9 +284,9 @@ impl Proof<'_> {
             ));
         }
         for local in &f.locals {
-            self.storage(&local.ty, local.span)?;
+            self.storage(&f.generics, &local.ty, local.span)?;
         }
-        self.storage(&f.return_ty, f.span)?;
+        self.storage(&f.generics, &f.return_ty, f.span)?;
         let mut state = State {
             domain: caller.domain.clone(),
             locals: vec![Value::Unknown(true); f.locals.len()],
@@ -256,6 +294,7 @@ impl Proof<'_> {
             returned: false,
             partial_return: false,
             partition_binding: None,
+            consts: caller.consts.clone(),
         };
         for (param, value) in f.params.iter().zip(args) {
             state.locals[param.local.0] = value;
@@ -270,7 +309,7 @@ impl Proof<'_> {
         }
     }
 
-    fn storage(&self, ty: &Type, span: Span) -> Result<()> {
+    fn storage(&self, env: &GenericParams, ty: &Type, span: Span) -> Result<()> {
         match ty {
             Type::Void
             | Type::Never
@@ -281,7 +320,9 @@ impl Proof<'_> {
             | Type::Mask(_)
             | Type::Simd(..) => Ok(()),
             n if n.integer_bounds().is_some() => Ok(()),
-            Type::Tuple(items) => items.iter().try_for_each(|t| self.storage(t, span)),
+            Type::Tuple(items) => items.iter().try_for_each(|t| self.storage(env, t, span)),
+            Type::Array { elem, .. } => self.storage(env, elem, span),
+            Type::Param(_) if transfer::facts(self.program, env, ty).transfer => Ok(()),
             Type::Struct(_, _) => match self.program.gpu.descriptor(ty) {
                 Some((GpuType::Grid | GpuType::Block, _)) => Ok(()),
                 Some((
@@ -291,7 +332,7 @@ impl Proof<'_> {
                     | GpuType::TileRow
                     | GpuType::Partition,
                     [t, ..],
-                )) => self.storage(t, span),
+                )) => self.storage(env, t, span),
                 _ => Err(invalid(
                     span,
                     "storage is outside the GPU operational ceiling",
@@ -495,6 +536,11 @@ impl Proof<'_> {
         match &e.kind {
             C::Literal(c) => constant(c),
             C::Const(id) => constant(&self.program.consts[id.0].value),
+            C::ConstParam(i) => Ok(state
+                .consts
+                .get(i)
+                .cloned()
+                .unwrap_or(Value::Unknown(false))),
             C::Place(p) => {
                 let value = self.place(p, false, state)?;
                 if self.program.gpu.kind(&e.ty).is_none() && matches!(value, Value::Tile) {
@@ -721,6 +767,39 @@ impl Proof<'_> {
         domain: &Domain,
         span: Span,
     ) -> Result<Value> {
+        if *ty == Type::Int {
+            if let Some(cells) = tile_cells(op, &left, &right, &domain.shape) {
+                return Ok(cells);
+            }
+            // Recognize a symbolic mixed-radix lane address from the checked
+            // shape, not from a concrete instantiation of the kernel.
+            for (major, minor, dim, flat) in [
+                (Var::Ly, Var::Lx, &domain.shape[1], Var::FlatRowMajor),
+                (Var::Lx, Var::Ly, &domain.shape[0], Var::FlatColumnMajor),
+            ] {
+                let matches_pair = |a: &Value, b: &Value| {
+                    (&left == a && &right == b) || (&left == b && &right == a)
+                };
+                if let Type::Const(c) = dim
+                    && let ConstExprKind::Param(i) = c.kind
+                {
+                    if op == BinaryOp::Mul
+                        && matches_pair(
+                            &Value::Num(Affine::var(major)),
+                            &Value::Num(Affine::var(Var::Const(i))),
+                        )
+                    {
+                        // Admitted rows * cols fit the device's thread limit.
+                        return Ok(Value::ScaledLane(major));
+                    }
+                    if op == BinaryOp::Add
+                        && matches_pair(&Value::ScaledLane(major), &Value::Num(Affine::var(minor)))
+                    {
+                        return Ok(Value::Num(Affine::var(flat)));
+                    }
+                }
+            }
+        }
         if let (Some((min, _)), Value::Num(a), Value::Num(b)) = (ty.integer_bounds(), &left, &right)
             && min < 0
             && matches!(op, BinaryOp::Div | BinaryOp::Rem)
@@ -785,7 +864,46 @@ impl Proof<'_> {
             |a, b| Value::Tuple(vec![Value::Num(Affine::var(a)), Value::Num(Affine::var(b))]);
         let outside = || invalid(e.span, "call is outside the GPU operational ceiling");
         match target {
-            CallTarget::Function(id, _) => self.function(*id, state, values, e.span),
+            CallTarget::Function(id, types) => {
+                let mut caller = state.clone();
+                caller.consts = types
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, ty)| {
+                        let Type::Const(c) = ty else {
+                            return None;
+                        };
+                        let value = match c.kind {
+                            ConstExprKind::Integer(n) => Value::Num(Affine::int(n)),
+                            ConstExprKind::Bool(b) => Value::Bool(Test::Truth(b)),
+                            ConstExprKind::Param(p) => state.consts.get(&p)?.clone(),
+                            _ => return None,
+                        };
+                        Some((i, value))
+                    })
+                    .collect();
+                self.function(*id, &caller, values, e.span)
+            }
+            CallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                ..
+            } => {
+                let method = &self.program.traits[trait_id.0].methods[*method_index];
+                let env = &self.program.functions[self.stack.last().unwrap().0].generics;
+                let transfer = |ty| transfer::facts(self.program, env, ty).transfer;
+                if !method.portable
+                    || method.result_header_err.is_some()
+                    || method.params.iter().any(|p| p.intent == ParamIntent::Mut)
+                    || !args.iter().all(|a| transfer(&a.value.ty))
+                    || !transfer(&e.ty)
+                {
+                    return Err(outside());
+                }
+                // A portable witness over Transfer values cannot touch device
+                // regions or collectives. Keep no affine facts about its result.
+                Ok(Value::Unknown(values.iter().any(Value::varies)))
+            }
             CallTarget::Builtin(BuiltinOp::IndexWiden) => Ok(values.remove(0)),
             CallTarget::Builtin(
                 BuiltinOp::RoundFrom { .. }

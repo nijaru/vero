@@ -1,5 +1,5 @@
-//! Synchronous CPU placement. Admission happens before calling any mapper.
-//! An admitted operation completes before its borrowed input can be reused.
+//! Synchronous compute placement. An admitted operation completes before its
+//! borrowed input can be reused; GPU results publish only after readback.
 use super::*;
 use crate::checked::ComputeOp;
 
@@ -20,9 +20,10 @@ impl<'p> Function<'_, 'p> {
         op: ComputeOp,
         args: &'p [CheckedArgument],
         ty: &Type,
+        span: Span,
     ) -> Option<Value> {
         match op {
-            ComputeOp::Accelerators => return Some(self.zero(layout::LIST)),
+            ComputeOp::Accelerators => return self.accelerators(ty, span),
             ComputeOp::FromSpan => {
                 let input = self.expr(&args[0].value)?;
                 let (base, len) = self.view_parts(&input);
@@ -56,7 +57,253 @@ impl<'p> Function<'_, 'p> {
             &cpu,
             &self.ty(ty),
             |this| this.cpu_operation(op, args, ty),
-            |this| Some(this.compute_error(ty, ComputeOp::UNAVAILABLE)),
+            |this| {
+                let variant = VariantId::Enum(id, ComputeOp::GPU);
+                let gpu = this.tag_is(&target, variant);
+                this.choose(
+                    &gpu,
+                    &this.ty(ty),
+                    |this| {
+                        let selector = this.payload(&target, &args[0].value.ty, variant);
+                        let selector = this.extract(&selector, 0, "i64");
+                        this.accelerator_operation(op, args, ty, span, selector)
+                    },
+                    |this| Some(this.compute_error(ty, ComputeOp::UNAVAILABLE)),
+                )
+            },
+        )
+    }
+
+    fn accelerators(&mut self, ty: &Type, span: Span) -> Option<Value> {
+        self.module.gpu_runtime = true;
+        let selector = self.call("__vero_gpu_discover", &[], "i64");
+        let zero = self.int("i64", 0);
+        let available = self.icmp("ne", &selector, &zero);
+        let target = ty.element().unwrap();
+        let Type::Enum(id, _) = target else {
+            unreachable!()
+        };
+        self.choose(
+            &available,
+            layout::LIST,
+            |this| {
+                let variant = VariantId::Enum(*id, ComputeOp::GPU);
+                let gpu_ty = &layout::fields(this.module.program, target, variant)[0];
+                let gpu = this.zero(&this.ty(gpu_ty));
+                let gpu = this.insert(&gpu, 0, &selector);
+                let value = this.sum(target, variant, &[(0, gpu)]);
+                let one = this.int("i64", 1);
+                let (bytes, align) = this.list_bytes(&one, target);
+                this.module.alloc_zeroed = true;
+                let data = this.call("__vero_alloc_zeroed", &[bytes, align], PTR);
+                let null = this.zero(PTR);
+                let allocated = this.icmp("ne", &data, &null);
+                this.require(&allocated, span, "List allocation refused");
+                this.store(&data, &value);
+                Some(this.compute_list_owner(&data, &one))
+            },
+            |this| Some(this.zero(layout::LIST)),
+        )
+    }
+
+    fn accelerator_operation(
+        &mut self,
+        op: ComputeOp,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        span: Span,
+        selector: Value,
+    ) -> Option<Value> {
+        use super::gpu::ARG;
+        self.module.gpu_runtime = true;
+        let p = self.module.program;
+        let Type::Result { ok, .. } = ty else {
+            unreachable!()
+        };
+        let input = self.expr(&args[1].value)?;
+        let (input, input_ty) = if op == ComputeOp::HistogramU8 {
+            (input, &Type::U8)
+        } else {
+            let Type::Struct(id, _) = args[1].value.ty else {
+                unreachable!()
+            };
+            (
+                self.extract(&input, 0, layout::LIST),
+                p.structs[id.0].fields[0].ty.element().unwrap(),
+            )
+        };
+        let (kind, output_ty, callbacks) = match op {
+            ComputeOp::MapToHost { map } => (0, ok.element().unwrap(), vec![(2, map)]),
+            ComputeOp::MapReduce { map, reduce } => (1, ok.as_ref(), vec![(2, map), (3, reduce)]),
+            ComputeOp::HistogramU8 => (2, &Type::U64, vec![]),
+            _ => unreachable!(),
+        };
+        let Some(dialect) = self.module.gpu_dialect else {
+            return Some(self.compute_error(ty, ComputeOp::UNAVAILABLE));
+        };
+        // Some portable values exceed a device's representational ceiling
+        // (e.g. f64 on Metal). Refuse placement; never execute a CPU fallback.
+        let shader =
+            super::super::shader::compute_source(p, dialect, op, input_ty, output_ty, span);
+        let (source, source_len) = match shader {
+            Ok(shader) => self.bytes(shader.as_bytes()),
+            Err(_) => (self.zero(PTR), self.int("i64", 0)),
+        };
+        let mut captures = Vec::new();
+        for (arg, callback) in callbacks {
+            let value = &args[arg].value;
+            if let Type::Tuple(fields) = &value.ty {
+                let f = &p.functions[callback.expect("concrete closure callback").0];
+                let env = self.address(value)?;
+                for (i, param) in f.params.iter().take(fields.len()).enumerate() {
+                    let ptr = self.gep(&env, &self.ty(&value.ty), &format!("0, {i}"), "");
+                    captures.push((ptr, layout::of(p, &param.ty).size));
+                }
+            }
+        }
+        let count = self.int("i64", captures.len());
+        let slots = self.slot(&format!(
+            "!llvm.array<{} x struct<(ptr, ptr, i64)>>",
+            captures.len().max(1)
+        ));
+        for (i, (ptr, size)) in captures.into_iter().enumerate() {
+            let value = self.zero(ARG);
+            let value = self.insert(&value, 1, &ptr);
+            let extent = self.int("i64", size);
+            let value = self.insert(&value, 2, &extent);
+            let slot = self.gep(&slots, ARG, &i.to_string(), "");
+            self.store(&slot, &value);
+        }
+        let (base, len) = self.view_parts(&input);
+        let tag = self.int("i32", kind);
+        let input_stride = self.int("i64", layout::of(p, input_ty).size);
+        let stride = layout::of(p, output_ty).size;
+        let output_stride = self.int("i64", stride);
+        let null = self.zero(PTR);
+        let seed = if kind == 1 {
+            let value = self.expr(&args[4].value)?;
+            self.spill(&value)
+        } else {
+            null.clone()
+        };
+        // A checked WrappingSum reducer adds modulo its width. The same
+        // adjacent-pair schedule is valid for it, regardless of regrouping.
+        let run = |this: &mut Self, dst: &Value| {
+            this.call(
+                "__vero_gpu_compute",
+                &[
+                    selector.clone(),
+                    tag.clone(),
+                    base.clone(),
+                    len.clone(),
+                    input_stride.clone(),
+                    dst.clone(),
+                    output_stride.clone(),
+                    seed.clone(),
+                    slots.clone(),
+                    count.clone(),
+                    source.clone(),
+                    source_len.clone(),
+                ],
+                "i32",
+            )
+        };
+        if kind != 0 {
+            let dst = self.slot(&self.ty(ok));
+            let status = run(self, &dst);
+            return self.compute_gpu_result(
+                ty,
+                &status,
+                |this| this.load(&dst, &this.ty(ok)),
+                |_| {},
+            );
+        }
+        let zero = self.int("i64", 0);
+        let empty = self.icmp("eq", &len, &zero);
+        self.choose(
+            &empty,
+            &self.ty(ty),
+            |this| {
+                let status = run(this, &null);
+                this.compute_gpu_result(ty, &status, |this| this.zero(layout::LIST), |_| {})
+            },
+            |this| this.compute_map_result(ty, &len, output_ty, &run),
+        )
+    }
+
+    fn compute_map_result(
+        &mut self,
+        ty: &Type,
+        len: &Value,
+        output_ty: &Type,
+        run: &impl Fn(&mut Self, &Value) -> Value,
+    ) -> Option<Value> {
+        let stride = layout::of(self.module.program, output_ty).size;
+        let max = self.int("i64", i64::MAX as u64 / stride.max(1));
+        let fits = self.icmp("ule", len, &max);
+        let null = self.zero(PTR);
+        self.choose(
+            &fits,
+            &self.ty(ty),
+            |this| {
+                this.module.alloc_zeroed = true;
+                let (bytes, align) = this.list_bytes(len, output_ty);
+                let dst = this.call("__vero_alloc_zeroed", &[bytes, align], PTR);
+                let allocated = this.icmp("ne", &dst, &null);
+                this.choose(
+                    &allocated,
+                    &this.ty(ty),
+                    |this| {
+                        let status = run(this, &dst);
+                        this.compute_gpu_result(
+                            ty,
+                            &status,
+                            |this| this.compute_list_owner(&dst, len),
+                            |this| {
+                                let (bytes, align) = this.list_bytes(len, output_ty);
+                                this.call("__vero_dealloc", &[dst.clone(), bytes, align], UNIT);
+                            },
+                        )
+                    },
+                    |this| Some(this.compute_error(ty, ComputeOp::ALLOCATION)),
+                )
+            },
+            |this| Some(this.compute_error(ty, ComputeOp::ALLOCATION)),
+        )
+    }
+
+    fn compute_list_owner(&mut self, dst: &Value, len: &Value) -> Value {
+        let list = self.zero(layout::LIST);
+        let list = self.insert(&list, 0, dst);
+        let list = self.insert(&list, 1, len);
+        self.insert(&list, 2, len)
+    }
+
+    fn compute_gpu_result(
+        &mut self,
+        ty: &Type,
+        status: &Value,
+        load: impl FnOnce(&mut Self) -> Value,
+        discard: impl FnOnce(&mut Self),
+    ) -> Option<Value> {
+        let success = self.int("i32", -1);
+        let succeeded = self.icmp("eq", status, &success);
+        self.choose(
+            &succeeded,
+            &self.ty(ty),
+            |this| {
+                let value = load(this);
+                Some(this.sum(ty, VariantId::Ok, &[(0, value)]))
+            },
+            |this| {
+                discard(this);
+                let Type::Result { err, .. } = ty else {
+                    unreachable!()
+                };
+                let error = this.zero(&this.ty(err));
+                let error = this.insert(&error, 0, status);
+                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
+            },
         )
     }
 
@@ -199,10 +446,7 @@ impl<'p> Function<'_, 'p> {
                                     let slot = this.element_ptr(&data, &layout.ir, &index);
                                     this.store(&slot, &value);
                                 });
-                                let list = this.zero(layout::LIST);
-                                let list = this.insert(&list, 0, &data);
-                                let list = this.insert(&list, 1, len);
-                                let list = this.insert(&list, 2, len);
+                                let list = this.compute_list_owner(&data, len);
                                 let owner = wrap(this, list);
                                 Some(this.sum(result, VariantId::Ok, &[(0, owner)]))
                             },
@@ -232,11 +476,16 @@ impl<'p> Function<'_, 'p> {
         direct: Option<FnId>,
     ) -> Option<Callback> {
         Some(if let Some(id) = direct {
-            let env = self.address(expr)?;
+            let captures = if matches!(expr.ty, Type::Tuple(_)) {
+                let env = self.address(expr)?;
+                self.closure_operands(&env, &expr.ty, id)
+            } else {
+                vec![]
+            };
             Callback {
                 symbol: format!("@vero_fn_{}", id.0),
                 pointer_abi: "",
-                captures: self.closure_operands(&env, &expr.ty, id),
+                captures,
             }
         } else {
             Callback {

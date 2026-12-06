@@ -10,6 +10,11 @@ pub(super) enum Var {
     Nx,
     Ny,
     Length(usize),
+    Const(usize),
+    /// A checked mixed-radix lane coordinate: y * cols + x (or x * rows + y).
+    FlatRowMajor,
+    FlatColumnMajor,
+    TileCells,
 }
 pub(super) const AXES: [Var; 4] = [Var::Gx, Var::Gy, Var::Lx, Var::Ly];
 /// Runtime dispatch bounds each grid axis and total lanes before admission.
@@ -38,7 +43,12 @@ impl Affine {
         self.terms.is_empty().then_some(self.constant)
     }
     pub fn varies(&self) -> bool {
-        self.terms.keys().any(|v| matches!(v, Var::Lx | Var::Ly))
+        self.terms.keys().any(|v| {
+            matches!(
+                v,
+                Var::Lx | Var::Ly | Var::FlatRowMajor | Var::FlatColumnMajor
+            )
+        })
     }
     pub fn add(&self, other: &Self, sign: i128) -> Option<Self> {
         let mut out = self.clone();
@@ -156,14 +166,17 @@ impl Test {
 
 #[derive(Clone, Debug)]
 pub(super) struct Domain {
-    pub shape: [i64; 2],
+    pub shape: [Type; 2],
     // Each fact is an inequality of the form affine <= 0.
     pub facts: Vec<Affine>,
 }
 
 impl Domain {
     fn baseline(&self, v: Var) -> (i128, i128) {
-        let [r, c] = self.shape.map(i128::from);
+        let [r, c] = self
+            .shape
+            .each_ref()
+            .map(|d| d.as_const_integer().unwrap_or(MAX_GROUPS));
         let mut b = match v {
             Var::Gx => (0, self.baseline(Var::Nx).1.saturating_sub(1)),
             Var::Gy => (0, self.baseline(Var::Ny).1.saturating_sub(1)),
@@ -171,6 +184,18 @@ impl Domain {
             Var::Lx => (0, c - 1),
             Var::Ly => (0, r - 1),
             Var::Length(_) => (0, i64::MAX.into()),
+            // Group admission caps total threads by a hardware u32 limit.
+            Var::FlatRowMajor | Var::FlatColumnMajor => (0, MAX_GROUPS - 1),
+            Var::TileCells => (1, MAX_GROUPS),
+            Var::Const(i)
+                if self
+                    .shape
+                    .iter()
+                    .any(|d| matches!(d, Type::Const(e) if e.kind == ConstExprKind::Param(i))) =>
+            {
+                (1, MAX_GROUPS)
+            }
+            Var::Const(_) => (i64::MIN.into(), i64::MAX.into()),
         };
         for fact in &self.facts {
             if let Some((&var, &factor)) = fact.terms.first_key_value()
@@ -228,7 +253,14 @@ impl Domain {
         let upper = index
             .add(&Affine::var(Var::Length(span)), -1)
             .and_then(|i| i.add(&Affine::int(1), 1));
-        lower.is_some_and(|i| self.nonpositive(&i)) && upper.is_some_and(|i| self.nonpositive(&i))
+        lower.is_some_and(|i| self.nonpositive(&i))
+            && (upper.is_some_and(|i| self.nonpositive(&i))
+                || ([Var::FlatRowMajor, Var::FlatColumnMajor]
+                    .into_iter()
+                    .any(|v| *index == Affine::var(v))
+                    && Affine::var(Var::TileCells)
+                        .add(&Affine::var(Var::Length(span)), -1)
+                        .is_some_and(|i| self.nonpositive(&i))))
     }
 
     /// Enumerate only a small, statically bounded rectangular superset. Keep
@@ -288,6 +320,20 @@ fn tighten(range: &mut (i128, i128), constant: i128, factor: i128) {
 /// dominates the entire range of the less significant axes. This also proves
 /// disjoint adjacent SIMD cells via the coefficient gcd.
 pub(super) fn disjoint(a: &Affine, ad: &Domain, b: &Affine, bd: &Domain) -> bool {
+    // For the same mixed-radix lane mapping, equality within the same
+    // workgroup implies the same lane, even for symbolic rows and columns.
+    if a == b
+        && a.terms.len() == 1
+        && a.terms
+            .first_key_value()
+            .is_some_and(|(v, c)| matches!(v, Var::FlatRowMajor | Var::FlatColumnMajor) && *c != 0)
+        && [Var::Gx, Var::Gy].into_iter().all(|v| {
+            let (lo, hi) = ad.bound(v);
+            lo == hi && (lo, hi) == bd.bound(v)
+        })
+    {
+        return true;
+    }
     if let (Some(left), Some(right)) = (ad.lanes(a), bd.lanes(b)) {
         let mut seen = BTreeMap::new();
         for (address, lane) in left {

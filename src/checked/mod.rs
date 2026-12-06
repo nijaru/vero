@@ -145,8 +145,8 @@ pub(crate) struct ComputeBuiltins {
     policy: EnumId,
     error: EnumId,
     accelerators: FnId,
-    map_reduce: FnId,
-    map_to_host: FnId,
+    pub(crate) map_reduce: FnId,
+    pub(crate) map_to_host: FnId,
     histogram: FnId,
 }
 
@@ -1074,6 +1074,8 @@ pub enum TextOp {
 pub enum BuiltinOp {
     Compute(ComputeOp),
     Gpu(gpu::GpuOp),
+    /// A checked launch interface and its inferred or explicit generic arguments.
+    GpuSubmit(FnId, Vec<Type>),
     IndexTryFrom,
     IndexWiden,
     Simd(SimdOp),
@@ -1184,6 +1186,7 @@ pub enum ComputeOp {
 
 impl ComputeOp {
     pub(crate) const CPU: usize = 0;
+    pub(crate) const GPU: usize = 1;
     pub(crate) const FIXED_TREE: usize = 0;
     pub(crate) const ALLOCATION: usize = 0;
     pub(crate) const UNAVAILABLE: usize = 1;

@@ -1,0 +1,240 @@
+//! CUDA C++ entry ABI and NVRTC device primitives (no CUDA SDK headers).
+pub(super) const PRELUDE: &str = r#"
+using uchar = unsigned char;
+using ushort = unsigned short;
+using uint = unsigned int;
+using ulong = unsigned long;
+#define VERO_DEVICE
+#define VERO_SHARED __shared__
+#define VERO_SHARED_PTR
+#define VERO_LOCAL
+#define VERO_FN __device__ inline
+#define VERO_SYNC() __syncthreads()
+#define VERO_ATOMIC uint
+VERO_FN void vero_clear(uint& bin) { bin = 0; }
+VERO_FN void vero_inc(uint& bin) { atomicAdd(&bin, 1u); }
+VERO_FN uint vero_count(uint& bin) { return bin; }
+VERO_FN void vero_merge(ulong* bins, uint i, uint count) {
+    atomicAdd(reinterpret_cast<unsigned long long*>(bins) + i, static_cast<unsigned long long>(count));
+}
+template<class D, class S> VERO_FN D as_type(S src) {
+    static_assert(sizeof(D) == sizeof(S), "bitcast size");
+    D dst;
+    for (uint i = 0; i < sizeof(D); ++i)
+        reinterpret_cast<uchar*>(&dst)[i] = reinterpret_cast<const uchar*>(&src)[i];
+    return dst;
+}
+"#;
+
+pub(super) const COORDINATES: &str = r#"
+  uint3 g{blockIdx.x, blockIdx.y, blockIdx.z};
+  uint3 l{threadIdx.x, threadIdx.y, threadIdx.z};
+  uint3 n{gridDim.x, gridDim.y, gridDim.z};
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::super::{mlir, shader::Dialect};
+    use crate::{checked, diag::SourceMap, hir, lower, pkg, util::TempDir};
+    use std::{fs, path::Path, process::Command};
+
+    const TRIPLE: &str = "x86_64-unknown-linux-gnu";
+    const LAYOUT: &str =
+        "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+
+    fn lower_linux(path: &Path) -> String {
+        let target = pkg::Target {
+            os: "linux",
+            arch: "x86_64",
+            triple: TRIPLE,
+        };
+        let graph = pkg::load(
+            path.parent().unwrap(),
+            Some(path),
+            None,
+            target,
+            pkg::Mode::Compile,
+        )
+        .unwrap();
+        let mut sources = SourceMap::default();
+        let hir = hir::build(&graph, &mut sources).unwrap();
+        let program = checked::check_package(&hir, &graph).unwrap();
+        let mono = lower::specialize(&program).unwrap();
+        let entry = mlir::Entry::Executable(mono.checked.entry.unwrap());
+        mlir::lower(&mono, &sources, entry, TRIPLE, LAYOUT).unwrap()
+    }
+
+    fn sources(mlir: &str) -> Vec<String> {
+        // Exercise target selection and the actual byte constants passed to
+        // the runtime, not a separate invocation of the shader emitter.
+        mlir.lines()
+            .filter_map(|line| {
+                let (_, data) = line.split_once("llvm.mlir.global private constant @bytes_")?;
+                let (_, data) = data.split_once("(\"")?;
+                let (data, _) = data.split_once("\")")?;
+                let decoded = data
+                    .as_bytes()
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|b| u8::from_str_radix(std::str::from_utf8(&b[1..]).unwrap(), 16).unwrap())
+                    .collect::<Vec<_>>();
+                let decoded = String::from_utf8(decoded).ok()?;
+                decoded
+                    .contains("__global__ void vero_kernel")
+                    .then_some(decoded)
+            })
+            .collect()
+    }
+
+    fn syntax(dir: &Path, shaders: &[String]) {
+        let Some(bin) = std::env::var_os("LLVM_BIN_DIR") else {
+            return;
+        };
+        // Parse as CUDA device C++, with declarations for only the builtins
+        // NVRTC supplies. This does not require CUDA headers or hardware.
+        let builtins = dir.join("builtins.h");
+        fs::write(
+            &builtins,
+            r#"
+#define __global__ __attribute__((global))
+#define __device__ __attribute__((device))
+#define __shared__ __attribute__((shared))
+struct uint3 { unsigned x, y, z; };
+extern __device__ const uint3 blockIdx, blockDim, threadIdx, gridDim;
+__device__ unsigned atomicAdd(unsigned*, unsigned);
+__device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long);
+"#,
+        )
+        .unwrap();
+        for (i, shader) in shaders.iter().enumerate() {
+            let path = dir.join(format!("case-{i}.cu"));
+            fs::write(&path, shader).unwrap();
+            let output = Command::new(Path::new(&bin).join("clang"))
+                .args([
+                    "-x",
+                    "cuda",
+                    "--cuda-device-only",
+                    "--cuda-gpu-arch=sm_89",
+                    "-nocudainc",
+                    "-nocudalib",
+                    "-std=c++17",
+                    "-fsyntax-only",
+                    "-include",
+                ])
+                .arg(&builtins)
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stderr),
+                shader
+            );
+        }
+    }
+
+    #[test]
+    fn cuda_direct_square_and_transpose() {
+        assert!(Dialect::for_target(TRIPLE) == Some(Dialect::Cuda));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = lower_linux(&root.join("docs/specimens/gpu-transpose/main.vro"));
+        let shaders = sources(&text);
+        assert_eq!(shaders.len(), 2);
+        assert!(
+            shaders.iter().any(|s| s.contains("vero_write(")
+                && s.contains("step")
+                && s.contains("float* a1"))
+        );
+        assert!(
+            shaders
+                .iter()
+                .any(|s| s.contains("reinterpret_cast<VERO_SHARED_PTR float*>")
+                    && s.contains("VERO_SYNC();"))
+        );
+        for s in &shaders {
+            for part in [
+                "blockIdx.x",
+                "blockIdx.y",
+                "threadIdx.x",
+                "gridDim.y",
+                "blockDim.x",
+                "__shared__",
+                "__syncthreads()",
+                "DeviceView",
+                "Lanes",
+            ] {
+                assert!(s.contains(part), "{part}: {s}");
+            }
+            assert!(!s.contains("[[buffer(") && !s.contains("metal_stdlib"));
+        }
+        syntax(
+            TempDir::new(&std::env::temp_dir()).unwrap().path(),
+            &shaders,
+        );
+    }
+
+    #[test]
+    fn cuda_compute_and_generic_specializations() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        fs::write(&path, r#"
+import std.compute
+import std.compute.DeviceMutSpan
+import std.gpu
+portable fn plus(a: f32, b: f32) -> f32 { a + b }
+portable fn map[const N: int](a: f32) -> f32 { a * f32.round_from(N) }
+pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[N, N], mut xs: DeviceMutSpan[T], value: T)
+    requires N > 0
+{
+    for mut x in grid.partition(mut xs) { x = value }
+}
+fn compute_all(target: compute.Target) -> ! compute.Error {
+    let data = compute.Tensor.from_span([1.0f32, 3.0])?
+    let gain = 2.0f32
+    let _ = compute.map_to_host(target, data, own |v| v * gain)?
+    let _ = compute.map_reduce(target, data, map[2], plus, seed: 0.0, policy: .FixedTree)?
+    let _ = compute.histogram_u8(target, [1u8, 2, 3])?
+}
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var a = d.allocate_zeroed[u32](9)?
+    var b = d.allocate_zeroed[u64](4)?
+    var x = a.span_mut()
+    var y = b.span_mut()
+    d.submit(fill, gpu.tiled[3, 3]((1, 1)), mut x, 8u32)?.wait()?
+    d.submit(fill[u64, 2], gpu.tiled[2, 2]((1, 1)), mut y, 7)?.wait()?
+    for target in compute.accelerators() { compute_all(target) catch _ => {} }
+}
+"#).unwrap();
+        let shaders = sources(&lower_linux(&path));
+        assert_eq!(shaders.len(), 5);
+        for parts in [
+            &["float* input", "float* output", "float cap0", "output[j]"][..],
+            &[
+                "float* previous",
+                "long count",
+                "uint stage",
+                "ulong j = 2 * i",
+                "seed, left",
+            ],
+            &[
+                "uchar* input",
+                "ulong* output",
+                "VERO_SHARED VERO_ATOMIC bins[256]",
+                "vero_merge(output",
+            ],
+            &["uint* a1", "uint a2"],
+            &["ulong* a1", "ulong a2"],
+        ] {
+            assert!(
+                shaders
+                    .iter()
+                    .any(|s| parts.iter().all(|part| s.contains(part))),
+                "missing {parts:?}"
+            );
+        }
+        syntax(dir.path(), &shaders);
+    }
+}

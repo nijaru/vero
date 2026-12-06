@@ -495,11 +495,10 @@ impl Checker<'_> {
             || f.inherent_on.is_some()
             || f.return_ty != Type::Void
             || f.result_header_err.is_some()
-            || !f.generics.params.is_empty()
         {
             return Err(invalid(
                 f.span,
-                "expected a non-generic kernel[gpu] function returning void",
+                "expected a kernel[gpu] function returning void",
             ));
         }
         let Some(first) = f.params.first().filter(|p| p.intent == ParamIntent::Read) else {
@@ -514,7 +513,13 @@ impl Checker<'_> {
                 "GPU kernel needs a Grid[R, C] first parameter",
             ));
         };
-        let shape = [dimension(r, first.span)?, dimension(c, first.span)?];
+        for dim in [r, c] {
+            if !matches!(dim, Type::Const(value) if value.ty == Type::Int && matches!(value.kind, ConstExprKind::Param(_)))
+            {
+                dimension(dim, first.span)?;
+            }
+        }
+        let shape = [r.clone(), c.clone()];
         if f.params.len() > 31 {
             return Err(invalid(
                 f.span,
@@ -600,6 +605,7 @@ pub(super) fn admission(
             _ => Err(invalid_expr()),
         },
         C::Literal(Constant::Integer(v)) => int(*v),
+        C::ConstParam(i) => Ok(Admission::ConstParam(*i)),
         C::Literal(Constant::Bool(v)) => Ok(Admission::Bool(*v)),
         C::Binary(op, left, right)
             if matches!(

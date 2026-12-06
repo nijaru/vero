@@ -475,9 +475,14 @@ impl Calls<'_> {
                     CallTarget::Builtin(
                         BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
                         | BuiltinOp::Gpu(
-                            crate::checked::gpu::GpuOp::Wait
-                            | crate::checked::gpu::GpuOp::Submit(_)
-                            | crate::checked::gpu::GpuOp::Download,
+                            crate::checked::gpu::GpuOp::Wait | crate::checked::gpu::GpuOp::Download,
+                        )
+                        | BuiltinOp::GpuSubmit(..)
+                        | BuiltinOp::Compute(
+                            ComputeOp::Accelerators
+                            | ComputeOp::MapToHost { .. }
+                            | ComputeOp::MapReduce { .. }
+                            | ComputeOp::HistogramU8,
                         )
                         | BuiltinOp::TaskJoin
                         | BuiltinOp::Sync(SyncOp::Hosted(

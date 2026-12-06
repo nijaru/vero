@@ -1,3 +1,4 @@
+mod cuda;
 #[cfg(test)]
 mod erasure_tests;
 mod layout;
@@ -7,6 +8,7 @@ mod metal;
 mod mlir;
 #[cfg(test)]
 mod pool_tests;
+mod shader;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
@@ -157,6 +159,7 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
         ("runtime_sync.rs", include_str!("runtime_sync.rs")),
         ("runtime_text.rs", include_str!("runtime_text.rs")),
         ("runtime_gpu.rs", include_str!("runtime_gpu.rs")),
+        ("runtime_cuda.rs", include_str!("runtime_cuda.rs")),
         ("runtime_net.rs", include_str!("runtime_net.rs")),
         ("runtime_net/poll.rs", include_str!("runtime_net/poll.rs")),
         (
@@ -252,6 +255,11 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
     let native_libraries = if gpu && cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         format!("{native_libraries} -framework Metal -framework Foundation -lobjc")
+    } else if gpu
+        && cfg!(target_os = "linux")
+        && !native_libraries.split_whitespace().any(|lib| lib == "-ldl")
+    {
+        format!("{native_libraries} -ldl")
     } else {
         native_libraries.to_owned()
     };
@@ -558,12 +566,7 @@ fn native(
     directory: &Path,
 ) -> DiagnosticResult<PathBuf> {
     let mono = crate::lower::specialize(program)?;
-    let gpu = mono
-        .checked
-        .gpu
-        .types
-        .values()
-        .any(|(kind, _)| kind.owns_resource());
+    let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
     let runtime =
         prepare_runtime_for_target(include_str!("runtime.rs"), gpu).map_err(native_error)?;
     let library = matches!(entry, mlir::Entry::Library);

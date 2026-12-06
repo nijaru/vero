@@ -281,7 +281,6 @@ fn main() -> ! compute.Error {
         else if i == 7 or i == 128 { assert(bins[i] == 1) }
         else { assert(bins[i] == 0) }
     }
-    assert(compute.accelerators().is_empty())
 }
 "#,
     ));

@@ -1,6 +1,7 @@
 //! The native GPU ABI. Generated code owns the typed values and their lexical
 //! loans; a ticket owns the command buffer and retires it exactly once.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct Argument {
     buffer: *mut std::ffi::c_void,
     scalar: *const u8,
@@ -8,17 +9,281 @@ struct Argument {
 }
 
 const UNAVAILABLE: i32 = 0;
+const OK: i32 = -1;
+const ALLOCATION: i32 = 1;
+const ADMISSION: i32 = 2;
+const EXECUTION: i32 = 3;
+
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+type Id = *mut c_void;
+
+// Reuse the pipeline across the passes of a reduction and consecutive
+// submits of the same specialization. Tickets retain in-flight pipelines.
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+struct ShaderCache<T>(std::sync::Mutex<Option<(Vec<u8>, T)>>);
+
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+impl<T: Clone> ShaderCache<T> {
+    fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+
+    fn pipeline(&self, source: &[u8], compile: impl FnOnce() -> Result<T, i32>) -> Result<T, i32> {
+        let mut cache = self.0.lock().unwrap();
+        if let Some((key, shader)) = &*cache
+            && key == source
+        {
+            return Ok(shader.clone());
+        }
+        let mut key = Vec::new();
+        key.try_reserve_exact(source.len())
+            .map_err(|_| ALLOCATION)?;
+        key.extend_from_slice(source);
+        let shader = compile()?;
+        *cache = Some((key, shader.clone()));
+        Ok(shader)
+    }
+}
+
+// The synchronous compute placement uses the same native resource and
+// quiescence ABI as direct kernels. All output storage remains private until
+// each operation has taken its final successful completion.
+unsafe extern "C" {
+    fn __vero_gpu_open(status: *mut i32) -> Id;
+    fn __vero_gpu_buffer(
+        dev: Id,
+        len: i64,
+        stride: usize,
+        data: *const u8,
+        mode: i32,
+        status: *mut i32,
+    ) -> Id;
+    fn __vero_gpu_submit(
+        dev: Id,
+        gx: i64,
+        gy: i64,
+        rows: i64,
+        cols: i64,
+        args: *const Argument,
+        len: usize,
+        source: *const u8,
+        source_len: usize,
+        predicate: *const u8,
+        predicate_len: usize,
+        partitioned: u64,
+        status: *mut i32,
+    ) -> Id;
+    fn __vero_gpu_download(
+        dev: Id,
+        src: Id,
+        count: i64,
+        dst: *mut u8,
+        dst_len: i64,
+        status: *mut i32,
+    ) -> Id;
+    fn __vero_gpu_wait(ticket: Id) -> i32;
+    fn __vero_gpu_drop(value: Id, kind: i32);
+}
+
+struct Resource(Id, i32);
+impl Drop for Resource {
+    fn drop(&mut self) {
+        unsafe { __vero_gpu_drop(self.0, self.1) }
+    }
+}
+
+fn status(code: i32) -> Result<(), i32> {
+    if code == OK { Ok(()) } else { Err(code) }
+}
+
+fn open() -> Result<Resource, i32> {
+    let mut code = UNAVAILABLE;
+    let handle = unsafe { __vero_gpu_open(&mut code) };
+    status(code)?;
+    Ok(Resource(handle, 0))
+}
+
+const DEFAULT_GPU: u64 = 1;
+#[unsafe(no_mangle)]
+extern "C" fn __vero_gpu_discover() -> u64 {
+    if open().is_ok() { DEFAULT_GPU } else { 0 }
+}
+
+#[derive(Clone, Copy)]
+#[repr(i32)]
+enum ComputeStatus {
+    Ok = -1,
+    Allocation = 0,
+    Unavailable = 1,
+    Execution = 2,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_gpu_compute(
+    selector: u64,
+    kind: u32, // 0: map, 1: reduce, 2: histogram
+    input: *const u8,
+    len: i64,
+    input_stride: usize,
+    output: *mut u8,
+    output_stride: usize,
+    seed: *const u8,
+    captures: *const Argument,
+    capture_count: usize,
+    source: *const u8,
+    source_len: usize,
+) -> i32 {
+    if selector != DEFAULT_GPU {
+        return ComputeStatus::Unavailable as i32;
+    }
+    let run = || -> Result<(), i32> {
+        let dev = open()?;
+        if kind == 1 && len == 0 {
+            unsafe {
+                std::ptr::copy_nonoverlapping(seed, output, output_stride);
+            }
+            return Ok(());
+        }
+        if kind == 0 && len == 0 {
+            return Ok(());
+        }
+        if kind == 2 && len == 0 {
+            unsafe {
+                output.write_bytes(0, 256 * output_stride);
+            }
+            return Ok(());
+        }
+        let max_captures = if kind == 1 { 24 } else { 28 };
+        if source_len == 0 || capture_count > max_captures {
+            return Err(ADMISSION);
+        }
+        let captures = unsafe { std::slice::from_raw_parts(captures, capture_count) };
+        let make = |n, stride, data, mode| -> Result<Resource, i32> {
+            let mut code = ADMISSION;
+            let buf = unsafe { __vero_gpu_buffer(dev.0, n, stride, data, mode, &mut code) };
+            status(code)?;
+            Ok(Resource(buf, 1))
+        };
+        let uploaded = make(len, input_stride, input, 1)?;
+        let out_len = match kind {
+            0 => len,
+            1 => 1,
+            2 => 256,
+            _ => return Err(ADMISSION),
+        };
+        let result = make(out_len, output_stride, null(), 0)?;
+        // Lengths are nonnegative; round in unsigned arithmetic without overflow.
+        let ceil = |n: i64, d: i64| (n as u64).div_ceil(d as u64) as i64;
+        let submit = |jobs: i64, chunk: i64, args: &[Argument]| {
+            const ALWAYS: [u8; 9] = [0, 1, 0, 0, 0, 0, 0, 0, 0];
+            let gx = ceil(jobs, chunk).min(65535);
+            let mut code = ADMISSION;
+            let ticket = unsafe {
+                __vero_gpu_submit(
+                    dev.0,
+                    gx,
+                    1,
+                    1,
+                    256,
+                    args.as_ptr(),
+                    args.len(),
+                    source,
+                    source_len,
+                    ALWAYS.as_ptr(),
+                    ALWAYS.len(),
+                    0,
+                    &mut code,
+                )
+            };
+            status(code)?;
+            status(unsafe { __vero_gpu_wait(ticket) })
+        };
+        let buffer = |buf: &Resource, extent| Argument {
+            buffer: buf.0,
+            scalar: null(),
+            extent,
+        };
+        let scalar = |ptr, extent| Argument {
+            buffer: null_mut(),
+            scalar: ptr,
+            extent,
+        };
+        if kind == 1 {
+            let capacity = ceil(len, 2);
+            // Two disjoint scratch buffers, no read/write alias between
+            // threads in a pass. The first pass maps only to partials.
+            let a = (capacity > 1)
+                .then(|| make(capacity, output_stride, null(), 0))
+                .transpose()?;
+            let b_capacity = ceil(capacity, 2);
+            let b = (b_capacity > 1)
+                .then(|| make(b_capacity, output_stride, null(), 0))
+                .transpose()?;
+            let mut previous = buffer(&result, 1); // not read by the first pass
+            let mut count = len;
+            let mut first = true;
+            let mut even = true;
+            loop {
+                let pairs = ceil(count, 2);
+                let last = pairs == 1;
+                let dst = if last {
+                    buffer(&result, 1)
+                } else if even {
+                    buffer(a.as_ref().unwrap(), capacity)
+                } else {
+                    buffer(b.as_ref().unwrap(), b_capacity)
+                };
+                let stage = u32::from(first) | (u32::from(last) << 1);
+                let mut args = [scalar(null(), 0); 30];
+                args[..6].copy_from_slice(&[
+                    buffer(&uploaded, len),
+                    dst,
+                    previous,
+                    scalar((&raw const count).cast(), 8),
+                    scalar((&raw const stage).cast(), 4),
+                    scalar(seed, output_stride as i64),
+                ]);
+                args[6..6 + captures.len()].copy_from_slice(captures);
+                submit(pairs, 256, &args[..6 + captures.len()])?;
+                if last {
+                    break;
+                }
+                previous = dst;
+                first = false;
+                even = !even;
+                count = pairs;
+            }
+        } else {
+            let mut args = [scalar(null(), 0); 30];
+            args[0] = buffer(&uploaded, len);
+            args[1] = buffer(&result, out_len);
+            args[2..2 + captures.len()].copy_from_slice(captures);
+            submit(
+                len,
+                if kind == 2 { 2048 } else { 256 },
+                &args[..2 + captures.len()],
+            )?;
+        }
+        let mut code = ADMISSION;
+        let ticket =
+            unsafe { __vero_gpu_download(dev.0, result.0, out_len, output, out_len, &mut code) };
+        status(code)?;
+        status(unsafe { __vero_gpu_wait(ticket) })
+    };
+    (match run() {
+        Ok(()) => ComputeStatus::Ok,
+        Err(ALLOCATION) => ComputeStatus::Allocation,
+        Err(UNAVAILABLE) => ComputeStatus::Unavailable,
+        Err(_) => ComputeStatus::Execution,
+    }) as i32
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod platform {
-    use super::Argument;
-    use std::ffi::{CStr, c_char, c_void};
+    use super::{ADMISSION, ALLOCATION, Argument, EXECUTION, Id, OK, ShaderCache, evaluate};
+    use std::ffi::{CStr, c_char};
     use std::ptr::{null, null_mut};
-
-    type Id = *mut c_void;
-    const ALLOCATION: i32 = 1;
-    const ADMISSION: i32 = 2;
-    const EXECUTION: i32 = 3;
-    const OK: i32 = -1;
 
     unsafe extern "C" {
         fn objc_msgSend();
@@ -50,6 +315,11 @@ mod platform {
             self.0
         }
     }
+    impl Clone for Object {
+        fn clone(&self) -> Self {
+            Self(unsafe { objc_retain(self.0) })
+        }
+    }
     impl Drop for Object {
         fn drop(&mut self) {
             unsafe { objc_release(self.0) }
@@ -70,6 +340,7 @@ mod platform {
     struct Device {
         metal: Object,
         queue: Object,
+        shaders: ShaderCache<Object>,
     }
     struct Buffer {
         metal: Object,
@@ -85,6 +356,7 @@ mod platform {
     struct Completion {
         command: Option<Object>,
         readback: Option<Readback>,
+        _pipeline: Option<Object>,
     }
 
     impl Completion {
@@ -135,7 +407,11 @@ mod platform {
                     Object::new(MTLCreateSystemDefaultDevice()).ok_or(super::UNAVAILABLE)?;
                 let queue = Object::new(send!(metal.get(), c"newCommandQueue", Id))
                     .ok_or(super::UNAVAILABLE)?;
-                Ok(Device { metal, queue })
+                Ok(Device {
+                    metal,
+                    queue,
+                    shaders: ShaderCache::new(),
+                })
             })(),
             status,
         )
@@ -238,6 +514,7 @@ mod platform {
                     return Ok(Completion {
                         command: None,
                         readback: None,
+                        _pipeline: None,
                     });
                 }
                 let staging = buffer(dev, size)?;
@@ -262,6 +539,7 @@ mod platform {
                         dst,
                         bytes: size,
                     }),
+                    _pipeline: None,
                 })
             })(),
             status,
@@ -353,42 +631,14 @@ mod platform {
                     return Ok(Completion {
                         command: None,
                         readback: None,
+                        _pipeline: None,
                     });
                 }
 
-                let string = objc_getClass(c"NSString".as_ptr());
-                let src = send!(string, c"alloc", Id);
-                let Some(src) = Object::new(send!(src, c"initWithBytes:length:encoding:", Id,
-                    source => *const u8, source_len => usize, 4 => usize))
-                else {
-                    return Err(ADMISSION);
-                };
-                let opts = Object::new(send!(
-                    objc_getClass(c"MTLCompileOptions".as_ptr()),
-                    c"new",
-                    Id
-                ))
-                .ok_or(ADMISSION)?;
-                send!(opts.get(), c"setFastMathEnabled:", (), false => bool);
-                if send!(opts.get(), c"respondsToSelector:", bool, sel_registerName(c"setMathMode:".as_ptr()) => Id)
-                {
-                    send!(opts.get(), c"setMathMode:", (), 0 => isize); // MTLMathModeSafe
-                    send!(opts.get(), c"setMathFloatingPointFunctions:", (), 1 => isize); // Precise
-                }
-                let mut error = null_mut();
-                let lib = Object::new(
-                    send!(dev.metal.get(), c"newLibraryWithSource:options:error:", Id,
-                src.get() => Id, opts.get() => Id, &mut error => *mut Id),
-                )
-                .ok_or_else(|| metal_error(error))?;
-                let name = send!(string, c"stringWithUTF8String:", Id, c"vero_kernel".as_ptr() => *const c_char);
-                let fun = Object::new(send!(lib.get(), c"newFunctionWithName:", Id, name => Id))
-                    .ok_or(ADMISSION)?;
-                let pipe = Object::new(
-                    send!(dev.metal.get(), c"newComputePipelineStateWithFunction:error:", Id,
-                fun.get() => Id, &mut error => *mut Id),
-                )
-                .ok_or_else(|| metal_error(error))?;
+                let source = std::slice::from_raw_parts(source, source_len);
+                let pipe = dev
+                    .shaders
+                    .pipeline(source, || compile(&dev.metal, source))?;
                 if threads > send!(pipe.get(), c"maxTotalThreadsPerThreadgroup", usize) {
                     return Err(ADMISSION);
                 }
@@ -401,7 +651,7 @@ mod platform {
                     return Err(ADMISSION);
                 }
                 send!(enc, c"setComputePipelineState:", (), pipe.get() => Id);
-                send!(enc, c"setBytes:length:atIndex:", (), lengths.as_ptr().cast() => *const u8, (count.max(1)*8) => usize, 0 => usize);
+                send!(enc, c"setBytes:length:atIndex:", (), lengths.as_ptr().cast() => *const u8, count.max(1)*8 => usize, 0 => usize);
                 for (i, a) in args.iter().enumerate() {
                     if a.buffer.is_null() {
                         send!(enc, c"setBytes:length:atIndex:", (), a.scalar => *const u8, a.extent as usize => usize, i + 1 => usize);
@@ -417,10 +667,47 @@ mod platform {
                 Ok(Completion {
                     command: Some(command),
                     readback: None,
+                    _pipeline: Some(pipe),
                 })
             })(),
             status,
         )
+    }
+
+    fn compile(device: &Object, source: &[u8]) -> Result<Object, i32> {
+        unsafe {
+            let string = objc_getClass(c"NSString".as_ptr());
+            let src = send!(string, c"alloc", Id);
+            let src = Object::new(send!(src, c"initWithBytes:length:encoding:", Id,
+                source.as_ptr() => *const u8, source.len() => usize, 4 => usize))
+            .ok_or(ADMISSION)?;
+            let opts = Object::new(send!(
+                objc_getClass(c"MTLCompileOptions".as_ptr()),
+                c"new",
+                Id
+            ))
+            .ok_or(ADMISSION)?;
+            send!(opts.get(), c"setFastMathEnabled:", (), false => bool);
+            if send!(opts.get(), c"respondsToSelector:", bool, sel_registerName(c"setMathMode:".as_ptr()) => Id)
+            {
+                send!(opts.get(), c"setMathMode:", (), 0 => isize); // MTLMathModeSafe
+                send!(opts.get(), c"setMathFloatingPointFunctions:", (), 1 => isize); // Precise
+            }
+            let mut error = null_mut();
+            let lib = Object::new(
+                send!(device.get(), c"newLibraryWithSource:options:error:", Id,
+                src.get() => Id, opts.get() => Id, &mut error => *mut Id),
+            )
+            .ok_or_else(|| metal_error(error))?;
+            let name = send!(string, c"stringWithUTF8String:", Id, c"vero_kernel".as_ptr() => *const c_char);
+            let fun = Object::new(send!(lib.get(), c"newFunctionWithName:", Id, name => Id))
+                .ok_or(ADMISSION)?;
+            Object::new(
+                send!(device.get(), c"newComputePipelineStateWithFunction:error:", Id,
+                fun.get() => Id, &mut error => *mut Id),
+            )
+            .ok_or_else(|| metal_error(error))
+        }
     }
 
     unsafe fn metal_error(error: Id) -> i32 {
@@ -434,64 +721,6 @@ mod platform {
             }
         }
         ADMISSION
-    }
-
-    // Prefix encoding of the checked admission tree. Inactive operands are
-    // traversed without doing checked arithmetic, preserving short circuit.
-    fn evaluate(
-        code: &mut &[u8],
-        groups: [i64; 2],
-        lengths: &[i64],
-        active: bool,
-        depth: usize,
-    ) -> Option<i64> {
-        if depth > 128 {
-            return None;
-        }
-        let (&op, rest) = code.split_first()?;
-        *code = rest;
-        let child = |code: &mut &[u8], active| evaluate(code, groups, lengths, active, depth + 1);
-        match op {
-            0 => {
-                let (bytes, rest) = code.split_first_chunk::<8>()?;
-                *code = rest;
-                Some(i64::from_le_bytes(*bytes))
-            }
-            1 | 2 => Some(groups[(op - 1) as usize]),
-            3 => {
-                let (&i, rest) = code.split_first()?;
-                *code = rest;
-                lengths.get(i as usize).copied()
-            }
-            4 => Some((child(code, active)? == 0).into()),
-            5..=17 => {
-                let a = child(code, active)?;
-                let b = child(
-                    code,
-                    active && !((op == 16 && a == 0) || (op == 17 && a != 0)),
-                )?;
-                if !active {
-                    return Some(0);
-                }
-                match op {
-                    5 => a.checked_add(b),
-                    6 => a.checked_sub(b),
-                    7 => a.checked_mul(b),
-                    8 => a.checked_div(b),
-                    9 => a.checked_rem(b),
-                    10 => Some((a == b).into()),
-                    11 => Some((a != b).into()),
-                    12 => Some((a < b).into()),
-                    13 => Some((a <= b).into()),
-                    14 => Some((a > b).into()),
-                    15 => Some((a >= b).into()),
-                    16 => Some((a != 0 && b != 0).into()),
-                    17 => Some((a != 0 || b != 0).into()),
-                    _ => unreachable!(),
-                }
-            }
-            _ => None,
-        }
     }
 
     #[unsafe(no_mangle)]
@@ -516,7 +745,70 @@ mod platform {
     }
 }
 
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+// Prefix encoding of the checked admission tree. Inactive operands are
+// traversed without doing checked arithmetic, preserving short circuit.
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+fn evaluate(
+    code: &mut &[u8],
+    groups: [i64; 2],
+    lengths: &[i64],
+    active: bool,
+    depth: usize,
+) -> Option<i64> {
+    if depth > 128 {
+        return None;
+    }
+    let (&op, rest) = code.split_first()?;
+    *code = rest;
+    let child = |code: &mut &[u8], active| evaluate(code, groups, lengths, active, depth + 1);
+    match op {
+        0 => {
+            let (bytes, rest) = code.split_first_chunk::<8>()?;
+            *code = rest;
+            Some(i64::from_le_bytes(*bytes))
+        }
+        1 | 2 => Some(groups[(op - 1) as usize]),
+        3 => {
+            let (&i, rest) = code.split_first()?;
+            *code = rest;
+            lengths.get(i as usize).copied()
+        }
+        4 => Some((child(code, active)? == 0).into()),
+        5..=17 => {
+            let a = child(code, active)?;
+            let b = child(
+                code,
+                active && !((op == 16 && a == 0) || (op == 17 && a != 0)),
+            )?;
+            if !active {
+                return Some(0);
+            }
+            match op {
+                5 => a.checked_add(b),
+                6 => a.checked_sub(b),
+                7 => a.checked_mul(b),
+                8 => a.checked_div(b),
+                9 => a.checked_rem(b),
+                10 => Some((a == b).into()),
+                11 => Some((a != b).into()),
+                12 => Some((a < b).into()),
+                13 => Some((a <= b).into()),
+                14 => Some((a > b).into()),
+                15 => Some((a >= b).into()),
+                16 => Some((a != 0 && b != 0).into()),
+                17 => Some((a != 0 || b != 0).into()),
+                _ => unreachable!(),
+            }
+        }
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[path = "runtime_cuda.rs"]
+mod platform;
+
+#[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
 mod platform {
     use super::Argument;
     use std::ffi::c_void;

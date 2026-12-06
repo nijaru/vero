@@ -182,7 +182,17 @@ impl Specializer<'_> {
                     .then(|| (p.local, self.expression_type(&arg.value, src_subst)))
             })
             .collect();
-        self.request_shaped_fn(function, type_args, shapes)
+        let compute = self.src.builtins.compute;
+        let mut callbacks = BTreeMap::new();
+        if function == compute.map_to_host || function == compute.map_reduce {
+            for arg in args.iter().filter(|arg| matches!(arg.parameter, 2 | 3)) {
+                if let CheckedExprKind::FunctionAddress(id, types) = &arg.value.kind {
+                    let types = types.iter().map(|t| self.concrete(t, src_subst)).collect();
+                    callbacks.insert(LocalId(arg.parameter), self.request_fn(*id, types));
+                }
+            }
+        }
+        self.request_shaped_fn(function, type_args, shapes, callbacks)
     }
 
     fn lower_arguments(
@@ -208,7 +218,7 @@ impl Specializer<'_> {
             .filter(|(_, param)| matches!(param.ty, Type::Callable(_)))
             .map(|((_, ty), param)| (param.local, ty.clone()))
             .collect();
-        self.request_shaped_fn(shape.function, shape.type_args, shapes)
+        self.request_shaped_fn(shape.function, shape.type_args, shapes, BTreeMap::new())
     }
 
     fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
@@ -446,9 +456,12 @@ impl Specializer<'_> {
                         self.lower_erasure(target, args, src_subst)
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
-                        BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Submit(id)) => BuiltinOp::Gpu(
-                            crate::checked::gpu::GpuOp::Submit(self.request_fn(*id, vec![])),
-                        ),
+                        BuiltinOp::GpuSubmit(id, types) => {
+                            let types = types.iter().map(|t| self.concrete(t, src_subst)).collect();
+                            BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Submit(
+                                self.request_fn(*id, types),
+                            ))
+                        }
                         BuiltinOp::Gpu(crate::checked::gpu::GpuOp::Tabulate(_)) => {
                             let Type::Closure(shape) =
                                 self.expression_type(&args[1].value, src_subst)
@@ -461,11 +474,15 @@ impl Specializer<'_> {
                         }
                         crate::checked::BuiltinOp::Compute(op) => {
                             use crate::checked::{BuiltinOp, ComputeOp};
-                            let mut callback = |index: usize| match self
-                                .expression_type(&args[index].value, src_subst)
-                            {
+                            self.out.gpu.compute_runtime |= !matches!(op, ComputeOp::FromSpan);
+                            let mut callback = |index: usize| match self.expression_type(
+                                &args.iter().find(|a| a.parameter == index).unwrap().value,
+                                src_subst,
+                            ) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),
-                                Type::FnPointer(_) => None,
+                                Type::FnPointer(_) => {
+                                    self.active_compute_callbacks.get(&LocalId(index)).copied()
+                                }
                                 _ => unreachable!("checked compute callback"),
                             };
                             BuiltinOp::Compute(match op {

@@ -565,8 +565,20 @@ fn declaration(
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             });
             if let Some(k) = kernel {
-                interface["kernel"] =
-                    json!({"target": "gpu", "shape": k.shape, "requires": k.requires});
+                let shape = k.shape.each_ref().map(|dim| match dim.as_const_integer() {
+                    Some(n) => json!(i64::try_from(n).expect("checked GPU shape")),
+                    None => json!(display_with(g, dim)),
+                });
+                let binders: Vec<_> = g.params.iter().map(|p| json!({
+                    "name": p.name,
+                    "bounds": p.bounds.iter().map(|b| b.display_in(program, g)).collect::<Vec<_>>(),
+                    "const_type": p.const_ty.as_ref().map(|ty| display_with(g, ty)),
+                    "default": p.default.as_ref().map(|ty| display_with(g, ty)),
+                })).collect();
+                interface["kernel"] = json!({
+                    "target": "gpu", "shape": shape, "requires": k.requires,
+                    "binders": binders,
+                });
             } else if program.gpu.device_functions.contains(&id) {
                 interface["device_only"] = json!(true);
             }

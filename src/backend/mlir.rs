@@ -96,6 +96,7 @@ pub(super) fn lower_with_ffi(
         io_runtime: false,
         net_runtime: false,
         gpu_runtime: false,
+        gpu_dialect: super::shader::Dialect::for_target(triple),
         ffi: ffi::Foreign::default(),
     };
     for (index, function) in program.functions.iter().enumerate() {
@@ -252,6 +253,7 @@ struct Module<'p> {
     io_runtime: bool,
     net_runtime: bool,
     gpu_runtime: bool,
+    gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
 }
 

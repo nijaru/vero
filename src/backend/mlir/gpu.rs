@@ -3,13 +3,15 @@ use super::*;
 use crate::checked::gpu::{Admission, GpuOp, GpuType};
 
 const PTR: &str = "!llvm.ptr";
-const ARG: &str = "!llvm.struct<(ptr, ptr, i64)>";
+pub(super) const ARG: &str = "!llvm.struct<(ptr, ptr, i64)>";
 pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_gpu_open(!llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_buffer(!llvm.ptr, i64, i64, !llvm.ptr, i32, !llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_download(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_submit(!llvm.ptr, i64, i64, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_gpu_wait(!llvm.ptr) -> i32
   llvm.func @__vero_gpu_drop(!llvm.ptr, i32)
+  llvm.func @__vero_gpu_discover() -> i64
+  llvm.func @__vero_gpu_compute(i64, i32, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64) -> i32
 "#;
 
 impl<'p> Function<'_, 'p> {
@@ -160,7 +162,8 @@ impl<'p> Function<'_, 'p> {
     fn gpu_submit(&mut self, id: FnId, v: &[Value], ty: &Type) -> Option<Value> {
         let p = self.module.program;
         let kernel = &p.gpu.kernels[&id];
-        let shader = match super::super::metal::source(p, id) {
+        let dialect = self.module.gpu_dialect.expect("native GPU target triple");
+        let shader = match super::super::shader::source(p, id, dialect) {
             Ok(source) => source,
             Err(error) => {
                 self.module.lowering_error.get_or_insert(error);
@@ -178,8 +181,12 @@ impl<'p> Function<'_, 'p> {
         let groups = self.extract(&v[1], 0, "!llvm.struct<(i64, i64)>");
         let gx = self.extract(&groups, 0, "i64");
         let gy = self.extract(&groups, 1, "i64");
-        let rows = self.int("i64", kernel.shape[0]);
-        let cols = self.int("i64", kernel.shape[1]);
+        let [rows, cols] = kernel
+            .shape
+            .each_ref()
+            .map(|d| d.as_const_integer().expect("specialized GPU shape"));
+        let rows = self.int("i64", rows);
+        let cols = self.int("i64", cols);
         let count = self.int("i64", v.len() - 2);
         let slots = self.slot(&format!(
             "!llvm.array<{} x struct<(ptr, ptr, i64)>>",
@@ -263,6 +270,7 @@ fn encode(code: &Admission, out: &mut Vec<u8>) {
             out.push(0);
             out.extend(n.to_le_bytes());
         }
+        Admission::ConstParam(_) => unreachable!("specialized admission constant"),
         Admission::Bool(b) => encode(&Admission::Integer(i64::from(*b)), out),
         Admission::Groups(i) => out.push(1 + *i as u8),
         Admission::Length(i) => {

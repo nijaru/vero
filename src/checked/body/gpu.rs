@@ -5,9 +5,10 @@ use super::*;
 pub(in crate::checked) fn gpu_admission(
     checker: &mut Checker<'_>,
     params: &[CheckedParam],
+    generics: GenericParams,
     source: &ast::Expr,
 ) -> Result<Admission> {
-    let mut body = super::expression_body(checker, TypeEnv::default());
+    let mut body = super::expression_body(checker, TypeEnv::from_generics(generics, None));
     for p in params {
         body.local(&p.name, p.ty.clone(), false, p.span);
     }
@@ -89,53 +90,65 @@ impl Body<'_, '_> {
         };
         let mut checked = vec![arg(0, Acquisition::Read, recv.clone())];
         let (ty, op) = match (op, args) {
-            (0, [kernel, launch, rest @ ..]) => {
-                let Some(Declaration::Function(id)) = self.lookup_decl(&kernel.value)? else {
-                    return Err(invalid(
-                        kernel.value.span,
-                        "submit needs a checked kernel[gpu] declaration",
-                    ));
+            (0, [kernel, forwarded @ ..]) => {
+                let (head, written) = match &kernel.value.kind {
+                    E::Specialize(head, args) => (head.as_ref(), Some(args.clone())),
+                    E::Index(head, args) => (head.as_ref(), Some(Self::expr_generic_args(args))),
+                    _ => (&kernel.value, None),
                 };
-                let metadata = self.program().gpu.kernels.get(&id).ok_or_else(|| {
+                let not_kernel = || {
                     invalid(
                         kernel.value.span,
                         "submit needs a checked kernel[gpu] declaration",
                     )
-                })?;
-                let params = self.program().functions[id.0].params[1..].to_vec();
-                if rest.len() != params.len() {
+                };
+                let Some(decl @ Declaration::Function(id)) = self.lookup_decl(head)? else {
+                    return Err(not_kernel());
+                };
+                let metadata = self.program().gpu.kernels.get(&id).ok_or_else(not_kernel)?;
+                let mut signature = self.program().functions[id.0].clone();
+                if forwarded.len() != signature.params.len() {
                     return Err(invalid(
                         span,
                         "kernel argument count does not match its signature",
                     ));
                 }
-                let launch_ty = self.gpu_type(
-                    GpuType::Launch,
-                    metadata
-                        .shape
-                        .iter()
-                        .map(|n| Type::const_integer((*n).into()))
-                        .collect(),
-                );
-                let geometry =
-                    self.argument(&launch.value, 1, ParamIntent::Read, Some(&launch_ty))?;
-                checked.push(geometry);
-                for (i, (source, p)) in rest.iter().zip(params).enumerate() {
-                    checked.push(self.argument(&source.value, i + 2, p.intent, Some(&p.ty))?);
-                }
+                signature.params[0].ty = self.gpu_type(GpuType::Launch, metadata.shape.to_vec());
+                let explicit = written
+                    .as_deref()
+                    .map(|args| self.written_generic_args(decl, args, kernel.value.span))
+                    .transpose()?
+                    .flatten();
+                let (_, types, actual) = self.arguments_against(
+                    id,
+                    signature,
+                    vec![],
+                    None,
+                    explicit.as_deref(),
+                    forwarded,
+                    None,
+                    span,
+                )?;
+                checked.extend(actual.into_iter().map(|mut arg| {
+                    arg.parameter += 1;
+                    arg
+                }));
                 let Some(Declaration::Enum(error)) = self
                     .checker
                     .resolve_standard(&["gpu".into(), "Error".into()])
                 else {
                     unreachable!()
                 };
-                (
+                return Ok(Some((
                     Type::result(
                         self.gpu_type(GpuType::Completion, vec![Type::Void]),
                         Type::Enum(error, vec![]),
                     ),
-                    GpuOp::Submit(id),
-                )
+                    C::Call(
+                        CallTarget::Builtin(BuiltinOp::GpuSubmit(id, types)),
+                        checked,
+                    ),
+                )));
             }
             (1, [xs]) => {
                 let xs = self.argument(&xs.value, 1, ParamIntent::Mut, None)?;

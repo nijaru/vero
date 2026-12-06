@@ -514,6 +514,30 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
         let f = self.program().functions[id.0].clone();
+        self.arguments_against(
+            id,
+            f,
+            impl_bindings,
+            receiver,
+            explicit_type_args,
+            args,
+            expected,
+            span,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn arguments_against(
+        &mut self,
+        id: FnId,
+        f: CheckedFunction,
+        impl_bindings: Vec<Option<Type>>,
+        receiver: Option<CheckedExpr>,
+        explicit_type_args: Option<&[Type]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
         let total_generics = f.generics.params.len();
         let mut solved: Vec<Option<Type>> = vec![None; total_generics];
         for (i, b) in impl_bindings.into_iter().enumerate() {

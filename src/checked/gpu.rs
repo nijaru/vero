@@ -36,6 +36,7 @@ pub(crate) struct GpuProgram {
     pub types: BTreeMap<StructId, (GpuType, Vec<Type>)>,
     pub kernels: BTreeMap<FnId, Kernel>,
     pub device_functions: std::collections::BTreeSet<FnId>,
+    pub compute_runtime: bool,
 }
 
 impl GpuProgram {
@@ -54,7 +55,7 @@ impl GpuProgram {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Kernel {
-    pub shape: [i64; 2],
+    pub shape: [Type; 2],
     pub requires: Option<Admission>,
     pub partitioned: Vec<usize>,
 }
@@ -64,6 +65,7 @@ pub(crate) struct Kernel {
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub(crate) enum Admission {
     Integer(i64),
+    ConstParam(usize),
     Bool(bool),
     Groups(usize),
     Length(usize),
