@@ -201,14 +201,24 @@ impl TraitRef {
     }
 
     pub fn display_in(&self, program: &CheckedProgram, generics: &GenericParams) -> String {
-        let name = &program.traits[self.trait_id.0].name;
+        self.display_with(&|id| program.traits[id.0].name.clone(), &|ty| {
+            ty.display_in(program, generics)
+        })
+    }
+
+    pub(super) fn display_with(
+        &self,
+        trait_name: &impl Fn(TraitId) -> String,
+        type_name: &impl Fn(&Type) -> String,
+    ) -> String {
+        let name = trait_name(self.trait_id);
         if self.args.is_empty() {
-            name.clone()
+            name
         } else {
             let args = self
                 .args
                 .iter()
-                .map(|ty| ty.display_in(program, generics))
+                .map(type_name)
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{name}[{args}]")
@@ -840,11 +850,13 @@ impl Type {
     }
 
     pub fn display_name(&self, program: &CheckedProgram) -> String {
-        self.display_with_generics(program, &GenericParams::default(), &|_| None)
+        self.display_in(program, &GenericParams::default())
     }
 
     pub fn display_in(&self, program: &CheckedProgram, generics: &GenericParams) -> String {
-        self.display_with_generics(program, generics, &|_| None)
+        self.display_with_generics(program, generics, &|_| None, &|id| {
+            program.traits[id.0].name.clone()
+        })
     }
 
     pub(super) fn display_with_generics(
@@ -852,11 +864,13 @@ impl Type {
         program: &CheckedProgram,
         generics: &GenericParams,
         nominal_name: &impl Fn(&Self) -> Option<String>,
+        trait_name: &impl Fn(TraitId) -> String,
     ) -> String {
         if let Some(name) = nominal_name(self) {
             return name;
         }
-        let name = |ty: &Self| ty.display_with_generics(program, generics, nominal_name);
+        let name =
+            |ty: &Self| ty.display_with_generics(program, generics, nominal_name, trait_name);
         match self {
             Self::Opaque(id, args) => {
                 let opaque = &program.opaques[id.0];
@@ -870,16 +884,7 @@ impl Type {
                         .iter()
                         .map(|bound| {
                             let bound = bound.substitute(args);
-                            let tr = &program.traits[bound.trait_id.0];
-                            if bound.args.is_empty() {
-                                tr.name.clone()
-                            } else {
-                                format!(
-                                    "{}[{}]",
-                                    tr.name,
-                                    bound.args.iter().map(name).collect::<Vec<_>>().join(", ")
-                                )
-                            }
+                            bound.display_with(trait_name, &name)
                         })
                         .collect::<Vec<_>>()
                         .join(" + ")
@@ -941,7 +946,7 @@ impl Type {
             Self::List(elem) => format!("List[{}]", name(elem)),
             Self::Box(elem) => format!("Box[{}]", name(elem)),
             Self::Dyn(interface) => {
-                let mut text = format!("dyn {}", program.traits[interface.primary.trait_id.0].name);
+                let mut text = format!("dyn {}", trait_name(interface.primary.trait_id));
                 let args = interface
                     .primary
                     .args
@@ -1008,7 +1013,7 @@ impl Type {
                         let bounds = p
                             .bounds
                             .iter()
-                            .map(|b| b.display_in(program, generics))
+                            .map(|b| b.display_with(trait_name, &name))
                             .collect::<Vec<_>>()
                             .join(" + ");
                         format!("some {bounds}")
@@ -1022,7 +1027,7 @@ impl Type {
                 trait_ref,
                 assoc,
             } if !trait_ref.args.is_empty() => {
-                let trait_name = &program.traits[trait_ref.trait_id.0].name;
+                let trait_name = trait_name(trait_ref.trait_id);
                 let args = trait_ref
                     .args
                     .iter()

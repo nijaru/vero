@@ -79,6 +79,8 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             tests: Vec::new(),
             entry: None,
             inspected_exprs: Vec::new(),
+            source_index: Default::default(),
+            body_sensitive_checks: false,
             zeroable_structs: Default::default(),
             zeroable_enums: Default::default(),
             partial_initializations: program.partial_initializations.clone(),

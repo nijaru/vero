@@ -106,6 +106,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         pending_tables: Vec::new(),
         compute_callbacks: Vec::new(),
         pending_c_signatures: Some(Vec::new()),
+        references: Default::default(),
     };
     checker.register_builtins();
     checker.register_io();
@@ -532,6 +533,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 ));
             }
         }
+        checker
+            .checked
+            .source_index
+            .inherent_impls
+            .push((span, ty.display_in(&checker.checked, &impl_generics)));
         for member in members {
             if !matches!(member.kind, DeclKind::Function(_)) {
                 return Err(unsupported(member.span, "inherent impl member"));
@@ -907,6 +913,24 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             module_id: package.module_identity(path),
             files: module.files.clone(),
             exports: checker.exports(path)?,
+            module_exports: module
+                .exports
+                .iter()
+                .filter_map(|(name, binding)| match binding {
+                    Binding::Module(path) => {
+                        let package = &graph.packages[&hir.modules[path].package];
+                        Some((
+                            name.clone(),
+                            Some(package.id.clone()),
+                            package.module_identity(path),
+                        ))
+                    }
+                    Binding::Standard(path) if checker.resolve_standard(path).is_none() => {
+                        Some((name.clone(), None, path.join(".")))
+                    }
+                    _ => None,
+                })
+                .collect(),
         });
         if graph.selected.contains(path)
             && (package.name.is_none() || package.entry.as_ref() == Some(path))
@@ -990,6 +1014,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             in_unsafe,
             source,
         )?;
+        if checker.checked.functions[pending.id.0].boundary == FunctionBoundary::Safe {
+            checker.checked.source_index.runtime_bodies.push(body.span);
+        }
         checker.checked.functions[pending.id.0].locals = locals;
         checker.checked.functions[pending.id.0].body = body;
     }
@@ -1062,6 +1089,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     time::check_suspension(&mut checker.checked)?;
     super::stop::check(&checker.checked)?;
+    checker.checked.body_sensitive_checks =
+        !checker.compute_callbacks.is_empty() || !checker.checked.gpu.kernels.is_empty();
+    for (span, name, binding) in &hir.import_references {
+        checker.note_binding(*span, name, binding);
+    }
+    checker.checked.source_index.declarations = checker.declarations.values().copied().collect();
+    checker.checked.source_index.references = checker.references.into_inner();
     Ok(checker.checked)
 }
 
@@ -1221,6 +1255,7 @@ pub(super) struct Checker<'a> {
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
     compute_callbacks: Vec<compute::Callback>,
+    references: std::cell::RefCell<Vec<inspect::SourceReference>>,
 }
 pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     match payload {

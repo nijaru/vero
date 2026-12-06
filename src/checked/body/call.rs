@@ -311,6 +311,7 @@ impl Body<'_, '_> {
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
                                 let (ty, kind) =
                                     self.dyn_method(base, name, explicit_presence, args, span)?;
+                                self.note_callee(inner_callee, &kind);
                                 return self.finish_expr(span, ty, kind, expected);
                             }
                             let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
@@ -352,6 +353,7 @@ impl Body<'_, '_> {
                                     )?;
                                     let kind =
                                         self.projection_if(id, type_args, args, span, projection)?;
+                                    self.note_callee(inner_callee, &kind);
                                     return Ok(self.node(span, Type::Void, kind));
                                 }
                                 self.function_call_with_impl_subst(
@@ -436,7 +438,25 @@ impl Body<'_, '_> {
                     .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
             }
         }
+        self.note_callee(inner_callee, &kind);
         self.finish_expr(span, ty, kind, expected)
+    }
+
+    fn note_callee(&self, callee: &ast::Expr, kind: &C) {
+        let span = match &callee.kind {
+            E::Field(_, name) => Span {
+                start: callee.span.end - name.len() as u32,
+                ..callee.span
+            },
+            _ => callee.span,
+        };
+        match kind {
+            C::Call(call, _) => self.checker.note_call(span, call),
+            C::WithProjection { accessor, .. } => self
+                .checker
+                .note_call(span, &CallTarget::Function(*accessor, vec![])),
+            _ => {}
+        }
     }
 
     fn function_call(

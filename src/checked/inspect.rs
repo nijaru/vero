@@ -6,6 +6,9 @@ use crate::diag::{Diagnostic, Result, SourceMap};
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod source;
+pub(crate) use source::*;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Selection<'a> {
     Module,
@@ -49,19 +52,15 @@ pub fn render(
             .find(|&&id| sources.get(id).path == file)
             .and_then(|&id| {
                 let offset = sources.get(id).byte_offset(line, col)?;
-                program
-                    .inspected_exprs
-                    .iter()
-                    .filter(|e| {
-                        e.span.file == id
-                            && (e.span.start as usize..e.span.end as usize).contains(&offset)
-                    })
-                    .min_by_key(|e| (e.span.end - e.span.start, e.call.is_none()))
+                expression_at(program, id, offset as u32)
             })
             .ok_or_else(|| {
                 Diagnostic::invalid("V1020", "no checked expression at that position")
             })?;
-        return Ok(operation(program, expr, sources, format));
+        return Ok(match operation(program, expr, sources, format) {
+            Value::String(human) => human,
+            value => value.to_string(),
+        });
     }
 
     let api = matches!(format, Format::Api);
@@ -91,11 +90,23 @@ pub fn render(
     if let Selection::Declaration(name) = selection {
         entries.retain(|(entry, _)| entry == name);
     }
+    if api {
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+    }
     let entries: Vec<_> = entries
         .iter()
-        .map(|(name, decl)| declaration(program, module, name, *decl, api))
+        .map(|(name, decl)| {
+            let mut entry = declaration(program, module, name, *decl, api);
+            if api
+                && let Some((name, span)) = source::declaration_site(program, *decl)
+                && let Some(owner) = module_for_file(program, span.file)
+            {
+                entry["origin"] = json!([owner.package_id, owner.module_id, name]);
+            }
+            entry
+        })
         .collect();
-    let impls: Vec<_> = program
+    let mut impls: Vec<_> = program
         .impls
         .iter()
         .filter_map(|imp| {
@@ -103,7 +114,7 @@ pub fn render(
                 return None;
             }
             if module.files.contains(&imp.span.file) {
-                return Some(render_impl(program, imp, None));
+                return Some(render_impl(program, imp, None, api.then_some(module)));
             }
             // Builtin socket impls belong to the public surface of a net type
             // re-export, not to the re-exporting source file's declarations.
@@ -113,12 +124,15 @@ pub fn render(
             {
                 return module.exports.iter().find_map(|(name, decl)| {
                     matches!(decl, Declaration::Struct(exported) if *exported == id)
-                        .then(|| render_impl(program, imp, Some(name)))
+                        .then(|| render_impl(program, imp, Some(name), Some(module)))
                 });
             }
             None
         })
         .collect();
+    if api {
+        impls.sort_by_cached_key(Value::to_string);
+    }
     let tests: Vec<_> = program
         .tests
         .iter()
@@ -157,7 +171,11 @@ pub fn render(
             .chain(&impls)
             .chain(&tests)
             .map(|entry| {
-                let mut text = entry["signature"].as_str().unwrap().to_owned();
+                let mut text = entry["signature"]
+                    .as_str()
+                    .or_else(|| entry["name"].as_str())
+                    .unwrap()
+                    .to_owned();
                 show_transfer_markers(
                     &mut text,
                     transfer::Facts {
@@ -177,6 +195,9 @@ pub fn render(
     if !impls.is_empty() {
         artifact["impls"] = json!(impls);
     }
+    if !module.module_exports.is_empty() && matches!(selection, Selection::Module) {
+        artifact["module_exports"] = json!(module.module_exports);
+    }
     if !api {
         artifact["tests"] = json!(tests);
     }
@@ -193,17 +214,21 @@ fn impl_is_public(program: &CheckedProgram, imp: &CheckedImpl) -> bool {
     trait_pub && target_pub
 }
 
-fn render_impl(program: &CheckedProgram, imp: &CheckedImpl, exported_name: Option<&str>) -> Value {
-    let gen_str = format_generics(program, &imp.generics, 0);
-    let tr = imp.trait_ref.display_in(program, &imp.generics);
-    let target = exported_name.map_or_else(
-        || imp.target_ty.display_in(program, &imp.generics),
-        str::to_owned,
-    );
+fn render_impl(
+    program: &CheckedProgram,
+    imp: &CheckedImpl,
+    exported_name: Option<&str>,
+    api: Option<&CheckedModule>,
+) -> Value {
+    let names = Names { program, api };
+    let gen_str = format_generics(&names, &imp.generics, 0);
+    let tr = names.bound(&imp.generics, &imp.trait_ref);
+    let target =
+        exported_name.map_or_else(|| names.ty(&imp.generics, &imp.target_ty), str::to_owned);
     let assocs: Vec<_> = imp
         .assoc_bindings
         .iter()
-        .map(|(n, ty)| json!({"name": n, "type": ty.display_in(program, &imp.generics)}))
+        .map(|(n, ty)| json!({"name": n, "type": names.ty(&imp.generics, ty)}))
         .collect();
     let methods: Vec<_> = imp.methods.iter().map(|(n, _)| json!(n)).collect();
     let method_effects: Vec<_> = program.traits[imp.trait_ref.trait_id.0]
@@ -226,13 +251,14 @@ fn render_impl(program: &CheckedProgram, imp: &CheckedImpl, exported_name: Optio
         "signature": format!("impl{gen_str} {tr} for {target}"),
         "trait": tr,
         "target": target,
+        "predicates": format_predicates(&names, &imp.generics),
         "assoc_types": assocs,
         "methods": methods,
         "method_effects": method_effects,
     })
 }
 
-fn format_generics(program: &CheckedProgram, generics: &GenericParams, skip: usize) -> String {
+fn format_generics(names: &Names<'_>, generics: &GenericParams, skip: usize) -> String {
     let explicit: Vec<String> = generics
         .params
         .iter()
@@ -240,21 +266,21 @@ fn format_generics(program: &CheckedProgram, generics: &GenericParams, skip: usi
         .filter(|p| !p.implicit)
         .map(|p| {
             let mut binder = if let Some(ty) = &p.const_ty {
-                format!("const {}: {}", p.name, ty.display_in(program, generics))
+                format!("const {}: {}", p.name, names.ty(generics, ty))
             } else if p.bounds.is_empty() {
                 p.name.clone()
             } else {
                 let bounds = p
                     .bounds
                     .iter()
-                    .map(|b| b.display_in(program, generics))
+                    .map(|b| names.bound(generics, b))
                     .collect::<Vec<_>>()
                     .join(" + ");
                 format!("{}: {bounds}", p.name)
             };
             if let Some(default) = &p.default {
                 binder.push_str(" = ");
-                binder.push_str(&default.display_in(program, generics));
+                binder.push_str(&names.ty(generics, default));
             }
             binder
         })
@@ -264,6 +290,21 @@ fn format_generics(program: &CheckedProgram, generics: &GenericParams, skip: usi
     } else {
         format!("[{}]", explicit.join(", "))
     }
+}
+
+fn format_predicates(names: &Names<'_>, generics: &GenericParams) -> Vec<String> {
+    generics
+        .predicates
+        .iter()
+        .map(|(ty, bounds)| {
+            let bounds = bounds
+                .iter()
+                .map(|bound| names.bound(generics, bound))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            format!("{}: {bounds}", names.ty(generics, ty))
+        })
+        .collect()
 }
 
 fn declarations(program: &CheckedProgram, module: &CheckedModule) -> Vec<(String, Declaration)> {
@@ -310,6 +351,77 @@ fn declarations(program: &CheckedProgram, module: &CheckedModule) -> Vec<(String
     entries
 }
 
+fn module_for_file(program: &CheckedProgram, file: FileId) -> Option<&CheckedModule> {
+    program.modules.iter().find(|m| m.files.contains(&file))
+}
+
+// Identically spelled public types from different modules must not collapse
+// to the same API. The qualified form contains no session-local IDs or spans.
+struct Names<'a> {
+    program: &'a CheckedProgram,
+    api: Option<&'a CheckedModule>,
+}
+
+impl Names<'_> {
+    fn qualified(&self, module: &CheckedModule, span: Span, name: &str) -> String {
+        if let Some(owner) = module_for_file(self.program, span.file)
+            && owner.path != module.path
+        {
+            format!("{}::{name}", json!([owner.package_id, owner.module_id]))
+        } else {
+            name.into()
+        }
+    }
+
+    fn trait_name(&self, id: TraitId) -> String {
+        let tr = &self.program.traits[id.0];
+        match self.api {
+            Some(module) if tr.is_pub => self.qualified(module, tr.span, &tr.name),
+            Some(_) if !tr.is_builtin => "opaque".into(),
+            _ => tr.name.clone(),
+        }
+    }
+
+    fn ty(&self, generics: &GenericParams, ty: &Type) -> String {
+        ty.display_with_generics(
+            self.program,
+            generics,
+            &|ty| {
+                let module = self.api?;
+                let (name, public, span, args) = match ty {
+                    Type::Struct(id, args) => {
+                        let item = &self.program.structs[id.0];
+                        (&item.name, item.is_pub, item.span, args)
+                    }
+                    Type::Enum(id, args) => {
+                        let item = &self.program.enums[id.0];
+                        (&item.name, item.is_pub, item.span, args)
+                    }
+                    _ => return None,
+                };
+                if !public {
+                    return Some("opaque".into());
+                }
+                let mut name = self.qualified(module, span, name);
+                if !args.is_empty() {
+                    let args = args
+                        .iter()
+                        .map(|arg| self.ty(generics, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    name.push_str(&format!("[{args}]"));
+                }
+                Some(name)
+            },
+            &|id| self.trait_name(id),
+        )
+    }
+
+    fn bound(&self, generics: &GenericParams, bound: &TraitRef) -> String {
+        bound.display_with(&|id| self.trait_name(id), &|ty| self.ty(generics, ty))
+    }
+}
+
 fn declaration(
     program: &CheckedProgram,
     module: &CheckedModule,
@@ -317,30 +429,11 @@ fn declaration(
     decl: Declaration,
     api: bool,
 ) -> Value {
-    let display_with = |generics: &GenericParams, ty: &Type| {
-        ty.display_with_generics(program, generics, &|ty| {
-            if !api {
-                return None;
-            }
-            let exported = module.exports.iter().find(|(_, decl)| match (ty, decl) {
-                (Type::Struct(id, args), Declaration::Struct(exported)) if args.is_empty() => {
-                    id == exported
-                }
-                (Type::Enum(id, args), Declaration::Enum(exported)) if args.is_empty() => {
-                    id == exported
-                }
-                _ => false,
-            });
-            if let Some((name, _)) = exported {
-                return Some(name.clone());
-            }
-            match ty {
-                Type::Struct(id, _) if !program.structs[id.0].is_pub => Some("opaque".into()),
-                Type::Enum(id, _) if !program.enums[id.0].is_pub => Some("opaque".into()),
-                _ => None,
-            }
-        })
+    let names = Names {
+        program,
+        api: api.then_some(module),
     };
+    let display_with = |generics: &GenericParams, ty: &Type| names.ty(generics, ty);
     let fields = |generics: &GenericParams, fields: &[CheckedField]| -> Vec<Value> {
         fields
             .iter()
@@ -409,7 +502,7 @@ fn declaration(
                 .iter()
                 .find(|f| f.name == "new" && matches!(f.inherent_on, Some(Type::Map { .. })))
                 .expect("registered Map constructor");
-            let generics = format_generics(program, &constructor.generics, 0);
+            let generics = format_generics(&names, &constructor.generics, 0);
             json!({"kind": "struct", "name": name, "public": true,
                 "signature": format!("pub struct {name}{generics}"),
                 "view": false, "copy": false, "fields": []})
@@ -417,7 +510,7 @@ fn declaration(
         Declaration::Function(id) => {
             let function = &program.functions[id.0];
             let g = &function.generics;
-            let gen_str = format_generics(program, g, 0);
+            let gen_str = format_generics(&names, g, 0);
             let from: Vec<_> = function
                 .from_params
                 .iter()
@@ -506,18 +599,7 @@ fn declaration(
                 let mut params = vec![regions::receiver_text(program, receiver.unwrap())];
                 params.extend(extra.iter().map(format_param));
                 let params = params.join(", ");
-                let predicates = g
-                    .predicates
-                    .iter()
-                    .map(|(ty, bounds)| {
-                        let bounds = bounds
-                            .iter()
-                            .map(|b| b.display_in(program, g))
-                            .collect::<Vec<_>>()
-                            .join(" + ");
-                        format!("{}: {bounds}", display_with(g, ty))
-                    })
-                    .collect::<Vec<_>>();
+                let predicates = format_predicates(&names, g);
                 let where_clause = if predicates.is_empty() {
                     String::new()
                 } else {
@@ -552,9 +634,16 @@ fn declaration(
             } else {
                 function.boundary.abi().prefix()
             };
+            let predicates = format_predicates(&names, g);
+            let where_clause = if predicates.is_empty() {
+                String::new()
+            } else {
+                format!(" where {}", predicates.join(", "))
+            };
             let mut interface = json!({
                 "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable,
-                "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
+                "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}{where_clause}", prefix(function.is_pub)),
+                "predicates": predicates,
                 "unsafe": function.boundary != FunctionBoundary::Safe,
                 "abi": if function.boundary.abi() == CallableAbi::C { "C" } else { "native" },
                 "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
@@ -587,7 +676,7 @@ fn declaration(
         Declaration::Struct(id) => {
             let item = &program.structs[id.0];
             let view = if item.is_view { "view " } else { "" };
-            let gen_str = format_generics(program, &item.generics, 0);
+            let gen_str = format_generics(&names, &item.generics, 0);
             let ty = Type::Struct(
                 id,
                 item.generics
@@ -602,15 +691,22 @@ fn declaration(
                 "signature": format!("{}{}{view}struct {name}{gen_str}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub)),
                 "repr_c": item.repr_c,
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
+                "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,
+                "send": ty.implements_trait(program, &item.generics, &TraitRef { trait_id: program.builtins.send_trait, args: vec![] }),
+                "share": ty.implements_trait(program, &item.generics, &TraitRef { trait_id: program.builtins.share_trait, args: vec![] }),
                 "transfer": facts.transfer, "zeroable": facts.zeroable,
                 "derive_zeroable": program.zeroable_structs.contains(&id),
                 "regions": item.regions.iter().map(|r| &r.name).collect::<Vec<_>>(),
+                "region_fields": item.regions.iter().map(|r| (&r.name, r.fields.iter().filter_map(|&i| {
+                    let field = &item.fields[i];
+                    (!api || field.is_pub).then_some(&field.name)
+                }).collect::<Vec<_>>())).collect::<std::collections::BTreeMap<_, _>>(),
                 "fields": fields(&item.generics, &item.fields)})
         }
         Declaration::Enum(id) => {
             let item = &program.enums[id.0];
             let g = &item.generics;
-            let gen_str = format_generics(program, g, 0);
+            let gen_str = format_generics(&names, g, 0);
             let ty = Type::Enum(
                 id,
                 g.params
@@ -639,12 +735,15 @@ fn declaration(
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}enum {name}{gen_str}", prefix(item.is_pub)),
                 "copy": item.is_copy, "debug": item.is_debug, "variants": cases,
+                "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,
+                "send": ty.implements_trait(program, g, &TraitRef { trait_id: program.builtins.send_trait, args: vec![] }),
+                "share": ty.implements_trait(program, g, &TraitRef { trait_id: program.builtins.share_trait, args: vec![] }),
                 "transfer": facts.transfer, "zeroable": facts.zeroable,
                 "derive_zeroable": program.zeroable_enums.contains(&id)})
         }
         Declaration::Trait(id) => {
             let item = &program.traits[id.0];
-            let gen_str = format_generics(program, &item.generics, 0);
+            let gen_str = format_generics(&names, &item.generics, 0);
             let mut scope = GenericParams::default();
             scope.params.push(GenericParam {
                 name: "Self".into(),
@@ -657,7 +756,7 @@ fn declaration(
             let supers: Vec<String> = item
                 .supertraits
                 .iter()
-                .map(|s| s.display_in(program, &scope))
+                .map(|s| names.bound(&scope, s))
                 .collect();
             let sup_str = if supers.is_empty() {
                 String::new()
@@ -667,7 +766,7 @@ fn declaration(
             let assoc_types: Vec<Value> = item
                 .assoc_types
                 .iter()
-                .map(|a| json!({"name": a.name}))
+                .map(|a| json!({"name": a.name, "bounds": a.bounds.iter().map(|bound| names.bound(&scope, bound)).collect::<Vec<_>>()}))
                 .collect();
             let methods: Vec<Value> = item
                 .methods
@@ -675,10 +774,33 @@ fn declaration(
                 .map(|m| {
                     let mut mscope = scope.clone();
                     mscope.params.extend(m.generics.params.iter().cloned());
+                    let params = m.params.iter().map(|p| {
+                        let intent = match p.intent { ParamIntent::Read => "", ParamIntent::Mut => "mut ", ParamIntent::Take => "take " };
+                        format!("{intent}{}: {}", p.name, display_with(&mscope, &p.ty))
+                    }).collect::<Vec<_>>().join(", ");
+                    let generics = format_generics(&names, &mscope, scope.params.len());
+                    let mut result = display_with(&mscope, &m.return_ty);
+                    if let Some(error) = &m.result_header_err {
+                        result.push_str(&format!(" ! {}", display_with(&mscope, error)));
+                    }
+                    let from = m.from_params.iter().map(|&i| m.params[i].name.as_str()).collect::<Vec<_>>();
+                    match from.as_slice() {
+                        [] => {},
+                        [name] => result.push_str(&format!(" from {name}")),
+                        _ => result.push_str(&format!(" from ({})", from.join(", "))),
+                    }
+                    let flavor = if m.portable { "portable fn" } else { "fn" };
                     let mut method = json!({
                         "name": m.name,
+                        "signature": format!("{flavor} {}{generics}({params}) -> {result}", m.name),
                         "portable": m.portable,
                         "has_default": m.default_body.is_some(),
+                        "may_suspend": !m.portable,
+                        "default_may_suspend": m.default_body.map(|id| program.functions[id.0].may_suspend),
+                        "generics": generics,
+                        "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone() }),
+                        "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(&mscope, &p.ty)})).collect::<Vec<_>>(),
+                        "from": m.from_params.iter().map(|&i| &m.params[i].name).collect::<Vec<_>>(),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
                     });
@@ -725,12 +847,12 @@ fn show_transfer_markers(text: &mut String, facts: transfer::Facts) {
     }
 }
 
-fn operation(
+pub(crate) fn operation(
     program: &CheckedProgram,
     expr: &InspectedExpr,
     sources: &SourceMap,
     format: Format,
-) -> String {
+) -> Value {
     let source = sources.get(expr.span.file);
     let (line, col) = source.position(expr.span.start);
     let enclosing = program
@@ -801,7 +923,7 @@ fn operation(
             ));
         }
         show_transfer_markers(&mut text, facts);
-        return text;
+        return Value::String(text);
     }
     let type_arguments: Vec<_> = match &expr.call {
         Some(CallTarget::Function(_, args)) => args
@@ -816,5 +938,4 @@ fn operation(
         "span": {"file": source.path, "line": line, "col": col, "byte_start": expr.span.start, "byte_end": expr.span.end},
         "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "type_arguments": type_arguments, "loans": expr.loans, "captures": expr.captures
     })
-    .to_string()
 }

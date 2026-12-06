@@ -4,6 +4,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn sha256_hex16(bytes: &[u8]) -> String {
+    let [a, b, ..] = sha256(bytes);
+    format!("{a:08x}{b:08x}")
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut output = String::with_capacity(64);
+    for word in sha256(bytes) {
+        write!(&mut output, "{word:08x}").unwrap();
+    }
+    output
+}
+
+fn sha256(bytes: &[u8]) -> [u32; 8] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -67,7 +81,7 @@ pub fn sha256_hex16(bytes: &[u8]) -> String {
             *slot = slot.wrapping_add(word);
         }
     }
-    format!("{:08x}{:08x}", state[0], state[1])
+    state
 }
 
 pub fn base64_encode(bytes: &[u8]) -> String {

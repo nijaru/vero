@@ -187,8 +187,10 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
     }
     let cache_root = std::env::temp_dir().join("vero-runtime-cache");
     let cache_dir = cache_root.join(format!("v1-{}", sha256_hex16(&hash_input)));
-    if let Some((directory, triple, data_layout, native_libraries)) =
-        load_cached_runtime(&cache_dir)
+    let use_cache = crate::cache::enabled();
+    if use_cache
+        && let Some((directory, triple, data_layout, native_libraries)) =
+            load_cached_runtime(&cache_dir)
     {
         return Ok(Runtime {
             directory,
@@ -199,9 +201,11 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
         });
     }
 
-    let _ = fs::create_dir_all(&cache_root);
+    if use_cache {
+        let _ = fs::create_dir_all(&cache_root);
+    }
     let fallback_temp = std::env::temp_dir();
-    let directory = TempDir::new(if cache_root.is_dir() {
+    let directory = TempDir::new(if use_cache && cache_root.is_dir() {
         &cache_root
     } else {
         &fallback_temp
@@ -265,7 +269,9 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
     };
     let meta = format!("{triple}\n{data_layout}\n{native_libraries}\n");
     let _ = write(&directory.path().join("meta.txt"), &meta);
-    let stored = if let Some(lease) = cache_lease(directory.path())
+    let stored = if !use_cache {
+        RuntimeDir::Temp(directory)
+    } else if let Some(lease) = cache_lease(directory.path())
         && fs::rename(directory.path(), &cache_dir).is_ok()
     {
         let _ = lease.set_modified(SystemTime::now());
@@ -545,6 +551,72 @@ impl Tools {
     }
 }
 
+/// Include tool identities and the environment that selects the native SDK.
+/// This is a local artifact cache, not a reproducible cross-machine build key.
+pub(crate) fn native_cache_inputs() -> Option<impl Serialize> {
+    let resolve = |name: &Path| {
+        if name.is_absolute() || name.components().count() > 1 {
+            name.canonicalize().ok()
+        } else {
+            std::env::var_os("PATH").and_then(|path| {
+                std::env::split_paths(&path).find_map(|dir| {
+                    let candidate = dir.join(name);
+                    candidate
+                        .is_file()
+                        .then(|| candidate.canonicalize().ok())
+                        .flatten()
+                })
+            })
+        }
+    };
+    let stamp = |path: PathBuf| {
+        let metadata = path.metadata().ok()?;
+        Some((path, metadata.len(), metadata.modified().ok()?))
+    };
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let version = Command::new(&rustc).arg("--version").output().ok()?;
+    if !version.status.success() {
+        return None;
+    }
+    let rustc = (stamp(resolve(Path::new(&rustc))?)?, version.stdout);
+    let directory = std::env::var_os("LLVM_BIN_DIR");
+    let tools: Vec<_> = [
+        "mlir-opt",
+        "mlir-translate",
+        "llvm-link",
+        "opt",
+        "clang",
+        "llvm-ar",
+    ]
+    .into_iter()
+    .map(|name| {
+        let primary = directory
+            .as_ref()
+            .map_or_else(|| PathBuf::from(name), |dir| Path::new(dir).join(name));
+        let fallback = (cfg!(target_os = "macos") && directory.is_none())
+            .then(|| {
+                resolve(&Path::new("/opt/homebrew/opt/llvm@23/bin").join(name)).and_then(stamp)
+            })
+            .flatten();
+        (resolve(&primary).and_then(stamp), fallback)
+    })
+    .collect();
+    let env = [
+        "PATH",
+        "LLVM_BIN_DIR",
+        "RUSTC",
+        "RUSTUP_TOOLCHAIN",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "MACOSX_DEPLOYMENT_TARGET",
+        "LIBRARY_PATH",
+        "CPATH",
+        "C_INCLUDE_PATH",
+    ]
+    .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
+    Some((rustc, tools, env))
+}
+
 fn native_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new("V0606", DiagClass::ToolchainTargetFailure, message)
 }
@@ -610,6 +682,16 @@ pub fn build(
     libraries: &[String],
     output: &Path,
 ) -> DiagnosticResult<()> {
+    build_with_artifact(program, sources, libraries, output, |_| {})
+}
+
+pub fn build_with_artifact(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    output: &Path,
+    on_artifact: impl FnOnce(&Path),
+) -> DiagnosticResult<()> {
     let parent = output
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -621,6 +703,7 @@ pub fn build(
         .entry
         .map_or(mlir::Entry::Library, mlir::Entry::Executable);
     let staged = native(program, sources, libraries, entry, directory.path())?;
+    on_artifact(&staged);
     fs::rename(staged, output).map_err(|error| {
         native_error(format!(
             "cannot install native output {}: {error}",

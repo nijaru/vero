@@ -1,0 +1,701 @@
+//! Full-sync Language Server Protocol over stdio. An editor revision is checked
+//! through the same package, HIR, and checking path as a compiler invocation.
+use crate::checked::{CheckedProgram, Declaration, FnId, TraitId, inspect};
+use crate::diag::{Diagnostic, FileId, Result, Source, SourceMap, Span};
+use crate::hir::{self, Overlay};
+use crate::pkg::{self, Mode, PackageGraph, Target};
+use crate::syntax::{
+    self,
+    lexer::{self, Kind, Token},
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{self, BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+
+const FRAME_LIMIT: usize = 32 * 1024 * 1024;
+const HEADER_LIMIT: u64 = 8192;
+
+pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> {
+    let mut server = Server::default();
+    while let Some(bytes) = read_frame(&mut input)? {
+        let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
+            send(&mut output, failure(Value::Null, -32700, "Parse error"))?;
+            continue;
+        };
+        let id = message.get("id");
+        let method = message.get("method").and_then(Value::as_str);
+        if message["jsonrpc"] != "2.0"
+            || method.is_none()
+            || id.is_some_and(|id| !id.is_string() && !id.is_i64() && !id.is_u64() && !id.is_null())
+        {
+            send(&mut output, failure(Value::Null, -32600, "Invalid request"))?;
+            continue;
+        }
+        let method = method.unwrap();
+        let params = &message["params"];
+        if let Some(id) = id {
+            let result = match (server.state, method) {
+                (State::Starting, "initialize") => {
+                    server.state = State::Running;
+                    Ok(json!({"capabilities": {
+                        "positionEncoding": "utf-16",
+                        "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": true}},
+                        "hoverProvider": true, "definitionProvider": true,
+                        "documentSymbolProvider": true, "documentFormattingProvider": true
+                    }, "serverInfo": {"name": "vero", "version": env!("CARGO_PKG_VERSION")}}))
+                }
+                (State::Running, "shutdown") => {
+                    server.state = State::Shutdown;
+                    Ok(Value::Null)
+                }
+                (State::Starting, _) => Err((-32002, "Server not initialized")),
+                (State::Shutdown, _) | (_, "initialize") => {
+                    Err((-32600, "Invalid lifecycle request"))
+                }
+                _ => server.query(method, params),
+            };
+            send(
+                &mut output,
+                match result {
+                    Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                    Err((code, message)) => failure(id.clone(), code, message),
+                },
+            )?;
+        } else if method == "exit" {
+            return Ok(u8::from(server.state != State::Shutdown));
+        } else if server.state == State::Running {
+            server.notify(method, params, &mut output)?;
+        }
+    }
+    Ok(u8::from(server.state != State::Shutdown))
+}
+
+fn read_frame(input: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    let malformed = || io::Error::new(io::ErrorKind::InvalidData, "invalid LSP frame header");
+    let mut length = None;
+    let mut header = Read::take(input, HEADER_LIMIT);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if header.read_line(&mut line)? == 0 {
+            return if header.limit() == HEADER_LIMIT {
+                Ok(None)
+            } else {
+                Err(malformed())
+            };
+        }
+        if matches!(line.as_str(), "\r\n" | "\n") {
+            break;
+        }
+        let (name, value) = line.split_once(':').ok_or_else(malformed)?;
+        if name.eq_ignore_ascii_case("Content-Length") {
+            if length.is_some() {
+                return Err(malformed());
+            }
+            length = value
+                .trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|&n| n <= FRAME_LIMIT);
+            if length.is_none() {
+                return Err(malformed());
+            }
+        }
+    }
+    let mut bytes = vec![0; length.ok_or_else(malformed)?];
+    header.into_inner().read_exact(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+fn send(output: &mut impl Write, message: Value) -> io::Result<()> {
+    let bytes = message.to_string();
+    write!(output, "Content-Length: {}\r\n\r\n", bytes.len())?;
+    output.write_all(bytes.as_bytes())?;
+    output.flush()
+}
+
+fn failure(id: Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum State {
+    #[default]
+    Starting,
+    Running,
+    Shutdown,
+}
+
+struct Document {
+    uri: String,
+    version: Option<i64>,
+}
+
+struct Analysis {
+    sources: SourceMap,
+    checked: Result<CheckedProgram>,
+}
+
+impl Analysis {
+    fn run(graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
+        let mut sources = SourceMap::default();
+        let checked = graph.and_then(|graph| {
+            let hir = hir::build_with_overlay(&graph, &mut sources, overlays)?;
+            crate::checked::check_package(&hir, &graph)
+        });
+        Self { sources, checked }
+    }
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum AnalysisKey {
+    Module { package: PathBuf, module: PathBuf },
+    InvalidTarget(PathBuf),
+}
+
+#[derive(Default)]
+struct Server {
+    state: State,
+    documents: BTreeMap<PathBuf, Document>,
+    overlays: Overlay,
+    analyses: BTreeMap<AnalysisKey, Analysis>,
+    targets: BTreeMap<PathBuf, AnalysisKey>,
+    diagnostic_uris: BTreeSet<String>,
+}
+
+impl Server {
+    fn analyze(&mut self, path: &Path) {
+        self.targets.entry(path.to_owned()).or_insert_with(|| {
+            // Test mode includes test files for the selected package without
+            // changing the participation rules for its dependencies.
+            let graph = pkg::load_with_overlay(
+                path.parent().unwrap_or(path),
+                Some(path),
+                None,
+                Target::host(),
+                Mode::Test,
+                &self.overlays,
+            );
+            let key = match &graph {
+                Ok(graph) => AnalysisKey::Module {
+                    package: graph.root.clone(),
+                    module: graph.selected[0].clone(),
+                },
+                Err(_) => AnalysisKey::InvalidTarget(path.to_owned()),
+            };
+            self.analyses
+                .entry(key.clone())
+                .or_insert_with(|| Analysis::run(graph, &self.overlays));
+            key
+        });
+    }
+
+    fn analysis(&self, path: &Path) -> &Analysis {
+        &self.analyses[&self.targets[path]]
+    }
+
+    fn notify(&mut self, method: &str, params: &Value, output: &mut impl Write) -> io::Result<()> {
+        if !matches!(
+            method,
+            "textDocument/didOpen"
+                | "textDocument/didChange"
+                | "textDocument/didSave"
+                | "textDocument/didClose"
+        ) {
+            return Ok(());
+        }
+        let Some(uri) = params["textDocument"]["uri"].as_str() else {
+            return Ok(());
+        };
+        let Some(path) = uri_to_path(uri) else {
+            return Ok(());
+        };
+        let version = params["textDocument"]["version"].as_i64();
+        match method {
+            "textDocument/didOpen" => {
+                let Some(text) = params["textDocument"]["text"].as_str() else {
+                    return Ok(());
+                };
+                self.documents.insert(
+                    path.clone(),
+                    Document {
+                        uri: uri.into(),
+                        version,
+                    },
+                );
+                self.overlays.insert(path.clone(), text.into());
+            }
+            "textDocument/didChange" => {
+                let Some(document) = self.documents.get_mut(&path) else {
+                    return Ok(());
+                };
+                if document
+                    .version
+                    .zip(version)
+                    .is_some_and(|(old, new)| new <= old)
+                {
+                    return Ok(());
+                }
+                let Some(changes) = params["contentChanges"]
+                    .as_array()
+                    .filter(|c| !c.is_empty())
+                else {
+                    return Ok(());
+                };
+                if changes
+                    .iter()
+                    .any(|c| c.get("range").is_some() || !c["text"].is_string())
+                {
+                    return Ok(());
+                }
+                self.overlays.insert(
+                    path.clone(),
+                    changes.last().unwrap()["text"].as_str().unwrap().into(),
+                );
+                document.version = version;
+            }
+            "textDocument/didSave" => {
+                if !self.documents.contains_key(&path) {
+                    return Ok(());
+                }
+                if let Some(text) = params["text"].as_str() {
+                    self.overlays.insert(path.clone(), text.into());
+                }
+            }
+            "textDocument/didClose" => {
+                if let Some(doc) = self.documents.remove(&path) {
+                    self.overlays.remove(&path);
+                    self.diagnostic_uris.remove(&doc.uri);
+                    send(output, diagnostics(&doc.uri, None, &[]))?;
+                }
+            }
+            _ => unreachable!(),
+        }
+        self.refresh(&path, output)
+    }
+
+    fn refresh(&mut self, changed: &Path, output: &mut impl Write) -> io::Result<()> {
+        self.analyses.clear();
+        self.targets.clear();
+        let paths: Vec<_> = self.documents.keys().cloned().collect();
+        for path in &paths {
+            self.analyze(path);
+        }
+        let mut reports = BTreeMap::<_, Vec<Value>>::new();
+        for path in paths {
+            let doc = &self.documents[&path];
+            reports.entry(doc.uri.clone()).or_default();
+            let analysis = self.analysis(&path);
+            if let Err(error) = &analysis.checked {
+                let (uri, diagnostic) = self.diagnostic(error, &analysis.sources, &doc.uri);
+                let entries = reports.entry(uri).or_default();
+                if !entries.contains(&diagnostic) {
+                    entries.push(diagnostic);
+                }
+            }
+        }
+        let active = reports.keys().cloned().collect();
+        for stale in self.diagnostic_uris.difference(&active) {
+            send(output, diagnostics(stale, None, &[]))?;
+        }
+        self.diagnostic_uris = active;
+        if let Some(doc) = self.documents.get(changed)
+            && let Some(report) = reports.remove(&doc.uri)
+        {
+            send(output, diagnostics(&doc.uri, doc.version, &report))?;
+        }
+        let versions: BTreeMap<_, _> = self
+            .documents
+            .values()
+            .map(|d| (&d.uri, d.version))
+            .collect();
+        for (uri, report) in reports {
+            send(
+                output,
+                diagnostics(&uri, versions.get(&uri).copied().flatten(), &report),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn uri(&self, source: &Source) -> String {
+        self.documents
+            .get(&source.path)
+            .map_or_else(|| path_to_uri(&source.path), |doc| doc.uri.clone())
+    }
+
+    fn diagnostic(
+        &self,
+        error: &Diagnostic,
+        sources: &SourceMap,
+        fallback: &str,
+    ) -> (String, Value) {
+        let (uri, range) = error
+            .primary
+            .and_then(|span| {
+                let source = sources.try_get(span.file)?;
+                Some((self.uri(source), span_range(source, span)))
+            })
+            .unwrap_or_else(|| {
+                (
+                    fallback.into(),
+                    json!({"start": position(0, 0), "end": position(0, 0)}),
+                )
+            });
+        let related: Vec<_> = error.related.iter().filter_map(|(span, label)| {
+            let source = sources.try_get(span.file)?;
+            Some(json!({"location": {"uri": self.uri(source), "range": span_range(source, *span)}, "message": label}))
+        }).collect();
+        (
+            uri,
+            json!({"range": range, "severity": 1, "source": "vero", "code": error.code, "message": error.message,
+            "relatedInformation": related, "data": {"class": error.class, "hint": error.hint}}),
+        )
+    }
+
+    fn query(
+        &mut self,
+        method: &str,
+        params: &Value,
+    ) -> std::result::Result<Value, (i32, &'static str)> {
+        if !matches!(
+            method,
+            "textDocument/hover"
+                | "textDocument/definition"
+                | "textDocument/documentSymbol"
+                | "textDocument/formatting"
+        ) {
+            return Err((-32601, "Method not found"));
+        }
+        let bad_params = (
+            -32602,
+            "Expected a Vero file URI and, where required, a UTF-16 position",
+        );
+        let path = params["textDocument"]["uri"]
+            .as_str()
+            .and_then(uri_to_path)
+            .ok_or(bad_params)?;
+        if method == "textDocument/formatting" {
+            let text = self
+                .overlays
+                .get(&path)
+                .cloned()
+                .or_else(|| fs::read_to_string(&path).ok());
+            return Ok(text
+                .and_then(|text| format_document(path, text))
+                .unwrap_or_else(|| json!([])));
+        }
+        let cursor = if method == "textDocument/documentSymbol" {
+            None
+        } else {
+            let pos = &params["position"];
+            let coordinate = |key| {
+                pos[key]
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or(bad_params)
+            };
+            Some((coordinate("line")?, coordinate("character")?))
+        };
+        self.analyze(&path);
+        let analysis = self.analysis(&path);
+        let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
+            return Ok(if cursor.is_none() {
+                json!([])
+            } else {
+                Value::Null
+            });
+        };
+        let source = analysis.sources.get(file);
+        let tokens = lexer::lex(&source.text, file).unwrap_or_default();
+        let Some((line, character)) = cursor else {
+            return Ok(document_symbols(program, source, file, &tokens));
+        };
+        let Some(offset) = source.utf16_offset(line, character) else {
+            return Ok(Value::Null);
+        };
+        let expression = inspect::expression_at(program, file, offset);
+        let (target, span) = target_at(program, file, offset, &tokens, expression);
+        if method == "textDocument/definition" {
+            let location = target.and_then(|target| {
+                let (name, span) = target.site(program)?;
+                let source = analysis.sources.try_get(span.file)?;
+                let tokens = lexer::lex(&source.text, span.file).unwrap_or_default();
+                let name = name_span(&tokens, span, name).unwrap_or(span);
+                Some(json!({"uri": self.uri(source), "range": span_range(source, name)}))
+            });
+            return Ok(location.unwrap_or(Value::Null));
+        }
+        let details = target.and_then(|target| target.details(program, file));
+        Ok(hover(
+            program,
+            &analysis.sources,
+            source,
+            expression,
+            details.as_ref(),
+            span,
+        ))
+    }
+}
+
+fn diagnostics(uri: &str, version: Option<i64>, items: &[Value]) -> Value {
+    let mut params = json!({"uri": uri, "diagnostics": items});
+    if let Some(version) = version {
+        params["version"] = json!(version);
+    }
+    json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params})
+}
+
+fn position(line: usize, character: usize) -> Value {
+    json!({"line": line, "character": character})
+}
+
+fn span_range(source: &Source, span: Span) -> Value {
+    let (line, character) = source.utf16_position(span.start);
+    let (end_line, end_character) = source.utf16_position(span.end);
+    json!({"start": position(line, character), "end": position(end_line, end_character)})
+}
+
+fn name_span(tokens: &[Token], span: Span, name: &str) -> Option<Span> {
+    tokens_in(tokens, span).find_map(|token| token_name(token, name).then_some(token.span))
+}
+
+fn tokens_in(tokens: &[Token], span: Span) -> impl Iterator<Item = &Token> {
+    tokens[tokens.partition_point(|t| t.span.start < span.start)..]
+        .iter()
+        .take_while(move |t| t.span.start < span.end)
+}
+
+fn token_name(token: &Token, name: &str) -> bool {
+    match &token.kind {
+        Kind::Ident(spelling) | Kind::Literal(lexer::Literal::Text(spelling)) => spelling == name,
+        Kind::Keyword(spelling) => *spelling == name,
+        _ => false,
+    }
+}
+
+fn document_symbols(
+    program: &CheckedProgram,
+    source: &Source,
+    file: FileId,
+    tokens: &[Token],
+) -> Value {
+    json!(inspect::symbols(program, file).into_iter().map(|symbol| {
+        let range = span_range(source, symbol.span);
+        let selection = name_span(tokens, symbol.span, &symbol.name)
+            .or_else(|| tokens_in(tokens, symbol.span).next().map(|t| t.span)).unwrap_or(symbol.span);
+        json!({"name": symbol.name, "kind": symbol.kind, "range": range, "selectionRange": span_range(source, selection)})
+    }).collect::<Vec<_>>())
+}
+
+fn target_at(
+    program: &CheckedProgram,
+    file: FileId,
+    offset: u32,
+    tokens: &[Token],
+    expression: Option<&crate::checked::InspectedExpr>,
+) -> (Option<inspect::SourceTarget>, Option<Span>) {
+    use inspect::SourceTarget;
+    let contains = |span: Span| span.file == file && (span.start..span.end).contains(&offset);
+    let reference = program
+        .source_index
+        .references
+        .iter()
+        .filter(|r| contains(r.span))
+        .filter_map(|r| {
+            let token = match &r.spelling {
+                Some(name) => {
+                    tokens_in(tokens, r.span)
+                        .find(|t| contains(t.span) && token_name(t, name))?
+                        .span
+                }
+                None => r.span,
+            };
+            Some((&r.target, token, r.span.end - r.span.start))
+        })
+        .min_by_key(|(_, span, original_len)| (span.end - span.start, *original_len));
+    if let Some((target, span, _)) = reference {
+        return (Some(target.clone()), Some(span));
+    }
+    if let Some(expr) = expression {
+        return (expr.target.clone(), Some(expr.span));
+    }
+    let mut declarations: Vec<_> = inspect::symbols(program, file)
+        .into_iter()
+        .filter_map(|s| s.target)
+        .collect();
+    for (i, function) in program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.is_builtin && f.span.file == file && contains(f.span))
+    {
+        declarations.push(SourceTarget::Declaration(Declaration::Function(FnId(i))));
+        declarations.extend(
+            function
+                .locals
+                .iter()
+                .filter(|l| contains(l.span))
+                .map(|l| SourceTarget::Local(l.span, l.name.clone())),
+        );
+    }
+    for (i, tr) in program
+        .traits
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| contains(t.span))
+    {
+        declarations.extend(
+            tr.methods
+                .iter()
+                .enumerate()
+                .map(|(index, _)| SourceTarget::TraitMethod(TraitId(i), index)),
+        );
+    }
+    for test in program.tests.iter().filter(|test| contains(test.span)) {
+        declarations.extend(
+            test.locals
+                .iter()
+                .filter(|l| contains(l.span))
+                .map(|l| SourceTarget::Local(l.span, l.name.clone())),
+        );
+    }
+    for declaration in declarations {
+        if let Some((name, span)) = declaration.site(program)
+            && contains(span)
+            && let Some(selection) = name_span(tokens, span, name).filter(|span| contains(*span))
+        {
+            return (Some(declaration), Some(selection));
+        }
+    }
+    (None, None)
+}
+
+fn hover(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    source: &Source,
+    expression: Option<&crate::checked::InspectedExpr>,
+    details: Option<&Value>,
+    span: Option<Span>,
+) -> Value {
+    let mut lines = Vec::new();
+    if let Some(details) = details {
+        if let Some(sig) = details["signature"]
+            .as_str()
+            .or_else(|| details["name"].as_str())
+        {
+            lines.push(sig.to_owned());
+        }
+        for flag in ["may_suspend", "portable"] {
+            if let Some(value) = details[flag].as_bool() {
+                lines.push(format!("{flag}: {value}"));
+            }
+        }
+        if let Some(regions) = details["regions"].as_array().filter(|r| !r.is_empty()) {
+            lines.push(format!(
+                "regions: {}",
+                regions
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    if let Some(expr) = expression {
+        let value = inspect::operation(program, expr, sources, inspect::Format::Json);
+        let ty = value["type"].as_str().unwrap_or_default();
+        let mut line = format!("type: {ty}");
+        if let Some(from) = value["from"].as_array().filter(|from| !from.is_empty()) {
+            line.push_str(&format!(
+                " from {}",
+                from.iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return Value::Null;
+    }
+    json!({"contents": {"kind": "plaintext", "value": lines.join("\n")}, "range": span.map(|span| span_range(source, span))})
+}
+
+fn format_document(path: PathBuf, text: String) -> Option<Value> {
+    let mut sources = SourceMap::default();
+    let file = sources.add(path, None, text).ok()?;
+    let source = sources.get(file);
+    let formatted = syntax::format(&source.text, file).ok()?;
+    if formatted == source.text {
+        return Some(json!([]));
+    }
+    let whole = Span {
+        file,
+        start: 0,
+        end: source.text.len() as u32,
+    };
+    Some(json!([{"range": span_range(source, whole), "newText": formatted}]))
+}
+
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let mut uri = uri.strip_prefix("file://")?;
+    if !uri.starts_with('/') {
+        uri = uri.strip_prefix("localhost")?;
+        if !uri.starts_with('/') {
+            return None;
+        }
+    }
+    let mut decoded = Vec::new();
+    let mut bytes = uri.bytes();
+    while let Some(byte) = bytes.next() {
+        decoded.push(match byte {
+            b'%' => {
+                ((bytes.next()? as char).to_digit(16)? * 16
+                    + (bytes.next()? as char).to_digit(16)?) as u8
+            }
+            b'#' | b'?' => return None,
+            _ => byte,
+        });
+    }
+    let path = String::from_utf8(decoded).ok()?;
+    #[cfg(windows)]
+    let path = path.strip_prefix('/').unwrap_or(&path);
+    let path = Path::new(&path);
+    if !path.is_absolute()
+        || path.extension()? != "vro"
+        || path.as_os_str().as_encoded_bytes().contains(&0)
+    {
+        return None;
+    }
+    path.canonicalize()
+        .ok()
+        .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+}
+
+fn path_to_uri(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    let path = path
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&path)
+        .replace('\\', "/");
+    let mut uri = String::from(if path.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
+            uri.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(uri, "%{byte:02X}").unwrap();
+        }
+    }
+    uri
+}

@@ -45,6 +45,9 @@ pub struct Program {
     pub files: BTreeMap<FileId, HirFile>,
     /// Mathematical candidates. The checker still determines scalar widths and overflow.
     pub integer_constants: BTreeMap<DeclId, i128>,
+    /// Filesystem resolutions made while following imports, including absent children.
+    pub import_routes: BTreeMap<PathBuf, Option<PathBuf>>,
+    pub import_references: Vec<(Span, String, Binding)>,
 }
 
 impl Program {
@@ -128,10 +131,30 @@ impl Program {
     }
 }
 
+pub type Overlay = BTreeMap<PathBuf, String>;
+
 pub fn build(graph: &PackageGraph, sources: &mut SourceMap) -> Result<Program> {
+    build_with_overlay(graph, sources, &Overlay::new())
+}
+
+pub fn build_with_overlay(
+    graph: &PackageGraph,
+    sources: &mut SourceMap,
+    overlay: &Overlay,
+) -> Result<Program> {
+    build_selected(graph, &graph.selected, sources, overlay)
+}
+
+pub(crate) fn build_selected(
+    graph: &PackageGraph,
+    selection: &[PathBuf],
+    sources: &mut SourceMap,
+    overlay: &Overlay,
+) -> Result<Program> {
     let mut builder = Builder {
         graph,
         sources,
+        overlay,
         program: Program::default(),
         pending: Vec::new(),
         owners: BTreeMap::new(),
@@ -141,7 +164,7 @@ pub fn build(graph: &PackageGraph, sources: &mut SourceMap) -> Result<Program> {
             builder.owners.insert(module.clone(), package.id.clone());
         }
     }
-    for module in &graph.selected {
+    for module in selection {
         builder.load_module(module)?;
     }
 
@@ -179,12 +202,21 @@ struct Pending {
 struct Builder<'a> {
     graph: &'a PackageGraph,
     sources: &'a mut SourceMap,
+    overlay: &'a Overlay,
     program: Program,
     pending: Vec<Pending>,
     owners: BTreeMap<PathBuf, PathBuf>,
 }
 
 impl Builder<'_> {
+    fn import_route(&mut self, path: PathBuf) -> std::io::Result<PathBuf> {
+        let resolved = path.canonicalize();
+        self.program
+            .import_routes
+            .insert(path, resolved.as_ref().ok().cloned());
+        resolved
+    }
+
     fn load_module(&mut self, path: &Path) -> Result<()> {
         if self.program.modules.contains_key(path) {
             return Ok(());
@@ -195,8 +227,12 @@ impl Builder<'_> {
             ..Module::default()
         };
         for source in &package.modules[path] {
-            let text = fs::read_to_string(source)
-                .map_err(|e| Diagnostic::invalid("V0401", format!("{}: {e}", source.display())))?;
+            let text = match self.overlay.get(source) {
+                Some(text) => text.clone(),
+                None => fs::read_to_string(source).map_err(|e| {
+                    Diagnostic::invalid("V0401", format!("{}: {e}", source.display()))
+                })?,
+            };
             let file = self
                 .sources
                 .add(source.clone(), package.name.clone(), text)?;
@@ -314,7 +350,7 @@ impl Builder<'_> {
                         "standalone source cannot import relative modules",
                     ));
                 }
-                let real = module.join(path).canonicalize().map_err(|e| {
+                let real = self.import_route(module.join(path)).map_err(|e| {
                     invalid(
                         *span,
                         format!("cannot resolve relative import {path:?}: {e}"),
@@ -353,7 +389,7 @@ impl Builder<'_> {
                         ));
                     };
                     base.push(name);
-                    base = base.canonicalize().map_err(|e| {
+                    base = self.import_route(base.clone()).map_err(|e| {
                         invalid(
                             *span,
                             format!("cannot resolve relative import {}: {e}", base.display()),
@@ -368,8 +404,17 @@ impl Builder<'_> {
                 (Binding::Module(base), alias)
             }
         };
+        let initial_name = match &import.origin {
+            ImportOrigin::Quoted(path) => Some(path),
+            _ => default_alias.as_ref(),
+        };
+        let mut references = initial_name
+            .into_iter()
+            .map(|name| (*span, name.clone(), binding.clone()))
+            .collect::<Vec<_>>();
         for name in parts {
             binding = self.member(&package, binding, name, *span)?;
+            references.push((*span, name.clone(), binding.clone()));
             default_alias = Some(name.clone());
         }
         let mut bindings = Vec::new();
@@ -387,6 +432,9 @@ impl Builder<'_> {
                 match item {
                     ImportItem::Named { name, alias } => {
                         let resolved = self.member(&package, binding.clone(), name, *span)?;
+                        if alias.is_some() {
+                            references.push((*span, name.clone(), resolved.clone()));
+                        }
                         bindings.push((alias.as_ref().unwrap_or(name).clone(), resolved));
                     }
                     ImportItem::Wildcard => {
@@ -427,6 +475,12 @@ impl Builder<'_> {
                 ));
             }
         }
+        self.program.import_references.extend(references);
+        self.program.import_references.extend(
+            bindings
+                .iter()
+                .map(|(name, binding)| (*span, name.clone(), binding.clone())),
+        );
         let (scope, wildcards) = if *public {
             (&mut module.exports, &mut module.wildcards)
         } else {
@@ -485,7 +539,7 @@ impl Builder<'_> {
                 }
                 if module.package == caller {
                     let child = path.join(name);
-                    if let Ok(child) = child.canonicalize()
+                    if let Ok(child) = self.import_route(child)
                         && self.owners.get(&child).is_some_and(|owner| owner == caller)
                     {
                         return Ok(Binding::Module(child));

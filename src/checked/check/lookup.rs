@@ -170,6 +170,9 @@ impl Checker<'_> {
             return Ok(None);
         };
         let mut binding = self.hir.lookup(span.file, first, span)?;
+        if let Some(binding) = &binding {
+            self.note_binding(span, first, binding);
+        }
         for name in path {
             binding = match binding {
                 Some(Binding::Module(module)) => {
@@ -189,8 +192,44 @@ impl Checker<'_> {
                 }
                 _ => return Ok(None),
             };
+            if let Some(binding) = &binding {
+                self.note_binding(span, name, binding);
+            }
         }
         Ok(binding)
+    }
+
+    pub(super) fn note_binding(&self, span: Span, name: &str, binding: &Binding) {
+        let target = match binding {
+            Binding::Module(path) => inspect::SourceTarget::Module(path.clone()),
+            Binding::Declaration(id) => {
+                let Some(&decl) = self.declarations.get(id) else {
+                    return;
+                };
+                inspect::SourceTarget::Declaration(decl)
+            }
+            Binding::Standard(path) => {
+                let Some(decl) = self.resolve_standard(path) else {
+                    return;
+                };
+                inspect::SourceTarget::Declaration(decl)
+            }
+        };
+        self.references.borrow_mut().push(inspect::SourceReference {
+            span,
+            spelling: Some(name.to_owned()),
+            target,
+        });
+    }
+
+    pub(in crate::checked) fn note_call(&self, span: Span, call: &CallTarget) {
+        if let Some(target) = inspect::SourceTarget::call(call) {
+            self.references.borrow_mut().push(inspect::SourceReference {
+                span,
+                spelling: None,
+                target,
+            });
+        }
     }
 
     /// Collect all traits currently in scope for dot-method resolution in `file`.

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
 use vero::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use vero::pkg::{self, Mode, Target};
-use vero::{backend, checked, hir, syntax};
+use vero::{backend, cache, checked, hir, lsp, syntax};
 
 /// Clean-Slate Vero compiler and toolchain.
 #[derive(Cli)]
@@ -30,6 +30,8 @@ enum Commands {
     Fmt(Format),
     /// Inspect a checked interface or operation.
     Inspect(Inspect),
+    /// Serve the Language Server Protocol over stdin and stdout.
+    Lsp,
 }
 
 #[derive(Args)]
@@ -117,6 +119,7 @@ impl Commands {
             Self::Test(test) => &test.compile.options,
             Self::Fmt(format) => &format.options,
             Self::Inspect(inspect) => &inspect.compile.options,
+            Self::Lsp => unreachable!("language server owns its stdio protocol"),
         }
     }
 
@@ -138,6 +141,7 @@ impl Commands {
                 inspect.validate(&cwd)?;
                 (&inspect.compile, Mode::Compile)
             }
+            Self::Lsp => unreachable!("language server owns its stdio protocol"),
         };
         let target = Target::host();
         let graph = pkg::load(
@@ -147,10 +151,40 @@ impl Commands {
             target,
             mode,
         )?;
-        let program = hir::build(&graph, sources)?;
         let package = graph.root_package();
         let selected = &graph.selected;
+        let cache = matches!(self, Self::Check(_) | Self::Build(_))
+            .then(|| cache::Cache::open(&graph, target))
+            .flatten();
+        if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
+            return Ok(0);
+        }
+        let native = if matches!(self, Self::Build(_)) {
+            cache.as_ref().and_then(cache::Cache::native)
+        } else {
+            None
+        };
+        let build_output = |build: &Build, executable| {
+            build
+                .output
+                .clone()
+                .unwrap_or_else(|| package.output_path(&selected[0], target, executable))
+        };
+        if let (Self::Build(build), Some(native)) = (self, &native)
+            && [false, true]
+                .into_iter()
+                .any(|kind| native.restore(kind, &build_output(build, kind)))
+        {
+            return Ok(0);
+        }
+        let program = match &cache {
+            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay())?,
+            None => hir::build(&graph, sources)?,
+        };
         let checked = checked::check_package(&program, &graph)?;
+        if let Some(cache) = &cache {
+            cache.store_check(&program, &checked, sources);
+        }
         let libraries = std::iter::once(package)
             .chain(graph.packages.values().filter(|dependency| {
                 dependency.id != package.id
@@ -165,10 +199,14 @@ impl Commands {
         match self {
             Self::Check(_) => Ok(0),
             Self::Build(build) => {
-                let output = build.output.clone().unwrap_or_else(|| {
-                    package.output_path(&selected[0], target, checked.entry.is_some())
-                });
-                backend::build(&checked, sources, &libraries, &output).map(|()| 0)
+                let executable = checked.entry.is_some();
+                let output = build_output(build, executable);
+                backend::build_with_artifact(&checked, sources, &libraries, &output, |artifact| {
+                    if let Some(native) = &native {
+                        native.store(executable, artifact, &program);
+                    }
+                })
+                .map(|()| 0)
             }
             Self::Run(run) => backend::run(&checked, sources, &libraries, &run.arguments),
             Self::Test(test) => backend::test(
@@ -217,7 +255,7 @@ impl Commands {
                 );
                 Ok(0)
             }
-            Self::Fmt(_) => unreachable!("formatter does not require a checked program"),
+            Self::Fmt(_) | Self::Lsp => unreachable!("handled before checking"),
         }
     }
 }
@@ -386,6 +424,15 @@ fn emit(error: &Diagnostic, sources: &SourceMap, options: &Options) {
 
 fn main() -> ExitCode {
     let cli = Vero::parse();
+    if matches!(cli.command, Commands::Lsp) {
+        return match lsp::serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("vero lsp: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut sources = SourceMap::default();
     match cli.command.execute(&mut sources) {
         Ok(code) => ExitCode::from(code),

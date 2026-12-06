@@ -56,6 +56,15 @@ impl Body<'_, '_> {
             }
             E::Name(name) if self.find_local(name).is_some() => {
                 let id = self.find_local(name).unwrap();
+                let local = &self.locals[id.0];
+                self.checker
+                    .references
+                    .borrow_mut()
+                    .push(inspect::SourceReference {
+                        span,
+                        spelling: None,
+                        target: inspect::SourceTarget::Local(local.span, local.name.clone()),
+                    });
                 let mut place =
                     self.visit_places
                         .get(&id)

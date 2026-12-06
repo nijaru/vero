@@ -168,6 +168,9 @@ pub struct CheckedProgram {
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
+    pub(crate) source_index: inspect::SourceIndex,
+    /// Cross-module passes that require more than the current public interface.
+    pub(crate) body_sensitive_checks: bool,
     /// Nominal declarations whose defining modules opt in to zero initialization.
     pub(crate) zeroable_structs: std::collections::BTreeSet<StructId>,
     pub(crate) zeroable_enums: std::collections::BTreeSet<EnumId>,
@@ -186,6 +189,7 @@ pub struct CheckedModule {
     pub module_id: String,
     pub files: Vec<FileId>,
     pub exports: Vec<(String, Declaration)>,
+    pub(crate) module_exports: Vec<(String, Option<PathBuf>, String)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -487,6 +491,7 @@ pub struct CheckedLocal {
 #[derive(Clone, Debug)]
 pub struct InspectedExpr {
     pub span: Span,
+    pub(crate) target: Option<inspect::SourceTarget>,
     pub ty: Type,
     pub origins: OriginSet,
     pub loans: Vec<CheckedLoan>,

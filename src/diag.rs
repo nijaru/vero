@@ -56,6 +56,29 @@ impl Source {
         }
     }
 
+    pub(crate) fn utf16_position(&self, offset: u32) -> (usize, usize) {
+        let offset = self
+            .text
+            .floor_char_boundary((offset as usize).min(self.text.len()));
+        let lines = self.lines();
+        let line = lines.partition_point(|&start| start <= offset) - 1;
+        let end = offset.min(self.line_end(line + 1));
+        (line, self.text[lines[line]..end].encode_utf16().count())
+    }
+
+    pub(crate) fn utf16_offset(&self, line: usize, mut column: usize) -> Option<u32> {
+        let start = *self.lines().get(line)?;
+        let end = self.line_end(line + 1);
+        for (offset, ch) in self.text[start..end].char_indices() {
+            if column == 0 {
+                return Some((start + offset) as u32);
+            }
+            column = column.checked_sub(ch.len_utf16())?;
+        }
+        // LSP clamps positions past the end of the line.
+        Some(end as u32)
+    }
+
     pub fn position(&self, offset: u32) -> (usize, usize) {
         let offset = offset as usize;
         let lines = self.lines();
@@ -105,6 +128,17 @@ impl SourceMap {
             lines: OnceLock::new(),
         });
         Ok(FileId(id))
+    }
+
+    pub(crate) fn find(&self, path: &std::path::Path) -> Option<FileId> {
+        self.0
+            .iter()
+            .position(|source| source.path == path)
+            .map(|i| FileId(i as u32))
+    }
+
+    pub(crate) fn try_get(&self, id: FileId) -> Option<&Source> {
+        self.0.get(id.0 as usize)
     }
 
     pub fn get(&self, id: FileId) -> &Source {

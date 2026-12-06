@@ -57,6 +57,7 @@ pub struct Package {
     pub modules: BTreeMap<PathBuf, Vec<PathBuf>>,
     /// False for dependencies even during a test invocation.
     pub include_tests: bool,
+    pub(crate) manifest_hash: Option<String>,
 }
 
 impl Package {
@@ -128,8 +129,34 @@ pub fn load(
     target: Target<'_>,
     mode: Mode,
 ) -> Result<PackageGraph> {
+    load_with_overlay(
+        cwd,
+        target_path,
+        manifest,
+        target,
+        mode,
+        &crate::hir::Overlay::new(),
+    )
+}
+
+pub(crate) fn load_with_overlay(
+    cwd: &Path,
+    target_path: Option<&Path>,
+    manifest: Option<&Path>,
+    target: Target<'_>,
+    mode: Mode,
+    overlay: &crate::hir::Overlay,
+) -> Result<PackageGraph> {
+    let is_file = |path: &Path| overlay.contains_key(path) || path.is_file();
     let target_path = target_path
-        .map(|path| canonical(&cwd.join(path)))
+        .map(|path| {
+            let path = cwd.join(path);
+            if overlay.contains_key(&path) {
+                Ok(path)
+            } else {
+                canonical(&path)
+            }
+        })
         .transpose()?;
     let manifest = match manifest {
         Some(path) => Some(canonical(&cwd.join(path))?),
@@ -141,7 +168,7 @@ pub fn load(
             .transpose()?,
     };
     let Some(root) = manifest else {
-        if let Some(path) = target_path.filter(|path| path.is_file() && is_source(path)) {
+        if let Some(path) = target_path.filter(|path| is_file(path) && is_source(path)) {
             let package = Package {
                 id: path.clone(),
                 name: None,
@@ -151,6 +178,7 @@ pub fn load(
                 links: Vec::new(),
                 modules: BTreeMap::from([(path.clone(), vec![path.clone()])]),
                 include_tests: mode == Mode::Test,
+                manifest_hash: None,
             };
             return Ok(PackageGraph {
                 root: path.clone(),
@@ -170,7 +198,7 @@ pub fn load(
             continue;
         }
         let package_mode = if id == root { mode } else { Mode::Compile };
-        let package = read_manifest(&id, target, package_mode)?;
+        let package = read_manifest(&id, target, package_mode, overlay)?;
         for prior in packages.values() {
             if prior.root.starts_with(&package.root) || package.root.starts_with(&prior.root) {
                 return Err(error(format!(
@@ -187,7 +215,7 @@ pub fn load(
 
     let package = &packages[&root];
     let selected = match target_path {
-        Some(path) if path.is_file() => {
+        Some(path) if is_file(&path) => {
             if !is_source(&path)
                 || !path.starts_with(&package.root)
                 || !owned(&path, &package.root, &package.id)
@@ -253,7 +281,12 @@ pub fn enclosing_manifest(path: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-fn read_manifest(id: &Path, target: Target<'_>, mode: Mode) -> Result<Package> {
+fn read_manifest(
+    id: &Path,
+    target: Target<'_>,
+    mode: Mode,
+    overlay: &crate::hir::Overlay,
+) -> Result<Package> {
     let dir = id.parent().unwrap();
     let source = fs::read_to_string(id).map_err(|e| error(format!("{}: {e}", id.display())))?;
     let parse = || -> Result<Package> {
@@ -362,6 +395,15 @@ fn read_manifest(id: &Path, target: Target<'_>, mode: Mode) -> Result<Package> {
                 }
             }
         }
+        for path in overlay.keys() {
+            if path.starts_with(&root)
+                && is_source(path)
+                && owned(path, &root, id)
+                && !file_kind(path).1
+            {
+                selected.insert(path.clone());
+            }
+        }
         let mut modules = discover(&root, id, &selected, mode)?;
         modules.entry(root.clone()).or_default();
         if let Some(entry) = &entry {
@@ -376,6 +418,7 @@ fn read_manifest(id: &Path, target: Target<'_>, mode: Mode) -> Result<Package> {
             links,
             modules,
             include_tests: mode == Mode::Test,
+            manifest_hash: Some(crate::util::sha256_hex(source.as_bytes())),
         })
     };
     parse().map_err(|mut diagnostic| {

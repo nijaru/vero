@@ -20,6 +20,25 @@ impl Builder<'_> {
         };
         self.exprs.entry(expr.id).or_insert_with(|| InspectedExpr {
             span: expr.span,
+            target: match &expr.kind {
+                CheckedExprKind::Place(place) if place.projections.is_empty() => {
+                    let local = &self.locals[place.root.0];
+                    Some(inspect::SourceTarget::Local(local.span, local.name.clone()))
+                }
+                CheckedExprKind::FunctionAddress(id, _) => Some(
+                    inspect::SourceTarget::Declaration(Declaration::Function(*id)),
+                ),
+                CheckedExprKind::Const(id) => {
+                    Some(inspect::SourceTarget::Declaration(Declaration::Const(*id)))
+                }
+                CheckedExprKind::Record(id, _) => {
+                    Some(inspect::SourceTarget::Declaration(Declaration::Struct(*id)))
+                }
+                CheckedExprKind::Variant(VariantId::Enum(id, _), _) => {
+                    Some(inspect::SourceTarget::Declaration(Declaration::Enum(*id)))
+                }
+                _ => call.as_ref().and_then(inspect::SourceTarget::call),
+            },
             ty: expr.ty.clone(),
             origins: OriginSet::new(),
             loans: Vec::new(),
