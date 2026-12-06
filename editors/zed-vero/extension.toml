@@ -1,0 +1,17 @@
+id = "vero"
+name = "Vero"
+description = "Clean-Slate Vero syntax and language server support."
+version = "0.0.1"
+schema_version = 1
+authors = ["Vero contributors"]
+repository = "https://github.com/nijaru/vero"
+
+[language_servers.vero]
+name = "Vero"
+languages = ["Vero"]
+language_ids = { Vero = "vero" }
+
+[grammars.vero]
+repository = "git@github.com:nijaru/vero.git"
+rev = "main"
+path = "editors/tree-sitter-vero"

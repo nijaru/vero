@@ -1,0 +1,163 @@
+================================================================================
+Radices, separators, exponents, and scalar suffixes
+================================================================================
+
+const integers = (0xFe_EFu32, 0b10_01, 0o17, 1_000int, 0u8, 9i64)
+const floats = (1.25e-5f32, 1e+4, 1_000.01_5f64)
+const signs = (-1.0, -2)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    name: (identifier)
+    value: (tuple_expression
+      (integer_literal)
+      (integer_literal)
+      (integer_literal)
+      (integer_literal)
+      (integer_literal)
+      (integer_literal)))
+  (const_declaration
+    name: (identifier)
+    value: (tuple_expression
+      (float_literal)
+      (float_literal)
+      (float_literal)))
+  (const_declaration
+    name: (identifier)
+    value: (tuple_expression
+      (unary_expression
+        operand: (float_literal))
+      (unary_expression
+        operand: (integer_literal)))))
+
+================================================================================
+Text and byte literals, comments, and nested interpolation
+================================================================================
+
+const text = "# not a comment: Zürich\n\u{1F4A1}"
+const bytes = b"#\x00\t\'\"\\"
+const byte = b'#' # now a comment
+const one = b'\xFF'
+const space = b' '
+const interpolated = f"#\u{7B}{{{Record { x: "}" }}}} {f"nested {name}"}"
+const continued = f"{x
+    + 1 # inside the interpolation
+}"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    name: (identifier)
+    value: (string_literal
+      (string_content)
+      (escape_sequence)
+      (escape_sequence)))
+  (const_declaration
+    name: (identifier)
+    value: (byte_string_literal
+      (byte_string_content)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence)))
+  (const_declaration
+    name: (identifier)
+    value: (byte_literal
+      (byte_content)))
+  (comment)
+  (const_declaration
+    name: (identifier)
+    value: (byte_literal
+      (escape_sequence)))
+  (const_declaration
+    name: (identifier)
+    value: (byte_literal
+      (byte_content)))
+  (const_declaration
+    name: (identifier)
+    value: (interpolated_string
+      (interpolated_content)
+      (escape_sequence)
+      (interpolated_content)
+      (interpolation
+        (record_expression
+          constructor: (identifier)
+          fields: (record_fields
+            (record_field
+              name: (identifier)
+              value: (string_literal
+                (string_content))))))
+      (interpolated_content)
+      (interpolation
+        (interpolated_string
+          (interpolated_content)
+          (interpolation
+            (identifier))))))
+  (const_declaration
+    name: (identifier)
+    value: (interpolated_string
+      (interpolation
+        (binary_expression
+          left: (identifier)
+          right: (integer_literal))
+        (comment)))))
+
+================================================================================
+Binary ! is type-only; boolean negation is not
+:error
+================================================================================
+
+fn invalid(x: int) { !x }
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+Adjacent question marks are not nested option types
+:error
+================================================================================
+
+fn invalid(x: T??) {}
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+Inclusive range requires an endpoint
+:error
+================================================================================
+
+fn invalid() { 0..= }
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+A leading and after a complete statement is not a continuation
+:error
+================================================================================
+
+fn invalid() {
+    let x = ready
+        and waiting
+}
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+Invalid byte escape
+:error
+================================================================================
+
+const bad = b'\u{41}'
+
+--------------------------------------------------------------------------------

@@ -1,0 +1,8 @@
+("(" @open ")" @close)
+("[" @open "]" @close)
+("{" @open "}" @close)
+((closure_parameters "|" @open "|" @close) (#set! rainbow.exclude))
+((string_literal "\"" @open "\"" @close) (#set! rainbow.exclude))
+((interpolated_string "f\"" @open "\"" @close) (#set! rainbow.exclude))
+((byte_string_literal "b\"" @open "\"" @close) (#set! rainbow.exclude))
+((byte_literal "b'" @open "'" @close) (#set! rainbow.exclude))

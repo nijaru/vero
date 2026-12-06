@@ -1,0 +1,717 @@
+================================================================================
+Module imports, attributes, records, regions, and enum payloads
+================================================================================
+
+# Module comment
+import std.io
+import std.collections.Map as Dict
+pub import .records.{Document, Error as DocError, *}
+import ...storage.*
+import ....{codec as wire}
+import . as here
+import "../codec" as codec
+
+@repr(C)
+@derive(Copy, Debug)
+pub struct Pair[T = int] {
+    pub first: T
+    second: T,
+    pub region both { first, second }
+}
+
+@must_use
+view struct Window { data: Span[u8] }
+
+enum Err {
+    Empty,
+    @from Io(IoError),
+    At { position: int, message: Str },
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (import_declaration
+    path: (import_path
+      (identifier)
+      (identifier)))
+  (import_declaration
+    path: (import_path
+      (identifier)
+      (identifier)
+      (identifier))
+    alias: (identifier))
+  (import_declaration
+    path: (import_path
+      (relative_prefix)
+      (identifier))
+    (import_group
+      (import_item
+        name: (identifier))
+      (import_item
+        name: (identifier)
+        alias: (identifier))
+      (wildcard_import)))
+  (import_declaration
+    path: (import_path
+      (relative_prefix)
+      (identifier))
+    (wildcard_import))
+  (import_declaration
+    path: (relative_prefix)
+    (import_group
+      (import_item
+        name: (identifier)
+        alias: (identifier))))
+  (import_declaration
+    path: (relative_prefix)
+    alias: (identifier))
+  (import_declaration
+    path: (string_literal
+      (string_content))
+    alias: (identifier))
+  (struct_declaration
+    (attribute)
+    (attribute
+      (identifier)
+      (identifier))
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)
+        default: (primitive_type)))
+    body: (struct_body
+      (field_declaration
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)))
+      (region_declaration
+        name: (identifier)
+        (identifier)
+        (identifier))))
+  (struct_declaration
+    (attribute)
+    name: (identifier)
+    body: (struct_body
+      (field_declaration
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type))))))
+  (enum_declaration
+    name: (identifier)
+    body: (enum_body
+      (enum_variant
+        name: (identifier))
+      (enum_variant
+        (from_attribute)
+        name: (identifier)
+        (tuple_payload
+          (named_type
+            name: (type_identifier))))
+      (enum_variant
+        name: (identifier)
+        (record_payload
+          (field_declaration
+            name: (identifier)
+            type: (primitive_type))
+          (field_declaration
+            name: (identifier)
+            type: (named_type
+              name: (type_identifier))))))))
+
+================================================================================
+Traits, associated types, where predicates, and generic argument ambiguity
+================================================================================
+
+trait Reader[T]: Base + Display {
+    type Error: Debug
+    fn visit(mut self, max_bytes: int = 64) -> T ! Self.Error
+    fn status(self) -> int { 0 }
+}
+
+impl[T: Debug, const N: int = 4] Reader[Array[T, N]] for Holder[T]
+where T: Copy + Display, {
+    type Error = never
+    fn visit(self, max_bytes) { data }
+}
+
+impl[T] Holder[T] {
+    fn into(take self) -> T { take self.value }
+}
+
+type ErrorFor[T] = type[T as Reader[int]].Error
+type Buffer[T] = Array[T, N + 1]
+type Special = Table[Key = Str, Value = dyn Display]
+type Mixed = Box[std.types.Outer[int].Inner[1 << 8]]
+const DEFAULT: int = 64
+const fn make() -> int { DEFAULT }
+portable fn tile(x: int) -> int { x * 2 }
+unsafe fn unchecked() {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (trait_declaration
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)))
+    bounds: (bounds
+      (named_type
+        name: (type_identifier))
+      (named_type
+        name: (type_identifier)))
+    body: (trait_body
+      (type_declaration
+        name: (identifier)
+        bounds: (bounds
+          (named_type
+            name: (type_identifier))))
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            (parameter_access
+              (intent)))
+          (parameter
+            name: (identifier)
+            type: (primitive_type)
+            default: (integer_literal)))
+        result: (result_type
+          success: (named_type
+            name: (type_identifier))
+          error: (named_type
+            (type_segment
+              name: (type_identifier)))))
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter))
+        result: (primitive_type)
+        body: (block
+          (integer_literal)))))
+  (impl_declaration
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)
+        bounds: (bounds
+          (named_type
+            name: (type_identifier))))
+      (generic_parameter
+        name: (identifier)
+        bounds: (bounds
+          (primitive_type))
+        default: (integer_literal)))
+    trait: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type
+          name: (type_identifier)
+          (type_arguments
+            (named_type
+              name: (type_identifier))
+            (named_type
+              name: (type_identifier))))))
+    target: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type
+          name: (type_identifier))))
+    (where_clause
+      (where_predicate
+        type: (named_type
+          name: (type_identifier))
+        bounds: (bounds
+          (named_type
+            name: (type_identifier))
+          (named_type
+            name: (type_identifier)))))
+    body: (impl_body
+      (type_declaration
+        name: (identifier)
+        value: (primitive_type))
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter)
+          (parameter
+            name: (identifier)))
+        body: (block
+          (identifier)))))
+  (impl_declaration
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)))
+    target: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type
+          name: (type_identifier))))
+    body: (impl_body
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            (parameter_access
+              (intent))))
+        result: (named_type
+          name: (type_identifier))
+        body: (block
+          (unary_expression
+            operand: (field_expression
+              member: (identifier)))))))
+  (type_declaration
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)))
+    value: (projection_type
+      receiver: (named_type
+        name: (type_identifier))
+      trait: (named_type
+        name: (type_identifier)
+        (type_arguments
+          (primitive_type)))
+      name: (type_identifier)))
+  (type_declaration
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)))
+    value: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type
+          name: (type_identifier))
+        (binary_expression
+          left: (identifier)
+          right: (integer_literal)))))
+  (type_declaration
+    name: (identifier)
+    value: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type_argument
+          name: (identifier)
+          value: (named_type
+            name: (type_identifier)))
+        (named_type_argument
+          name: (identifier)
+          value: (bound_type
+            (named_type
+              name: (type_identifier)))))))
+  (type_declaration
+    name: (identifier)
+    value: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (named_type
+          name: (type_identifier)
+          (type_segment
+            name: (type_identifier))
+          (type_segment
+            name: (type_identifier)
+            (type_arguments
+              (primitive_type)))
+          (type_segment
+            name: (type_identifier)
+            (type_arguments
+              (binary_expression
+                left: (integer_literal)
+                right: (integer_literal))))))))
+  (const_declaration
+    name: (identifier)
+    type: (primitive_type)
+    value: (integer_literal))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    result: (primitive_type)
+    body: (block
+      (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (block
+      (binary_expression
+        left: (identifier)
+        right: (integer_literal))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+Dependent views, callable types, accessors, and contextual identifier spellings
+================================================================================
+
+fn views(
+    read(source) a: Span[u8],
+    mut b: Span[u8] <= a,
+    mut c: Span[u8] <= (a, b),
+) -> (Span[u8], Span[u8])
+    from (a, b) { (a, b) }
+
+fn left(a: Span[u8], b: Span[u8]) -> Span[u8] from a,
+    b
+{ a }
+fn with_options(read from: int, requires: int, accessor: int, yield: int) {
+    let from = from + requires
+    let yield = yield + accessor
+    from
+    yield
+}
+
+impl Window {
+    accessor data(mut(payload) read(meta) self) -> mut Span[u8] from self {
+        yield mut self.data
+    }
+}
+
+type OptionResult = int? ! Error
+type OptionalResult = (int ! Error)?
+type NoValue = ! Error
+type Callback = own once (read int, take Text) -> bool
+type Handler = (mut (int) -> int, fn () -> void) -> never
+type Dynamic = Box[dyn Debug + Display]
+fn open(store: some Store[Row]) -> opaque Display { store }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        (parameter_access
+          (intent)
+          (identifier))
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type))))
+      (parameter
+        (parameter_access
+          (intent))
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type)))
+        (writeback_clause
+          origin: (identifier)))
+      (parameter
+        (parameter_access
+          (intent))
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type)))
+        (writeback_clause
+          origin: (identifier)
+          origin: (identifier))))
+    result: (tuple_type
+      (named_type
+        name: (type_identifier)
+        (type_arguments
+          (primitive_type)))
+      (named_type
+        name: (type_identifier)
+        (type_arguments
+          (primitive_type))))
+    (from_clause
+      origin: (identifier)
+      origin: (identifier))
+    body: (block
+      (tuple_expression
+        (identifier)
+        (identifier))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type))))
+      (parameter
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type)))))
+    result: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (primitive_type)))
+    (from_clause
+      origin: (identifier)
+      origin: (identifier))
+    body: (block
+      (identifier)))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        (parameter_access
+          (intent))
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    body: (block
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (identifier)
+          right: (identifier)))
+      (identifier)
+      (identifier)))
+  (impl_declaration
+    target: (named_type
+      name: (type_identifier))
+    body: (impl_body
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            (parameter_access
+              (intent)
+              (identifier))
+            (parameter_access
+              (intent)
+              (identifier))))
+        (intent)
+        result: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type)))
+        (from_clause)
+        body: (block
+          (yield_statement
+            value: (unary_expression
+              operand: (field_expression
+                member: (identifier))))))))
+  (type_declaration
+    name: (identifier)
+    value: (result_type
+      success: (option_type
+        value: (primitive_type))
+      error: (named_type
+        name: (type_identifier))))
+  (type_declaration
+    name: (identifier)
+    value: (option_type
+      value: (parenthesized_type
+        (result_type
+          success: (primitive_type)
+          error: (named_type
+            name: (type_identifier))))))
+  (type_declaration
+    name: (identifier)
+    value: (result_type
+      error: (named_type
+        name: (type_identifier))))
+  (type_declaration
+    name: (identifier)
+    value: (callable_type
+      mode: (callable_mode)
+      (callable_parameters
+        (intent_type
+          (intent)
+          type: (primitive_type))
+        (intent_type
+          (intent)
+          type: (named_type
+            name: (type_identifier))))
+      result: (primitive_type)))
+  (type_declaration
+    name: (identifier)
+    value: (callable_type
+      (callable_parameters
+        (callable_type
+          mode: (callable_mode)
+          (callable_parameters
+            (primitive_type))
+          result: (primitive_type))
+        (callable_type
+          mode: (callable_mode)
+          (callable_parameters)
+          result: (primitive_type)))
+      result: (primitive_type)))
+  (type_declaration
+    name: (identifier)
+    value: (named_type
+      name: (type_identifier)
+      (type_arguments
+        (bound_type
+          (named_type
+            name: (type_identifier))
+          (named_type
+            name: (type_identifier))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (bound_type
+          (named_type
+            name: (type_identifier)
+            (type_arguments
+              (named_type
+                name: (type_identifier)))))))
+    result: (bound_type
+      (named_type
+        name: (type_identifier)))
+    body: (block
+      (identifier))))
+
+================================================================================
+Foreign signatures, multiline kernel requirements, and tests
+================================================================================
+
+extern "C" fn native(p: Ptr[u8])
+    -> i32
+extern "C" fn exported(x: i32) -> i32 { x }
+type CCall = extern "C" fn (int) -> int
+type UnsafeCall = unsafe fn (int) -> int
+
+kernel[gpu] fn check(grid: Grid, n: int)
+    requires grid.workgroup().0 >= n
+        # A comment between continuation lines.
+        and n > 0
+        or n == 0
+{
+    unsafe { native(grid.ptr()) }
+}
+
+test "bounds" -> void ! Error { checked()? }
+test "empty" {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    abi: (string_literal
+      (string_content))
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)
+          (type_arguments
+            (primitive_type)))))
+    result: (primitive_type))
+  (function_declaration
+    abi: (string_literal
+      (string_content))
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (block
+      (identifier)))
+  (type_declaration
+    name: (identifier)
+    value: (callable_type
+      mode: (callable_mode
+        (string_literal
+          (string_content)))
+      (callable_parameters
+        (primitive_type))
+      result: (primitive_type)))
+  (type_declaration
+    name: (identifier)
+    value: (callable_type
+      mode: (callable_mode)
+      (callable_parameters
+        (primitive_type))
+      result: (primitive_type)))
+  (function_declaration
+    profile: (identifier)
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier)))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    (requires_clause
+      condition: (binary_expression
+        left: (binary_expression
+          left: (comparison_expression
+            left: (field_expression
+              object: (call_expression
+                function: (field_expression
+                  object: (identifier)
+                  member: (identifier))
+                arguments: (arguments))
+              member: (tuple_index))
+            right: (identifier))
+          (comment)
+          right: (comparison_expression
+            left: (identifier)
+            right: (integer_literal)))
+        right: (comparison_expression
+          left: (identifier)
+          right: (integer_literal))))
+    body: (block
+      (unsafe_expression
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (call_expression
+                function: (field_expression
+                  object: (identifier)
+                  member: (identifier))
+                arguments: (arguments))))))))
+  (test_declaration
+    name: (string_literal
+      (string_content))
+    result: (result_type
+      success: (primitive_type)
+      error: (named_type
+        name: (type_identifier)))
+    body: (block
+      (propagation_expression
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments)))))
+  (test_declaration
+    name: (string_literal
+      (string_content))
+    body: (block)))

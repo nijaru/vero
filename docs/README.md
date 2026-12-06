@@ -14,6 +14,7 @@ across calls, cleanup, and execution boundaries.
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
 | Which design questions and delivery dependencies remain? | [Roadmap](roadmap.md) |
+| How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |
 | Which claims have cross-language evidence? | [Comparison guide](../comparisons/README.md) and [contract analysis](../comparisons/contracts.md) |
 
 ## Contract topics and combined programs
@@ -50,9 +51,8 @@ after updating cross-references.
 
 ## V1 prototype status
 
-The existing compiler and runnable examples belong to the paused V1
-prototype. These guides describe its supported routes and historical execution
-evidence. Clean-Slate qualification is ahead.
+These guides record the paused V1 prototype's routes and historical evidence.
+They do not describe the current Clean-Slate compiler.
 
 | Question | V1 prototype document |
 |---|---|
@@ -61,14 +61,13 @@ evidence. Clean-Slate qualification is ahead.
 | How does the compiler lower to native code? | [Native backend](backend.md) |
 | Which source, toolchain, and execution routes were verified? | [Conformance](conformance.md) |
 
-To run the prototype, see [install and run](../README.md#install-and-run), the
-[ownership walkthrough](learn.md), and the [example guide](../examples/README.md).
+The [V1 ownership walkthrough](learn.md) and [example guide](../examples/README.md)
+are historical. To run current Vero, see [install and run](../README.md#install-and-run).
 
 ## Implementation and qualification
 
-The project is moving into Clean-Slate compiler and tooling architecture
-and implementation. The [roadmap](roadmap.md#clean-slate-vero-implementation-and-qualification)
-tracks delivery and qualification. The
+The [roadmap](roadmap.md#clean-slate-vero-implementation-and-qualification)
+tracks Clean-Slate delivery and qualification. The
 [representation and tooling chapter](spec/09-representation-and-tooling.md)
 owns the checked program, command, diagnostic, and test runner contracts. Use the V1
 [required commands](conformance.md#required-commands) when checking changes

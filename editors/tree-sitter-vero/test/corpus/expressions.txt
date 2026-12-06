@@ -1,0 +1,712 @@
+================================================================================
+Blocks, newline boundaries, let-else, and multiline control conditions
+================================================================================
+
+fn flow() {
+    import .helpers.run as execute
+    let Some(x) = head()
+    # A comment must not interrupt the let-else.
+    else { return }
+    var State { left, right: (first, second), .. } = take state
+    left += x
+    first <<= 2; second ^= 1
+    defer close(left)
+    if (Point { x: left }).x > 0
+        and not left < first
+        or available() {
+        execute()
+    }
+    else if let .Ready(value) = left {
+        value
+    } else {
+        None
+    }
+    'outer: while let Some(x) = next()
+        and ready() {
+        if x == 0 { continue 'outer }
+        for item in take items { defer close(item) }
+        loop { break 'outer x }
+    }
+    while next() catch _ => break { tick() }
+    for rest in start.. { stop(rest) }
+    return
+    (x,)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (import_declaration
+        path: (import_path
+          (relative_prefix)
+          (identifier)
+          (identifier))
+        alias: (identifier))
+      (binding
+        pattern: (constructor_pattern
+          constructor: (identifier)
+          (binding_pattern
+            (identifier)))
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments))
+        (comment)
+        alternative: (block
+          (transfer_expression)))
+      (binding
+        pattern: (record_pattern
+          constructor: (identifier)
+          (field_pattern
+            name: (identifier))
+          (field_pattern
+            field: (identifier)
+            pattern: (tuple_pattern
+              (binding_pattern
+                (identifier))
+              (binding_pattern
+                (identifier))))
+          (rest_pattern))
+        value: (unary_expression
+          operand: (identifier)))
+      (assignment
+        left: (identifier)
+        right: (identifier))
+      (assignment
+        left: (identifier)
+        right: (integer_literal))
+      (assignment
+        left: (identifier)
+        right: (integer_literal))
+      (defer_statement
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (identifier))))
+      (if_expression
+        condition: (binary_expression
+          left: (binary_expression
+            left: (comparison_expression
+              left: (field_expression
+                object: (parenthesized_expression
+                  (record_expression
+                    constructor: (identifier)
+                    fields: (record_fields
+                      (record_field
+                        name: (identifier)
+                        value: (identifier)))))
+                member: (identifier))
+              right: (integer_literal))
+            right: (unary_expression
+              operand: (comparison_expression
+                left: (identifier)
+                right: (identifier))))
+          right: (call_expression
+            function: (identifier)
+            arguments: (arguments)))
+        consequence: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments)))
+        alternative: (if_expression
+          condition: (let_condition
+            pattern: (constructor_pattern
+              constructor: (variant_pattern
+                (identifier))
+              (binding_pattern
+                (identifier)))
+            value: (identifier))
+          consequence: (block
+            (identifier))
+          alternative: (block
+            (identifier))))
+      (labeled_loop
+        label: (label)
+        (while_expression
+          condition: (let_condition
+            pattern: (constructor_pattern
+              constructor: (identifier)
+              (binding_pattern
+                (identifier)))
+            value: (binary_expression
+              left: (call_expression
+                function: (identifier)
+                arguments: (arguments))
+              right: (call_expression
+                function: (identifier)
+                arguments: (arguments))))
+          body: (block
+            (if_expression
+              condition: (comparison_expression
+                left: (identifier)
+                right: (integer_literal))
+              consequence: (block
+                (transfer_expression
+                  label: (label))))
+            (for_expression
+              pattern: (binding_pattern
+                (identifier))
+              iterable: (unary_expression
+                operand: (identifier))
+              body: (block
+                (defer_statement
+                  value: (call_expression
+                    function: (identifier)
+                    arguments: (arguments
+                      (identifier))))))
+            (loop_expression
+              body: (block
+                (transfer_expression
+                  label: (label)
+                  value: (identifier)))))))
+      (while_expression
+        condition: (catch_expression
+          value: (call_expression
+            function: (identifier)
+            arguments: (arguments))
+          pattern: (wildcard_pattern)
+          handler: (transfer_expression))
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments))))
+      (for_expression
+        pattern: (binding_pattern
+          (identifier))
+        iterable: (range_expression
+          start: (identifier))
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (identifier)))))
+      (transfer_expression)
+      (tuple_expression
+        (identifier)))))
+
+================================================================================
+Precedence, transfer payloads, indexing, ranges, and propagation
+================================================================================
+
+fn ops() -> int? ! Error {
+    let result = left ?? fail .Missing
+    let yes = not a < b and ready()
+    let n = (x
+        + y) *
+        3
+    let carry = (ready
+        and waiting
+        or done)
+    let mask = (~a + b * c << 2) & k ^ l | m
+    let entries = [a, b, c,]
+    let repeated = [point; N * 2]
+    let empty = []
+    let odd = (1, 0).0.1
+    let p = (.Ready { value: load(max_bytes: 16)? },)
+    let specialized = load[fn (int) -> int, Limit = 64](x)
+    let cuts = (values[0..2], values[..=n], values[n..], values[..])
+    let value = scan() catch .Bad(e) => fallback(e) + 1
+    if head() != tail() { return .Ready }
+    let spread = make(...items)
+    Ok(result)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    result: (result_type
+      success: (option_type
+        value: (primitive_type))
+      error: (named_type
+        name: (type_identifier)))
+    body: (block
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (identifier)
+          right: (transfer_expression
+            value: (case_expression
+              name: (identifier)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (unary_expression
+            operand: (comparison_expression
+              left: (identifier)
+              right: (identifier)))
+          right: (call_expression
+            function: (identifier)
+            arguments: (arguments))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (parenthesized_expression
+            (binary_expression
+              left: (identifier)
+              right: (identifier)))
+          right: (integer_literal)))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (parenthesized_expression
+          (binary_expression
+            left: (binary_expression
+              left: (identifier)
+              right: (identifier))
+            right: (identifier))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (binary_expression
+          left: (binary_expression
+            left: (binary_expression
+              left: (parenthesized_expression
+                (binary_expression
+                  left: (binary_expression
+                    left: (unary_expression
+                      operand: (identifier))
+                    right: (binary_expression
+                      left: (identifier)
+                      right: (identifier)))
+                  right: (integer_literal)))
+              right: (identifier))
+            right: (identifier))
+          right: (identifier)))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (array_expression
+          (identifier)
+          (identifier)
+          (identifier)))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (repeat_expression
+          value: (identifier)
+          count: (binary_expression
+            left: (identifier)
+            right: (integer_literal))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (array_expression))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (field_expression
+          object: (field_expression
+            object: (tuple_expression
+              (integer_literal)
+              (integer_literal))
+            member: (tuple_index))
+          member: (tuple_index)))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (tuple_expression
+          (record_expression
+            constructor: (case_expression
+              name: (identifier))
+            fields: (record_fields
+              (record_field
+                name: (identifier)
+                value: (propagation_expression
+                  value: (call_expression
+                    function: (identifier)
+                    arguments: (arguments
+                      (named_argument
+                        name: (identifier)
+                        value: (integer_literal))))))))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (call_expression
+          function: (bracket_expression
+            value: (identifier)
+            arguments: (bracket_arguments
+              (callable_type
+                mode: (callable_mode)
+                (callable_parameters
+                  (primitive_type))
+                result: (primitive_type))
+              (named_type_argument
+                name: (identifier)
+                value: (integer_literal))))
+          arguments: (arguments
+            (identifier))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (tuple_expression
+          (bracket_expression
+            value: (identifier)
+            arguments: (bracket_arguments
+              (range_expression
+                start: (integer_literal)
+                end: (integer_literal))))
+          (bracket_expression
+            value: (identifier)
+            arguments: (bracket_arguments
+              (range_expression
+                end: (identifier))))
+          (bracket_expression
+            value: (identifier)
+            arguments: (bracket_arguments
+              (range_expression
+                start: (identifier))))
+          (bracket_expression
+            value: (identifier)
+            arguments: (bracket_arguments
+              (range_expression)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (catch_expression
+          value: (call_expression
+            function: (identifier)
+            arguments: (arguments))
+          pattern: (constructor_pattern
+            constructor: (variant_pattern
+              (identifier))
+            (binding_pattern
+              (identifier)))
+          handler: (binary_expression
+            left: (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))
+            right: (integer_literal))))
+      (if_expression
+        condition: (comparison_expression
+          left: (call_expression
+            function: (identifier)
+            arguments: (arguments))
+          right: (call_expression
+            function: (identifier)
+            arguments: (arguments)))
+        consequence: (block
+          (transfer_expression
+            value: (case_expression
+              name: (identifier)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (spread_expression
+              value: (identifier)))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (identifier))))))
+
+================================================================================
+Closures, pack expansion, compile-time control, and scopes
+================================================================================
+
+fn run[...T: Display](values: ...T) {
+    comptime if T implements Debug { show() }
+    else comptime if Enabled { noop() }
+    comptime for value in values { report(value) }
+    let a = |x, y| x + y * 2
+    let b = own once |take x: Text,| -> int { x.len() }
+    let c = mut || { bump() }
+    let d = | | a(1, 2)
+    scope workers(deadline: deadline) {
+        workers.spawn(|| work(...values))
+    }
+    scope.cleanup(budget: budget) { close() }
+    select(tasks)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    generics: (generic_parameters
+      (generic_parameter
+        name: (identifier)
+        bounds: (bounds
+          (named_type
+            name: (type_identifier)))))
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (pack_type
+          (named_type
+            name: (type_identifier)))))
+    body: (block
+      (comptime_expression
+        (if_expression
+          condition: (comparison_expression
+            left: (identifier)
+            right: (identifier))
+          consequence: (block
+            (call_expression
+              function: (identifier)
+              arguments: (arguments)))
+          alternative: (comptime_expression
+            (if_expression
+              condition: (identifier)
+              consequence: (block
+                (call_expression
+                  function: (identifier)
+                  arguments: (arguments)))))))
+      (comptime_expression
+        (for_expression
+          pattern: (binding_pattern
+            (identifier))
+          iterable: (identifier)
+          body: (block
+            (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier))))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (closure_expression
+          parameters: (closure_parameters
+            (closure_parameter
+              name: (identifier))
+            (closure_parameter
+              name: (identifier)))
+          body: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (integer_literal)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (closure_expression
+          mode: (callable_mode)
+          parameters: (closure_parameters
+            (closure_parameter
+              (intent)
+              name: (identifier)
+              type: (named_type
+                name: (type_identifier))))
+          result: (primitive_type)
+          body: (block
+            (call_expression
+              function: (field_expression
+                object: (identifier)
+                member: (identifier))
+              arguments: (arguments)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (closure_expression
+          mode: (callable_mode)
+          parameters: (closure_parameters)
+          body: (block
+            (call_expression
+              function: (identifier)
+              arguments: (arguments)))))
+      (binding
+        pattern: (binding_pattern
+          (identifier))
+        value: (closure_expression
+          parameters: (closure_parameters)
+          body: (call_expression
+            function: (identifier)
+            arguments: (arguments
+              (integer_literal)
+              (integer_literal)))))
+      (scope_expression
+        name: (identifier)
+        (arguments
+          (named_argument
+            name: (identifier)
+            value: (identifier)))
+        body: (block
+          (call_expression
+            function: (field_expression
+              object: (identifier)
+              member: (identifier))
+            arguments: (arguments
+              (closure_expression
+                parameters: (closure_parameters)
+                body: (call_expression
+                  function: (identifier)
+                  arguments: (arguments
+                    (spread_expression
+                      value: (identifier)))))))))
+      (scope_expression
+        (arguments
+          (named_argument
+            name: (identifier)
+            value: (identifier)))
+        body: (block
+          (call_expression
+            function: (identifier)
+            arguments: (arguments))))
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (identifier))))))
+
+================================================================================
+Match patterns and guards
+================================================================================
+
+fn classify(value: Event) {
+    match value {
+        .Ready => true,
+        State.Waiting(id) | .Busy(id) if is_valid(id) => false,
+        .Retry if { defer cleanup(); ready() } => true,
+        Point { x, y: (_, mut z), .. } => z,
+        (-10..=0, b'a'..b'z') => true,
+        (1.0, "x", b"y", false) => false,
+        _ => {},
+    }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (named_type
+          name: (type_identifier))))
+    body: (block
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (match_arm
+            pattern: (variant_pattern
+              (identifier))
+            value: (boolean_literal))
+          (match_arm
+            pattern: (or_pattern
+              (constructor_pattern
+                constructor: (variant_pattern
+                  (identifier)
+                  (identifier))
+                (binding_pattern
+                  (identifier)))
+              (constructor_pattern
+                constructor: (variant_pattern
+                  (identifier))
+                (binding_pattern
+                  (identifier))))
+            guard: (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))
+            value: (boolean_literal))
+          (match_arm
+            pattern: (variant_pattern
+              (identifier))
+            guard: (block
+              (defer_statement
+                value: (call_expression
+                  function: (identifier)
+                  arguments: (arguments)))
+              (call_expression
+                function: (identifier)
+                arguments: (arguments)))
+            value: (boolean_literal))
+          (match_arm
+            pattern: (record_pattern
+              constructor: (identifier)
+              (field_pattern
+                name: (identifier))
+              (field_pattern
+                field: (identifier)
+                pattern: (tuple_pattern
+                  (wildcard_pattern)
+                  (access_pattern
+                    (intent)
+                    (binding_pattern
+                      (identifier)))))
+              (rest_pattern))
+            value: (identifier))
+          (match_arm
+            pattern: (tuple_pattern
+              (range_pattern
+                start: (negative_pattern
+                  (integer_literal))
+                end: (integer_literal))
+              (range_pattern
+                start: (byte_literal
+                  (byte_content))
+                end: (byte_literal
+                  (byte_content))))
+            value: (boolean_literal))
+          (match_arm
+            pattern: (tuple_pattern
+              (float_literal)
+              (string_literal
+                (string_content))
+              (byte_string_literal
+                (byte_string_content))
+              (boolean_literal))
+            value: (boolean_literal))
+          (match_arm
+            pattern: (wildcard_pattern)
+            value: (block)))))))
+
+================================================================================
+A newline can start a new expression instead of continuing the previous one
+================================================================================
+
+fn boundary() {
+    load
+    (data)
+    [1]
+    result
+    -2
+    row # end-of-line separator
+    .Next
+    row.0
+    .Other
+    result
+    { closed() }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (identifier)
+      (parenthesized_expression
+        (identifier))
+      (array_expression
+        (integer_literal))
+      (identifier)
+      (unary_expression
+        operand: (integer_literal))
+      (identifier)
+      (comment)
+      (case_expression
+        name: (identifier))
+      (field_expression
+        object: (identifier)
+        member: (tuple_index))
+      (case_expression
+        name: (identifier))
+      (identifier)
+      (block
+        (call_expression
+          function: (identifier)
+          arguments: (arguments))))))

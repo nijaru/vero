@@ -1,0 +1,22 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "vero",
+      "camelcase": "Vero",
+      "scope": "source.vero",
+      "path": ".",
+      "file-types": ["vro"],
+      "highlights": "queries/highlights.scm",
+      "locals": "queries/locals.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.0.1",
+    "license": "Apache-2.0",
+    "description": "Tree-sitter grammar for Clean-Slate Vero",
+    "authors": [{ "name": "Vero contributors" }],
+    "links": { "repository": "https://github.com/nijaru/vero" }
+  },
+  "bindings": {}
+}

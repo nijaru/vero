@@ -27,7 +27,7 @@ fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
 fn main() {
     let bytes = List[u8].of(86, 101, 114, 111)
     let title = heading(bytes) catch _ => None
-    print_or_exit(title ?? "Untitled")
+    print(title ?? "Untitled")
 }
 ```
 
@@ -40,26 +40,20 @@ interfaces at the low-level boundary.
 
 ## Clean-Slate design
 
-The example above illustrates the selected design. Start with the
-[language specification](docs/spec/README.md) and
+Start with the [language specification](docs/spec/README.md) and
 [standard library](docs/stdlib.md). The [documentation map](docs/README.md)
-links to full programs, accept/reject witnesses, and comparative evidence.
-The [language design and all four cross-module soundness gates](docs/roadmap.md#language-design-review)
-are signed off. The project is moving into
-[Clean-Slate compiler and tooling architecture and implementation](docs/roadmap.md#clean-slate-vero-implementation-and-qualification).
-The [KV server](docs/specimens/kv-server/README.md) brings together multiple
-packages, hosted tasks and channels, and C interop in one design specimen.
+links to complete programs, accept/reject witnesses, and comparative evidence.
+See the [roadmap](docs/roadmap.md#clean-slate-vero-implementation-and-qualification)
+for qualified compiler and target routes. The
+[KV server](docs/specimens/kv-server/README.md) combines multiple packages,
+hosted tasks and channels, and C interop.
 
 ## Install and run
 
-**Paused V1 prototype.** The commands below run the existing compiler and its
-examples. See the [implemented subset](docs/language.md) for accepted source
-and [conformance](docs/conformance.md) for recorded checkpoints. These runs
-provide execution evidence for V1 only. Clean-Slate qualification is ahead.
-
-Install from the repository root with the Rust toolchain selected by the
-checkout. Checking and formatting need no LLVM tools. Building and running
-programs require LLVM 23 with MLIR tools. See the [backend guide](docs/backend.md).
+Install the Clean-Slate compiler from the repository root with the Rust
+toolchain selected by the checkout. Checking and formatting need no LLVM
+tools. Building and running native programs require LLVM 23 with `mlir-opt`,
+`mlir-translate`, and `clang`.
 
 On macOS with Homebrew:
 
@@ -73,9 +67,9 @@ Ensure Cargo’s bin directory is on `PATH`.
 
 ```sh
 cargo install --locked --path .
-vero check examples/basics/hello.vro
-vero run examples/basics/hello.vro
+vero check examples/hello.vro
+vero run examples/hello.vro
 ```
 
-The program prints `Hello, Vero!`. For more runnable V1 programs, see the
-[ownership walkthrough](docs/learn.md) and [example guide](examples/README.md).
+The program above prints `Vero`. For syntax highlighting, see the
+[Tree-sitter grammar and Zed setup](editors/README.md).

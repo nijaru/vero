@@ -1,0 +1,65 @@
+(comment) @comment
+
+[
+  "as" "break" "catch" "comptime" "const" "continue" "defer" "dyn" "else"
+  "enum" "extern" "fail" "fn" "for" "if" "impl" "import" "in" "kernel" "let"
+  "loop" "match" "mut" "once" "opaque" "own" "portable" "pub" "read" "region"
+  "return" "scope" "some" "struct" "take" "test" "trait" "type" "unsafe" "var"
+  "view" "where" "while"
+] @keyword
+
+(function_declaration "accessor" @keyword)
+(yield_statement "yield" @keyword)
+(from_clause "from" @keyword)
+(requires_clause "requires" @keyword)
+"self" @variable.special
+"Self" @type.builtin
+(label) @label
+
+[(attribute) (from_attribute)] @attribute
+(primitive_type) @type.builtin
+(type_identifier) @type
+[(struct_declaration name: (identifier) @type)
+ (trait_declaration name: (identifier) @type)
+ (enum_declaration name: (identifier) @type)
+ (type_declaration name: (identifier) @type)
+ (generic_parameter name: (identifier) @type)]
+
+(const_declaration name: (identifier) @constant)
+(enum_variant name: (identifier) @constructor @variant)
+(case_expression name: (identifier) @constructor @variant)
+(variant_pattern (identifier) @constructor @variant .)
+(constructor_pattern constructor: (identifier) @constructor)
+(record_pattern constructor: (identifier) @type)
+(record_expression constructor: (identifier) @type)
+
+(function_declaration name: (identifier) @function)
+(call_expression function: (identifier) @function)
+(call_expression function: (field_expression member: (identifier) @function))
+(call_expression function: (bracket_expression value: (identifier) @function))
+[(parameter name: (identifier) @variable.parameter)
+ (closure_parameter name: (identifier) @variable.parameter)]
+[(field_declaration name: (identifier) @property)
+ (field_expression member: (identifier) @property)
+ (record_field name: (identifier) @property)
+ (field_pattern field: (identifier) @property)
+ (named_argument name: (identifier) @property)]
+
+[(integer_literal) (float_literal) (tuple_index)] @number
+(boolean_literal) @boolean
+[(string_literal) (byte_string_literal) (byte_literal) (interpolated_content)] @string
+(interpolated_string ["f\"" "\""] @string)
+(escape_sequence) @string.escape
+(interpolation ["{" "}"] @punctuation.special)
+
+[
+  "=" "+=" "-=" "*=" "/=" "%=" "<<=" ">>=" "&=" "^=" "|="
+  "+" "-" "*" "/" "%" "<<" ">>" "&" "^" "|" "~"
+  "==" "!=" "<" "<=" ">" ">=" "implements" "and" "or" "not"
+  ".." "..=" "..." "?" "!" "??"
+] @operator
+["," "." ":" ";" "->" "=>"] @punctuation.delimiter
+["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+(closure_parameters ["|" "||"] @punctuation.bracket)
+(wildcard_pattern) @variable.special
+(rest_pattern) @operator
