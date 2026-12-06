@@ -286,10 +286,17 @@ those routes are available.
   `std.compute.accelerators()`, `map_reduce` (`.FixedTree` bit-for-bit IEEE
   754 match against CPU including `f32` subnormals, plus `.WrappingSum`),
   `map_to_host`, `histogram_u8`, and the unchanged `physics-table`
-  accelerator loop on macOS arm64 (Apple M3 Max). An NVIDIA CUDA C emitter
-  and dynamic `dlopen` Driver API / NVRTC runtime (`src/backend/cuda.rs`,
-  `src/backend/runtime_cuda.rs`) compile cleanly on Fedora 44 x86-64 and
-  produce SM89 PTX via NVRTC 13.3; live RTX 4090 execution awaits a free
+  accelerator loop on macOS arm64 (Apple M3 Max). For Linux and non-Apple
+  systems, dual GPU backends emit NVIDIA CUDA C (`src/backend/cuda.rs`,
+  dynamic `dlopen` Driver API / NVRTC in `src/backend/runtime_cuda.rs`,
+  compiling to SM89 PTX via NVRTC 13.3) and binary SPIR-V 1.3 for Vulkan
+  Compute (`src/backend/spirv.rs`, dynamic `dlopen("libvulkan.so.1")` in
+  `src/backend/runtime_vulkan.rs`, with strict IEEE 754 rounding/subnormals
+  and automatic CUDA → Vulkan fallback). Both runtimes compile cleanly on
+  Fedora 44 x86-64; generated dual-artifact Linux binaries passed live
+  under Fedora Lavapipe with Khronos validation enabled (transpose, masked
+  I/O, reductions, histogram, strict `f64`, dropped-ticket readback, and
+  CUDA-to-Vulkan fallback), while live RTX 4090 execution awaits a free
   device and Linux MLIR tools (`mlir-opt`/`mlir-translate`).
 - The [networking regressions](../tests/net_io.rs) qualify fiber-parking
   readiness I/O on `kqueue` (macOS) and `epoll` (Linux) with `std.net`
@@ -297,15 +304,20 @@ those routes are available.
   exact byte counts, and scope/deadline cancellation waking parked `accept`,
   `read_into`, and partial writes under both default workers and
   `VERO_WORKERS=1`.
-- The [incremental cache and LSP regressions](../tests/incremental_lsp.rs)
-  qualify versioned public-interface summary caching (derived from the
-  authoritative `CheckedProgram`, reusing caller `vero check` on private
-  dependency body edits while invalidating on public API changes and
-  rebuilding native output on body changes) and the stdio JSON-RPC
-  `vero lsp` server (`hover`, `definition`, `documentSymbol`, `formatting`,
-  live UTF-16 diagnostics, and unsaved multi-file overlays). On macOS arm64
-  with a release build (`LLVM 23`), `kv-server` `vero check` drops from
-  694 ms cold to 8.2 ms warm.
+- The [incremental cache and LSP regressions](../tests/incremental_lsp.rs),
+  [end-to-end application regressions](../tests/e2e_apps.rs), and
+  [benchmark suite](../tests/bench.py) qualify versioned public-interface
+  summary caching, native build-artifact caching with FFI support and LRU
+  eviction, the stdio JSON-RPC `vero lsp` server (`hover`, `definition`
+  including `@from` variants and cross-package targets, `documentSymbol`,
+  `formatting`, live UTF-16 diagnostics, and unsaved multi-file overlays),
+  and two native end-to-end apps (an 8-client TCP KV server and a zero-copy
+  recursive JSON-subset CLI). On macOS arm64 (release `vero`, LLVM 23,
+  medians of 5 runs): `kv-server` `vero check` takes 9.1 ms cold / 3.6 ms
+  warm; `vero build` drops from 1,110 ms cold to 34.2 ms warm (32.5×);
+  10,000 fiber spawns/joins complete in 29.8 ms (`VERO_WORKERS=1`) /
+  64.2 ms (default); bounded channels reach 8.7–11.0M messages/s; and
+  loopback TCP with 16 clients reaches 86.9k–124.9k requests/s.
 
 ### Tooling and incremental builds
 
