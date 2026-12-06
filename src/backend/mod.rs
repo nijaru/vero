@@ -53,6 +53,10 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         &directory.path().join("runtime_sched.rs"),
         include_str!("runtime_sched.rs"),
     )?;
+    write(
+        &directory.path().join("runtime_sync.rs"),
+        include_str!("runtime_sync.rs"),
+    )?;
     let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
     let runtime = rustc
         .args([

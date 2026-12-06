@@ -888,8 +888,12 @@ impl<'a> Builder<'a> {
                             | Type::Str
                             | Type::Pool(PoolKind::PoolView, _)
                     )),
-                lifetime_only: matches!(expr.ty, Type::Arena | Type::Scope)
-                    && acquisition == Acquisition::Read,
+                // Locking lends a guard tied to the owner's lifetime, not
+                // a loan of the protected payload through the mutex handle.
+                lifetime_only: matches!(
+                    expr.ty,
+                    Type::Arena | Type::Scope | Type::Sync(SyncKind::Mutex, _)
+                ) && acquisition == Acquisition::Read,
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
             };
@@ -1617,7 +1621,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
                 VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, &args)),
             }),
         Type::ArenaVal(elem) => component(&elem),
-        Type::Sync(kind, _) => kind != SyncKind::Atomic,
+        Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
         Type::Arena | Type::List(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
         Type::Array { elem, len } => len != 0 && component(&elem),
@@ -2642,7 +2646,7 @@ fn may_own_backing(program: &CheckedProgram, generics: &GenericParams, ty: &Type
     let field =
         |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
     match ty {
-        Type::Sync(SyncKind::Shared | SyncKind::Arc, _) => true,
+        Type::Sync(SyncKind::Shared | SyncKind::Arc | SyncKind::MutexGuard, _) => true,
         Type::Array { .. }
         | Type::List(_)
         | Type::Arena

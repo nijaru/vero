@@ -530,20 +530,20 @@ extern "C" fn __vero_sched_worker_id() -> usize {
 
 // One-shot predicate plus wakeup, usable by both a fiber and an external
 // caller. A wake before the waiter is installed just leaves the value ready.
-struct Wait<T> {
+pub(super) struct Wait<T> {
     state: Mutex<(Option<T>, Option<Arc<Fiber>>)>,
     host: Condvar,
 }
 
 impl<T: Copy> Wait<T> {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new((None, None)),
             host: Condvar::new(),
         })
     }
 
-    fn complete(&self, value: T) {
+    pub(super) fn complete(&self, value: T) {
         let mut state = self.state.lock().unwrap();
         if state.0.is_none() {
             state.0 = Some(value);
@@ -555,7 +555,7 @@ impl<T: Copy> Wait<T> {
         }
     }
 
-    fn wait(&self) -> T {
+    pub(super) fn wait(&self) -> T {
         let mut state = self.state.lock().unwrap();
         if let Some(fiber) = current_fiber() {
             while state.0.is_none() {
@@ -597,7 +597,7 @@ pub(super) struct CancelContext {
 }
 
 impl CancelContext {
-    fn new(parent: Option<Arc<Self>>, deadline: u64) -> Arc<Self> {
+    pub(super) fn new(parent: Option<Arc<Self>>, deadline: u64) -> Arc<Self> {
         let tree = parent
             .as_ref()
             .map_or_else(Arc::default, |p| p.tree.clone());
@@ -670,7 +670,25 @@ impl CancelContext {
         self.tree.lock().unwrap().nodes[&self.id].cancelled
     }
 
-    fn cancel(&self) {
+    /// Arbitrate completion of a registered wait against cancellation. The
+    /// action must not park or reenter cancellation while holding this lock.
+    pub(super) fn complete_if_active(&self, action: impl FnOnce()) -> bool {
+        let tree = self.tree.lock().unwrap();
+        if tree.nodes[&self.id].cancelled {
+            return false;
+        }
+        // Take the deadline reading at the arbitration point even if the
+        // timer's notification has not run yet.
+        if self.expired() {
+            drop(tree);
+            self.refresh_deadline();
+            return false;
+        }
+        action();
+        true
+    }
+
+    pub(super) fn cancel(&self) {
         let mut tree = self.tree.lock().unwrap();
         if tree.nodes[&self.id].cancelled {
             return;
@@ -1477,6 +1495,43 @@ mod tests {
                 __vero_task_join(task, ptr::from_mut(&mut result).cast());
                 assert_eq!(result, 43);
             }
+            __vero_scope_drain(scope);
+        }
+    }
+
+    #[test]
+    fn mutex_guards_pin_only_successful_acquisitions() {
+        use super::super::runtime_sync::*;
+
+        unsafe extern "C" fn body(_env: *mut u8, _result: *mut u8) {
+            let fiber = current_fiber().unwrap();
+            let pins = || fiber.state.lock().unwrap().pins;
+            let worker = __vero_sched_worker_id();
+            assert_ne!(worker, usize::MAX);
+            assert_eq!(pins(), 0);
+            unsafe {
+                let first = __vero_mutex_new(0, 1, None);
+                let second = __vero_mutex_new(0, 1, None);
+                assert!(!first.is_null() && !second.is_null());
+                assert!(__vero_mutex_lock(first, false));
+                assert!(!__vero_mutex_lock(first, true));
+                assert_eq!(pins(), 1);
+                assert!(__vero_mutex_lock(second, true));
+                assert_eq!(pins(), 2);
+                assert!(sleep_until(now() + 2_000_000));
+                assert_eq!(__vero_sched_worker_id(), worker);
+                __vero_mutex_unlock(first);
+                assert_eq!(pins(), 1);
+                __vero_mutex_unlock(second);
+                assert_eq!(pins(), 0);
+                __vero_mutex_drop(first);
+                __vero_mutex_drop(second);
+            }
+        }
+
+        unsafe {
+            let scope = __vero_scope_enter(u64::MAX);
+            spawn(scope, &(), None, body, 0, None);
             __vero_scope_drain(scope);
         }
     }

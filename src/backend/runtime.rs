@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, 
 use std::time::Instant;
 
 mod runtime_sched;
+mod runtime_sync;
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_instant_now_ns() -> u64 {

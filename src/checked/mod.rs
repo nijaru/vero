@@ -82,6 +82,9 @@ pub struct Builtins {
     pub send_trait: TraitId,
     pub share_trait: TraitId,
     pub sync_ordering_enum: EnumId,
+    pub channel_error: EnumId,
+    pub send_error: EnumId,
+    pub recv_error: EnumId,
     pub cancelled_enum: EnumId,
     pub spawn_error: EnumId,
     pub duration_struct: StructId,
@@ -706,6 +709,11 @@ pub enum SyncKind {
     Weak,
     Arc,
     ArcWeak,
+    Mutex,
+    MutexGuard,
+    Channel,
+    Sender,
+    Receiver,
 }
 
 impl SyncKind {
@@ -716,6 +724,11 @@ impl SyncKind {
             Self::Weak => "Weak",
             Self::Arc => "Arc",
             Self::ArcWeak => "ArcWeak",
+            Self::Mutex => "Mutex",
+            Self::MutexGuard => "MutexGuard",
+            Self::Channel => "Channel",
+            Self::Sender => "Sender",
+            Self::Receiver => "Receiver",
         }
     }
 }
@@ -730,6 +743,22 @@ pub enum SyncOp {
     Downgrade,
     Inspect,
     Upgrade,
+    Hosted(HostedSyncOp),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostedSyncOp {
+    MutexNew,
+    Lock,
+    TryLock,
+    GuardPayload,
+    Unlock,
+    Bounded,
+    Send,
+    CloneSender,
+    CloseSender,
+    Recv,
+    CloseReceiver,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1060,6 +1060,7 @@ mod list;
 mod map;
 mod pool;
 mod sync;
+mod sync_chan;
 mod table;
 mod time;
 impl Checker<'_> {
@@ -1497,6 +1498,7 @@ impl Checker<'_> {
             ..Builtins::default()
         };
         self.register_sync();
+        self.register_hosted_sync();
         self.register_scope();
         self.register_time();
         self.register_map();

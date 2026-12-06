@@ -197,6 +197,14 @@ impl Checker<'_> {
             "Weak" => Declaration::Sync(SyncKind::Weak),
             "Arc" => Declaration::Sync(SyncKind::Arc),
             "ArcWeak" => Declaration::Sync(SyncKind::ArcWeak),
+            "Mutex" => Declaration::Sync(SyncKind::Mutex),
+            "MutexGuard" => Declaration::Sync(SyncKind::MutexGuard),
+            "Channel" => Declaration::Sync(SyncKind::Channel),
+            "Sender" => Declaration::Sync(SyncKind::Sender),
+            "Receiver" => Declaration::Sync(SyncKind::Receiver),
+            "ChannelError" => Declaration::Enum(b.channel_error),
+            "SendError" => Declaration::Enum(b.send_error),
+            "RecvError" => Declaration::Enum(b.recv_error),
             _ => return None,
         })
     }

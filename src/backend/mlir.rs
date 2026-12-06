@@ -12,6 +12,7 @@ mod numeric;
 mod pool;
 mod scope;
 mod sync;
+mod sync_chan;
 mod table;
 mod time;
 
@@ -58,6 +59,7 @@ pub(super) fn lower(
         table_zst: false,
         arena_runtime: false,
         sync_runtime: false,
+        hosted_sync_runtime: false,
         scope_runtime: false,
         affinity_runtime: false,
         task_entries: BTreeMap::new(),
@@ -134,6 +136,9 @@ pub(super) fn lower(
     if module.sync_runtime {
         text.push_str(sync::RUNTIME);
     }
+    if module.hosted_sync_runtime {
+        text.push_str(sync_chan::RUNTIME);
+    }
     if module.scope_runtime {
         text.push_str(scope::RUNTIME);
     }
@@ -183,6 +188,7 @@ struct Module<'p> {
     table_zst: bool,
     arena_runtime: bool,
     sync_runtime: bool,
+    hosted_sync_runtime: bool,
     scope_runtime: bool,
     affinity_runtime: bool,
     task_entries: BTreeMap<(FnId, Type), usize>,

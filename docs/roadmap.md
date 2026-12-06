@@ -208,12 +208,19 @@ those routes are available.
   deadlines, fresh cleanup deadlines, worker pinning across a park, and
   1,024 simultaneously live fibers on the stackful scheduler with `kqueue`
   timers. This is a concurrency test, not a scheduler scale measurement.
+- Slice 4's [mutex and bounded-channel regressions](../tests/mutex_channel.rs)
+  qualify `Mutex[T]` and its dependent, worker-confined guard, plus `Channel[T]`
+  and its affine endpoints on macOS arm64. The native runs exercise FIFO,
+  backpressure, returned owners on closure or deadline cancellation, and drop
+  glue. A 520-producer test runs with both the default scheduler and one worker.
+  Runtime probes verify guard pin counts across a park and per-item drop glue
+  for zero-sized payloads. These are synchronization tests, not scale measurements.
 - The full [streaming processor](specimens/streaming-processor/README.md) passes
   package `check`, `run`, and `build` followed by native execution on macOS
   arm64. The EOF loop succeeds; retaining a line and overlapping the input
-  region both reject at check time. `Mutex`/`Channel`, `Bytes`/`read_file`,
-  readiness-driven file and socket I/O, and scheduler scale measurements remain
-  ahead.
+  region both reject at check time. `Bytes`/`read_file`, readiness-driven file
+  and socket I/O, and scheduler scale measurements remain ahead. The full KV
+  server specimen has not been qualified.
 
 ### Tooling and incremental builds
 

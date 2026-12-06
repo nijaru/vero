@@ -20,6 +20,7 @@ impl<'p> Function<'_, 'p> {
         use SyncOp::*;
         let value = &args[0].value;
         match op {
+            Hosted(op) => self.hosted_sync_operation(op, args, ty, span),
             AtomicNew => {
                 let item = self.expr(value)?;
                 if value.ty == Type::Bool {
@@ -196,6 +197,13 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn drop_sync(&mut self, ptr: &Value, kind: SyncKind, elem: &Type) {
+        if matches!(
+            kind,
+            SyncKind::Mutex | SyncKind::MutexGuard | SyncKind::Sender | SyncKind::Receiver
+        ) {
+            self.drop_hosted_sync(ptr, kind);
+            return;
+        }
         self.module.sync_runtime = true;
         let header = self.load(ptr, PTR);
         let done = self.label();

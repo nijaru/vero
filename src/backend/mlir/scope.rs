@@ -189,7 +189,7 @@ impl<'p> Function<'_, 'p> {
         self.value(PTR, format_args!("llvm.mlir.addressof @{symbol} : {PTR}"))
     }
 
-    fn drop_address(&mut self, ty: &Type) -> Value {
+    pub(super) fn drop_address(&mut self, ty: &Type) -> Value {
         if let Some(id) = self.module.drop_id(ty) {
             self.callback_address(&format!("vero_drop_{id}"))
         } else {

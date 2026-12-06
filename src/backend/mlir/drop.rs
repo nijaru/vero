@@ -28,7 +28,7 @@ impl Module<'_> {
                 | Type::List(_)
                 | Type::TaskHandle(_)
                 | Type::Arena => true,
-                Type::Sync(kind, _) => *kind != SyncKind::Atomic,
+                Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
                 Type::ArenaVal(elem) => self.drop_id(elem).is_some(),
                 Type::Struct(id, _) => self.program.structs[id.0]
                     .fields

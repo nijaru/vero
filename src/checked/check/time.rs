@@ -443,7 +443,11 @@ impl Calls<'_> {
                         self.callable(callee, *direct, span);
                     }
                     CallTarget::Builtin(
-                        BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil) | BuiltinOp::TaskJoin,
+                        BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
+                        | BuiltinOp::TaskJoin
+                        | BuiltinOp::Sync(SyncOp::Hosted(
+                            HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
+                        )),
                     ) => self.suspends = Some(span),
                     CallTarget::Builtin(BuiltinOp::Traverse {
                         visit: Some(id), ..
