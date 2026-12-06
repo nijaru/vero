@@ -1,9 +1,12 @@
+#[path = "check/erasure.rs"]
+pub(super) mod erasure;
 #[path = "check/scope.rs"]
 pub(super) mod scope;
 #[path = "body/table.rs"]
 mod table;
 #[path = "body/traversal.rs"]
 mod traversal;
+use erasure::erased_box;
 
 use super::types::{collect_bound_traits, stable_traversal, unify_pattern};
 use super::*;
@@ -398,6 +401,12 @@ impl Body<'_, '_> {
     }
 
     fn own(&self, mut expr: CheckedExpr) -> Result<CheckedExpr> {
+        if matches!(expr.ty, Type::Dyn(_)) {
+            return Err(invalid(
+                expr.span,
+                "a bare dyn place cannot be taken or stored",
+            ));
+        }
         if expr.ty == Type::Scope {
             return Err(invalid(expr.span, "a Scope registrar may only be borrowed"));
         }
@@ -422,6 +431,18 @@ impl Body<'_, '_> {
                 "cannot move non-Copy element out of an indexed span",
             )
             .at(expr.span));
+        }
+        if !self.is_copy(&expr.ty)
+            && expr.place().is_some_and(|p| {
+                p.projections
+                    .iter()
+                    .any(|part| matches!(part, Projection::BoxPayload))
+            })
+        {
+            return Err(invalid(
+                expr.span,
+                "cannot move a payload or field out of a Box",
+            ));
         }
         if matches!(expr.kind, C::Project(..)) && !self.is_copy(&expr.ty) {
             self.check_project_move(&expr)?;
@@ -449,7 +470,7 @@ impl Body<'_, '_> {
             );
         }
         while let C::Project(base, _) = &ancestor.kind {
-            if matches!(base.ty, Type::ArenaVal(_))
+            if matches!(base.ty, Type::ArenaVal(_) | Type::Box(_))
                 || ownership::may_have_custom_drop(self.program(), &self.env.generics, &base.ty)
             {
                 return Err(ownership::partial_drop_move(expr.span));
@@ -474,7 +495,9 @@ impl Body<'_, '_> {
                     .at(expr.span))
                 }
             }
-            C::Project(base, Projection::Field(_)) => self.writable_expr(base),
+            C::Project(base, Projection::Field(_) | Projection::BoxPayload) => {
+                self.writable_expr(base)
+            }
             _ => Err(
                 Diagnostic::invalid("V1003", "mutable access requires a writable place")
                     .at(expr.span),
@@ -502,6 +525,12 @@ impl Body<'_, '_> {
         mut value: CheckedExpr,
         destructure: bool,
     ) -> Result<CheckedExpr> {
+        if matches!(value.ty, Type::Dyn(_)) {
+            return Err(invalid(
+                value.span,
+                "a bare dyn place cannot be used as a pattern value",
+            ));
+        }
         if destructure
             && !is_scoped_callable(&value.ty)
             && value.place().is_some()
@@ -642,6 +671,9 @@ impl Body<'_, '_> {
                     else {
                         return Err(invalid(place.span, "assignment requires a place"));
                     };
+                    if matches!(place.ty, Type::Dyn(_)) {
+                        return Err(invalid(place.span, "cannot assign to a bare dyn place"));
+                    }
                     self.writable(&place)?;
                     let value = self.value(value, Some(&place.ty))?;
                     let op = (*op != "=")
@@ -702,7 +734,7 @@ impl Body<'_, '_> {
         self.expr_with_access(expr, expected, false)
     }
 
-    fn expr_with_access(
+    fn expr_inner(
         &mut self,
         expr: &ast::Expr,
         expected: Option<&Type>,
@@ -782,6 +814,7 @@ impl Body<'_, '_> {
                     return self.construct_variant(expr, Vec::new(), expected);
                 }
                 let base = self.expr_with_access(base, None, exclusive)?;
+                let base = self.box_payload(base)?;
                 if matches!(base.ty, Type::Table(..)) {
                     return self.table_column(base, field, span, expected, exclusive);
                 }
@@ -1699,7 +1732,8 @@ impl Body<'_, '_> {
         let mut ty = local.ty.clone();
         let mut writable = local.mutable;
         for part in &place.projections {
-            ty = match (part, ty) {
+            ty = match (part, self.normalize(&ty)) {
+                (Projection::BoxPayload, Type::Box(elem)) => *elem,
                 (Projection::Index(_), Type::Span(elem)) => {
                     writable = false;
                     *elem
@@ -1861,6 +1895,7 @@ impl Body<'_, '_> {
                     | Declaration::Trait(_)
                     | Declaration::Map
                     | Declaration::List
+                    | Declaration::Box
                     | Declaration::Arena
                     | Declaration::ArenaVal
                     | Declaration::File
@@ -2891,6 +2926,7 @@ impl Body<'_, '_> {
                                 | Declaration::Enum(_)
                                 | Declaration::Map
                                 | Declaration::List
+                                | Declaration::Box
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
                                 | Declaration::File
@@ -2917,6 +2953,7 @@ impl Body<'_, '_> {
                                             decl,
                                             Declaration::Map
                                                 | Declaration::List
+                                                | Declaration::Box
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
                                                 | Declaration::File
@@ -2953,6 +2990,24 @@ impl Body<'_, '_> {
                             // 3. In-scope trait / declared bound method
                             let base = self.expr(base, None)?;
                             let recv_ty = self.normalize(&base.ty);
+                            if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
+                                let (ty, kind) = self.dyn_method(
+                                    base,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    span,
+                                )?;
+                                self.expect(span, &ty, expected)?;
+                                return Ok(self.node(span, ty, kind));
+                            }
+                            let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
+                                && !self.has_box_trait_method(&base.ty, name, span)
+                            {
+                                (self.box_payload(base)?, (**elem).clone())
+                            } else {
+                                (base, recv_ty)
+                            };
                             if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
                                 self.scope_method(
                                     base,
@@ -3073,6 +3128,7 @@ impl Body<'_, '_> {
                 }
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
+                | (Declaration::Box, Type::Box(_))
                 | (Declaration::Arena, Type::Arena)
                 | (Declaration::File, Type::File)
                 | (Declaration::Pool(PoolKind::Pool), Type::Pool(PoolKind::Pool, _)) => {
@@ -3104,6 +3160,12 @@ impl Body<'_, '_> {
                             return Err(invalid(span, "Arena does not take type arguments"));
                         }
                         Type::Arena
+                    }
+                    Declaration::Box => {
+                        let [elem] = args else {
+                            return Err(invalid(span, "Box expects one type argument"));
+                        };
+                        Type::Box(Box::new(elem.clone()))
                     }
                     Declaration::List => {
                         let [elem] = args else {
@@ -3148,6 +3210,7 @@ impl Body<'_, '_> {
                 owner,
                 Type::Map { .. }
                     | Type::List(_)
+                    | Type::Box(_)
                     | Type::Arena
                     | Type::File
                     | Type::Pool(PoolKind::Pool, _)
@@ -3491,7 +3554,7 @@ impl Body<'_, '_> {
             }
             ParamIntent::Take if self.is_copy(&base.ty) => Acquisition::Copy,
             ParamIntent::Take => {
-                base = self.own(base)?;
+                base = self.take_box_receiver(base)?;
                 Acquisition::Move
             }
         };
@@ -3703,6 +3766,7 @@ impl Body<'_, '_> {
             }
         }
 
+        self.infer_box_constructor(&f, expected, &mut solved);
         let mut checked = Vec::new();
         let mut used = BTreeSet::new();
         if let Some(mut value) = receiver {
@@ -3719,7 +3783,7 @@ impl Body<'_, '_> {
                 }
                 ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
                 ParamIntent::Take => {
-                    value = self.own(value)?;
+                    value = self.take_box_receiver(value)?;
                     Acquisition::Move
                 }
             };
@@ -4040,11 +4104,48 @@ impl Body<'_, '_> {
         } else {
             None
         };
-        let hint = if view { array.as_ref() } else { expected };
+        let box_target = expected.filter(|ty| erased_box(ty).is_some());
+        let dyn_target = match expected {
+            Some(Type::Dyn(interface)) => Some(interface),
+            _ => None,
+        };
+        let hint = if view {
+            array.as_ref()
+        } else if box_target.is_some() || dyn_target.is_some() {
+            None
+        } else {
+            expected
+        };
         let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
         if matches!(expected, Some(Type::Callable(_))) {
             self.expect(source.span, &value.ty, expected)?;
             return self.callback_argument(value, parameter, intent);
+        }
+        if let Some(target) = dyn_target {
+            value = self.erase_borrow(value, target, intent)?;
+            return Ok(CheckedArgument {
+                parameter,
+                acquisition: if intent == ParamIntent::Mut {
+                    Acquisition::Mut
+                } else {
+                    Acquisition::Read
+                },
+                value,
+            });
+        }
+        if matches!(value.ty, Type::Dyn(_)) {
+            return Err(invalid(
+                value.span,
+                "a bare dyn place requires an explicit dyn parameter",
+            ));
+        }
+        if let Some(target) = box_target
+            && intent == ParamIntent::Take
+        {
+            if written == Some(ParamIntent::Take) {
+                value = self.own(value)?;
+            }
+            value = self.erase_owner(value, target)?;
         }
         if is_scoped_callable(&value.ty) {
             return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
@@ -4383,6 +4484,17 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
+        Type::Box(elem) => Some(Type::Box(Box::new(partial_subst(elem, solved)?))),
+        Type::Dyn(interface) => {
+            let mut missing = false;
+            let interface = interface.map_types(|ty| {
+                partial_subst(ty, solved).unwrap_or_else(|| {
+                    missing = true;
+                    Type::Void
+                })
+            });
+            (!missing).then(|| Type::Dyn(Box::new(interface)))
+        }
         Type::Sync(kind, elem) => Some(Type::Sync(*kind, Box::new(partial_subst(elem, solved)?))),
         Type::TaskHandle(elem) => Some(Type::TaskHandle(Box::new(partial_subst(elem, solved)?))),
         Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),

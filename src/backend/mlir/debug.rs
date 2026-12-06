@@ -139,6 +139,12 @@ impl Function<'_, '_> {
                 let narrow = self.int("i32", u8::from(narrow));
                 self.call("__vero_debug_f64", &[out.clone(), value, narrow], UNIT);
             }
+            Type::Box(elem) if !matches!(**elem, Type::Dyn(_)) => {
+                self.append(out, "Box(");
+                let inner = self.load(value, &self.ty(elem));
+                self.debug(out, &inner, elem);
+                self.append(out, ")");
+            }
             Type::Tuple(types) => {
                 self.append(out, "(");
                 self.debug_fields(out, types.iter().map(|ty| (None, ty)), |this, i, ty| {

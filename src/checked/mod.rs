@@ -7,7 +7,7 @@ mod regions;
 mod stop;
 pub mod types;
 
-pub use check::check_package;
+pub use check::{DynTrait, check_package};
 pub use types::{
     CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams, Origin, OriginSet,
     ParamIntent, TraitRef, Type,
@@ -126,6 +126,7 @@ pub enum Declaration {
     Arena,
     ArenaVal,
     List,
+    Box,
     Map,
     Pool(PoolKind),
     Sync(SyncKind),
@@ -497,6 +498,7 @@ pub struct CheckedPlace {
 
 #[derive(Clone, Debug)]
 pub enum Projection {
+    BoxPayload,
     Field(usize),
     /// A synthesized span descriptor over one column, not a stored struct field.
     Column(usize, Type),
@@ -527,6 +529,7 @@ pub struct CheckedLoan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoanProjection {
+    BoxPayload,
     Field(usize),
     Region(RegionId),
     Column(usize),
@@ -656,7 +659,31 @@ pub enum CallTarget {
         trait_args: Vec<Type>,
         fn_args: Vec<Type>,
     },
+    DynMethod {
+        trait_id: TraitId,
+        method_index: usize,
+        slot: usize,
+        params: Vec<CheckedParam>,
+        /// A written error header can specialize to `never`, making the slot
+        /// infallible even when the generic caller still handles `Result`.
+        strip_never_error: bool,
+    },
+    Erase(Erasure),
     Builtin(BuiltinOp),
+}
+
+#[derive(Clone, Debug)]
+pub enum Erasure {
+    Concrete(Box<DynTrait>),
+    Reborrow,
+    Native(usize),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoxOp {
+    New,
+    TryNew,
+    IntoInner,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -787,6 +814,7 @@ pub enum TimeOp {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Box(BoxOp),
     Io(IoOp),
     Arena(ArenaOp),
     List(ListOp),
@@ -879,6 +907,7 @@ pub struct MapDispatch {
 
 #[derive(Clone, Debug)]
 pub enum HashPlan {
+    Box(FnId),
     Leaf(FnId),
     Fields(Vec<FnId>),
     Sum {

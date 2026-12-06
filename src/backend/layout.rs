@@ -8,6 +8,7 @@ pub(super) const UNIT: &str = "!llvm.struct<()>";
 pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
 pub(super) const POOL: &str = "!llvm.struct<(ptr, i32, i32, i32, i32)>";
 pub(super) const ARENA: &str = "!llvm.struct<(ptr)>";
+pub(super) const ERASED: &str = "!llvm.struct<(ptr, ptr)>";
 pub(super) const LIST: &str = "!llvm.struct<(ptr, i64, i64)>";
 pub(super) const MAP: &str = "!llvm.struct<(ptr, i64, i64)>";
 pub(super) const RANGE: &str = "!llvm.struct<(i64, i64, i1, i1)>";
@@ -82,6 +83,9 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         },
         Type::ArenaVal(_) | Type::Sync(..) => Layout::new("!llvm.ptr", 8, 8),
         Type::List(_) => Layout::new(LIST, 24, 8),
+        Type::Dyn(_) => Layout::new(ERASED, 16, 8),
+        Type::Box(elem) if matches!(**elem, Type::Dyn(_)) => Layout::new(ERASED, 16, 8),
+        Type::Box(_) => Layout::new("!llvm.ptr", 8, 8),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {
             let elem = of(program, elem);

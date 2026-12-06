@@ -4,6 +4,7 @@ mod arena;
 mod builtins;
 mod debug;
 mod drop;
+mod erasure;
 mod hash;
 mod io;
 mod list;
@@ -56,6 +57,7 @@ pub(super) fn lower(
         functions: String::new(),
         oversized: Cell::new(false),
         alloc_zeroed: false,
+        box_zst: BTreeSet::new(),
         table_zst: false,
         arena_runtime: false,
         sync_runtime: false,
@@ -88,6 +90,8 @@ pub(super) fn lower(
         Entry::Library => {}
         Entry::Tests(tests) => module.test_harness(tests),
     }
+    let mut erasure_globals = String::new();
+    module.emit_vtables(&native.vtables, &mut erasure_globals);
     module.emit_drop_glue();
     if let Some(diagnostic) = module.unsupported_drop {
         return Err(diagnostic);
@@ -156,6 +160,8 @@ pub(super) fn lower(
             "  llvm.mlir.global private @table_zst(0 : i64) {alignment = 8 : i64} : i64\n",
         );
     }
+    text.push_str(&erasure_globals);
+    module.emit_box_zst(&mut text);
     let mut globals = module.globals.into_iter().collect::<Vec<_>>();
     globals.sort_unstable_by_key(|(_, index)| *index);
     for (bytes, index) in globals {
@@ -185,6 +191,7 @@ struct Module<'p> {
     functions: String,
     oversized: Cell<bool>,
     alloc_zeroed: bool,
+    box_zst: BTreeSet<u64>,
     table_zst: bool,
     arena_runtime: bool,
     sync_runtime: bool,
@@ -267,24 +274,26 @@ fn abi_type(ir: &str) -> Option<&str> {
 }
 
 fn indirect(param: &CheckedParam) -> bool {
-    param.intent == ParamIntent::Mut
-        || (param.intent == ParamIntent::Read
-            && matches!(
-                param.ty,
-                Type::Array { .. }
-                    | Type::Sync(crate::checked::SyncKind::Atomic, _)
-                    | Type::Tuple(_)
-                    | Type::Struct(..)
-                    | Type::Enum(..)
-                    | Type::Option(_)
-                    | Type::Result { .. }
-                    | Type::Map { .. }
-                    | Type::Table(crate::checked::TableKind::Owned, _)
-                    | Type::Pool(PoolKind::Pool, _)
-                    | Type::List(_)
-                    | Type::Scope
-                    | Type::Arena
-            ))
+    !matches!(param.ty, Type::Dyn(_))
+        && (param.intent == ParamIntent::Mut
+            || (param.intent == ParamIntent::Read
+                && matches!(
+                    param.ty,
+                    Type::Array { .. }
+                        | Type::Sync(crate::checked::SyncKind::Atomic, _)
+                        | Type::Tuple(_)
+                        | Type::Struct(..)
+                        | Type::Enum(..)
+                        | Type::Option(_)
+                        | Type::Result { .. }
+                        | Type::Map { .. }
+                        | Type::Table(crate::checked::TableKind::Owned, _)
+                        | Type::Pool(PoolKind::Pool, _)
+                        | Type::List(_)
+                        | Type::Box(_)
+                        | Type::Scope
+                        | Type::Arena
+                )))
 }
 
 fn parameter_abi(program: &CheckedProgram, param: &CheckedParam) -> String {
@@ -762,6 +771,7 @@ impl<'m, 'p> Function<'m, 'p> {
             _ => (ptr, ty),
         };
         match projection {
+            Projection::BoxPayload => self.box_payload_ptr(&ptr, ty),
             Projection::Field(index) => {
                 let ptr = self.gep(&ptr, &self.ty(ty), &format!("0, {index}"), "");
                 Some((ptr, layout::field(self.module.program, ty, *index)))
@@ -1464,6 +1474,18 @@ impl<'p> Function<'_, 'p> {
                 }
                 env
             }
+            Expr::Call(
+                CallTarget::DynMethod {
+                    slot,
+                    params,
+                    strip_never_error,
+                    ..
+                },
+                args,
+            ) => {
+                return self.dyn_call(*slot, params, args, ty, *strip_never_error);
+            }
+            Expr::Call(CallTarget::Erase(target), args) => return self.erase(target, &args[0], ty),
             Expr::Call(CallTarget::TraitMethod { .. }, _) => {
                 unreachable!("trait calls must be monomorphized before MLIR")
             }

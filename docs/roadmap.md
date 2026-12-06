@@ -221,6 +221,14 @@ those routes are available.
   region both reject at check time. `Bytes`/`read_file`, readiness-driven file
   and socket I/O, and scheduler scale measurements remain ahead. The full KV
   server specimen has not been qualified.
+- The [erasure regressions](../tests/erasure.rs) run the KV server's erased
+  storage pattern across module boundaries on macOS arm64 with LLVM 23:
+  associated type bindings, mutable borrowed dispatch, a list of erased boxes,
+  and moving a `+ Send` box into a scoped task. The
+  [native allocation probe](../src/backend/erasure_tests.rs) checks refusal
+  returns the unaccepted owner, each allocation is freed once, and zero-sized
+  payloads are destroyed without allocation. This does not run the full KV
+  server or its C checksum wrapper.
 
 ### Tooling and incremental builds
 

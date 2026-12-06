@@ -26,10 +26,13 @@ struct FnJob {
     depth: usize,
     requested_at: Option<Span>,
 }
+mod erasure;
 mod hash;
+pub(crate) use erasure::Vtable;
 pub struct NativeProgram {
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
+    pub(crate) vtables: Vec<Vtable>,
 }
 pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
     let mut spec = Specializer {
@@ -50,6 +53,8 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             builtins: Builtins::default(),
         },
         drop_hooks: BTreeMap::new(),
+        vtables: Vec::new(),
+        vtable_ids: BTreeMap::new(),
         struct_map: BTreeMap::new(),
         enum_map: BTreeMap::new(),
         fn_map: BTreeMap::new(),
@@ -131,6 +136,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
     Ok(NativeProgram {
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
+        vtables: spec.vtables,
     })
 }
 
@@ -149,11 +155,13 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::Table(_, elem)
             | Type::ArenaVal(elem)
             | Type::List(elem)
+            | Type::Box(elem)
             | Type::Range(elem)
             | Type::Option(elem)
             | Type::Pool(_, elem)
             | Type::Sync(_, elem)
             | Type::TaskHandle(elem) => pending.push(elem),
+            Type::Dyn(interface) => pending.extend(interface.types()),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
             Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
@@ -187,6 +195,8 @@ struct Specializer<'a> {
     struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
     fn_map: BTreeMap<FunctionInstance, FnId>,
+    vtables: Vec<Vtable>,
+    vtable_ids: BTreeMap<(Type, crate::checked::DynTrait), usize>,
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_hash_map: BTreeMap<(Type, Type), FnId>,
     native_hasher_write: Option<FnId>,
@@ -284,6 +294,7 @@ impl Specializer<'_> {
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
+            Type::Box(_) | Type::Dyn(_) => ty.map_children(|t| self.mono_type(t)),
             Type::Sync(kind, elem) => Type::Sync(*kind, Box::new(self.mono_type(elem))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
@@ -655,6 +666,7 @@ impl Specializer<'_> {
 
     fn lower_projection(&mut self, proj: &Projection, src_subst: &[Type]) -> Projection {
         match proj {
+            Projection::BoxPayload => Projection::BoxPayload,
             Projection::Field(i) => Projection::Field(*i),
             Projection::Column(i, ty) => {
                 Projection::Column(*i, self.mono_type(&self.concrete(ty, src_subst)))
@@ -992,6 +1004,9 @@ impl Specializer<'_> {
                             );
                             CallTarget::Function(mono_fn, Vec::new())
                         }
+                    }
+                    CallTarget::DynMethod { .. } | CallTarget::Erase(_) => {
+                        self.lower_erasure(target, args, src_subst)
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
                         crate::checked::BuiltinOp::Map(op, None) => {
@@ -1414,6 +1429,7 @@ impl Specializer<'_> {
         });
 
         let body_expr = match src_ty {
+            Type::Box(elem) => self.synth_box_compare(elem, false),
             Type::Void | Type::NumericError | Type::SliceError | Type::Never => {
                 self.synth_node(Type::Bool, CheckedExprKind::Literal(Constant::Bool(true)))
             }
@@ -1930,6 +1946,7 @@ impl Specializer<'_> {
         });
 
         let body_expr = match src_ty {
+            Type::Box(elem) => self.synth_box_compare(elem, true),
             Type::Void | Type::NumericError | Type::SliceError | Type::Never => {
                 self.synth_ordering(ord_id, 1)
             }
@@ -2353,6 +2370,7 @@ impl Specializer<'_> {
         });
 
         let body_expr = match src_ty {
+            Type::Box(elem) => self.synth_box_clone(elem, &mono_ty),
             Type::Struct(id, args) => {
                 let Type::Struct(mono_sid, _) = mono_ty else {
                     unreachable!()

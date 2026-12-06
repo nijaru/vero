@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod erasure_tests;
 mod layout;
 #[cfg(test)]
 mod map_tests;

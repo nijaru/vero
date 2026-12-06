@@ -251,7 +251,9 @@ impl Calls<'_> {
                         .collect(),
                     Type::Enum(e, sub) => enum_payload_types(&self.program.enums[e.0], sub),
                     Type::Tuple(fields) => fields.clone(),
-                    Type::Array { elem, .. } | Type::Option(elem) => vec![(**elem).clone()],
+                    Type::Array { elem, .. } | Type::Option(elem) | Type::Box(elem) => {
+                        vec![(**elem).clone()]
+                    }
                     Type::Span(elem) | Type::MutSpan(elem)
                         if id == b.equal_trait || id == b.order_trait =>
                     {
@@ -460,7 +462,8 @@ impl Calls<'_> {
                     {
                         self.map_dispatch(&args[1].value.ty, span);
                     }
-                    CallTarget::Builtin(_) => (),
+                    CallTarget::DynMethod { .. } => self.suspends = Some(span),
+                    CallTarget::Builtin(_) | CallTarget::Erase(_) => (),
                 }
                 args.iter().for_each(|a| self.expr(&a.value));
             }

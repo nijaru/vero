@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "body.rs"]
 mod body;
+pub use body::erasure::DynTrait;
 #[path = "search.rs"]
 mod search;
 
@@ -60,6 +61,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         accessor_calls: BTreeMap::new(),
         validate_bounds: false,
         pending_maps: Vec::new(),
+        pending_dyn: Vec::new(),
         pending_tables: Vec::new(),
     };
     checker.register_builtins();
@@ -302,6 +304,12 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             match &member.kind {
                 DeclKind::Type { .. } => {}
                 DeclKind::Function(f) => {
+                    if matches!(f.flavor, ast::FunctionFlavor::Accessor) {
+                        return Err(invalid(
+                            member.span,
+                            "accessors cannot be declared as trait methods",
+                        ));
+                    }
                     if !matches!(f.flavor, ast::FunctionFlavor::Normal) {
                         return Err(unsupported(member.span, "trait method flavor"));
                     }
@@ -779,6 +787,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.validate_derives()?;
     checker.validate_explicit_copy()?;
     checker.validate_impl_supertraits_and_assocs()?;
+    for (interface, generics, span) in std::mem::take(&mut checker.pending_dyn) {
+        checker.validate_dyn(&interface, &generics, span)?;
+    }
     for (key, value, generics, span) in std::mem::take(&mut checker.pending_maps) {
         checker.check_map_arguments(&key, &value, &generics, span)?;
     }
@@ -1051,6 +1062,7 @@ pub(super) struct Checker<'a> {
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
+    pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
 }
 mod arena;
@@ -1505,6 +1517,7 @@ impl Checker<'_> {
         self.register_pool();
         self.register_arena();
         self.register_list();
+        self.register_box();
         self.register_search_defaults();
     }
 
@@ -1730,6 +1743,7 @@ impl Checker<'_> {
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
+            ["mem", "Box"] => Some(Declaration::Box),
             ["mem", "Arena"] => Some(Declaration::Arena),
             ["mem", "ArenaVal"] => Some(Declaration::ArenaVal),
             ["mem", "AllocationError"] | ["AllocationError"] => {
@@ -1752,6 +1766,7 @@ impl Checker<'_> {
             "Control" => Declaration::Enum(b.control_enum),
             "Map" => Declaration::Map,
             "List" => Declaration::List,
+            "Box" => Declaration::Box,
             "Hasher" => Declaration::Trait(b.hasher_trait),
             "AllocationError" => Declaration::Enum(b.allocation_error_enum),
             "Each" => Declaration::Trait(b.each_trait),
@@ -2146,6 +2161,12 @@ impl Checker<'_> {
                     "callable types outside a scoped parameter or safe native function pointer",
                 ));
             }
+            TypeKind::Bound { mode: "dyn", .. } => {
+                return Err(invalid(
+                    span,
+                    "bare dyn is only permitted as a borrowed parameter or inside Box",
+                ));
+            }
             TypeKind::Bound { mode: "opaque", .. } => {
                 return Err(invalid(
                     span,
@@ -2282,6 +2303,7 @@ impl Checker<'_> {
                             }
                             Type::Arena
                         }
+                        Declaration::Box => self.box_type(args, env, span)?,
                         Declaration::List | Declaration::ArenaVal => {
                             let [elem] = self
                                 .resolve_type_args(args, env, span)?
@@ -2563,6 +2585,13 @@ impl Checker<'_> {
                         self.check_table_row(&row, &env.generics, span)?;
                     }
                     (vec![*row], None)
+                }
+                Type::Box(elem) => {
+                    if matches!(*elem, Type::Dyn(_)) {
+                        continue;
+                    }
+                    self.check_region_item("Box", &elem, env, span)?;
+                    (vec![*elem], None)
                 }
                 Type::ArenaVal(ref elem) | Type::List(ref elem) => {
                     self.check_region_item(
@@ -3544,6 +3573,12 @@ impl Checker<'_> {
                         intent = ParamIntent::Take;
                     }
                     Type::Callable(Box::new(signature))
+                } else if let TypeKind::Bound {
+                    mode: "dyn",
+                    bounds,
+                } = &ty.kind
+                {
+                    self.dyn_type(bounds, env, ty.span)?
                 } else {
                     self.ty_in(ty, env)?
                 }
@@ -3556,6 +3591,9 @@ impl Checker<'_> {
             } else {
                 return Err(invalid(p.span, "parameter type required"));
             };
+            if matches!(ty, Type::Dyn(_)) && intent == ParamIntent::Take {
+                return Err(invalid(p.span, "a bare dyn parameter cannot use take"));
+            }
             if let Some(tp) = trait_param {
                 if intent != tp.intent {
                     return Err(invalid(

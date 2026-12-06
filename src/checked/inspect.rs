@@ -321,7 +321,7 @@ fn declaration(
                 "signature": format!("pub struct {name}[T]"),
                 "view": kind != TableKind::Owned, "copy": kind == TableKind::Shared, "fields": []})
         }
-        Declaration::Arena | Declaration::ArenaVal | Declaration::List => {
+        Declaration::Arena | Declaration::ArenaVal | Declaration::List | Declaration::Box => {
             let generic = if matches!(decl, Declaration::Arena) {
                 ""
             } else {
@@ -577,6 +577,15 @@ fn operation(
             let tr = &program.traits[trait_id.0];
             Some(format!("{}.{}", tr.name, tr.methods[*method_index].name))
         }
+        Some(CallTarget::DynMethod {
+            trait_id,
+            method_index,
+            ..
+        }) => Some(format!(
+            "dyn {}.{}",
+            program.traits[trait_id.0].name, program.traits[trait_id.0].methods[*method_index].name
+        )),
+        Some(CallTarget::Erase(_)) => Some("dyn coercion".into()),
         Some(CallTarget::Builtin(op)) => Some(format!("{op:?}")),
         Some(CallTarget::Callable { .. }) => Some("callable invocation".into()),
         None => None,

@@ -26,6 +26,10 @@ impl<'p> Function<'_, 'p> {
         let ptr = self.address(&args[0].value)?;
         let hasher = self.address(&args[1].value)?;
         match plan {
+            HashPlan::Box(child) => {
+                let data = self.load(&ptr, "!llvm.ptr");
+                self.hash_at(*child, &data, &hasher);
+            }
             HashPlan::Leaf(write) => {
                 let bytes = match ty {
                     Type::Str => self.load(&ptr, layout::VIEW),

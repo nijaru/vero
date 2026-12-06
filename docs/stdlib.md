@@ -323,7 +323,8 @@ and `size_t`, respectively. See
 
 ## `std.mem`
 
-`std.mem` also exports the raw pointer types from [`std.ffi`](#stdffi).
+`std.mem` also exports `Box` from [`std.collections`](#stdcollections) and
+raw pointer types from [`std.ffi`](#stdffi).
 
 ### Raw pointer operations
 

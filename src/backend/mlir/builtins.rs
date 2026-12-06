@@ -23,6 +23,7 @@ impl<'p> Function<'_, 'p> {
         match operation {
             Io(op) => return self.io_operation(*op, args, ty),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
+            Box(op) => return self.box_operation(*op, args, ty, span),
             List(op) => return self.list_operation(*op, args, ty, span),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Pool(op) => return self.pool_operation(*op, args, ty),
@@ -34,7 +35,8 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Io(_) | Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) | Sync(_) | Time(_) => {
+            Io(_) | Arena(_) | Box(_) | List(_) | Map(..) | Pool(_) | Table(_) | Sync(_)
+            | Time(_) => {
                 unreachable!()
             }
             ScopeCancel => return self.scope_query(receiver, false),

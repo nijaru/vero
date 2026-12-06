@@ -1,6 +1,6 @@
 use super::{
-    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, PoolKind, StructId,
-    SyncKind, TableKind, TraitId, VariantPayload,
+    Acquisition, CheckedProgram, DynTrait, EnumId, FnId, ImplId, LocalId, OpaqueId, PoolKind,
+    StructId, SyncKind, TableKind, TraitId, VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -66,6 +66,8 @@ pub enum Type {
     Arena,
     ArenaVal(Box<Type>),
     List(Box<Type>),
+    Box(Box<Type>),
+    Dyn(Box<DynTrait>),
     Sync(SyncKind, Box<Type>),
     Scope,
     TaskHandle(Box<Type>),
@@ -253,6 +255,8 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
             Self::List(elem) => Self::List(Box::new(map(elem))),
+            Self::Box(elem) => Self::Box(Box::new(map(elem))),
+            Self::Dyn(interface) => Self::Dyn(Box::new(interface.map_types(map))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(map(elem))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(map(result))),
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
@@ -304,6 +308,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
+            Self::Box(_) | Self::Dyn(_) => self.map_children(|t| t.substitute(args)),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.substitute(args))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
@@ -361,6 +366,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
+            Self::Box(_) | Self::Dyn(_) => self.map_children(|t| t.shift_params(offset)),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.shift_params(offset))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
@@ -429,6 +435,8 @@ impl Type {
             }
             Self::Closure(shape) => shape.type_args.iter().any(|t| t.contains_param(idx)),
             Self::Param(i) => *i == idx,
+            Self::Box(elem) => elem.contains_param(idx),
+            Self::Dyn(interface) => interface.types().any(|ty| ty.contains_param(idx)),
             Self::Array { elem, .. }
             | Self::Span(elem)
             | Self::MutSpan(elem)
@@ -460,6 +468,8 @@ impl Type {
             }
             Self::Closure(shape) => shape.type_args.iter().any(Self::has_generic),
             Self::Param(_) | Self::AssocProj { .. } => true,
+            Self::Box(elem) => elem.has_generic(),
+            Self::Dyn(interface) => interface.types().any(Self::has_generic),
             Self::Array { elem, .. }
             | Self::Span(elem)
             | Self::MutSpan(elem)
@@ -511,6 +521,7 @@ impl Type {
             }
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
+            Self::Box(_) | Self::Dyn(_) => self.map_children(normalize),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(normalize(elem))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(normalize(result))),
             Self::Pool(kind, elem) => Self::pool(*kind, normalize(elem)),
@@ -552,6 +563,11 @@ impl Type {
                         .map(|ty| ty.normalize_depth(program, env, depth + 1))
                         .collect(),
                 };
+                if let Self::Dyn(interface) = &norm_base
+                    && let Some((_, ty)) = interface.bindings.iter().find(|(name, _)| name == assoc)
+                {
+                    return normalize(ty);
+                }
                 if let Some((impl_id, impl_args)) = find_matching_impl_depth(
                     program,
                     env,
@@ -661,6 +677,7 @@ impl Type {
         let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
         match self.normalize(program, env) {
             Self::Str
+            | Self::Dyn(_)
             | Self::Span(_)
             | Self::MutSpan(_)
             | Self::ArenaVal(_)
@@ -809,6 +826,32 @@ impl Type {
             Self::FileLines => "<file line cursor>".into(),
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
+            Self::Box(elem) => format!("Box[{}]", name(elem)),
+            Self::Dyn(interface) => {
+                let mut text = format!("dyn {}", program.traits[interface.primary.trait_id.0].name);
+                let args = interface
+                    .primary
+                    .args
+                    .iter()
+                    .map(name)
+                    .chain(
+                        interface
+                            .bindings
+                            .iter()
+                            .map(|(binding, ty)| format!("{binding} = {}", name(ty))),
+                    )
+                    .collect::<Vec<_>>();
+                if !args.is_empty() {
+                    text.push_str(&format!("[{}]", args.join(", ")));
+                }
+                if interface.send {
+                    text.push_str(" + Send");
+                }
+                if interface.share {
+                    text.push_str(" + Share");
+                }
+                text
+            }
             Self::Sync(kind, elem) => format!("{}[{}]", kind.name(), name(elem)),
             Self::Scope => "Scope".into(),
             Self::TaskHandle(result) => format!("TaskHandle[{}]", name(result)),
@@ -1112,6 +1155,24 @@ fn implements_trait_depth(
                 .contains(&target.trait_id),
             };
     }
+    if let Type::Dyn(_) = ty {
+        return false;
+    }
+    if let Type::Box(elem) = &ty
+        && target.args.is_empty()
+        && [
+            b.copy_trait,
+            b.clone_trait,
+            b.equal_trait,
+            b.order_trait,
+            b.hash_trait,
+            b.debug_trait,
+        ]
+        .contains(&target.trait_id)
+    {
+        return target.trait_id != b.copy_trait
+            && implements_trait_depth(program, env, elem, &target, depth + 1);
+    }
     if target.args.is_empty()
         && !matches!(
             ty,
@@ -1120,6 +1181,7 @@ fn implements_trait_depth(
                 | Type::Map { .. }
                 | Type::Table(..)
                 | Type::List(_)
+                | Type::Box(_)
                 | Type::Arena
                 | Type::ArenaVal(_)
                 | Type::Sync(..)
@@ -1423,6 +1485,14 @@ fn concurrency_marker(
         | Type::FnPointer(_)
         | Type::Pool(PoolKind::Id, _) => true,
         Type::File | Type::FileLines => marker == b.send_trait,
+        Type::Box(elem) => need(elem, marker),
+        Type::Dyn(interface) => {
+            if marker == b.send_trait {
+                interface.send
+            } else {
+                interface.share
+            }
+        }
         Type::Scope => marker == b.share_trait,
         Type::Array { elem, .. }
         | Type::Option(elem)
@@ -1565,6 +1635,7 @@ fn check_impl_bounds(
 /// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
 pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
     match (pattern, target) {
+        (Type::Param(_), Type::Dyn(_)) => false,
         (Type::Param(idx), target) => {
             if *idx >= bindings.len() {
                 return pattern == target;
@@ -1584,6 +1655,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
+        | (Type::Box(a), Type::Box(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_pattern(a, b, bindings),
         (
@@ -1602,6 +1674,13 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         (Type::TaskHandle(a), Type::TaskHandle(b)) => unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
+        }
+        (Type::Dyn(a), Type::Dyn(b))
+            if a.send == b.send && a.share == b.share && a.same_shape(b) =>
+        {
+            a.types()
+                .zip(b.types())
+                .all(|(x, y)| unify_pattern(x, y, bindings))
         }
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
             a.iter().zip(b).all(|(x, y)| unify_pattern(x, y, bindings))
@@ -1680,6 +1759,8 @@ fn resolve_var(ty: &Type, env: &[Option<Type>]) -> Type {
 fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
     match resolve_var(ty, env) {
         Type::Param(i) => i == var,
+        Type::Box(elem) => occurs(var, &elem, env),
+        Type::Dyn(interface) => interface.types().any(|t| occurs(var, t, env)),
         Type::Array { elem, .. }
         | Type::Span(elem)
         | Type::MutSpan(elem)
@@ -1731,6 +1812,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
+        | (Type::Box(a), Type::Box(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_two(&a, &b, env),
         (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {
@@ -1742,6 +1824,11 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         (Type::TaskHandle(a), Type::TaskHandle(b)) => unify_two(&a, &b, env),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_two(&a, &b, env) && unify_two(&av, &bv, env)
+        }
+        (Type::Dyn(a), Type::Dyn(b))
+            if a.send == b.send && a.share == b.share && a.same_shape(&b) =>
+        {
+            a.types().zip(b.types()).all(|(x, y)| unify_two(x, y, env))
         }
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
             a.iter().zip(&b).all(|(x, y)| unify_two(x, y, env))

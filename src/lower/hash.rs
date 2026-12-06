@@ -38,6 +38,7 @@ impl Specializer<'_> {
             this.resolve_trait_dispatch(b.hasher_trait, 0, hasher, &[], &[], Self::request_fn)
         };
         let plan = match ty {
+            Type::Box(elem) => HashPlan::Box(child(self, elem)),
             Type::Struct(sid, args) => HashPlan::Fields(
                 self.src.structs[sid.0]
                     .fields

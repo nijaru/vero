@@ -493,7 +493,9 @@ impl<'a> Builder<'a> {
                             .iter()
                             .map(|p| match p {
                                 Projection::Field(i) => Part::Field(*i),
-                                Projection::Column(..) | Projection::Index(_) => {
+                                Projection::BoxPayload
+                                | Projection::Column(..)
+                                | Projection::Index(_) => {
                                     unreachable!("capture paths are field prefixes")
                                 }
                             })
@@ -727,6 +729,7 @@ impl<'a> Builder<'a> {
 
     fn part(&mut self, projection: &mut Projection) -> Part {
         match projection {
+            Projection::BoxPayload => Part::BoxPayload,
             Projection::Field(field) => Part::Field(*field),
             Projection::Column(field, _) => Part::Column(*field),
             Projection::Index(index) => {
@@ -1102,10 +1105,16 @@ impl<'a> Builder<'a> {
                     let backs = !carriers.is_empty()
                         && match target {
                             CallTarget::Callable { .. } => false,
+                            CallTarget::Erase(_) => arg.parameter == 0,
                             CallTarget::Function(id, _) => self.program.functions[id.0]
                                 .from_params
                                 .contains(&arg.parameter),
                             CallTarget::TraitMethod {
+                                trait_id,
+                                method_index,
+                                ..
+                            }
+                            | CallTarget::DynMethod {
                                 trait_id,
                                 method_index,
                                 ..
@@ -1481,6 +1490,7 @@ impl<'a> Builder<'a> {
         for arg in args {
             if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
+                && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
                 let accesses = function.map_or_else(Vec::new, |id| {
@@ -1542,6 +1552,10 @@ impl<'a> Builder<'a> {
                 return true;
             }
             ty = match part {
+                Projection::BoxPayload => match ty {
+                    Type::Box(elem) => *elem,
+                    _ => unreachable!("checked Box projection"),
+                },
                 Projection::Field(i) => ty.project_field(self.program, self.generics, *i),
                 Projection::Index(_) => ty
                     .element()
@@ -1622,7 +1636,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
             }),
         Type::ArenaVal(elem) => component(&elem),
         Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
-        Type::Arena | Type::List(_) | Type::Map { .. } => true,
+        Type::Arena | Type::Box(_) | Type::List(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
         Type::Array { elem, len } => len != 0 && component(&elem),
         Type::Option(elem) => component(&elem),
@@ -2020,7 +2034,7 @@ impl Analyzer<'_> {
                                     .ty
                                     .substitute_and_normalize(self.program, self.generics, &args),
                                 (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
-                                (Part::Index(_) | Part::Column(_), _) => break, // Not movable.
+                                (Part::Index(_) | Part::Column(_) | Part::BoxPayload, _) => break, // Not movable.
                                 _ => unreachable!("checked place projection"),
                             };
                         }

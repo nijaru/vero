@@ -12,6 +12,11 @@ pub(super) fn call_parameter<'a>(
             trait_id,
             method_index,
             ..
+        }
+        | CallTarget::DynMethod {
+            trait_id,
+            method_index,
+            ..
         } => program.traits[trait_id.0].methods[*method_index]
             .params
             .get(parameter),

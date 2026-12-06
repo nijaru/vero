@@ -25,6 +25,7 @@ impl Module<'_> {
                 Type::Map { .. }
                 | Type::Table(TableKind::Owned, _)
                 | Type::Pool(PoolKind::Pool, _)
+                | Type::Box(_)
                 | Type::List(_)
                 | Type::TaskHandle(_)
                 | Type::Arena => true,
@@ -77,6 +78,7 @@ impl Module<'_> {
                 Type::Pool(PoolKind::Pool, elem) => emit.drop_pool(&arg, elem),
                 Type::Arena => emit.drop_arena(&arg),
                 Type::ArenaVal(elem) => emit.drop_arena_value(&arg, elem),
+                Type::Box(elem) => emit.drop_box(&arg, elem),
                 Type::List(elem) => emit.drop_list(&arg, elem),
                 Type::Sync(kind, elem) => emit.drop_sync(&arg, *kind, elem),
                 Type::TaskHandle(_) => emit.drop_task(&arg),
