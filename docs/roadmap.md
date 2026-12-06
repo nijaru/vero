@@ -146,10 +146,16 @@ those routes are available.
   protocol enforcement across extracted helpers. Lowered MLIR inspection
   confirms specialized traversal loops emit direct calls with no indirect
   dispatch or heap allocation.
+- [Opaque return and traversal-search regressions](../tests/opaque.rs) exercise
+  return-position `opaque Trait` and `opaque own` / `opaque own mut` /
+  `opaque own once` closures (including `from` view dependencies, hidden-type
+  abstraction in `vero inspect --api`, and unboxed direct-call MLIR with full
+  `Drop` glue) alongside default `Each` and `EachStream` `.find` and `.find_map`
+  helpers.
 - Gate 1 is qualified natively on macOS arm64. Gate 2 still needs dynamic
-  `Map.entry` (`Map[K, V]` with `Equal`/`Hash` lookup) and regional footprints;
-  opaque owned returns, erased callables, `File.lines()`, and `Scope` tasks
-  remain ahead for the full streaming processor.
+  `Map.entry` (`Map[K, V]` with `Equal`/`Hash` lookup); erased callables,
+  regional footprints, `File.lines()`, and `Scope` tasks remain ahead for later
+  gates and the full streaming processor.
 
 ### Tooling and incremental builds
 

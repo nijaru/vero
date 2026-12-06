@@ -41,6 +41,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             impls: Vec::new(),
             consts: Vec::new(),
             functions: Vec::new(),
+            opaques: Vec::new(),
             tests: Vec::new(),
             entry: None,
             inspected_exprs: Vec::new(),
@@ -198,7 +199,20 @@ impl Specializer<'_> {
 
     fn concrete(&self, ty: &Type, src_subst: &[Type]) -> Type {
         let empty = GenericParams::default();
-        ty.substitute_and_normalize(self.src, &empty, src_subst)
+        self.reveal(&ty.substitute(src_subst))
+            .normalize(self.src, &empty)
+    }
+
+    fn reveal(&self, ty: &Type) -> Type {
+        if let Type::Opaque(id, args) = ty {
+            let hidden = self.src.opaques[id.0]
+                .hidden
+                .as_ref()
+                .expect("checked opaque representation");
+            self.reveal(&hidden.substitute(args))
+        } else {
+            ty.map_children(|ty| self.reveal(ty))
+        }
     }
 
     /// Convert a concrete `src`-space type (no `Param`, no `AssocProj`) into an `out`-space monomorphic type.
@@ -260,7 +274,7 @@ impl Specializer<'_> {
                 let mono_id = self.mono_enum(*id, args);
                 Type::Enum(mono_id, Vec::new())
             }
-            Type::Param(_) | Type::AssocProj { .. } => {
+            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => {
                 unreachable!("unresolved generic type reached monomorphization: {ty:?}")
             }
         }
@@ -875,8 +889,9 @@ impl Specializer<'_> {
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
-                        if stable_traversal(self.src, &concrete_recv, *trait_id)
-                            .is_some_and(|tr| tr.args == concrete_trait_args)
+                        if *method_index == 0
+                            && stable_traversal(self.src, &concrete_recv, *trait_id)
+                                .is_some_and(|tr| tr.args == concrete_trait_args)
                         {
                             let item_intent = if *trait_id == self.src.builtins.each_mut_trait {
                                 ParamIntent::Mut
@@ -1098,6 +1113,16 @@ impl Specializer<'_> {
                 return instantiate(self, default_fn, full_subst);
             }
             unreachable!("checked impl missing required method {}", method.name);
+        }
+
+        if let Some(default_fn) = method.default_body
+            && stable_traversal(self.src, concrete_recv, trait_id)
+                .is_some_and(|tr| tr.args == concrete_trait_args)
+        {
+            let mut full_subst = vec![concrete_recv.clone()];
+            full_subst.extend_from_slice(concrete_trait_args);
+            full_subst.extend_from_slice(concrete_fn_args);
+            return instantiate(self, default_fn, full_subst);
         }
 
         // 2. Built-in / `@derive` implementations of Equal, Order, Clone.

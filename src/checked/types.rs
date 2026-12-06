@@ -1,5 +1,6 @@
 use super::{
-    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, StructId, TraitId, VariantPayload,
+    Acquisition, CheckedProgram, EnumId, FnId, ImplId, LocalId, OpaqueId, StructId, TraitId,
+    VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -38,6 +39,7 @@ pub enum Type {
     Struct(StructId, Vec<Type>),
     Enum(EnumId, Vec<Type>),
     Param(usize),
+    Opaque(OpaqueId, Vec<Type>),
     AssocProj {
         base: Box<Type>,
         trait_ref: TraitRef,
@@ -215,6 +217,41 @@ impl Type {
         }
     }
 
+    /// Transform the immediate components of a type, preserving its constructor.
+    pub(crate) fn map_children(&self, mut map: impl FnMut(&Type) -> Type) -> Type {
+        match self {
+            Self::Opaque(id, args) => Self::Opaque(*id, args.iter().map(map).collect()),
+            Self::Struct(id, args) => Self::Struct(*id, args.iter().map(map).collect()),
+            Self::Enum(id, args) => Self::Enum(*id, args.iter().map(map).collect()),
+            Self::Tuple(args) => Self::Tuple(args.iter().map(map).collect()),
+            Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(map))),
+            Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(map))),
+            Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(map))),
+            Self::Array { elem, len } => Self::Array {
+                elem: Box::new(map(elem)),
+                len: *len,
+            },
+            Self::Span(elem) => Self::Span(Box::new(map(elem))),
+            Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
+            Self::Range(elem) => Self::Range(Box::new(map(elem))),
+            Self::Option(elem) => Self::Option(Box::new(map(elem))),
+            Self::Result { ok, err } => Self::result(map(ok), map(err)),
+            Self::AssocProj {
+                base,
+                trait_ref,
+                assoc,
+            } => Self::AssocProj {
+                base: Box::new(map(base)),
+                trait_ref: TraitRef {
+                    trait_id: trait_ref.trait_id,
+                    args: trait_ref.args.iter().map(map).collect(),
+                },
+                assoc: assoc.clone(),
+            },
+            _ => self.clone(),
+        }
+    }
+
     pub fn substitute(&self, args: &[Self]) -> Self {
         if args.is_empty() {
             return self.clone();
@@ -228,6 +265,9 @@ impl Type {
                 Self::Closure(Box::new(shape.map_types(|t| t.substitute(args))))
             }
             Self::Param(i) => args.get(*i).cloned().unwrap_or(Self::Param(*i)),
+            Self::Opaque(id, types) => {
+                Self::Opaque(*id, types.iter().map(|t| t.substitute(args)).collect())
+            }
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.substitute(args)),
                 len: *len,
@@ -275,6 +315,9 @@ impl Type {
                 Self::Closure(Box::new(shape.map_types(|t| t.shift_params(offset))))
             }
             Self::Param(i) => Self::Param(i + offset),
+            Self::Opaque(id, args) => {
+                Self::Opaque(*id, args.iter().map(|t| t.shift_params(offset)).collect())
+            }
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.shift_params(offset)),
                 len: *len,
@@ -332,9 +375,10 @@ impl Type {
             | Self::Range(elem)
             | Self::Option(elem) => elem.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
-            Self::Tuple(types) | Self::Struct(_, types) | Self::Enum(_, types) => {
-                types.iter().any(|t| t.contains_param(idx))
-            }
+            Self::Tuple(types)
+            | Self::Struct(_, types)
+            | Self::Enum(_, types)
+            | Self::Opaque(_, types) => types.iter().any(|t| t.contains_param(idx)),
             Self::AssocProj {
                 base, trait_ref, ..
             } => base.contains_param(idx) || trait_ref.args.iter().any(|ty| ty.contains_param(idx)),
@@ -355,9 +399,10 @@ impl Type {
             | Self::Range(elem)
             | Self::Option(elem) => elem.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
-            Self::Tuple(types) | Self::Struct(_, types) | Self::Enum(_, types) => {
-                types.iter().any(Self::has_generic)
-            }
+            Self::Tuple(types)
+            | Self::Struct(_, types)
+            | Self::Enum(_, types)
+            | Self::Opaque(_, types) => types.iter().any(Self::has_generic),
             _ => false,
         }
     }
@@ -375,6 +420,7 @@ impl Type {
             Self::Callable(sig) => Self::Callable(Box::new(sig.map_types(normalize))),
             Self::FnPointer(sig) => Self::FnPointer(Box::new(sig.map_types(normalize))),
             Self::Closure(shape) => Self::Closure(Box::new(shape.map_types(normalize))),
+            Self::Opaque(id, args) => Self::Opaque(*id, args.iter().map(normalize).collect()),
             Self::Array { elem, len } => Self::Array {
                 elem: Box::new(elem.normalize_depth(program, env, depth + 1)),
                 len: *len,
@@ -535,11 +581,13 @@ impl Type {
         match self.normalize(program, env) {
             Self::Str | Self::Span(_) | Self::MutSpan(_) => true,
             Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
+            Self::Opaque(id, _) => program.opaques[id.0].dependent,
             Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
             Self::Enum(_, args) => args.iter().any(carries),
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),
+            Self::Closure(shape) => shape.fields.iter().any(|(_, ty)| carries(ty)),
             _ => false,
         }
     }
@@ -587,6 +635,34 @@ impl Type {
         }
         let name = |ty: &Self| ty.display_with_generics(program, generics, nominal_name);
         match self {
+            Self::Opaque(id, args) => {
+                let opaque = &program.opaques[id.0];
+                let interface = if let Some(sig) = &opaque.callable {
+                    name(&Self::Callable(Box::new(
+                        sig.map_types(|t| t.substitute(args)),
+                    )))
+                } else {
+                    opaque
+                        .bounds
+                        .iter()
+                        .map(|bound| {
+                            let bound = bound.substitute(args);
+                            let tr = &program.traits[bound.trait_id.0];
+                            if bound.args.is_empty() {
+                                tr.name.clone()
+                            } else {
+                                format!(
+                                    "{}[{}]",
+                                    tr.name,
+                                    bound.args.iter().map(name).collect::<Vec<_>>().join(", ")
+                                )
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" + ")
+                };
+                format!("opaque {interface}")
+            }
             Self::Callable(sig) | Self::FnPointer(sig) => {
                 let mode = if matches!(self, Self::FnPointer(_)) {
                     "fn"
@@ -728,6 +804,14 @@ pub fn collect_bound_traits(
 ) -> Vec<TraitRef> {
     let mut direct = Vec::new();
     match ty {
+        Type::Opaque(id, args) => {
+            direct.extend(
+                program.opaques[id.0]
+                    .bounds
+                    .iter()
+                    .map(|b| b.substitute(args)),
+            );
+        }
         Type::Param(idx) => {
             if let Some(gp) = env.params.get(*idx) {
                 direct.extend(gp.bounds.iter().cloned());
@@ -808,6 +892,10 @@ fn implements_trait_depth(
     }
     let ty = ty.normalize(program, env);
     let target = target.normalize(program, env);
+
+    if matches!(ty, Type::Opaque(..)) {
+        return collect_bound_traits(program, env, &ty).contains(&target);
+    }
 
     // 1. Check declared bounds & predicates in `env` (plus transitive supertraits).
     if matches!(ty, Type::Param(_) | Type::AssocProj { .. }) {
@@ -1199,6 +1287,10 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
                 .zip(args_b)
                 .all(|(x, y)| unify_pattern(x, y, bindings))
         }
+        (Type::Opaque(a, aa), Type::Opaque(b, ba)) if a == b && aa.len() == ba.len() => aa
+            .iter()
+            .zip(ba)
+            .all(|(x, y)| unify_pattern(x, y, bindings)),
         (Type::Enum(id_a, args_a), Type::Enum(id_b, args_b))
             if id_a == id_b && args_a.len() == args_b.len() =>
         {

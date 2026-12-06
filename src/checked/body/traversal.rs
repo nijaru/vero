@@ -163,6 +163,7 @@ impl Body<'_, '_> {
                 checker: self.checker,
                 env: self.env.clone(),
                 ret: self.ret.clone(),
+                defining_opaque: self.defining_opaque,
                 err: self.err.clone(),
                 locals: self.locals.clone(),
                 scopes: self.scopes.clone(),

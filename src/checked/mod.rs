@@ -33,7 +33,8 @@ ids!(
     LocalId,
     ExprId,
     LoopId,
-    DeferId
+    DeferId,
+    OpaqueId
 );
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,6 +65,7 @@ pub struct CheckedProgram {
     pub impls: Vec<CheckedImpl>,
     pub consts: Vec<CheckedConst>,
     pub functions: Vec<CheckedFunction>,
+    pub opaques: Vec<CheckedOpaque>,
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
@@ -209,6 +211,16 @@ pub struct CheckedParam {
     pub name: String,
     pub intent: ParamIntent,
     pub ty: Type,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckedOpaque {
+    pub bounds: Vec<TraitRef>,
+    pub callable: Option<CallableSignature>,
+    pub dependent: bool,
+    // In the defining function's generic environment. Only lowering reveals it.
+    pub(crate) hidden: Option<Type>,
     pub span: Span,
 }
 

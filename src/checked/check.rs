@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "body.rs"]
 mod body;
+#[path = "search.rs"]
+mod search;
 
 #[derive(Clone, Default)]
 pub(super) struct TypeEnv {
@@ -325,6 +327,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         &mut method_env,
                         Some(Type::Param(0)),
                         None,
+                        false,
                     )?;
                     let method_index = checker.checked.traits[trait_id.0].methods.len();
                     let default_body = if f.body.is_some() {
@@ -792,6 +795,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    checker.check_search_defaults()?;
     for pending in functions {
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
@@ -826,6 +830,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
 
     check_accessor_cycles(&checker.accessor_calls)?;
+    checker.check_opaque_cycles()?;
 
     for default in trait_defaults {
         let DeclKind::Function(f) = &default.decl.kind else {
@@ -1449,6 +1454,7 @@ impl Checker<'_> {
             ordering_enum,
             io_error_enum,
         };
+        self.register_search_defaults();
     }
 
     fn build_write_progress_default(
@@ -1971,6 +1977,9 @@ impl Checker<'_> {
         span: Span,
         mut path: impl Iterator<Item = &'a str>,
     ) -> Result<Option<Binding>> {
+        if span.file == builtin_span().file {
+            return Ok(None);
+        }
         let Some(first) = path.next() else {
             return Ok(None);
         };
@@ -2011,10 +2020,11 @@ impl Checker<'_> {
         else {
             unreachable!()
         };
+        let owned = matches!(mode, Some("own" | "own mut" | "own once"));
         let mode = match *mode {
-            None | Some("fn") => CallableMode::Serial,
-            Some("mut") => CallableMode::Mut,
-            Some("once") => CallableMode::Once,
+            None | Some("fn" | "own") => CallableMode::Serial,
+            Some("mut" | "own mut") => CallableMode::Mut,
+            Some("once" | "own once") => CallableMode::Once,
             _ => {
                 return Err(unsupported(
                     ty.span,
@@ -2025,7 +2035,7 @@ impl Checker<'_> {
         let saved = std::mem::replace(&mut env.allow_some, false);
         let signature = (|| {
             Ok(CallableSignature {
-                owned: false,
+                owned,
                 mode,
                 params: parameters
                     .iter()
@@ -2052,14 +2062,11 @@ impl Checker<'_> {
                     "callable types outside a scoped parameter or safe native function pointer",
                 ));
             }
-            TypeKind::Bound {
-                mode: "opaque",
-                bounds,
-            } if bounds
-                .iter()
-                .any(|b| matches!(b.kind, TypeKind::Callable { .. })) =>
-            {
-                return Err(unsupported(span, "opaque callable returns"));
+            TypeKind::Bound { mode: "opaque", .. } => {
+                return Err(invalid(
+                    span,
+                    "`opaque` is only permitted in a function result",
+                ));
             }
             TypeKind::Tuple(types) => {
                 if types.is_empty() {
@@ -2822,6 +2829,95 @@ impl Checker<'_> {
         }
     }
 
+    fn check_opaque_cycles(&self) -> Result<()> {
+        fn visit_type(ty: &Type, program: &CheckedProgram, state: &mut [u8]) -> Result<()> {
+            if let Type::Opaque(id, _) = ty {
+                visit(*id, program, state)?;
+            }
+            let mut result = Ok(());
+            ty.map_children(|child| {
+                if result.is_ok() {
+                    result = visit_type(child, program, state);
+                }
+                Type::Void
+            });
+            result
+        }
+        fn visit(id: OpaqueId, program: &CheckedProgram, state: &mut [u8]) -> Result<()> {
+            let opaque = &program.opaques[id.0];
+            match state[id.0] {
+                2 => return Ok(()),
+                1 => {
+                    return Err(invalid(
+                        opaque.span,
+                        "recursive opaque result has no concrete representation",
+                    ));
+                }
+                _ => {}
+            }
+            state[id.0] = 1;
+            visit_type(
+                opaque.hidden.as_ref().expect("inferred opaque result"),
+                program,
+                state,
+            )?;
+            state[id.0] = 2;
+            Ok(())
+        }
+        let mut state = vec![0; self.checked.opaques.len()];
+        for index in 0..state.len() {
+            visit(OpaqueId(index), &self.checked, &mut state)?;
+        }
+        Ok(())
+    }
+
+    fn opaque_result(
+        &mut self,
+        ty: &ast::Type,
+        env: &mut TypeEnv,
+        dependent: bool,
+    ) -> Result<Type> {
+        let TypeKind::Bound {
+            mode: "opaque",
+            bounds,
+        } = &ty.kind
+        else {
+            return self.ty_in(ty, env);
+        };
+        let (callable, bounds) = if let [bound] = bounds.as_slice()
+            && matches!(bound.kind, TypeKind::Callable { .. })
+        {
+            let signature = self.callable_signature(bound, env)?;
+            if !signature.owned {
+                return Err(invalid(
+                    bound.span,
+                    "an opaque callable result requires `own`",
+                ));
+            }
+            (Some(signature), Vec::new())
+        } else {
+            (
+                None,
+                bounds
+                    .iter()
+                    .map(|b| self.resolve_trait_ref(b, env))
+                    .collect::<Result<_>>()?,
+            )
+        };
+        let id = OpaqueId(self.checked.opaques.len());
+        self.checked.opaques.push(CheckedOpaque {
+            bounds,
+            callable,
+            dependent,
+            hidden: None,
+            span: ty.span,
+        });
+        Ok(Type::Opaque(
+            id,
+            (0..env.generics.params.len()).map(Type::Param).collect(),
+        ))
+    }
+
     fn reserve_function(
         &mut self,
         decl: &ast::Decl,
@@ -3090,6 +3186,7 @@ impl Checker<'_> {
             &mut env,
             pending.self_ty.clone(),
             expected_trait_sig.as_ref(),
+            !is_accessor,
         )?;
 
         if pending
@@ -3162,6 +3259,7 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         receiver: Option<Type>,
         expected_trait: Option<&FnSignature>,
+        allow_opaque_result: bool,
     ) -> Result<FnSignature> {
         if let Some((expected_params, _, _, _)) = expected_trait
             && f.parameters.len() != expected_params.len()
@@ -3221,6 +3319,9 @@ impl Checker<'_> {
                         ));
                     }
                     let signature = self.callable_signature(ty, env)?;
+                    if signature.owned {
+                        return Err(unsupported(ty.span, "owned callable parameter interfaces"));
+                    }
                     if signature.mode == CallableMode::Once {
                         intent = ParamIntent::Take;
                     }
@@ -3294,6 +3395,15 @@ impl Checker<'_> {
                     ));
                 }
                 (r, e)
+            }
+        } else if allow_opaque_result && let Some(written) = &f.result {
+            let dependent = !f.from.is_empty();
+            match &written.kind {
+                TypeKind::Result(ok, err) => (
+                    self.opaque_result(ok, env, dependent)?,
+                    Some(self.ty_in(err, env)?),
+                ),
+                _ => (self.opaque_result(written, env, dependent)?, None),
             }
         } else {
             self.result_in(f.result.as_ref(), env)?
@@ -3649,14 +3759,29 @@ pub(super) fn expect_in(
         let actual_n = actual.normalize(program, generics);
         let expected_n = expected.normalize(program, generics);
         if actual_n != expected_n && actual_n != Type::Never {
-            return Err(invalid(
+            let mut error = invalid(
                 span,
                 format!(
                     "expected {}, found {}",
                     expected_n.display_in(program, generics),
                     actual_n.display_in(program, generics)
                 ),
-            ));
+            );
+            if let (Type::Opaque(want, _), Type::Opaque(got, _)) = (&expected_n, &actual_n)
+                && want != got
+            {
+                error.related.extend([
+                    (
+                        program.opaques[want.0].span,
+                        "expected opaque type defined here".into(),
+                    ),
+                    (
+                        program.opaques[got.0].span,
+                        "actual opaque type defined here".into(),
+                    ),
+                ]);
+            }
+            return Err(error);
         }
     }
     Ok(())

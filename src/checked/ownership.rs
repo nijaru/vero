@@ -1475,7 +1475,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
     let field =
         |ty: &Type, args: &[Type]| component(&ty.substitute_and_normalize(program, env, args));
     match ty {
-        Type::Param(_) | Type::AssocProj { .. } | Type::Callable(_) => true,
+        Type::Param(_) | Type::AssocProj { .. } | Type::Callable(_) | Type::Opaque(..) => true,
         Type::Struct(id, args) => program.structs[id.0]
             .fields
             .iter()

@@ -106,7 +106,11 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
                 ),
             ])
         }
-        Type::Param(_) | Type::AssocProj { .. } | Type::Callable(_) | Type::Closure(_) => {
+        Type::Param(_)
+        | Type::AssocProj { .. }
+        | Type::Callable(_)
+        | Type::Closure(_)
+        | Type::Opaque(..) => {
             unreachable!("monomorphized before native layout")
         }
     }

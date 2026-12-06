@@ -29,6 +29,10 @@ pub(super) fn check(
             allow_some: false,
         },
         ret: ret.clone(),
+        defining_opaque: match ret {
+            Type::Opaque(id, _) => Some(id),
+            _ => None,
+        },
         err,
         locals: Vec::new(),
         scopes: vec![BTreeMap::new()],
@@ -47,7 +51,18 @@ pub(super) fn check(
     for p in params {
         body.local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span);
     }
-    let mut block = body.block(source, Some(&ret), true)?;
+    let hint = body.return_hint(&ret);
+    let mut block = body.block(source, hint.as_ref(), true)?;
+    let return_span = block.tail.as_ref().map_or(source.span, |tail| tail.span);
+    body.infer_hidden(&ret, &block.ty, return_span)?;
+    if let Type::Opaque(id, _) = &ret
+        && body.program().opaques[id.0].hidden.is_none()
+    {
+        return Err(invalid(
+            source.span,
+            "no concrete return type for opaque result",
+        ));
+    }
     if body.accessor.is_some() {
         YieldShape {
             unvisited: body.yield_sites,
@@ -203,6 +218,7 @@ struct Body<'a, 'h> {
     checker: &'a mut Checker<'h>,
     env: TypeEnv,
     ret: Type,
+    defining_opaque: Option<OpaqueId>,
     err: Option<Type>,
     locals: Vec<CheckedLocal>,
     scopes: Vec<BTreeMap<String, LocalId>>,
@@ -228,9 +244,80 @@ impl Body<'_, '_> {
         ty.is_copy_in(self.program(), &self.env.generics)
     }
 
+    fn return_hint(&self, ty: &Type) -> Option<Type> {
+        if matches!(ty, Type::Opaque(id, _) if Some(*id) == self.defining_opaque) {
+            self.callable_signature(ty)
+                .map(|sig| Type::Callable(Box::new(sig)))
+        } else {
+            Some(ty.clone())
+        }
+    }
+
+    fn infer_hidden(&mut self, published: &Type, actual: &Type, span: Span) -> Result<()> {
+        let Type::Opaque(id, _) = published else {
+            return Ok(());
+        };
+        if Some(*id) != self.defining_opaque {
+            return Ok(());
+        }
+        let hidden = self.normalize(actual);
+        if hidden == Type::Never {
+            return Ok(());
+        }
+        let opaque = &self.program().opaques[id.0];
+        if let Some(existing) = &opaque.hidden
+            && *existing != hidden
+        {
+            return Err(invalid(
+                span,
+                "return paths have different concrete types for opaque result",
+            ));
+        }
+        if let Some(sig) = &opaque.callable
+            && !self
+                .callable_signature(&hidden)
+                .is_some_and(|actual| sig.map_types(|ty| self.normalize(ty)).accepts(&actual))
+        {
+            return Err(invalid(
+                span,
+                "hidden type must match the opaque owned callable signature",
+            ));
+        }
+        for bound in &opaque.bounds {
+            if !hidden.implements_trait(self.program(), &self.env.generics, bound) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "hidden type does not implement {}",
+                        bound.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+        }
+        if !opaque.dependent && hidden.is_view_in(self.program(), &self.env.generics) {
+            return Err(invalid(
+                span,
+                "opaque view result requires a `from` dependency",
+            ));
+        }
+        self.checker.checked.opaques[id.0].hidden = Some(hidden);
+        Ok(())
+    }
+
+    fn callable_signature(&self, ty: &Type) -> Option<CallableSignature> {
+        match ty {
+            Type::Opaque(id, args) => self.program().opaques[id.0].callable.as_ref().map(|sig| {
+                sig.map_types(|t| {
+                    t.substitute_and_normalize(self.program(), &self.env.generics, args)
+                })
+            }),
+            _ => callable_signature(ty).cloned(),
+        }
+    }
+
     fn expect(&self, span: Span, actual: &Type, expected: Option<&Type>) -> Result<()> {
         if let Some(Type::Callable(want)) = expected
-            && let Some(got) = callable_signature(actual)
+            && let Some(got) = self.callable_signature(actual)
             && want
                 .map_types(|t| self.normalize(t))
                 .accepts(&got.map_types(|t| self.normalize(t)))
@@ -615,7 +702,15 @@ impl Body<'_, '_> {
                 result,
                 body,
             } => {
-                return self.closure(span, *mode, parameters, result.as_ref(), body, expected);
+                return self.closure(
+                    span,
+                    *mode,
+                    parameters,
+                    result.as_ref(),
+                    body,
+                    expected,
+                    None,
+                );
             }
             E::Field(base, field) => {
                 if field == "drop"
@@ -1307,10 +1402,14 @@ impl Body<'_, '_> {
         if value.is_none() && ty != Type::Void {
             return Err(invalid(span, "transfer requires a value"));
         }
+        let hint = self.return_hint(&ty);
         let value = value
-            .map(|value| self.value(value, Some(&ty)))
-            .transpose()?
-            .map(Box::new);
+            .map(|value| {
+                let value = self.value(value, hint.as_ref())?;
+                self.infer_hidden(&ty, &value.ty, value.span)?;
+                Ok(Box::new(value))
+            })
+            .transpose()?;
         Ok(self.route_exit(span, exit, value))
     }
 
@@ -1807,12 +1906,7 @@ impl Body<'_, '_> {
                     "function value would erase a return backing dependency",
                 ));
             }
-            let signature = CallableSignature {
-                owned: false,
-                mode: CallableMode::Serial,
-                params: f.params.iter().map(|p| (p.intent, p.ty.clone())).collect(),
-                result: f.call_type(),
-            };
+            let signature = function_value_signature(f);
             let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
                 (
                     Type::Closure(Box::new(ClosureShape {
@@ -2201,8 +2295,8 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
-        let signature = callable_signature(&callee.ty)
-            .cloned()
+        let signature = self
+            .callable_signature(&callee.ty)
             .ok_or_else(|| invalid(callee.span, "value is not callable"))?;
         if args.len() != signature.params.len() {
             return Err(invalid(span, "incorrect number of callable arguments"));
@@ -2210,9 +2304,7 @@ impl Body<'_, '_> {
         let acquisition = match &callee.ty {
             Type::FnPointer(_) => Acquisition::Copy,
             _ if signature.mode == CallableMode::Once => Acquisition::Move,
-            Type::Closure(_) if signature.owned && signature.mode == CallableMode::Mut => {
-                Acquisition::Mut
-            }
+            _ if signature.owned && signature.mode == CallableMode::Mut => Acquisition::Mut,
             _ => Acquisition::Read,
         };
         self.check_callable_access(&callee, acquisition)?;
@@ -2252,8 +2344,10 @@ impl Body<'_, '_> {
         result: Option<&ast::Type>,
         source: &ast::Expr,
         expected: Option<&Type>,
+        parameter_hint: Option<&[(ParamIntent, Type)]>,
     ) -> Result<CheckedExpr> {
         let hint = expected.and_then(callable_signature);
+        let parameter_hint = hint.map(|sig| sig.params.as_slice()).or(parameter_hint);
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
         let mode = match mode {
             Some("once" | "own once") => CallableMode::Once,
@@ -2261,7 +2355,7 @@ impl Body<'_, '_> {
             None | Some("own") => CallableMode::Serial,
             _ => return Err(unsupported(span, "closure mode")),
         };
-        if hint.is_some_and(|h| h.params.len() != parameters.len()) {
+        if parameter_hint.is_some_and(|params| params.len() != parameters.len()) {
             return Err(invalid(
                 span,
                 "closure parameter count does not match its context",
@@ -2278,6 +2372,7 @@ impl Body<'_, '_> {
             checker: self.checker,
             env: self.env.clone(),
             ret: ret_hint.clone().unwrap_or(Type::Void),
+            defining_opaque: None,
             err: err.clone(),
             locals: self.locals.clone(),
             scopes: self.scopes.clone(),
@@ -2306,7 +2401,7 @@ impl Body<'_, '_> {
             if child.scopes.last().unwrap().contains_key(&p.name) {
                 return Err(invalid(span, "duplicate closure parameter"));
             }
-            let contextual = hint.map(|h| &h.params[i]);
+            let contextual = parameter_hint.map(|params| &params[i]);
             let intent = p.intent.map_or_else(
                 || contextual.map_or(ParamIntent::Read, |(intent, _)| *intent),
                 |intent| param_intent(Some(intent)),
@@ -2933,12 +3028,7 @@ impl Body<'_, '_> {
             if !used.insert(index) {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
-            let p = &tm.params[index];
-            let hint = self.argument_hint(p, &solved, arg.value.span)?;
-            let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
-            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
-            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
-            checked.push(checked_arg);
+            checked.push(self.trait_argument(&tm.params[index], &arg.value, &mut solved)?);
         }
         let call_ret_template = match &tm.result_header_err {
             Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
@@ -3018,7 +3108,10 @@ impl Body<'_, '_> {
         let recv_ty = self.normalize(&base.ty);
         let mut candidates: Vec<(TraitRef, usize)> = Vec::new();
 
-        if matches!(recv_ty, Type::Param(_) | Type::AssocProj { .. }) {
+        if matches!(
+            recv_ty,
+            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..)
+        ) {
             // CHECK-ONCE GENERICS: ONLY declared bounds (and supertraits) on this generic param!
             for tr in collect_bound_traits(self.program(), &self.env.generics, &recv_ty) {
                 if let Some(m_idx) = self.program().traits[tr.trait_id.0]
@@ -3032,9 +3125,12 @@ impl Body<'_, '_> {
             }
         } else {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
-            let in_scope = self.checker.traits_in_scope(span.file);
+            let mut queue = self.checker.traits_in_scope(span.file);
+            if matches!(name, "find" | "find_map") {
+                let b = self.program().builtins;
+                queue.extend([b.each_trait, b.each_stream_trait]);
+            }
             let mut checked_traits = BTreeSet::new();
-            let mut queue: Vec<TraitId> = in_scope;
             while let Some(tid) = queue.pop() {
                 if !checked_traits.insert(tid) {
                     continue;
@@ -3170,6 +3266,18 @@ impl Body<'_, '_> {
         if tm.params.len() != args.len() + 1 {
             return Err(invalid(span, "incorrect number of arguments"));
         }
+        if let Some(expected) = expected {
+            let mut inferred = solved.clone();
+            let template = match tm.result_header_err.as_ref() {
+                Some(err) if partial_subst(err, &solved) != Some(Type::Never) => {
+                    Type::result(tm.return_ty.clone(), err.clone())
+                }
+                _ => tm.return_ty.clone(),
+            };
+            if unify_pattern(&template, &self.normalize(expected), &mut inferred) {
+                solved = inferred;
+            }
+        }
         let mut checked = vec![CheckedArgument {
             parameter: 0,
             acquisition: self_acq,
@@ -3191,12 +3299,7 @@ impl Body<'_, '_> {
             if !used.insert(index) {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
-            let p = &tm.params[index];
-            let hint = self.argument_hint(p, &solved, arg.value.span)?;
-            let checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
-            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
-            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
-            checked.push(checked_arg);
+            checked.push(self.trait_argument(&tm.params[index], &arg.value, &mut solved)?);
         }
         let call_ret_template = match &tm.result_header_err {
             Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
@@ -3514,6 +3617,101 @@ impl Body<'_, '_> {
         Ok((ret_ty, type_args, checked))
     }
 
+    fn trait_argument(
+        &mut self,
+        param: &CheckedParam,
+        source: &ast::Expr,
+        solved: &mut [Option<Type>],
+    ) -> Result<CheckedArgument> {
+        // A projecting callback can infer its result type once the visit's
+        // parameter types are known. Check the closure only once.
+        let (mut inner, intent) = argument_intent(source);
+        while let E::Group(expr) = &inner.kind {
+            inner = expr;
+        }
+        if let Type::Callable(sig) = &param.ty
+            && partial_subst(&sig.result, solved).is_none()
+            && intent.is_none_or(|written| written == param.intent)
+            && let Some(params) = sig
+                .params
+                .iter()
+                .map(|(intent, ty)| {
+                    Some((
+                        *intent,
+                        partial_subst_and_norm(self.program(), &self.env.generics, ty, solved)?,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let value = match &inner.kind {
+                E::Closure {
+                    mode,
+                    parameters,
+                    result,
+                    body,
+                } => self.closure(
+                    inner.span,
+                    *mode,
+                    parameters,
+                    result.as_ref(),
+                    body,
+                    None,
+                    Some(&params),
+                )?,
+                _ => {
+                    let hint = match self.lookup_decl(inner)? {
+                        Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(
+                            function_value_signature(&self.program().functions[id.0]),
+                        ))),
+                        _ => None,
+                    };
+                    self.expr(inner, hint.as_ref())?
+                }
+            };
+            let actual = self
+                .callable_signature(&value.ty)
+                .ok_or_else(|| invalid(value.span, "expected a callable argument"))?;
+            if !unify_pattern(&sig.result, &self.normalize(&actual.result), solved) {
+                return Err(invalid(
+                    value.span,
+                    "callback result does not match the method signature",
+                ));
+            }
+            return self.callback_argument(value, param.local.0, param.intent);
+        }
+        let hint = self.argument_hint(param, solved, source.span)?;
+        let checked = self.argument(source, param.local.0, param.intent, hint.as_ref())?;
+        let actual = self.normalize(&checked.value.ty);
+        unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
+        Ok(checked)
+    }
+
+    fn callback_argument(
+        &self,
+        value: CheckedExpr,
+        parameter: usize,
+        intent: ParamIntent,
+    ) -> Result<CheckedArgument> {
+        let acquisition = if matches!(value.ty, Type::FnPointer(_)) {
+            Acquisition::Copy
+        } else if intent == ParamIntent::Take {
+            Acquisition::Move
+        } else if self
+            .callable_signature(&value.ty)
+            .is_some_and(|sig| sig.owned && sig.mode == CallableMode::Mut)
+        {
+            Acquisition::Mut
+        } else {
+            Acquisition::Read
+        };
+        self.check_callable_access(&value, acquisition)?;
+        Ok(CheckedArgument {
+            parameter,
+            acquisition,
+            value,
+        })
+    }
+
     fn argument_hint(
         &self,
         param: &CheckedParam,
@@ -3595,24 +3793,7 @@ impl Body<'_, '_> {
         let mut value = self.expr(source, hint)?;
         if matches!(expected, Some(Type::Callable(_))) {
             self.expect(source.span, &value.ty, expected)?;
-            let acquisition = if intent == ParamIntent::Take
-                && !matches!(value.ty, Type::FnPointer(_))
-            {
-                Acquisition::Move
-            } else if matches!(value.ty, Type::FnPointer(_)) {
-                Acquisition::Copy
-            } else if matches!(&value.ty, Type::Closure(shape) if shape.signature.owned && shape.signature.mode == CallableMode::Mut)
-            {
-                Acquisition::Mut
-            } else {
-                Acquisition::Read
-            };
-            self.check_callable_access(&value, acquisition)?;
-            return Ok(CheckedArgument {
-                parameter,
-                acquisition,
-                value,
-            });
+            return self.callback_argument(value, parameter, intent);
         }
         if is_scoped_callable(&value.ty) {
             return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
@@ -3883,6 +4064,15 @@ impl Body<'_, '_> {
     }
 }
 
+fn function_value_signature(f: &CheckedFunction) -> CallableSignature {
+    CallableSignature {
+        owned: false,
+        mode: CallableMode::Serial,
+        params: f.params.iter().map(|p| (p.intent, p.ty.clone())).collect(),
+        result: f.call_type(),
+    }
+}
+
 fn callable_signature(ty: &Type) -> Option<&CallableSignature> {
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => Some(sig),
@@ -3943,6 +4133,12 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
                 .collect::<Option<_>>()?,
         )),
         Type::Enum(id, args) => Some(Type::Enum(
+            *id,
+            args.iter()
+                .map(|t| partial_subst(t, solved))
+                .collect::<Option<_>>()?,
+        )),
+        Type::Opaque(id, args) => Some(Type::Opaque(
             *id,
             args.iter()
                 .map(|t| partial_subst(t, solved))

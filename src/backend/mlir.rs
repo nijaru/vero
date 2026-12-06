@@ -748,6 +748,9 @@ impl<'m, 'p> Function<'m, 'p> {
         // traversal witness is known to be infallible.
         if matches!(expected, Type::Result { ok, err } if **ok == ret && **err == Type::Never) {
             Some(self.sum(expected, VariantId::Ok, &[(0, value)]))
+        } else if matches!(&ret, Type::Result { ok, err } if **ok == *expected && **err == Type::Never)
+        {
+            Some(self.payload(&value, &ret, VariantId::Ok))
         } else {
             Some(value)
         }
