@@ -59,6 +59,9 @@ pub enum Type {
     Closure(Box<ClosureShape>),
     /// A compiler-internal address, used for captures and intrinsic projections.
     CaptureAddress,
+    Arena,
+    ArenaVal(Box<Type>),
+    List(Box<Type>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -241,6 +244,8 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(map(elem))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
+            Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
+            Self::List(elem) => Self::List(Box::new(map(elem))),
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
@@ -287,6 +292,8 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
+            Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
+            Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
             Self::Map { key, value } => Self::map(key.substitute(args), value.substitute(args)),
@@ -339,6 +346,8 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
+            Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
+            Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
             Self::Map { key, value } => {
@@ -390,6 +399,8 @@ impl Type {
             Self::Array { elem, .. }
             | Self::Span(elem)
             | Self::MutSpan(elem)
+            | Self::ArenaVal(elem)
+            | Self::List(elem)
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem) => elem.contains_param(idx),
@@ -416,6 +427,8 @@ impl Type {
             Self::Array { elem, .. }
             | Self::Span(elem)
             | Self::MutSpan(elem)
+            | Self::ArenaVal(elem)
+            | Self::List(elem)
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem) => elem.has_generic(),
@@ -457,6 +470,8 @@ impl Type {
             Self::Option(elem) => {
                 Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
+            Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
+            Self::List(elem) => Self::List(Box::new(normalize(elem))),
             Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
             Self::Result { ok, err } => Self::Result {
@@ -603,7 +618,7 @@ impl Type {
     ) -> bool {
         let carries = |ty: &Self| ty.view_carrier(program, env, abstract_leaf);
         match self.normalize(program, env) {
-            Self::Str | Self::Span(_) | Self::MutSpan(_) => true,
+            Self::Str | Self::Span(_) | Self::MutSpan(_) | Self::ArenaVal(_) => true,
             Self::Table(kind, _) => kind != TableKind::Owned,
             Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
@@ -728,6 +743,9 @@ impl Type {
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
             Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
+            Self::Arena => "Arena".into(),
+            Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
+            Self::List(elem) => format!("List[{}]", name(elem)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
             Self::NativeHasher => "<native hasher>".into(),
             Self::Range(elem) => format!("Range[{}]", name(elem)),
@@ -818,7 +836,10 @@ impl Type {
 
     pub(crate) fn element(&self) -> Option<&Self> {
         match self {
-            Self::Array { elem, .. } | Self::Span(elem) | Self::MutSpan(elem) => Some(elem),
+            Self::Array { elem, .. }
+            | Self::Span(elem)
+            | Self::MutSpan(elem)
+            | Self::List(elem) => Some(elem),
             _ => None,
         }
     }
@@ -827,6 +848,22 @@ impl Type {
         Self::Map {
             key: Box::new(key),
             value: Box::new(value),
+        }
+    }
+
+    pub(super) fn project_field(
+        &self,
+        program: &CheckedProgram,
+        env: &GenericParams,
+        index: usize,
+    ) -> Type {
+        match self.normalize(program, env) {
+            Self::ArenaVal(elem) => elem.project_field(program, env, index),
+            Self::Struct(id, args) => program.structs[id.0].fields[index]
+                .ty
+                .substitute_and_normalize(program, env, &args),
+            Self::Tuple(fields) => fields[index].clone(),
+            _ => unreachable!("checked field projection"),
         }
     }
 }
@@ -900,7 +937,7 @@ pub(crate) fn stable_traversal(
 ) -> Option<TraitRef> {
     let b = program.builtins;
     let item = match ty {
-        Type::Array { elem, .. }
+        Type::Array { elem, .. } | Type::List(elem)
             if [b.each_trait, b.each_mut_trait, b.each_take_trait].contains(&trait_id) =>
         {
             elem
@@ -982,7 +1019,12 @@ fn implements_trait_depth(
     {
         return kind == TableKind::Shared && target.args.is_empty();
     }
-    if target.args.is_empty() && !matches!(ty, Type::Map { .. } | Type::Table(..)) {
+    if target.args.is_empty()
+        && !matches!(
+            ty,
+            Type::Map { .. } | Type::Table(..) | Type::List(_) | Type::Arena | Type::ArenaVal(_)
+        )
+    {
         if target.trait_id == b.copy_trait {
             let builtin_copy = match &ty {
                 Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
@@ -1339,6 +1381,8 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         }
         (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::ArenaVal(a), Type::ArenaVal(b))
+        | (Type::List(a), Type::List(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_pattern(a, b, bindings),
         (
@@ -1435,6 +1479,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         Type::Array { elem, .. }
         | Type::Span(elem)
         | Type::MutSpan(elem)
+        | Type::ArenaVal(elem)
+        | Type::List(elem)
         | Type::Range(elem)
         | Type::Option(elem)
         | Type::Table(_, elem) => occurs(var, &elem, env),
@@ -1476,6 +1522,8 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         }
         (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::ArenaVal(a), Type::ArenaVal(b))
+        | (Type::List(a), Type::List(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_two(&a, &b, env),
         (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {

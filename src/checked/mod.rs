@@ -105,6 +105,9 @@ pub struct CheckedModule {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
+    Arena,
+    ArenaVal,
+    List,
     Map,
     Table(TableKind),
     Struct(StructId),
@@ -585,6 +588,8 @@ pub enum CallTarget {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Arena(ArenaOp),
+    List(ListOp),
     Map(MapOp, Option<MapDispatch>),
     Table(TableOp),
     Hash(HashPlan),
@@ -616,6 +621,22 @@ pub enum BuiltinOp {
         target: Type,
         fallible: bool,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArenaOp {
+    New,
+    Alloc,
+    TryAlloc,
+    Reset,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ListOp {
+    New,
+    Push,
+    TryPush,
+    Pop,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

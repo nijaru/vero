@@ -27,6 +27,8 @@ struct Loan {
     id: LoanId,
     backing: Footprint,
     exclusive: bool,
+    // Arena owners share a reclamation loan, not access to each other's payload.
+    lifetime_only: bool,
     span: (FileId, u32, u32),
     parents: BTreeSet<LoanId>,
 }
@@ -85,13 +87,14 @@ enum Event {
         span: Span,
         carry: bool,
         descriptor: bool,
+        lifetime_only: bool,
         loan: bool,
     },
     Assign {
         place: Footprint,
         value: Slot,
         span: Span,
-        compound: bool,
+        requires_live: bool,
         alias: bool,
     },
     BindProjection {
@@ -217,6 +220,7 @@ pub(super) fn check(
                             path: backing,
                         },
                         exclusive: false,
+                        lifetime_only: matches!(param.ty, Type::ArenaVal(_)),
                         span: span_key(param.span),
                         parents: BTreeSet::new(),
                     }),
@@ -558,7 +562,7 @@ impl<'a> Builder<'a> {
                         place: footprint,
                         value: Slot::Expr(value.id),
                         span: place.span,
-                        compound: op.is_some(),
+                        requires_live: op.is_some() || this.projects_arena_payload(place),
                         alias: this.locals[place.root.0].borrowed,
                     });
                 }),
@@ -855,6 +859,7 @@ impl<'a> Builder<'a> {
                     Type::Table(TableKind::Shared | TableKind::Exclusive, _)
                 ) || (column.is_none()
                     && matches!(expr.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str)),
+                lifetime_only: expr.ty == Type::Arena && acquisition == Acquisition::Read,
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
             });
@@ -885,7 +890,7 @@ impl<'a> Builder<'a> {
             if carry_backing
                 && !matches!(expr.ty, Type::Closure(_))
                 && (!expr.ty.may_carry_view(self.program, self.generics)
-                    || may_contain_array(self.program, self.generics, &expr.ty))
+                    || may_own_backing(self.program, self.generics, &expr.ty))
             {
                 let (file, start, end) = span_key(expr.span);
                 let inputs = if expr.ty.may_carry_view(self.program, self.generics) {
@@ -1461,6 +1466,26 @@ impl<'a> Builder<'a> {
             self.cleanup[depth].push(Cleanup::Argument(expr.id));
         }
     }
+
+    fn projects_arena_payload(&self, place: &CheckedPlace) -> bool {
+        let mut ty = self.locals[place.root.0]
+            .ty
+            .normalize(self.program, self.generics);
+        for part in &place.projections {
+            if matches!(ty, Type::ArenaVal(_)) {
+                return true;
+            }
+            ty = match part {
+                Projection::Field(i) => ty.project_field(self.program, self.generics, *i),
+                Projection::Index(_) => ty
+                    .element()
+                    .expect("checked index projection")
+                    .normalize(self.program, self.generics),
+                Projection::Column(_, col) => col.normalize(self.program, self.generics),
+            };
+        }
+        false
+    }
 }
 
 pub(super) fn partial_drop_move(span: Span) -> Diagnostic {
@@ -1527,6 +1552,8 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
                 VariantPayload::Tuple(fields) => fields.iter().any(|t| field(t, &args)),
                 VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, &args)),
             }),
+        Type::ArenaVal(elem) => component(&elem),
+        Type::Arena | Type::List(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
         Type::Array { elem, len } => len != 0 && component(&elem),
         Type::Option(elem) => component(&elem),
@@ -1595,12 +1622,12 @@ impl Event {
             Self::Assign {
                 place,
                 value,
-                compound,
+                requires_live,
                 alias,
                 ..
             } => {
                 let mut uses = vec![*value];
-                if *compound || *alias || !place.path.is_empty() {
+                if *requires_live || *alias || !place.path.is_empty() {
                     uses.push(Slot::Local(place.root));
                 }
                 uses
@@ -1835,6 +1862,7 @@ impl Analyzer<'_> {
                 span,
                 carry,
                 descriptor,
+                lifetime_only,
                 loan,
             } => {
                 let Slot::Expr(id) = out else { unreachable!() };
@@ -1860,7 +1888,11 @@ impl Analyzer<'_> {
                     if moving {
                         let mut ty = self.locals[place.root.0].ty.clone();
                         for part in &place.path {
-                            if may_have_custom_drop(self.program, self.generics, &ty) {
+                            if matches!(
+                                ty.normalize(self.program, self.generics),
+                                Type::ArenaVal(_)
+                            ) || may_have_custom_drop(self.program, self.generics, &ty)
+                            {
                                 return Err(partial_drop_move(*span));
                             }
                             ty = match (part, ty.normalize(self.program, self.generics)) {
@@ -1918,7 +1950,9 @@ impl Analyzer<'_> {
                     }
                     if moving {
                         for dep in &values {
-                            if let Some(loan) = &dep.loan {
+                            if let Some(loan) = &dep.loan
+                                && !loan.lifetime_only
+                            {
                                 let mut authority = loan.parents.clone();
                                 authority.insert(loan.id);
                                 self.conflict(node, state, &loan.backing, *span, true, &authority)?;
@@ -1934,6 +1968,7 @@ impl Analyzer<'_> {
                         .into_iter()
                         .map(|mut dependency| {
                             if let Some(parent) = &mut dependency.loan
+                                && !parent.lifetime_only
                                 && parent.id != id
                             {
                                 parent.parents.insert(parent.id);
@@ -1975,6 +2010,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: place.clone(),
                                 exclusive,
+                                lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents: BTreeSet::new(),
                             }),
@@ -1992,6 +2028,7 @@ impl Analyzer<'_> {
                                     id,
                                     backing,
                                     exclusive,
+                                    lifetime_only: *lifetime_only,
                                     span: span_key(*span),
                                     parents,
                                 }),
@@ -2007,6 +2044,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: actual,
                                 exclusive,
+                                lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents,
                             }),
@@ -2029,13 +2067,13 @@ impl Analyzer<'_> {
                 place,
                 value,
                 span,
-                compound,
+                requires_live,
                 alias,
             } => {
                 let slot = Slot::Local(place.root);
                 let dereference = dereferenced(state.values.get(&slot), &place.path);
                 if validate {
-                    if *compound
+                    if *requires_live
                         || !dereference.is_empty()
                         || place.path.iter().any(|part| matches!(part, Part::Index(_)))
                     {
@@ -2430,49 +2468,37 @@ fn alias_backing(origin: BackingOrigin, loan: &Loan, path: &[Part]) -> Footprint
     backing
 }
 
-fn may_contain_array(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> bool {
+fn may_own_backing(program: &CheckedProgram, generics: &GenericParams, ty: &Type) -> bool {
+    let owns = |ty: &Type| may_own_backing(program, generics, ty);
+    let field =
+        |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
     match ty {
-        Type::Array { .. } | Type::Param(_) | Type::AssocProj { .. } => true,
-        Type::Tuple(items) => items
+        Type::Array { .. }
+        | Type::List(_)
+        | Type::Arena
+        | Type::ArenaVal(_)
+        | Type::Param(_)
+        | Type::AssocProj { .. } => true,
+        Type::Tuple(items) => items.iter().any(owns),
+        Type::Option(inner) => owns(inner),
+        Type::Result { ok, err } => owns(ok) || owns(err),
+        Type::Struct(id, args) => program.structs[id.0]
+            .fields
             .iter()
-            .any(|item| may_contain_array(program, generics, item)),
-        Type::Option(inner) => may_contain_array(program, generics, inner),
-        Type::Result { ok, err } => {
-            may_contain_array(program, generics, ok) || may_contain_array(program, generics, err)
-        }
-        Type::Struct(id, args) => program.structs[id.0].fields.iter().any(|field| {
-            may_contain_array(
-                program,
-                generics,
-                &field.ty.substitute_and_normalize(program, generics, args),
-            )
-        }),
+            .any(|f| field(&f.ty, args)),
         Type::Enum(id, args) => {
             program.enums[id.0]
                 .variants
                 .iter()
                 .any(|variant| match &variant.payload {
                     VariantPayload::Unit => false,
-                    VariantPayload::Tuple(types) => types.iter().any(|item| {
-                        may_contain_array(
-                            program,
-                            generics,
-                            &item.substitute_and_normalize(program, generics, args),
-                        )
-                    }),
-                    VariantPayload::Record(fields) => fields.iter().any(|field| {
-                        may_contain_array(
-                            program,
-                            generics,
-                            &field.ty.substitute_and_normalize(program, generics, args),
-                        )
-                    }),
+                    VariantPayload::Tuple(types) => types.iter().any(|ty| field(ty, args)),
+                    VariantPayload::Record(fields) => fields.iter().any(|f| field(&f.ty, args)),
                 })
         }
         _ => false,
     }
 }
-
 fn span_key(span: Span) -> (FileId, u32, u32) {
     (span.file, span.start, span.end)
 }
@@ -2566,6 +2592,7 @@ fn dereferenced(deps: Option<&Dependencies>, path: &[Part]) -> Vec<(Footprint, B
             if dep.role == DependencyRole::Provenance
                 && starts_with(&path[..index], &dep.component)
                 && let Some(loan) = &dep.loan
+                && !loan.lifetime_only
             {
                 let mut authority = loan.parents.clone();
                 authority.insert(loan.id);

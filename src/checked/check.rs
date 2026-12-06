@@ -1036,6 +1036,9 @@ pub(super) struct Checker<'a> {
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
 }
+mod arena;
+mod container;
+mod list;
 mod map;
 mod table;
 impl Checker<'_> {
@@ -1478,6 +1481,8 @@ impl Checker<'_> {
             io_error_enum,
         };
         self.register_map();
+        self.register_arena();
+        self.register_list();
         self.register_search_defaults();
     }
 
@@ -1700,6 +1705,8 @@ impl Checker<'_> {
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
+            ["mem", "Arena"] => Some(Declaration::Arena),
+            ["mem", "ArenaVal"] => Some(Declaration::ArenaVal),
             ["mem", "AllocationError"] | ["AllocationError"] => {
                 Some(Declaration::Enum(b.allocation_error_enum))
             }
@@ -1718,6 +1725,7 @@ impl Checker<'_> {
         Some(match name {
             "Control" => Declaration::Enum(b.control_enum),
             "Map" => Declaration::Map,
+            "List" => Declaration::List,
             "Hasher" => Declaration::Trait(b.hasher_trait),
             "AllocationError" => Declaration::Enum(b.allocation_error_enum),
             "Each" => Declaration::Trait(b.each_trait),
@@ -1743,6 +1751,8 @@ impl Checker<'_> {
             "Order" => Some(Declaration::Trait(b.order_trait)),
             "Debug" => Some(Declaration::Trait(b.debug_trait)),
             "Drop" => Some(Declaration::Trait(b.drop_trait)),
+            "Arena" => Some(Declaration::Arena),
+            "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
             _ => self.resolve_collection(name),
         }
@@ -2228,6 +2238,32 @@ impl Checker<'_> {
                 if let Some(decl) = decl {
                     match decl {
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
+                        Declaration::Arena => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "Arena does not take type arguments"));
+                            }
+                            Type::Arena
+                        }
+                        Declaration::List | Declaration::ArenaVal => {
+                            let [elem] = self
+                                .resolve_type_args(args, env, span)?
+                                .try_into()
+                                .map_err(|_| {
+                                    invalid(span, format!("{} expects one type argument", end.name))
+                                })?;
+                            let list = matches!(decl, Declaration::List);
+                            self.check_region_item(
+                                if list { "List" } else { "Arena" },
+                                &elem,
+                                env,
+                                span,
+                            )?;
+                            if list {
+                                Type::List(Box::new(elem))
+                            } else {
+                                Type::ArenaVal(Box::new(elem))
+                            }
+                        }
                         Declaration::Map => {
                             let [key, value] = self
                                 .resolve_type_args(args, env, span)?
@@ -2456,6 +2492,19 @@ impl Checker<'_> {
                         self.check_table_row(&row, &env.generics, span)?;
                     }
                     (vec![*row], None)
+                }
+                Type::ArenaVal(ref elem) | Type::List(ref elem) => {
+                    self.check_region_item(
+                        if matches!(ty, Type::List(_)) {
+                            "List"
+                        } else {
+                            "Arena"
+                        },
+                        elem,
+                        env,
+                        span,
+                    )?;
+                    (vec![(**elem).clone()], None)
                 }
                 Type::Map { key, value } => {
                     if self.validate_bounds {

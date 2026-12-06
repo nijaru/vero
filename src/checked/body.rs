@@ -437,7 +437,9 @@ impl Body<'_, '_> {
     fn check_project_move(&self, expr: &CheckedExpr) -> Result<()> {
         let mut ancestor = expr;
         while let C::Project(base, _) = &ancestor.kind {
-            if ownership::may_have_custom_drop(self.program(), &self.env.generics, &base.ty) {
+            if matches!(base.ty, Type::ArenaVal(_))
+                || ownership::may_have_custom_drop(self.program(), &self.env.generics, &base.ty)
+            {
                 return Err(ownership::partial_drop_move(expr.span));
             }
             ancestor = base;
@@ -1672,12 +1674,13 @@ impl Body<'_, '_> {
                     writable = false;
                     *elem
                 }
-                (Projection::Index(_), Type::MutSpan(elem) | Type::Array { elem, .. }) => *elem,
-                (Projection::Field(i), Type::Struct(id, args)) => self.program().structs[id.0]
-                    .fields[*i]
-                    .ty
-                    .substitute_and_normalize(self.program(), &self.env.generics, &args),
-                (Projection::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                (
+                    Projection::Index(_),
+                    Type::MutSpan(elem) | Type::Array { elem, .. } | Type::List(elem),
+                ) => *elem,
+                (Projection::Field(i), ty) => {
+                    ty.project_field(self.program(), &self.env.generics, *i)
+                }
                 (Projection::Column(_, ty), Type::Table(..)) => {
                     writable &= matches!(ty, Type::MutSpan(_));
                     ty.clone()
@@ -1827,6 +1830,9 @@ impl Body<'_, '_> {
                     | Declaration::Enum(_)
                     | Declaration::Trait(_)
                     | Declaration::Map
+                    | Declaration::List
+                    | Declaration::Arena
+                    | Declaration::ArenaVal
                     | Declaration::Table(_)
             )
         };
@@ -1956,6 +1962,7 @@ impl Body<'_, '_> {
 
     fn field(&self, ty: &Type, name: &str, span: Span) -> Result<(usize, Type)> {
         match self.normalize(ty) {
+            Type::ArenaVal(elem) => self.field(&elem, name, span),
             Type::Struct(id, args) => {
                 let s = &self.program().structs[id.0];
                 let (index, field) = self.visible_field(&s.fields, s.span, name, span)?;
@@ -2516,17 +2523,9 @@ impl Body<'_, '_> {
         ) {
             let root = capture.root;
             let original = child.locals[root.0].clone();
-            let ty =
-                capture
-                    .fields
-                    .iter()
-                    .fold(original.ty, |ty, index| match child.normalize(&ty) {
-                        Type::Struct(id, args) => child.program().structs[id.0].fields[*index]
-                            .ty
-                            .substitute_and_normalize(child.program(), &child.env.generics, &args),
-                        Type::Tuple(types) => types[*index].clone(),
-                        _ => unreachable!("checked field capture"),
-                    });
+            let ty = capture.fields.iter().fold(original.ty, |ty, index| {
+                ty.project_field(child.program(), &child.env.generics, *index)
+            });
             if matches!(expected, Some(Type::FnPointer(_))) {
                 return Err(invalid(
                     site,
@@ -2798,7 +2797,10 @@ impl Body<'_, '_> {
                                 }
                                 Declaration::Struct(_)
                                 | Declaration::Enum(_)
-                                | Declaration::Map => {
+                                | Declaration::Map
+                                | Declaration::List
+                                | Declaration::Arena
+                                | Declaration::ArenaVal => {
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
                                         decl,
@@ -2816,10 +2818,16 @@ impl Body<'_, '_> {
                                             span,
                                         )?
                                     } else {
-                                        if matches!(decl, Declaration::Map) {
+                                        if matches!(
+                                            decl,
+                                            Declaration::Map
+                                                | Declaration::List
+                                                | Declaration::Arena
+                                                | Declaration::ArenaVal
+                                        ) {
                                             return Err(invalid(
                                                 span,
-                                                "Map has no such associated function",
+                                                "type has no such associated function",
                                             ));
                                         }
                                         let mut expr = self.construct_variant(
@@ -2942,7 +2950,9 @@ impl Body<'_, '_> {
             let matches_owner = match (decl, owner) {
                 (Declaration::Struct(a), Type::Struct(b, _)) => a == *b,
                 (Declaration::Enum(a), Type::Enum(b, _)) => a == *b,
-                (Declaration::Map, Type::Map { .. }) => {
+                (Declaration::Map, Type::Map { .. })
+                | (Declaration::List, Type::List(_))
+                | (Declaration::Arena, Type::Arena) => {
                     if f.params.first().is_some_and(|p| p.name == "self") {
                         continue;
                     }
@@ -2958,6 +2968,18 @@ impl Body<'_, '_> {
                 let target = match decl {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
+                    Declaration::Arena => {
+                        if !args.is_empty() {
+                            return Err(invalid(span, "Arena does not take type arguments"));
+                        }
+                        Type::Arena
+                    }
+                    Declaration::List => {
+                        let [elem] = args else {
+                            return Err(invalid(span, "List expects one type argument"));
+                        };
+                        Type::List(Box::new(elem.clone()))
+                    }
                     Declaration::Map => {
                         let [key, value] = args else {
                             return Err(invalid(span, "Map expects two type arguments"));
@@ -2991,7 +3013,9 @@ impl Body<'_, '_> {
             let Some(owner) = &f.inherent_on else {
                 continue;
             };
-            if matches!(owner, Type::Map { .. }) && f.params.is_empty() {
+            if matches!(owner, Type::Map { .. } | Type::List(_) | Type::Arena)
+                && f.params.first().is_none_or(|p| p.name != "self")
+            {
                 continue;
             }
             let mut bindings = vec![None; f.impl_generic_count];
@@ -3596,14 +3620,19 @@ impl Body<'_, '_> {
                     partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved)
             {
                 match (p.intent, &sub_p, &checked_arg.value.ty) {
-                    (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. })
-                        if elem == want =>
-                    {
+                    (
+                        ParamIntent::Read,
+                        Type::Span(want),
+                        Type::Array { elem, .. } | Type::List(elem),
+                    ) if elem == want => {
                         checked_arg.acquisition = Acquisition::Span;
                     }
-                    (ParamIntent::Mut, Type::MutSpan(want), Type::Array { elem, .. })
-                        if elem == want =>
-                    {
+                    (
+                        ParamIntent::Mut,
+                        Type::MutSpan(want),
+                        Type::Array { elem, .. } | Type::List(elem),
+                    ) if elem == want => {
+                        self.writable_expr(&checked_arg.value)?;
                         checked_arg.acquisition = Acquisition::MutSpan;
                     }
                     _ => {}
@@ -3802,13 +3831,13 @@ impl Body<'_, '_> {
         want: &Type,
     ) -> Result<()> {
         let coerced = match (intent, want, &arg.value.ty) {
-            (ParamIntent::Read, Type::Span(w), Type::Array { elem, .. })
+            (ParamIntent::Read, Type::Span(w), Type::Array { elem, .. } | Type::List(elem))
                 if self.normalize(elem) == self.normalize(w)
                     && arg.acquisition == Acquisition::Span =>
             {
                 true
             }
-            (ParamIntent::Mut, Type::MutSpan(w), Type::Array { elem, .. })
+            (ParamIntent::Mut, Type::MutSpan(w), Type::Array { elem, .. } | Type::List(elem))
                 if self.normalize(elem) == self.normalize(w)
                     && arg.acquisition == Acquisition::MutSpan =>
             {
@@ -3866,16 +3895,16 @@ impl Body<'_, '_> {
             return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
         }
         let coercion = match (intent, expected, &value.ty) {
-            (ParamIntent::Read, Some(Type::Span(want)), Type::Array { elem, .. })
-                if self.normalize(elem) == self.normalize(want) =>
-            {
-                Some(Acquisition::Span)
-            }
-            (ParamIntent::Mut, Some(Type::MutSpan(want)), Type::Array { elem, .. })
-                if self.normalize(elem) == self.normalize(want) =>
-            {
-                Some(Acquisition::MutSpan)
-            }
+            (
+                ParamIntent::Read,
+                Some(Type::Span(want)),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::Span),
+            (
+                ParamIntent::Mut,
+                Some(Type::MutSpan(want)),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::MutSpan),
             _ => None,
         };
         if coercion.is_none() {
@@ -4010,7 +4039,7 @@ impl Body<'_, '_> {
             "span"
                 if matches!(
                     base.ty,
-                    Type::Array { .. } | Type::Span(_) | Type::MutSpan(_)
+                    Type::Array { .. } | Type::Span(_) | Type::MutSpan(_) | Type::List(_)
                 ) =>
             {
                 (
@@ -4026,12 +4055,19 @@ impl Body<'_, '_> {
                 Acquisition::Span,
                 None,
             ),
-            "span_mut" if matches!(base.ty, Type::Array { .. } | Type::MutSpan(_)) => (
-                BuiltinOp::SpanMut,
-                Type::MutSpan(Box::new(elem.unwrap().clone())),
-                Acquisition::MutSpan,
-                None,
-            ),
+            "span_mut"
+                if matches!(
+                    base.ty,
+                    Type::Array { .. } | Type::MutSpan(_) | Type::List(_)
+                ) =>
+            {
+                (
+                    BuiltinOp::SpanMut,
+                    Type::MutSpan(Box::new(elem.unwrap().clone())),
+                    Acquisition::MutSpan,
+                    None,
+                )
+            }
             "as_bytes" if base.ty == Type::Str => (
                 BuiltinOp::AsBytes,
                 Type::Span(Box::new(Type::U8)),
@@ -4053,13 +4089,13 @@ impl Body<'_, '_> {
             "slice" | "try_slice" if sequence => {
                 let access = if matches!(base.ty, Type::MutSpan(_)) {
                     Acquisition::MutSpan
-                } else if matches!(base.ty, Type::Array { .. }) {
+                } else if matches!(base.ty, Type::Array { .. } | Type::List(_)) {
                     Acquisition::Span
                 } else {
                     Acquisition::Read
                 };
                 let ty = match &base.ty {
-                    Type::Array { elem, .. } => Type::Span(elem.clone()),
+                    Type::Array { elem, .. } | Type::List(elem) => Type::Span(elem.clone()),
                     ty => ty.clone(),
                 };
                 let fallible = name == "try_slice";
@@ -4071,8 +4107,11 @@ impl Body<'_, '_> {
                 (BuiltinOp::Slice { fallible }, ty, access, Some(&range))
             }
             "split_at" if elem.is_some() => {
-                let (ty, access) = if matches!(base.ty, Type::MutSpan(_)) {
-                    (base.ty.clone(), Acquisition::MutSpan)
+                let (ty, access) = if matches!(base.ty, Type::MutSpan(_) | Type::List(_)) {
+                    (
+                        Type::MutSpan(Box::new(elem.unwrap().clone())),
+                        Acquisition::MutSpan,
+                    )
                 } else {
                     (
                         Type::Span(Box::new(elem.unwrap().clone())),
@@ -4182,6 +4221,8 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
+        Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
+        Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),
         Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),
         Type::Option(elem) => Some(Type::Option(Box::new(partial_subst(elem, solved)?))),
         Type::Result { ok, err } => Some(Type::result(
@@ -4253,8 +4294,12 @@ fn unify_arg_with_coercion(
 ) {
     if !unify_pattern(param_ty, arg_ty, solved) {
         match (intent, param_ty, arg_ty) {
-            (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. })
-            | (ParamIntent::Mut, Type::MutSpan(want), Type::Array { elem, .. }) => {
+            (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. } | Type::List(elem))
+            | (
+                ParamIntent::Mut,
+                Type::MutSpan(want),
+                Type::Array { elem, .. } | Type::List(elem),
+            ) => {
                 unify_pattern(want, elem, solved);
             }
             _ => {}
@@ -4294,7 +4339,7 @@ fn projects_through_span(expr: &CheckedExpr) -> bool {
     let mut current = expr;
     while let C::Project(base, part) = &current.kind {
         if matches!(part, Projection::Index(_))
-            && matches!(base.ty, Type::Span(_) | Type::MutSpan(_))
+            && matches!(base.ty, Type::Span(_) | Type::MutSpan(_) | Type::List(_))
         {
             return true;
         }

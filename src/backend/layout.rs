@@ -4,6 +4,8 @@ use crate::checked::{CheckedProgram, TableKind, Type, VariantId, VariantPayload}
 
 pub(super) const UNIT: &str = "!llvm.struct<()>";
 pub(super) const VIEW: &str = "!llvm.struct<(ptr, i64)>";
+pub(super) const ARENA: &str = "!llvm.struct<(ptr)>";
+pub(super) const LIST: &str = "!llvm.struct<(ptr, i64, i64)>";
 pub(super) const MAP: &str = "!llvm.struct<(ptr, i64, i64)>";
 pub(super) const RANGE: &str = "!llvm.struct<(i64, i64, i1, i1)>";
 
@@ -64,6 +66,9 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::Str | Type::Span(_) | Type::MutSpan(_) => Layout::new(VIEW, 16, 8),
         Type::Map { .. } => Layout::new(MAP, 24, 8),
         Type::Table(kind, row) => table(*kind, row_fields(program, row).len()),
+        Type::Arena => Layout::new(ARENA, 8, 8),
+        Type::ArenaVal(_) => Layout::new("!llvm.ptr", 8, 8),
+        Type::List(_) => Layout::new(LIST, 24, 8),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {
             let elem = of(program, elem);

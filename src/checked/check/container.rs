@@ -1,0 +1,144 @@
+use super::*;
+
+impl Checker<'_> {
+    pub(super) fn allocation_refusal(&self, item: Type) -> Type {
+        Type::Tuple(vec![
+            Type::Enum(self.checked.builtins.allocation_error_enum, vec![]),
+            item,
+        ])
+    }
+
+    pub(super) fn check_region_item(
+        &self,
+        name: &str,
+        elem: &Type,
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if elem.may_carry_view(&self.checked, &env.generics) {
+            return Err(Diagnostic::invalid(
+                "V1006",
+                format!("{name} cannot store a dependent view or a type that may carry one"),
+            )
+            .at(span));
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn register_container_intrinsic(
+        &mut self,
+        name: &str,
+        owner: Type,
+        generic: Option<&str>,
+        inputs: Vec<(&str, ParamIntent, Type)>,
+        return_ty: Type,
+        result_header_err: Option<Type>,
+        from_params: Vec<usize>,
+        op: BuiltinOp,
+    ) {
+        let span = builtin_span();
+        let mut expr = |ty, acquisition, kind| {
+            let id = ExprId(self.next_expr);
+            self.next_expr += 1;
+            CheckedExpr {
+                id,
+                span,
+                ty,
+                origins: OriginSet::new(),
+                loans: vec![],
+                acquisition,
+                kind,
+            }
+        };
+        let params: Vec<_> = inputs
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, intent, ty))| CheckedParam {
+                local: LocalId(i),
+                name: name.into(),
+                intent,
+                ty,
+                span,
+            })
+            .collect();
+        let args = params
+            .iter()
+            .map(|p| {
+                let acquisition = match p.intent {
+                    ParamIntent::Read => Acquisition::Read,
+                    ParamIntent::Mut => Acquisition::Mut,
+                    ParamIntent::Take => Acquisition::Move,
+                };
+                CheckedArgument {
+                    parameter: p.local.0,
+                    acquisition,
+                    value: expr(
+                        p.ty.clone(),
+                        Some(acquisition),
+                        CheckedExprKind::Place(CheckedPlace {
+                            root: p.local,
+                            projections: vec![],
+                            ty: p.ty.clone(),
+                            span,
+                        }),
+                    ),
+                }
+            })
+            .collect();
+        let ty = match &result_header_err {
+            Some(err) => Type::result(return_ty.clone(), err.clone()),
+            None => return_ty.clone(),
+        };
+        let tail = expr(
+            ty.clone(),
+            None,
+            CheckedExprKind::Call(CallTarget::Builtin(op), args),
+        );
+        self.checked.functions.push(CheckedFunction {
+            name: name.into(),
+            impl_generic_count: usize::from(matches!(owner, Type::List(_))),
+            inherent_on: Some(owner),
+            impl_trait: None,
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams {
+                params: generic
+                    .into_iter()
+                    .map(|name| GenericParam {
+                        name: name.into(),
+                        bounds: vec![],
+                        implicit: false,
+                    })
+                    .collect(),
+                predicates: vec![],
+            },
+            locals: params
+                .iter()
+                .map(|p| CheckedLocal {
+                    name: p.name.clone(),
+                    ty: p.ty.clone(),
+                    mutable: p.intent == ParamIntent::Mut,
+                    borrowed: false,
+                    span,
+                })
+                .collect(),
+            params,
+            accessor: None,
+            return_ty,
+            result_header_err,
+            from_params,
+            body: CheckedBlock {
+                span,
+                statements: vec![],
+                tail: Some(Box::new(tail)),
+                ty,
+                cleanup: vec![],
+                exit: Some(Exit::Return),
+            },
+            may_suspend: false,
+            once_captures: vec![],
+            span,
+        });
+    }
+}

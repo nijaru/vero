@@ -1,5 +1,3 @@
-//! Native toolchain lifecycle for MLIR produced by checked-program lowering.
-
 mod layout;
 #[cfg(test)]
 mod map_tests;
@@ -566,3 +564,6 @@ pub fn test(
     }
     Ok(u8::from(failed + trapped != 0))
 }
+
+#[cfg(test)]
+mod container_tests;

@@ -4,9 +4,10 @@ use crate::checked::{
 };
 
 impl<'p> Function<'_, 'p> {
-    fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
+    pub(super) fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
         match expr.ty {
             Type::Array { len, .. } => self.array_view(expr, len),
+            Type::List(_) => self.list_view(expr),
             _ => self.expr(expr),
         }
     }
@@ -20,6 +21,8 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            Arena(op) => return self.arena_operation(*op, args, ty, span),
+            List(op) => return self.list_operation(*op, args, ty, span),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Table(op) => return self.table_operation(*op, args, ty, span),
             _ => {}
@@ -27,7 +30,7 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Map(..) | Table(_) => unreachable!(),
+            Arena(_) | List(_) | Map(..) | Table(_) => unreachable!(),
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
@@ -57,7 +60,7 @@ impl<'p> Function<'_, 'p> {
                     self.address(receiver)?;
                     self.int("i64", len)
                 } else {
-                    let view = self.expr(receiver)?;
+                    let view = self.sequence(receiver)?;
                     self.extract(&view, 1, "i64")
                 };
                 if matches!(operation, IsEmpty) {
@@ -158,7 +161,8 @@ impl<'p> Function<'_, 'p> {
         ty: &Type,
     ) -> Option<Value> {
         let mut sequence = None;
-        let mut owned_array = None;
+        let mut owner = None;
+        let mut owned_list = None;
         let mut callback = None;
         for arg in args {
             if arg.parameter == 0 {
@@ -166,7 +170,7 @@ impl<'p> Function<'_, 'p> {
                     let ptr = if intent == ParamIntent::Take {
                         let value = self.expr(&arg.value)?;
                         let ptr = self.spill(&value);
-                        owned_array = self.own_temporary(&ptr, &arg.value.ty);
+                        owner = self.own_temporary(&ptr, &arg.value.ty);
                         ptr
                     } else if arg.acquisition == Acquisition::Copy {
                         let value = self.expr(&arg.value)?;
@@ -176,7 +180,16 @@ impl<'p> Function<'_, 'p> {
                     };
                     (ptr, self.int("i64", len))
                 } else {
-                    let view = self.expr(&arg.value)?;
+                    let view =
+                        if intent == ParamIntent::Take && matches!(arg.value.ty, Type::List(_)) {
+                            let list = self.expr(&arg.value)?;
+                            let ptr = self.spill(&list);
+                            owner = self.own_temporary(&ptr, &arg.value.ty);
+                            owned_list = Some(list.clone());
+                            list
+                        } else {
+                            self.sequence(&arg.value)?
+                        };
                     self.view_parts(&view)
                 });
             } else {
@@ -189,7 +202,7 @@ impl<'p> Function<'_, 'p> {
         }
         let (base, len) = sequence.unwrap();
         let callback = callback.unwrap();
-        self.relinquish(owned_array);
+        self.relinquish(owner);
         let source = &args.iter().find(|arg| arg.parameter == 0).unwrap().value;
         let visitor = &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
         let item = source.ty.element().unwrap();
@@ -249,6 +262,9 @@ impl<'p> Function<'_, 'p> {
             }
             this.begin(advance);
         });
+        if let Some(list) = owned_list {
+            self.free_list(&list, item);
+        }
         let unit = self.unit();
         Some(if matches!(ty, Type::Result { .. }) {
             self.sum(ty, VariantId::Ok, &[(0, unit)])

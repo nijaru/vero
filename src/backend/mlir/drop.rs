@@ -22,7 +22,11 @@ impl Module<'_> {
         }
         let needs_drop = self.drop_hooks.contains_key(ty)
             || match ty {
-                Type::Map { .. } | Type::Table(TableKind::Owned, _) => true,
+                Type::Map { .. }
+                | Type::Table(TableKind::Owned, _)
+                | Type::List(_)
+                | Type::Arena => true,
+                Type::ArenaVal(elem) => self.drop_id(elem).is_some(),
                 Type::Struct(id, _) => self.program.structs[id.0]
                     .fields
                     .iter()
@@ -66,6 +70,9 @@ impl Module<'_> {
             match &ty {
                 Type::Map { key, value } => emit.drop_map(&arg, key, value),
                 Type::Table(TableKind::Owned, row) => emit.drop_table(&arg, &ty, row),
+                Type::Arena => emit.drop_arena(&arg),
+                Type::ArenaVal(elem) => emit.drop_arena_value(&arg, elem),
+                Type::List(elem) => emit.drop_list(&arg, elem),
                 Type::Struct(..) | Type::Tuple(_) => {
                     let count = match &ty {
                         Type::Struct(id, _) => emit.module.program.structs[id.0].fields.len(),

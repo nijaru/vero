@@ -305,6 +305,17 @@ fn declaration(
                 "signature": format!("pub struct {name}[T]"),
                 "view": kind != TableKind::Owned, "copy": kind == TableKind::Shared, "fields": []})
         }
+        Declaration::Arena | Declaration::ArenaVal | Declaration::List => {
+            let generic = if matches!(decl, Declaration::Arena) {
+                ""
+            } else {
+                "[T]"
+            };
+            let view = matches!(decl, Declaration::ArenaVal);
+            json!({"kind": "struct", "name": name, "public": true,
+                "signature": format!("pub struct {name}{generic}"),
+                "view": view, "copy": false, "fields": []})
+        }
         Declaration::Map => {
             let constructor = program
                 .functions

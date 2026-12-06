@@ -1,6 +1,6 @@
 // Linked into native Vero output. Generated calls pass live buffers of the stated length.
 
-use std::alloc::{Layout, alloc_zeroed, dealloc};
+use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use std::io::Write;
 
 #[unsafe(no_mangle)]
@@ -19,6 +19,71 @@ pub unsafe extern "C" fn __vero_dealloc(ptr: *mut u8, size: usize, align: usize)
     if !ptr.is_null() {
         unsafe { dealloc(ptr, Layout::from_size_align_unchecked(size, align)) };
     }
+}
+
+struct ArenaHeader {
+    capacity: usize,
+    pos: usize,
+}
+
+fn arena_layout(capacity: usize) -> Option<(Layout, usize)> {
+    let region = Layout::from_size_align(capacity, 8).ok()?;
+    Layout::new::<ArenaHeader>().extend(region).ok()
+}
+
+fn arena_trap(message: &str) -> ! {
+    let file = b"<arena>";
+    unsafe { __vero_trap(message.as_ptr(), message.len(), file.as_ptr(), file.len(), 0, 0) }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_arena_new(capacity: i64) -> *mut ArenaHeader {
+    let Ok(capacity) = usize::try_from(capacity) else {
+        arena_trap("negative arena capacity");
+    };
+    let Some((layout, _)) = arena_layout(capacity) else {
+        arena_trap("Arena allocation refused");
+    };
+    let header = unsafe { alloc(layout).cast::<ArenaHeader>() };
+    if header.is_null() {
+        arena_trap("Arena allocation refused");
+    }
+    unsafe { header.write(ArenaHeader { capacity, pos: 0 }) };
+    header
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_arena_alloc(header: *mut ArenaHeader, size: usize, align: usize) -> *mut u8 {
+    let h = unsafe { &mut *header };
+    let offset = arena_layout(h.capacity).unwrap().1;
+    let base = unsafe { header.cast::<u8>().add(offset) };
+    let attempt = || {
+        if !align.is_power_of_two() {
+            return None;
+        }
+        let address = (base.addr()).checked_add(h.pos)?;
+        let padding = address.wrapping_neg() & (align - 1);
+        let start = h.pos.checked_add(padding)?;
+        let end = start.checked_add(size)?;
+        (end <= h.capacity).then_some((start, end))
+    };
+    let Some((start, end)) = attempt() else {
+        return std::ptr::null_mut();
+    };
+    h.pos = end;
+    unsafe { base.add(start) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_arena_reset(header: *mut ArenaHeader) {
+    unsafe { (*header).pos = 0 };
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_arena_free(header: *mut ArenaHeader) {
+    let capacity = unsafe { (*header).capacity };
+    let (layout, _) = arena_layout(capacity).unwrap();
+    unsafe { dealloc(header.cast(), layout) };
 }
 
 #[unsafe(no_mangle)]

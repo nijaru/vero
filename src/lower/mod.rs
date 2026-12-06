@@ -146,6 +146,8 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::Span(elem)
             | Type::MutSpan(elem)
             | Type::Table(_, elem)
+            | Type::ArenaVal(elem)
+            | Type::List(elem)
             | Type::Range(elem)
             | Type::Option(elem) => pending.push(elem),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
@@ -240,7 +242,7 @@ impl Specializer<'_> {
             Type::FnPointer(signature) => {
                 Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
             }
-            Type::CaptureAddress | Type::NativeHasher => ty.clone(),
+            Type::CaptureAddress | Type::NativeHasher | Type::Arena => ty.clone(),
             Type::Callable(_) => {
                 unreachable!("abstract callable must specialize to a checked shape")
             }
@@ -269,6 +271,8 @@ impl Specializer<'_> {
             Type::Span(elem) => Type::Span(Box::new(self.mono_type(elem))),
             Type::MutSpan(elem) => Type::MutSpan(Box::new(self.mono_type(elem))),
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
+            Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
+            Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
             Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),

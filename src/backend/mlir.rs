@@ -1,9 +1,11 @@
 //! Textual LLVM-dialect lowering. Source lookup is limited to trap locations.
 
+mod arena;
 mod builtins;
 mod debug;
 mod drop;
 mod hash;
+mod list;
 mod map;
 mod numeric;
 mod table;
@@ -49,6 +51,7 @@ pub(super) fn lower(
         oversized: Cell::new(false),
         alloc_zeroed: false,
         table_zst: false,
+        arena_runtime: false,
     };
     for (index, function) in program.functions.iter().enumerate() {
         if function.accessor.is_some() {
@@ -101,6 +104,15 @@ pub(super) fn lower(
   llvm.func @__vero_debug_finish(!llvm.ptr, i32)
 "#,
     );
+    if module.arena_runtime {
+        text.push_str(
+            r#"  llvm.func @__vero_arena_new(i64) -> !llvm.ptr
+  llvm.func @__vero_arena_alloc(!llvm.ptr, i64, i64) -> !llvm.ptr
+  llvm.func @__vero_arena_reset(!llvm.ptr)
+  llvm.func @__vero_arena_free(!llvm.ptr)
+"#,
+        );
+    }
     if module.alloc_zeroed {
         text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
     }
@@ -139,6 +151,7 @@ struct Module<'p> {
     oversized: Cell<bool>,
     alloc_zeroed: bool,
     table_zst: bool,
+    arena_runtime: bool,
 }
 
 #[derive(Clone)]
@@ -222,6 +235,8 @@ fn indirect(param: &CheckedParam) -> bool {
                     | Type::Result { .. }
                     | Type::Map { .. }
                     | Type::Table(crate::checked::TableKind::Owned, _)
+                    | Type::List(_)
+                    | Type::Arena
             ))
 }
 
@@ -691,6 +706,12 @@ impl<'m, 'p> Function<'m, 'p> {
         projection: &'p Projection,
         span: Span,
     ) -> Option<(Value, &'p Type)> {
+        let (ptr, ty) = match ty {
+            Type::ArenaVal(elem) if matches!(projection, Projection::Field(_)) => {
+                (self.load(&ptr, "!llvm.ptr"), elem.as_ref())
+            }
+            _ => (ptr, ty),
+        };
         match projection {
             Projection::Field(index) => {
                 let ptr = self.gep(&ptr, &self.ty(ty), &format!("0, {index}"), "");
@@ -704,6 +725,11 @@ impl<'m, 'p> Function<'m, 'p> {
                 let index = self.expr(index)?;
                 let (ptr, len, elem) = match ty {
                     Type::Array { elem, len } => (ptr, self.int("i64", len), elem.as_ref()),
+                    Type::List(elem) => {
+                        let list = self.load(&ptr, layout::LIST);
+                        let (ptr, len) = self.view_parts(&list);
+                        (ptr, len, elem.as_ref())
+                    }
                     Type::Span(elem) | Type::MutSpan(elem) => {
                         let view = self.load(&ptr, VIEW);
                         let (ptr, len) = self.view_parts(&view);
@@ -734,8 +760,8 @@ impl<'m, 'p> Function<'m, 'p> {
         let mut owners = Vec::new();
         for arg in args {
             let value = match (&arg.value.ty, arg.acquisition) {
-                (Type::Array { len, .. }, Acquisition::Span | Acquisition::MutSpan) => {
-                    let view = self.array_view(&arg.value, *len)?;
+                (Type::Array { .. } | Type::List(_), Acquisition::Span | Acquisition::MutSpan) => {
+                    let view = self.sequence(&arg.value)?;
                     if params[arg.parameter].intent == ParamIntent::Mut {
                         self.spill(&view)
                     } else {
