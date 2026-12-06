@@ -1,0 +1,500 @@
+use super::*;
+use ParamIntent::{Mut, Read};
+
+pub(super) fn io_declaration(name: &str, b: Builtins) -> Option<Declaration> {
+    Some(match name {
+        "File" => Declaration::File,
+        "IoError" => Declaration::Enum(b.io_error_enum),
+        "Write" => Declaration::Trait(b.write_trait),
+        "Output" => Declaration::Trait(b.output_trait),
+        "ProgressWrite" => Declaration::Trait(b.progress_write_trait),
+        "ProgressError" => Declaration::Enum(b.progress_error_enum),
+        "write_all_progress" => Declaration::Function(b.write_all_progress),
+        _ => return None,
+    })
+}
+
+fn trait_ref(trait_id: TraitId) -> TraitRef {
+    TraitRef {
+        trait_id,
+        args: vec![],
+    }
+}
+
+fn error_projection(trait_id: TraitId) -> Type {
+    Type::AssocProj {
+        base: Box::new(Type::Param(0)),
+        trait_ref: trait_ref(trait_id),
+        assoc: "Error".into(),
+    }
+}
+
+fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
+    spec.iter()
+        .enumerate()
+        .map(|(i, (name, intent, ty))| CheckedParam {
+            local: LocalId(i),
+            name: (*name).into(),
+            intent: *intent,
+            ty: ty.clone(),
+            span: builtin_span(),
+        })
+        .collect()
+}
+
+fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
+    GenericParams {
+        params: vec![GenericParam {
+            name: name.into(),
+            bounds,
+            implicit: false,
+        }],
+        predicates: vec![],
+    }
+}
+
+impl Checker<'_> {
+    pub(super) fn register_io_error(&mut self) -> EnumId {
+        use IoErrorTag::*;
+        let id = EnumId(self.checked.enums.len());
+        let tags = [
+            Argument,
+            Open,
+            Read,
+            TooLarge,
+            Write,
+            Cancelled,
+            InvalidPath,
+            Close,
+        ];
+        self.checked.enums.push(CheckedEnum {
+            name: "IoError".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: false,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: tags
+                .into_iter()
+                .enumerate()
+                .map(|(index, tag)| {
+                    assert_eq!(index, tag as usize);
+                    CheckedVariant {
+                        name: format!("{tag:?}"),
+                        payload: VariantPayload::Unit,
+                    }
+                })
+                .collect(),
+            span: builtin_span(),
+        });
+        id
+    }
+
+    pub(super) fn check_io_error_binding(
+        &self,
+        id: TraitId,
+        name: &str,
+        ty: &Type,
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        let b = self.checked.builtins;
+        if name == "Error"
+            && [b.write_trait, b.progress_write_trait].contains(&id)
+            && ty.may_carry_view(&self.checked, &env.generics)
+        {
+            return Err(invalid(
+                span,
+                "writer Error must be an independent storage-eligible type",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn register_io(&mut self) {
+        let span = builtin_span();
+        let b = self.checked.builtins;
+        let io_error = Type::Enum(b.io_error_enum, vec![]);
+        let bytes = Type::Span(Box::new(Type::U8));
+        let mut_bytes = Type::MutSpan(Box::new(Type::U8));
+        use Type::{File, FileLines};
+        let file_receiver = [("self", Mut, File)];
+        let cursor_receiver = [("self", Mut, FileLines)];
+
+        let output_trait = TraitId(self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Output".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            supertraits: vec![trait_ref(b.write_trait)],
+            defaults: vec![],
+            assoc_types: vec![],
+            methods: vec![CheckedTraitMethod {
+                name: "flush".into(),
+                generics: GenericParams::default(),
+                params: params(&[("self", Mut, Type::Param(0))]),
+                return_ty: Type::Void,
+                result_header_err: Some(error_projection(b.write_trait)),
+                from_params: vec![],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+        self.checked.builtins.output_trait = output_trait;
+
+        let progress_error_enum = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "ProgressError".into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: false,
+            is_clone: false,
+            is_equal: false,
+            is_order: false,
+            is_debug: true,
+            generics: binder("E", vec![]),
+            variants: vec![
+                CheckedVariant {
+                    name: "NoProgress".into(),
+                    payload: VariantPayload::Unit,
+                },
+                CheckedVariant {
+                    name: "Write".into(),
+                    payload: VariantPayload::Tuple(vec![Type::Param(0)]),
+                },
+            ],
+            span,
+        });
+        self.checked.builtins.progress_error_enum = progress_error_enum;
+
+        let stream = TraitRef {
+            trait_id: b.each_stream_trait,
+            args: vec![Type::Str, io_error.clone()],
+        };
+        let opaque = OpaqueId(self.checked.opaques.len());
+        self.checked.opaques.push(CheckedOpaque {
+            bounds: vec![stream.clone()],
+            callable: None,
+            dependent: true,
+            hidden: Some(FileLines),
+            span,
+        });
+        let opaque_lines = Type::Opaque(opaque, vec![]);
+
+        for (name, op) in [("open", IoOp::Open), ("create", IoOp::Create)] {
+            self.io_primitive(
+                name,
+                op,
+                Some(File),
+                &[("path", Read, Type::Str)],
+                File,
+                Some(io_error.clone()),
+                false,
+            );
+        }
+        self.io_primitive(
+            "close",
+            IoOp::Close,
+            Some(File),
+            &file_receiver,
+            Type::Void,
+            Some(io_error.clone()),
+            false,
+        );
+        self.io_primitive(
+            "read_into",
+            IoOp::Read,
+            Some(File),
+            &[("self", Mut, File), ("buffer", Mut, mut_bytes)],
+            Type::Int,
+            Some(io_error.clone()),
+            false,
+        );
+        self.io_primitive(
+            "lines",
+            IoOp::Lines,
+            Some(File),
+            &file_receiver,
+            opaque_lines,
+            None,
+            true,
+        );
+        let next = self.io_primitive(
+            "next_line",
+            IoOp::NextLine,
+            Some(FileLines),
+            &cursor_receiver,
+            Type::Option(Box::new(Type::Str)),
+            Some(io_error.clone()),
+            true,
+        );
+        self.checked.functions[next.0].is_pub = false;
+
+        let write = self.io_primitive(
+            "write_all",
+            IoOp::Write,
+            None,
+            &[("self", Mut, File), ("input", Read, bytes.clone())],
+            Type::Void,
+            Some(io_error.clone()),
+            false,
+        );
+        self.io_impl(
+            File,
+            trait_ref(b.write_trait),
+            vec![("Error".into(), io_error.clone())],
+            write,
+        );
+        let flush = self.io_primitive(
+            "flush",
+            IoOp::Flush,
+            None,
+            &file_receiver,
+            Type::Void,
+            Some(io_error.clone()),
+            false,
+        );
+        self.io_impl(File, trait_ref(output_trait), vec![], flush);
+        let drop_file = self.io_primitive(
+            "drop",
+            IoOp::DropFile,
+            None,
+            &file_receiver,
+            Type::Void,
+            None,
+            false,
+        );
+        self.io_impl(File, trait_ref(b.drop_trait), vec![], drop_file);
+        let drop_lines = self.io_primitive(
+            "drop",
+            IoOp::DropLines,
+            None,
+            &cursor_receiver,
+            Type::Void,
+            None,
+            false,
+        );
+        self.io_impl(FileLines, trait_ref(b.drop_trait), vec![], drop_lines);
+
+        let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
+            .ty
+            .substitute(&[FileLines, Type::Str, io_error.clone()]);
+        let mut each = io_function(
+            "each_stream",
+            params(&[("self", Mut, FileLines), ("visit", Read, visit)]),
+            Type::Void,
+            Some(io_error),
+        );
+        self.check_io_body(
+            &mut each,
+            r#"
+            fn body() {
+                loop {
+                    let Some(line) = self.next_line()? else { return }
+                    match visit(line) {
+                        .Stop => return,
+                        .More => (),
+                    }
+                }
+            }
+        "#,
+        );
+        let each_id = self.push_io_function(each);
+        self.io_impl(FileLines, stream, vec![], each_id);
+
+        let progress = b.progress_write_trait;
+        let progress_err = Type::Enum(progress_error_enum, vec![error_projection(progress)]);
+        let mut all = io_function(
+            "write_all_progress",
+            params(&[("w", Mut, Type::Param(0)), ("bytes", Read, bytes)]),
+            Type::Int,
+            Some(Type::Tuple(vec![progress_err, Type::Int])),
+        );
+        all.generics = binder("W", vec![trait_ref(progress)]);
+        // Use the ordinary span view and trait dispatch, checked once against W's bound.
+        self.check_io_body(
+            &mut all,
+            r#"
+            fn body() {
+                var accepted = 0
+                while accepted < bytes.len() {
+                    let remaining = bytes.slice(accepted..)
+                    let (count, outcome) = w.write_some(remaining)
+                    assert(count >= 0 and count <= remaining.len())
+                    accepted += count
+                    match take outcome {
+                        Err(err) => fail (.Write(err), accepted),
+                        Ok(()) => {
+                            if count == 0 { fail (.NoProgress, accepted) }
+                        },
+                    }
+                }
+                accepted
+            }
+        "#,
+        );
+        self.checked.builtins.write_all_progress = self.push_io_function(all);
+    }
+
+    fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {
+        let parsed =
+            crate::syntax::parse(source, builtin_span().file).expect("parse builtin IO body");
+        let DeclKind::Function(decl) = &parsed.declarations[0].kind else {
+            unreachable!()
+        };
+        (f.locals, f.body) = body::check(
+            self,
+            f.generics.clone(),
+            None,
+            None,
+            &f.params,
+            &f.from_params,
+            f.return_ty.clone(),
+            f.result_header_err.clone(),
+            None,
+            decl.body.as_ref().unwrap(),
+        )
+        .unwrap_or_else(|err| panic!("invalid builtin {}: {err:?}", f.name));
+    }
+
+    fn push_io_function(&mut self, f: CheckedFunction) -> FnId {
+        let id = FnId(self.checked.functions.len());
+        self.checked.functions.push(f);
+        id
+    }
+
+    fn io_impl(
+        &mut self,
+        target_ty: Type,
+        trait_ref: TraitRef,
+        assoc_bindings: Vec<(String, Type)>,
+        method: FnId,
+    ) {
+        let f = &mut self.checked.functions[method.0];
+        f.impl_trait = Some(ImplId(self.checked.impls.len()));
+        self.checked.impls.push(CheckedImpl {
+            generics: GenericParams::default(),
+            trait_ref,
+            target_ty,
+            assoc_bindings,
+            methods: vec![(f.name.clone(), method)],
+            span: builtin_span(),
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn io_primitive(
+        &mut self,
+        name: &str,
+        op: IoOp,
+        owner: Option<Type>,
+        parameters: &[(&str, ParamIntent, Type)],
+        ret: Type,
+        err: Option<Type>,
+        from_self: bool,
+    ) -> FnId {
+        let span = builtin_span();
+        let mut f = io_function(name, params(parameters), ret, err);
+        f.inherent_on = owner;
+        if from_self {
+            f.from_params.push(0);
+        }
+        let mut expr = |ty, acquisition, kind| {
+            let id = ExprId(self.next_expr);
+            self.next_expr += 1;
+            CheckedExpr {
+                id,
+                span,
+                ty,
+                origins: OriginSet::new(),
+                loans: vec![],
+                acquisition,
+                kind,
+            }
+        };
+        let args = f
+            .params
+            .iter()
+            .map(|p| {
+                let acquisition = if p.intent == Mut {
+                    Acquisition::Mut
+                } else {
+                    Acquisition::Read
+                };
+                CheckedArgument {
+                    parameter: p.local.0,
+                    acquisition,
+                    value: expr(
+                        p.ty.clone(),
+                        Some(acquisition),
+                        CheckedExprKind::Place(CheckedPlace {
+                            root: p.local,
+                            projections: vec![],
+                            ty: p.ty.clone(),
+                            span,
+                        }),
+                    ),
+                }
+            })
+            .collect();
+        let ty = f.call_type();
+        let call = expr(
+            ty.clone(),
+            None,
+            CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Io(op)), args),
+        );
+        f.locals = f
+            .params
+            .iter()
+            .map(|p| CheckedLocal {
+                name: p.name.clone(),
+                ty: p.ty.clone(),
+                mutable: p.intent == Mut,
+                borrowed: false,
+                span,
+            })
+            .collect();
+        f.body = CheckedBlock {
+            tail: Some(Box::new(call)),
+            ty,
+            exit: Some(Exit::Return),
+            ..empty_block(span)
+        };
+        self.push_io_function(f)
+    }
+}
+
+fn io_function(
+    name: &str,
+    params: Vec<CheckedParam>,
+    return_ty: Type,
+    result_header_err: Option<Type>,
+) -> CheckedFunction {
+    let span = builtin_span();
+    CheckedFunction {
+        name: name.into(),
+        inherent_on: None,
+        impl_trait: None,
+        impl_generic_count: 0,
+        is_pub: true,
+        is_builtin: true,
+        generics: GenericParams::default(),
+        params,
+        accessor: None,
+        return_ty,
+        result_header_err,
+        from_params: vec![],
+        locals: vec![],
+        body: empty_block(span),
+        may_suspend: false,
+        once_captures: vec![],
+        span,
+    }
+}

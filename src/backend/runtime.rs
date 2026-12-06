@@ -218,3 +218,218 @@ pub unsafe extern "C" fn __vero_debug_finish(out: *mut Vec<u8>, test: i32) {
         unsafe { __vero_write_stderr(out.as_ptr(), out.len()) };
     }
 }
+
+mod file_io {
+    use std::ffi::{OsStr, c_int};
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::mem::ManuallyDrop;
+    use std::os::fd::{FromRawFd, IntoRawFd, RawFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::slice;
+
+    unsafe extern "C" {
+        fn close(fd: c_int) -> c_int;
+    }
+
+    // A File slot owns a descriptor: 0 is closed, +(fd+1) is readable,
+    // -(fd+1) is writable. C helpers return 0 on success, 1 on I/O failure
+    // (or 2 for invalid path on open). Out parameters are valid on success only.
+    fn retry<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        loop {
+            match call() {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => return result,
+            }
+        }
+    }
+
+    fn fd(handle: i64) -> RawFd {
+        (handle.abs() - 1) as RawFd
+    }
+
+    // SAFETY: the caller must keep the nonzero handle open for the operation.
+    unsafe fn borrow_file(handle: i64) -> ManuallyDrop<File> {
+        ManuallyDrop::new(unsafe { File::from_raw_fd(fd(handle)) })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_open(
+        path: *const u8,
+        len: usize,
+        create: i32,
+        out: &mut i64,
+    ) -> i32 {
+        if len == 0 {
+            return 2;
+        }
+        let bytes = unsafe { slice::from_raw_parts(path, len) };
+        if bytes.contains(&0) {
+            return 2;
+        }
+        let path = OsStr::from_bytes(bytes);
+        let file = retry(|| {
+            if create == 0 {
+                File::open(path)
+            } else {
+                File::create(path)
+            }
+        });
+        match file {
+            Ok(file) => {
+                let encoded = i64::from(file.into_raw_fd()) + 1;
+                *out = if create == 0 { encoded } else { -encoded };
+                0
+            }
+            Err(_) => 1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_read(
+        handle: i64,
+        buf: *mut u8,
+        len: usize,
+        out: &mut i64,
+    ) -> i32 {
+        if handle <= 0 {
+            return 1;
+        }
+        if len == 0 {
+            *out = 0;
+            return 0;
+        }
+        let mut file = unsafe { borrow_file(handle) };
+        let buf = unsafe { slice::from_raw_parts_mut(buf, len) };
+        match retry(|| file.read(buf)) {
+            Ok(n) => {
+                *out = n as i64;
+                0
+            }
+            Err(_) => 1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_write(handle: i64, buf: *const u8, len: usize) -> i32 {
+        if handle >= 0 {
+            return 1;
+        }
+        if len == 0 {
+            return 0;
+        }
+        let mut file = unsafe { borrow_file(handle) };
+        let buf = unsafe { slice::from_raw_parts(buf, len) };
+        // Write::write_all retries EINTR and advances past each accepted prefix.
+        i32::from(file.write_all(buf).is_err())
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_file_flush(handle: i64) -> i32 {
+        // Unbuffered output, no durability guarantee.
+        i32::from(handle >= 0)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_close(handle: &mut i64) -> i32 {
+        let handle = std::mem::take(handle);
+        // Never retry close: the kernel may already have released the fd, and
+        // a retry could close a descriptor now owned by a different operation.
+        i32::from(handle != 0 && unsafe { close(fd(handle)) } != 0)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_drop(handle: &mut i64) {
+        let _ = unsafe { __vero_file_close(handle) };
+    }
+
+    fn line_text(bytes: &[u8]) -> io::Result<&str> {
+        std::str::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+    }
+
+    const REFILL: usize = 4096;
+
+    struct LineCursor {
+        // Borrowed descriptor, protected by the language's `from self` loan.
+        handle: i64,
+        bytes: Vec<u8>,
+        start: usize,
+        eof: bool,
+    }
+
+    impl LineCursor {
+        fn next_line(&mut self) -> io::Result<Option<&str>> {
+            if self.handle <= 0 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let mut scan = self.start;
+            loop {
+                if let Some(i) = self.bytes[scan..].iter().position(|&b| b == b'\n') {
+                    let newline = scan + i;
+                    let start = self.start;
+                    self.start = newline + 1;
+                    let line = &self.bytes[start..newline];
+                    return Ok(Some(line_text(line.strip_suffix(b"\r").unwrap_or(line))?));
+                }
+                if self.eof {
+                    if self.start == self.bytes.len() {
+                        return Ok(None);
+                    }
+                    let start = self.start;
+                    self.start = self.bytes.len();
+                    return Ok(Some(line_text(&self.bytes[start..])?));
+                }
+
+                // Only compact when refilling, and only scan newly read bytes
+                // afterwards. A long line grows geometrically without rescanning.
+                if self.start != 0 {
+                    self.bytes.copy_within(self.start.., 0);
+                    self.bytes.truncate(self.bytes.len() - self.start);
+                    self.start = 0;
+                }
+                scan = self.bytes.len();
+                self.bytes.resize(scan + REFILL, 0);
+                let mut file = unsafe { borrow_file(self.handle) };
+                let result = retry(|| file.read(&mut self.bytes[scan..]));
+                self.bytes
+                    .truncate(scan + result.as_ref().copied().unwrap_or(0));
+                self.eof = result? == 0;
+            }
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_file_lines(handle: i64) -> *mut LineCursor {
+        Box::into_raw(Box::new(LineCursor {
+            handle,
+            bytes: Vec::new(),
+            start: 0,
+            eof: false,
+        }))
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_lines_next(
+        cursor: &mut LineCursor,
+        ptr: &mut *const u8,
+        len: &mut i64,
+    ) -> i32 {
+        match cursor.next_line() {
+            Ok(Some(line)) => {
+                *ptr = line.as_ptr();
+                *len = line.len() as i64;
+                0
+            }
+            Ok(None) => {
+                *len = -1;
+                0
+            }
+            Err(_) => 1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_lines_drop(cursor: *mut LineCursor) {
+        drop(unsafe { Box::from_raw(cursor) });
+    }
+}

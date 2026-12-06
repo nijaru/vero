@@ -75,6 +75,9 @@ pub struct Builtins {
     pub each_take_trait: TraitId,
     pub ordering_enum: EnumId,
     pub io_error_enum: EnumId,
+    pub output_trait: TraitId,
+    pub progress_error_enum: EnumId,
+    pub write_all_progress: FnId,
 }
 
 #[derive(Debug, Default)]
@@ -106,6 +109,7 @@ pub struct CheckedModule {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
+    File,
     Arena,
     ArenaVal,
     List,
@@ -604,8 +608,36 @@ pub enum PoolOp {
     Remove,
 }
 
+/// Discriminants shared by the checked IoError definition and native lowering.
+#[derive(Clone, Copy, Debug)]
+pub enum IoErrorTag {
+    Argument,
+    Open,
+    Read,
+    TooLarge,
+    Write,
+    Cancelled,
+    InvalidPath,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IoOp {
+    Open,
+    Create,
+    Read,
+    Write,
+    Flush,
+    Close,
+    DropFile,
+    Lines,
+    NextLine,
+    DropLines,
+}
+
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Io(IoOp),
     Arena(ArenaOp),
     List(ListOp),
     Map(MapOp, Option<MapDispatch>),

@@ -5,6 +5,7 @@ mod builtins;
 mod debug;
 mod drop;
 mod hash;
+mod io;
 mod list;
 mod map;
 mod numeric;
@@ -54,6 +55,7 @@ pub(super) fn lower(
         table_zst: false,
         arena_runtime: false,
         uses_pool_identity: false,
+        io_runtime: false,
     };
     for (index, function) in program.functions.iter().enumerate() {
         if function.accessor.is_some() {
@@ -118,6 +120,9 @@ pub(super) fn lower(
     if module.alloc_zeroed {
         text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
     }
+    if module.io_runtime {
+        text.push_str(io::DECLARATIONS);
+    }
     if module.uses_pool_identity {
         text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
     }
@@ -158,6 +163,7 @@ struct Module<'p> {
     table_zst: bool,
     arena_runtime: bool,
     uses_pool_identity: bool,
+    io_runtime: bool,
 }
 
 #[derive(Clone)]

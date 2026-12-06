@@ -245,6 +245,12 @@ impl Specializer<'_> {
                 Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
             }
             Type::CaptureAddress | Type::NativeHasher | Type::Arena => ty.clone(),
+            Type::File | Type::FileLines => {
+                if !self.drop_hooks.contains_key(ty) {
+                    self.register_drop_hook(ty.clone(), ty.clone());
+                }
+                ty.clone()
+            }
             Type::Callable(_) => {
                 unreachable!("abstract callable must specialize to a checked shape")
             }

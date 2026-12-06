@@ -69,6 +69,7 @@ impl Module<'_> {
             }
             // The hook can replace its receiver, including changing an enum's tag.
             match &ty {
+                Type::File | Type::FileLines => {} // The hook owns all cleanup.
                 Type::Map { key, value } => emit.drop_map(&arg, key, value),
                 Type::Table(TableKind::Owned, row) => emit.drop_table(&arg, &ty, row),
                 Type::Pool(PoolKind::Pool, elem) => emit.drop_pool(&arg, elem),

@@ -300,6 +300,8 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::File => json!({"kind": "struct", "name": name, "public": true,
+            "signature": format!("pub struct {name}"), "view": false, "copy": false, "fields": []}),
         Declaration::Table(kind) => {
             json!({"kind": "struct", "name": name, "public": true,
                 "signature": format!("pub struct {name}[T]"),

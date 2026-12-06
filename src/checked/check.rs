@@ -63,6 +63,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         pending_tables: Vec::new(),
     };
     checker.register_builtins();
+    checker.register_io();
 
     let mut tests = Vec::new();
     let mut functions: Vec<PendingFn<'_>> = Vec::new();
@@ -672,6 +673,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     ));
                 }
                 let bound_ty = checker.ty_in(value_ast, &mut assoc_env)?;
+                checker.check_io_error_binding(
+                    trait_id,
+                    name,
+                    &bound_ty,
+                    &assoc_env,
+                    member.span,
+                )?;
                 assoc_bindings.push((name.clone(), bound_ty));
             }
         }
@@ -1038,6 +1046,7 @@ pub(super) struct Checker<'a> {
 }
 mod arena;
 mod container;
+mod io;
 mod list;
 mod map;
 mod pool;
@@ -1087,29 +1096,7 @@ impl Checker<'_> {
             span,
         });
 
-        let io_error_enum = EnumId(self.checked.enums.len());
-        self.checked.enums.push(CheckedEnum {
-            name: "IoError".into(),
-            is_pub: true,
-            is_builtin: true,
-            is_hash: false,
-            is_copy: true,
-            is_clone: true,
-            is_equal: true,
-            is_order: false,
-            is_debug: true,
-            generics: GenericParams::default(),
-            variants: vec![
-                unit_variant("Argument"),
-                unit_variant("Open"),
-                unit_variant("Read"),
-                unit_variant("TooLarge"),
-                unit_variant("Write"),
-                unit_variant("Cancelled"),
-                unit_variant("InvalidPath"),
-            ],
-            span,
-        });
+        let io_error_enum = self.register_io_error();
 
         // Built-in traits: Copy, Clone, Equal, Order, Debug, Drop, Write, ProgressWrite
         let copy_trait = TraitId(self.checked.traits.len());
@@ -1482,6 +1469,7 @@ impl Checker<'_> {
             each_take_trait,
             ordering_enum,
             io_error_enum,
+            ..Builtins::default()
         };
         self.register_map();
         self.register_pool();
@@ -1702,9 +1690,7 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
         match parts.as_slice() {
-            ["io", "IoError"] => Some(Declaration::Enum(b.io_error_enum)),
-            ["io", "Write"] => Some(Declaration::Trait(b.write_trait)),
-            ["io", "ProgressWrite"] => Some(Declaration::Trait(b.progress_write_trait)),
+            ["io", name] => io::io_declaration(name, b),
             ["collections", name] => self.resolve_collection(name),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
@@ -2268,6 +2254,12 @@ impl Checker<'_> {
                             } else {
                                 Type::ArenaVal(Box::new(elem))
                             }
+                        }
+                        Declaration::File => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "File does not take type arguments"));
+                            }
+                            Type::File
                         }
                         Declaration::Pool(kind) => {
                             let ty = pool::pool_type(
@@ -3822,6 +3814,7 @@ impl Checker<'_> {
                 }
                 Binding::Standard(path) if path.as_slice() == ["io"] => {
                     push(b.write_trait);
+                    push(b.output_trait);
                     push(b.progress_write_trait);
                 }
                 _ => {}

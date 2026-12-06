@@ -21,6 +21,7 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            Io(op) => return self.io_operation(*op, args, ty),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             List(op) => return self.list_operation(*op, args, ty, span),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
@@ -31,7 +32,7 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) => unreachable!(),
+            Io(_) | Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) => unreachable!(),
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),

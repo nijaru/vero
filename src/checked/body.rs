@@ -1844,6 +1844,7 @@ impl Body<'_, '_> {
                     | Declaration::List
                     | Declaration::Arena
                     | Declaration::ArenaVal
+                    | Declaration::File
                     | Declaration::Table(_)
                     | Declaration::Pool(_)
             )
@@ -2760,9 +2761,17 @@ impl Body<'_, '_> {
         };
 
         let binding = self.lookup(inner_callee)?;
-        let (ty, kind) = match binding {
-            Some(Binding::Declaration(id)) => {
-                let Declaration::Function(id) = self.checker.declarations[&id] else {
+        let declaration = match &binding {
+            Some(Binding::Declaration(id)) => Some(self.checker.declarations[id]),
+            Some(Binding::Standard(path)) => self
+                .checker
+                .resolve_standard(path)
+                .filter(|decl| matches!(decl, Declaration::Function(_))),
+            _ => None,
+        };
+        let (ty, kind) = match declaration {
+            Some(decl) => {
+                let Declaration::Function(id) = decl else {
                     return Err(invalid(callee.span, "declaration is not a function"));
                 };
                 self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
@@ -2815,6 +2824,7 @@ impl Body<'_, '_> {
                                 | Declaration::List
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
+                                | Declaration::File
                                 | Declaration::Pool(_) => {
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
@@ -2839,6 +2849,7 @@ impl Body<'_, '_> {
                                                 | Declaration::List
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
+                                                | Declaration::File
                                                 | Declaration::Pool(_)
                                         ) {
                                             return Err(invalid(
@@ -2969,6 +2980,7 @@ impl Body<'_, '_> {
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
                 | (Declaration::Arena, Type::Arena)
+                | (Declaration::File, Type::File)
                 | (Declaration::Pool(PoolKind::Pool), Type::Pool(PoolKind::Pool, _)) => {
                     if f.params.first().is_some_and(|p| p.name == "self") {
                         continue;
@@ -2986,6 +2998,12 @@ impl Body<'_, '_> {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
                     Declaration::Pool(kind) => super::pool::pool_type(kind, args.to_vec(), span)?,
+                    Declaration::File => {
+                        if !args.is_empty() {
+                            return Err(invalid(span, "File does not take type arguments"));
+                        }
+                        Type::File
+                    }
                     Declaration::Arena => {
                         if !args.is_empty() {
                             return Err(invalid(span, "Arena does not take type arguments"));
@@ -3025,7 +3043,7 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
         for (idx, f) in self.program().functions.iter().enumerate() {
-            if f.name != name {
+            if f.name != name || (f.is_builtin && !f.is_pub && f.span.file != span.file) {
                 continue;
             }
             let Some(owner) = &f.inherent_on else {
@@ -3033,7 +3051,11 @@ impl Body<'_, '_> {
             };
             if matches!(
                 owner,
-                Type::Map { .. } | Type::List(_) | Type::Arena | Type::Pool(PoolKind::Pool, _)
+                Type::Map { .. }
+                    | Type::List(_)
+                    | Type::Arena
+                    | Type::File
+                    | Type::Pool(PoolKind::Pool, _)
             ) && f.params.first().is_none_or(|p| p.name != "self")
             {
                 continue;
@@ -3062,7 +3084,10 @@ impl Body<'_, '_> {
                     continue;
                 }
             }
-            if !f.is_pub && self.checker.module(f.span.file) != self.checker.module(span.file) {
+            if !f.is_pub
+                && f.span.file != span.file
+                && self.checker.module(f.span.file) != self.checker.module(span.file)
+            {
                 return Err(invalid(span, format!("method {name} is private")));
             }
             return Ok(Some((FnId(idx), bindings)));

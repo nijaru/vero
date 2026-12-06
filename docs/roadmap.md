@@ -184,9 +184,12 @@ those routes are available.
   [request-arena specimen](specimens/request-arena/main.vro) (including its
   early-reset rejection control) across `check`, `run`, and `build`.
 - Slices 1, 2 (Gates 1 and 2), and 3 (`Arena`/`ArenaVal`, `List`, `Pool`/`Id`,
-  `Table`, and `request-arena`) are qualified natively on macOS arm64. Slice 4
-  (hosted tasks, regional footprints, Gate 3, `File.lines()`, and the full
-  streaming processor) is ahead.
+  `Table`, and `request-arena`) are qualified natively on macOS arm64.
+- Slice 4's [file I/O regressions](../tests/io.rs) qualify synchronous
+  `File` operations, affine cleanup, opaque `File.lines()` with the
+  cross-module Gate 1 `measure` helper, and exact `write_all_progress`
+  counts on macOS arm64. Hosted tasks, regional footprints, Gate 3,
+  `Bytes`/`read_file`, and the full streaming processor remain ahead.
 
 ### Tooling and incremental builds
 

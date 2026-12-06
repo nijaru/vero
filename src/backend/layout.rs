@@ -54,14 +54,16 @@ pub(super) fn product(fields: impl IntoIterator<Item = Layout>) -> Layout {
 pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
     match ty {
         Type::Void | Type::Never => Layout::new(UNIT, 0, 1),
-        Type::FnPointer(_) | Type::CaptureAddress => Layout::new("!llvm.ptr", 8, 8),
+        Type::FnPointer(_) | Type::CaptureAddress | Type::FileLines => {
+            Layout::new("!llvm.ptr", 8, 8)
+        }
         Type::Bool => Layout::new("i1", 1, 1),
         Type::I8 | Type::U8 => Layout::new("i8", 1, 1),
         Type::I16 | Type::U16 => Layout::new("i16", 2, 2),
         Type::I32 | Type::U32 | Type::Pool(PoolKind::Id, _) => Layout::new("i32", 4, 4),
         Type::Pool(PoolKind::PoolView, _) => Layout::new("!llvm.ptr", 8, 8),
         Type::Pool(PoolKind::Pool, _) => Layout::new(POOL, 24, 8),
-        Type::Int | Type::UInt | Type::I64 | Type::U64 | Type::NativeHasher => {
+        Type::Int | Type::UInt | Type::I64 | Type::U64 | Type::NativeHasher | Type::File => {
             Layout::new("i64", 8, 8)
         }
         Type::F32 => Layout::new("f32", 4, 4),

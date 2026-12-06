@@ -23,6 +23,9 @@ pub enum Type {
     F32,
     F64,
     Str,
+    File,
+    /// Hidden backing type of `File.lines()`.
+    FileLines,
     Array {
         elem: Box<Type>,
         len: u64,
@@ -629,8 +632,20 @@ impl Type {
             | Self::Span(_)
             | Self::MutSpan(_)
             | Self::ArenaVal(_)
+            | Self::FileLines
             | Self::Pool(PoolKind::PoolView, _) => true,
             Self::Table(kind, _) => kind != TableKind::Owned,
+            Self::AssocProj {
+                trait_ref, assoc, ..
+            } if assoc == "Error"
+                && [
+                    program.builtins.write_trait,
+                    program.builtins.progress_write_trait,
+                ]
+                .contains(&trait_ref.trait_id) =>
+            {
+                false
+            }
             Self::Param(_) | Self::AssocProj { .. } => abstract_leaf,
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
             Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
@@ -755,6 +770,8 @@ impl Type {
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
             Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
             Self::Arena => "Arena".into(),
+            Self::File => "File".into(),
+            Self::FileLines => "<file line cursor>".into(),
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
@@ -1055,7 +1072,13 @@ fn implements_trait_depth(
     if target.args.is_empty()
         && !matches!(
             ty,
-            Type::Map { .. } | Type::Table(..) | Type::List(_) | Type::Arena | Type::ArenaVal(_)
+            Type::File
+                | Type::FileLines
+                | Type::Map { .. }
+                | Type::Table(..)
+                | Type::List(_)
+                | Type::Arena
+                | Type::ArenaVal(_)
         )
     {
         if target.trait_id == b.copy_trait {
