@@ -917,4 +917,15 @@ fn main() {
     assert_eq!(fields.len(), 2);
     assert_eq!(fields[0]["name"], "len");
     assert_eq!(fields[1]["name"], "tag");
+
+    // Unresolved lowercase calls must report unresolved callable, not a variant mismatch.
+    put(
+        tmp.path(),
+        "src/main.vro",
+        "fn main() {\n    unknown_helper(42)\n}\n",
+    );
+    let err = vero(tmp.path(), "check", &["--message-format", "json"]);
+    assert!(!err.status.success());
+    let diag: Value = serde_json::from_slice(&err.stderr).unwrap();
+    assert_eq!(diag["message"], "unresolved callable", "{diag}");
 }

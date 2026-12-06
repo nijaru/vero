@@ -3021,7 +3021,16 @@ impl Body<'_, '_> {
                     {
                         self.builtin(name, &positional()?, expected, span)?
                     }
-                    E::Case(_) | E::Name(_) if binding.is_none() => {
+                    E::Case(_) => {
+                        let mut expr =
+                            self.construct_variant(inner_callee, positional()?, expected)?;
+                        expr.span = span;
+                        return Ok(expr);
+                    }
+                    E::Name(name)
+                        if binding.is_none()
+                            && matches!(name.as_str(), "Some" | "None" | "Ok" | "Err") =>
+                    {
                         let mut expr =
                             self.construct_variant(inner_callee, positional()?, expected)?;
                         expr.span = span;

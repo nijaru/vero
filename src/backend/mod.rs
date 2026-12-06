@@ -11,7 +11,7 @@ mod table_tests;
 
 use crate::checked::CheckedProgram;
 use crate::diag::{DiagClass, Diagnostic, Result as DiagnosticResult, SourceMap};
-use crate::util::{TempDir, base64_encode};
+use crate::util::{TempDir, base64_encode, sha256_hex16};
 use serde::Serialize;
 use std::ffi::OsString;
 use std::fs;
@@ -19,8 +19,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::Instant;
 
+enum RuntimeDir {
+    Cached(PathBuf),
+    Temp(TempDir),
+}
+
+impl RuntimeDir {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Cached(path) => path,
+            Self::Temp(dir) => dir.path(),
+        }
+    }
+}
+
 pub struct Runtime {
-    directory: TempDir,
+    directory: RuntimeDir,
     tools: Tools,
     triple: String,
     data_layout: String,
@@ -36,6 +50,21 @@ impl Runtime {
     }
 }
 
+fn load_cached_runtime(cache_dir: &Path) -> Option<(String, String, String)> {
+    let meta = fs::read_to_string(cache_dir.join("meta.txt")).ok()?;
+    if !cache_dir.join("libvero_runtime.a").is_file()
+        || !cache_dir.join("vero_runtime.ll").is_file()
+    {
+        return None;
+    }
+    let mut lines = meta.lines();
+    let triple = lines.next()?.to_owned();
+    let data_layout = lines.next()?.to_owned();
+    let native_libraries = lines.next()?.to_owned();
+    validate_native_target(&triple, std::env::consts::OS, std::env::consts::ARCH).ok()?;
+    Some((triple, data_layout, native_libraries))
+}
+
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     if !cfg!(all(
         target_pointer_width = "64",
@@ -44,20 +73,52 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     )) {
         return Err("native output requires macOS or Linux on AArch64 or x86-64".into());
     }
-    let directory = TempDir::new(&std::env::temp_dir())
-        .map_err(|error| format!("cannot create runtime staging directory: {error}"))?;
+    let sched_source = include_str!("runtime_sched.rs");
+    let sync_source = include_str!("runtime_sync.rs");
+    let rustc_bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let rustc_version = Command::new(&rustc_bin)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| o.stdout)
+        .unwrap_or_default();
+    let mut hash_input = Vec::with_capacity(
+        rustc_version.len() + source.len() + sched_source.len() + sync_source.len() + 32,
+    );
+    hash_input.extend_from_slice(&rustc_version);
+    hash_input.push(0);
+    hash_input.extend_from_slice(source.as_bytes());
+    hash_input.push(0);
+    hash_input.extend_from_slice(sched_source.as_bytes());
+    hash_input.push(0);
+    hash_input.extend_from_slice(sync_source.as_bytes());
+    let cache_root = std::env::temp_dir().join("vero-runtime-cache");
+    let cache_dir = cache_root.join(format!("v1-{}", sha256_hex16(&hash_input)));
+    if let Some((triple, data_layout, native_libraries)) = load_cached_runtime(&cache_dir) {
+        return Ok(Runtime {
+            directory: RuntimeDir::Cached(cache_dir),
+            tools: Tools::discover()?,
+            triple,
+            data_layout,
+            native_libraries,
+        });
+    }
+
+    let _ = fs::create_dir_all(&cache_root);
+    let fallback_temp = std::env::temp_dir();
+    let directory = TempDir::new(if cache_root.is_dir() {
+        &cache_root
+    } else {
+        &fallback_temp
+    })
+    .map_err(|error| format!("cannot create runtime staging directory: {error}"))?;
     let runtime_source = directory.path().join("runtime.rs");
     let runtime_ir = directory.path().join("vero_runtime.ll");
     write(&runtime_source, source)?;
-    write(
-        &directory.path().join("runtime_sched.rs"),
-        include_str!("runtime_sched.rs"),
-    )?;
-    write(
-        &directory.path().join("runtime_sync.rs"),
-        include_str!("runtime_sync.rs"),
-    )?;
-    let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    write(&directory.path().join("runtime_sched.rs"), sched_source)?;
+    write(&directory.path().join("runtime_sync.rs"), sync_source)?;
+    let mut rustc = Command::new(&rustc_bin);
     let runtime = rustc
         .args([
             "--edition=2024",
@@ -92,8 +153,17 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     let triple = llvm_header(&runtime_text, "target triple")?;
     validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
+    let meta = format!("{triple}\n{data_layout}\n{native_libraries}\n");
+    let _ = write(&directory.path().join("meta.txt"), &meta);
+    let stored = if fs::rename(directory.path(), &cache_dir).is_ok()
+        || load_cached_runtime(&cache_dir).is_some()
+    {
+        RuntimeDir::Cached(cache_dir)
+    } else {
+        RuntimeDir::Temp(directory)
+    };
     Ok(Runtime {
-        directory,
+        directory: stored,
         tools: tools?,
         triple: triple.into(),
         data_layout: data_layout.into(),

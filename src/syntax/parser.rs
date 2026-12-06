@@ -654,11 +654,7 @@ impl<'a> Parser<'a> {
     }
 
     fn function(&mut self, flavor: FunctionFlavor, scope: DeclScope) -> Result<Function> {
-        let name = if scope != DeclScope::Module && self.eat("from") {
-            "from".into()
-        } else {
-            self.name()?
-        };
+        let name = self.name()?;
         let generics = self.generics()?;
         self.newline();
         self.expect("(")?;
@@ -1191,10 +1187,6 @@ impl<'a> Parser<'a> {
                             }) => {
                                 self.bump();
                                 digits.clone()
-                            }
-                            Kind::Keyword("from") => {
-                                self.bump();
-                                "from".into()
                             }
                             _ => self.name()?,
                         };

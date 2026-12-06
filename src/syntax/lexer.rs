@@ -58,7 +58,6 @@ const KEYWORDS: &[&str] = &[
     "false",
     "fn",
     "for",
-    "from",
     "if",
     "impl",
     "implements",

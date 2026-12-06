@@ -768,3 +768,28 @@ fn wildcard_exports_relative_paths_and_cycles() {
     assert_eq!(failure.class, DiagClass::InvalidSource);
     assert!(failure.message.contains("alias cycle"));
 }
+
+#[test]
+fn contextual_from_works_as_identifier_and_dependency() {
+    let source = r#"
+struct Edge {
+    from: int,
+    to: int,
+}
+
+fn slice_from(bytes: Span[u8], from: int, to: int) -> Span[u8] from bytes {
+    bytes.slice(from..to)
+}
+
+fn echo(from: Str) -> Str from from {
+    from
+}
+
+fn main() {
+    let from = Edge { from: 1, to: 2 }
+    assert(from.from == 1 and from.to == 2)
+}
+"#;
+    let parsed = vero::syntax::parse(source, FileId(0)).unwrap();
+    assert_eq!(parsed.declarations.len(), 4);
+}
