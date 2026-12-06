@@ -37,14 +37,22 @@ impl Runtime {
 }
 
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
-    if !cfg!(all(unix, target_pointer_width = "64")) {
-        return Err("native output requires a 64-bit Unix runtime".into());
+    if !cfg!(all(
+        target_pointer_width = "64",
+        any(target_os = "macos", target_os = "linux"),
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+    )) {
+        return Err("native output requires macOS or Linux on AArch64 or x86-64".into());
     }
     let directory = TempDir::new(&std::env::temp_dir())
         .map_err(|error| format!("cannot create runtime staging directory: {error}"))?;
     let runtime_source = directory.path().join("runtime.rs");
     let runtime_ir = directory.path().join("vero_runtime.ll");
     write(&runtime_source, source)?;
+    write(
+        &directory.path().join("runtime_sched.rs"),
+        include_str!("runtime_sched.rs"),
+    )?;
     let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
     let runtime = rustc
         .args([

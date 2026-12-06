@@ -1,3 +1,5 @@
+#[path = "check/scope.rs"]
+pub(super) mod scope;
 #[path = "body/table.rs"]
 mod table;
 #[path = "body/traversal.rs"]
@@ -86,6 +88,7 @@ pub(super) fn check(
         exit,
         &BTreeMap::new(),
         &[],
+        None,
     )?;
     Ok((body.locals, block))
 }
@@ -395,6 +398,9 @@ impl Body<'_, '_> {
     }
 
     fn own(&self, mut expr: CheckedExpr) -> Result<CheckedExpr> {
+        if expr.ty == Type::Scope {
+            return Err(invalid(expr.span, "a Scope registrar may only be borrowed"));
+        }
         if is_scoped_callable(&expr.ty) {
             return Err(Diagnostic::invalid(
                 "V1005",
@@ -586,11 +592,14 @@ impl Body<'_, '_> {
                     let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
-                    if matches!(&pattern.kind, P::Wildcard) && is_fallible_traversal(&value) {
-                        return Err(invalid(
-                            value.span,
-                            "fallible traversal result must be used",
-                        ));
+                    if matches!(&pattern.kind, P::Wildcard) {
+                        scope::check_discard(&value)?;
+                        if is_fallible_traversal(&value) {
+                            return Err(invalid(
+                                value.span,
+                                "fallible traversal result must be used",
+                            ));
+                        }
                     }
                     let otherwise = otherwise
                         .as_ref()
@@ -648,6 +657,7 @@ impl Body<'_, '_> {
                 }
                 StmtKind::Expression(expr) => {
                     let expr = self.value(expr, None)?;
+                    scope::check_discard(&expr)?;
                     if is_fallible_traversal(&expr) {
                         return Err(invalid(expr.span, "fallible traversal result must be used"));
                     }
@@ -700,6 +710,11 @@ impl Body<'_, '_> {
     ) -> Result<CheckedExpr> {
         let span = expr.span;
         let (ty, kind) = match &expr.kind {
+            E::Scope {
+                name,
+                options,
+                body,
+            } => self.scope_block(name.as_deref(), options, body, expected, span)?,
             E::Literal(lit) => {
                 let (ty, constant) = literal(lit, expected, false, span)?;
                 (ty, C::Literal(constant))
@@ -738,6 +753,7 @@ impl Body<'_, '_> {
                     result.as_ref(),
                     body,
                     expected,
+                    None,
                     None,
                 );
             }
@@ -2390,15 +2406,20 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         expected: Option<&Type>,
         parameter_hint: Option<&[(ParamIntent, Type)]>,
+        task_registrar: Option<LocalId>,
     ) -> Result<CheckedExpr> {
         let hint = expected.and_then(callable_signature);
         let parameter_hint = hint.map(|sig| sig.params.as_slice()).or(parameter_hint);
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
-        let mode = match mode {
-            Some("once" | "own once") => CallableMode::Once,
-            Some("mut" | "own mut") => CallableMode::Mut,
-            None | Some("own") => CallableMode::Serial,
-            _ => return Err(unsupported(span, "closure mode")),
+        let mode = if task_registrar.is_some() {
+            CallableMode::Once
+        } else {
+            match mode {
+                Some("once" | "own once") => CallableMode::Once,
+                Some("mut" | "own mut") => CallableMode::Mut,
+                None | Some("own") => CallableMode::Serial,
+                _ => return Err(unsupported(span, "closure mode")),
+            }
         };
         if parameter_hint.is_some_and(|params| params.len() != parameters.len()) {
             return Err(invalid(
@@ -2490,6 +2511,7 @@ impl Body<'_, '_> {
             err,
             mode,
             owned,
+            task_registrar,
         )
     }
 
@@ -2505,7 +2527,9 @@ impl Body<'_, '_> {
         err: Option<Type>,
         mode: CallableMode,
         owned: bool,
+        task_registrar: Option<LocalId>,
     ) -> Result<CheckedExpr> {
+        let task = task_registrar.is_some();
         let child = self;
         let outer_count = child.outer_count.unwrap();
         let pending: BTreeSet<_> = child
@@ -2513,7 +2537,7 @@ impl Body<'_, '_> {
             .iter()
             .flat_map(|v| v.pending.iter().map(|p| p.slot))
             .collect();
-        if ret.has_generic() || err.as_ref().is_some_and(Type::has_generic) {
+        if !task && (ret.has_generic() || err.as_ref().is_some_and(Type::has_generic)) {
             return Err(unsupported(
                 span,
                 "closure result with unresolved view dependencies",
@@ -2530,6 +2554,11 @@ impl Body<'_, '_> {
         let mut params = Vec::new();
         let mut sources = Vec::new();
         let mut once_captures = Vec::new();
+        let mut return_captures = Vec::new();
+        let mut task_inputs = task.then(|| ownership::TaskInputs {
+            registrar: None,
+            borrowed: BTreeSet::new(),
+        });
         let mut bindings = BTreeMap::new();
         for (capture, profile) in ownership::captures(
             child.program(),
@@ -2551,6 +2580,12 @@ impl Body<'_, '_> {
                 ));
             }
             if is_scoped_callable(&ty) {
+                if task {
+                    return Err(invalid(
+                        site,
+                        "scoped callable cannot outlive the call that accepts it in a spawned task",
+                    ));
+                }
                 if owned {
                     return Err(Diagnostic::invalid(
                         "V1005",
@@ -2579,7 +2614,9 @@ impl Body<'_, '_> {
                     "mutating an owned capture requires an own mut or own once closure",
                 ));
             }
-            if ty.has_generic() && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
+            if !task
+                && ty.has_generic()
+                && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
             {
                 return Err(unsupported(
                     site,
@@ -2597,6 +2634,20 @@ impl Body<'_, '_> {
             } else {
                 Acquisition::Read
             };
+            if task {
+                child.check_task_capture(
+                    &ty,
+                    formation,
+                    if owned { &[] } else { &accesses },
+                    site,
+                )?;
+                if ty != Type::Scope
+                    && (matches!(formation, Acquisition::Read | Acquisition::Mut)
+                        || ty.may_carry_view(child.program(), &child.env.generics))
+                {
+                    return_captures.push(params.len());
+                }
+            }
             if child.guard_bindings.contains(&root)
                 && matches!(formation, Acquisition::Move | Acquisition::Mut)
             {
@@ -2606,6 +2657,14 @@ impl Body<'_, '_> {
                 ));
             }
             let local = LocalId(child.locals.len());
+            if let Some(inputs) = &mut task_inputs
+                && matches!(formation, Acquisition::Read | Acquisition::Mut)
+            {
+                inputs.borrowed.insert(local);
+                if Some(root) == task_registrar && ty == Type::Scope {
+                    inputs.registrar = Some(local);
+                }
+            }
             if mode == CallableMode::Once && formation == Acquisition::Move {
                 once_captures.push(local);
             }
@@ -2648,16 +2707,17 @@ impl Body<'_, '_> {
         } else {
             Exit::Return
         };
-        ownership::check(
+        let returned = ownership::check(
             &mut child.checker.checked,
             &child.env.generics,
             &params,
             &child.locals,
-            &[],
+            &return_captures,
             &mut body,
             exit,
             &bindings,
             &once_captures,
+            task_inputs,
         )?;
         // Keep resolved LocalIds stable. Outer storage is represented only by
         // the capture parameters, never by an implicit copy of the old locals.
@@ -2684,7 +2744,7 @@ impl Body<'_, '_> {
             params,
             return_ty: ret,
             result_header_err: err,
-            from_params: Vec::new(),
+            from_params: returned.into_iter().collect(),
             locals: std::mem::take(&mut child.locals),
             body,
             may_suspend: false,
@@ -2890,7 +2950,18 @@ impl Body<'_, '_> {
                             // 3. In-scope trait / declared bound method
                             let base = self.expr(base, None)?;
                             let recv_ty = self.normalize(&base.ty);
-                            if let Some((id, impl_subst)) = self.inherent(&recv_ty, name, span)? {
+                            if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
+                                self.scope_method(
+                                    base,
+                                    recv_ty,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    span,
+                                )?
+                            } else if let Some((id, impl_subst)) =
+                                self.inherent(&recv_ty, name, span)?
+                            {
                                 if let Some(projection) = projection
                                     && self.program().functions[id.0].accessor.is_some()
                                 {
@@ -3824,6 +3895,7 @@ impl Body<'_, '_> {
                     body,
                     None,
                     Some(&params),
+                    None,
                 )?,
                 _ => {
                     let hint = match self.lookup_decl(inner)? {
@@ -4105,6 +4177,12 @@ impl Body<'_, '_> {
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
         let (op, ty, access, parameter) = match name {
+            "wrapping_add" if base.ty.integer_bounds().is_some() => (
+                BuiltinOp::WrappingAdd,
+                base.ty.clone(),
+                Acquisition::Copy,
+                Some(&base.ty),
+            ),
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
             "span"
@@ -4294,6 +4372,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
         Type::Sync(kind, elem) => Some(Type::Sync(*kind, Box::new(partial_subst(elem, solved)?))),
+        Type::TaskHandle(elem) => Some(Type::TaskHandle(Box::new(partial_subst(elem, solved)?))),
         Type::ArenaVal(elem) => Some(Type::ArenaVal(Box::new(partial_subst(elem, solved)?))),
         Type::Pool(kind, elem) => Some(Type::pool(*kind, partial_subst(elem, solved)?)),
         Type::Range(elem) => Some(Type::Range(Box::new(partial_subst(elem, solved)?))),

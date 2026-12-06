@@ -1,0 +1,1663 @@
+//! Hosted stackful scheduler. A worker owns a fiber's machine context until
+//! it has switched back to its own stack, including during the park handshake.
+#![allow(dead_code)] // Some scheduler hooks are also used by later hosted I/O/sync.
+
+use super::__vero_instant_now_ns as now;
+use std::alloc::{Layout, alloc, dealloc};
+use std::arch::naked_asm;
+use std::cell::{Cell, RefCell, UnsafeCell};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::ffi::{c_int, c_void};
+use std::mem::MaybeUninit;
+use std::ptr::{self, NonNull};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak, mpsc};
+use std::thread::{self, Thread};
+use std::time::Duration;
+
+fn trap(message: &str) -> ! {
+    let file = b"<scheduler>";
+    unsafe {
+        super::__vero_trap(
+            message.as_ptr(),
+            message.len(),
+            file.as_ptr(),
+            file.len(),
+            0,
+            0,
+        )
+    }
+}
+
+// The switch is an ordinary call boundary for volatile registers. Preserve
+// the ABI's nonvolatile registers, stack/return address, and FP control.
+#[cfg(target_arch = "aarch64")]
+#[repr(C)]
+struct Registers {
+    x19_x30: [usize; 12],
+    sp: usize,
+    d8_d15: [u64; 8],
+    fpcr: u64,
+}
+
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn switch(_save: *mut Registers, _load: *const Registers) {
+    naked_asm!(
+        "stp x19, x20, [x0, #0]",
+        "stp x21, x22, [x0, #16]",
+        "stp x23, x24, [x0, #32]",
+        "stp x25, x26, [x0, #48]",
+        "stp x27, x28, [x0, #64]",
+        "stp x29, x30, [x0, #80]",
+        "mov x2, sp",
+        "str x2, [x0, #96]",
+        "stp d8, d9, [x0, #104]",
+        "stp d10, d11, [x0, #120]",
+        "stp d12, d13, [x0, #136]",
+        "stp d14, d15, [x0, #152]",
+        "mrs x2, fpcr",
+        "str x2, [x0, #168]",
+        "ldp x19, x20, [x1, #0]",
+        "ldp x21, x22, [x1, #16]",
+        "ldp x23, x24, [x1, #32]",
+        "ldp x25, x26, [x1, #48]",
+        "ldp x27, x28, [x1, #64]",
+        "ldp x29, x30, [x1, #80]",
+        "ldr x2, [x1, #96]",
+        "mov sp, x2",
+        "ldp d8, d9, [x1, #104]",
+        "ldp d10, d11, [x1, #120]",
+        "ldp d12, d13, [x1, #136]",
+        "ldp d14, d15, [x1, #152]",
+        "ldr x2, [x1, #168]",
+        "msr fpcr, x2",
+        "ret",
+    )
+}
+
+#[cfg(target_arch = "x86_64")]
+#[repr(C)]
+struct Registers {
+    callee_saved: [usize; 6],
+    rsp: usize,
+    mxcsr: u32,
+    x87_cw: u16,
+}
+
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn switch(_save: *mut Registers, _load: *const Registers) {
+    naked_asm!(
+        "mov [rdi], rbx",
+        "mov [rdi + 8], rbp",
+        "mov [rdi + 16], r12",
+        "mov [rdi + 24], r13",
+        "mov [rdi + 32], r14",
+        "mov [rdi + 40], r15",
+        "mov [rdi + 48], rsp",
+        "stmxcsr [rdi + 56]",
+        "fnstcw [rdi + 60]",
+        "mov rbx, [rsi]",
+        "mov rbp, [rsi + 8]",
+        "mov r12, [rsi + 16]",
+        "mov r13, [rsi + 24]",
+        "mov r14, [rsi + 32]",
+        "mov r15, [rsi + 40]",
+        "ldmxcsr [rsi + 56]",
+        "fldcw [rsi + 60]",
+        "mov rsp, [rsi + 48]",
+        "ret",
+    )
+}
+
+impl Registers {
+    fn initial(stack: &Stack) -> Self {
+        let top = unsafe { stack.base.as_ptr().add(stack.len - stack.page) };
+        #[cfg(target_arch = "aarch64")]
+        {
+            let mut registers = Self {
+                x19_x30: [0; 12],
+                sp: top.addr(),
+                d8_d15: [0; 8],
+                fpcr: 0,
+            };
+            registers.x19_x30[11] = fiber_start as *const () as usize;
+            registers
+        }
+        #[cfg(target_arch = "x86_64")]
+        {
+            // ret pops the entry address, leaving the usual SysV 8-mod-16 rsp.
+            let frame = unsafe { top.cast::<usize>().sub(2) };
+            unsafe {
+                frame.write(fiber_start as *const () as usize);
+                frame.add(1).write(0);
+            }
+            Self {
+                callee_saved: [0; 6],
+                rsp: frame.addr(),
+                mxcsr: 0x1f80,
+                x87_cw: 0x037f,
+            }
+        }
+    }
+}
+
+unsafe extern "C" {
+    fn getpagesize() -> c_int;
+    fn mmap(
+        addr: *mut c_void,
+        len: usize,
+        prot: c_int,
+        flags: c_int,
+        fd: c_int,
+        off: i64,
+    ) -> *mut c_void;
+    fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
+    fn munmap(addr: *mut c_void, len: usize) -> c_int;
+}
+
+struct Stack {
+    base: NonNull<u8>,
+    len: usize,
+    page: usize,
+}
+
+// The mapping is exclusively owned by one fiber or by the pool.
+unsafe impl Send for Stack {}
+unsafe impl Sync for Stack {}
+
+impl Stack {
+    fn allocate() -> Option<Self> {
+        const MAP_PRIVATE: c_int = 2;
+        #[cfg(target_os = "macos")]
+        const MAP_ANON: c_int = 0x1000;
+        #[cfg(target_os = "linux")]
+        const MAP_ANON: c_int = 0x20;
+        const PROT_READ_WRITE: c_int = 3;
+        static PAGE: OnceLock<usize> = OnceLock::new();
+        let page = *PAGE.get_or_init(|| unsafe { getpagesize() as usize });
+        let usable = (256 * 1024_usize).next_multiple_of(page);
+        let len = usable + 2 * page;
+        unsafe {
+            let addr = mmap(ptr::null_mut(), len, 0, MAP_PRIVATE | MAP_ANON, -1, 0);
+            if addr.addr() == usize::MAX {
+                return None;
+            }
+            let stack = Self {
+                base: NonNull::new(addr.cast()).unwrap(),
+                len,
+                page,
+            };
+            (mprotect(
+                stack.base.as_ptr().add(page).cast(),
+                usable,
+                PROT_READ_WRITE,
+            ) == 0)
+                .then_some(stack)
+        }
+    }
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        unsafe { munmap(self.base.as_ptr().cast(), self.len) };
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum RunState {
+    Queued,
+    Running,
+    Notified,
+    Parking,
+    ParkingNotified,
+    Parked,
+    Finished,
+}
+
+struct FiberState {
+    run: RunState,
+    worker: usize,
+    pins: u32,
+}
+
+pub(super) struct Fiber {
+    scheduler: Arc<Scheduler>,
+    state: Mutex<FiberState>,
+    registers: UnsafeCell<Registers>,
+    stack: Option<Stack>,
+    job: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    context: Mutex<Option<Arc<CancelContext>>>,
+}
+
+// Only the running worker and that fiber may access the registers; queue
+// publication transfers this right after the save on the worker stack.
+unsafe impl Sync for Fiber {}
+
+impl Drop for Fiber {
+    fn drop(&mut self) {
+        if let Some(stack) = self.stack.take() {
+            let mut pool = self.scheduler.stacks.lock().unwrap();
+            if pool.len() < 128 {
+                pool.push(stack);
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Queues {
+    local: Mutex<VecDeque<Arc<Fiber>>>,
+    pinned: Mutex<VecDeque<Arc<Fiber>>>,
+}
+
+struct Worker {
+    queues: Queues,
+    idle: AtomicBool,
+    thread: Thread,
+}
+
+struct Scheduler {
+    workers: Vec<Worker>,
+    inject: Mutex<VecDeque<Arc<Fiber>>>,
+    stacks: Mutex<Vec<Stack>>,
+    next_wake: AtomicUsize,
+}
+
+struct WorkerSlot {
+    id: usize,
+    saved: UnsafeCell<MaybeUninit<Registers>>,
+    running: Cell<*const Fiber>,
+}
+
+thread_local! {
+    static WORKER: Cell<*const WorkerSlot> = const { Cell::new(ptr::null()) };
+    static HOST_CONTEXT: RefCell<Option<Arc<CancelContext>>> = const { RefCell::new(None) };
+}
+
+// A suspension may resume on a different OS thread. Do not inline/cache TLS
+// addresses across switch(), or hold a reference to a worker slot across it.
+#[inline(never)]
+fn worker_slot() -> *const WorkerSlot {
+    WORKER.with(Cell::get)
+}
+
+fn worker_id() -> Option<usize> {
+    unsafe { worker_slot().as_ref().map(|slot| slot.id) }
+}
+
+pub(super) fn current_fiber() -> Option<Arc<Fiber>> {
+    let fiber = unsafe { worker_slot().as_ref()? }.running.get();
+    if fiber.is_null() {
+        return None;
+    }
+    // The worker's dispatch frame holds a strong reference until switch-back.
+    unsafe {
+        Arc::increment_strong_count(fiber);
+        Some(Arc::from_raw(fiber))
+    }
+}
+
+impl Scheduler {
+    fn get() -> Option<&'static Arc<Self>> {
+        static SCHEDULER: OnceLock<Option<Arc<Scheduler>>> = OnceLock::new();
+        SCHEDULER.get_or_init(Self::start).as_ref()
+    }
+
+    fn start() -> Option<Arc<Self>> {
+        let count = std::env::var("VERO_WORKERS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|n| (1..=256).contains(n))
+            .unwrap_or_else(|| {
+                thread::available_parallelism()
+                    .map_or(2, usize::from)
+                    .clamp(2, 8)
+            });
+        let mut workers = Vec::new();
+        let mut starters = Vec::new();
+        for id in 0..count {
+            let (send, recv) = mpsc::channel::<Arc<Self>>();
+            let worker = thread::Builder::new()
+                .name(format!("vero-worker-{id}"))
+                .spawn(move || {
+                    if let Ok(scheduler) = recv.recv() {
+                        scheduler.run(id);
+                    }
+                });
+            let Ok(worker) = worker else { break };
+            workers.push(Worker {
+                queues: Queues::default(),
+                idle: AtomicBool::new(false),
+                thread: worker.thread().clone(),
+            });
+            starters.push(send);
+        }
+        if workers.is_empty() {
+            return None;
+        }
+        let scheduler = Arc::new(Self {
+            workers,
+            inject: Mutex::default(),
+            stacks: Mutex::default(),
+            next_wake: AtomicUsize::new(0),
+        });
+        for starter in starters {
+            starter.send(scheduler.clone()).ok().unwrap();
+        }
+        Some(scheduler)
+    }
+
+    fn take_stack(&self) -> Option<Stack> {
+        let cached = self.stacks.lock().unwrap().pop();
+        cached.or_else(Stack::allocate)
+    }
+
+    fn enqueue(&self, fiber: Arc<Fiber>, pin: Option<usize>) {
+        if let Some(id) = pin {
+            let worker = &self.workers[id];
+            worker.queues.pinned.lock().unwrap().push_back(fiber);
+            worker.thread.unpark();
+            return;
+        }
+        if let Some(id) = worker_id() {
+            self.workers[id]
+                .queues
+                .local
+                .lock()
+                .unwrap()
+                .push_back(fiber);
+        } else {
+            self.inject.lock().unwrap().push_back(fiber);
+        }
+        let first = self.next_wake.fetch_add(1, Ordering::Relaxed);
+        for offset in 0..self.workers.len() {
+            let worker = &self.workers[first.wrapping_add(offset) % self.workers.len()];
+            if worker.idle.swap(false, Ordering::AcqRel) {
+                worker.thread.unpark();
+                break;
+            }
+        }
+    }
+
+    fn next(&self, id: usize, tick: usize) -> Option<Arc<Fiber>> {
+        let here = &self.workers[id].queues;
+        // Periodically service FIFO queues before depth-first local work.
+        if tick % 32 == 0 {
+            if let Some(task) = self.inject.lock().unwrap().pop_front() {
+                return Some(task);
+            }
+        }
+        if let Some(task) = here.pinned.lock().unwrap().pop_front() {
+            return Some(task);
+        }
+        if let Some(task) = here.local.lock().unwrap().pop_back() {
+            return Some(task);
+        }
+        if let Some(task) = self.inject.lock().unwrap().pop_front() {
+            return Some(task);
+        }
+        for offset in 1..self.workers.len() {
+            let other = (id + offset) % self.workers.len();
+            if let Some(task) = self.workers[other].queues.local.lock().unwrap().pop_front() {
+                return Some(task);
+            }
+        }
+        None
+    }
+
+    fn run(&self, id: usize) -> ! {
+        let slot = WorkerSlot {
+            id,
+            saved: UnsafeCell::new(MaybeUninit::uninit()),
+            running: Cell::new(ptr::null()),
+        };
+        WORKER.with(|tls| tls.set(&slot));
+        let worker = &self.workers[id];
+        let mut tick = 0_usize;
+        loop {
+            let fiber = self.next(id, tick).or_else(|| {
+                // Advertise idle before the second scan; a publication either
+                // precedes that scan or leaves an OS unpark token for us.
+                worker.idle.store(true, Ordering::Release);
+                self.next(id, tick)
+            });
+            let Some(fiber) = fiber else {
+                thread::park();
+                worker.idle.store(false, Ordering::Relaxed);
+                continue;
+            };
+            worker.idle.store(false, Ordering::Relaxed);
+            tick = tick.wrapping_add(1);
+            {
+                let mut state = fiber.state.lock().unwrap();
+                assert!(state.run == RunState::Queued && (state.pins == 0 || state.worker == id));
+                state.worker = id;
+                state.run = RunState::Running;
+            }
+            slot.running.set(Arc::as_ptr(&fiber));
+            unsafe { switch(slot.saved.get().cast(), fiber.registers.get()) };
+            slot.running.set(ptr::null());
+            let mut state = fiber.state.lock().unwrap();
+            match state.run {
+                RunState::Parking => state.run = RunState::Parked,
+                RunState::ParkingNotified => {
+                    state.run = RunState::Queued;
+                    let pin = (state.pins != 0).then_some(state.worker);
+                    drop(state);
+                    self.enqueue(fiber, pin);
+                }
+                RunState::Finished => {}
+                _ => trap("invalid switch-back"),
+            }
+        }
+    }
+}
+
+extern "C" fn fiber_start() -> ! {
+    let fiber = current_fiber().unwrap();
+    let job = fiber.job.lock().unwrap().take().unwrap();
+    job();
+    replace_context(None);
+    fiber.state.lock().unwrap().run = RunState::Finished;
+    let registers = fiber.registers.get();
+    drop(fiber); // This stack will never resume; don't leave an Arc on it.
+    unsafe { switch(registers, (*worker_slot()).saved.get().cast()) };
+    trap("resumed a finished fiber")
+}
+
+/// Park after publishing a waiter. Wakes may be early or spurious; callers
+/// must recheck their predicate and not hold native locks across this call.
+pub(super) fn park_current() {
+    let fiber = current_fiber().expect("park_current requires a fiber");
+    {
+        let mut state = fiber.state.lock().unwrap();
+        match state.run {
+            RunState::Notified => {
+                state.run = RunState::Running;
+                return;
+            }
+            RunState::Running => state.run = RunState::Parking,
+            _ => trap("invalid park"),
+        }
+    }
+    unsafe { switch(fiber.registers.get(), (*worker_slot()).saved.get().cast()) };
+}
+
+pub(super) fn unpark_fiber(fiber: &Arc<Fiber>) {
+    let mut state = fiber.state.lock().unwrap();
+    match state.run {
+        RunState::Running => state.run = RunState::Notified,
+        RunState::Parking => state.run = RunState::ParkingNotified,
+        RunState::Parked => {
+            state.run = RunState::Queued;
+            let pin = (state.pins != 0).then_some(state.worker);
+            drop(state);
+            fiber.scheduler.enqueue(fiber.clone(), pin);
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn pin_current() {
+    if let Some(fiber) = current_fiber() {
+        let mut state = fiber.state.lock().unwrap();
+        state.pins = state.pins.checked_add(1).expect("fiber pin overflow");
+    }
+}
+
+pub(super) fn unpin_current() {
+    if let Some(fiber) = current_fiber() {
+        let mut state = fiber.state.lock().unwrap();
+        state.pins = state.pins.checked_sub(1).expect("unbalanced fiber unpin");
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_sched_pin() {
+    pin_current();
+}
+#[unsafe(no_mangle)]
+extern "C" fn __vero_sched_unpin() {
+    unpin_current();
+}
+#[unsafe(no_mangle)]
+extern "C" fn __vero_sched_worker_id() -> usize {
+    worker_id().unwrap_or(usize::MAX)
+}
+
+// One-shot predicate plus wakeup, usable by both a fiber and an external
+// caller. A wake before the waiter is installed just leaves the value ready.
+struct Wait<T> {
+    state: Mutex<(Option<T>, Option<Arc<Fiber>>)>,
+    host: Condvar,
+}
+
+impl<T: Copy> Wait<T> {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new((None, None)),
+            host: Condvar::new(),
+        })
+    }
+
+    fn complete(&self, value: T) {
+        let mut state = self.state.lock().unwrap();
+        if state.0.is_none() {
+            state.0 = Some(value);
+            if let Some(fiber) = state.1.take() {
+                unpark_fiber(&fiber);
+            } else {
+                self.host.notify_one();
+            }
+        }
+    }
+
+    fn wait(&self) -> T {
+        let mut state = self.state.lock().unwrap();
+        if let Some(fiber) = current_fiber() {
+            while state.0.is_none() {
+                state.1 = Some(fiber.clone());
+                drop(state);
+                park_current();
+                state = self.state.lock().unwrap();
+            }
+        } else {
+            state = self.host.wait_while(state, |s| s.0.is_none()).unwrap();
+        }
+        state.0.unwrap()
+    }
+}
+
+// Each cancellation family has one linearization lock. Cancellation marks
+// the whole subtree before dispatching notifications outside that lock.
+type Notify = Box<dyn FnOnce() + Send + 'static>;
+
+#[derive(Default)]
+struct CancelNode {
+    children: HashSet<u64>,
+    cancelled: bool,
+    waiters: HashMap<u64, Notify>,
+}
+
+#[derive(Default)]
+struct CancelTree {
+    next: u64,
+    nodes: HashMap<u64, CancelNode>,
+}
+
+pub(super) struct CancelContext {
+    tree: Arc<Mutex<CancelTree>>,
+    id: u64,
+    parent: Option<Arc<CancelContext>>,
+    deadline: u64,
+    timer: OnceLock<Timer>,
+}
+
+impl CancelContext {
+    fn new(parent: Option<Arc<Self>>, deadline: u64) -> Arc<Self> {
+        let tree = parent
+            .as_ref()
+            .map_or_else(Arc::default, |p| p.tree.clone());
+        let inherited = parent.as_ref().map_or(u64::MAX, |p| p.deadline);
+        let deadline = deadline.min(inherited);
+        let id = {
+            let mut tree = tree.lock().unwrap();
+            let id = tree.next;
+            tree.next += 1;
+            let cancelled = parent.as_ref().is_some_and(|p| {
+                let parent = tree.nodes.get_mut(&p.id).unwrap();
+                parent.children.insert(id);
+                parent.cancelled
+            });
+            tree.nodes.insert(
+                id,
+                CancelNode {
+                    cancelled,
+                    ..Default::default()
+                },
+            );
+            id
+        };
+        let scope = Arc::new(Self {
+            tree,
+            id,
+            parent,
+            deadline,
+            timer: OnceLock::new(),
+        });
+        scope.refresh_deadline();
+        if deadline < inherited && !scope.is_cancelled() {
+            let weak = Arc::downgrade(&scope);
+            scope
+                .timer
+                .set(Reactor::schedule(
+                    deadline,
+                    Box::new(move || {
+                        if let Some(scope) = weak.upgrade() {
+                            scope.cancel();
+                        }
+                    }),
+                ))
+                .ok()
+                .unwrap();
+        }
+        scope
+    }
+
+    fn expired(&self) -> bool {
+        self.deadline != u64::MAX && now() >= self.deadline
+    }
+
+    fn refresh_deadline(&self) {
+        if self.expired() {
+            let mut owner = self;
+            while let Some(parent) = owner
+                .parent
+                .as_deref()
+                .filter(|p| p.deadline == self.deadline)
+            {
+                owner = parent;
+            }
+            owner.cancel();
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.refresh_deadline();
+        self.tree.lock().unwrap().nodes[&self.id].cancelled
+    }
+
+    fn cancel(&self) {
+        let mut tree = self.tree.lock().unwrap();
+        if tree.nodes[&self.id].cancelled {
+            return;
+        }
+        let mut stack = vec![self.id];
+        let mut waiters = Vec::new();
+        while let Some(id) = stack.pop() {
+            let node = tree.nodes.get_mut(&id).unwrap();
+            if !node.cancelled {
+                node.cancelled = true;
+                stack.extend(node.children.iter().copied());
+                waiters.extend(node.waiters.drain().map(|(_, callback)| callback));
+            }
+        }
+        drop(tree);
+        for notify in waiters {
+            notify();
+        }
+    }
+}
+
+impl Drop for CancelContext {
+    fn drop(&mut self) {
+        let mut tree = self.tree.lock().unwrap();
+        if let Some(parent) = &self.parent {
+            tree.nodes
+                .get_mut(&parent.id)
+                .unwrap()
+                .children
+                .remove(&self.id);
+        }
+        let node = tree.nodes.remove(&self.id).unwrap();
+        drop(tree);
+        // Also drop any callback captures outside the tree lock.
+        drop(node);
+    }
+}
+
+pub(super) struct CancelWaiter {
+    context: Arc<CancelContext>,
+    id: u64,
+}
+
+impl Drop for CancelWaiter {
+    fn drop(&mut self) {
+        let notify = self
+            .context
+            .tree
+            .lock()
+            .unwrap()
+            .nodes
+            .get_mut(&self.context.id)
+            .unwrap()
+            .waiters
+            .remove(&self.id);
+        drop(notify);
+    }
+}
+
+pub(super) fn current_cancel_context() -> Option<Arc<CancelContext>> {
+    if let Some(fiber) = current_fiber() {
+        fiber.context.lock().unwrap().clone()
+    } else {
+        HOST_CONTEXT.with(|context| context.borrow().clone())
+    }
+}
+
+fn replace_context(next: Option<Arc<CancelContext>>) -> Option<Arc<CancelContext>> {
+    if let Some(fiber) = current_fiber() {
+        std::mem::replace(&mut *fiber.context.lock().unwrap(), next)
+    } else {
+        HOST_CONTEXT.with(|context| context.replace(next))
+    }
+}
+
+/// The notification may run synchronously during registration, or race with
+/// unregistration once cancellation has claimed it. It must not block or
+/// retain any borrowed pointer to a waiter that might already have returned.
+pub(super) fn register_cancel_waiter(
+    context: &Arc<CancelContext>,
+    notify: Notify,
+) -> Option<CancelWaiter> {
+    context.refresh_deadline();
+    let mut tree = context.tree.lock().unwrap();
+    if tree.nodes[&context.id].cancelled {
+        drop(tree);
+        notify();
+        return None;
+    }
+    let id = tree.next;
+    tree.next += 1;
+    tree.nodes
+        .get_mut(&context.id)
+        .unwrap()
+        .waiters
+        .insert(id, notify);
+    Some(CancelWaiter {
+        context: context.clone(),
+        id,
+    })
+}
+
+pub(super) fn unregister_cancel_waiter(waiter: Option<CancelWaiter>) {
+    drop(waiter);
+}
+
+#[derive(Default)]
+struct TimerQueue {
+    next: u64,
+    heap: BinaryHeap<Reverse<(u64, u64)>>,
+    callbacks: HashMap<u64, Notify>,
+}
+
+struct Reactor {
+    queue: Mutex<TimerQueue>,
+    changed: Condvar,
+    #[cfg(target_os = "macos")]
+    event: Option<darwin::UserEvent>,
+}
+
+struct Timer {
+    reactor: &'static Reactor,
+    id: u64,
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        let mut queue = self.reactor.queue.lock().unwrap();
+        let callback = queue.callbacks.remove(&self.id);
+        // Cancelled timers are tombstones, but far-future tombstones cannot
+        // accumulate in proportion to all timers ever scheduled.
+        if queue.heap.len() > queue.callbacks.len().saturating_mul(2) + 64 {
+            let TimerQueue {
+                heap, callbacks, ..
+            } = &mut *queue;
+            heap.retain(|Reverse((_, id))| callbacks.contains_key(id));
+        }
+        drop(queue);
+        drop(callback);
+    }
+}
+
+impl Reactor {
+    fn get() -> &'static Self {
+        static REACTOR: OnceLock<Reactor> = OnceLock::new();
+        static THREAD: OnceLock<()> = OnceLock::new();
+        let reactor = REACTOR.get_or_init(|| Self {
+            queue: Mutex::default(),
+            changed: Condvar::new(),
+            #[cfg(target_os = "macos")]
+            event: darwin::UserEvent::new(),
+        });
+        THREAD.get_or_init(|| {
+            thread::Builder::new()
+                .name("vero-timer".into())
+                .spawn(move || reactor.run())
+                .unwrap_or_else(|_| trap("cannot start timer reactor"));
+        });
+        reactor
+    }
+
+    fn schedule(deadline: u64, notify: Notify) -> Timer {
+        let reactor = Self::get();
+        let mut queue = reactor.queue.lock().unwrap();
+        let id = queue.next;
+        queue.next += 1;
+        let first = queue.heap.peek().is_none_or(|entry| deadline < (entry.0).0);
+        queue.callbacks.insert(id, notify);
+        queue.heap.push(Reverse((deadline, id)));
+        if first {
+            #[cfg(target_os = "macos")]
+            if let Some(event) = &reactor.event {
+                event.trigger();
+            }
+            reactor.changed.notify_one();
+        }
+        Timer { reactor, id }
+    }
+
+    fn run(&self) -> ! {
+        loop {
+            let mut queue = self.queue.lock().unwrap();
+            let mut delay = None;
+            while let Some(&Reverse((deadline, id))) = queue.heap.peek() {
+                if !queue.callbacks.contains_key(&id) {
+                    queue.heap.pop();
+                    continue;
+                }
+                let left = deadline.saturating_sub(now());
+                if left != 0 {
+                    // Keep extremely long user durations within OS timeout limits.
+                    delay = Some(Duration::from_nanos(left).min(Duration::from_secs(86_400)));
+                    break;
+                }
+                queue.heap.pop();
+                let callback = queue.callbacks.remove(&id).unwrap();
+                drop(queue);
+                callback();
+                queue = self.queue.lock().unwrap();
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(event) = &self.event {
+                drop(queue);
+                event.wait(delay);
+                continue;
+            }
+            if let Some(delay) = delay {
+                drop(self.changed.wait_timeout(queue, delay).unwrap());
+            } else {
+                drop(self.changed.wait(queue).unwrap());
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod darwin {
+    use std::ffi::c_int;
+    use std::io::Error;
+    use std::ptr;
+    use std::time::Duration;
+
+    #[repr(C)]
+    struct Event {
+        ident: u64,
+        filter: i16,
+        flags: u16,
+        fflags: u32,
+        data: i64,
+        udata: u64,
+        ext: [u64; 2],
+    }
+    #[repr(C)]
+    struct Timespec {
+        sec: i64,
+        nsec: i64,
+    }
+    unsafe extern "C" {
+        fn kqueue() -> c_int;
+        fn kevent64(
+            fd: c_int,
+            change: *const Event,
+            nchanges: c_int,
+            events: *mut Event,
+            nevents: c_int,
+            flags: u32,
+            timeout: *const Timespec,
+        ) -> c_int;
+        fn close(fd: c_int) -> c_int;
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    }
+
+    pub(super) struct UserEvent(c_int);
+    impl UserEvent {
+        fn event(flags: u16, fflags: u32) -> Event {
+            Event {
+                ident: 1,
+                filter: -10,
+                flags,
+                fflags,
+                data: 0,
+                udata: 0,
+                ext: [0; 2],
+            }
+        }
+
+        pub(super) fn new() -> Option<Self> {
+            let fd = unsafe { kqueue() };
+            if fd < 0 {
+                return None;
+            }
+            let event = Self(fd);
+            // F_SETFD / FD_CLOEXEC, EV_ADD | EV_CLEAR.
+            (unsafe { fcntl(fd, 2, 1 as c_int) } == 0 && event.change(0x21, 0)).then_some(event)
+        }
+
+        fn change(&self, flags: u16, fflags: u32) -> bool {
+            let change = Self::event(flags, fflags);
+            loop {
+                if unsafe { kevent64(self.0, &change, 1, ptr::null_mut(), 0, 0, ptr::null()) } >= 0
+                {
+                    return true;
+                }
+                if Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                    return false;
+                }
+            }
+        }
+
+        pub(super) fn trigger(&self) {
+            if !self.change(0, 0x0100_0000) {
+                super::trap("cannot signal timer reactor");
+            }
+        }
+
+        pub(super) fn wait(&self, delay: Option<Duration>) {
+            let timeout = delay.map(|d| Timespec {
+                sec: d.as_secs() as i64,
+                nsec: d.subsec_nanos().into(),
+            });
+            let mut event = Self::event(0, 0);
+            let timeout = timeout.as_ref().map_or(ptr::null(), ptr::from_ref);
+            let count = unsafe { kevent64(self.0, ptr::null(), 0, &mut event, 1, 0, timeout) };
+            if count < 0 && Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                super::trap("timer reactor wait failed");
+            }
+        }
+    }
+    impl Drop for UserEvent {
+        fn drop(&mut self) {
+            unsafe {
+                close(self.0);
+            }
+        }
+    }
+}
+
+pub(super) fn sleep_until(deadline: u64) -> bool {
+    let context = current_cancel_context();
+    let left = if let Some(ctx) = &context {
+        ctx.refresh_deadline();
+        let tree = ctx.tree.lock().unwrap();
+        let clock = now();
+        if tree.nodes[&ctx.id].cancelled || (ctx.deadline != u64::MAX && clock >= ctx.deadline) {
+            return false;
+        }
+        deadline.saturating_sub(clock)
+    } else {
+        deadline.saturating_sub(now())
+    };
+    if left == 0 {
+        return true;
+    }
+    if context.is_none() && current_fiber().is_none() {
+        thread::sleep(Duration::from_nanos(left));
+        return true;
+    }
+    let wait = Wait::new();
+    let cancel = context.as_ref().and_then(|ctx| {
+        let wait = wait.clone();
+        register_cancel_waiter(ctx, Box::new(move || wait.complete(false)))
+    });
+    let timer = {
+        let wait = wait.clone();
+        let context = context.clone();
+        Reactor::schedule(
+            deadline,
+            Box::new(move || {
+                if let Some(ctx) = context {
+                    ctx.refresh_deadline();
+                    // Commit timer success before releasing the same lock
+                    // that commits cancellation of this context.
+                    let tree = ctx.tree.lock().unwrap();
+                    wait.complete(!tree.nodes[&ctx.id].cancelled && !ctx.expired());
+                } else {
+                    wait.complete(true);
+                }
+            }),
+        )
+    };
+    let result = wait.wait();
+    drop(timer);
+    unregister_cancel_waiter(cancel);
+    result
+}
+
+// All current native Vero layouts have alignment <= 8. The size-only ABI
+// reserves 16-byte alignment for both payloads, including zero-sized ones.
+struct Buffer {
+    data: NonNull<MaybeUninit<u8>>,
+    size: usize,
+}
+
+// Ownership and access to initialized bytes follow the task protocol, not
+// the Arc's reference count. A published result has a single consumer.
+unsafe impl Send for Buffer {}
+unsafe impl Sync for Buffer {}
+
+impl Buffer {
+    const ALIGN: usize = 16;
+
+    fn new(size: usize) -> Option<Self> {
+        let layout = Layout::from_size_align(size, Self::ALIGN).ok()?;
+        let data = if size == 0 {
+            NonNull::new(ptr::without_provenance_mut(Self::ALIGN)).unwrap()
+        } else {
+            NonNull::new(unsafe { alloc(layout).cast() })?
+        };
+        Some(Self { data, size })
+    }
+
+    fn ptr(&self) -> *mut u8 {
+        self.data.as_ptr().cast()
+    }
+
+    unsafe fn copy_from(&self, source: *const u8) {
+        if self.size != 0 {
+            // Untyped move: preserves padding/uninitialized variant bytes
+            // without reading them as byte values. The caller transfers only
+            // the payload's initialized fields and must not drop them again.
+            unsafe { ptr::copy_nonoverlapping(source.cast(), self.data.as_ptr(), self.size) };
+        }
+    }
+
+    unsafe fn move_to(&self, dest: *mut u8) {
+        if self.size != 0 {
+            unsafe { ptr::copy_nonoverlapping(self.data.as_ptr(), dest.cast(), self.size) };
+        }
+    }
+}
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        if self.size != 0 {
+            let layout = Layout::from_size_align(self.size, Self::ALIGN).unwrap();
+            unsafe { dealloc(self.ptr(), layout) };
+        }
+    }
+}
+
+type Entry = unsafe extern "C" fn(*mut u8, *mut u8);
+type DropPayload = unsafe extern "C" fn(*mut u8);
+
+struct Task {
+    scope: Weak<Scope>,
+    result: Buffer,
+    result_drop: Option<DropPayload>,
+}
+
+enum ResultState {
+    Running(Option<Arc<Wait<()>>>),
+    // A producer of a nontrivial result stays pinned until join/abandon.
+    // true transfers ownership to join; false runs Drop on the producer.
+    Ready(Arc<Wait<bool>>),
+    // Drain claimed the payload. Retain the handle allocation: another
+    // abandoned payload may itself own this handle and drop it.
+    Abandoning,
+    Done,
+}
+
+struct Record {
+    _task: Arc<Task>, // keeps the ABI's affine borrowed handle alive
+    result: ResultState,
+}
+
+#[derive(Default)]
+struct ScopeState {
+    closed: bool,
+    active: usize,
+    ready: usize,
+    handles: HashMap<usize, Record>,
+    drain: Option<Arc<Wait<()>>>,
+}
+
+impl ScopeState {
+    fn notify_drain(&mut self) {
+        if self.active == self.ready {
+            if let Some(drain) = self.drain.take() {
+                drain.complete(());
+            }
+        }
+    }
+}
+
+struct Scope {
+    context: Arc<CancelContext>,
+    state: Mutex<ScopeState>,
+}
+
+struct ScopeFrame {
+    scope: Arc<Scope>,
+    previous: Option<Arc<CancelContext>>,
+}
+
+struct CleanupFrame {
+    previous: Option<Arc<CancelContext>>,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_scope_enter(deadline: u64) -> *mut ScopeFrame {
+    let context = CancelContext::new(current_cancel_context(), deadline);
+    let previous = replace_context(Some(context.clone()));
+    Box::into_raw(Box::new(ScopeFrame {
+        scope: Arc::new(Scope {
+            context,
+            state: Mutex::default(),
+        }),
+        previous,
+    }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_drain(frame: *mut ScopeFrame) {
+    // Keep the registrar pointer valid until the last descendant is done.
+    let scope = unsafe { &*frame }.scope.clone();
+    loop {
+        let mut state = scope.state.lock().unwrap();
+        if state.active == 0 {
+            state.closed = true;
+            // Trivial unobserved results have no user Drop to run.
+            state.handles.clear();
+            break;
+        }
+        if state.active == state.ready {
+            // Only result producers are left. No running task can still
+            // consume these handles; abandon them, but wait for their Drop
+            // callbacks before closing the registrar.
+            for record in state.handles.values_mut() {
+                if matches!(record.result, ResultState::Ready(_)) {
+                    let old = std::mem::replace(&mut record.result, ResultState::Abandoning);
+                    let ResultState::Ready(disposition) = old else {
+                        unreachable!()
+                    };
+                    disposition.complete(false);
+                }
+            }
+            state.ready = 0;
+        }
+        let wait = Wait::new();
+        state.drain = Some(wait.clone());
+        drop(state);
+        wait.wait();
+    }
+    let ScopeFrame { scope: _, previous } = *unsafe { Box::from_raw(frame) };
+    replace_context(previous);
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_cancel(frame: *const ScopeFrame) {
+    unsafe { &*frame }.scope.context.cancel();
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_is_cancelled(frame: *const ScopeFrame) -> bool {
+    unsafe { &*frame }.scope.context.is_cancelled()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_cleanup_enter(deadline: u64) -> *mut CleanupFrame {
+    let previous = replace_context(Some(CancelContext::new(None, deadline)));
+    Box::into_raw(Box::new(CleanupFrame { previous }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_cleanup_exit(frame: *mut CleanupFrame) {
+    let CleanupFrame { previous } = *unsafe { Box::from_raw(frame) };
+    replace_context(previous);
+}
+
+fn injected_refusal() -> bool {
+    static FAIL_AT: OnceLock<Option<u64>> = OnceLock::new();
+    static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
+    FAIL_AT
+        .get_or_init(|| std::env::var("VERO_FAIL_SPAWN_AT").ok()?.parse().ok())
+        .is_some_and(|at| at != 0 && ATTEMPTS.fetch_add(1, Ordering::Relaxed) == at - 1)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_scope_spawn(
+    frame: *const ScopeFrame,
+    source: *const u8,
+    env_size: usize,
+    env_drop: Option<DropPayload>,
+    entry: Option<Entry>,
+    result_size: usize,
+    result_drop: Option<DropPayload>,
+) -> *const Task {
+    let scope = &unsafe { &*frame }.scope;
+    if injected_refusal() || scope.context.is_cancelled() {
+        return ptr::null();
+    }
+    let Some(scheduler) = Scheduler::get() else {
+        return ptr::null();
+    };
+    let (Some(env), Some(result), Some(stack)) = (
+        Buffer::new(env_size),
+        Buffer::new(result_size),
+        scheduler.take_stack(),
+    ) else {
+        return ptr::null();
+    };
+    let task = Arc::new(Task {
+        scope: Arc::downgrade(scope),
+        result,
+        result_drop,
+    });
+    let handle = Arc::as_ptr(&task);
+    let mut state = scope.state.lock().unwrap();
+    let tree = scope.context.tree.lock().unwrap();
+    // The clock check, in the same critical section as admission, also
+    // prevents an overdue but not yet dispatched reactor timer admitting work.
+    let expired = scope.context.expired();
+    if state.closed
+        || expired
+        || tree.nodes[&scope.context.id].cancelled
+        || state.handles.try_reserve(1).is_err()
+    {
+        drop(tree);
+        drop(state);
+        if expired {
+            scope.context.refresh_deadline();
+        }
+        return ptr::null();
+    }
+    state.active += 1;
+    state.handles.insert(
+        handle.addr(),
+        Record {
+            _task: task.clone(),
+            result: ResultState::Running(None),
+        },
+    );
+    drop(tree);
+    drop(state);
+    unsafe { env.copy_from(source) };
+    let scope = scope.clone();
+    let context = Some(scope.context.clone());
+    let job = Box::new(move || run_task(scope, task, env, entry, env_drop));
+    let fiber = Arc::new(Fiber {
+        scheduler: scheduler.clone(),
+        state: Mutex::new(FiberState {
+            run: RunState::Queued,
+            worker: 0,
+            pins: 0,
+        }),
+        registers: UnsafeCell::new(Registers::initial(&stack)),
+        stack: Some(stack),
+        job: Mutex::new(Some(job)),
+        context: Mutex::new(context),
+    });
+    scheduler.enqueue(fiber, None);
+    handle
+}
+
+fn run_task(
+    scope: Arc<Scope>,
+    task: Arc<Task>,
+    env: Buffer,
+    entry: Option<Entry>,
+    env_drop: Option<DropPayload>,
+) {
+    if let Some(entry) = entry {
+        unsafe { entry(env.ptr(), task.result.ptr()) };
+    } else if task.result.size != 0 {
+        // A null entry is a no-op; it cannot leave a nonempty result uninitialized.
+        trap("missing entry for a nonempty task result");
+    }
+    if let Some(env_drop) = env_drop {
+        unsafe { env_drop(env.ptr()) };
+    }
+    drop(env);
+    let id = Arc::as_ptr(&task).addr();
+    if let Some(result_drop) = task.result_drop {
+        pin_current();
+        let disposition = {
+            let mut state = scope.state.lock().unwrap();
+            if let Some(record) = state.handles.get_mut(&id) {
+                let disposition = Wait::new();
+                let before =
+                    std::mem::replace(&mut record.result, ResultState::Ready(disposition.clone()));
+                let ResultState::Running(join) = before else {
+                    unreachable!()
+                };
+                if let Some(join) = join {
+                    join.complete(());
+                }
+                state.ready += 1;
+                state.notify_drain();
+                Some(disposition)
+            } else {
+                None
+            }
+        };
+        if !disposition.is_some_and(|wait| wait.wait()) {
+            unsafe { result_drop(task.result.ptr()) };
+        }
+        unpin_current();
+    }
+    let mut state = scope.state.lock().unwrap();
+    if let Some(record) = state.handles.get_mut(&id) {
+        let before = std::mem::replace(&mut record.result, ResultState::Done);
+        match before {
+            ResultState::Running(Some(join)) => join.complete(()),
+            ResultState::Running(None) | ResultState::Abandoning => {}
+            _ => unreachable!(),
+        }
+    }
+    state.active -= 1;
+    state.notify_drain();
+}
+
+// Handle pointers are valid until consumed or until their registrar drains.
+unsafe fn task_ref(task: *const Task) -> Arc<Task> {
+    unsafe {
+        Arc::increment_strong_count(task);
+        Arc::from_raw(task)
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_task_join(task: *const Task, result: *mut u8) {
+    let id = task.addr();
+    let task = unsafe { task_ref(task) };
+    let scope = task.scope.upgrade().unwrap();
+    let mut state = scope.state.lock().unwrap();
+    if let ResultState::Running(waiter) = &mut state.handles.get_mut(&id).unwrap().result {
+        let wait = Wait::new();
+        assert!(waiter.replace(wait.clone()).is_none());
+        drop(state);
+        wait.wait();
+        state = scope.state.lock().unwrap();
+    }
+    let record = state.handles.remove(&id).unwrap();
+    unsafe { task.result.move_to(result) };
+    match record.result {
+        ResultState::Ready(disposition) => {
+            state.ready -= 1;
+            disposition.complete(true);
+        }
+        ResultState::Done => {}
+        ResultState::Running(_) | ResultState::Abandoning => unreachable!(),
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_task_drop(task: *const Task) {
+    if task.is_null() {
+        return;
+    }
+    let id = task.addr();
+    let task = unsafe { task_ref(task) };
+    let scope = task.scope.upgrade().unwrap();
+    let mut state = scope.state.lock().unwrap();
+    let record = state.handles.remove(&id).unwrap();
+    if let ResultState::Ready(disposition) = record.result {
+        state.ready -= 1;
+        disposition.complete(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe fn spawn<E>(
+        scope: *const ScopeFrame,
+        env: &E,
+        env_drop: Option<DropPayload>,
+        entry: Entry,
+        result_size: usize,
+        result_drop: Option<DropPayload>,
+    ) -> *const Task {
+        let task = unsafe {
+            __vero_scope_spawn(
+                scope,
+                ptr::from_ref(env).cast(),
+                size_of::<E>(),
+                env_drop,
+                Some(entry),
+                result_size,
+                result_drop,
+            )
+        };
+        assert!(!task.is_null());
+        task
+    }
+
+    #[test]
+    fn descendants_park_join_and_keep_pins() {
+        unsafe extern "C" fn leaf(env: *mut u8, result: *mut u8) {
+            let n = unsafe { env.cast::<usize>().read() };
+            assert!(sleep_until(now() + 100_000));
+            unsafe { result.cast::<usize>().write(n + 1) };
+        }
+
+        unsafe extern "C" fn parent(env: *mut u8, result: *mut u8) {
+            let scope = unsafe { env.cast::<*const ScopeFrame>().read() };
+            pin_current();
+            let worker = __vero_sched_worker_id();
+            assert_ne!(worker, usize::MAX);
+            // Exercise both a fiber drain and join to the same registrar
+            // while the host is already draining it.
+            let inner = __vero_scope_enter(u64::MAX);
+            let inner_task =
+                unsafe { spawn(inner, &42_usize, None, leaf, size_of::<usize>(), None) };
+            unsafe {
+                __vero_task_drop(inner_task);
+                __vero_scope_drain(inner);
+            }
+            let task = unsafe { spawn(scope, &42_usize, None, leaf, size_of::<usize>(), None) };
+            unsafe { __vero_task_join(task, result) };
+            assert_eq!(__vero_sched_worker_id(), worker);
+            unpin_current();
+            assert_eq!(unsafe { result.cast::<usize>().read() }, 43);
+        }
+
+        unsafe {
+            let scope = __vero_scope_enter(u64::MAX);
+            let tasks = (0..512)
+                .map(|_| spawn(scope, &scope, None, parent, size_of::<usize>(), None))
+                .collect::<Vec<_>>();
+            for &task in &tasks[..256] {
+                let mut result = 0_usize;
+                __vero_task_join(task, ptr::from_mut(&mut result).cast());
+                assert_eq!(result, 43);
+            }
+            __vero_scope_drain(scope);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn timer_reactor_uses_kqueue() {
+        assert!(Reactor::get().event.is_some());
+    }
+
+    #[test]
+    fn observes_cancellation_and_fresh_cleanup() {
+        unsafe extern "C" fn body(env: *mut u8, _result: *mut u8) {
+            let scope = unsafe { env.cast::<*const ScopeFrame>().read() };
+            assert!(sleep_until(now() + 2_000_000));
+            unsafe { __vero_scope_cancel(scope) };
+        }
+        unsafe {
+            let parent = __vero_scope_enter(u64::MAX);
+            let child = __vero_scope_enter(now() + 1_000_000);
+            let grandchild = __vero_scope_enter(u64::MAX);
+            assert!(!sleep_until(u64::MAX));
+            assert!(__vero_scope_is_cancelled(child));
+            assert!(__vero_scope_is_cancelled(grandchild));
+            assert!(!__vero_scope_is_cancelled(parent));
+            __vero_scope_drain(grandchild);
+            __vero_scope_drain(child);
+            let task = spawn(parent, &parent, None, body, 0, None);
+            assert!(!sleep_until(u64::MAX));
+            assert!(__vero_scope_spawn(parent, ptr::null(), 0, None, None, 0, None).is_null());
+            let cleanup = __vero_cleanup_enter(now() + 1_000_000_000);
+            assert!(sleep_until(now() + 100_000));
+            __vero_cleanup_exit(cleanup);
+            assert!(!sleep_until(now()));
+            __vero_task_join(task, ptr::null_mut());
+            __vero_scope_drain(parent);
+            assert!(sleep_until(now()));
+        }
+    }
+
+    #[test]
+    fn cancellation_wakes_parked_fibers_without_moving_pinned_waiters() {
+        unsafe extern "C" fn linger(env: *mut u8, _result: *mut u8) {
+            let arrived = unsafe { &*env.cast::<*const AtomicUsize>().read() };
+            pin_current();
+            let worker = __vero_sched_worker_id();
+            arrived.fetch_add(1, Ordering::Release);
+            assert!(!sleep_until(u64::MAX));
+            assert_eq!(__vero_sched_worker_id(), worker);
+            unpin_current();
+        }
+        let arrived = AtomicUsize::new(0);
+        let env = &arrived as *const AtomicUsize;
+        unsafe {
+            let scope = __vero_scope_enter(u64::MAX);
+            for _ in 0..128 {
+                let task = spawn(scope, &env, None, linger, 0, None);
+                __vero_task_drop(task);
+            }
+            let deadline = now() + 5_000_000_000;
+            while arrived.load(Ordering::Acquire) != 128 {
+                assert!(now() < deadline, "fiber admission stalled");
+                thread::sleep(Duration::from_micros(100));
+            }
+            __vero_scope_cancel(scope);
+            __vero_scope_drain(scope);
+        }
+    }
+
+    #[test]
+    fn abandoned_results_drop_on_their_worker_before_drain_returns() {
+        #[derive(Copy, Clone)]
+        struct Payload {
+            env_drops: *const AtomicUsize,
+            result_drops: *const AtomicUsize,
+            worker: usize,
+        }
+        unsafe extern "C" fn body(env: *mut u8, result: *mut u8) {
+            assert_eq!(env.addr() % 16, 0);
+            assert_eq!(result.addr() % 16, 0);
+            let mut payload = unsafe { env.cast::<Payload>().read() };
+            payload.worker = __vero_sched_worker_id();
+            unsafe { result.cast::<Payload>().write(payload) };
+        }
+        unsafe extern "C" fn on_env_drop(env: *mut u8) {
+            let drops = unsafe { &*(*env.cast::<Payload>()).env_drops };
+            drops.fetch_add(1, Ordering::Relaxed);
+        }
+        unsafe extern "C" fn on_result_drop(result: *mut u8) {
+            let payload = unsafe { result.cast::<Payload>().read() };
+            assert_eq!(payload.worker, __vero_sched_worker_id());
+            unsafe { &*payload.result_drops }.fetch_add(1, Ordering::Relaxed);
+        }
+        let env_drops = AtomicUsize::new(0);
+        let result_drops = AtomicUsize::new(0);
+        let payload = Payload {
+            env_drops: &env_drops,
+            result_drops: &result_drops,
+            worker: usize::MAX,
+        };
+        unsafe {
+            let scope = __vero_scope_enter(u64::MAX);
+            for i in 0..512 {
+                let task = spawn(
+                    scope,
+                    &payload,
+                    Some(on_env_drop),
+                    body,
+                    size_of::<Payload>(),
+                    Some(on_result_drop),
+                );
+                match i % 3 {
+                    0 => __vero_task_drop(task),
+                    1 => {
+                        let mut result = MaybeUninit::<Payload>::uninit();
+                        __vero_task_join(task, result.as_mut_ptr().cast());
+                        assert_ne!(result.assume_init().worker, usize::MAX);
+                    }
+                    _ => {} // drain claims a live unobserved result
+                }
+            }
+            __vero_scope_drain(scope);
+        }
+        assert_eq!(env_drops.load(Ordering::Relaxed), 512);
+        assert_eq!(result_drops.load(Ordering::Relaxed), 341);
+    }
+
+    #[test]
+    fn abandoned_result_can_own_another_abandoned_handle() {
+        unsafe extern "C" fn leaf(_env: *mut u8, _result: *mut u8) {}
+        unsafe extern "C" fn move_handle(env: *mut u8, result: *mut u8) {
+            unsafe {
+                result
+                    .cast::<*const Task>()
+                    .write(env.cast::<*const Task>().read())
+            };
+        }
+        unsafe extern "C" fn drop_handle(result: *mut u8) {
+            unsafe { __vero_task_drop(result.cast::<*const Task>().read()) };
+        }
+        unsafe extern "C" fn drop_zst(_result: *mut u8) {}
+        unsafe {
+            let scope = __vero_scope_enter(u64::MAX);
+            let inner = spawn(scope, &(), None, leaf, 0, Some(drop_zst));
+            spawn(
+                scope,
+                &inner,
+                None,
+                move_handle,
+                size_of::<*const Task>(),
+                Some(drop_handle),
+            );
+            __vero_scope_drain(scope);
+        }
+    }
+
+    #[test]
+    #[ignore = "run alone with VERO_FAIL_SPAWN_AT=2"]
+    fn second_spawn_refuses_without_taking_env() {
+        unsafe extern "C" fn counted_drop(env: *mut u8) {
+            let drops = unsafe { &*env.cast::<*const AtomicUsize>().read() };
+            drops.fetch_add(1, Ordering::Relaxed);
+        }
+        let drops = AtomicUsize::new(0);
+        let env = &drops as *const AtomicUsize;
+        let scope = __vero_scope_enter(u64::MAX);
+        let attempt = || unsafe {
+            __vero_scope_spawn(
+                scope,
+                ptr::from_ref(&env).cast(),
+                size_of_val(&env),
+                Some(counted_drop),
+                None,
+                0,
+                None,
+            )
+        };
+        assert!(!attempt().is_null());
+        assert!(attempt().is_null());
+        assert!(!attempt().is_null());
+        unsafe { __vero_scope_drain(scope) };
+        assert_eq!(drops.load(Ordering::Relaxed), 2);
+    }
+}

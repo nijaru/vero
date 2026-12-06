@@ -332,6 +332,10 @@ fn declaration(
                 "signature": format!("pub struct {name}{generic}"),
                 "view": view, "copy": false, "fields": []})
         }
+        Declaration::Scope | Declaration::TaskHandle => json!({
+            "kind": "struct", "name": name, "public": true, "view": true,
+            "generics": if matches!(decl, Declaration::TaskHandle) { vec!["R"] } else { vec![] }
+        }),
         Declaration::Sync(_) => json!({"kind": "struct", "name": name, "public": true,
             "signature": format!("pub struct {name}[T]"), "view": false, "copy": false, "fields": []}),
         Declaration::Pool(kind) => {

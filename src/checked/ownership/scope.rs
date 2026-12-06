@@ -1,0 +1,381 @@
+//! A registrar owns a separate set of possibly admitted loans. Handle
+//! liveness affects only observation, never the registrar's drain set.
+use super::*;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct Admission {
+    pub registrar: LocalId,
+    site: ExprId,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct DrainLoan {
+    pub admission: Admission,
+    pub loan: Loan,
+    pub origin: BackingOrigin,
+    // Only the most recent instance of a spawn site can be discharged by
+    // refining its Result. Prior instances (e.g. loop iterations) stay live.
+    pending: bool,
+}
+
+pub(in crate::checked) struct TaskInputs {
+    pub registrar: Option<LocalId>,
+    pub borrowed: BTreeSet<LocalId>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Spawn {
+    pub out: Slot,
+    admission: Admission,
+    registrar: Slot,
+    environment: Slot,
+    returned: Vec<Slot>,
+    result_paths: Vec<Path>,
+    // None means that this checked body owns the drain. Otherwise a borrow
+    // must come from an input already protected through the actual drain.
+    external_backing: Option<BTreeSet<LocalId>>,
+    span: Span,
+}
+
+impl Spawn {
+    pub(super) fn uses(&self) -> Vec<Slot> {
+        let mut uses = vec![self.registrar, self.environment];
+        uses.extend_from_slice(&self.returned);
+        uses
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn scope_block(
+        &mut self,
+        id: ExprId,
+        registrar: Option<LocalId>,
+        deadline: &mut Option<Box<CheckedExpr>>,
+        body: &mut CheckedBlock,
+    ) {
+        if let Some(deadline) = deadline {
+            self.full_expression(|this| {
+                this.expr(deadline);
+                this.emit(Event::Use(vec![Slot::Expr(deadline.id)]));
+            });
+        }
+        let cleanup = match registrar {
+            Some(registrar) => {
+                self.set(Slot::Local(registrar), vec![]);
+                Cleanup::DrainScope(registrar)
+            }
+            None => Cleanup::EndCancelContext(id),
+        };
+        self.block_in(body, Some(Slot::Expr(id)), None, vec![cleanup]);
+    }
+
+    pub(super) fn prepare_environment(&mut self, out: Slot, captures: &mut [Capture], task: bool) {
+        let mut prepared = Vec::new();
+        for capture in captures {
+            let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
+            self.acquire_with(
+                &mut capture.value,
+                capture.formation,
+                by_ref,
+                &capture.accesses,
+                false,
+            );
+            self.capture_writeback(capture);
+            prepared.push((
+                Slot::Expr(capture.value.id),
+                capture.formation,
+                capture.value.span,
+            ));
+        }
+        self.emit(Event::Environment {
+            out,
+            captures: prepared,
+            task,
+        });
+    }
+
+    pub(super) fn spawn(
+        &mut self,
+        out: Slot,
+        registrar: &mut CheckedExpr,
+        task: &mut CheckedExpr,
+        direct: FnId,
+    ) {
+        self.acquire(registrar, Acquisition::Read, true);
+        let registrar_local = registrar.place().expect("checked Scope place").root;
+        let Slot::Expr(site) = out else {
+            unreachable!()
+        };
+        let CheckedExprKind::Closure(captures) = &mut task.kind else {
+            unreachable!()
+        };
+        let Type::Closure(shape) = &task.ty else {
+            unreachable!()
+        };
+        let result_paths = carrier_paths(self.program, self.generics, &shape.signature.result);
+        self.prepare_environment(Slot::Expr(task.id), captures, true);
+        let local = self
+            .cleanup
+            .iter()
+            .flatten()
+            .any(|step| matches!(step, Cleanup::DrainScope(id) if *id == registrar_local));
+        let external_backing = (!local).then(|| {
+            let mut allowed = BTreeSet::from([registrar_local]);
+            if let Some(inputs) = &self.task_inputs
+                && inputs.registrar == Some(registrar_local)
+            {
+                allowed.extend(inputs.borrowed.iter().copied());
+            }
+            allowed
+        });
+        self.emit(Event::Spawn(Spawn {
+            out,
+            admission: Admission {
+                registrar: registrar_local,
+                site,
+            },
+            registrar: Slot::Expr(registrar.id),
+            environment: Slot::Expr(task.id),
+            returned: self.program.functions[direct.0]
+                .from_params
+                .iter()
+                .map(|i| Slot::Expr(captures[*i].value.id))
+                .collect(),
+            result_paths,
+            external_backing,
+            span: task.span,
+        }));
+    }
+}
+
+impl Analyzer<'_> {
+    pub(super) fn admit_task(
+        &self,
+        state: &mut State,
+        spawn: &Spawn,
+        validate: bool,
+    ) -> Result<()> {
+        let Spawn {
+            out,
+            admission,
+            registrar,
+            environment,
+            returned,
+            result_paths,
+            external_backing,
+            span,
+        } = spawn;
+        // Retain unresolved earlier admissions at this site before assigning
+        // the refusal proof to the new Result value.
+        resolve(state, *admission, true);
+        for dep in state.values.get(environment).into_iter().flatten() {
+            if validate && let Some(allowed) = external_backing {
+                let survives = match dep.origin {
+                    BackingOrigin::Known(Origin::Static) => true,
+                    BackingOrigin::Known(Origin::Param(index)) => {
+                        allowed.contains(&self.params[index].local)
+                    }
+                    _ => false,
+                };
+                if !survives {
+                    return Err(Diagnostic::invalid(
+                        "V1005",
+                        "task capture cannot be proven to survive this Scope registrar's drain",
+                    )
+                    .at(*span));
+                }
+            }
+            if let Some(loan) = &dep.loan {
+                state.tasks.insert(DrainLoan {
+                    admission: *admission,
+                    loan: loan.clone(),
+                    origin: dep.origin,
+                    pending: true,
+                });
+            }
+        }
+        let mut deps = Dependencies::new();
+        let payload = payload_path(VariantId::Ok);
+        for mut dep in projected(state.values.get(registrar), &[]) {
+            // Owning/consuming the handle does not mutate the registrar.
+            if let Some(loan) = &mut dep.loan {
+                loan.lifetime_only = true;
+            }
+            dep.component.clone_from(&payload);
+            deps.insert(dep);
+        }
+        for capture in returned {
+            for original in state
+                .values
+                .get(capture)
+                .into_iter()
+                .flatten()
+                .filter(|dep| dep.role == DependencyRole::Provenance)
+            {
+                for path in result_paths {
+                    let mut dep = original.clone();
+                    dep.role = DependencyRole::Provenance;
+                    dep.component.clone_from(&payload);
+                    dep.component.push(Part::TaskResult);
+                    dep.component.extend_from_slice(path);
+                    deps.insert(dep);
+                }
+            }
+        }
+        deps.insert(Dependency {
+            origin: BackingOrigin::Known(Origin::Static),
+            loan: None,
+            component: vec![],
+            role: DependencyRole::Admission(*admission),
+        });
+        state.values.insert(*out, deps);
+        Ok(())
+    }
+
+    pub(super) fn drain_scope(
+        &self,
+        node: Node,
+        state: &mut State,
+        registrar: LocalId,
+        validate: bool,
+    ) -> Result<()> {
+        state
+            .tasks
+            .retain(|task| task.admission.registrar != registrar);
+        if validate {
+            let escape = self.live[node]
+                .iter()
+                .filter_map(|slot| state.values.get(slot))
+                .flatten()
+                .filter_map(|dep| dep.loan.as_ref())
+                .find(|loan| loan.lifetime_only && loan.backing.root == registrar);
+            if let Some(loan) = escape {
+                let (file, start, end) = loan.span;
+                return Err(Diagnostic::invalid(
+                    "V1005",
+                    "TaskHandle cannot escape its Scope registrar's drain",
+                )
+                .at(Span { file, start, end }));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn join_task(state: &mut State, out: Slot, handle: Slot) {
+    let result = state
+        .values
+        .get(&handle)
+        .into_iter()
+        .flatten()
+        .filter_map(|dep| {
+            let (_, component) = dep.component.split_first()?;
+            if dep.role != DependencyRole::Provenance || dep.component[0] != Part::TaskResult {
+                return None;
+            }
+            let mut dep = dep.clone();
+            dep.component = component.to_vec();
+            Some(dep)
+        })
+        .collect();
+    state.values.insert(out, result);
+}
+
+pub(super) fn refine_admission(
+    state: &mut State,
+    source: Slot,
+    place: Option<&Footprint>,
+    tag: VariantId,
+    matches: bool,
+) {
+    let admitted = match tag {
+        VariantId::Ok => matches,
+        VariantId::Err => !matches,
+        _ => return,
+    };
+    let tokens_at = |slot, path: &[Part]| {
+        state
+            .values
+            .get(&slot)
+            .into_iter()
+            .flatten()
+            .filter_map(move |dep| {
+                if let DependencyRole::Admission(id) = dep.role
+                    && dep.component == path
+                {
+                    Some(id)
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let mut tokens = tokens_at(source, &[]);
+    if let Some(place) = place {
+        tokens.extend(tokens_at(Slot::Local(place.root), &place.path));
+    }
+    for admission in tokens {
+        resolve(state, admission, admitted);
+    }
+}
+
+fn resolve(state: &mut State, admission: Admission, admitted: bool) {
+    let mut confirmed = Vec::new();
+    state.tasks.retain(|task| {
+        if task.admission != admission || !task.pending {
+            return true;
+        }
+        if admitted {
+            confirmed.push(DrainLoan {
+                pending: false,
+                ..task.clone()
+            });
+        }
+        false
+    });
+    state.tasks.extend(confirmed);
+    for deps in state.values.values_mut() {
+        deps.retain(|dep| dep.role != DependencyRole::Admission(admission));
+    }
+}
+
+pub(super) fn invalidate_admissions(
+    program: &CheckedProgram,
+    values: &mut Dependencies,
+    path: &[Part],
+) {
+    values.retain(|dep| {
+        !matches!(dep.role, DependencyRole::Admission(_))
+            || !paths_overlap(program, &dep.component, path)
+    });
+}
+
+// Loan sets are may facts (union). A Result proves a refusal only if it
+// names the same admission on every incoming path (intersection).
+pub(super) fn merge_values(
+    prior: &mut BTreeMap<Slot, Dependencies>,
+    mut incoming: BTreeMap<Slot, Dependencies>,
+) -> bool {
+    let mut changed = false;
+    for (slot, deps) in prior.iter_mut() {
+        let other = incoming.remove(slot).unwrap_or_default();
+        let len = deps.len();
+        deps.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)) || other.contains(dep));
+        changed |= deps.len() != len;
+        let len = deps.len();
+        deps.extend(
+            other
+                .into_iter()
+                .filter(|dep| !matches!(dep.role, DependencyRole::Admission(_))),
+        );
+        changed |= deps.len() != len;
+    }
+    for (slot, mut deps) in incoming {
+        deps.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)));
+        if !deps.is_empty() {
+            prior.insert(slot, deps);
+            changed = true;
+        }
+    }
+    changed
+}

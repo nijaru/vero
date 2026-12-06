@@ -67,6 +67,8 @@ pub enum Type {
     ArenaVal(Box<Type>),
     List(Box<Type>),
     Sync(SyncKind, Box<Type>),
+    Scope,
+    TaskHandle(Box<Type>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -252,6 +254,7 @@ impl Type {
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
             Self::List(elem) => Self::List(Box::new(map(elem))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(map(elem))),
+            Self::TaskHandle(result) => Self::TaskHandle(Box::new(map(result))),
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
@@ -302,6 +305,7 @@ impl Type {
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.substitute(args))),
+            Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
             Self::Pool(kind, elem) => Self::pool(*kind, elem.substitute(args)),
@@ -358,6 +362,7 @@ impl Type {
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(elem.shift_params(offset))),
+            Self::TaskHandle(result) => Self::TaskHandle(Box::new(result.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
             Self::Pool(kind, elem) => Self::pool(*kind, elem.shift_params(offset)),
@@ -433,7 +438,8 @@ impl Type {
             | Self::Option(elem)
             | Self::Table(_, elem)
             | Self::Pool(_, elem)
-            | Self::Sync(_, elem) => elem.contains_param(idx),
+            | Self::Sync(_, elem)
+            | Self::TaskHandle(elem) => elem.contains_param(idx),
             Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
@@ -463,7 +469,8 @@ impl Type {
             | Self::Option(elem)
             | Self::Table(_, elem)
             | Self::Pool(_, elem)
-            | Self::Sync(_, elem) => elem.has_generic(),
+            | Self::Sync(_, elem)
+            | Self::TaskHandle(elem) => elem.has_generic(),
             Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
@@ -505,6 +512,7 @@ impl Type {
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(normalize(elem))),
+            Self::TaskHandle(result) => Self::TaskHandle(Box::new(normalize(result))),
             Self::Pool(kind, elem) => Self::pool(*kind, normalize(elem)),
             Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(normalize(row))),
@@ -657,6 +665,8 @@ impl Type {
             | Self::MutSpan(_)
             | Self::ArenaVal(_)
             | Self::FileLines
+            | Self::Scope
+            | Self::TaskHandle(_)
             | Self::Pool(PoolKind::PoolView, _) => true,
             Self::Table(kind, _) => kind != TableKind::Owned,
             Self::AssocProj {
@@ -799,6 +809,8 @@ impl Type {
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
             Self::Sync(kind, elem) => format!("{}[{}]", kind.name(), name(elem)),
+            Self::Scope => "Scope".into(),
+            Self::TaskHandle(result) => format!("TaskHandle[{}]", name(result)),
             Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
             Self::Pool(kind, elem) => format!("{kind:?}[{}]", name(elem)),
             Self::NativeHasher => "<native hasher>".into(),
@@ -1110,6 +1122,8 @@ fn implements_trait_depth(
                 | Type::Arena
                 | Type::ArenaVal(_)
                 | Type::Sync(..)
+                | Type::Scope
+                | Type::TaskHandle(_)
         )
     {
         if target.trait_id == b.copy_trait {
@@ -1408,6 +1422,7 @@ fn concurrency_marker(
         | Type::FnPointer(_)
         | Type::Pool(PoolKind::Id, _) => true,
         Type::File | Type::FileLines => marker == b.send_trait,
+        Type::Scope => marker == b.share_trait,
         Type::Array { elem, .. }
         | Type::Option(elem)
         | Type::List(elem)
@@ -1581,6 +1596,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
+        (Type::TaskHandle(a), Type::TaskHandle(b)) => unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
         }
@@ -1670,7 +1686,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::Option(elem)
         | Type::Table(_, elem)
         | Type::Pool(_, elem)
-        | Type::Sync(_, elem) => occurs(var, &elem, env),
+        | Type::Sync(_, elem)
+        | Type::TaskHandle(elem) => occurs(var, &elem, env),
         Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
@@ -1719,6 +1736,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_two(&a, &b, env),
+        (Type::TaskHandle(a), Type::TaskHandle(b)) => unify_two(&a, &b, env),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_two(&a, &b, env) && unify_two(&av, &bv, env)
         }

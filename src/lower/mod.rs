@@ -152,7 +152,8 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::Range(elem)
             | Type::Option(elem)
             | Type::Pool(_, elem)
-            | Type::Sync(_, elem) => pending.push(elem),
+            | Type::Sync(_, elem)
+            | Type::TaskHandle(elem) => pending.push(elem),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
             Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
@@ -245,7 +246,8 @@ impl Specializer<'_> {
             Type::FnPointer(signature) => {
                 Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
             }
-            Type::CaptureAddress | Type::NativeHasher | Type::Arena => ty.clone(),
+            Type::CaptureAddress | Type::NativeHasher | Type::Arena | Type::Scope => ty.clone(),
+            Type::TaskHandle(result) => Type::TaskHandle(Box::new(self.mono_type(result))),
             Type::File | Type::FileLines => {
                 if !self.drop_hooks.contains_key(ty) {
                     self.register_drop_hook(ty.clone(), ty.clone());
@@ -826,6 +828,35 @@ impl Specializer<'_> {
             }
             CheckedExprKind::Block(b) | CheckedExprKind::Traversal(b) => {
                 CheckedExprKind::Block(self.lower_block(b, src_subst))
+            }
+            CheckedExprKind::Scope {
+                registrar,
+                deadline,
+                body,
+            } => CheckedExprKind::Scope {
+                registrar: *registrar,
+                deadline: deadline
+                    .as_ref()
+                    .map(|e| Box::new(self.lower_expr(e, src_subst))),
+                body: self.lower_block(body, src_subst),
+            },
+            CheckedExprKind::Spawn {
+                registrar,
+                task,
+                direct,
+            } => {
+                let Type::Closure(shape) = self.expression_type(task, src_subst) else {
+                    unreachable!("checked task must have a concrete closure environment")
+                };
+                debug_assert_eq!(shape.function, *direct);
+                let prev = self.call_site.replace(expr.span);
+                let direct = self.request_closure(*shape);
+                self.call_site = prev;
+                CheckedExprKind::Spawn {
+                    registrar: Box::new(self.lower_expr(registrar, src_subst)),
+                    task: Box::new(self.lower_expr(task, src_subst)),
+                    direct,
+                }
             }
             CheckedExprKind::Tuple(items) => CheckedExprKind::Tuple(
                 items

@@ -605,6 +605,13 @@ impl Protocol<'_> {
             ),
             C::Record(_, fields) => self.sequence(fields.iter().map(|(_, e)| e), state),
             C::Block(block) | C::Traversal(block) => self.block(block, state),
+            C::Scope { deadline, body, .. } => self.then(
+                self.sequence(deadline.iter().map(Box::as_ref), state)?,
+                |s, _| self.block(body, s),
+            ),
+            C::Spawn {
+                registrar, task, ..
+            } => self.sequence([registrar.as_ref(), task.as_ref()], state),
             C::Tuple(items) | C::Array(items) => self.then(self.sequence(items, state)?, |s, _| {
                 Ok(Self::value(s, Value::Unknown))
             }),

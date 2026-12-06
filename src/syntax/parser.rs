@@ -1393,11 +1393,18 @@ impl<'a> Parser<'a> {
                 }
                 Some("scope") => {
                     self.bump();
-                    let name = self.name()?;
-                    let options = if self.eat("(") {
-                        self.list(")", Self::argument)?
+                    let (name, options) = if self.eat(".") {
+                        self.expect("cleanup")?;
+                        self.expect("(")?;
+                        (None, self.list(")", Self::argument)?)
                     } else {
-                        Vec::new()
+                        let name = self.name()?;
+                        let options = if self.eat("(") {
+                            self.list(")", Self::argument)?
+                        } else {
+                            Vec::new()
+                        };
+                        (Some(name), options)
                     };
                     ExprKind::Scope {
                         name,

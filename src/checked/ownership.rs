@@ -6,6 +6,7 @@ use crate::diag::{Diagnostic, Result};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod regions;
+mod scope;
 
 type Node = usize;
 type Path = Vec<Part>;
@@ -63,6 +64,7 @@ enum DependencyRole {
     CallAccess,
     PatternSource,
     Alias,
+    Admission(scope::Admission),
 }
 
 type Dependencies = BTreeSet<Dependency>;
@@ -71,6 +73,7 @@ type Dependencies = BTreeSet<Dependency>;
 struct State {
     values: BTreeMap<Slot, Dependencies>,
     moved: BTreeMap<Footprint, Span>,
+    tasks: BTreeSet<scope::DrainLoan>,
 }
 
 #[derive(Clone, Debug)]
@@ -107,7 +110,14 @@ enum Event {
     Environment {
         out: Slot,
         captures: Vec<(Slot, Acquisition, Span)>,
+        task: bool,
     },
+    Spawn(scope::Spawn),
+    JoinTask {
+        out: Slot,
+        handle: Slot,
+    },
+    DrainScope(LocalId),
     Refine {
         source: Slot,
         place: Option<Footprint>,
@@ -171,6 +181,8 @@ enum Cleanup {
     Argument(ExprId),
     Projection(LocalId, Vec<Slot>),
     GuardInput(ExprId),
+    DrainScope(LocalId),
+    EndCancelContext(ExprId),
 }
 
 struct LoopTargets {
@@ -193,7 +205,10 @@ struct Builder<'a> {
     places: BTreeMap<ExprId, Footprint>,
     locals: &'a [CheckedLocal],
     capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+    task_inputs: Option<scope::TaskInputs>,
 }
+
+pub(super) use scope::TaskInputs;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
@@ -206,7 +221,8 @@ pub(super) fn check(
     exit: Exit,
     capture_bindings: &BTreeMap<CapturePlace, LocalId>,
     once_captures: &[LocalId],
-) -> Result<()> {
+    task_inputs: Option<TaskInputs>,
+) -> Result<BTreeSet<usize>> {
     let mut builder = Builder::new(
         program,
         generics,
@@ -215,6 +231,7 @@ pub(super) fn check(
         capture_bindings,
         once_captures,
     );
+    builder.task_inputs = task_inputs;
     let entry = builder.label();
     builder.current = Some(entry);
     builder.block(block, None, Some(exit));
@@ -257,12 +274,35 @@ pub(super) fn check(
         params,
         locals,
         from,
+        task_inputs: builder.task_inputs.as_ref(),
     };
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
+    let mut returned = BTreeSet::new();
     for (node, state) in states.iter().enumerate() {
         let Some(state) = state else { continue };
         let event = &builder.graph[node].event;
+        if let Event::Exit {
+            payload: Some(payload),
+            ..
+        } = event
+        {
+            returned.extend(
+                state
+                    .values
+                    .get(payload)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|dep| match dep.origin {
+                        BackingOrigin::Known(Origin::Param(index))
+                            if dep.role == DependencyRole::Provenance =>
+                        {
+                            Some(index)
+                        }
+                        _ => None,
+                    }),
+            );
+        }
         if let Event::Assign {
             place,
             value: Slot::Expr(id),
@@ -321,7 +361,7 @@ pub(super) fn check(
         .partial_initializations
         .extend(partial_initializations);
     program.inspected_exprs.extend(exprs.into_values());
-    Ok(())
+    Ok(returned)
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -373,6 +413,7 @@ impl<'a> Builder<'a> {
             exprs: BTreeMap::new(),
             defers: BTreeMap::new(),
             places: BTreeMap::new(),
+            task_inputs: None,
         }
     }
 
@@ -480,7 +521,17 @@ impl<'a> Builder<'a> {
     }
 
     fn block(&mut self, block: &mut CheckedBlock, out: Option<Slot>, root: Option<Exit>) {
-        self.cleanup.push(Vec::new());
+        self.block_in(block, out, root, Vec::new());
+    }
+
+    fn block_in(
+        &mut self,
+        block: &mut CheckedBlock,
+        out: Option<Slot>,
+        root: Option<Exit>,
+        entries: Vec<Cleanup>,
+    ) {
+        self.cleanup.push(entries);
         for stmt in &mut block.statements {
             match stmt {
                 CheckedStmt::Bind {
@@ -605,6 +656,12 @@ impl<'a> Builder<'a> {
                     self.emit(Event::Use(vec![Slot::Expr(id)]));
                     plan.push(CleanupStep::ReleaseGuardInput(id));
                 }
+                Cleanup::DrainScope(local) => {
+                    self.emit(Event::DrainScope(local));
+                    self.emit(Event::EndLocal(local));
+                    plan.push(CleanupStep::DrainScope(local));
+                }
+                Cleanup::EndCancelContext(id) => plan.push(CleanupStep::EndCancelContext(id)),
                 Cleanup::Projection(local, arguments) => {
                     self.emit(Event::EndProjection(local));
                     self.emit(Event::Use(arguments));
@@ -831,7 +888,8 @@ impl<'a> Builder<'a> {
                             | Type::Str
                             | Type::Pool(PoolKind::PoolView, _)
                     )),
-                lifetime_only: expr.ty == Type::Arena && acquisition == Acquisition::Read,
+                lifetime_only: matches!(expr.ty, Type::Arena | Type::Scope)
+                    && acquisition == Acquisition::Read,
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
             };
@@ -910,29 +968,17 @@ impl<'a> Builder<'a> {
                 self.acquire(expr, acquisition, acquisition == Acquisition::MatchRead);
             }
             FunctionAddress(..) => self.set(out, vec![]),
-            Closure(captures) => {
-                let mut prepared = Vec::new();
-                for capture in captures {
-                    let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
-                    self.acquire_with(
-                        &mut capture.value,
-                        capture.formation,
-                        by_ref,
-                        &capture.accesses,
-                        false,
-                    );
-                    self.capture_writeback(capture);
-                    prepared.push((
-                        Slot::Expr(capture.value.id),
-                        capture.formation,
-                        capture.value.span,
-                    ));
-                }
-                self.emit(Event::Environment {
-                    out,
-                    captures: prepared,
-                });
-            }
+            Closure(captures) => self.prepare_environment(out, captures, false),
+            Scope {
+                registrar,
+                deadline,
+                body,
+            } => self.scope_block(id, *registrar, deadline, body),
+            Spawn {
+                registrar,
+                task,
+                direct,
+            } => self.spawn(out, registrar, task, *direct),
             Literal(_) | Const(_) => {
                 let fixed = if carries {
                     [Dependency {
@@ -1018,6 +1064,14 @@ impl<'a> Builder<'a> {
                     carries,
                     vec![(vec![], Slot::Expr(source.id), vec![part])],
                 );
+            }
+            Call(CallTarget::Builtin(BuiltinOp::TaskJoin), args) => {
+                let handle = &mut args[0].value;
+                self.acquire(handle, Acquisition::Move, false);
+                self.emit(Event::JoinTask {
+                    out,
+                    handle: Slot::Expr(handle.id),
+                });
             }
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
@@ -1548,6 +1602,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
         | Type::Callable(_)
         | Type::Opaque(..)
         | Type::Table(TableKind::Owned, _)
+        | Type::TaskHandle(_)
         | Type::Pool(PoolKind::Pool, _) => true,
         Type::Struct(id, args) => program.structs[id.0]
             .fields
@@ -1609,7 +1664,9 @@ impl Event {
             | Self::AccessSet { out, .. }
             | Self::Split { out, .. }
             | Self::CallResult { out, .. }
-            | Self::Environment { out, .. } => Some(*out),
+            | Self::Environment { out, .. }
+            | Self::JoinTask { out, .. }
+            | Self::Spawn(scope::Spawn { out, .. }) => Some(*out),
             Self::Assign {
                 place,
                 alias: false,
@@ -1629,6 +1686,8 @@ impl Event {
             Self::Environment { captures, .. } => {
                 captures.iter().map(|(slot, _, _)| *slot).collect()
             }
+            Self::Spawn(spawn) => spawn.uses(),
+            Self::JoinTask { handle, .. } => vec![*handle],
             Self::Access { access, .. } => vec![Slot::Local(access.place.root)],
             Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
@@ -1701,6 +1760,7 @@ struct Analyzer<'a> {
     params: &'a [CheckedParam],
     locals: &'a [CheckedLocal],
     from: &'a [usize],
+    task_inputs: Option<&'a TaskInputs>,
 }
 
 impl Analyzer<'_> {
@@ -1783,11 +1843,15 @@ impl Analyzer<'_> {
                     state.moved.retain(|place, _| place.root != *id);
                 }
             }
-            Event::Environment { out, captures } => {
+            Event::Environment {
+                out,
+                captures,
+                task,
+            } => {
                 let mut values = Dependencies::new();
                 for (slot, formation, span) in captures {
                     let deps = state.values.get(slot).into_iter().flatten();
-                    if matches!(formation, Acquisition::Read | Acquisition::Mut) {
+                    if *task || matches!(formation, Acquisition::Read | Acquisition::Mut) {
                         values.extend(deps.cloned());
                     } else if validate
                         && deps
@@ -1803,12 +1867,16 @@ impl Analyzer<'_> {
                 }
                 state.values.insert(*out, values);
             }
+            Event::Spawn(spawn) => self.admit_task(state, spawn, validate)?,
+            Event::JoinTask { out, handle } => scope::join_task(state, *out, *handle),
+            Event::DrainScope(registrar) => self.drain_scope(node, state, *registrar, validate)?,
             Event::Refine {
                 source,
                 place,
                 tag,
                 matches,
             } => {
+                scope::refine_admission(state, *source, place.as_ref(), *tag, *matches);
                 if let Some(values) = state.values.get_mut(source) {
                     refine_variant(values, &[], *tag, *matches);
                 }
@@ -1836,6 +1904,14 @@ impl Analyzer<'_> {
             }
             Event::EndProjection(local) => {
                 if validate {
+                    if let Some(task) = state
+                        .tasks
+                        .iter()
+                        .find(|task| task.origin == BackingOrigin::Projection(*local))
+                    {
+                        let (file, start, end) = task.loan.span;
+                        return Err(self.projection_escape(Span { file, start, end }, *local));
+                    }
                     for slot in &self.live[node] {
                         if let Some(dep) = state
                             .values
@@ -1911,6 +1987,16 @@ impl Analyzer<'_> {
                     .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
                     .collect();
                 let dereference = dereferenced(prior, &place.path);
+                let invalidated = exclusive.then(|| {
+                    std::iter::once(place.clone())
+                        .chain(
+                            aliases
+                                .iter()
+                                .map(|(origin, loan)| alias_backing(*origin, loan, &place.path)),
+                        )
+                        .chain(dereference.iter().map(|(place, _)| place.clone()))
+                        .collect::<Vec<_>>()
+                });
                 if validate {
                     self.ready(state, place, *span)?;
                     if moving {
@@ -1983,6 +2069,7 @@ impl Analyzer<'_> {
                         for dep in &values {
                             if let Some(loan) = &dep.loan
                                 && !loan.lifetime_only
+                                && !dep.component.contains(&Part::TaskResult)
                             {
                                 let mut authority = loan.parents.clone();
                                 authority.insert(loan.id);
@@ -2087,6 +2174,14 @@ impl Analyzer<'_> {
                         });
                     }
                 }
+                if let Some(places) = invalidated {
+                    values.retain(|dep| !matches!(dep.role, DependencyRole::Admission(_)));
+                    for place in places {
+                        if let Some(values) = state.values.get_mut(&Slot::Local(place.root)) {
+                            scope::invalidate_admissions(self.program, values, &place.path);
+                        }
+                    }
+                }
                 state.values.insert(*out, values);
                 if moving {
                     state.moved.insert(place.clone(), *span);
@@ -2169,14 +2264,23 @@ impl Analyzer<'_> {
                         .at(*span));
                     }
                     let values = state.values.entry(slot).or_default();
-                    values.retain(|dep| {
-                        dep.role == DependencyRole::Alias
-                            || (!place.path.is_empty()
-                                && !definite_prefix(&dep.component, &place.path))
+                    values.retain(|dep| match dep.role {
+                        DependencyRole::Alias => true,
+                        DependencyRole::Admission(_) => {
+                            !paths_overlap(self.program, &dep.component, &place.path)
+                        }
+                        _ => {
+                            !place.path.is_empty() && !definite_prefix(&dep.component, &place.path)
+                        }
                     });
-                    values.extend(incoming.into_iter().map(|mut dep| {
+                    values.extend(incoming.into_iter().filter_map(|mut dep| {
+                        if matches!(dep.role, DependencyRole::Admission(_))
+                            && (*alias || place.path.contains(&Part::Index(None)))
+                        {
+                            return None;
+                        }
                         dep.component.splice(..0, place.path.iter().copied());
-                        dep
+                        Some(dep)
                     }));
                     self.reinitialize(&mut state.moved, place);
                 } else {
@@ -2192,7 +2296,14 @@ impl Analyzer<'_> {
                             }
                         } else {
                             let target = state.values.entry(Slot::Local(actual.root)).or_default();
+                            target.retain(|dep| {
+                                !matches!(dep.role, DependencyRole::Admission(_))
+                                    || !paths_overlap(self.program, &dep.component, &actual.path)
+                            });
                             for dep in &incoming {
+                                if matches!(dep.role, DependencyRole::Admission(_)) {
+                                    continue;
+                                }
                                 let mut forwarded = dep.clone();
                                 let mut prefix = actual.path.clone();
                                 prefix.push(Part::Index(None));
@@ -2223,6 +2334,9 @@ impl Analyzer<'_> {
             Event::Exit { payload, span } if validate => {
                 if let Some(payload) = payload {
                     for dep in state.values.get(payload).into_iter().flatten() {
+                        if matches!(dep.role, DependencyRole::Admission(_)) {
+                            continue;
+                        }
                         let cause = match dep.origin {
                             BackingOrigin::Projection(local) => {
                                 return Err(self.projection_escape(*span, local));
@@ -2286,6 +2400,9 @@ impl Analyzer<'_> {
                 let mut deps = Dependencies::new();
                 for (source, from) in sources {
                     for value in projected(state.values.get(source), from) {
+                        if value.role != DependencyRole::Provenance {
+                            continue;
+                        }
                         for path in carriers {
                             let mut dependency = value.clone();
                             dependency.component.clone_from(path);
@@ -2325,6 +2442,9 @@ impl Analyzer<'_> {
                 sources,
             } => {
                 let slot = Slot::Local(place.root);
+                if let Some(values) = state.values.get_mut(&slot) {
+                    scope::invalidate_admissions(self.program, values, &place.path);
+                }
                 let existing: Vec<Dependency> = state
                     .values
                     .get(&slot)
@@ -2429,6 +2549,9 @@ impl Analyzer<'_> {
     fn backing_origin(&self, id: LocalId) -> Origin {
         if let Some((index, param)) = self.parameter(id)
             && param.intent != ParamIntent::Take
+            && self
+                .task_inputs
+                .is_none_or(|inputs| inputs.borrowed.contains(&id))
         {
             Origin::Param(index)
         } else {
@@ -2471,7 +2594,7 @@ impl Analyzer<'_> {
             .filter_map(|slot| state.values.get(slot))
             .flatten()
             .filter_map(|dep| dep.loan.as_ref());
-        for active in live {
+        for active in live.chain(state.tasks.iter().map(|task| &task.loan)) {
             if (exclusive || active.exclusive)
                 && !authority.contains(&active.id)
                 && overlaps(self.program, actual, &active.backing)
@@ -2492,13 +2615,10 @@ impl Analyzer<'_> {
 
 impl State {
     fn merge(&mut self, other: Self) -> bool {
-        let mut changed = false;
-        for (slot, deps) in other.values {
-            let values = self.values.entry(slot).or_default();
-            let len = values.len();
-            values.extend(deps);
-            changed |= values.len() != len;
-        }
+        let mut changed = scope::merge_values(&mut self.values, other.values);
+        let len = self.tasks.len();
+        self.tasks.extend(other.tasks);
+        changed |= self.tasks.len() != len;
         for (place, site) in other.moved {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.moved.entry(place) {
                 entry.insert(site);
@@ -2614,7 +2734,11 @@ fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) -> bool {
 fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
     deps.into_iter()
         .flatten()
-        .filter(|dep| dep.role == DependencyRole::Provenance)
+        .filter(|dep| {
+            dep.role == DependencyRole::Provenance
+                || (matches!(dep.role, DependencyRole::Admission(_))
+                    && dep.component.starts_with(path))
+        })
         .filter_map(|dep| {
             let mut dep = dep.clone();
             if starts_with(&dep.component, path) {
@@ -2752,6 +2876,18 @@ fn annotate(
             }
         }
         Block(block) | Traversal(block) => annotate_block(block, exprs, defers),
+        Scope { deadline, body, .. } => {
+            if let Some(deadline) = deadline {
+                annotate(deadline, exprs, defers);
+            }
+            annotate_block(body, exprs, defers);
+        }
+        Spawn {
+            registrar, task, ..
+        } => {
+            annotate(registrar, exprs, defers);
+            annotate(task, exprs, defers);
+        }
         Tuple(items) | Array(items) => {
             for item in items {
                 annotate(item, exprs, defers);
@@ -2851,6 +2987,9 @@ fn carrier_paths(program: &CheckedProgram, generics: &GenericParams, ty: &Type) 
     };
     // Nominal views are opaque to callers. Wrapper variants are observable.
     match ty {
+        Type::TaskHandle(result) => std::iter::once(vec![])
+            .chain(nested(result, vec![Part::TaskResult]))
+            .collect(),
         Type::Option(elem) => nested(elem, payload_path(VariantId::Some)).collect(),
         Type::Result { ok, err } => nested(ok, payload_path(VariantId::Ok))
             .chain(nested(err, payload_path(VariantId::Err)))

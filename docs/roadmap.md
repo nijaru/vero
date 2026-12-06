@@ -200,9 +200,20 @@ those routes are available.
   suspending `Drop` and exporting `may_suspend` in `vero inspect --api`),
   `std.time` (`Duration`, `Instant`, `Cancelled`, `sleep`, `sleep_until`), and
   `std.sync` (`Ordering`, `Atomic[T]`, `Shared[T]`/`Weak[T]`,
-  `Arc[T]`/`ArcWeak[T]`). Hosted tasks (`scope`/`spawn`/M:N fiber scheduler),
-  Gate 3, `Mutex`/`Channel`, `Bytes`/`read_file`, and the full streaming
-  processor remain ahead.
+  `Arc[T]`/`ArcWeak[T]`).
+- The [Gate 3 suite](../tests/scope_gate3.rs) qualifies lexical task admission
+  and drain on macOS arm64. It checks disjoint regions across modules, forced
+  admission refusal, cancellation before crossed cleanup, joined views, and
+  destruction of abandoned results before reuse. Native runs cover nested
+  deadlines, fresh cleanup deadlines, worker pinning across a park, and
+  1,024 simultaneously live fibers on the stackful scheduler with `kqueue`
+  timers. This is a concurrency test, not a scheduler scale measurement.
+- The full [streaming processor](specimens/streaming-processor/README.md) passes
+  package `check`, `run`, and `build` followed by native execution on macOS
+  arm64. The EOF loop succeeds; retaining a line and overlapping the input
+  region both reject at check time. `Mutex`/`Channel`, `Bytes`/`read_file`,
+  readiness-driven file and socket I/O, and scheduler scale measurements remain
+  ahead.
 
 ### Tooling and incremental builds
 

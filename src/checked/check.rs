@@ -1497,6 +1497,7 @@ impl Checker<'_> {
             ..Builtins::default()
         };
         self.register_sync();
+        self.register_scope();
         self.register_time();
         self.register_map();
         self.register_pool();
@@ -1721,7 +1722,7 @@ impl Checker<'_> {
         match parts.as_slice() {
             ["io", name] => io::io_declaration(name, b),
             ["collections", name] => self.resolve_collection(name),
-            ["sync", name] => self.resolve_sync(name),
+            ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
             ["time", name] => self.resolve_time(name),
             ["Send" | "Share"] => self.resolve_sync(parts[0]),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
@@ -1778,7 +1779,9 @@ impl Checker<'_> {
             "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
             "Send" | "Share" => self.resolve_sync(name),
-            _ => self.resolve_collection(name),
+            _ => self
+                .resolve_scope(name)
+                .or_else(|| self.resolve_collection(name)),
         }
     }
 
@@ -2303,6 +2306,11 @@ impl Checker<'_> {
                             }
                             Type::File
                         }
+                        Declaration::Scope | Declaration::TaskHandle => body::scope::scope_type(
+                            decl,
+                            self.resolve_type_args(args, env, span)?,
+                            span,
+                        )?,
                         Declaration::Sync(kind) => {
                             let ty = sync::sync_type(
                                 kind,

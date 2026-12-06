@@ -10,6 +10,7 @@ mod list;
 mod map;
 mod numeric;
 mod pool;
+mod scope;
 mod sync;
 mod table;
 mod time;
@@ -19,8 +20,8 @@ use crate::checked::{
     Acquisition, BinaryOp, CallTarget, CheckedArgument, CheckedArm, CheckedBlock, CheckedCondition,
     CheckedExpr, CheckedExprKind as Expr, CheckedLocal, CheckedLoopHead, CheckedParam,
     CheckedPattern, CheckedPatternKind as Pattern, CheckedPlace, CheckedProgram, CheckedStmt,
-    CleanupStep, Constant, DeferId, Exit, ExprId, FnId, LoopId, ParamIntent, PoolKind, Projection,
-    Type, UnaryOp, VariantId,
+    CleanupStep, Constant, DeferId, Exit, ExprId, FnId, LocalId, LoopId, ParamIntent, PoolKind,
+    Projection, Type, UnaryOp, VariantId,
 };
 use crate::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use crate::lower::NativeProgram;
@@ -57,6 +58,9 @@ pub(super) fn lower(
         table_zst: false,
         arena_runtime: false,
         sync_runtime: false,
+        scope_runtime: false,
+        affinity_runtime: false,
+        task_entries: BTreeMap::new(),
         time_runtime: false,
         uses_pool_identity: false,
         io_runtime: false,
@@ -130,6 +134,12 @@ pub(super) fn lower(
     if module.sync_runtime {
         text.push_str(sync::RUNTIME);
     }
+    if module.scope_runtime {
+        text.push_str(scope::RUNTIME);
+    }
+    if module.affinity_runtime {
+        text.push_str(scope::AFFINITY_RUNTIME);
+    }
     if module.time_runtime {
         text.push_str(time::RUNTIME);
     }
@@ -173,6 +183,9 @@ struct Module<'p> {
     table_zst: bool,
     arena_runtime: bool,
     sync_runtime: bool,
+    scope_runtime: bool,
+    affinity_runtime: bool,
+    task_entries: BTreeMap<(FnId, Type), usize>,
     time_runtime: bool,
     uses_pool_identity: bool,
     io_runtime: bool,
@@ -216,6 +229,7 @@ struct Frame<'p> {
     live_flags: Vec<Option<Value>>,
     temporaries: Vec<Temporary>,
     guard_inputs: BTreeMap<ExprId, std::ops::Range<usize>>,
+    cancel_contexts: BTreeMap<ExprId, Value>,
 }
 
 struct PatternInput {
@@ -262,6 +276,7 @@ fn indirect(param: &CheckedParam) -> bool {
                     | Type::Table(crate::checked::TableKind::Owned, _)
                     | Type::Pool(PoolKind::Pool, _)
                     | Type::List(_)
+                    | Type::Scope
                     | Type::Arena
             ))
 }
@@ -880,13 +895,7 @@ impl<'m, 'p> Function<'m, 'p> {
             if consuming && *ret != Type::Never {
                 // A reusable environment can be passed to a once interface.
                 // Its body still borrows the captures; this caller destroys them.
-                for i in (0..fields.len()).rev() {
-                    if params[i].intent != ParamIntent::Take
-                        && !function.once_captures.contains(&params[i].local)
-                    {
-                        self.drop_field(&env, &callee.ty, i);
-                    }
-                }
+                self.drop_remaining_captures(&env, &callee.ty, *id);
             }
             result
         } else {
@@ -932,6 +941,19 @@ impl<'m, 'p> Function<'m, 'p> {
             self.prologue, self.code
         )
         .unwrap();
+    }
+
+    fn drop_remaining_captures(&mut self, env: &Value, ty: &Type, id: FnId) {
+        let Type::Tuple(fields) = ty else {
+            unreachable!("specialized callable environment")
+        };
+        let function = &self.module.program.functions[id.0];
+        for i in (0..fields.len()).rev() {
+            let param = &function.params[i];
+            if param.intent != ParamIntent::Take && !function.once_captures.contains(&param.local) {
+                self.drop_field(env, ty, i);
+            }
+        }
     }
 
     fn closure_operands(&mut self, env: &Value, ty: &Type, id: FnId) -> Vec<Value> {
@@ -1224,6 +1246,8 @@ impl<'p> Function<'_, 'p> {
                 // owners were destroyed before entering lexical cleanup.
                 CleanupStep::ProtectOutgoing | CleanupStep::ReleaseArgument(_) => {}
                 CleanupStep::DropInitialized(local) => self.drop_local(*local),
+                CleanupStep::DrainScope(local) => self.drain_scope(*local),
+                CleanupStep::EndCancelContext(id) => self.end_cancel_context(*id),
                 CleanupStep::ReleaseGuardInput(id) => {
                     if let Some(range) = self.frame.guard_inputs.get(id).cloned() {
                         self.drop_temporary_range(range);
@@ -1272,6 +1296,13 @@ impl<'p> Function<'_, 'p> {
             Exit::Break(id) | Exit::Continue(id) => self.frame.loops[&id].temporary_depth,
             _ => 0,
         };
+        // Cancellation is a prelude to the entire crossed cleanup, not a
+        // side effect of individual drains. The checked steps are inner-first.
+        for step in steps {
+            if let CleanupStep::DrainScope(registrar) = step {
+                self.cancel_scope(*registrar);
+            }
+        }
         self.drop_abandoned_temporaries(depth);
         if self.cleanup(steps).is_some() {
             let payload = saved.map_or_else(|| value.clone(), |ptr| self.load(&ptr, &value.ir));
@@ -1331,6 +1362,16 @@ impl<'p> Function<'_, 'p> {
                 self.load(&ptr, &ir)
             }
             Expr::Block(block) | Expr::Traversal(block) => return self.block(block),
+            Expr::Scope {
+                registrar,
+                deadline,
+                body,
+            } => return self.scope_body(expr.id, *registrar, deadline.as_deref(), body),
+            Expr::Spawn {
+                registrar,
+                task,
+                direct,
+            } => return self.spawn(registrar, task, *direct, ty),
             Expr::Tuple(items) | Expr::Array(items) => {
                 let mut aggregate = self.zero(&ir);
                 let mut owners = Vec::new();

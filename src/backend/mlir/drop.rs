@@ -26,6 +26,7 @@ impl Module<'_> {
                 | Type::Table(TableKind::Owned, _)
                 | Type::Pool(PoolKind::Pool, _)
                 | Type::List(_)
+                | Type::TaskHandle(_)
                 | Type::Arena => true,
                 Type::Sync(kind, _) => *kind != SyncKind::Atomic,
                 Type::ArenaVal(elem) => self.drop_id(elem).is_some(),
@@ -78,6 +79,7 @@ impl Module<'_> {
                 Type::ArenaVal(elem) => emit.drop_arena_value(&arg, elem),
                 Type::List(elem) => emit.drop_list(&arg, elem),
                 Type::Sync(kind, elem) => emit.drop_sync(&arg, *kind, elem),
+                Type::TaskHandle(_) => emit.drop_task(&arg),
                 Type::Struct(..) | Type::Tuple(_) => {
                     let count = match &ty {
                         Type::Struct(id, _) => emit.module.program.structs[id.0].fields.len(),

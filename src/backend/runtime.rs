@@ -5,7 +5,9 @@ use std::io::Write;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
+mod runtime_sched;
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_instant_now_ns() -> u64 {
@@ -13,9 +15,6 @@ extern "C" fn __vero_instant_now_ns() -> u64 {
     u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
-// The synchronous host has no cancellation context. The scheduler can
-// replace these two hooks with cancellation-aware parking without changing
-// the checked API or the generated result representation.
 #[unsafe(no_mangle)]
 extern "C" fn __vero_sleep_ns(nanos: u64) -> bool {
     __vero_sleep_until_ns(__vero_instant_now_ns().saturating_add(nanos))
@@ -23,13 +22,7 @@ extern "C" fn __vero_sleep_ns(nanos: u64) -> bool {
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_sleep_until_ns(deadline: u64) -> bool {
-    loop {
-        let remaining = deadline.saturating_sub(__vero_instant_now_ns());
-        if remaining == 0 {
-            return true;
-        }
-        std::thread::sleep(Duration::from_nanos(remaining));
-    }
+    runtime_sched::sleep_until(deadline)
 }
 
 fn sync_trap(message: &str) -> ! {
@@ -192,7 +185,7 @@ unsafe extern "C" fn __vero_rc_update(header: *mut RcHeader, atomic: bool, op: u
             // Upgrade competes with the last strong release on this same
             // counter. A zero count is permanent, even during destruction.
             let ordering = if op == 2 { Acquire } else { Relaxed };
-            count.fetch_update(ordering, Relaxed, increment).is_ok()
+            count.try_update(ordering, Relaxed, increment).is_ok()
         } else {
             let ptr = count.as_ptr();
             let Some(next) = increment(unsafe { ptr.read() }) else {
@@ -210,7 +203,7 @@ unsafe extern "C" fn __vero_rc_update(header: *mut RcHeader, atomic: bool, op: u
 pub extern "C" fn __vero_pool_next_id() -> u32 {
     static LAST: AtomicU32 = AtomicU32::new(0);
     const MAX: u32 = (1 << 10) - 1;
-    LAST.fetch_update(Relaxed, Relaxed, |last| (last < MAX).then_some(last + 1))
+    LAST.try_update(Relaxed, Relaxed, |last| (last < MAX).then_some(last + 1))
         .map_or(0, |last| last + 1)
 }
 

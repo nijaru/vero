@@ -83,6 +83,7 @@ pub struct Builtins {
     pub share_trait: TraitId,
     pub sync_ordering_enum: EnumId,
     pub cancelled_enum: EnumId,
+    pub spawn_error: EnumId,
     pub duration_struct: StructId,
     pub instant_struct: StructId,
     pub sleep_fn: FnId,
@@ -125,6 +126,8 @@ pub enum Declaration {
     Map,
     Pool(PoolKind),
     Sync(SyncKind),
+    Scope,
+    TaskHandle,
     Table(TableKind),
     Struct(StructId),
     Enum(EnumId),
@@ -425,6 +428,16 @@ pub enum CheckedExprKind {
     Place(CheckedPlace),
     Block(CheckedBlock),
     Traversal(CheckedBlock),
+    Scope {
+        registrar: Option<LocalId>,
+        deadline: Option<Box<CheckedExpr>>,
+        body: CheckedBlock,
+    },
+    Spawn {
+        registrar: Box<CheckedExpr>,
+        task: Box<CheckedExpr>,
+        direct: FnId,
+    },
     Tuple(Vec<CheckedExpr>),
     Array(Vec<CheckedExpr>),
     Repeat(Box<CheckedExpr>, u64),
@@ -516,8 +529,13 @@ pub enum LoanProjection {
     Column(usize),
     Variant(VariantId),
     Index(Option<i128>),
-    Split { operation: ExprId, right: bool },
+    Split {
+        operation: ExprId,
+        right: bool,
+    },
     Referent,
+    /// Backing carried by a task's result, as distinct from its registrar.
+    TaskResult,
 }
 
 #[derive(Clone, Debug)]
@@ -614,6 +632,8 @@ pub enum CleanupStep {
     /// A guard only borrows its evaluated scrutinee until it succeeds.
     ReleaseGuardInput(ExprId),
     ResumeAccessor(LocalId),
+    DrainScope(LocalId),
+    EndCancelContext(ExprId),
 }
 
 #[derive(Clone, Debug)]
@@ -746,6 +766,9 @@ pub enum BuiltinOp {
     Sync(SyncOp),
     Table(TableOp),
     Time(TimeOp),
+    ScopeCancel,
+    ScopeIsCancelled,
+    TaskJoin,
     Hash(HashPlan),
     HasherWrite,
     Traverse {
@@ -756,6 +779,7 @@ pub enum BuiltinOp {
     Drop,
     Min,
     Max,
+    WrappingAdd,
     Len,
     IsEmpty,
     Span,

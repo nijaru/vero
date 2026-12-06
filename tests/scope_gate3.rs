@@ -1,0 +1,862 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn temp() -> TempDir {
+    TempDir::new(&std::env::temp_dir()).unwrap()
+}
+
+fn write(root: &Path, file: &str, source: &str) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, source).unwrap();
+}
+
+fn cli(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vero"));
+    command.current_dir(root).env_remove("VERO_FAIL_SPAWN_AT");
+    command
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    cli(root).args(args).output().unwrap()
+}
+
+fn success(out: Output) {
+    assert!(
+        out.status.success() && out.stderr.is_empty(),
+        "{out:?}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn check_run(root: &Path, source: &str) {
+    write(root, "main.vro", source);
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+}
+
+#[test]
+fn runtime_scheduler_hooks_and_worker_affinity() {
+    let dir = temp();
+    let probe = dir.path().join("runtime-tests");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend/runtime.rs");
+    success(
+        Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .args(["--edition=2024", "--test", "-Copt-level=2"])
+            .arg(source)
+            .arg("-o")
+            .arg(&probe)
+            .output()
+            .unwrap(),
+    );
+    success(
+        Command::new(&probe)
+            .env("VERO_WORKERS", "2")
+            .env_remove("VERO_FAIL_SPAWN_AT")
+            .output()
+            .unwrap(),
+    );
+    success(
+        Command::new(probe)
+            .arg("--ignored")
+            .env("VERO_FAIL_SPAWN_AT", "2")
+            .output()
+            .unwrap(),
+    );
+}
+
+// Check only; neither parser errors nor unsupported compiler routes count as
+// ownership rejections. Check the diagnostic's file and causal source line.
+fn reject(root: &Path, target: &[&str], file: &str, site: &str, messages: &[&str]) {
+    let out = cli(root)
+        .arg("check")
+        .args(target)
+        .args(["--message-format", "json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "accepted {file}: {site}");
+    let file = root.join(file).canonicalize().unwrap();
+    let source = fs::read_to_string(&file).unwrap();
+    let lines = source
+        .lines()
+        .enumerate()
+        .filter_map(|(line, text)| text.contains(site).then_some(line as u64 + 1))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines.len(),
+        1,
+        "ambiguous diagnostic site {site} in {file:?}"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let matches = stderr.lines().any(|line| {
+        let diagnostic: Value = serde_json::from_str(line).unwrap();
+        let message = diagnostic["message"].as_str().unwrap();
+        diagnostic["class"] == "invalid_source"
+            && diagnostic["primary"]["file"].as_str() == file.to_str()
+            && diagnostic["primary"]["line"] == lines[0]
+            && messages.iter().any(|expected| message.contains(expected))
+    });
+    assert!(
+        matches,
+        "expected {messages:?} at {file:?}:{}\n{stderr}",
+        lines[0]
+    );
+}
+
+fn reject_source(root: &Path, source: &str, site: &str, messages: &[&str]) {
+    write(root, "bad.vro", source);
+    reject(root, &["bad.vro"], "bad.vro", site, messages);
+}
+
+const LEDGER: &str = r#"
+struct Ledger {
+    balance: int,
+    limit: int,
+    events: int,
+
+    region accounting { balance }
+    region policy { limit }
+    region audit { events }
+}
+
+impl Ledger {
+    fn charge(mut(accounting) read(policy) self) {
+        if self.balance < self.limit {
+            self.balance += 1
+        }
+    }
+
+    fn record(mut(audit) self) {
+        self.events += 1
+    }
+}
+"#;
+
+const EXACT_PAIR: &str = r#"
+fn process(mut ledger: Ledger) -> void ! SpawnError {
+    scope s {
+        s.spawn(|| { ledger.charge() })?;
+        s.spawn(|| { ledger.record() })?;
+    }
+}
+"#;
+
+const LEDGER_HELPERS: &str = r#"
+impl Ledger {
+    fn ceiling(read(policy) self) -> int { self.limit }
+    fn set_limit(mut(policy) self) { self.limit = 30 }
+}
+fn consume(take ledger: Ledger) {}
+"#;
+
+#[test]
+fn ledger_pair_shared_policy_and_reuse_after_drain() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        &format!(
+            r#"{LEDGER}{EXACT_PAIR}{LEDGER_HELPERS}
+@derive(Debug)
+enum RunError {{ Spawn }}
+fn shared_read(mut ledger: Ledger) -> void ! RunError {{
+    defer ledger.charge()
+    scope s {{
+        s.spawn(|| {{ ledger.charge() }}) catch _ => fail .Spawn
+        s.spawn(|| {{ assert(ledger.ceiling() == 10) }}) catch _ => fail .Spawn;
+        assert(ledger.ceiling() == 10)
+    }}
+}}
+fn main() -> void ! SpawnError {{
+    var ledger = Ledger {{ balance: 0, limit: 10, events: 0 }}
+    process(mut ledger)?
+    assert(ledger.balance == 1 and ledger.events == 1)
+    shared_read(mut ledger) catch _ => assert(false)
+    assert(ledger.balance == 3 and ledger.events == 1)
+    ledger.record()
+    assert(ledger.events == 2)
+}}
+"#
+        ),
+    );
+}
+
+#[test]
+fn refusal_cancels_before_local_cleanup_and_drains_before_outer_cleanup() {
+    let dir = temp();
+    let source = format!(
+        r#"import std.sync.Atomic
+import std.time.{{Duration, Instant, sleep}}
+{LEDGER}
+fn wait_for_cancellation() {{
+    let Err(.Cancelled) = sleep(Duration.secs(10)) else {{ assert(false); return }}
+}}
+fn process(mut ledger: Ledger, trace: Atomic[int]) -> void ! SpawnError {{
+    defer {{
+        assert(trace.load() == 12)
+        assert(ledger.balance == 1 and ledger.events == 0)
+        ledger.record()
+        trace.store(123)
+    }}
+    scope s {{
+        defer {{
+            assert(s.is_cancelled() and trace.load() == 0)
+            trace.store(1)
+        }}
+        s.spawn(|| {{
+            defer {{
+                # Only the parent defer can publish 1. If the parent starts
+                # draining before its local cleanup, this task cannot finish.
+                let watchdog = Instant.now().after(Duration.secs(5))
+                while trace.load() == 0 {{ assert(Instant.now() < watchdog) }}
+                assert(trace.load() == 1 and s.is_cancelled())
+                ledger.charge()
+                trace.store(12)
+            }}
+            wait_for_cancellation()
+        }})?;
+        s.spawn(|| {{ ledger.record() }})?;
+        assert(false)
+    }}
+}}
+fn main() {{
+    var ledger = Ledger {{ balance: 0, limit: 10, events: 0 }}
+    let trace = Atomic.new(0)
+    let Err(_) = process(mut ledger, trace) else {{ assert(false); return }}
+    assert(trace.load() == 123)
+    assert(ledger.balance == 1 and ledger.events == 1)
+    ledger.charge()
+    assert(ledger.balance == 2)
+}}
+"#,
+    );
+    write(dir.path(), "main.vro", &source);
+    success(vero(dir.path(), &["check", "main.vro"]));
+    success(
+        cli(dir.path())
+            .args(["run", "main.vro"])
+            .env("VERO_FAIL_SPAWN_AT", "2")
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn registrar_loans_exclude_overlap_even_after_abandoning_the_handle() {
+    let dir = temp();
+    let missing = LEDGER
+        .replace("mut(accounting) read(policy) self", "mut(accounting) self")
+        .replace("self.balance < self.limit", "self.balance < self.ceiling()");
+    reject_source(
+        dir.path(),
+        &format!("{missing}{LEDGER_HELPERS}{EXACT_PAIR}"),
+        "self.balance < self.ceiling()",
+        &["requires read(policy)"],
+    );
+
+    for (before, conflicting, site) in [
+        (
+            "",
+            "s.spawn(|| { ledger.set_limit() })?;",
+            "ledger.set_limit()",
+        ),
+        ("", "ledger.charge()", "ledger.charge() # conflict"),
+        ("", "consume(take ledger)", "consume(take ledger)"),
+        ("", "defer ledger.charge()", "defer ledger.charge()"),
+        (
+            "drop(take handle)",
+            "ledger.balance = 8",
+            "ledger.balance = 8",
+        ),
+    ] {
+        let source = format!(
+            r#"{LEDGER}{LEDGER_HELPERS}
+fn bad() -> void ! SpawnError {{
+    var ledger = Ledger {{ balance: 0, limit: 10, events: 0 }}
+    scope s {{
+        let handle = s.spawn(|| {{ ledger.charge() }})?
+        {before}
+        {conflicting} # conflict
+    }}
+}}
+"#
+        );
+        reject_source(dir.path(), &source, site, &["conflicts with a live loan"]);
+    }
+}
+
+#[test]
+fn admission_and_nonvoid_handles_must_be_used() {
+    let dir = temp();
+    for expression in [
+        "s.spawn(|| { assert(true) });",
+        "let _ = s.spawn(|| { assert(true) })",
+        "s.spawn(|| 42)?;",
+        "let _ = s.spawn(|| 42)?",
+        "let _ = s.spawn(|| 42) catch _ => return",
+    ] {
+        reject_source(
+            dir.path(),
+            &format!(
+                "fn bad() -> void ! SpawnError {{\n    scope s {{\n        {expression}\n    }}\n}}\n"
+            ),
+            expression,
+            &["must_use", "must use", "must be used"],
+        );
+    }
+}
+
+#[test]
+fn forwarding_an_ordinary_scoped_callable_to_a_registrar_rejects_across_modules() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'scope_forward'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/queue/lib.vro",
+        r#"pub fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
+    s.spawn(|| { callback() })?;
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .queue.enqueue
+fn main() -> void ! SpawnError {
+    var n = 0
+    scope s {
+        enqueue(s, || { n += 1 })?
+    }
+    assert(n == 1)
+}
+"#,
+    );
+    reject(
+        root,
+        &[],
+        "src/queue/lib.vro",
+        "s.spawn(|| { callback() })",
+        &["scoped callable", "scoped callback"],
+    );
+}
+
+#[test]
+fn refused_preparation_drops_owners_once_without_running_or_retaining_loans() {
+    let dir = temp();
+    let source = r#"
+import std.sync.{Arc, Atomic}
+struct Token { drops: Arc[Atomic[int]] }
+impl Drop for Token {
+    fn drop(mut self) {
+        if let count = self.drops.inspect() { count.fetch_add(1); }
+    }
+}
+fn assert_drops(counter: Arc[Atomic[int]], expected: int) {
+    if let count = counter.inspect() { assert(count.load() == expected) } else { assert(false) }
+}
+fn main() -> void ! SpawnError {
+    let first = Arc.new(Atomic.new(0))
+    let second = Arc.new(Atomic.new(0))
+    var n = 0
+    var refused = false
+    scope s {
+        let a = Token { drops: first.share() }
+        let b = Token { drops: second.share() }
+        match s.spawn(once || {
+            n += 90
+            drop(take a)
+            drop(take b)
+            assert(false)
+        }) {
+            Ok(h) => drop(take h),
+            Err(_) => {
+                refused = true
+                assert(not s.is_cancelled())
+                assert_drops(first, 1)
+                assert_drops(second, 1)
+                # The refusal path can borrow n again before the registrar drains.
+                s.spawn(|| { n += 1 })?;
+            },
+        }
+    }
+    assert(refused and n == 1)
+    assert_drops(first, 1)
+    assert_drops(second, 1)
+}
+"#;
+    write(dir.path(), "main.vro", source);
+    success(vero(dir.path(), &["check", "main.vro"]));
+    success(
+        cli(dir.path())
+            .args(["run", "main.vro"])
+            .env("VERO_FAIL_SPAWN_AT", "1")
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn replacing_a_spawn_result_cannot_discharge_its_pending_admission() {
+    let dir = temp();
+    reject_source(
+        dir.path(),
+        r#"
+fn replace_result(mut outcome: Result[TaskHandle[void], SpawnError]) {
+    outcome = Err(.Refused)
+}
+fn main() -> void ! SpawnError {
+    var value = 0
+    scope s {
+        var outcome = s.spawn(|| { value += 1 })
+        replace_result(mut outcome)
+        match take outcome {
+            Ok(h) => drop(take h),
+            Err(_) => { value += 2 },
+        }
+    }
+}
+"#,
+        "value += 2",
+        &["conflicts with a live loan"],
+    );
+}
+
+#[test]
+fn scope_drain_is_suspending_even_without_children() {
+    let dir = temp();
+    reject_source(
+        dir.path(),
+        r#"
+struct Owner { id: int }
+impl Drop for Owner {
+    fn drop(mut self) {
+        scope unused {}
+    }
+}
+fn main() { let owner = Owner { id: 0 } }
+"#,
+        "scope unused",
+        &["must be non-suspending"],
+    );
+}
+
+#[test]
+fn descendant_admitted_to_the_same_registrar_drains_after_cancellation() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        r#"
+import std.sync.Atomic
+import std.time.{Duration, sleep}
+fn main() -> void ! SpawnError {
+    let ready = Atomic.new(false)
+    let completed = Atomic.new(0)
+    var value = 0
+    scope s {
+        defer { ready.store(true) }
+        s.spawn(|| {
+            while not ready.load() { sleep(Duration.ms(1)) catch _ => assert(false) }
+            assert(not s.is_cancelled())
+            s.spawn(|| {
+                defer { completed.fetch_add(1); }
+                # Cancellation does not prevent admitted bodies or cleanup.
+                sleep(Duration.ms(5)) catch _ => {};
+                completed.fetch_add(1);
+                value += 7
+            }) catch _ => { assert(false); return };
+            s.cancel()
+            assert(s.is_cancelled())
+        })?;
+    }
+    assert(completed.load() == 2 and value == 7)
+}
+"#,
+    );
+}
+
+const JOIN_VIEW: &str = r#"
+fn main() -> void ! SpawnError {
+    var backing = [21, 22]
+    let empty: Array[int, 0] = []
+    var view_result = empty.span()
+    var answer = 0
+    scope s {
+        let h = s.spawn(|| { (42, backing.span()) })?
+        let (value, bytes) = h.join()
+        answer = value
+        view_result = bytes
+    }
+    assert(answer == 42)
+    assert(view_result[0] == 21 and view_result[1] == 22)
+    backing[0] = 7
+    assert(backing[0] == 7)
+}
+"#;
+
+#[test]
+fn join_delivers_a_value_and_its_view_outlives_the_registrar() {
+    let dir = temp();
+    check_run(dir.path(), JOIN_VIEW);
+    let early_write = JOIN_VIEW.replace(
+        "    assert(view_result[0] == 21 and view_result[1] == 22)\n    backing[0] = 7",
+        "    backing[0] = 7\n    assert(view_result[0] == 21 and view_result[1] == 22)",
+    );
+    reject_source(
+        dir.path(),
+        &early_write,
+        "backing[0] = 7",
+        &["conflicts with a live loan"],
+    );
+    reject_source(
+        dir.path(),
+        &JOIN_VIEW.replace(
+            "        view_result = bytes",
+            "        view_result = bytes\n        let duplicate = h.join()",
+        ),
+        "let duplicate = h.join()",
+        &["use of moved", "already joined"],
+    );
+}
+
+#[test]
+fn generic_task_delivers_a_moved_view_with_the_published_dependency() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        r#"
+fn through[T: Send](take item: T) -> T ! SpawnError from item {
+    scope s {
+        let handle = s.spawn(|| take item)?
+        handle.join()
+    }
+}
+fn main() -> void ! SpawnError {
+    var backing = [42]
+    let view_result = through(backing.span())?
+    assert(view_result[0] == 42)
+    backing[0] = 43
+}
+"#,
+    );
+}
+
+#[test]
+fn a_handle_cannot_escape_and_a_result_cannot_borrow_task_local_storage() {
+    let dir = temp();
+    reject_source(
+        dir.path(),
+        r#"
+fn bad() -> void ! SpawnError {
+    var escaped: TaskHandle[int]? = None
+    scope s {
+        escaped = Some(s.spawn(|| 42)?)
+    }
+    drop(take escaped)
+}
+"#,
+        "escaped = Some(s.spawn",
+        &["dependency", "escape", "outlive"],
+    );
+    reject_source(
+        dir.path(),
+        r#"
+fn bad() -> void ! SpawnError {
+    scope s {
+        let h = s.spawn(|| {
+            let local = [42]
+            local.span()
+        })?
+        let v = h.join()
+        assert(v[0] == 42)
+    }
+}
+"#,
+        "local.span()",
+        &["returned view would escape its permitted backing storage"],
+    );
+    reject_source(
+        dir.path(),
+        r#"
+fn bad() -> void ! SpawnError {
+    let backing = [1]
+    let descriptors = [backing.span()]
+    scope s {
+        let h = s.spawn(own || descriptors.span())?
+        drop(h.join())
+    }
+}
+"#,
+        "own || descriptors.span()",
+        &["returned view would escape its permitted backing storage"],
+    );
+}
+
+#[test]
+fn drain_destroys_an_abandoned_result_with_its_backing_still_live() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        r#"
+view struct Receipt { ledger: MutSpan[int] }
+impl Drop for Receipt {
+    fn drop(mut self) {
+        assert(self.ledger[0] == 7)
+        self.ledger[0] += 1
+    }
+}
+fn receipt(mut ledger: Array[int, 1]) -> Receipt from ledger {
+    Receipt { ledger: ledger.span_mut() }
+}
+fn exercise(mut ledger: Array[int, 1]) -> void ! SpawnError {
+    defer { assert(ledger[0] == 8); ledger[0] += 1 }
+    scope s {
+        let h = s.spawn(|| { receipt(mut ledger) })?
+        drop(take h)
+    }
+}
+fn main() -> void ! SpawnError {
+    var ledger = [7]
+    exercise(mut ledger)?
+    assert(ledger[0] == 9)
+}
+"#,
+    );
+}
+
+#[test]
+fn deadline_wakes_sleep_and_cleanup_uses_a_fresh_context() {
+    let dir = temp();
+    // On macOS these waits exercise the hosted kqueue timer reactor. The
+    // later inner deadline must not replace the outer one.
+    check_run(
+        dir.path(),
+        r#"
+import std.sync.Atomic
+import std.time.{Duration, Instant, sleep, sleep_until}
+fn long_wait() {
+    let Err(.Cancelled) = sleep(Duration.secs(5)) else { assert(false); return }
+}
+fn exercise() -> void ! SpawnError {
+    let cleaned = Atomic.new(false)
+    let started = Instant.now()
+    scope brief(deadline: started.after(Duration.ms(20))) {
+        let Err(.Cancelled) = sleep(Duration.secs(10)) else { assert(false); return }
+        assert(brief.is_cancelled() and started.elapsed() < Duration.secs(2))
+    }
+    let outer_deadline = Instant.now().after(Duration.ms(250))
+    scope outer(deadline: outer_deadline) {
+        defer {
+            assert(outer.is_cancelled() and cleaned.load())
+            scope.cleanup(deadline: Instant.now().after(Duration.secs(2))) {
+                scope nested {
+                    assert(not nested.is_cancelled())
+                    sleep(Duration.ms(5)) catch _ => assert(false)
+                }
+            }
+            # Leaving cleanup restores the cancelled enclosing context.
+            match sleep(Duration.ns(0)) {
+                Err(.Cancelled) => {},
+                Ok(()) => assert(false),
+            }
+        }
+        let h = outer.spawn(|| {
+            defer { cleaned.store(true) }
+            long_wait()
+            assert(outer.is_cancelled())
+        })?
+        scope inner(deadline: outer_deadline.after(Duration.secs(10))) {
+            let Err(.Cancelled) = sleep_until(outer_deadline.after(Duration.secs(5))) else { assert(false); return }
+            assert(inner.is_cancelled() and outer.is_cancelled())
+            assert(Instant.now() >= outer_deadline)
+        }
+        h.join()
+    }
+    assert(cleaned.load())
+    scope parent {
+        scope child {
+            child.cancel()
+            assert(child.is_cancelled() and not parent.is_cancelled())
+        }
+        scope.cleanup(deadline: Instant.now().after(Duration.ms(5))) {
+            scope nested {
+                long_wait()
+                assert(nested.is_cancelled())
+            }
+        }
+        assert(not parent.is_cancelled())
+        sleep(Duration.ns(0)) catch _ => assert(false)
+    }
+}
+fn main() -> void ! SpawnError { exercise()? }
+"#,
+    );
+}
+
+#[test]
+fn disjoint_mutspan_split_can_be_updated_by_two_tasks() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        r#"
+fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
+    var (left, right) = xs.split_at(1)
+    scope s {
+        s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
+        s.spawn(|| { right[0] = right[0].wrapping_add(1) })?;
+    }
+}
+fn main() -> void ! SpawnError {
+    var data = [19u32, 29u32]
+    bump_pair(mut data)?
+    assert(data[0] == 20u32 and data[1] == 30u32)
+}
+"#,
+    );
+}
+
+#[test]
+fn thousand_parked_tasks_make_progress_on_the_hosted_scheduler() {
+    let dir = temp();
+    check_run(
+        dir.path(),
+        r#"
+import std.sync.Atomic
+import std.time.{Duration, Instant, sleep}
+fn main() -> void ! SpawnError {
+    let started = Atomic.new(0)
+    let finished = Atomic.new(0)
+    let release = Atomic.new(false)
+    scope s(deadline: Instant.now().after(Duration.secs(20))) {
+        for _ in 0..1024 {
+            s.spawn(|| {
+                started.fetch_add(1);
+                # No task may finish before all 1,024 have started. A worker
+                # blocked by sleep instead of parking its fiber cannot do this.
+                while not release.load() { sleep(Duration.ms(2)) catch _ => assert(false) }
+                finished.fetch_add(1);
+            })?;
+        }
+        while started.load() != 1024 { sleep(Duration.ms(2)) catch _ => assert(false) }
+        assert(finished.load() == 0)
+        release.store(true)
+    }
+    assert(finished.load() == 1024)
+}
+"#,
+    );
+}
+
+#[test]
+fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
+    let dir = temp();
+    for (setup, body, marker) in [
+        (
+            "let local = Shared.new(1)",
+            "once || { drop(take local) }",
+            "Send",
+        ),
+        (
+            "let local = Shared.new(1)",
+            "|| { let clone = local.share(); drop(take clone) }",
+            "Share",
+        ),
+        (
+            "let local = Arena.new(16)",
+            "once || { drop(take local) }",
+            "Send",
+        ),
+    ] {
+        let spawn = format!("s.spawn({body})?;");
+        reject_source(
+            dir.path(),
+            &format!(
+                "import std.sync.Shared\nfn bad() -> void ! SpawnError {{\n    {setup}\n    scope s {{\n        {spawn}\n    }}\n}}\n"
+            ),
+            &spawn,
+            &[marker],
+        );
+    }
+    reject_source(
+        dir.path(),
+        r#"
+import std.sync.Shared
+fn bad() -> void ! SpawnError {
+    scope s {
+        let handle = s.spawn(|| Shared.new(1))?
+        drop(handle.join())
+    }
+}
+"#,
+        "s.spawn(|| Shared.new(1))",
+        &["task result of type Shared[int] requires Send"],
+    );
+}
+
+const STREAM_MANIFEST: &str = include_str!("../docs/specimens/streaming-processor/vero.toml");
+const STREAM_MAIN: &str = include_str!("../docs/specimens/streaming-processor/main.vro");
+const STREAM_PROCESSOR: &str =
+    include_str!("../docs/specimens/streaming-processor/processor/lib.vro");
+
+#[test]
+fn full_streaming_processor_and_readme_controls() {
+    let dir = temp();
+    let root = dir.path();
+    write(root, "vero.toml", STREAM_MANIFEST);
+    write(root, "main.vro", STREAM_MAIN);
+    write(root, "processor/lib.vro", STREAM_PROCESSOR);
+    write(root, "stream.log", "x\nfour\ny\nseven\n");
+
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+    success(vero(root, &["build", "-o", "stream-app"]));
+    success(
+        Command::new(root.join("stream-app"))
+            .current_dir(root)
+            .env_remove("VERO_FAIL_SPAWN_AT")
+            .output()
+            .unwrap(),
+    );
+
+    let eof = STREAM_PROCESSOR.replace(
+        "    assert(retained.is_empty())",
+        "    for _ in mut lines {\n        assert(false)\n    }?\n    assert(retained.is_empty())",
+    );
+    assert_ne!(eof, STREAM_PROCESSOR);
+    write(root, "processor/lib.vro", &eof);
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+
+    let retained = STREAM_PROCESSOR.replace(
+        "            first = line.len()",
+        "            retained = line\n            first = line.len()",
+    );
+    write(root, "processor/lib.vro", &retained);
+    reject(
+        root,
+        &[],
+        "processor/lib.vro",
+        "retained = line",
+        &["view dependency"],
+    );
+
+    write(root, "processor/lib.vro", STREAM_PROCESSOR);
+    let overlap = STREAM_MAIN.replace(
+        "processor.charge(7)",
+        "let _ = processor.scan(\"stream.log\")",
+    );
+    write(root, "main.vro", &overlap);
+    reject(
+        root,
+        &[],
+        "main.vro",
+        "let _ = processor.scan",
+        &["conflicts with a live loan"],
+    );
+}

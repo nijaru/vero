@@ -51,7 +51,8 @@ byte and uses stderr for parse diagnostics. [Cases](cases.json) define
 bytes, exit status and JSON fields, including a closed stdout socket.
 The pipeline cases track scratch reuse, refused item identity, short writes,
 and completion retry. The [streaming processor](../docs/specimens/streaming-processor/README.md)
-is a Clean-Slate design program. The cases exercise the older comparison CLI.
+is a separate Clean-Slate program with its own fixture. The cases exercise
+the older comparison CLI.
 
 ## Read the implementations
 
@@ -109,7 +110,7 @@ the executable or checker route, or for the source review in Clean's case.
 | [Fixed-page parser](../docs/specimens/fixed-page/README.md) | [Retained rows and source validity](contracts.md#lazy-selection-and-retained-rows) |
 | [Log aggregator](../docs/specimens/log-aggregator/README.md) | [Writer progress](contracts.md#writer-progress-invariants-and-native-schedules) and [batch recovery](contracts.md#stored-runtime-policy-composition) |
 | [Request arena](../docs/specimens/request-arena/README.md) | [Refusal and ownership](contracts.md#actual-owner-refusal) |
-| [Streaming processor](../docs/specimens/streaming-processor/README.md) | [Returning-filter controls](contracts.md#rust-nll-and-the-returning-filter) and [synchronous providers](contracts.md#synchronous-event-composition). Vero's [file I/O regressions](../tests/io.rs) exercise the cross-module line scan and exact writer progress. The full processor, including its concurrent region accesses, is not qualified. |
+| [Streaming processor](../docs/specimens/streaming-processor/README.md) | [Returning-filter controls](contracts.md#rust-nll-and-the-returning-filter) and [synchronous providers](contracts.md#synchronous-event-composition). Vero's [file I/O regressions](../tests/io.rs) exercise the cross-module line scan and exact writer progress. The [Gate 3 suite](../tests/scope_gate3.rs) checks, runs, and builds the full processor on macOS arm64 and executes the built binary. It also verifies EOF and rejects a retained line view and an overlapping input-region capture. |
 | [Physics table](../docs/specimens/physics-table/README.md) | [Generic checking and layout](contracts.md#generics-lending-callables-and-erasure) |
 | [GPU transpose](../docs/specimens/gpu-transpose/README.md) | [Placement and completion](contracts.md#concurrency-compute-and-targets) |
 | [KV server](../docs/specimens/kv-server/README.md) | [Package organization](contracts.md#build-and-module-organization), [erased dispatch](contracts.md#generics-lending-callables-and-erasure), and [hosted task lifecycles](contracts.md#concurrency-compute-and-targets). The specimen combines these with a C checksum wrapper. |

@@ -33,12 +33,20 @@ impl<'p> Function<'_, 'p> {
                 self.module.sync_runtime = true;
                 let item = self.expr(value)?;
                 let elem = layout::of(self.module.program, &value.ty);
+                let result = match ty {
+                    Type::Result { ok, .. } => ok.as_ref(),
+                    other => other,
+                };
+                let Type::Sync(kind, _) = result else {
+                    unreachable!("checked reference-counted constructor")
+                };
                 let size = self.int("i64", elem.size);
                 let align = self.int("i64", elem.align);
                 let header = self.call("__vero_rc_new", &[size, align], PTR);
                 let null = self.zero(PTR);
                 let accepted = self.icmp("ne", &header, &null);
                 let initialize = |this: &mut Self| {
+                    this.pin_rc(*kind);
                     let payload = this.rc_payload(&header, elem.align);
                     this.store(&payload, &item);
                 };
@@ -72,6 +80,7 @@ impl<'p> Function<'_, 'p> {
                         let weak =
                             op == Downgrade || matches!(kind, SyncKind::Weak | SyncKind::ArcWeak);
                         self.rc_update(&header, *kind, u8::from(weak));
+                        self.pin_rc(*kind);
                         Some(header)
                     }
                     Upgrade => {
@@ -79,7 +88,10 @@ impl<'p> Function<'_, 'p> {
                         self.choose(
                             &alive,
                             &self.ty(ty),
-                            |this| Some(this.sum(ty, VariantId::Some, &[(0, header)])),
+                            |this| {
+                                this.pin_rc(*kind);
+                                Some(this.sum(ty, VariantId::Some, &[(0, header)]))
+                            },
                             |this| Some(this.sum(ty, VariantId::None, &[])),
                         )
                     }
@@ -175,6 +187,14 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_rc_update", &[header.clone(), atomic, op], "i1")
     }
 
+    fn pin_rc(&mut self, kind: SyncKind) {
+        // One pin per live worker-local handle. Moves preserve this pin;
+        // borrowed places rely on the backing handle's lifetime proof.
+        if matches!(kind, SyncKind::Shared | SyncKind::Weak) {
+            self.scheduler_pin();
+        }
+    }
+
     pub(super) fn drop_sync(&mut self, ptr: &Value, kind: SyncKind, elem: &Type) {
         self.module.sync_runtime = true;
         let header = self.load(ptr, PTR);
@@ -200,5 +220,8 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_rc_free", &[header, size, align], UNIT);
         self.jump(done);
         self.begin(done);
+        if matches!(kind, SyncKind::Shared | SyncKind::Weak) {
+            self.scheduler_unpin();
+        }
     }
 }

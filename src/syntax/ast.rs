@@ -359,7 +359,7 @@ pub enum ExprKind {
     },
     Unsafe(Block),
     Scope {
-        name: String,
+        name: Option<String>,
         options: Vec<Argument>,
         body: Block,
     },

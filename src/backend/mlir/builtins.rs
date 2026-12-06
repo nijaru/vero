@@ -37,6 +37,9 @@ impl<'p> Function<'_, 'p> {
             Io(_) | Arena(_) | List(_) | Map(..) | Pool(_) | Table(_) | Sync(_) | Time(_) => {
                 unreachable!()
             }
+            ScopeCancel => return self.scope_query(receiver, false),
+            ScopeIsCancelled => return self.scope_query(receiver, true),
+            TaskJoin => return self.task_join(receiver, ty),
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
@@ -49,6 +52,11 @@ impl<'p> Function<'_, 'p> {
                 let owner = self.expr(receiver)?;
                 self.drop_value(&owner, &receiver.ty);
                 self.unit()
+            }
+            WrappingAdd => {
+                let a = self.expr(receiver)?;
+                let b = self.expr(argument())?;
+                self.op("add", &a, &b)
             }
             Min | Max => {
                 let a = self.expr(receiver)?;

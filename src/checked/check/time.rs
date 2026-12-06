@@ -345,6 +345,23 @@ impl Calls<'_> {
             Closure(captures) => captures.iter().for_each(|c| self.expr(&c.value)),
             Place(p) => self.place(p),
             Block(b) | Traversal(b) => self.block(b),
+            Scope {
+                registrar,
+                deadline,
+                body,
+            } => {
+                if registrar.is_some() {
+                    self.suspends = Some(span);
+                }
+                self.optional(deadline.as_deref());
+                self.block(body);
+            }
+            Spawn {
+                registrar, task, ..
+            } => {
+                self.expr(registrar);
+                self.expr(task);
+            }
             Tuple(items) | Array(items) => items.iter().for_each(|e| self.expr(e)),
             Record(_, fields) | Variant(_, fields) => fields.iter().for_each(|(_, e)| self.expr(e)),
             Project(e, p) => {
@@ -425,9 +442,9 @@ impl Calls<'_> {
                         self.expr(callee);
                         self.callable(callee, *direct, span);
                     }
-                    CallTarget::Builtin(BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)) => {
-                        self.suspends = Some(span)
-                    }
+                    CallTarget::Builtin(
+                        BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil) | BuiltinOp::TaskJoin,
+                    ) => self.suspends = Some(span),
                     CallTarget::Builtin(BuiltinOp::Traverse {
                         visit: Some(id), ..
                     }) => self.edges.push((*id, span)),
