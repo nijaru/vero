@@ -56,11 +56,13 @@ pub(super) fn product(fields: impl IntoIterator<Item = Layout>) -> Layout {
 
 pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
     match ty {
-        Type::Void | Type::Never => Layout::new(UNIT, 0, 1),
+        Type::Void | Type::Never | Type::Args => Layout::new(UNIT, 0, 1),
         Type::FnPointer(_)
         | Type::RawPtr(..)
         | Type::CaptureAddress
         | Type::FileLines
+        | Type::Text
+        | Type::TextBuilder
         | Type::Scope
         | Type::TaskHandle(_) => Layout::new("!llvm.ptr", 8, 8),
         Type::Bool => Layout::new("i1", 1, 1),

@@ -67,6 +67,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     };
     checker.register_builtins();
     checker.register_io();
+    checker.register_text();
+    checker.register_presentation();
+    checker.register_set_and_map_traversals();
 
     let mut tests = Vec::new();
     let mut functions: Vec<PendingFn<'_>> = Vec::new();
@@ -1088,9 +1091,11 @@ mod io;
 mod list;
 mod map;
 mod pool;
+mod set;
 mod sync;
 mod sync_chan;
 mod table;
+mod text;
 mod time;
 impl Checker<'_> {
     fn register_builtins(&mut self) {
@@ -1754,7 +1759,11 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
         match parts.as_slice() {
+            ["io", "read_file"] => Some(Declaration::Function(b.read_file)),
             ["io", name] => io::io_declaration(name, b),
+            ["text", name] => text::text_declaration(name, b),
+            ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
+            ["env", "args"] => Some(Declaration::Function(b.env_args)),
             ["collections", name] => self.resolve_collection(name),
             ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
             ["time", name] => self.resolve_time(name),
@@ -1787,6 +1796,7 @@ impl Checker<'_> {
         Some(match name {
             "Control" => Declaration::Enum(b.control_enum),
             "Map" => Declaration::Map,
+            "Set" => Declaration::Struct(b.set_struct),
             "List" => Declaration::List,
             "Box" => Declaration::Box,
             "Hasher" => Declaration::Trait(b.hasher_trait),
@@ -1822,7 +1832,8 @@ impl Checker<'_> {
             "Send" | "Share" => self.resolve_sync(name),
             _ => self
                 .resolve_scope(name)
-                .or_else(|| self.resolve_collection(name)),
+                .or_else(|| self.resolve_collection(name))
+                .or_else(|| text::text_declaration(name, b)),
         }
     }
 
@@ -2366,6 +2377,12 @@ impl Checker<'_> {
                             } else {
                                 Type::ArenaVal(Box::new(elem))
                             }
+                        }
+                        Declaration::Text(kind) => {
+                            if !args.is_empty() {
+                                return Err(invalid(span, "type does not take arguments"));
+                            }
+                            kind.ty()
                         }
                         Declaration::File => {
                             if !args.is_empty() {
@@ -3920,6 +3937,8 @@ impl Checker<'_> {
             b.hash_trait,
             b.order_trait,
             b.debug_trait,
+            b.display_trait,
+            b.text_sink_trait,
             b.drop_trait,
         ] {
             push(id);

@@ -1,0 +1,468 @@
+use std::alloc::{Layout, alloc};
+use std::ffi::{CStr, OsStr, c_char, c_int, c_void};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::mem::ManuallyDrop;
+use std::os::unix::ffi::OsStrExt;
+use std::ptr;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Args {
+    count: usize,
+    argv: *const *const c_char,
+}
+
+// The hosted entry receives immutable, process-long argv storage.
+unsafe impl Send for Args {}
+unsafe impl Sync for Args {}
+static ARGS: OnceLock<Args> = OnceLock::new();
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_env_init(argc: c_int, argv: *const *const c_char) {
+    let _ = ARGS.set(Args {
+        count: argc.max(0) as usize,
+        argv,
+    });
+}
+
+unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
+    if len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(data, len) }
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_print_bytes(data: *const u8, len: usize) -> i32 {
+    unsafe extern "C" {
+        fn write(fd: c_int, data: *const c_void, len: usize) -> isize;
+    }
+    let mut remaining = unsafe { bytes(data, len) };
+    while !remaining.is_empty() {
+        let n = unsafe { write(1, remaining.as_ptr().cast(), remaining.len()) };
+        if n > 0 {
+            remaining = &remaining[n as usize..];
+        } else if n == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return 1;
+        }
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_format_number(out: *mut u8, bits: u64, kind: i32) -> usize {
+    // Includes the longest fixed-point representation of an IEEE binary64.
+    let mut out = unsafe {
+        ptr::write_bytes(out, 0, 512);
+        std::slice::from_raw_parts_mut(out, 512)
+    };
+    write_number(&mut out, bits, kind).expect("bounded scalar display");
+    512 - out.len()
+}
+
+fn write_number(out: &mut impl Write, bits: u64, kind: i32) -> io::Result<()> {
+    match kind {
+        0 => write!(out, "{bits}"),
+        1 => write!(out, "{}", bits as i64),
+        2 => write!(out, "{}", bits != 0),
+        3 => write!(out, "{}", f32::from_bits(bits as u32)),
+        4 => write!(out, "{}", f64::from_bits(bits)),
+        _ => unreachable!(),
+    }
+}
+
+#[repr(C)]
+struct View {
+    data: *const u8,
+    len: usize,
+}
+
+impl View {
+    fn of(bytes: &[u8]) -> Self {
+        Self {
+            data: bytes.as_ptr(),
+            len: bytes.len(),
+        }
+    }
+}
+
+// Native List[u8] ABI. Rust Vec uses the same global system allocator as Vero.
+#[repr(C)]
+struct ByteList {
+    data: *mut u8,
+    len: usize,
+    cap: usize,
+}
+
+impl From<Vec<u8>> for ByteList {
+    fn from(v: Vec<u8>) -> Self {
+        let mut v = ManuallyDrop::new(v);
+        Self {
+            data: v.as_mut_ptr(),
+            len: v.len(),
+            cap: v.capacity(),
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_read_file(
+    path: *const u8,
+    len: usize,
+    max: i64,
+    out: *mut ByteList,
+) -> i32 {
+    let path = unsafe { bytes(path, len) };
+    if path.is_empty() || path.contains(&0) {
+        return 7;
+    } // InvalidPath + 1
+    let Ok(max) = usize::try_from(max) else {
+        return 1;
+    }; // Argument + 1
+    let mut file = loop {
+        match File::open(OsStr::from_bytes(path)) {
+            Ok(file) => break file,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return 2,
+        }
+    };
+    let mut output = Vec::new();
+    let mut chunk = [0; 8192];
+    loop {
+        let offered = chunk.len().min(max - output.len() + 1);
+        match file.read(&mut chunk[..offered]) {
+            Ok(0) => break,
+            Ok(n) if n > max - output.len() => return 4,
+            Ok(n) => {
+                if output.try_reserve(n).is_err() {
+                    return 3;
+                }
+                output.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return 3,
+        }
+    }
+    unsafe {
+        out.write(output.into());
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_utf8(data: *const u8, len: usize) -> i32 {
+    i32::from(std::str::from_utf8(unsafe { bytes(data, len) }).is_err())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_parse_int(
+    data: *const u8,
+    len: usize,
+    radix: u64,
+    max: u64,
+    signed: i32,
+    out: *mut u64,
+) -> i32 {
+    let input = unsafe { bytes(data, len) };
+    let (negative, digits) = match input {
+        [] => return 1,
+        [b'+', rest @ ..] => (false, rest),
+        [b'-', rest @ ..] if signed != 0 => (true, rest),
+        _ => (false, input),
+    };
+    if digits.is_empty() {
+        return 2;
+    }
+    let limit = max + u64::from(negative);
+    let mut value = Some(0u64);
+    for &byte in digits {
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'z' => byte - b'a' + 10,
+            b'A'..=b'Z' => byte - b'A' + 10,
+            _ => return 2,
+        } as u64;
+        if digit >= radix {
+            return 2;
+        }
+        value = value
+            .and_then(|x| x.checked_mul(radix)?.checked_add(digit))
+            .filter(|&x| x <= limit);
+    }
+    let Some(value) = value else {
+        return 3;
+    };
+    unsafe {
+        out.write(if negative {
+            value.wrapping_neg()
+        } else {
+            value
+        });
+    }
+    0
+}
+
+struct Buffer {
+    refs: AtomicUsize,
+    contents: Vec<u8>,
+}
+
+fn new_buffer(contents: Vec<u8>) -> *mut Buffer {
+    let layout = Layout::new::<Buffer>();
+    let buffer = unsafe { alloc(layout) }.cast::<Buffer>();
+    if !buffer.is_null() {
+        unsafe {
+            buffer.write(Buffer {
+                refs: AtomicUsize::new(1),
+                contents,
+            });
+        }
+    }
+    buffer
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_view(buffer: *const Buffer, out: *mut View) {
+    let contents = unsafe { buffer.as_ref() }.map_or(&[][..], |b| b.contents.as_slice());
+    unsafe {
+        out.write(View::of(contents));
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_retain(buffer: *mut Buffer) -> *mut Buffer {
+    if let Some(b) = unsafe { buffer.as_ref() } {
+        if b.refs.fetch_add(1, Ordering::Relaxed) >= isize::MAX as usize {
+            std::process::abort();
+        }
+    }
+    buffer
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
+    if let Some(b) = unsafe { buffer.as_ref() } {
+        if b.refs.fetch_sub(1, Ordering::Release) == 1 {
+            std::sync::atomic::fence(Ordering::Acquire);
+            unsafe {
+                drop(Box::from_raw(buffer));
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_builder_capacity(cap: usize) -> *mut Buffer {
+    let mut contents = Vec::new();
+    if contents.try_reserve_exact(cap).is_err() {
+        return ptr::null_mut();
+    }
+    new_buffer(contents)
+}
+
+fn append_contents(slot: &mut *mut Buffer, data: &[u8]) -> bool {
+    if data.is_empty() {
+        return true;
+    }
+    if slot.is_null() {
+        let p = __vero_builder_capacity(data.len());
+        if p.is_null() {
+            return false;
+        }
+        *slot = p;
+    }
+    // Only the affine builder calls this; it has never been retained.
+    let contents = unsafe { &mut (**slot).contents };
+    if contents.try_reserve(data.len()).is_err() {
+        return false;
+    }
+    contents.extend_from_slice(data);
+    true
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_builder_push(
+    slot: &mut *mut Buffer,
+    data: *const u8,
+    len: usize,
+) -> i32 {
+    i32::from(!append_contents(slot, unsafe { bytes(data, len) }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_compact(buffer: *mut Buffer, out: *mut *mut Buffer) -> i32 {
+    let compact = if let Some(b) = unsafe { buffer.as_ref() }
+        && b.contents.capacity() != b.contents.len()
+    {
+        let mut contents = Vec::new();
+        if contents.try_reserve_exact(b.contents.len()).is_err() {
+            return 1;
+        }
+        contents.extend_from_slice(&b.contents);
+        let new = new_buffer(contents);
+        if new.is_null() {
+            return 1;
+        }
+        unsafe {
+            __vero_text_release(buffer);
+        }
+        new
+    } else {
+        buffer
+    };
+    unsafe {
+        out.write(compact);
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_into_bytes(buffer: *mut Buffer, out: *mut ByteList) -> i32 {
+    let contents = match unsafe { buffer.as_ref() } {
+        None => Vec::new(),
+        Some(b) if b.refs.load(Ordering::Acquire) == 1 => {
+            // Uniqueness cannot be lost: the caller owns the sole reference.
+            unsafe { Box::from_raw(buffer) }.contents
+        }
+        Some(b) => {
+            let mut contents = Vec::new();
+            if contents.try_reserve_exact(b.contents.len()).is_err() {
+                return 1;
+            }
+            contents.extend_from_slice(&b.contents);
+            unsafe {
+                __vero_text_release(buffer);
+            }
+            contents
+        }
+    };
+    unsafe {
+        out.write(contents.into());
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_env_len() -> usize {
+    ARGS.get()
+        .expect("entry initialized argv")
+        .count
+        .saturating_sub(1)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_env_get(
+    index: i64,
+    program: i32,
+    validate: i32,
+    out: *mut View,
+) -> i32 {
+    let args = ARGS.get().expect("entry initialized argv");
+    let index = if program != 0 {
+        0
+    } else {
+        let Ok(index) = usize::try_from(index) else {
+            return 0;
+        };
+        index + 1
+    };
+    if index >= args.count {
+        return 0;
+    }
+    let ptr = unsafe { *args.argv.add(index) };
+    let bytes = unsafe { CStr::from_ptr(ptr) }.to_bytes();
+    if validate != 0 && std::str::from_utf8(bytes).is_err() {
+        return 2;
+    }
+    unsafe {
+        out.write(View::of(bytes));
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_trim(ptr: *const u8, len: usize, ascii: i32, out: *mut View) {
+    let text = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
+    let result = if ascii != 0 {
+        text.trim_matches([' ', '\t', '\n', '\r', '\x0c'])
+    } else {
+        text.trim()
+    };
+    unsafe {
+        out.write(View::of(result.as_bytes()));
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_split_next(
+    data: *const u8,
+    len: usize,
+    sep: *const u8,
+    n: usize,
+    lines: i32,
+    start: usize,
+    out: *mut View,
+) -> i64 {
+    let text = unsafe { bytes(data, len) };
+    if start > len || (lines != 0 && start == len) {
+        return -2;
+    }
+    let rest = &text[start..];
+    let delimiter = if lines != 0 {
+        &b"\n"[..]
+    } else {
+        unsafe { bytes(sep, n) }
+    };
+    let (part, next) = match rest
+        .windows(delimiter.len())
+        .position(|part| part == delimiter)
+    {
+        Some(end) => {
+            let mut part = &rest[..end];
+            if lines != 0 {
+                part = part.strip_suffix(b"\r").unwrap_or(part);
+            }
+            (part, (start + end + delimiter.len()) as i64)
+        }
+        None => (rest, -1),
+    };
+    unsafe {
+        out.write(View::of(part));
+    }
+    next
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_text_find(
+    ptr: *const u8,
+    len: usize,
+    needle: *const u8,
+    n: usize,
+    mode: i32,
+) -> i64 {
+    let text = unsafe { bytes(ptr, len) };
+    let needle = unsafe { bytes(needle, n) };
+    match mode {
+        0 => {
+            if text.starts_with(needle) {
+                0
+            } else {
+                -1
+            }
+        }
+        1 => {
+            if text.ends_with(needle) {
+                (len - n) as i64
+            } else {
+                -1
+            }
+        }
+        _ if n == 0 => 0,
+        _ => text
+            .windows(n)
+            .position(|part| part == needle)
+            .map_or(-1, |i| i as i64),
+    }
+}

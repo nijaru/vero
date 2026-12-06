@@ -33,6 +33,10 @@ impl<'p> Function<'_, 'p> {
             HashPlan::Leaf(write) => {
                 let bytes = match ty {
                     Type::Str => self.load(&ptr, layout::VIEW),
+                    Type::Text => {
+                        let owner = self.load(&ptr, "!llvm.ptr");
+                        self.text_view(&owner)
+                    }
                     Type::Bool => {
                         let bit = self.load(&ptr, "i1");
                         let byte = self.extend(&bit, "i8", false);

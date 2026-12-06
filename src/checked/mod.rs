@@ -76,6 +76,15 @@ pub struct Builtins {
     pub each_take_trait: TraitId,
     pub ordering_enum: EnumId,
     pub io_error_enum: EnumId,
+    pub utf8_error: EnumId,
+    pub parse_int_error: EnumId,
+    pub read_file: FnId,
+    pub env_args: FnId,
+    pub set_struct: StructId,
+    pub display_trait: TraitId,
+    pub text_sink_trait: TraitId,
+    pub stdout_sink: StructId,
+    pub writer_sink: StructId,
     pub output_trait: TraitId,
     pub progress_error_enum: EnumId,
     pub write_all_progress: FnId,
@@ -123,6 +132,7 @@ pub struct CheckedModule {
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
     File,
+    Text(TextType),
     RawPtr(bool),
     RawSpan(bool),
     CVoid,
@@ -142,6 +152,27 @@ pub enum Declaration {
     Trait(TraitId),
     Const(ConstId),
     Function(FnId),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum TextType {
+    Str,
+    Bytes,
+    Text,
+    Builder,
+    Args,
+}
+
+impl TextType {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Str => Type::Str,
+            Self::Bytes => Type::List(Box::new(Type::U8)),
+            Self::Text => Type::Text,
+            Self::Builder => Type::TextBuilder,
+            Self::Args => Type::Args,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -861,11 +892,88 @@ pub enum RawOp {
     FromStaticRawParts,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryVisit {
+    Pair,
+    Key,
+    Value,
+    ValueMut,
+    EntryMut,
+    Set,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SetOp {
+    New,
+    Len,
+    Contains,
+    Insert,
+    TryInsert,
+    Remove,
+    Equal,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TextOp {
+    ReadFile,
+    Validate,
+    From,
+    AsStr,
+    Retain,
+    Release,
+    Compact,
+    IntoBytes,
+    BuilderNew,
+    BuilderCapacity,
+    BuilderPush,
+    BuilderTryPush,
+    BuilderFinish,
+    SinkStdout,
+    Trim,
+    TrimAscii,
+    StartsWith,
+    EndsWith,
+    Contains,
+    StripPrefix,
+    StripSuffix,
+    SplitOnce,
+    Args,
+    ArgsLen,
+    ArgsGet,
+    ArgsBytes,
+    ArgsProgram,
+    ArgsProgramBytes,
+    ArgsByteTraversal,
+    Lines,
+    Split,
+    SplitNext,
+}
+
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
     Raw(RawOp),
     Box(BoxOp),
     Io(IoOp),
+    Print {
+        trap: bool,
+        to: bool,
+        sink: Option<Type>,
+        write: Option<FnId>,
+        renders: Vec<FnId>,
+    },
+    DisplayScalar(Option<FnId>),
+    WriteSink(Option<FnId>),
+    Text(TextOp),
+    Set(SetOp, Option<MapDispatch>),
+    MapView,
+    HashTraverse {
+        item: EntryVisit,
+        intent: ParamIntent,
+        visit: Option<FnId>,
+    },
+    SequenceContains(Option<FnId>),
+    ParseInt,
+    Interpolate(Vec<FnId>),
     Arena(ArenaOp),
     List(ListOp),
     Map(MapOp, Option<MapDispatch>),

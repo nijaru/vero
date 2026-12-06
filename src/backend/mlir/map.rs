@@ -5,19 +5,20 @@ use crate::checked::{CheckedArgument, FnId, MapDispatch, MapOp};
 const PTR: &str = "!llvm.ptr";
 const EMPTY: u8 = 0;
 const OCCUPIED: u8 = 1;
-const TOMBSTONE: u8 = 2;
+pub(super) const TOMBSTONE: u8 = 2;
 const STATE: usize = 0;
 const HASH: usize = 1;
-const KEY: usize = 2;
-const VALUE: usize = 3;
+pub(super) const PAIR: usize = 2;
+pub(super) const KEY: usize = 3;
+pub(super) const VALUE: usize = 4;
 
-struct Table {
-    data: Value,
-    cap: Value,
+pub(super) struct Table {
+    pub data: Value,
+    pub cap: Value,
 }
 
-struct Probe {
-    hit: Value,
+pub(super) struct Probe {
+    pub hit: Value,
     vacant: Value,
 }
 
@@ -30,12 +31,30 @@ impl<'p> Function<'_, 'p> {
         ty: &Type,
         span: Span,
     ) -> Option<Value> {
+        self.hash_table_operation(op, dispatch, args, ty, span, false)
+    }
+
+    pub(super) fn hash_table_operation(
+        &mut self,
+        op: MapOp,
+        dispatch: Option<MapDispatch>,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        span: Span,
+        set: bool,
+    ) -> Option<Value> {
         use MapOp::*;
         if op == New {
-            return Some(self.zero(layout::MAP));
+            return Some(self.zero(&self.ty(ty)));
         }
         let map = self.address(&args[0].value)?;
-        let Type::Map { key, value } = &args[0].value.ty else {
+        let owner = &args[0].value.ty;
+        let owner = if set {
+            layout::field(self.module.program, owner, 0)
+        } else {
+            owner
+        };
+        let Type::Map { key, value } = owner else {
             unreachable!()
         };
         let len_ptr = self.gep(&map, layout::MAP, "0, 1", "");
@@ -51,7 +70,11 @@ impl<'p> Function<'_, 'p> {
             // The ABI owns these arguments. Move out of the intrinsic's local
             // flags before storing or returning them (no cleanup on a trap).
             let k = self.expr(&args[1].value)?;
-            let v = self.expr(&args[2].value)?;
+            let v = if set {
+                self.unit()
+            } else {
+                self.expr(&args[2].value)?
+            };
             (self.spill(&k), Some((k, v)))
         } else {
             (self.address(&args[1].value)?, None)
@@ -69,11 +92,12 @@ impl<'p> Function<'_, 'p> {
                 &hit,
                 &self.ty(ty),
                 |this| {
-                    let place = this.map_slot_field(&probe.hit, &slots, VALUE);
+                    let place =
+                        this.map_slot_field(&probe.hit, &slots, if set { KEY } else { VALUE });
                     if op == Project {
                         return Some(place);
                     }
-                    let result = this.load(&place, &this.ty(value));
+                    let result = this.load(&place, &this.ty(if set { key } else { value }));
                     if op == Remove {
                         // Retire the owner before calling its destructor. The value
                         // has moved to the outgoing Some; only the key is destroyed.
@@ -81,8 +105,10 @@ impl<'p> Function<'_, 'p> {
                         let one = this.int("i64", 1);
                         let remaining = this.op("sub", &len, &one);
                         this.store(&len_ptr, &remaining);
-                        let old_key = this.map_slot_field(&probe.hit, &slots, KEY);
-                        this.drop_ptr(&old_key, key);
+                        if !set {
+                            let old_key = this.map_slot_field(&probe.hit, &slots, KEY);
+                            this.drop_ptr(&old_key, key);
+                        }
                     }
                     Some(this.sum(ty, VariantId::Some, &[(0, result)]))
                 },
@@ -138,14 +164,19 @@ impl<'p> Function<'_, 'p> {
                 };
                 if op == Insert {
                     insert(self);
-                    Some(self.unit())
+                    Some(if set { self.invert(&hit) } else { self.unit() })
                 } else {
                     self.choose(
                         &accepted,
                         &self.ty(ty),
                         |this| {
                             insert(this);
-                            Some(this.sum(ty, VariantId::Ok, &[]))
+                            let fields = if set {
+                                vec![(0, this.invert(&hit))]
+                            } else {
+                                vec![]
+                            };
+                            Some(this.sum(ty, VariantId::Ok, &fields))
                         },
                         |this| {
                             let Type::Result { err, .. } = ty else {
@@ -157,7 +188,11 @@ impl<'p> Function<'_, 'p> {
                             let tuple = this.zero(&this.ty(err));
                             let tuple = this.insert(&tuple, 0, &error);
                             let tuple = this.insert(&tuple, 1, &k);
-                            let tuple = this.insert(&tuple, 2, &v);
+                            let tuple = if set {
+                                tuple
+                            } else {
+                                this.insert(&tuple, 2, &v)
+                            };
                             Some(this.sum(ty, VariantId::Err, &[(0, tuple)]))
                         },
                     )
@@ -167,11 +202,15 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    fn map_slots(&self, key: &Type, value: &Type) -> layout::Layout {
+    pub(super) fn map_slots(&self, key: &Type, value: &Type) -> layout::Layout {
         let slots = layout::product(
-            [Type::U8, Type::U64, key.clone(), value.clone()]
-                .iter()
-                .map(|ty| layout::of(self.module.program, ty)),
+            [
+                Type::U8,
+                Type::U64,
+                Type::Tuple(vec![key.clone(), value.clone()]),
+            ]
+            .iter()
+            .map(|ty| layout::of(self.module.program, ty)),
         );
         if slots.size > i64::MAX as u64 {
             self.module.oversized.set(true);
@@ -179,7 +218,7 @@ impl<'p> Function<'_, 'p> {
         slots
     }
 
-    fn map_table(&mut self, map: &Value) -> Table {
+    pub(super) fn map_table(&mut self, map: &Value) -> Table {
         let data_ptr = self.gep(map, layout::MAP, "0, 0", "");
         let cap_ptr = self.gep(map, layout::MAP, "0, 2", "");
         Table {
@@ -188,17 +227,27 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    fn map_slot_field(&mut self, ptr: &Value, slots: &layout::Layout, index: usize) -> Value {
-        self.gep(ptr, &slots.ir, &format!("0, {index}"), "")
+    pub(super) fn map_slot_field(
+        &mut self,
+        ptr: &Value,
+        slots: &layout::Layout,
+        index: usize,
+    ) -> Value {
+        let path = match index {
+            KEY => "0, 2, 0".into(),
+            VALUE => "0, 2, 1".into(),
+            _ => format!("0, {index}"),
+        };
+        self.gep(ptr, &slots.ir, &path, "")
     }
 
-    fn map_set_state(&mut self, slot: &Value, slots: &layout::Layout, state: u8) {
+    pub(super) fn map_set_state(&mut self, slot: &Value, slots: &layout::Layout, state: u8) {
         let ptr = self.map_slot_field(slot, slots, STATE);
         let state = self.int("i8", state);
         self.store(&ptr, &state);
     }
 
-    fn map_probe(
+    pub(super) fn map_probe(
         &mut self,
         table: &Table,
         slots: &layout::Layout,
@@ -317,7 +366,16 @@ impl<'p> Function<'_, 'p> {
         slots: &layout::Layout,
         visit: impl FnOnce(&mut Self, Value),
     ) {
-        self.counted(&table.cap, |this, index| {
+        self.map_visit_occupied(table, slots, |this, slot, _| visit(this, slot));
+    }
+
+    pub(super) fn map_visit_occupied(
+        &mut self,
+        table: &Table,
+        slots: &layout::Layout,
+        visit: impl FnOnce(&mut Self, Value, usize),
+    ) {
+        self.counted_until(&table.cap, |this, index, end| {
             let slot = this.element_ptr(&table.data, &slots.ir, &index);
             let state_ptr = this.map_slot_field(&slot, slots, STATE);
             let state = this.load(&state_ptr, "i8");
@@ -327,7 +385,7 @@ impl<'p> Function<'_, 'p> {
             let next = this.label();
             this.conditional(&live, yes, next);
             this.begin(yes);
-            visit(this, slot);
+            visit(this, slot, end);
             this.jump(next);
             this.begin(next);
         });

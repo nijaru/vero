@@ -23,6 +23,19 @@ impl<'p> Function<'_, 'p> {
         match operation {
             Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
+            Print { .. } => return self.print(operation, args, span),
+            DisplayScalar(write) => return self.display_scalar(write.unwrap(), args, ty),
+            WriteSink(write) => return self.write_sink(write.unwrap(), args, ty),
+            Text(op) => return self.text_operation(*op, args, ty, span),
+            Set(op, dispatch) => return self.set_operation(*op, *dispatch, args, ty, span),
+            MapView => return self.map_view(args, ty),
+            HashTraverse {
+                item,
+                intent,
+                visit,
+            } => return self.hash_traverse(args, *item, *intent, *visit),
+            ParseInt => return self.parse_int(args, ty, span),
+            Interpolate(renders) => return self.interpolate(renders, args, span),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),
             List(op) => return self.list_operation(*op, args, ty, span),
@@ -36,8 +49,25 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Raw(_) | Io(_) | Arena(_) | Box(_) | List(_) | Map(..) | Pool(_) | Table(_)
-            | Sync(_) | Time(_) => {
+            Raw(_)
+            | Print { .. }
+            | Text(_)
+            | Set(..)
+            | MapView
+            | HashTraverse { .. }
+            | ParseInt
+            | Interpolate(_)
+            | DisplayScalar(_)
+            | WriteSink(_)
+            | Io(_)
+            | Arena(_)
+            | Box(_)
+            | List(_)
+            | Map(..)
+            | Pool(_)
+            | Table(_)
+            | Sync(_)
+            | Time(_) => {
                 unreachable!()
             }
             ScopeCancel => return self.scope_query(receiver, false),
@@ -46,6 +76,9 @@ impl<'p> Function<'_, 'p> {
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
+            SequenceContains(equal) => {
+                return self.sequence_contains(receiver, argument(), equal.unwrap());
+            }
             Assert => {
                 let valid = self.expr(receiver)?;
                 self.require(&valid, span, "assertion failed");

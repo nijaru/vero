@@ -84,9 +84,11 @@ impl Specializer<'_> {
                 tag_writer: writer(self),
                 variants: vec![vec![child(self, ok)], vec![child(self, err)]],
             },
-            Type::Bool | Type::Str | Type::Pool(PoolKind::Id, _) | Type::RawPtr(..) => {
-                HashPlan::Leaf(writer(self))
-            }
+            Type::Bool
+            | Type::Str
+            | Type::Text
+            | Type::Pool(PoolKind::Id, _)
+            | Type::RawPtr(..) => HashPlan::Leaf(writer(self)),
             scalar if scalar.integer_bounds().is_some() => HashPlan::Leaf(writer(self)),
             _ => unreachable!("non-Hash type in derive_hash: {ty:?}"),
         };

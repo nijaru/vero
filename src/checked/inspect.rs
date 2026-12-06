@@ -320,6 +320,10 @@ fn declaration(
         | Declaration::CInteger(_) => {
             json!({"kind": "type", "name": name, "public": true, "signature": format!("pub type {name}")})
         }
+        Declaration::Text(kind) => {
+            let ty = kind.ty();
+            json!({"kind": "struct", "name": name, "public": true, "copy": ty.is_copy(program), "debug": ty.is_debug(program)})
+        }
         Declaration::File => json!({"kind": "struct", "name": name, "public": true,
             "signature": format!("pub struct {name}"), "view": false, "copy": false, "fields": []}),
         Declaration::Table(kind) => {

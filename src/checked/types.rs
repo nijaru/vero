@@ -23,6 +23,9 @@ pub enum Type {
     F32,
     F64,
     Str,
+    Text,
+    TextBuilder,
+    Args,
     File,
     /// Hidden backing type of `File.lines()`.
     FileLines,
@@ -722,6 +725,7 @@ impl Type {
                 && [
                     program.builtins.write_trait,
                     program.builtins.progress_write_trait,
+                    program.builtins.text_sink_trait,
                 ]
                 .contains(&trait_ref.trait_id) =>
             {
@@ -953,6 +957,9 @@ impl Type {
             }
             Self::AssocProj { base, assoc, .. } => format!("{}.{assoc}", name(base)),
             Self::Str => "Str".into(),
+            Self::Text => "Text".into(),
+            Self::TextBuilder => "TextBuilder".into(),
+            Self::Args => "Args".into(),
             Self::NumericError => "NumericError".into(),
             Self::SliceError => "SliceError".into(),
             _ => format!("{self:?}").to_ascii_lowercase(),
@@ -1226,6 +1233,7 @@ fn implements_trait_depth(
             ty,
             Type::File
                 | Type::FileLines
+                | Type::TextBuilder
                 | Type::Map { .. }
                 | Type::Table(..)
                 | Type::List(_)
@@ -1239,7 +1247,7 @@ fn implements_trait_depth(
     {
         if target.trait_id == b.copy_trait {
             let builtin_copy = match &ty {
-                Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
+                Type::Text | Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
                 Type::Struct(id, args) => {
                     let s = &program.structs[id.0];
                     s.is_copy
@@ -1362,7 +1370,7 @@ fn implements_trait_depth(
         } else if target.trait_id == b.hash_trait {
             let hash = |ty: &Type| implements_trait_depth(program, env, ty, &target, depth + 1);
             let structural = match &ty {
-                Type::Bool | Type::Str => true,
+                Type::Bool | Type::Str | Type::Text => true,
                 t if t.integer_bounds().is_some() => true,
                 Type::Struct(id, args) => {
                     let s = &program.structs[id.0];
@@ -1532,6 +1540,7 @@ fn concurrency_marker(
         | Type::SliceError
         | Type::FnPointer(_)
         | Type::Pool(PoolKind::Id, _) => true,
+        Type::Text | Type::Args => true,
         Type::File | Type::FileLines => marker == b.send_trait,
         Type::Box(elem) => need(elem, marker),
         Type::Dyn(interface) => {

@@ -6,6 +6,7 @@ impl Module<'_> {
         let function = &self.program.functions[id.0];
         let ty = function.call_type();
         let mut emit = Function::new(self, Type::I32);
+        emit.env_init();
         let result = emit.call(&format!("vero_fn_{}", id.0), &[], &emit.ty(&ty));
         let exit_code = if function.result_header_err.is_some() {
             emit.entry_result(&result, &ty, false)
@@ -13,7 +14,7 @@ impl Module<'_> {
             emit.exit_code(&result)
         };
         emit.ret(&exit_code);
-        emit.finish("@main", &[]);
+        emit.finish_abi("@main", "%argc: i32, %argv: !llvm.ptr");
     }
 
     pub(super) fn test_harness(&mut self, tests: &[usize]) {
@@ -29,6 +30,7 @@ impl Module<'_> {
             emit.finish(&format!("internal @vero_test_{index}"), &[]);
         }
         let mut emit = Function::new(self, Type::I32);
+        emit.env_init();
         let index = emit.call("__vero_test_index", &[], "i64");
         for (i, &test) in tests.iter().enumerate() {
             let expected = emit.int("i64", i);
@@ -52,7 +54,7 @@ impl Module<'_> {
         }
         let code = emit.int("i32", 2);
         emit.ret(&code);
-        emit.finish("@main", &[]);
+        emit.finish_abi("@main", "%argc: i32, %argv: !llvm.ptr");
     }
 }
 
@@ -125,8 +127,13 @@ impl Function<'_, '_> {
                 self.jump(end);
                 self.begin(end);
             }
-            Type::Str => {
-                let (ptr, len) = self.view_parts(value);
+            Type::Str | Type::Text => {
+                let view = if *ty == Type::Text {
+                    self.text_view(value)
+                } else {
+                    value.clone()
+                };
+                let (ptr, len) = self.view_parts(&view);
                 self.call("__vero_debug_str", &[out.clone(), ptr, len], UNIT);
             }
             Type::F32 | Type::F64 => {

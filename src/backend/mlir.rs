@@ -13,9 +13,11 @@ mod map;
 mod numeric;
 mod pool;
 mod scope;
+mod set;
 mod sync;
 mod sync_chan;
 mod table;
+mod text;
 mod time;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
@@ -140,6 +142,7 @@ pub(super) fn lower_with_ffi(
   llvm.func @__vero_debug_finish(!llvm.ptr, i32)
 "#,
     );
+    text.push_str(text::DECLARATIONS);
     if module.arena_runtime {
         text.push_str(
             r#"  llvm.func @__vero_arena_new(i64) -> !llvm.ptr

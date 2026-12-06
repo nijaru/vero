@@ -77,6 +77,7 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     }
     let sched_source = include_str!("runtime_sched.rs");
     let sync_source = include_str!("runtime_sync.rs");
+    let text_source = include_str!("runtime_text.rs");
     let rustc_bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let rustc_version = Command::new(&rustc_bin)
         .arg("--version")
@@ -86,7 +87,12 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         .map(|o| o.stdout)
         .unwrap_or_default();
     let mut hash_input = Vec::with_capacity(
-        rustc_version.len() + source.len() + sched_source.len() + sync_source.len() + 32,
+        rustc_version.len()
+            + source.len()
+            + sched_source.len()
+            + sync_source.len()
+            + text_source.len()
+            + 32,
     );
     hash_input.extend_from_slice(&rustc_version);
     hash_input.push(0);
@@ -95,6 +101,8 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     hash_input.extend_from_slice(sched_source.as_bytes());
     hash_input.push(0);
     hash_input.extend_from_slice(sync_source.as_bytes());
+    hash_input.push(0);
+    hash_input.extend_from_slice(text_source.as_bytes());
     let cache_root = std::env::temp_dir().join("vero-runtime-cache");
     let cache_dir = cache_root.join(format!("v1-{}", sha256_hex16(&hash_input)));
     if let Some((triple, data_layout, native_libraries)) = load_cached_runtime(&cache_dir) {
@@ -120,6 +128,7 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     write(&runtime_source, source)?;
     write(&directory.path().join("runtime_sched.rs"), sched_source)?;
     write(&directory.path().join("runtime_sync.rs"), sync_source)?;
+    write(&directory.path().join("runtime_text.rs"), text_source)?;
     let mut rustc = Command::new(&rustc_bin);
     let runtime = rustc
         .args([

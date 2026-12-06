@@ -264,7 +264,7 @@ impl Specializer<'_> {
             }
             Type::CaptureAddress | Type::NativeHasher | Type::Arena | Type::Scope => ty.clone(),
             Type::TaskHandle(result) => Type::TaskHandle(Box::new(self.mono_type(result))),
-            Type::File | Type::FileLines => {
+            Type::File | Type::FileLines | Type::Text | Type::TextBuilder => {
                 if !self.drop_hooks.contains_key(ty) {
                     self.register_drop_hook(ty.clone(), ty.clone());
                 }
@@ -290,7 +290,8 @@ impl Specializer<'_> {
             | Type::F64
             | Type::Str
             | Type::NumericError
-            | Type::SliceError => ty.clone(),
+            | Type::SliceError
+            | Type::Args => ty.clone(),
             Type::Array { elem, len } => Type::Array {
                 elem: Box::new(self.mono_type(elem)),
                 len: *len,
@@ -1017,6 +1018,106 @@ impl Specializer<'_> {
                         self.lower_erasure(target, args, src_subst)
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        crate::checked::BuiltinOp::DisplayScalar(_) => {
+                            let sink = self.concrete(&args[1].value.ty, src_subst);
+                            let write = self.resolve_trait_dispatch(
+                                self.src.builtins.text_sink_trait,
+                                0,
+                                &sink,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::DisplayScalar(Some(write))
+                        }
+                        crate::checked::BuiltinOp::WriteSink(_) => {
+                            let writer = self.concrete(&Type::Param(0), src_subst);
+                            let write = self.resolve_trait_dispatch(
+                                self.src.builtins.write_trait,
+                                0,
+                                &writer,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::WriteSink(Some(write))
+                        }
+                        crate::checked::BuiltinOp::Print { trap, to, .. } => {
+                            let b = self.src.builtins;
+                            let sink = if *to {
+                                Type::Struct(
+                                    b.writer_sink,
+                                    vec![self.concrete(&args[0].value.ty, src_subst)],
+                                )
+                            } else {
+                                Type::Struct(b.stdout_sink, vec![])
+                            };
+                            let write = self.resolve_trait_dispatch(
+                                b.text_sink_trait,
+                                0,
+                                &sink,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            let renders = self.render_pack(
+                                args.iter().filter(|arg| arg.parameter == 2),
+                                src_subst,
+                                &sink,
+                            );
+                            crate::checked::BuiltinOp::Print {
+                                trap: *trap,
+                                to: *to,
+                                sink: Some(self.mono_type(&sink)),
+                                write: Some(write),
+                                renders,
+                            }
+                        }
+                        crate::checked::BuiltinOp::Interpolate(_) => {
+                            crate::checked::BuiltinOp::Interpolate(self.render_pack(
+                                args.iter(),
+                                src_subst,
+                                &Type::TextBuilder,
+                            ))
+                        }
+                        crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
+                            let visit = match self.expression_type(&args[1].value, src_subst) {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) => None,
+                                _ => unreachable!("checked traversal callback"),
+                            };
+                            crate::checked::BuiltinOp::HashTraverse {
+                                item: *item,
+                                intent: *intent,
+                                visit,
+                            }
+                        }
+                        crate::checked::BuiltinOp::Set(op, None) => {
+                            use crate::checked::{BuiltinOp, SetOp};
+                            let dispatch = if matches!(op, SetOp::New | SetOp::Len) {
+                                None
+                            } else {
+                                let Type::Struct(_, type_args) =
+                                    self.concrete(&args[0].value.ty, src_subst)
+                                else {
+                                    unreachable!()
+                                };
+                                Some(self.map_dispatch(&type_args[0]))
+                            };
+                            BuiltinOp::Set(*op, dispatch)
+                        }
+                        crate::checked::BuiltinOp::SequenceContains(None) => {
+                            let elem = self.concrete(&args[1].value.ty, src_subst);
+                            let equal = self.resolve_trait_dispatch(
+                                self.src.builtins.equal_trait,
+                                0,
+                                &elem,
+                                &[],
+                                &[],
+                                Self::request_fn,
+                            );
+                            crate::checked::BuiltinOp::SequenceContains(Some(equal))
+                        }
                         crate::checked::BuiltinOp::Map(op, None) => {
                             use crate::checked::{BuiltinOp, MapOp};
                             let dispatch = if matches!(op, MapOp::New | MapOp::Len) {
@@ -1186,6 +1287,26 @@ impl Specializer<'_> {
         }
     }
 
+    fn render_pack<'a>(
+        &mut self,
+        args: impl Iterator<Item = &'a CheckedArgument>,
+        subst: &[Type],
+        sink: &Type,
+    ) -> Vec<FnId> {
+        args.map(|arg| {
+            let ty = self.concrete(&arg.value.ty, subst);
+            self.resolve_trait_dispatch(
+                self.src.builtins.display_trait,
+                0,
+                &ty,
+                &[],
+                std::slice::from_ref(sink),
+                Self::request_fn,
+            )
+        })
+        .collect()
+    }
+
     fn resolve_trait_dispatch(
         &mut self,
         trait_id: TraitId,
@@ -1346,7 +1467,8 @@ impl Specializer<'_> {
             | Type::U32
             | Type::U64
             | Type::RawPtr(..)
-            | Type::Str => self.synth_node(
+            | Type::Str
+            | Type::Text => self.synth_node(
                 Type::Bool,
                 CheckedExprKind::Binary(BinaryOp::Eq, Box::new(lhs), Box::new(rhs)),
             ),
@@ -1461,6 +1583,7 @@ impl Specializer<'_> {
             | Type::U32
             | Type::U64
             | Type::Str
+            | Type::Text
             | Type::RawPtr(..)
             | Type::Pool(PoolKind::Id, _) => {
                 let a = self.synth_local_place(LocalId(0), mono_ty.clone());
@@ -1980,7 +2103,8 @@ impl Specializer<'_> {
             | Type::U32
             | Type::U64
             | Type::RawPtr(..)
-            | Type::Str => {
+            | Type::Str
+            | Type::Text => {
                 let a1 = self.synth_local_place(LocalId(0), mono_ty.clone());
                 let b1 = self.synth_local_place(LocalId(1), mono_ty.clone());
                 let lt = self.synth_node(
@@ -2318,6 +2442,7 @@ impl Specializer<'_> {
             | Type::F64
             | Type::RawPtr(..)
             | Type::Str
+            | Type::Args
             | Type::Span(_)
             | Type::NumericError
             | Type::SliceError => value,

@@ -109,7 +109,11 @@ impl Function<'_, '_> {
         }
         let is_signed = signed(ty);
         if let Some(predicate) = comparison(op) {
-            let (a, b, is_signed) = if *ty == Type::Str
+            let (a, b, is_signed) = if *ty == Type::Text {
+                let a = self.text_view(a);
+                let b = self.text_view(b);
+                return self.binary(op, &Type::Str, &a, &b, span);
+            } else if *ty == Type::Str
                 || matches!(ty, Type::Span(elem) | Type::MutSpan(elem) if **elem == Type::U8)
             {
                 let (a_ptr, a_len) = self.view_parts(a);

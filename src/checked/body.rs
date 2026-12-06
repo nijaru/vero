@@ -6,6 +6,8 @@ mod ffi;
 pub(super) mod scope;
 #[path = "body/table.rs"]
 mod table;
+#[path = "body/text.rs"]
+mod text;
 #[path = "body/traversal.rs"]
 mod traversal;
 use erasure::erased_box;
@@ -756,6 +758,7 @@ impl Body<'_, '_> {
                 let (ty, constant) = literal(lit, expected, false, span)?;
                 (ty, C::Literal(constant))
             }
+            E::Interpolated(parts) => self.interpolate(parts, span)?,
             E::Group(inner) => {
                 let mut resolved = self.expr_with_access(inner, expected, exclusive)?;
                 resolved.span = span;
@@ -795,6 +798,20 @@ impl Body<'_, '_> {
                 );
             }
             E::Field(base, field) => {
+                if let E::Name(name) = &base.kind
+                    && self.find_local(name).is_none()
+                    && self.lookup(base)?.is_none()
+                    && let Some(ty) = scalar(name)
+                    && let Some((min, max)) = ty.integer_bounds()
+                    && matches!(field.as_str(), "min" | "max")
+                {
+                    self.expect(span, &ty, expected)?;
+                    return Ok(self.node(
+                        span,
+                        ty,
+                        C::Literal(Constant::Integer(if field == "min" { min } else { max })),
+                    ));
+                }
                 if field == "drop"
                     && matches!(self.type_head_expr(base)?, Some((Declaration::Trait(id), _)) if id == self.program().builtins.drop_trait)
                 {
@@ -1916,6 +1933,7 @@ impl Body<'_, '_> {
                     | Declaration::Arena
                     | Declaration::ArenaVal
                     | Declaration::File
+                    | Declaration::Text(_)
                     | Declaration::Table(_)
                     | Declaration::Pool(_)
                     | Declaration::Sync(_)
@@ -2965,6 +2983,7 @@ impl Body<'_, '_> {
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
                                 | Declaration::File
+                                | Declaration::Text(_)
                                 | Declaration::Pool(_)
                                 | Declaration::Sync(_) => {
                                     // Associated inherent function or enum variant constructor
@@ -2992,6 +3011,7 @@ impl Body<'_, '_> {
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
                                                 | Declaration::File
+                                                | Declaration::Text(_)
                                                 | Declaration::Pool(_)
                                                 | Declaration::Sync(_)
                                         ) {
@@ -3011,6 +3031,14 @@ impl Body<'_, '_> {
                                 }
                                 _ => return Err(invalid(callee.span, "unresolved callable")),
                             }
+                        } else if let E::Name(target) = &base.kind
+                            && self.lookup(base)?.is_none()
+                            && self.find_local(target).is_none()
+                            && let Some(target) = scalar(target)
+                            && target.integer_bounds().is_some()
+                            && matches!(name.as_str(), "parse" | "parse_radix")
+                        {
+                            self.parse_integer(target, name == "parse_radix", &positional()?, span)?
                         } else if let E::Name(target) = &base.kind
                             && self.lookup(base)?.is_none()
                             && self.find_local(target).is_none()
@@ -3120,6 +3148,12 @@ impl Body<'_, '_> {
                         }
                     }
                     E::Name(name)
+                        if binding.is_none()
+                            && matches!(name.as_str(), "print" | "print_or_exit" | "print_to") =>
+                    {
+                        self.print_arguments(name, args, span)?
+                    }
+                    E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()
                             || matches!(binding, Some(Binding::Standard(_))))
                             && matches!(name.as_str(), "assert" | "drop" | "min" | "max") =>
@@ -3176,6 +3210,14 @@ impl Body<'_, '_> {
                 (Declaration::Sync(a), Type::Sync(b, _)) => {
                     a == *b && f.params.first().is_none_or(|p| p.name != "self")
                 }
+                (Declaration::Text(TextType::Bytes), Type::List(_))
+                    if f.params.first().is_none_or(|p| p.name != "self") =>
+                {
+                    true
+                }
+                (Declaration::Text(kind), _) => {
+                    kind.ty() == *owner && f.params.first().is_none_or(|p| p.name != "self")
+                }
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
                 | (Declaration::Box, Type::Box(_))
@@ -3193,12 +3235,19 @@ impl Body<'_, '_> {
                 continue;
             }
             let mut bindings = vec![None; f.impl_generic_count];
-            if let Some(args) = explicit_type_args {
+            if let Some(args) = explicit_type_args.or(match decl {
+                Declaration::Text(TextType::Bytes) => Some(&[][..]),
+                _ => None,
+            }) {
                 let target = match decl {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
                     Declaration::Pool(kind) => super::pool::pool_type(kind, args.to_vec(), span)?,
                     Declaration::Sync(kind) => super::sync::sync_type(kind, args.to_vec(), span)?,
+                    Declaration::Text(kind) if args.is_empty() => kind.ty(),
+                    Declaration::Text(_) => {
+                        return Err(invalid(span, "type does not take arguments"));
+                    }
                     Declaration::File => {
                         if !args.is_empty() {
                             return Err(invalid(span, "File does not take type arguments"));
@@ -4349,6 +4398,17 @@ impl Body<'_, '_> {
             ),
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
+            "contains" if let Some(elem) = elem => {
+                if !elem.is_equal_in(self.program(), &self.env.generics) {
+                    return Err(invalid(span, "contains requires Equal elements"));
+                }
+                (
+                    BuiltinOp::SequenceContains(None),
+                    Type::Bool,
+                    Acquisition::Read,
+                    Some(elem),
+                )
+            }
             "span"
                 if matches!(
                     base.ty,

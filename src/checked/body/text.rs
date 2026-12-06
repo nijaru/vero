@@ -1,0 +1,166 @@
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn parse_integer(
+        &mut self,
+        target: Type,
+        radix: bool,
+        args: &[&ast::Expr],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        if args.len() != if radix { 2 } else { 1 } {
+            return Err(invalid(
+                span,
+                "incorrect number of integer parsing arguments",
+            ));
+        }
+        let value = self.argument(args[0], 0, ParamIntent::Read, Some(&Type::Str))?;
+        let radix = if radix {
+            self.argument(args[1], 1, ParamIntent::Read, Some(&Type::Int))?
+        } else {
+            CheckedArgument {
+                parameter: 1,
+                acquisition: Acquisition::Read,
+                value: self.node(span, Type::Int, C::Literal(Constant::Integer(10))),
+            }
+        };
+        let ty = Type::result(
+            target,
+            Type::Enum(self.program().builtins.parse_int_error, vec![]),
+        );
+        Ok((
+            ty,
+            C::Call(CallTarget::Builtin(BuiltinOp::ParseInt), vec![value, radix]),
+        ))
+    }
+
+    pub(super) fn interpolate(
+        &mut self,
+        parts: &[ast::Interpolation],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let mut args = Vec::new();
+        for (parameter, part) in parts.iter().enumerate() {
+            args.push(match part {
+                ast::Interpolation::Text(text) => CheckedArgument {
+                    parameter,
+                    acquisition: Acquisition::Read,
+                    value: self.node(span, Type::Str, C::Literal(Constant::Str(text.clone()))),
+                },
+                ast::Interpolation::Expression(expr) => {
+                    let arg = self.argument(expr, parameter, ParamIntent::Read, None)?;
+                    if !self.is_display(&arg.value.ty) {
+                        return Err(invalid(expr.span, "interpolation requires Display"));
+                    }
+                    arg
+                }
+            });
+        }
+        Ok((
+            Type::Text,
+            C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
+        ))
+    }
+
+    pub(super) fn print_arguments(
+        &mut self,
+        name: &str,
+        mut args: &[ast::Argument],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let b = self.program().builtins;
+        let trap = name == "print_or_exit";
+        let to = name == "print_to";
+        let mut values = Vec::new();
+        let error = if to {
+            let Some((writer, rest)) = args.split_first() else {
+                return Err(invalid(span, "print_to requires a writer"));
+            };
+            if writer.name.is_some() {
+                return Err(invalid(writer.value.span, "writer must come first"));
+            }
+            let arg = self.argument(&writer.value, 3, ParamIntent::Mut, None)?;
+            let tr = TraitRef {
+                trait_id: b.write_trait,
+                args: vec![],
+            };
+            if !arg
+                .value
+                .ty
+                .implements_trait(self.program(), &self.env.generics, &tr)
+            {
+                return Err(invalid(writer.value.span, "print_to requires Write"));
+            }
+            let error = self.normalize(&Type::AssocProj {
+                base: Box::new(arg.value.ty.clone()),
+                trait_ref: tr,
+                assoc: "Error".into(),
+            });
+            values.push(arg);
+            args = rest;
+            error
+        } else {
+            Type::Enum(b.io_error_enum, vec![])
+        };
+        let mut options = [false; 2];
+        for arg in args {
+            let parameter = match arg.name.as_deref() {
+                None => 2,
+                Some("sep") => 0,
+                Some("end") => 1,
+                Some(_) => return Err(invalid(arg.value.span, "unknown printing option")),
+            };
+            if parameter < 2 && std::mem::replace(&mut options[parameter], true) {
+                return Err(invalid(arg.value.span, "duplicate printing option"));
+            }
+            let value = self.argument(
+                &arg.value,
+                parameter,
+                ParamIntent::Read,
+                (parameter < 2).then_some(&Type::Str),
+            )?;
+            if parameter == 2 && !self.is_display(&value.value.ty) {
+                return Err(invalid(arg.value.span, "printing requires Display"));
+            }
+            values.push(value);
+        }
+        for (parameter, default) in [" ", "\n"].into_iter().enumerate() {
+            if !options[parameter] {
+                values.push(CheckedArgument {
+                    parameter,
+                    acquisition: Acquisition::Read,
+                    value: self.node(span, Type::Str, C::Literal(Constant::Str(default.into()))),
+                });
+            }
+        }
+        let ty = if trap {
+            Type::Void
+        } else {
+            Type::result(Type::Void, error)
+        };
+        Ok((
+            ty,
+            C::Call(
+                CallTarget::Builtin(BuiltinOp::Print {
+                    trap,
+                    to,
+                    sink: None,
+                    write: None,
+                    renders: vec![],
+                }),
+                values,
+            ),
+        ))
+    }
+
+    fn is_display(&self, ty: &Type) -> bool {
+        ty.implements_trait(
+            self.program(),
+            &self.env.generics,
+            &TraitRef {
+                trait_id: self.program().builtins.display_trait,
+                args: vec![],
+            },
+        )
+    }
+}

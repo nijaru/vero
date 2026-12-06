@@ -194,23 +194,38 @@ impl Calls<'_> {
 
     fn function(&mut self, id: FnId, type_args: &[Type], span: Span) {
         let f = &self.program.functions[id.0];
-        if f.is_builtin && matches!(f.inherent_on, Some(Type::Map { .. })) {
-            // Map's checked intrinsic interface dispatches only Hash and
-            // Equal on K. At a concrete call those targets need not inherit
-            // the generic wrapper's conservative effect.
-            let operation = if let Some(tail) = &f.body.tail {
-                tail
-            } else if let [CheckedStmt::YieldIfPresent(expr)] = f.body.statements.as_slice() {
-                expr
-            } else {
-                unreachable!("checked Map intrinsic body");
-            };
-            let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(op, _)), _) =
-                operation.kind
-            else {
-                unreachable!("checked Map intrinsic operation");
-            };
-            if !matches!(op, MapOp::New | MapOp::Len) {
+        if f.is_builtin {
+            // Resolve key effects at the concrete call rather than inheriting
+            // the generic hash-table wrapper's conservative effect.
+            let operation = f.body.tail.as_deref().or(
+                if let [CheckedStmt::YieldIfPresent(expr)] = f.body.statements.as_slice() {
+                    Some(expr)
+                } else {
+                    None
+                },
+            );
+            if let Some(CheckedExprKind::Call(CallTarget::Builtin(op), _)) =
+                operation.map(|expr| &expr.kind)
+                && matches!(
+                    op,
+                    BuiltinOp::Map(
+                        MapOp::Contains
+                            | MapOp::Get
+                            | MapOp::Project
+                            | MapOp::Insert
+                            | MapOp::TryInsert
+                            | MapOp::Remove,
+                        _
+                    ) | BuiltinOp::Set(
+                        SetOp::Contains
+                            | SetOp::Insert
+                            | SetOp::TryInsert
+                            | SetOp::Remove
+                            | SetOp::Equal,
+                        _
+                    )
+                )
+            {
                 let key = type_args[0].normalize(self.program, self.env);
                 self.map_dispatch(&key, span);
                 return;
@@ -462,6 +477,36 @@ impl Calls<'_> {
                         if !matches!(op, MapOp::New | MapOp::Len) =>
                     {
                         self.map_dispatch(&args[1].value.ty, span);
+                    }
+                    CallTarget::Builtin(BuiltinOp::Set(op, _))
+                        if !matches!(op, SetOp::New | SetOp::Len) =>
+                    {
+                        let Type::Struct(_, types) = &args[0].value.ty else {
+                            unreachable!()
+                        };
+                        self.map_dispatch(&types[0], span);
+                    }
+                    CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
+                        self.callable(&args[1].value, None, span)
+                    }
+                    CallTarget::Builtin(BuiltinOp::SequenceContains(_)) => self.trait_call(
+                        self.program.builtins.equal_trait,
+                        0,
+                        &args[1].value.ty,
+                        &[],
+                        span,
+                    ),
+                    CallTarget::Builtin(BuiltinOp::Print { .. } | BuiltinOp::Interpolate(_)) => {
+                        let b = self.program.builtins;
+                        for arg in args {
+                            if matches!(target, CallTarget::Builtin(BuiltinOp::Interpolate(_)))
+                                || arg.parameter == 2
+                            {
+                                self.trait_call(b.display_trait, 0, &arg.value.ty, &[], span);
+                            } else if arg.parameter == 3 {
+                                self.trait_call(b.write_trait, 0, &arg.value.ty, &[], span);
+                            }
+                        }
                     }
                     CallTarget::DynMethod { .. } => self.suspends = Some(span),
                     CallTarget::Builtin(_) | CallTarget::Erase(_) => (),

@@ -14,7 +14,7 @@ pub(super) fn io_declaration(name: &str, b: Builtins) -> Option<Declaration> {
     })
 }
 
-fn trait_ref(trait_id: TraitId) -> TraitRef {
+pub(super) fn trait_ref(trait_id: TraitId) -> TraitRef {
     TraitRef {
         trait_id,
         args: vec![],
@@ -29,7 +29,7 @@ fn error_projection(trait_id: TraitId) -> Type {
     }
 }
 
-fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
+pub(super) fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
     spec.iter()
         .enumerate()
         .map(|(i, (name, intent, ty))| CheckedParam {
@@ -105,12 +105,12 @@ impl Checker<'_> {
     ) -> Result<()> {
         let b = self.checked.builtins;
         if name == "Error"
-            && [b.write_trait, b.progress_write_trait].contains(&id)
+            && [b.write_trait, b.progress_write_trait, b.text_sink_trait].contains(&id)
             && ty.may_carry_view(&self.checked, &env.generics)
         {
             return Err(invalid(
                 span,
-                "writer Error must be an independent storage-eligible type",
+                "sink Error must be an independent storage-eligible type",
             ));
         }
         Ok(())
@@ -344,7 +344,7 @@ impl Checker<'_> {
         self.checked.builtins.write_all_progress = self.push_io_function(all);
     }
 
-    fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {
+    pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {
         let parsed =
             crate::syntax::parse(source, builtin_span().file).expect("parse builtin IO body");
         let DeclKind::Function(decl) = &parsed.declarations[0].kind else {
@@ -366,13 +366,13 @@ impl Checker<'_> {
         .unwrap_or_else(|err| panic!("invalid builtin {}: {err:?}", f.name));
     }
 
-    fn push_io_function(&mut self, f: CheckedFunction) -> FnId {
+    pub(super) fn push_io_function(&mut self, f: CheckedFunction) -> FnId {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(f);
         id
     }
 
-    fn io_impl(
+    pub(super) fn io_impl(
         &mut self,
         target_ty: Type,
         trait_ref: TraitRef,
@@ -402,12 +402,24 @@ impl Checker<'_> {
         err: Option<Type>,
         from_self: bool,
     ) -> FnId {
+        self.primitive(
+            BuiltinOp::Io(op),
+            owner,
+            io_function(name, params(parameters), ret, err),
+            from_self.then_some(0),
+        )
+    }
+
+    pub(super) fn primitive(
+        &mut self,
+        op: BuiltinOp,
+        owner: Option<Type>,
+        mut f: CheckedFunction,
+        from: Option<usize>,
+    ) -> FnId {
         let span = builtin_span();
-        let mut f = io_function(name, params(parameters), ret, err);
         f.inherent_on = owner;
-        if from_self {
-            f.from_params.push(0);
-        }
+        f.from_params.extend(from);
         let mut expr = |ty, acquisition, kind| {
             let id = ExprId(self.next_expr);
             self.next_expr += 1;
@@ -425,10 +437,10 @@ impl Checker<'_> {
             .params
             .iter()
             .map(|p| {
-                let acquisition = if p.intent == Mut {
-                    Acquisition::Mut
-                } else {
-                    Acquisition::Read
+                let acquisition = match p.intent {
+                    Mut => Acquisition::Mut,
+                    Read => Acquisition::Read,
+                    ParamIntent::Take => Acquisition::Move,
                 };
                 CheckedArgument {
                     parameter: p.local.0,
@@ -450,7 +462,7 @@ impl Checker<'_> {
         let call = expr(
             ty.clone(),
             None,
-            CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Io(op)), args),
+            CheckedExprKind::Call(CallTarget::Builtin(op), args),
         );
         f.locals = f
             .params
@@ -473,7 +485,7 @@ impl Checker<'_> {
     }
 }
 
-fn io_function(
+pub(super) fn io_function(
     name: &str,
     params: Vec<CheckedParam>,
     return_ty: Type,

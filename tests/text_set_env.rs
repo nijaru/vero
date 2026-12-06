@@ -1,0 +1,333 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(out: Output) -> Vec<u8> {
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    out.stdout
+}
+
+#[test]
+fn log_aggregator_and_storage_specimens() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens");
+    fs::write(root.join("north.log"), "I boot\nE timeout\nI retry\n").unwrap();
+    fs::write(root.join("south.log"), "E refused\nI ready\n").unwrap();
+    let manifest = specimens.join("log-aggregator/vero.toml");
+    let manifest = manifest.to_str().unwrap();
+    success(vero(root, &["check", "--manifest", manifest]));
+    assert_eq!(
+        success(vero(root, &["run", "--manifest", manifest])),
+        b"I 3\nE 2\n"
+    );
+    success(vero(root, &["build", "--manifest", manifest, "-o", "log"]));
+    let launch = || {
+        Command::new(root.join("log"))
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(success(launch()), b"I 3\nE 2\n");
+    fs::write(root.join("south.log"), b"I ready\n\xff\n").unwrap();
+    let bad = launch();
+    assert!(!bad.status.success());
+    assert!(bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("File(Read)"));
+    let storage = specimens.join("kv-server/storage/vero.toml");
+    let output = success(vero(
+        root,
+        &["test", "--manifest", storage.to_str().unwrap()],
+    ));
+    let output = String::from_utf8_lossy(&output);
+    assert!(output.contains("codec_frame_roundtrip") && output.contains("memory_store_roundtrip"));
+}
+
+#[test]
+fn text_bytes_and_real_args() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(root.join("text.txt"), "Zürich").unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.env.args
+import std.io.read_file
+import std.text.{Bytes, Text, Str, ParseIntError}
+
+fn verify_parse() {
+    let Ok(n) = i64.parse("-9223372036854775808") else { assert(false); return }
+    assert(n == i64.min)
+    let Ok(n) = u64.parse("+18446744073709551615") else { assert(false); return }
+    assert(n == u64.max)
+    let Ok(n) = i8.parse_radix("-80", 16) else { assert(false); return }
+    assert(n == i8.min)
+    let Err(.Overflow) = i8.parse("128") else { assert(false); return }
+    let Err(.Empty) = int.parse("") else { assert(false); return }
+    let Err(.InvalidDigit) = int.parse("+") else { assert(false); return }
+    let Err(.InvalidDigit) = int.parse(" 1") else { assert(false); return }
+    let Err(.InvalidDigit) = int.parse("8888888888888888888888z") else { assert(false); return }
+    let Err(.InvalidDigit) = u16.parse("-0") else { assert(false); return }
+}
+
+fn verify_file() {
+    let Err(.InvalidPath) = read_file("", 0) else { assert(false); return }
+    let Err(.InvalidPath) = read_file("text.txt\0", 0) else { assert(false); return }
+    let Err(.Argument) = read_file("missing", -1) else { assert(false); return }
+    let Err(.Open) = read_file("missing", 0) else { assert(false); return }
+    for _ in 0..90 {
+        let Err(.TooLarge) = read_file("text.txt", 6) else { assert(false); return }
+        let Ok(bytes) = read_file("text.txt", 7) else { assert(false); return }
+        let Ok(s) = Str.try_from_bytes(bytes) else { assert(false); return }
+        assert(s == "Zürich")
+    }
+    var bytes: Bytes = Bytes.new()
+    bytes.push(255)
+    assert(bytes.len() == 1 and bytes[0] == 255 and bytes.contains(255))
+    let Err(_) = Str.try_from_bytes(bytes.span()) else { assert(false); return }
+}
+
+fn main() {
+    verify_parse()
+    verify_file()
+    assert("\u{2003} xx \u{00A0}".trim() == "xx")
+    assert("\r\tx \n".trim_ascii() == "x")
+    assert("abc".starts_with("a") and "abc".ends_with("bc") and "abc".contains("b"))
+    let Some(s) = "abc".strip_prefix("a") else { assert(false); return }
+    assert(s == "bc")
+    let Some(s) = "abc".strip_suffix("bc") else { assert(false); return }
+    assert(s == "a")
+    let Some((a, b)) = "abc".split_once("") else { assert(false); return }
+    assert(a == "" and b == "abc")
+    let Some((a, b)) = "abc".as_bytes().split_once(b'b') else { assert(false); return }
+    assert(a.len() == 1 and a[0] == b'a' and b.len() == 1 and b[0] == b'c')
+    var count = 0
+    for part in "a,,c,".split(",") { count += 1; print_or_exit(part, end: "|") }
+    assert(count == 4)
+    for line in "é\r\nok\n".as_bytes().lines() { assert(line.len() == 2); count += 1 }
+    for line in "\nend\r".lines() { count += 1; assert(line == "" or line == "end\r") }
+    for part in "0x1x".as_bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
+    assert(count == 11)
+    var b = TextBuilder.with_capacity(64)
+    b.push_str("café")
+    let Ok(()) = b.try_push_str("!") else { assert(false); return }
+    assert(b.as_str() == "café!")
+    let text = b.finish()
+    let copy = text.clone()
+    let third = text.share()
+    assert(copy == third and copy.len() == 6 and not copy.is_empty())
+    let Ok(bytes) = text.try_into_bytes() else { assert(false); return }
+    assert(bytes.len() == 6 and bytes[0] == b'c')
+    let compact = copy.compact()
+    assert(compact.as_str() == "café!")
+    let str = f"{compact} {true}:{42}"
+    assert(str.as_str() == "café! true:42")
+    let argv = args()
+    assert(argv.len() == 2 and not argv.is_empty())
+    let Ok(Some(program)) = argv.program() else { assert(false); return }
+    assert(not program.is_empty())
+    let Some(program_bytes) = argv.program_bytes() else { assert(false); return }
+    assert(program.len() == program_bytes.len())
+    let Ok(None) = argv.get(-1) else { assert(false); return }
+    let None = argv.get_bytes(2) else { assert(false); return }
+    let Ok(Some(first)) = argv.get(0) else { assert(false); return }
+    assert(first == "hello")
+    for a in argv { print_or_exit(a, end: "|") } catch _ => assert(false)
+    for a in argv.bytes() { print_or_exit(a.len(), end: "|") }
+    let Ok(()) = print() else { assert(false); return }
+    print_or_exit("a", 1, true, end: "!", sep: ":")
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        success(vero(root, &["run", "main.vro", "--", "hello", "Zürich"])),
+        "a||c||hello|Zürich|5|7|\na:1:true!".as_bytes()
+    );
+}
+
+#[test]
+fn affine_hash_traversal() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+fn main() {
+    var set = Set[Text].new()
+    assert(set.insert(Text.from("hi")))
+    assert(not set.insert(Text.from("hi")))
+    assert(set.insert(Text.from("bye")))
+    assert(set.len() == 2 and set.contains(Text.from("hi")))
+    var another = Set[Text].new()
+    let Ok(true) = another.try_insert(Text.from("hi")) else { assert(false); return }
+    assert(another != set)
+    another.insert(Text.from("bye"))
+    assert(another == set)
+    let Some(removed) = another.remove(Text.from("hi")) else { assert(false); return }
+    assert(removed.as_str() == "hi")
+    for s in set { assert(not s.is_empty()) }
+    for s in take set { drop(take s); break }
+    var m = Map[Text, Text].new()
+    m.insert(Text.from("city"), f"Lima{4}")
+    for (k, v) in m { assert(k.as_str() == "city" and v.as_str() == "Lima4") }
+    for k in m.keys() { assert(k.as_str() == "city") }
+    for v in m.values() { assert(v.as_str() == "Lima4") }
+    for mut v in m.values_mut() { v = Text.from("ok") }
+    m.each_entry_mut(|k, mut v| {
+        assert(k.as_str() == "city" and v.as_str() == "ok")
+        v = Text.from("done")
+        .Stop
+    })
+    for (k, v) in take m { assert(k.as_str() == "city" and v.as_str() == "done"); break }
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["run", "main.vro"]));
+}
+
+#[test]
+fn consuming_traversal_destroys_each_owner_once() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+@derive(Equal, Hash)
+struct Key { id: int }
+impl Drop for Key {
+    fn drop(mut self) { print_or_exit("key", self.id) }
+}
+struct Value { id: int }
+impl Drop for Value {
+    fn drop(mut self) { print_or_exit("value", self.id) }
+}
+fn main() {
+    var set = Set[Key].new()
+    set.insert(Key { id: 1 })
+    set.insert(Key { id: 2 })
+    for key in set { assert(key.id >= 1) }
+    print_or_exit("consume set")
+    for key in take set { assert(key.id >= 1); break }
+    print_or_exit("set drained")
+    var map = Map[Key, Value].new()
+    map.insert(Key { id: 3 }, Value { id: 3 })
+    map.insert(Key { id: 4 }, Value { id: 4 })
+    for (key, value) in map { assert(key.id == value.id) }
+    print_or_exit("consume map")
+    for (key, value) in take map { assert(key.id == value.id); break }
+    print_or_exit("map drained")
+}
+"#,
+    )
+    .unwrap();
+    let output = success(vero(root, &["run", "main.vro"]));
+    let mut remaining = std::str::from_utf8(&output).unwrap();
+    for (kind, expected) in [
+        ("set", &["key 1", "key 2"][..]),
+        ("map", &["key 3", "key 4", "value 3", "value 4"][..]),
+    ] {
+        remaining = remaining
+            .strip_prefix(&format!("consume {kind}\n"))
+            .unwrap();
+        let (drops, rest) = remaining.split_once(&format!("{kind} drained\n")).unwrap();
+        let mut drops = drops.lines().collect::<Vec<_>>();
+        drops.sort_unstable();
+        assert_eq!(drops, expected);
+        remaining = rest;
+    }
+    assert!(remaining.is_empty());
+}
+
+#[test]
+fn display_and_write_dispatch_stop_at_error() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(root.join("main.vro"), r##"
+import std.io.Write
+import std.text.TextSink
+
+enum Refusal { Full }
+struct Label { number: int }
+impl Display for Label {
+    fn display[S: TextSink](self, mut sink: S) -> void ! S.Error {
+        sink.write_str("#")?
+        self.number.display(mut sink)?
+    }
+}
+struct Writer { seen: TextBuilder, calls: int }
+impl Write for Writer {
+    type Error = Refusal
+    fn write_all(mut self, bytes: Span[u8]) -> void ! Refusal {
+        self.calls += 1
+        if self.calls > 2 { fail .Full }
+        let Ok(text) = Str.try_from_bytes(bytes) else { assert(false); return }
+        self.seen.push_str(text)
+    }
+}
+fn main() {
+    var w = Writer { seen: TextBuilder.new(), calls: 0 }
+    let label = Label { number: 83 }
+    let Err(.Full) = print_to(mut w, label, false, sep: ";", end: ".") else { assert(false); return }
+    assert(w.calls == 3 and w.seen.as_str() == "#83")
+    let rendered = f"{label}"
+    assert(rendered.as_str() == "#83")
+    print_or_exit(label)
+}
+"##).unwrap();
+    assert_eq!(success(vero(root, &["run", "main.vro"])), b"#83\n");
+}
+
+#[test]
+fn dependent_views_cannot_escape() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    for (name, source) in [
+        (
+            "text",
+            "fn escape() -> Str { let owner = Text.from(\"ephemeral\"); owner.as_str() }",
+        ),
+        (
+            "bytes",
+            "fn escape() -> Str ! Utf8Error { var bytes = Bytes.new(); bytes.push(65); Str.try_from_bytes(bytes)? }",
+        ),
+        (
+            "builder",
+            "fn escape() -> Str { var b = TextBuilder.new(); b.push_str(\"ephemeral\"); b.as_str() }",
+        ),
+        (
+            "split",
+            "fn escape() -> opaque Each[Str] { let t = Text.from(\",\"); \"hi,bye\".split(t.as_str()) }",
+        ),
+        (
+            "map",
+            "fn escape() -> opaque Each[int] { let m = Map[int, int].new(); m.keys() }",
+        ),
+    ] {
+        fs::write(root.join("lib.vro"), source).unwrap();
+        let out = vero(root, &["check", "lib.vro"]);
+        let diagnostic = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && (diagnostic.contains("backing")
+                    || diagnostic.contains("outlive")
+                    || diagnostic.contains("opaque view result requires")),
+            "{name}: {diagnostic}"
+        );
+    }
+}

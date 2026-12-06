@@ -1,0 +1,606 @@
+use super::io::{io_function, params, trait_ref};
+use super::*;
+use ParamIntent::{Mut, Read, Take};
+
+pub(super) fn text_declaration(name: &str, b: Builtins) -> Option<Declaration> {
+    Some(match name {
+        "Utf8Error" => Declaration::Enum(b.utf8_error),
+        "ParseIntError" => Declaration::Enum(b.parse_int_error),
+        "Str" => Declaration::Text(TextType::Str),
+        "Bytes" => Declaration::Text(TextType::Bytes),
+        "Text" => Declaration::Text(TextType::Text),
+        "TextBuilder" => Declaration::Text(TextType::Builder),
+        "TextSink" => Declaration::Trait(b.text_sink_trait),
+        "Display" => Declaration::Trait(b.display_trait),
+        _ => return None,
+    })
+}
+
+impl Checker<'_> {
+    pub(super) fn register_presentation(&mut self) {
+        let span = builtin_span();
+        let sink = TraitId(self.checked.traits.len());
+        let display = TraitId(sink.0 + 1);
+        let projection = |base, id| Type::AssocProj {
+            base: Box::new(base),
+            trait_ref: trait_ref(id),
+            assoc: "Error".into(),
+        };
+        let bound = |name: &str, id| GenericParams {
+            params: vec![GenericParam {
+                name: name.into(),
+                bounds: vec![trait_ref(id)],
+                implicit: false,
+            }],
+            predicates: vec![],
+        };
+        let sink_method =
+            |receiver: Type| params(&[("self", Mut, receiver), ("text", Read, Type::Str)]);
+        let display_method =
+            |receiver: Type, sink: Type| params(&[("self", Read, receiver), ("sink", Mut, sink)]);
+        for (name, associated, method, generics, ps, error) in [
+            (
+                "TextSink",
+                vec![CheckedAssocType {
+                    name: "Error".into(),
+                    bounds: vec![],
+                    span,
+                }],
+                "write_str",
+                GenericParams::default(),
+                sink_method(Type::Param(0)),
+                projection(Type::Param(0), sink),
+            ),
+            (
+                "Display",
+                vec![],
+                "display",
+                bound("S", sink),
+                display_method(Type::Param(0), Type::Param(1)),
+                projection(Type::Param(1), sink),
+            ),
+        ] {
+            self.checked.traits.push(CheckedTrait {
+                name: name.into(),
+                is_pub: true,
+                is_builtin: true,
+                generics: GenericParams::default(),
+                supertraits: vec![],
+                defaults: vec![],
+                assoc_types: associated,
+                methods: vec![CheckedTraitMethod {
+                    name: method.into(),
+                    generics,
+                    params: ps,
+                    return_ty: Type::Void,
+                    result_header_err: Some(error),
+                    from_params: vec![],
+                    default_body: None,
+                    span,
+                }],
+                span,
+            });
+        }
+        self.checked.builtins.text_sink_trait = sink;
+        self.checked.builtins.display_trait = display;
+        let b = self.checked.builtins;
+        let stdout = self.collection_wrapper(
+            "$stdout_sink",
+            false,
+            false,
+            GenericParams::default(),
+            Type::Void,
+        );
+        let writer_generics = bound("W", b.write_trait);
+        let adapter = self.collection_wrapper(
+            "$writer_sink",
+            false,
+            false,
+            writer_generics.clone(),
+            Type::CaptureAddress,
+        );
+        self.checked.builtins.stdout_sink = stdout;
+        self.checked.builtins.writer_sink = adapter;
+        for (target, error, op, generics) in [
+            (
+                Type::TextBuilder,
+                Type::Enum(b.allocation_error_enum, vec![]),
+                BuiltinOp::Text(TextOp::BuilderTryPush),
+                GenericParams::default(),
+            ),
+            (
+                Type::Struct(stdout, vec![]),
+                Type::Enum(b.io_error_enum, vec![]),
+                BuiltinOp::Text(TextOp::SinkStdout),
+                GenericParams::default(),
+            ),
+            (
+                Type::Struct(adapter, vec![Type::Param(0)]),
+                projection(Type::Param(0), b.write_trait),
+                BuiltinOp::WriteSink(None),
+                writer_generics,
+            ),
+        ] {
+            let mut f = io_function(
+                "write_str",
+                sink_method(target.clone()),
+                Type::Void,
+                Some(error.clone()),
+            );
+            f.impl_generic_count = generics.params.len();
+            f.generics = generics.clone();
+            let id = self.primitive(op, None, f, None);
+            self.io_impl(target, trait_ref(sink), vec![("Error".into(), error)], id);
+            self.checked.impls.last_mut().unwrap().generics = generics;
+        }
+        for ty in [
+            Type::Bool,
+            Type::Int,
+            Type::UInt,
+            Type::I8,
+            Type::I16,
+            Type::I32,
+            Type::I64,
+            Type::U8,
+            Type::U16,
+            Type::U32,
+            Type::U64,
+            Type::F32,
+            Type::F64,
+            Type::Str,
+            Type::Text,
+        ] {
+            let mut f = io_function(
+                "display",
+                display_method(ty.clone(), Type::Param(0)),
+                Type::Void,
+                Some(projection(Type::Param(0), sink)),
+            );
+            f.generics = bound("S", sink);
+            let id = self.primitive(BuiltinOp::DisplayScalar(None), None, f, None);
+            self.io_impl(ty, trait_ref(display), vec![], id);
+        }
+    }
+
+    fn text_error(&mut self, name: &str, variants: &[&str]) -> EnumId {
+        let id = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: name.into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: false,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: variants
+                .iter()
+                .map(|name| CheckedVariant {
+                    name: (*name).into(),
+                    payload: VariantPayload::Unit,
+                })
+                .collect(),
+            span: builtin_span(),
+        });
+        id
+    }
+
+    pub(super) fn register_text(&mut self) {
+        use TextOp::*;
+        let utf8 = self.text_error("Utf8Error", &["InvalidUtf8"]);
+        self.checked.builtins.utf8_error = utf8;
+        self.checked.builtins.parse_int_error =
+            self.text_error("ParseIntError", &["Empty", "InvalidDigit", "Overflow"]);
+        let b = self.checked.builtins;
+        let utf8 = Type::Enum(utf8, vec![]);
+        let alloc = Type::Enum(b.allocation_error_enum, vec![]);
+        let bytes = Type::List(Box::new(Type::U8));
+        let span_bytes = Type::Span(Box::new(Type::U8));
+        let str = Type::Str;
+        let text = Type::Text;
+        let builder = Type::TextBuilder;
+        let args = Type::Args;
+        let read_text = [("self", Read, text.clone())];
+        let take_text = [("self", Take, text.clone())];
+        let read_builder = [("self", Read, builder.clone())];
+        let push = [("self", Mut, builder.clone()), ("s", Read, str.clone())];
+        let mut make = |name, op, owner, ps: &[(&str, ParamIntent, Type)], ret, err, from| {
+            self.primitive(
+                BuiltinOp::Text(op),
+                owner,
+                io_function(name, params(ps), ret, err),
+                from,
+            )
+        };
+        let read_file = make(
+            "read_file",
+            ReadFile,
+            None,
+            &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
+            bytes.clone(),
+            Some(Type::Enum(b.io_error_enum, vec![])),
+            None,
+        );
+        let env_args = make("args", Args, None, &[], args.clone(), None, None);
+        make(
+            "try_from_bytes",
+            Validate,
+            Some(str.clone()),
+            &[("bytes", Read, span_bytes.clone())],
+            str.clone(),
+            Some(utf8.clone()),
+            Some(0),
+        );
+        make(
+            "from",
+            From,
+            Some(text.clone()),
+            &[("s", Read, str.clone())],
+            text.clone(),
+            None,
+            None,
+        );
+        make(
+            "as_str",
+            AsStr,
+            Some(text.clone()),
+            &read_text,
+            str.clone(),
+            None,
+            Some(0),
+        );
+        make(
+            "share",
+            Retain,
+            Some(text.clone()),
+            &read_text,
+            text.clone(),
+            None,
+            None,
+        );
+        make(
+            "clone",
+            Retain,
+            Some(text.clone()),
+            &read_text,
+            text.clone(),
+            None,
+            None,
+        );
+        let clone = make("clone", Retain, None, &read_text, text.clone(), None, None);
+        make(
+            "compact",
+            Compact,
+            Some(text.clone()),
+            &take_text,
+            text.clone(),
+            None,
+            None,
+        );
+        make(
+            "try_into_bytes",
+            IntoBytes,
+            Some(text.clone()),
+            &take_text,
+            bytes,
+            Some(Type::Tuple(vec![alloc.clone(), text.clone()])),
+            None,
+        );
+        make(
+            "new",
+            BuilderNew,
+            Some(builder.clone()),
+            &[],
+            builder.clone(),
+            None,
+            None,
+        );
+        make(
+            "with_capacity",
+            BuilderCapacity,
+            Some(builder.clone()),
+            &[("n", Read, Type::Int)],
+            builder.clone(),
+            None,
+            None,
+        );
+        make(
+            "push_str",
+            BuilderPush,
+            Some(builder.clone()),
+            &push,
+            Type::Void,
+            None,
+            None,
+        );
+        make(
+            "try_push_str",
+            BuilderTryPush,
+            Some(builder.clone()),
+            &push,
+            Type::Void,
+            Some(alloc.clone()),
+            None,
+        );
+        make(
+            "as_str",
+            AsStr,
+            Some(builder.clone()),
+            &read_builder,
+            str.clone(),
+            None,
+            Some(0),
+        );
+        make(
+            "finish",
+            BuilderFinish,
+            Some(builder.clone()),
+            &[("self", Take, builder.clone())],
+            text.clone(),
+            None,
+            None,
+        );
+        let text_drop = make(
+            "drop",
+            Release,
+            None,
+            &[("self", Mut, text.clone())],
+            Type::Void,
+            None,
+            None,
+        );
+        let builder_drop = make(
+            "drop",
+            Release,
+            None,
+            &[("self", Mut, builder.clone())],
+            Type::Void,
+            None,
+            None,
+        );
+        for (name, op) in [("trim", Trim), ("trim_ascii", TrimAscii)] {
+            make(
+                name,
+                op,
+                Some(str.clone()),
+                &[("self", Read, str.clone())],
+                str.clone(),
+                None,
+                Some(0),
+            );
+        }
+        for (name, op, param) in [
+            ("starts_with", StartsWith, "prefix"),
+            ("ends_with", EndsWith, "suffix"),
+            ("contains", Contains, "needle"),
+            ("strip_prefix", StripPrefix, "prefix"),
+            ("strip_suffix", StripSuffix, "suffix"),
+            ("split_once", SplitOnce, "sep"),
+        ] {
+            let (ret, from) = match op {
+                StripPrefix | StripSuffix => (Type::Option(Box::new(str.clone())), Some(0)),
+                SplitOnce => (
+                    Type::Option(Box::new(Type::Tuple(vec![str.clone(), str.clone()]))),
+                    Some(0),
+                ),
+                _ => (Type::Bool, None),
+            };
+            make(
+                name,
+                op,
+                Some(str.clone()),
+                &[("self", Read, str.clone()), (param, Read, str.clone())],
+                ret,
+                None,
+                from,
+            );
+        }
+        make(
+            "split_once",
+            SplitOnce,
+            Some(span_bytes.clone()),
+            &[("self", Read, span_bytes.clone()), ("sep", Read, Type::U8)],
+            Type::Option(Box::new(Type::Tuple(vec![
+                span_bytes.clone(),
+                span_bytes.clone(),
+            ]))),
+            None,
+            Some(0),
+        );
+        make(
+            "len",
+            ArgsLen,
+            Some(args.clone()),
+            &[("self", Read, args.clone())],
+            Type::Int,
+            None,
+            None,
+        );
+        for (name, op, item, err, indexed) in [
+            ("get", ArgsGet, str.clone(), Some(utf8.clone()), true),
+            ("get_bytes", ArgsBytes, span_bytes.clone(), None, true),
+            (
+                "program",
+                ArgsProgram,
+                str.clone(),
+                Some(utf8.clone()),
+                false,
+            ),
+            (
+                "program_bytes",
+                ArgsProgramBytes,
+                span_bytes.clone(),
+                None,
+                false,
+            ),
+        ] {
+            let mut ps = vec![("self", Read, args.clone())];
+            if indexed {
+                ps.push(("index", Read, Type::Int));
+            }
+            make(
+                name,
+                op,
+                Some(args.clone()),
+                &ps,
+                Type::Option(Box::new(item)),
+                err,
+                None,
+            );
+        }
+        self.checked.builtins.read_file = read_file;
+        self.checked.builtins.env_args = env_args;
+        self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
+        self.io_impl(text.clone(), trait_ref(b.drop_trait), vec![], text_drop);
+        self.io_impl(builder, trait_ref(b.drop_trait), vec![], builder_drop);
+        for (owner, expr) in [(text, "self.as_str().len()"), (args, "self.len()")] {
+            if owner == Type::Text {
+                self.text_body(
+                    "len",
+                    owner.clone(),
+                    Type::Int,
+                    "fn body() { self.as_str().len() }",
+                );
+            }
+            self.text_body(
+                "is_empty",
+                owner,
+                Type::Bool,
+                &format!("fn body() {{ {expr} == 0 }}"),
+            );
+        }
+        self.register_arg_each(Type::Args, str.clone(), Some(utf8), "self.get(i)?");
+        let raw = Type::Tuple(vec![Type::Args]);
+        let byte_args = self.text_opaque(&raw, &span_bytes, false);
+        self.primitive(
+            BuiltinOp::Text(ArgsByteTraversal),
+            Some(Type::Args),
+            io_function(
+                "bytes",
+                params(&[("self", Read, Type::Args)]),
+                byte_args,
+                None,
+            ),
+            None,
+        );
+        self.register_arg_each(raw, span_bytes.clone(), None, "self.0.get_bytes(i)");
+        self.register_split(str.clone(), str);
+        self.register_split(span_bytes, Type::U8);
+    }
+
+    fn text_opaque(&mut self, hidden: &Type, item: &Type, dependent: bool) -> Type {
+        let id = OpaqueId(self.checked.opaques.len());
+        self.checked.opaques.push(CheckedOpaque {
+            bounds: vec![TraitRef {
+                trait_id: self.checked.builtins.each_trait,
+                args: vec![item.clone(), Type::Never],
+            }],
+            callable: None,
+            dependent,
+            hidden: Some(hidden.clone()),
+            span: builtin_span(),
+        });
+        Type::Opaque(id, vec![])
+    }
+
+    fn register_split(&mut self, item: Type, separator: Type) {
+        let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::Bool]);
+        let view = self.text_opaque(&cursor, &item, true);
+        for (name, op) in [("lines", TextOp::Lines), ("split", TextOp::Split)] {
+            let mut ps = vec![("self", Read, item.clone())];
+            if name == "split" {
+                ps.push(("sep", Read, separator.clone()));
+            }
+            // A Str separator is also retained in the cursor.
+            let id = self.primitive(
+                BuiltinOp::Text(op),
+                Some(item.clone()),
+                io_function(name, params(&ps), view.clone(), None),
+                Some(0),
+            );
+            if name == "split" && separator == Type::Str {
+                self.checked.functions[id.0].from_params.push(1);
+            }
+        }
+        let next = self.primitive(
+            BuiltinOp::Text(TextOp::SplitNext),
+            Some(cursor.clone()),
+            io_function(
+                "split_next",
+                params(&[("self", Read, cursor.clone()), ("index", Read, Type::Int)]),
+                Type::Option(Box::new(Type::Tuple(vec![item.clone(), Type::Int]))),
+                None,
+            ),
+            Some(0),
+        );
+        self.checked.functions[next.0].is_pub = false;
+        let each = self.checked.builtins.each_trait;
+        let witness = TraitRef {
+            trait_id: each,
+            args: vec![item.clone(), Type::Never],
+        };
+        let visit = self.checked.traits[each.0].methods[0].params[1]
+            .ty
+            .substitute(&[cursor.clone(), item, Type::Never]);
+        let mut f = io_function(
+            "each",
+            params(&[("self", Read, cursor.clone()), ("visit", Read, visit)]),
+            Type::Void,
+            None,
+        );
+        self.check_io_body(
+            &mut f,
+            r#"fn body() {
+            var i = 0
+            while i >= 0 {
+                let Some((part, next)) = self.split_next(i) else { return }
+                if visit(part) == .Stop { return }
+                i = next
+            }
+        }"#,
+        );
+        let id = self.push_io_function(f);
+        self.io_impl(cursor, witness, vec![], id);
+    }
+
+    fn text_body(&mut self, name: &str, owner: Type, ret: Type, source: &str) {
+        let mut f = io_function(name, params(&[("self", Read, owner.clone())]), ret, None);
+        f.inherent_on = Some(owner);
+        self.check_io_body(&mut f, source);
+        self.push_io_function(f);
+    }
+
+    fn register_arg_each(&mut self, owner: Type, item: Type, error: Option<Type>, get: &str) {
+        let each = self.checked.builtins.each_trait;
+        let trait_ref = TraitRef {
+            trait_id: each,
+            args: vec![item.clone(), error.clone().unwrap_or(Type::Never)],
+        };
+        let visit = self.checked.traits[each.0].methods[0].params[1]
+            .ty
+            .substitute(&[owner.clone(), item, trait_ref.args[1].clone()]);
+        let mut f = io_function(
+            "each",
+            params(&[("self", Read, owner.clone()), ("visit", Read, visit)]),
+            Type::Void,
+            error,
+        );
+        self.check_io_body(
+            &mut f,
+            &format!(
+                r#"fn body() {{
+            var i = 0
+            loop {{
+                let Some(item) = {get} else {{ return }}
+                if visit(item) == .Stop {{ return }}
+                i += 1
+            }}
+        }}"#
+            ),
+        );
+        let id = self.push_io_function(f);
+        self.io_impl(owner, trait_ref, vec![], id);
+    }
+}

@@ -108,7 +108,7 @@ impl<'p> Function<'_, 'p> {
         self.spill(&zero)
     }
 
-    fn io_result(
+    pub(super) fn io_result(
         &mut self,
         ty: &Type,
         status: &Value,
