@@ -173,6 +173,7 @@ impl Body<'_, '_> {
                 name: p.name.clone(),
                 intent,
                 regions: Vec::new(),
+                writeback_from: Vec::new(),
                 ty,
                 span,
             });
@@ -370,6 +371,7 @@ impl Body<'_, '_> {
                 name: original.name.clone(),
                 intent,
                 regions: Vec::new(),
+                writeback_from: Vec::new(),
                 ty: ty.clone(),
                 span: site,
             });

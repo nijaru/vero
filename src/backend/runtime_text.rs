@@ -447,16 +447,28 @@ unsafe extern "C" fn __vero_split_next(
     len: usize,
     sep: *const u8,
     n: usize,
-    lines: i32,
+    mode: i32,
     start: usize,
     out: *mut View,
 ) -> i64 {
     let text = unsafe { bytes(data, len) };
-    if start > len || (lines != 0 && start == len) {
+    if start > len || (mode != 0 && start == len) {
         return -2;
     }
     let rest = &text[start..];
-    let delimiter = if lines != 0 {
+    if mode == 2 {
+        // Only the Str cursor selects this mode, and every next position is
+        // a UTF-8 scalar boundary. Use the same White_Space set as trim.
+        let rest = unsafe { std::str::from_utf8_unchecked(rest) };
+        let word = rest.trim_start();
+        if word.is_empty() {
+            return -2;
+        }
+        let end = word.find(char::is_whitespace).unwrap_or(word.len());
+        unsafe { out.write(View::of(&word.as_bytes()[..end])); }
+        return if end == word.len() { -1 } else { (len - word.len() + end) as i64 };
+    }
+    let delimiter = if mode == 1 {
         &b"\n"[..]
     } else {
         unsafe { bytes(sep, n) }
@@ -467,7 +479,7 @@ unsafe extern "C" fn __vero_split_next(
     {
         Some(end) => {
             let mut part = &rest[..end];
-            if lines != 0 {
+            if mode == 1 {
                 part = part.strip_suffix(b"\r").unwrap_or(part);
             }
             (part, (start + end + delimiter.len()) as i64)

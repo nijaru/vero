@@ -298,6 +298,7 @@ impl<'p> Function<'_, 'p> {
             name: String::new(),
             intent,
             regions: Vec::new(),
+            writeback_from: Vec::new(),
             ty: item.clone(),
             span: source.span,
         };

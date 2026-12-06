@@ -567,6 +567,9 @@ fn bind(
             Ok(true)
         }
         CheckedPatternKind::Literal(v) => Ok(value.as_ref() == Some(v)),
+        CheckedPatternKind::IntegerRange(lo, hi) => {
+            Ok(matches!(value, Some(Constant::Integer(n)) if (lo..=hi).contains(&n)))
+        }
         _ => Err(failure(pattern.span, "non-scalar pattern in const fn").into()),
     }
 }
@@ -608,7 +611,10 @@ pub(super) fn validate_scalar_block(program: &CheckedProgram, block: &CheckedBlo
 fn validate_pattern(pattern: &CheckedPattern) -> Result<()> {
     if matches!(
         pattern.kind,
-        CheckedPatternKind::Wildcard | CheckedPatternKind::Bind(_) | CheckedPatternKind::Literal(_)
+        CheckedPatternKind::Wildcard
+            | CheckedPatternKind::Bind(_)
+            | CheckedPatternKind::Literal(_)
+            | CheckedPatternKind::IntegerRange(..)
     ) {
         Ok(())
     } else {

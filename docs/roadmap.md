@@ -168,6 +168,11 @@ those routes are available.
   `push`/`try_push`/`pop`/`len`/`is_empty`/`span`/`span_mut`, zero-width
   columns with no heap allocation, partial-growth rollback preserving owners,
   disjoint column projection loans, and cross-module column visibility.
+- [Stress regressions](../tests/stress_fixes.rs) cover generic owned-array
+  field assignment, integer range patterns, declared view writeback,
+  variadic collection construction, inferred mutable table columns,
+  affine swaps, Unicode whitespace traversal, and stable sorting with
+  bounded comparisons and exact destruction of affine elements.
 - [Arena and List regressions](../tests/arena_list.rs) and
   [cleanup ledger probes](../src/backend/container_tests.rs) qualify scoped
   `Arena`, `ArenaVal[T]` (lifetime-only shared reclamation loans, field
@@ -251,15 +256,31 @@ those routes are available.
   `VERO_WORKERS=1`), verifies cancellation waking a worker parked in `recv`
   while an outer sender stays live, and checks all three KV server README
   rejection witnesses plus the log aggregator's Gate 2 overlapping-insert
-  rejection witness. Slices 1, 2, 3, 4, and 6 are now qualified natively on
-  macOS arm64; Slice 5 (GPU, `portable fn`, `comptime`, and tensor placement)
-  remains ahead.
-
-- The [ergonomics regressions](../tests/ergonomics.rs) exercise `@from`
-  propagation, borrowed text views, bounded file reads, the collection
-  additions, and integer formatting. They cover success and rejection paths,
-  affine cleanup, public API inspection, formatting, and a native
-  two-column sorting and distance workload.
+  rejection witness.
+- The [compute foundation](../tests/compute_foundation.rs),
+  [compute](../tests/compute.rs), and [Gate 4 GPU](../tests/gpu_gate4.rs)
+  suites qualify Slice 5 on macOS arm64 (Apple Silicon Metal + LLVM 23):
+  const generics and bounded `const fn`, `Index[N]`, check-once `comptime if`/
+  `comptime for`, structural `Transfer`/`Zeroable` and `@derive(Zeroable)`,
+  IEEE 754 float conversions, `std.simd`, `portable fn` ceilings,
+  `std.compute` (`Tensor`, `FixedTree`/`WrappingSum` `map_reduce`,
+  `map_to_host`, `histogram_u8`), `kernel[gpu] fn` with `requires` admission
+  metadata, workgroup uniformity, cross-lane race rejection, lexical
+  quiescence, real Metal GPU execution, and full native qualification of
+  [physics-table](specimens/physics-table/README.md) and
+  [gpu-transpose](specimens/gpu-transpose/README.md) plus their README
+  controls. All six delivery slices, all four cross-module soundness gates,
+  and all seven Clean-Slate specimens are now qualified natively on macOS arm64.
+- The [formatter regressions](../tests/fmt.rs) qualify canonical, idempotent
+  `vero fmt` and `vero fmt --check` (preserving comments, statement boundaries,
+  and tail expressions, with roundtrip checks on all seven specimens).
+- The [ergonomics regressions](../tests/ergonomics.rs) and
+  [stress-fix regressions](../tests/stress_fixes.rs) exercise `@from`
+  propagation, borrowed text views (`Text` → `Str`, `.str()`, `.bytes()`),
+  `print`/`try_print`, bounded `read_file`/`read_text` defaults,
+  `Map.entry_or_insert`, `List.of`/`Map.of`/`Set.of`, O(n log n) stable
+  sorting, `swap`, `split_whitespace`, integer/byte range `match` patterns,
+  `from (a, b)` and `<=` writeback dependencies, and `Table.span_mut()`.
 
 ### Tooling and incremental builds
 

@@ -530,9 +530,16 @@ impl Checker<'_> {
     }
 
     fn register_split(&mut self, item: Type, separator: Type) {
-        let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::Bool]);
+        let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::U8]);
         let view = self.text_opaque(&cursor, &item, true);
-        for (name, op) in [("lines", TextOp::Lines), ("split", TextOp::Split)] {
+        for (name, op) in [
+            ("lines", TextOp::Lines),
+            ("split", TextOp::Split),
+            ("split_whitespace", TextOp::SplitWhitespace),
+        ] {
+            if op == TextOp::SplitWhitespace && item != Type::Str {
+                continue;
+            }
             let mut ps = vec![("self", Read, item.clone())];
             if name == "split" {
                 ps.push(("sep", Read, separator.clone()));

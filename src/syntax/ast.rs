@@ -174,6 +174,7 @@ pub struct Parameter {
     pub name: String,
     pub accesses: Vec<Access>,
     pub ty: Option<Type>,
+    pub writeback_from: Vec<String>,
     pub default: Option<Expr>,
 }
 

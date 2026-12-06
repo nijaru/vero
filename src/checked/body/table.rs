@@ -147,10 +147,19 @@ impl Body<'_, '_> {
         };
         let (field, ty) = self.field(row, name, span)?;
         let expected = expected.map(|ty| self.normalize(ty));
+        let wants_mut = exclusive || matches!(expected, Some(Type::MutSpan(_)));
+        let writable = self.writable_expr(&base);
+        let is_exclusive_view = *kind == TableKind::Exclusive;
+        // A fresh exclusive descriptor already grants access to its backing.
+        // A named immutable descriptor can still lend a shared column.
+        let can_mutate = writable.is_ok() || (is_exclusive_view && base.place().is_none());
         let ty = if *kind != TableKind::Shared
-            && (exclusive || matches!(expected, Some(Type::MutSpan(_))))
+            && (wants_mut
+                || (is_exclusive_view && can_mutate && !matches!(expected, Some(Type::Span(_)))))
         {
-            self.writable_expr(&base)?;
+            if !can_mutate {
+                writable?;
+            }
             Type::MutSpan(Box::new(ty))
         } else {
             Type::Span(Box::new(ty))
@@ -162,6 +171,24 @@ impl Body<'_, '_> {
             span,
             expected.as_ref(),
         )
+    }
+
+    pub(super) fn share_column(expr: &mut CheckedExpr) {
+        let Type::MutSpan(elem) = &expr.ty else {
+            return;
+        };
+        let projection = match &mut expr.kind {
+            C::Place(place) => place.projections.last_mut(),
+            C::Project(_, projection) => Some(projection),
+            _ => None,
+        };
+        if let Some(Projection::Column(_, ty)) = projection {
+            expr.ty = Type::Span(elem.clone());
+            ty.clone_from(&expr.ty);
+            if let C::Place(place) = &mut expr.kind {
+                place.ty.clone_from(&expr.ty);
+            }
+        }
     }
 
     pub(super) fn exclusive_column(

@@ -39,6 +39,7 @@ impl Checker<'_> {
                     name: "self".into(),
                     intent,
                     regions: Vec::new(),
+                    writeback_from: Vec::new(),
                     ty: Type::Param(0),
                     span,
                 }];
@@ -48,6 +49,7 @@ impl Checker<'_> {
                         name: name.into(),
                         intent: ParamIntent::Read,
                         regions: Vec::new(),
+                        writeback_from: Vec::new(),
                         span,
                         ty: Type::Callable(Box::new(CallableSignature {
                             abi: CallableAbi::Native,

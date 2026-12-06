@@ -315,7 +315,9 @@ impl Function<'_, '_> {
             return;
         }
         match &pattern.kind {
-            CheckedPatternKind::Wildcard | CheckedPatternKind::Literal(_) => {
+            CheckedPatternKind::Wildcard
+            | CheckedPatternKind::Literal(_)
+            | CheckedPatternKind::IntegerRange(..) => {
                 if let Some(ptr) = owner {
                     self.drop_ptr(ptr, &pattern.ty);
                 }

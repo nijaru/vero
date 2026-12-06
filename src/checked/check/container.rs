@@ -102,6 +102,7 @@ impl Checker<'_> {
                 name: name.into(),
                 intent,
                 regions: Vec::new(),
+                writeback_from: Vec::new(),
                 ty,
                 span,
             })

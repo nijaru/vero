@@ -37,6 +37,7 @@ pub(super) fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
             name: (*name).into(),
             intent: *intent,
             regions: Vec::new(),
+            writeback_from: Vec::new(),
             ty: ty.clone(),
             span: builtin_span(),
         })

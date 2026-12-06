@@ -361,6 +361,8 @@ pub struct CheckedParam {
     pub intent: ParamIntent,
     /// Empty for whole-place access. `intent` still selects the receiver ABI.
     pub regions: Vec<RegionGrant>,
+    /// Input parameter ordinals allowed to back the value written to this `mut` place.
+    pub writeback_from: Vec<usize>,
     pub ty: Type,
     pub span: Span,
 }
@@ -718,6 +720,8 @@ pub enum CheckedPatternKind {
     Wildcard,
     Bind(LocalId),
     Literal(Constant),
+    /// Checked inclusive bounds in the scrutinee's integer domain.
+    IntegerRange(i128, i128),
     Tuple(Vec<CheckedPattern>),
     Record(StructId, Vec<(usize, CheckedPattern)>),
     Variant(VariantId, Vec<(usize, CheckedPattern)>),
@@ -1008,6 +1012,7 @@ pub enum TextOp {
     ArgsByteTraversal,
     Lines,
     Split,
+    SplitWhitespace,
     SplitNext,
 }
 
@@ -1191,6 +1196,7 @@ pub enum MapOp {
 #[derive(Clone, Copy, Debug)]
 pub enum ReorderOp {
     Reverse,
+    Swap,
     Sort(Option<FnId>),
     SortBy(Option<FnId>),
 }

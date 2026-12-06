@@ -142,6 +142,7 @@ impl Builder<'_> {
             self.places.insert(expr.id, footprint.clone());
             let access = Access {
                 place: footprint,
+                deref_projections: self.deref_projections(place),
                 acquisition,
                 span: expr.span,
                 carry: expr.ty.may_carry_view(self.program, self.env()) || carry_backing,
@@ -162,6 +163,10 @@ impl Builder<'_> {
                             super::super::gpu::GpuType::Span | super::super::gpu::GpuType::MutSpan
                         )
                     ),
+                shared_backing: matches!(
+                    expr.ty,
+                    Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _)
+                ),
                 // Locking lends a guard tied to the owner's lifetime, not
                 // a loan of the protected payload through the mutex handle.
                 lifetime_only: matches!(
@@ -187,9 +192,16 @@ impl Builder<'_> {
             let out = Slot::Expr(id);
             self.inspect(expr, expr.acquisition);
             if let CheckedExprKind::Project(source, projection) = &mut expr.kind {
-                self.acquire(source, Acquisition::Read, true);
+                let access = if column == Some(true) && acquisition == Acquisition::MutSpan {
+                    Acquisition::MutSpan
+                } else {
+                    Acquisition::Read
+                };
+                self.acquire(source, access, true);
                 let part = self.part(projection);
-                if matches!(part, Part::Index(_)) {
+                if matches!(part, Part::Index(_))
+                    && matches!(source.ty, Type::Span(_) | Type::MutSpan(_))
+                {
                     self.emit(Event::ReadIndex {
                         source: Slot::Expr(source.id),
                         span,
@@ -331,7 +343,9 @@ impl Builder<'_> {
                     self.extend_temporary(source);
                 }
                 let part = self.part(projection);
-                if matches!(part, Part::Index(_)) {
+                if matches!(part, Part::Index(_))
+                    && matches!(source.ty, Type::Span(_) | Type::MutSpan(_))
+                {
                     self.emit(Event::ReadIndex {
                         source: Slot::Expr(source.id),
                         span,
@@ -378,6 +392,11 @@ impl Builder<'_> {
                     all.push(Slot::Expr(callee.id));
                     self.current_scope().push(Cleanup::Argument(callee.id));
                 }
+                let writeback_sources: BTreeSet<_> = args
+                    .iter()
+                    .filter_map(|arg| regions::call_parameter(self.program, target, arg.parameter))
+                    .flat_map(|param| param.writeback_from.iter().copied())
+                    .collect();
                 for arg in &mut *args {
                     // A generic `from` has no result loan when the substituted
                     // result cannot carry a view.
@@ -429,7 +448,7 @@ impl Builder<'_> {
                     // a borrow of the caller's place or temporary descriptor.
                     let borrow = match arg.acquisition {
                         Acquisition::Copy | Acquisition::Move => false,
-                        Acquisition::Mut => backs,
+                        Acquisition::Mut => backs || writeback_sources.contains(&arg.parameter),
                         _ => true,
                     };
                     let param = regions::call_parameter(self.program, target, arg.parameter);
@@ -454,13 +473,7 @@ impl Builder<'_> {
                     target,
                     CallTarget::Builtin(BuiltinOp::Raw(_) | BuiltinOp::Gpu(_))
                 ) {
-                    self.mutate_arguments(
-                        args,
-                        match target {
-                            CallTarget::Function(id, _) => Some(*id),
-                            _ => None,
-                        },
-                    );
+                    self.mutate_arguments(args, target);
                 }
                 if matches!(
                     target,
@@ -561,9 +574,7 @@ impl Builder<'_> {
                     };
                     self.emit(Event::Exit { payload, span });
                     *cleanup = self.run_cleanup(0, payload.is_some());
-                    if let Some(value) = payload {
-                        self.emit(Event::Use(vec![value]));
-                    }
+                    self.protect_exit(payload);
                     self.current = Some(ok);
                 }
                 let tag = if matches!(value.ty, Type::Option(_)) {
@@ -670,6 +681,11 @@ impl Builder<'_> {
                 let mut arguments = Vec::new();
                 for arg in &mut *args {
                     let borrow = arg.parameter == 0
+                        || (arg.acquisition == Acquisition::Mut
+                            && self.program.functions[accessor.0]
+                                .params
+                                .iter()
+                                .any(|p| p.writeback_from.contains(&arg.parameter)))
                         || !matches!(
                             arg.acquisition,
                             Acquisition::Copy | Acquisition::Move | Acquisition::Mut
@@ -680,7 +696,7 @@ impl Builder<'_> {
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
                 self.cleanup.pop();
-                self.mutate_arguments(args, Some(*accessor));
+                self.mutate_arguments(args, &CallTarget::Function(*accessor, Vec::new()));
                 let source = arguments[0];
                 let yes = self.label();
                 let no = self.label();
@@ -823,18 +839,20 @@ impl Builder<'_> {
                 }
                 *cleanup =
                     self.run_cleanup(target.map_or(0, |(scope, _)| scope), payload.is_some());
-                if let Some(value) = payload {
-                    self.emit(Event::Use(vec![value]));
-                }
                 if let Some((_, target)) = target {
+                    if let Some(value) = payload {
+                        self.emit(Event::Use(vec![value]));
+                    }
                     self.jump(target);
+                } else {
+                    self.protect_exit(payload);
                 }
                 self.current = None;
             }
         }
     }
 
-    fn mutate_arguments(&mut self, args: &[CheckedArgument], function: Option<FnId>) {
+    fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
             // A writable view can move an array's dependencies between
             // indices. Widen at acquisition, before the span can cross an
@@ -843,19 +861,25 @@ impl Builder<'_> {
                 && matches!(arg.value.ty, Type::Array { .. })
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
             {
-                self.writeback(place, &arg.value.ty, &[]);
+                self.writeback(place, &arg.value, &[], Vec::new());
             } else if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
-                let accesses = function.map_or_else(Vec::new, |id| {
-                    regions::receiver_accesses(
-                        &self.program.functions[id.0].params[arg.parameter],
-                        arg.value.span,
-                    )
-                });
-                self.writeback(place, &arg.value.ty, &accesses);
+                let (accesses, incoming) =
+                    regions::call_parameter(self.program, target, arg.parameter)
+                        .map(|param| {
+                            let accesses = regions::receiver_accesses(param, arg.value.span);
+                            let incoming = args
+                                .iter()
+                                .filter(|source| param.writeback_from.contains(&source.parameter))
+                                .map(|source| Slot::Expr(source.value.id))
+                                .collect();
+                            (accesses, incoming)
+                        })
+                        .unwrap_or_default();
+                self.writeback(place, &arg.value, &accesses, incoming);
             }
         }
     }
@@ -872,27 +896,48 @@ impl Builder<'_> {
     }
 
     pub(super) fn projects_arena_payload(&self, place: &CheckedPlace) -> bool {
-        let mut ty = self.locals[place.root.0]
-            .ty
-            .normalize(self.program, self.env());
-        for part in &place.projections {
-            if matches!(ty, Type::ArenaVal(_)) {
-                return true;
-            }
-            ty = match part {
-                Projection::BoxPayload => match ty {
-                    Type::Box(elem) => *elem,
-                    _ => unreachable!("checked Box projection"),
-                },
-                Projection::Field(i) => ty.project_field(self.program, self.env(), *i),
-                Projection::Index(_) if self.program.gpu.kind(&ty).is_some() => return false,
-                Projection::Index(_) => ty
-                    .element()
-                    .expect("checked index projection")
-                    .normalize(self.program, self.env()),
-                Projection::Column(_, col) => col.normalize(self.program, self.env()),
-            };
-        }
-        false
+        self.projection_bases(place)
+            .any(|(_, ty)| matches!(ty, Type::ArenaVal(_)))
+    }
+
+    pub(super) fn deref_projections(&self, place: &CheckedPlace) -> Vec<usize> {
+        // A provenance loan carried by an aggregate is not an indirection.
+        // Only typed span indices and table-view columns dereference backing.
+        self.projection_bases(place)
+            .enumerate()
+            .filter_map(|(i, (part, ty))| {
+                matches!(
+                    (part, ty),
+                    (Projection::Index(_), Type::Span(_) | Type::MutSpan(_))
+                        | (
+                            Projection::Column(..),
+                            Type::Table(TableKind::Shared | TableKind::Exclusive, _)
+                        )
+                )
+                .then_some(i)
+            })
+            .collect()
+    }
+
+    fn projection_bases<'a>(
+        &'a self,
+        place: &'a CheckedPlace,
+    ) -> impl Iterator<Item = (&'a Projection, Type)> {
+        place
+            .projections
+            .iter()
+            .scan(self.locals[place.root.0].ty.clone(), |ty, part| {
+                let base = ty.normalize(self.program, self.env());
+                *ty = match part {
+                    Projection::BoxPayload => match &base {
+                        Type::Box(elem) => (**elem).clone(),
+                        _ => unreachable!("checked Box projection"),
+                    },
+                    Projection::Field(i) => base.project_field(self.program, self.env(), *i),
+                    Projection::Index(_) => base.element().cloned().unwrap_or(Type::Void),
+                    Projection::Column(_, col) => col.clone(),
+                };
+                Some((part, base))
+            })
     }
 }

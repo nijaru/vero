@@ -869,6 +869,12 @@ impl Body<'_, '_> {
                 "unspecialized generic, builtin or callback-taking function values",
             ));
         }
+        if f.params.iter().any(|p| !p.writeback_from.is_empty()) {
+            return Err(invalid(
+                span,
+                "function value would erase a writeback dependency",
+            ));
+        }
         if !f.from_params.is_empty() {
             return Err(invalid(
                 span,

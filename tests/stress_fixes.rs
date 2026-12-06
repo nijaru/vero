@@ -1,0 +1,533 @@
+use std::fs;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+struct Fixture(TempDir);
+
+impl Fixture {
+    fn new() -> Self {
+        Self(TempDir::new(&std::env::temp_dir()).unwrap())
+    }
+
+    fn source(&self, text: &str) {
+        fs::write(self.0.path().join("main.vro"), text).unwrap();
+    }
+
+    fn vero(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(self.0.path())
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn success(&self, args: &[&str]) -> String {
+        let out = self.vero(args);
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn run(&self) -> String {
+        self.success(&["run", "main.vro"])
+    }
+
+    fn reject(&self, source: &str, diagnostic: &str) {
+        self.source(source);
+        let out = self.vero(&["check", "main.vro", "--message-format", "json"]);
+        assert!(!out.status.success(), "{source}");
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            output.contains(diagnostic),
+            "expected {diagnostic:?} in {output}"
+        );
+    }
+}
+
+#[test]
+fn generic_owned_array_field_is_not_a_span() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+struct Slots[T] { items: Array[T?, 1] }
+fn put[T](take src: Slots[T], take item: T) -> Slots[T] from src, item {
+    var dst = take src
+    dst.items[0] = Some(take item)
+    take dst
+}
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn main() {
+    let initial = Slots[Item] { items: [Some(Item { id: 1 })] }
+    let next = put(take initial, Item { id: 2 })
+    drop(take next)
+}
+"#,
+    );
+    assert_eq!(f.run(), "1\n2\n");
+    f.reject(
+        r#"
+fn publish[T](mut dst: MutSpan[T?], take item: T) {
+    dst[0] = Some(take item)
+}
+"#,
+        "assignment through a span would publish",
+    );
+}
+
+#[test]
+fn integer_and_byte_pattern_intervals() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+const last_digit: u8 = b'9'
+const LO: int = -2
+const HI: int = 0
+const fn small(n: int) -> bool { match n { 1..=3 => true, _ => false } }
+const TWO: bool = small(2)
+fn half(n: int) -> int { match n { LO..HI => 1, 0..3 => 2, _ => 3 } }
+fn digit(c: u8) -> bool { match c { b'0'..=last_digit => true, _ => false } }
+fn all(n: u8) -> int { match n { 0..=255 => 42 } }
+fn limits(n: u64) -> bool { match n { 0..u64.max => false, 18446744073709551615u64 => true } }
+fn rectangle(a: i8, b: bool) -> int {
+    match (a, b) { (-128..0, _) => -1, (0..=127, true) => 1, (0..=127, false) => 0 }
+}
+fn main() {
+    assert(TWO and not small(4))
+    assert(half(-2) == 1 and half(-1) == 1 and half(0) == 2 and half(2) == 2 and half(3) == 3)
+    assert(not digit(b'/') and digit(b'0') and digit(b'9') and not digit(b':'))
+    assert(all(0) == 42 and all(255) == 42)
+    assert(limits(u64.max) and not limits(0))
+    assert(rectangle(-128, true) == -1 and rectangle(127, true) == 1 and rectangle(0, false) == 0)
+}
+"#,
+    );
+    f.run();
+    for (program, diagnostic) in [
+        (
+            "fn f(n: u8) -> int { match n { 0..255 => 1 } }",
+            "non-exhaustive match",
+        ),
+        (
+            "fn f(n: u8) -> int { match n { 0..=255 if n == 0 => 1 } }",
+            "non-exhaustive match",
+        ),
+        (
+            "fn f(n: u8) -> int { match n { 0..=256 => 1, _ => 0 } }",
+            "out of range",
+        ),
+        (
+            "fn f(n: int) -> int { match n { b'0'..=b'9' => 1, _ => 0 } }",
+            "expected int",
+        ),
+        (
+            "fn f(n: int) -> int { match n { 3..=1 => 1, _ => 0 } }",
+            "empty or reversed",
+        ),
+        (
+            "fn f(n: int) -> int { match n { 3..3 => 1, _ => 0 } }",
+            "empty or reversed",
+        ),
+        (
+            "fn f(n: int, a: int) -> int { match n { a..3 => 1, _ => 0 } }",
+            "integer literal or constant",
+        ),
+        (
+            "fn f(n: bool) -> int { match n { false..=true => 1, _ => 0 } }",
+            "requires an integer scrutinee",
+        ),
+    ] {
+        f.reject(program, diagnostic);
+    }
+}
+
+#[test]
+fn written_origin_lists_check_format_and_run() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+struct Picker { first: bool }
+impl Picker {
+    fn choose(self, a: Str, b: Str) -> Str from(a,b) { if self.first { a } else { b } }
+}
+fn select(first: bool, a: Str, b: Str) -> Str from(a,b) {
+    Picker { first }.choose(a, b)
+}
+fn save(mut dst: Str<=src, src: Str) { dst = src }
+fn forward[T](mut dst: T <= src, take src: T) { dst = take src }
+fn save_then_fail(mut dst: Str<=(a,b), past: bool, a: Str, b: Str) -> void ! int {
+    save(mut dst, select(past, a, b))
+    fail 7
+}
+fn main() {
+    let a = Text.from("alpha")
+    let b = Text.from("beta")
+    var dst = "old"
+    assert(select(true, a.str(), b.str()) == "alpha")
+    save(mut dst, a.str())
+    assert(dst == "alpha")
+    save_then_fail(mut dst, false, a.str(), b.str()) catch e => { assert(e == 7) }
+    assert(dst == "beta")
+    var x = Some("old")
+    forward(mut x, Some(a.str()))
+    assert(x == Some("alpha"))
+}
+"#,
+    );
+    f.success(&["fmt", "main.vro"]);
+    f.success(&["fmt", "--check", "main.vro"]);
+    let formatted = fs::read_to_string(f.0.path().join("main.vro")).unwrap();
+    for fragment in [
+        "from (a, b)",
+        "mut dst: Str <= src",
+        "mut dst: Str <= (a, b)",
+    ] {
+        assert!(
+            formatted.contains(fragment),
+            "missing {fragment:?} in {formatted}"
+        );
+    }
+    f.success(&["check", "main.vro"]);
+    f.run();
+    for (program, diagnostic) in [
+        (
+            "fn bad(mut dst: Str, src: Str) { dst = src }",
+            "undeclared or self-referential view dependency",
+        ),
+        (
+            "fn bad(mut dst: Str <= src, src: Str) { let local = Text.from(src); dst = local.str() }",
+            "undeclared or self-referential view dependency",
+        ),
+        (
+            "fn bad(dst: Str <= src, src: Str) {}",
+            "require a view-bearing mut parameter",
+        ),
+        (
+            "fn bad(mut dst: Str <= unknown, src: Str) {}",
+            "unknown writeback dependency",
+        ),
+        (
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad(mut dst: Str, src: Str) { save(mut dst, src) }",
+            "undeclared or self-referential writeback dependency",
+        ),
+        (
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad(mut dst: MutSpan[Str], src: Str) { save(mut dst[0], src) }",
+            "undeclared or self-referential writeback dependency",
+        ),
+        (
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() -> Str { let local = Text.from(\"local\"); var dst = \"static\"; save(mut dst, local.str()); dst }",
+            "returned view would escape",
+        ),
+        (
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() { let cb = save }",
+            "erase a writeback dependency",
+        ),
+        (
+            r#"fn bad(mut a: MutSpan[int] <= src, mut b: MutSpan[int] <= src, mut src: MutSpan[int]) {
+            a = src.slice(0..)
+            b = src.slice(0..)
+        }"#,
+            "conflicts with a live loan",
+        ),
+    ] {
+        f.reject(program, diagnostic);
+    }
+}
+
+#[test]
+fn imported_trait_writeback_preserves_the_public_contract() {
+    let f = Fixture::new();
+    let root = f.0.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'writeback'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/helper")).unwrap();
+    fs::write(
+        root.join("src/helper/write.vro"),
+        r#"
+pub trait Writer { fn write(self, mut dst: Str <= src, src: Str) }
+pub struct Replace {}
+impl Writer for Replace {
+    fn write(self, mut dst: Str, src: Str) { dst = src }
+}
+pub fn forward[W: Writer](w: W, mut dst: Str <= src, src: Str) { w.write(mut dst, src) }
+"#,
+    )
+    .unwrap();
+    let caller = r#"
+import .helper.{forward, Replace}
+fn main() {
+    let owner = Text.from("retained")
+    var dst = "static"
+    forward(Replace {}, mut dst, owner.str())
+    assert(dst == "retained")
+}
+"#;
+    fs::write(root.join("src/main.vro"), caller).unwrap();
+    f.success(&["check", "--manifest", "vero.toml"]);
+    f.success(&["run", "--manifest", "vero.toml"]);
+    let api = f.success(&["inspect", "src/helper", "--api"]);
+    assert!(api.contains("mut dst: Str <= src"), "{api}");
+    let bad = caller.replace(
+        "assert(dst == \"retained\")",
+        "drop(take owner); assert(dst == \"retained\")",
+    );
+    fs::write(root.join("src/main.vro"), bad).unwrap();
+    let out = f.vero(&["check", "--manifest", "vero.toml"]);
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("conflicts with a live loan"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn collection_of_owns_arguments_and_drops_overwrites() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+import std.collections.Hasher
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print("item", self.id) } }
+struct Key { id: int }
+impl Drop for Key { fn drop(mut self) { print("key", self.id) } }
+impl Equal for Key { fn eq(self, other: Self) -> bool { self.id / 10 == other.id / 10 } }
+impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
+fn item(id: int) -> Item { print("make", id); Item { id } }
+fn stop() -> Item ! int { fail 99 }
+fn partial() -> void ! int { let xs = List.of(item(30), stop()?) }
+fn partial_map() -> void ! int {
+    let entries = Map.of((Key { id: 40 }, item(40)), (Key { id: 50 }, stop()?))
+}
+fn main() {
+    let nums: List[u8] = List.of(1, 2, 255)
+    assert(nums[2] == 255 and List[int].of().is_empty())
+    let empty: List[int] = List.of()
+    assert(empty.is_empty())
+    let m = Map.of((1, 2), (1, 3))
+    assert(m.len() == 1 and m.get(1) == Some(3))
+    let typed: Map[u8, u8] = Map.of((1, 2))
+    assert(typed.get(1) == Some(2) and Map[int, int].of().len() == 0)
+    let empty_map: Map[int, int] = Map.of()
+    assert(empty_map.len() == 0)
+    let s = Set.of(1, 2, 1)
+    assert(s.len() == 2 and s.contains(2) and Set[int].of().len() == 0)
+    let empty_set: Set[int] = Set.of()
+    assert(empty_set.len() == 0)
+    let typed_set: Set[u8] = Set.of(255)
+    assert(typed_set.contains(255))
+    let owned = item(1)
+    let xs = List.of(take owned, item(2))
+    assert(xs[0].id == 1 and xs[1].id == 2)
+    drop(take xs)
+    let pair = (Key { id: 10 }, item(3))
+    let entries = Map[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))
+    assert(entries.len() == 2)
+    let query = Key { id: 12 }
+    if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
+    drop(take query)
+    drop(take entries)
+    let k = Key { id: 30 }
+    let keys = Set[Key].of(take k, Key { id: 31 })
+    assert(keys.len() == 1)
+    drop(take keys)
+    partial() catch e => { assert(e == 99) }
+    partial_map() catch e => { assert(e == 99) }
+}
+"#,
+    );
+    let output = f.run();
+    let lines: Vec<_> = output.lines().collect();
+    assert_eq!(
+        &lines[..10],
+        &[
+            "make 1", "make 2", "item 2", "item 1", "make 3", "make 4", "item 3", "key 10",
+            "make 5", "key 12"
+        ]
+    );
+    let mut final_map_drops = lines[10..14].to_vec();
+    final_map_drops.sort_unstable();
+    assert_eq!(final_map_drops, ["item 4", "item 5", "key 11", "key 20"]);
+    assert_eq!(
+        &lines[14..],
+        &[
+            "key 30", "key 31", "make 30", "item 30", "make 40", "key 50", "item 40", "key 40"
+        ]
+    );
+    f.reject(
+        "fn f() { let x = List.of() }",
+        "cannot infer collection item type",
+    );
+    f.reject("fn f() { let x = Map.of(1) }", "requires key-value pairs");
+    f.reject(
+        "fn f() { let t = Text.from(\"owner\"); let x = List.of(t.str()) }",
+        "dependent view",
+    );
+}
+
+#[test]
+fn table_exclusive_columns_infer_mutable_spans() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+struct Row { x: int, y: int }
+fn main() {
+    var table = Table[Row].new()
+    table.push(Row { x: 1, y: 2 })
+    var x = table.span_mut().x
+    x[0] = 3
+    var rows = table.span_mut()
+    var xs = rows.x
+    var ys = rows.y
+    xs[0] += 1
+    ys[0] += xs[0]
+    assert(xs[0] == 4 and ys[0] == 6)
+    let shared: Span[int] = rows.x
+    assert(shared[0] == 4 and table.y[0] == 6)
+}
+"#,
+    );
+    f.run();
+    f.reject(
+        r#"
+struct Row { x: int, y: int }
+fn bad(mut table: Table[Row]) {
+    var rows = table.span_mut()
+    var x1 = rows.x
+    var x2 = rows.x
+    x1[0] = x2[0]
+}
+"#,
+        "conflicts with a live loan",
+    );
+    f.reject(
+        r#"
+struct Row { x: int }
+fn bad(table: Table[Row]) {
+    var x = table.span().x
+    x[0] = 2
+}
+"#,
+        "cannot mutate an immutable place",
+    );
+}
+
+#[test]
+fn sequence_swap_transfers_affine_slots_and_checks_both_indices() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn item(id: int) -> Item { Item { id } }
+fn main() {
+    var xs = List.of(item(1), item(2), item(3))
+    xs.swap(0, 2)
+    assert(xs[0].id == 3 and xs[2].id == 1)
+    xs.swap(1, 1)
+    var s = xs.span_mut()
+    s.swap(0, 1)
+    s.swap(2, 2)
+    assert(s[0].id == 2 and s[1].id == 3 and s[2].id == 1)
+    drop(take xs)
+    var a = [item(4), item(5)]
+    a.swap(0, 1)
+    assert(a[0].id == 5 and a[1].id == 4)
+    drop(take a)
+}
+"#,
+    );
+    assert_eq!(f.run(), "1\n3\n2\n4\n5\n");
+    for body in [
+        "var a = List.of(1); a.swap(0, -1)",
+        "var a = [1]; var s = a.span_mut(); s.swap(1, 1)",
+        "var a = [1]; a.swap(-1, 0)",
+    ] {
+        f.source(&format!("fn main() {{ {body} }}"));
+        f.success(&["check", "main.vro"]);
+        let out = f.vero(&["run", "main.vro"]);
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("swap index out of bounds"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn text_whitespace_iteration_borrows_unicode_words() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+fn main() {
+    let source = Text.from("  α\tβ γ delta\r\n ")
+    var count = 0
+    for word in source.split_whitespace() {
+        assert(word == ["α", "β", "γ", "delta"][count])
+        count += 1
+    }
+    assert(count == 4)
+    for word in " done".split_whitespace() { assert(word == "done"); count += 1; break }
+    for _ in "\t  ".split_whitespace() { assert(false) }
+    for _ in "".split_whitespace() { assert(false) }
+    assert(count == 5)
+}
+"#,
+    );
+    f.run();
+    f.reject(
+        r#"
+fn bad() {
+    let words = Text.from("temporary words").split_whitespace()
+    for word in words { print(word) }
+}
+"#,
+        "temporary storage",
+    );
+}
+
+#[test]
+fn large_stable_sort_keeps_affine_drop_owners() {
+    let f = Fixture::new();
+    f.source(
+        r#"
+struct Item { key: int, ordinal: int }
+impl Drop for Item { fn drop(mut self) { print(self.ordinal) } }
+fn main() {
+    var items = List[Item].new()
+    var numbers = List[int].new()
+    for i in 0..2048 {
+        items.push(Item { key: (2047 - i) % 16, ordinal: i })
+        numbers.push(2047 - i)
+    }
+    var rows = items.span_mut()
+    rows.sort_by(|a, b| { print("compare"); Order.cmp(a.key, b.key) })
+    print("sorted")
+    var ints = numbers.span_mut()
+    ints.sort()
+    for i in 0..2048 {
+        assert(rows[i].key == i / 128)
+        assert(rows[i].ordinal == (15 - i / 128) + (i % 128) * 16)
+        assert(ints[i] == i)
+    }
+    drop(take items)
+}
+"#,
+    );
+    let output = f.run();
+    let (comparisons, drops) = output.split_once("sorted\n").unwrap();
+    assert!(comparisons.lines().all(|line| line == "compare"));
+    assert!((1..=2048 * 11).contains(&comparisons.lines().count()));
+    let drops: Vec<i32> = drops.lines().map(|line| line.parse().unwrap()).collect();
+    let expected: Vec<_> = (0..2048)
+        .rev()
+        .map(|i| (15 - i / 128) + (i % 128) * 16)
+        .collect();
+    assert_eq!(drops, expected);
+}

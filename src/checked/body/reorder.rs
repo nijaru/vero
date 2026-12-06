@@ -16,6 +16,7 @@ impl Body<'_, '_> {
         }
         let op = match name {
             "reverse" => ReorderOp::Reverse,
+            "swap" => ReorderOp::Swap,
             "sort" => ReorderOp::Sort(None),
             "sort_by" => ReorderOp::SortBy(None),
             _ => return Ok(None),
@@ -29,6 +30,10 @@ impl Body<'_, '_> {
         }];
         match (op, args) {
             (ReorderOp::Reverse, []) => (),
+            (ReorderOp::Swap, [i, j]) => {
+                values.push(self.argument(i, 1, ParamIntent::Read, Some(&Type::Int))?);
+                values.push(self.argument(j, 2, ParamIntent::Read, Some(&Type::Int))?);
+            }
             (ReorderOp::Sort(_), []) => {
                 if !elem.is_order_in(self.program(), &self.env.generics) {
                     return Err(invalid(span, "sort requires Order elements"));

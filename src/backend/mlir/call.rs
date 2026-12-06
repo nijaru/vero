@@ -123,6 +123,7 @@ impl<'p> Function<'_, 'p> {
                     name: String::new(),
                     intent: *intent,
                     regions: Vec::new(),
+                    writeback_from: Vec::new(),
                     ty: ty.clone(),
                     span: callee.span,
                 })

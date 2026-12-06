@@ -413,16 +413,28 @@ fn declaration(
                     .and_then(Option::as_ref)
                     .map(|default| default.display(program, g))
             };
+            let writeback_names = |p: &CheckedParam| {
+                p.writeback_from
+                    .iter()
+                    .map(|&index| function.params[index].name.as_str())
+                    .collect::<Vec<_>>()
+            };
             let format_param = |p: &CheckedParam| {
-                if !p.regions.is_empty() {
-                    return regions::receiver_text(program, p);
-                }
                 let intent = match (&p.ty, p.intent) {
                     (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
                     (_, ParamIntent::Mut) => "mut ",
                     (_, ParamIntent::Take) => "take ",
                 };
-                let mut signature = format!("{intent}{}: {}", p.name, display_with(g, &p.ty));
+                let mut signature = if p.regions.is_empty() {
+                    format!("{intent}{}: {}", p.name, display_with(g, &p.ty))
+                } else {
+                    regions::receiver_text(program, p)
+                };
+                match writeback_names(p).as_slice() {
+                    [] => {}
+                    [name] => signature.push_str(&format!(" <= {name}")),
+                    names => signature.push_str(&format!(" <= ({})", names.join(", "))),
+                }
                 if let Some(default) = param_default(p) {
                     signature.push_str(&format!(" = {default}"));
                 }
@@ -433,6 +445,9 @@ fn declaration(
                     json!({"name": p.name, "intent": p.intent, "type": display_with(g, &p.ty)});
                 if let Some(default) = param_default(p) {
                     entry["default"] = json!(default);
+                }
+                if !p.writeback_from.is_empty() {
+                    entry["writeback_from"] = json!(writeback_names(p));
                 }
                 entry
             };
@@ -456,7 +471,13 @@ fn declaration(
                 )),
             }
             let receiver = function.params.first().filter(|p| p.name == "self");
-            let receiver_json = receiver.map(|p| regions::receiver_json(program, p));
+            let receiver_json = receiver.map(|p| {
+                let mut value = regions::receiver_json(program, p);
+                if !p.writeback_from.is_empty() {
+                    value["writeback_from"] = json!(writeback_names(p));
+                }
+                value
+            });
             if let Some(accessor) = &function.accessor {
                 let intent = match accessor.intent {
                     ProjectionIntent::Read => "read",
@@ -624,13 +645,21 @@ fn declaration(
                 .map(|m| {
                     let mut mscope = scope.clone();
                     mscope.params.extend(m.generics.params.iter().cloned());
-                    json!({
+                    let mut method = json!({
                         "name": m.name,
                         "portable": m.portable,
                         "has_default": m.default_body.is_some(),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
-                    })
+                    });
+                    let writebacks: serde_json::Map<_, _> = m.params.iter()
+                        .filter(|p| !p.writeback_from.is_empty())
+                        .map(|p| (p.name.clone(), json!(p.writeback_from.iter().map(|&i| &m.params[i].name).collect::<Vec<_>>())))
+                        .collect();
+                    if !writebacks.is_empty() {
+                        method["writeback_from"] = Value::Object(writebacks);
+                    }
+                    method
                 })
                 .collect();
             json!({

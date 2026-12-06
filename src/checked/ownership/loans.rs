@@ -163,12 +163,10 @@ fn column_parts(path: &[Part]) -> impl Iterator<Item = Part> + '_ {
 pub(super) fn dereferenced(
     deps: Option<&Dependencies>,
     path: &[Part],
+    projections: impl IntoIterator<Item = usize>,
 ) -> Vec<(Footprint, BTreeSet<LoanId>)> {
     let mut results = Vec::new();
-    for (index, part) in path.iter().enumerate() {
-        if !matches!(part, Part::Index(_) | Part::Column(_)) {
-            continue;
-        }
+    for index in projections {
         for dep in deps.into_iter().flatten() {
             if dep.role == DependencyRole::Provenance
                 && starts_with(&path[..index], &dep.component)

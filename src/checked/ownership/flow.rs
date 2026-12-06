@@ -57,6 +57,7 @@ impl Builder<'_> {
                     }
                     this.emit(Event::Assign {
                         place: footprint,
+                        deref_projections: this.deref_projections(place),
                         value: Slot::Expr(value.id),
                         span: place.span,
                         requires_live: op.is_some() || this.projects_arena_payload(place),
@@ -99,7 +100,9 @@ impl Builder<'_> {
             },
             tail.is_some(),
         );
-        if let Some(protected) = out.or(tail) {
+        if root.is_some() {
+            self.protect_exit(tail);
+        } else if let Some(protected) = out.or(tail) {
             self.emit(Event::Use(vec![protected]));
         }
         self.cleanup.pop();

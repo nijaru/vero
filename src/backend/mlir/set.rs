@@ -168,6 +168,7 @@ impl<'p> Function<'_, 'p> {
                     name: String::new(),
                     intent,
                     regions: vec![],
+                    writeback_from: Vec::new(),
                     ty: ty.clone(),
                     span: receiver.span,
                 };

@@ -99,6 +99,7 @@ impl Specializer<'_> {
                 CheckedPatternKind::Bind(*id)
             }
             CheckedPatternKind::Literal(c) => CheckedPatternKind::Literal(c.clone()),
+            CheckedPatternKind::IntegerRange(lo, hi) => CheckedPatternKind::IntegerRange(*lo, *hi),
             CheckedPatternKind::Tuple(parts) => CheckedPatternKind::Tuple(
                 parts
                     .iter()
@@ -569,7 +570,7 @@ impl Specializer<'_> {
                         crate::checked::BuiltinOp::SequenceReorder(op) => {
                             use crate::checked::{BuiltinOp, ReorderOp};
                             BuiltinOp::SequenceReorder(match op {
-                                ReorderOp::Reverse => ReorderOp::Reverse,
+                                ReorderOp::Reverse | ReorderOp::Swap => *op,
                                 ReorderOp::Sort(_) => {
                                     let sequence = self.concrete(&args[0].value.ty, src_subst);
                                     let cmp = self.resolve_trait_dispatch(

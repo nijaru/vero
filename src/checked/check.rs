@@ -1121,7 +1121,7 @@ fn unsupported(span: Span, feature: &str) -> Diagnostic {
     Diagnostic::new(
         "V0501",
         DiagClass::Unsupported,
-        format!("{feature} is outside the Slice 2 checker"),
+        format!("{feature} is not supported by the checker"),
     )
     .at(span)
 }

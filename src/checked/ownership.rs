@@ -122,6 +122,7 @@ enum Event {
     },
     Assign {
         place: Footprint,
+        deref_projections: Vec<usize>,
         value: Slot,
         span: Span,
         requires_live: bool,
@@ -182,10 +183,14 @@ enum Event {
     },
     MutateArg {
         place: Footprint,
+        deref_projections: Vec<usize>,
         carriers: Vec<Path>,
         /// Receiver/capture projections that may supply writeback backing.
         /// Empty means the whole argument.
         sources: Vec<Path>,
+        /// Acquired argument values named by the destination's public contract.
+        incoming: Vec<Slot>,
+        span: Span,
     },
     Exit {
         payload: Option<Slot>,
@@ -197,10 +202,13 @@ enum Event {
 #[derive(Clone, Debug)]
 struct Access {
     place: Footprint,
+    deref_projections: Vec<usize>,
     acquisition: Acquisition,
     span: Span,
     carry: bool,
     descriptor: bool,
+    /// Exclusive access to a read-only descriptor does not make its backing exclusive.
+    shared_backing: bool,
     lifetime_only: bool,
     loan: bool,
 }
@@ -246,6 +254,7 @@ struct Builder<'a> {
     places: BTreeMap<ExprId, Footprint>,
     locals: &'a [CheckedLocal],
     capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+    writeback_outputs: Vec<Slot>,
     task_inputs: Option<scope::TaskInputs>,
 }
 
@@ -457,6 +466,11 @@ impl<'a> Builder<'a> {
             exprs: BTreeMap::new(),
             defers: BTreeMap::new(),
             places: BTreeMap::new(),
+            writeback_outputs: params
+                .iter()
+                .filter(|p| !p.writeback_from.is_empty())
+                .map(|p| Slot::Local(p.local))
+                .collect(),
             task_inputs: None,
         }
     }
@@ -496,6 +510,18 @@ impl<'a> Builder<'a> {
         if let Some(prior) = self.current.take() {
             self.graph[prior].next.extend([a, b]);
         }
+    }
+
+    fn protect_exit(&mut self, payload: Option<Slot>) {
+        // The caller still owns published loans, even if a destination isn't
+        // read again in this body. Keep them live through deferred cleanup.
+        self.emit(Event::Use(
+            self.writeback_outputs
+                .iter()
+                .copied()
+                .chain(payload)
+                .collect(),
+        ));
     }
 
     fn current_scope(&mut self) -> &mut Vec<Cleanup> {

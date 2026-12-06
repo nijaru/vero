@@ -187,19 +187,24 @@ loan requires that loan to end.
 `MutSpan[T]`, `List[T]`, and `Array[T, N]` provide:
 
 ```vero
+fn swap(mut self, i: int, j: int) -> void
 fn reverse(mut self) -> void
 fn sort(mut self) -> void                              # Requires T: Order.
 fn sort_by(mut self, cmp: (T, T) -> Ordering) -> void
 ```
 
-All three reorder initialized elements in place. `reverse` swaps elements
-in linear time. Both sorts are stable: elements that compare `.Equal`
-keep their relative order. They use constant extra storage and no heap
-allocation of their own; the current insertion sort takes O(n²) time in
-the worst case. `sort` uses `Order.cmp`; `sort_by` calls the scoped
+`swap` exchanges two elements in constant time. It traps if either index
+is out of bounds, even if the indices are equal. Equal in-bounds indices
+leave the element untouched. `reverse` takes linear time. Neither operation
+allocates.
+
+Both sorts are stable: elements that compare `.Equal` keep their relative
+order. They take O(n log n) time and O(n) scratch storage for `n` elements,
+and trap on scratch allocation refusal. They allocate nothing for fewer
+than two elements. `sort` uses `Order.cmp`; `sort_by` calls the scoped
 comparator with two read borrows whose backing cannot escape the call.
-Elements can be affine: reordering moves them without copying or dropping
-them. The receiver is exclusively borrowed for the operation.
+All four operations exclusively borrow the receiver and relocate elements
+without copying or dropping them, including affine elements.
 
 ### List and map constructors
 
@@ -207,15 +212,18 @@ them. The receiver is exclusively borrowed for the operation.
 by copying elements in order. It takes linear time and traps on allocation
 refusal. A span or an array such as `List.from([1, 2, 3])` can supply the input.
 
-`List.of(a, b)` takes one item per argument and stores them in written
-order. `Map.of((k1, v1), (k2, v2))` takes one owned key-value pair per
-argument and inserts the pairs in written order. Equal keys follow
-`insert` semantics, so the last pair for a key wins. These homogeneous
-constructors accept any number of arguments, including zero when the
-type is known. Use `List[T].of(...)` or `Map[K, V].of(...)` to supply
-the types explicitly. Ordinary consuming-argument rules apply to each
-item or pair. Construction takes the cost of storing or inserting the
-entries and traps on allocation refusal.
+`List.of(a, b)` appends one item per argument. `Map.of((k1, v1), (k2, v2))`
+inserts one key-value pair per argument, and `Set.of(a, b)` inserts one
+item per argument. Each argument is evaluated and stored or inserted
+before the next one. Equal keys or set items follow `insert` semantics:
+the last wins, and the displaced entry is dropped.
+
+These homogeneous constructors accept any number of arguments, including
+zero when the type is known. Use `List[T].of(...)`, `Map[K, V].of(...)`, or
+`Set[T].of(...)` to supply the types explicitly, or let the arguments or
+expected collection type supply them. Ordinary consuming-argument rules
+apply to each item or pair. Construction takes the cost of storing or
+inserting the entries and traps on allocation refusal.
 
 ### Traversal search
 
@@ -454,7 +462,8 @@ fn len(self) -> int
 A table owns one contiguous column per eligible row field. The table
 and both range views provide `len(self) -> int` in rows. A visible
 field `f: F` projects to a `Span[F]` on a shared range or lends a
-`MutSpan[F]` from an exclusively accessed range. Distinct columns
+`MutSpan[F]` from an exclusively accessed range, unless a shared `Span[F]`
+is requested. Distinct columns
 and checked disjoint row splits can be used concurrently. Shape
 changes require affected loans to end.
 
@@ -523,6 +532,7 @@ fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
 fn lines(self) -> opaque Each[Str] from self
 fn split(self, sep: Str) -> opaque Each[Str] from self, sep
+fn split_whitespace(self) -> opaque Each[Str] from self
 ```
 
 `trim` strips leading and trailing Unicode `White_Space` scalars;
@@ -538,8 +548,11 @@ an empty `Str` yields zero visits, a final trailing `\n` does not yield an
 extra empty line, and a nonempty final line without `\n` is yielded.
 `split` traps if `sep` is empty; for any nonempty `sep` it visits the
 `k + 1` substrings separated by `k` occurrences (including empty
-substrings; an empty `Str` yields one empty `Str`). Both `lines` and
-`split` follow the [scoped iteration rules](spec/05-generics-and-traits.md#scoped-iteration).
+substrings; an empty `Str` yields one empty `Str`). `split_whitespace`
+yields non-empty slices separated by runs of Unicode `White_Space`, the
+same set used by `trim`. An empty or all-whitespace input yields no slices.
+A full traversal takes linear time in the number of input bytes. All three
+follow the [scoped iteration rules](spec/05-generics-and-traits.md#scoped-iteration).
 
 `Span[u8]` provides matching byte-oriented views without UTF-8 validation:
 

@@ -9,6 +9,20 @@ impl Analyzer<'_> {
             .find(|(_, p)| p.local == local)
     }
 
+    fn allowed_for_param(&self, dep: &Dependency, index: usize, descriptor: bool) -> bool {
+        match dep.origin {
+            BackingOrigin::Known(Origin::Static) => true,
+            BackingOrigin::Known(Origin::Param(source)) if source == index => dep
+                .loan
+                .as_ref()
+                .is_none_or(|loan| loan.backing.path.contains(&Part::Referent)),
+            BackingOrigin::Known(Origin::Param(source)) if descriptor => {
+                self.params[index].writeback_from.contains(&source)
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn solve(&self, entry: Node, initial: State) -> Result<Vec<Option<State>>> {
         let mut states = vec![None; self.graph.len()];
         states[entry] = Some(initial);
@@ -235,10 +249,12 @@ impl Analyzer<'_> {
                 access:
                     Access {
                         place,
+                        deref_projections,
                         acquisition,
                         span,
                         carry,
                         descriptor,
+                        shared_backing,
                         lifetime_only,
                         loan,
                     },
@@ -261,7 +277,8 @@ impl Analyzer<'_> {
                     .filter(|dep| dep.role == DependencyRole::Alias)
                     .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
                     .collect();
-                let dereference = dereferenced(prior, &place.path);
+                let dereference =
+                    dereferenced(prior, &place.path, deref_projections.iter().copied());
                 let invalidated = exclusive.then(|| {
                     std::iter::once(place.clone())
                         .chain(
@@ -367,7 +384,7 @@ impl Analyzer<'_> {
                                 parent.parents.insert(parent.id);
                                 parent.id = id;
                                 parent.span = span_key(*span);
-                                parent.exclusive = exclusive;
+                                parent.exclusive = exclusive && !*shared_backing;
                             }
                             dependency
                         })
@@ -383,7 +400,7 @@ impl Analyzer<'_> {
                                     state,
                                     &borrow.backing,
                                     *span,
-                                    exclusive,
+                                    borrow.exclusive,
                                     &borrow.parents,
                                 )?;
                             }
@@ -469,13 +486,18 @@ impl Analyzer<'_> {
             }
             Event::Assign {
                 place,
+                deref_projections,
                 value,
                 span,
                 requires_live,
                 alias,
             } => {
                 let slot = Slot::Local(place.root);
-                let dereference = dereferenced(state.values.get(&slot), &place.path);
+                let dereference = dereferenced(
+                    state.values.get(&slot),
+                    &place.path,
+                    deref_projections.iter().copied(),
+                );
                 if validate {
                     if *requires_live
                         || !dereference.is_empty()
@@ -518,19 +540,14 @@ impl Analyzer<'_> {
                     )
                     .at(*span));
                 }
-                let allowed_for_param = |dep: &Dependency, param_idx: usize| {
-                    matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                        || (dep.origin == BackingOrigin::Known(Origin::Param(param_idx))
-                            && dep
-                                .loan
-                                .as_ref()
-                                .is_none_or(|loan| loan.backing.path.contains(&Part::Referent)))
-                };
+
                 if dereference.is_empty() {
                     if validate
                         && let Some((index, param)) = self.parameter(place.root)
                         && param.intent == ParamIntent::Mut
-                        && incoming.iter().any(|dep| !allowed_for_param(dep, index))
+                        && incoming
+                            .iter()
+                            .any(|dep| !self.allowed_for_param(dep, index, true))
                     {
                         return Err(Diagnostic::invalid(
                             "V1005",
@@ -561,7 +578,10 @@ impl Analyzer<'_> {
                 } else {
                     for (actual, _) in &dereference {
                         if let Some((index, _)) = self.parameter(actual.root) {
-                            if validate && incoming.iter().any(|dep| !allowed_for_param(dep, index))
+                            if validate
+                                && incoming
+                                    .iter()
+                                    .any(|dep| !self.allowed_for_param(dep, index, false))
                             {
                                 return Err(Diagnostic::invalid(
                                     "V1005",
@@ -670,7 +690,7 @@ impl Analyzer<'_> {
             Event::ReadIndex { source, span } => {
                 if validate {
                     for (place, authority) in
-                        dereferenced(state.values.get(source), &[Part::Index(None)])
+                        dereferenced(state.values.get(source), &[Part::Index(None)], [0])
                     {
                         self.conflict(node, state, &place, *span, false, &authority)?;
                     }
@@ -723,9 +743,70 @@ impl Analyzer<'_> {
             }
             Event::MutateArg {
                 place,
+                deref_projections,
                 carriers,
                 sources,
+                incoming,
+                span,
             } => {
+                let published: Dependencies = incoming
+                    .iter()
+                    .flat_map(|source| state.values.get(source).into_iter().flatten())
+                    .filter(|dep| dep.role == DependencyRole::Provenance)
+                    .cloned()
+                    .collect();
+                if !published.is_empty() {
+                    if validate
+                        && published
+                            .iter()
+                            .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                    {
+                        return Err(Diagnostic::invalid(
+                            "V1005",
+                            "writeback would retain a view of temporary storage",
+                        )
+                        .at(*span));
+                    }
+                    let backing = dereferenced(
+                        state.values.get(&Slot::Local(place.root)),
+                        &place.path,
+                        deref_projections.iter().copied(),
+                    );
+                    let direct = backing.is_empty();
+                    let destinations = if direct {
+                        vec![place.clone()]
+                    } else {
+                        backing
+                            .into_iter()
+                            .map(|(mut backing, _)| {
+                                backing.path.push(Part::Index(None));
+                                backing
+                            })
+                            .collect()
+                    };
+                    for destination in destinations {
+                        if validate
+                            && let Some((index, _)) = self.parameter(destination.root)
+                            && published
+                                .iter()
+                                .any(|dep| !self.allowed_for_param(dep, index, direct))
+                        {
+                            return Err(Diagnostic::invalid("V1005", "call would publish an undeclared or self-referential writeback dependency").at(*span));
+                        }
+                        let target = state
+                            .values
+                            .entry(Slot::Local(destination.root))
+                            .or_default();
+                        for carrier in carriers {
+                            for dep in &published {
+                                let mut dep = dep.clone();
+                                dep.component.clone_from(&destination.path);
+                                dep.component.extend_from_slice(carrier);
+                                target.insert(dep);
+                            }
+                        }
+                    }
+                }
                 let slot = Slot::Local(place.root);
                 if let Some(values) = state.values.get_mut(&slot) {
                     scope::invalidate_admissions(self.program, values, &place.path);
@@ -974,7 +1055,11 @@ impl Event {
                 .collect(),
             Self::CallResult { sources, .. } => sources.iter().map(|(source, _)| *source).collect(),
             Self::Split { source, .. } | Self::ReadIndex { source, .. } => vec![*source],
-            Self::MutateArg { place, .. } => vec![Slot::Local(place.root)],
+            Self::MutateArg {
+                place, incoming, ..
+            } => std::iter::once(Slot::Local(place.root))
+                .chain(incoming.iter().copied())
+                .collect(),
             _ => vec![],
         }
     }

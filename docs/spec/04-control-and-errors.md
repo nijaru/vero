@@ -10,6 +10,13 @@ unguarded patterns establish exhaustiveness. The scrutinee is evaluated
 once. Arms are tested in source order, and only the first selected body
 runs. An arm body can be a single expression or a block.
 
+An integer pattern `a..=b` includes both endpoints; `a..b` excludes `b`.
+Each endpoint is a literal or a named constant of the scrutinee's integer
+type. Unsuffixed integer literals use that type, and byte literals such
+as `b'0'` have type `u8`. Endpoints must fit in the type, and the range
+must not be empty or reversed. Coverage can combine ranges and individual
+values: `0..=255` covers every `u8`, but `0..255` omits `255`.
+
 A pattern on a read place borrows its bindings. A `Copy` component can
 be copied from such a binding without `take`. The same rules apply
 to `match` and to destructuring with `let` or `var`. Moving affine

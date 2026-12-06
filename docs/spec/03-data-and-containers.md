@@ -71,9 +71,10 @@ option, result, or tuple does not make it eligible. See
 [dependent views](02-ownership-and-borrowing.md#dependent-views).
 
 `List.of(a, b)` constructs a list in argument order. `Map.of((k, v), ...)`
-constructs a map from key-value pairs using ordinary insertion semantics.
-Both are hosted conveniences with ordinary ownership acquisition and
-trapping allocation refusal. See [constructor contracts](../stdlib.md#list-and-map-constructors).
+and `Set.of(a, b)` construct a map or set using ordinary insertion
+semantics. These are hosted conveniences with ordinary ownership
+acquisition and trapping allocation refusal.
+See [constructor contracts](../stdlib.md#list-and-map-constructors).
 
 ## Scoped `Arena`
 

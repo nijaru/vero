@@ -80,6 +80,7 @@ impl Specializer<'_> {
             name: "self".into(),
             intent: ParamIntent::Read,
             regions: Vec::new(),
+            writeback_from: Vec::new(),
             ty: mono_ty.clone(),
             span,
         }];

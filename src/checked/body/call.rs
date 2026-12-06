@@ -81,6 +81,24 @@ impl Body<'_, '_> {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
                             match decl {
+                                decl if name == "of"
+                                    && (matches!(decl, Declaration::List | Declaration::Map)
+                                        || matches!(decl, Declaration::Struct(id) if id == self.program().builtins.set_struct)) =>
+                                {
+                                    if written.is_some() {
+                                        return Err(invalid(
+                                            span,
+                                            "type arguments belong on the collection type",
+                                        ));
+                                    }
+                                    self.collection_of(
+                                        decl,
+                                        head_type_args,
+                                        &positional()?,
+                                        expected,
+                                        span,
+                                    )?
+                                }
                                 Declaration::Index | Declaration::Simd | Declaration::Mask => {
                                     if written.is_some() {
                                         return Err(invalid(
@@ -971,6 +989,9 @@ impl Body<'_, '_> {
             expected
         };
         let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
+        if intent == ParamIntent::Read && matches!(expected, Some(Type::Span(_))) {
+            Self::share_column(&mut value);
+        }
         if matches!(expected, Some(Type::Callable(_))) {
             self.expect(source.span, &value.ty, expected)?;
             return self.callback_argument(value, parameter, intent);

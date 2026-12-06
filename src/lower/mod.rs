@@ -625,6 +625,7 @@ impl Specializer<'_> {
                     name: p.name.clone(),
                     intent: p.intent,
                     regions: p.regions.clone(),
+                    writeback_from: p.writeback_from.clone(),
                     ty: self.mono_type(&c),
                     span: p.span,
                 }

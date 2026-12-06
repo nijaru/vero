@@ -229,6 +229,7 @@ impl Body<'_, '_> {
                 ty: item.clone(),
                 intent: item_intent,
                 regions: Vec::new(),
+                writeback_from: Vec::new(),
                 span,
             };
             let mut checked = child.block(body, Some(&Type::Void), true)?;

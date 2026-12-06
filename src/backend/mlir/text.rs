@@ -304,17 +304,17 @@ impl<'p> Function<'_, 'p> {
             }
             Args => self.unit(),
             ArgsByteTraversal => self.zero(&self.ty(ty)),
-            Lines | Split => {
+            Lines | Split | SplitWhitespace => {
                 let item = self.expr(arg(0))?;
                 let sep_ir = if arg(0).ty == Type::Str {
                     layout::VIEW
                 } else {
                     "i8"
                 };
-                let sep = if op == Lines {
-                    self.zero(sep_ir)
-                } else {
+                let sep = if op == Split {
                     self.expr(arg(1))?
+                } else {
+                    self.zero(sep_ir)
                 };
                 if op == Split && sep_ir == layout::VIEW {
                     let (_, len) = self.view_parts(&sep);
@@ -325,8 +325,15 @@ impl<'p> Function<'_, 'p> {
                 let result = self.zero(&self.ty(ty));
                 let result = self.insert(&result, 0, &item);
                 let result = self.insert(&result, 1, &sep);
-                let lines = self.int("i1", u8::from(op == Lines));
-                self.insert(&result, 2, &lines)
+                let mode = self.int(
+                    "i8",
+                    match op {
+                        Lines => 1,
+                        SplitWhitespace => 2,
+                        _ => 0,
+                    },
+                );
+                self.insert(&result, 2, &mode)
             }
             SplitNext => {
                 let cursor = self.expr(arg(0))?;
@@ -343,12 +350,12 @@ impl<'p> Function<'_, 'p> {
                     let sep = self.extract(&cursor, 1, "i8");
                     (self.spill(&sep), self.int("i64", 1))
                 };
-                let lines = self.extract(&cursor, 2, "i1");
-                let lines = self.cast("zext", &lines, "i32");
+                let mode = self.extract(&cursor, 2, "i8");
+                let mode = self.cast("zext", &mode, "i32");
                 let slot = self.slot(layout::VIEW);
                 let next = self.call(
                     "__vero_split_next",
-                    &[ptr, len, sep, n, lines, index, slot.clone()],
+                    &[ptr, len, sep, n, mode, index, slot.clone()],
                     "i64",
                 );
                 let stop = self.int("i64", -2);

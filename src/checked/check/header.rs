@@ -296,6 +296,7 @@ impl Checker<'_> {
                     name: p.name.clone(),
                     intent: p.intent,
                     regions: Vec::new(),
+                    writeback_from: p.writeback_from.clone(),
                     ty: p
                         .ty
                         .substitute_and_normalize(&self.checked, &env.generics, &sub),
@@ -547,6 +548,7 @@ impl Checker<'_> {
                 name: p.name.clone(),
                 intent,
                 regions,
+                writeback_from: Vec::new(),
                 ty,
                 span: p.span,
             });
@@ -599,6 +601,44 @@ impl Checker<'_> {
         let eligible = |p: &CheckedParam| {
             p.intent != ParamIntent::Take || p.ty.may_carry_view(&self.checked, &env.generics)
         };
+        for (index, raw) in f.parameters.iter().enumerate() {
+            let mut origins = Vec::new();
+            for origin in &raw.writeback_from {
+                let source = *names.get(origin.as_str()).ok_or_else(|| {
+                    invalid(raw.span, format!("unknown writeback dependency {origin}"))
+                })?;
+                if index == source || !eligible(&params[source]) || origins.contains(&source) {
+                    return Err(invalid(
+                        raw.span,
+                        format!("invalid writeback dependency on {origin}"),
+                    ));
+                }
+                origins.push(source);
+            }
+            origins.sort_unstable();
+            let param = &mut params[index];
+            if !origins.is_empty()
+                && (param.intent != ParamIntent::Mut
+                    || !param.ty.may_carry_view(&self.checked, &env.generics))
+            {
+                return Err(invalid(
+                    raw.span,
+                    "writeback dependencies require a view-bearing mut parameter",
+                ));
+            }
+            if let Some((expected, ..)) = expected_trait {
+                let expected = &expected[index].writeback_from;
+                if origins.is_empty() {
+                    origins.clone_from(expected);
+                } else if &origins != expected {
+                    return Err(invalid(
+                        raw.span,
+                        "writeback dependencies do not match trait requirement",
+                    ));
+                }
+            }
+            param.writeback_from = origins;
+        }
         for name in &f.from {
             let index = *names
                 .get(name.as_str())

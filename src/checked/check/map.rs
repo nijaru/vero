@@ -13,6 +13,7 @@ fn param(local: usize, name: &str, intent: ParamIntent, ty: Type) -> CheckedPara
         name: name.into(),
         intent,
         regions: Vec::new(),
+        writeback_from: Vec::new(),
         ty,
         span: builtin_span(),
     }
@@ -295,7 +296,7 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn check_map_arguments(
+    pub(in crate::checked) fn check_map_arguments(
         &self,
         key: &Type,
         value: &Type,

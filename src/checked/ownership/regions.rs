@@ -56,11 +56,18 @@ impl Builder<'_> {
             let place = self.places[&capture.value.id].clone();
             // The scoped callback may run before its loan is released. Account
             // for its possible writeback now, without assuming it is invoked.
-            self.writeback(place, &capture.value.ty, &capture.accesses);
+            self.writeback(place, &capture.value, &capture.accesses, Vec::new());
         }
     }
 
-    pub(super) fn writeback(&mut self, place: Footprint, ty: &Type, accesses: &[CaptureAccess]) {
+    pub(super) fn writeback(
+        &mut self,
+        place: Footprint,
+        value: &CheckedExpr,
+        accesses: &[CaptureAccess],
+        incoming: Vec<Slot>,
+    ) {
+        let ty = &value.ty;
         let carriers = if accesses.is_empty() {
             carrier_paths(self.program, self.generics, ty)
         } else {
@@ -83,8 +90,12 @@ impl Builder<'_> {
                 .collect();
             self.emit(Event::MutateArg {
                 place,
+                deref_projections: self
+                    .deref_projections(value.place().expect("checked writeback place")),
                 carriers,
                 sources,
+                incoming,
+                span: value.span,
             });
         }
     }

@@ -178,10 +178,29 @@ impl Body<'_, '_> {
                 self.expect(span, &actual, Some(&ty))?;
                 Pat::Literal(val)
             }
+            P::Range {
+                inclusive,
+                start,
+                end,
+            } => {
+                if ty.integer_bounds().is_none() {
+                    return Err(invalid(span, "range pattern requires an integer scrutinee"));
+                }
+                let start = self.range_endpoint(start, &ty)?;
+                let end = self.range_endpoint(end, &ty)? - i128::from(!inclusive);
+                if start > end {
+                    return Err(invalid(span, "range pattern is empty or reversed"));
+                }
+                Pat::IntegerRange(start, end)
+            }
             P::Path {
                 contextual: false,
                 names: path,
-            } if path.len() == 1 && path[0] != "None" => {
+            } if path.len() == 1
+                && path[0] != "None"
+                && scalar(&path[0]).is_none()
+                && path[0] != "Self" =>
+            {
                 let name = &path[0];
                 if !names.insert(name.clone()) {
                     return Err(invalid(span, "duplicate pattern binding"));
@@ -304,6 +323,60 @@ impl Body<'_, '_> {
         Ok(CheckedPattern { ty, span, kind })
     }
 
+    fn range_endpoint(&mut self, endpoint: &ast::Pattern, ty: &Type) -> Result<i128> {
+        let span = endpoint.span;
+        let (actual, value) = match &endpoint.kind {
+            P::Literal(lit) | P::Negative(lit) => {
+                literal(lit, Some(ty), matches!(endpoint.kind, P::Negative(_)), span)?
+            }
+            P::Path {
+                contextual: false,
+                names,
+            } => {
+                let names: Vec<_> = names.iter().map(String::as_str).collect();
+                if let [scalar_name, bound @ ("min" | "max")] = names.as_slice()
+                    && let Some(actual) = scalar(scalar_name)
+                    && let Some((min, max)) = actual.integer_bounds()
+                {
+                    (
+                        actual,
+                        Constant::Integer(if *bound == "min" { min } else { max }),
+                    )
+                } else {
+                    let binding = if self.find_local(names[0]).is_none() {
+                        self.checker.lookup(span, names.iter().copied())?
+                    } else {
+                        None
+                    };
+                    let Some(Binding::Declaration(decl)) = binding else {
+                        return Err(invalid(
+                            span,
+                            "range endpoint must be an integer literal or constant",
+                        ));
+                    };
+                    let Declaration::Const(_) = self.checker.declarations[&decl] else {
+                        return Err(invalid(
+                            span,
+                            "range endpoint must be an integer literal or constant",
+                        ));
+                    };
+                    self.checker.constant(decl)?
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    span,
+                    "range endpoint must be an integer literal or constant",
+                ));
+            }
+        };
+        self.expect(span, &actual, Some(ty))?;
+        let Constant::Integer(value) = value else {
+            unreachable!("typed integer endpoint")
+        };
+        Ok(value)
+    }
+
     fn pattern_variant(
         &self,
         head: &ast::Pattern,
@@ -366,6 +439,15 @@ enum Constructor {
     Variant(VariantId),
     Product,
     Bool(bool),
+    Integer(i128),
+}
+
+fn interval(pattern: &CheckedPattern) -> Option<(i128, i128)> {
+    match pattern.kind {
+        Pat::IntegerRange(lo, hi) => Some((lo, hi)),
+        Pat::Literal(Constant::Integer(n)) => Some((n, n)),
+        _ => None,
+    }
 }
 
 fn covered(
@@ -423,6 +505,21 @@ fn covered(
             (Constructor::Bool(true), vec![]),
         ],
         Type::Never => return true,
+        ty if let Some((min, max)) = ty.integer_bounds() => {
+            // Coverage is constant between endpoints. Check one representative
+            // per partition, including any gaps before, between, or after arms.
+            let mut starts = BTreeSet::from([min]);
+            for (lo, hi) in rows.iter().filter_map(|row| row[0].and_then(interval)) {
+                starts.insert(lo);
+                if hi < max {
+                    starts.insert(hi + 1);
+                }
+            }
+            starts
+                .into_iter()
+                .map(|n| (Constructor::Integer(n), vec![]))
+                .collect()
+        }
         _ => {
             let rows: Vec<_> = rows
                 .iter()
@@ -457,6 +554,7 @@ fn covered(
                         }
                         Pat::Literal(Constant::Bool(value)) if tag == Constructor::Bool(*value) => {
                         }
+                        _ if matches!(tag, Constructor::Integer(n) if interval(pattern).is_some_and(|(lo, hi)| (lo..=hi).contains(&n))) => {}
                         _ => return None,
                     }
                 }

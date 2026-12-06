@@ -299,7 +299,7 @@ impl<'a> Layout<'a> {
                             self.expr(value);
                         }
                     }
-                    self.maybe_type(&f.result);
+                    self.result_type(&f.result);
                     self.predicates(&f.predicates);
                     if let Some(requires) = &f.requires {
                         let keyword = self.tokens[&requires.span.start].previous.unwrap();
@@ -311,7 +311,7 @@ impl<'a> Layout<'a> {
                     }
                 }
                 DeclKind::Test { result, body, .. } => {
-                    self.maybe_type(result);
+                    self.result_type(result);
                     self.block(body, true);
                 }
             }
@@ -392,6 +392,16 @@ impl<'a> Layout<'a> {
     fn maybe_type(&mut self, ty: &Option<Type>) {
         if let Some(ty) = ty {
             self.ty(ty);
+        }
+    }
+
+    fn result_type(&mut self, result: &Option<Type>) {
+        self.maybe_type(result);
+        if let Some(ty) = result
+            && let Some(from) = self.tokens[&self.ends[&ty.span.end]].next
+            && self.word(from) == "from"
+        {
+            self.hint(from).separate_after = true;
         }
     }
 
@@ -632,7 +642,7 @@ impl<'a> Layout<'a> {
                     self.hint(pipe).tight_before = true;
                 }
                 parameters.iter().for_each(|p| self.maybe_type(&p.ty));
-                self.maybe_type(result);
+                self.result_type(result);
                 self.expr(body);
             }
             ExprKind::Scope { options, body, .. } => {

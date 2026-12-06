@@ -4,6 +4,8 @@ mod builtin;
 mod call;
 #[path = "body/closure.rs"]
 mod closure;
+#[path = "body/collection_of.rs"]
+mod collection_of;
 #[path = "check/comptime.rs"]
 mod comptime;
 #[path = "body/construct.rs"]

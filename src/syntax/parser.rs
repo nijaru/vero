@@ -643,21 +643,36 @@ impl<'a> Parser<'a> {
     }
 
     fn dependencies(&mut self) -> Result<Vec<String>> {
-        let mut from = Vec::new();
         if self.eat_after_lines("from") {
-            loop {
-                self.newline();
-                from.push(if self.eat("self") {
-                    "self".into()
-                } else {
-                    self.name()?
-                });
-                if !self.eat(",") {
-                    break;
-                }
-            }
+            self.origin_list(true)
+        } else {
+            Ok(Vec::new())
         }
-        Ok(from)
+    }
+
+    fn origin_list(&mut self, bare_multiple: bool) -> Result<Vec<String>> {
+        self.newline();
+        if self.eat("(") {
+            let list = self.list(")", Self::origin_name)?;
+            if list.is_empty() {
+                return Err(self.error("expected at least one origin"));
+            }
+            return Ok(list);
+        }
+        let mut list = vec![self.origin_name()?];
+        while bare_multiple && self.eat(",") {
+            self.newline();
+            list.push(self.origin_name()?);
+        }
+        Ok(list)
+    }
+
+    fn origin_name(&mut self) -> Result<String> {
+        if self.eat("self") {
+            Ok("self".into())
+        } else {
+            self.name()
+        }
     }
 
     fn function(&mut self, flavor: FunctionFlavor, scope: DeclScope) -> Result<Function> {
@@ -756,6 +771,11 @@ impl<'a> Parser<'a> {
             };
             (name, ty)
         };
+        let writeback_from = if self.eat_after_lines("<=") {
+            self.origin_list(false)?
+        } else {
+            Vec::new()
+        };
         let default = self
             .eat("=")
             .then(|| self.expression(Layout::Delimited, 0))
@@ -765,6 +785,7 @@ impl<'a> Parser<'a> {
             name,
             accesses,
             ty,
+            writeback_from,
             default,
         })
     }
@@ -1111,7 +1132,11 @@ impl<'a> Parser<'a> {
             PatternKind::Literal(literal.clone())
         } else {
             let contextual = self.eat(".");
-            let mut names = vec![self.name()?];
+            let mut names = vec![if contextual {
+                self.name()?
+            } else {
+                self.type_name()?
+            }];
             while self.eat(".") {
                 names.push(self.name()?);
             }

@@ -40,6 +40,7 @@ impl Body<'_, '_> {
                 name,
                 "lines"
                     | "split"
+                    | "split_whitespace"
                     | "split_once"
                     | "trim"
                     | "trim_ascii"

@@ -71,6 +71,14 @@ impl<'p> Function<'_, 'p> {
                 let equals = self.binary(BinaryOp::Eq, &pattern.ty, value, &literal, pattern.span);
                 self.conditional(&equals, yes, no);
             }
+            Pattern::IntegerRange(lo, hi) => {
+                let lo = self.int(&value.ir, lo);
+                let hi = self.int(&value.ir, hi);
+                let lower = self.binary(BinaryOp::Ge, &pattern.ty, value, &lo, pattern.span);
+                let upper = self.binary(BinaryOp::Le, &pattern.ty, value, &hi, pattern.span);
+                let matches = self.op("and", &lower, &upper);
+                self.conditional(&matches, yes, no);
+            }
             Pattern::Variant(variant, fields) => {
                 let matches = self.tag_is(value, *variant);
                 let active = self.label();

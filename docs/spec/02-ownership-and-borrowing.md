@@ -167,7 +167,7 @@ fn suffix(s: Str) -> Str {
 }
 ```
 
-`from (a, b)` declares a conservative dependency on both inputs. An
+`from (a, b)` and `from a, b` both declare a conservative dependency on both inputs. An
 eligible input supplies borrowed storage or an existing view dependency
 that can survive the call. A function may select a narrower declared
 source only if every returning path satisfies it. At the call site a
@@ -205,7 +205,8 @@ fn save(mut dst: Str <= src, src: Str) {
 ```
 
 `mut dst: Str <= src` allows the value written back to `dst` to carry
-the backing dependency of `src`. At the call site the checker accounts for
+the backing dependency of `src`. Use `mut dst: Str <= (a, b)` to allow
+multiple sources. At the call site the checker accounts for
 that possible dependency as well as any incoming dependency that can
 remain. In `fn save(mut dst: Str, src: Str)`, assigning `src` into
 `dst` is rejected. The same requirement applies when the dependency
