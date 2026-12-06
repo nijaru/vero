@@ -34,6 +34,10 @@ result. Arithmetic still uses the usual checked `int` rules.
 Other numeric conversions are explicit. Integer destinations offer `from`
 with a range check and `try_from` for recoverable refusal. Use explicit
 wrapping or saturating conversion to change out-of-range behavior.
+Integer types also provide `parse(s: Str) -> T ! ParseIntError` and
+`parse_radix(s: Str, radix: int) -> T ! ParseIntError` for strict decimal
+and radix-`2..=36` ASCII text parsing without implicit whitespace trimming
+or allocation (see [integer parsing](../stdlib.md#integer-parsing)).
 Float-to-integer truncation has its own `from_trunc` and `try_from_trunc`
 operations and rejects infinities and NaNs. Floating destinations offer
 `round_from` for rounding and `try_from` for exact conversion. A literal

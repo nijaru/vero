@@ -138,8 +138,12 @@ dependency and allocate no storage.
 
 `MutSpan[T].as_span(self) -> Span[T] from self` lends a shared view
 of the same range in constant time. The loan excludes overlapping writes
-while live. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int`. Length
-counts elements, and a span covers only initialized elements. Both provide
+while live. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and
+`is_empty(self) -> bool`, plus `contains(self, target: T) -> bool` when
+`T: Equal` (linear scan, short-circuiting on the first match, zero
+allocation). `Array[T, N]` and `List[T]` expose the same `contains`
+method when `T: Equal`. Length counts elements, and a span covers only
+initialized elements. Both spans provide
 `fn get(self, index: int) -> Option[T]` for `T: Copy` and
 `accessor inspect(self, index: int) -> read T` for any `T`. On a hit, `get`
 copies the element and `inspect` yields a read place. `MutSpan[T]` also
@@ -171,7 +175,9 @@ fn pop(mut self) -> Option[T]
 `std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
 and `EachTake`. Arrays, lists, and spans implement the applicable stable
 [iteration traits](spec/05-generics-and-traits.md#scoped-iteration).
-Lists also implement `EachTake`. A stable lookup can yield a read or
+Lists, maps, and sets also implement `EachTake`. Maps and sets implement
+`Each` (see [Map entries](#map-entries) and
+[Set membership](#set-membership)). A stable lookup can yield a read or
 mutable place via an accessor, or return `Option[View] from self`
 when it produces a view. Growth or transfer that would invalidate a
 loan requires that loan to end.
@@ -221,6 +227,10 @@ fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
 fn remove(mut self, key: K) -> Option[V]
+fn keys(self) -> opaque Each[K] from self
+fn values(self) -> opaque Each[V] from self
+fn values_mut(mut self) -> opaque EachMut[V] from self
+fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
 `len` counts entries. `get` copies an existing `Copy` value or returns
@@ -232,6 +242,16 @@ Insertion replaces an equal entry and destroys the displaced key and
 value. A failed growth attempt returns both unaccepted owners.
 `contains` tests for a hit. `remove` destroys the stored key and returns
 the stored value by ownership, or returns `None` on a miss.
+
+`Map[K, V]` implements `Each[(K, V)]` (borrowing each live entry without
+copying or moving, even when `K` or `V` is affine) and `EachTake[(K, V)]`
+(consuming the map, transferring each visited pair by ownership, and
+destroying any unvisited entries once on `.Stop`). `keys` and `values`
+return zero-allocation scoped traversals borrowing `self`. `values_mut`
+and `each_entry_mut` borrow `mut self` to mutate stored values in place
+while keeping keys read-only and excluding structural changes. `Map[K, V]`
+does not implement `EachMut[(K, V)]`, because mutating keys in place would
+violate [resident key stability](#resident-key-stability).
 
 ### Set membership
 
@@ -251,7 +271,9 @@ Insertion returns `true` for a new element. On an equal hit it replaces
 and destroys the displaced element and returns `false`. On allocation
 refusal, `insert` traps and `try_insert` preserves the set and returns the
 unaccepted owner. `remove` returns the stored element by ownership or
-`None` on a miss.
+`None` on a miss. `Set[T]` implements `Each[T]` (borrowing each live
+element) and `EachTake[T]` (consuming the set and destroying unvisited
+elements on `.Stop`). `Set[T]` does not implement `EachMut[T]`.
 
 ### Resident key stability
 
@@ -451,6 +473,78 @@ end to `b + 1`. The resulting half-open bounds must satisfy
 scalar boundaries, even for an empty slice. Inverted or otherwise invalid
 ranges trap in `slice` and return `SliceError` in `try_slice`. Successful
 slices borrow from the source in constant time without allocating.
+
+### Splitting, trimming, and predicates
+
+These zero-allocation view operations on `Str` preserve the source backing
+dependency and never copy UTF-8 bytes.
+
+```vero
+fn trim(self) -> Str from self
+fn trim_ascii(self) -> Str from self
+fn starts_with(self, prefix: Str) -> bool
+fn ends_with(self, suffix: Str) -> bool
+fn contains(self, needle: Str) -> bool
+fn strip_prefix(self, prefix: Str) -> Option[Str] from self
+fn strip_suffix(self, suffix: Str) -> Option[Str] from self
+fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
+fn lines(self) -> opaque Each[Str] from self
+fn split(self, sep: Str) -> opaque Each[Str] from self
+```
+
+`trim` strips leading and trailing Unicode `White_Space` scalars;
+`trim_ascii` strips leading and trailing ASCII whitespace (`' '`, `'\t'`,
+`'\n'`, `'\r'`, `'\x0c'`). `strip_prefix` and `strip_suffix` return the
+remaining slice on a match and `None` otherwise. `split_once` returns the
+`(before, after)` views around the first occurrence of `sep` (for empty
+`sep`, `Some(("", self))`), or `None` if absent; both returned views keep
+`from self` and can outlive a helper call.
+
+`lines` visits each line with `\n` and optional preceding `\r` omitted:
+an empty `Str` yields zero visits, a final trailing `\n` does not yield an
+extra empty line, and a nonempty final line without `\n` is yielded.
+`split` traps if `sep` is empty; for any nonempty `sep` it visits the
+`k + 1` substrings separated by `k` occurrences (including empty
+substrings; an empty `Str` yields one empty `Str`). Both `lines` and
+`split` follow the [scoped iteration rules](spec/05-generics-and-traits.md#scoped-iteration).
+
+`Span[u8]` provides matching byte-oriented views without UTF-8 validation:
+
+```vero
+fn lines(self) -> opaque Each[Span[u8]] from self
+fn split(self, sep: u8) -> opaque Each[Span[u8]] from self
+fn split_once(self, sep: u8) -> Option[(Span[u8], Span[u8])] from self
+```
+
+`Span[u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
+`Span[u8].split` visits `k + 1` byte spans around `sep`, and
+`Span[u8].split_once` returns `(before, after)` around the first `sep`
+with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
+through `.span()` or at a `Span[u8]` parameter without copying.
+
+### Integer parsing
+
+```vero
+@derive(Copy, Clone, Equal, Debug)
+pub enum ParseIntError { Empty, InvalidDigit, Overflow }
+
+fn T.parse(s: Str) -> T ! ParseIntError
+fn T.parse_radix(s: Str, radix: int) -> T ! ParseIntError
+```
+
+Each built-in integer scalar type `T` (`int`, `uint`, `i8`, `i16`, `i32`,
+`i64`, `u8`, `u16`, `u32`, `u64`) provides `parse` (base 10) and
+`parse_radix`. `parse_radix` traps unless `2 <= radix <= 36` and accepts
+ASCII `'0'..'9'`, `'a'..'z'`, and `'A'..'Z'` with digit value strictly
+less than `radix`. Neither trims whitespace, accepts `_` separators, or
+strips `0x`/`0b`/`0o` prefixes; call `s.trim()` or `strip_prefix`
+explicitly. Empty input returns `Err(.Empty)`. An optional leading `+` is
+accepted for all integer types and an optional leading `-` is accepted for
+signed types only; a lone sign, `-` on an unsigned type, or any invalid
+byte returns `Err(.InvalidDigit)`. Any syntactically valid digit sequence
+outside `[T.min, T.max]` returns `Err(.Overflow)`, while `T.min` parses
+exactly for signed types without overflowing intermediate magnitude. Both
+functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
 
 ### Endian byte reads
 
@@ -667,6 +761,40 @@ close errors, including any flush error the close operation reports.
   by scope cancellation reports `IoError.Cancelled`. A completed operation
   keeps its ordinary outcome, and progress-reporting writes still report
   the exact accepted prefix.
+
+## `std.env`
+
+Hosted targets provide read-only, zero-allocation access to process
+command-line arguments. Freestanding targets omit `std.env`.
+
+```vero
+fn args() -> Args
+```
+
+`Args` is `Copy`, `Send`, and `Share`. It reads the host's immutable
+program-long `argv` storage, so returned `Str` and `Span[u8]` views carry
+static storage and need no loan on `Args`.
+
+```vero
+fn len(self) -> int
+fn is_empty(self) -> bool
+fn get(self, index: int) -> Option[Str] ! Utf8Error
+fn get_bytes(self, index: int) -> Option[Span[u8]]
+fn program(self) -> Option[Str] ! Utf8Error
+fn program_bytes(self) -> Option[Span[u8]]
+fn bytes(self) -> opaque Each[Span[u8]]
+```
+
+`len` counts user arguments excluding `argv[0]`. `get` and `get_bytes`
+index user arguments (`0 <= index < len()`); out-of-range indices return
+`Ok(None)` and `None`, respectively, without trapping. `get` validates the
+selected argument as UTF-8 in O(arg length) without copying and returns
+`Err(Utf8Error)` on invalid UTF-8. `program` and `program_bytes` inspect
+`argv[0]` when supplied by the host. `Args` implements
+`Each[Str, Utf8Error]` over user arguments (validating each argument in
+order and failing on the first invalid UTF-8), while `bytes` traverses raw
+user arguments without UTF-8 validation. All `Args` operations are
+non-suspending and allocate nothing.
 
 ## `std.sync`
 

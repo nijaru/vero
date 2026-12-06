@@ -3,9 +3,14 @@
 ## Lexical structure and layout
 
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
-underscores. The first character must be a letter or underscore. Keywords and
-primitive type spellings are reserved. `#` starts a comment through the end of
-the line. Braces delimit blocks. Indentation is formatting.
+underscores. The first character must be a letter or underscore. Reserved
+keywords and primitive type spellings cannot name ordinary identifiers.
+Contextual keywords (`from`, `accessor`, `yield`, and `requires`) carry
+special meaning only in their grammatical positions—for example, `from`
+introduces a return dependency clause after a function or method return
+type—and remain valid as parameter, field, binding, and method names
+everywhere else. `#` starts a comment through the end of the line. Braces
+delimit blocks. Indentation is formatting.
 
 Integer literals use decimal digits or a `0x`, `0b`, or `0o` prefix
 followed by hexadecimal, binary, or octal digits, respectively.
@@ -290,7 +295,7 @@ for access and dependency rules.
   `Pool`, `Id`, `Table`, `TableSpan`, `MutTableSpan`.
 - Sharing and synchronization: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`.
 - Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,
-  `SliceError`, `NumericError`, `AllocationError`.
+  `SliceError`, `NumericError`, `ParseIntError`, `AllocationError`.
 - Functions: `drop`, `replace`, `swap`, `assert`, `print`, `print_to`,
   `print_or_exit`, and the scalar helpers `min` and `max`.
 
