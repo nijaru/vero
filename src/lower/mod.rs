@@ -487,6 +487,7 @@ impl Specializer<'_> {
                 };
                 CheckedVariant {
                     name: v.name.clone(),
+                    from: v.from,
                     payload,
                 }
             })

@@ -260,7 +260,7 @@ enum Choice { Empty, Data(Record) }
 fn borrow(value: Choice) -> Span[u8] from value {
     match value {
         .Data(record) => record.bytes.span(),
-        .Empty => "".as_bytes(),
+        .Empty => "".bytes(),
     }
 }
 fn set_first(mut bytes: MutSpan[u8]) {
@@ -298,7 +298,7 @@ fn main() {
     assert(text.len() == 7 and not text.is_empty())
     assert(text.slice(0..2) == "é")
     assert((text.try_slice(1..2) catch _ => text.slice(7..)).is_empty())
-    assert(text.as_bytes()[0] == 195)
+    assert(text.bytes()[0] == 195)
     assert("a" < "b")
     var values: Array[u8, 4] = [5; 4]
     set_first(mut values)
@@ -620,7 +620,7 @@ fn main() -> void ! Empty {
         b"hello" => {},
         _ => assert(false),
     }
-    let slice: Span[u8] = "hi".as_bytes()
+    let slice: Span[u8] = "hi".bytes()
     match slice {
         b"hi" => {},
         _ => assert(false),

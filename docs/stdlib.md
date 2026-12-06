@@ -182,7 +182,30 @@ mutable place via an accessor, or return `Option[View] from self`
 when it produces a view. Growth or transfer that would invalidate a
 loan requires that loan to end.
 
+### Reordering
+
+`MutSpan[T]`, `List[T]`, and `Array[T, N]` provide:
+
+```vero
+fn reverse(mut self) -> void
+fn sort(mut self) -> void                              # Requires T: Order.
+fn sort_by(mut self, cmp: (T, T) -> Ordering) -> void
+```
+
+All three reorder initialized elements in place. `reverse` swaps elements
+in linear time. Both sorts are stable: elements that compare `.Equal`
+keep their relative order. They use constant extra storage and no heap
+allocation of their own; the current insertion sort takes O(n²) time in
+the worst case. `sort` uses `Order.cmp`; `sort_by` calls the scoped
+comparator with two read borrows whose backing cannot escape the call.
+Elements can be affine: reordering moves them without copying or dropping
+them. The receiver is exclusively borrowed for the operation.
+
 ### List and map constructors
+
+`List.from[T: Copy](items: Span[T]) -> List[T]` creates an independent list
+by copying elements in order. It takes linear time and traps on allocation
+refusal. A span or an array such as `List.from([1, 2, 3])` can supply the input.
 
 `List.of(a, b)` takes one item per argument and stores them in written
 order. `Map.of((k1, v1), (k2, v2))` takes one owned key-value pair per
@@ -226,6 +249,7 @@ accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
+accessor entry_or_insert(mut self, take key: K, take default: V) -> mut V
 fn remove(mut self, key: K) -> Option[V]
 fn keys(self) -> opaque Each[K] from self
 fn values(self) -> opaque Each[V] from self
@@ -238,6 +262,12 @@ fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 on the map until the body exits. `entry` yields the existing place
 exclusively and structural changes wait until the accessor resumes.
 Both accessors support affine and `Copy` values and skip the body on a miss.
+`entry_or_insert` hashes and looks up the key once. On a hit, it drops the
+incoming default and key, keeping the resident key and yielding the resident
+value exclusively. On a miss, it inserts the two incoming owners and yields
+the new value exclusively, trapping on allocation refusal. The yielding
+body uses `if let mut value = map.entry_or_insert(...)` and holds an
+exclusive loan on the map just as it does with `entry`.
 Insertion replaces an equal entry and destroys the displaced key and
 value. A failed growth attempt returns both unaccepted owners.
 `contains` tests for a hit. `remove` destroys the stored key and returns
@@ -417,7 +447,7 @@ fn push(mut self, take row: T) -> void
 fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
 fn swap_remove(mut self, index: int) -> T
 fn span(self) -> TableSpan[T] from self
-fn mut_span(mut self) -> MutTableSpan[T] from self
+fn span_mut(mut self) -> MutTableSpan[T] from self
 fn len(self) -> int
 ```
 
@@ -455,9 +485,10 @@ declaration order within each row.
 
 ## `std.text`
 
-`Text` owns immutable UTF-8 and provides `as_str() -> Str from self`.
-`Str` is a `Copy` view. Its `as_bytes() -> Span[u8] from self` is
-constant-time. `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
+`Text` owns immutable UTF-8 and provides `str() -> Str from self`.
+`Str` is a `Copy` view. `bytes() -> Span[u8] from self` is constant-time
+on `Str` and `Text`. `Text` and `TextBuilder` also lend a `Str`
+[automatically in read contexts](spec/02-ownership-and-borrowing.md#read-text-views). `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
 validates without copying. `Str.len() -> int` counts UTF-8 bytes and
 `Str.is_empty() -> bool` tests for zero bytes. Both are constant-time.
 
@@ -467,6 +498,7 @@ validates without copying. `Str.len() -> int` counts UTF-8 bytes and
 
 `Str.slice(range) -> Str from self` and
 `Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
+`Text` forwards both methods to its `Str` view without copying.
 For `Str`, `Span[T]`, and `MutSpan[T]`, `a..b` excludes `b`, `a..` ends at
 `len`, and `a..=b` requires `0 <= a <= b < len` before converting the
 end to `b + 1`. The resulting half-open bounds must satisfy
@@ -477,8 +509,8 @@ slices borrow from the source in constant time without allocating.
 
 ### Splitting, trimming, and predicates
 
-These zero-allocation view operations on `Str` preserve the source backing
-dependency and never copy UTF-8 bytes.
+These zero-allocation view operations on `Str` and `Text` preserve the
+source backing dependency and never copy UTF-8 bytes.
 
 ```vero
 fn trim(self) -> Str from self
@@ -490,7 +522,7 @@ fn strip_prefix(self, prefix: Str) -> Option[Str] from self
 fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
 fn lines(self) -> opaque Each[Str] from self
-fn split(self, sep: Str) -> opaque Each[Str] from self
+fn split(self, sep: Str) -> opaque Each[Str] from self, sep
 ```
 
 `trim` strips leading and trailing Unicode `White_Space` scalars;
@@ -547,6 +579,22 @@ outside `[T.min, T.max]` returns `Err(.Overflow)`, while `T.min` parses
 exactly for signed types without overflowing intermediate magnitude. Both
 functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
 
+### ASCII bytes and integer formatting
+
+`u8` provides `is_ascii_digit`, `is_ascii_whitespace`,
+`is_ascii_alphabetic`, and `is_ascii_alphanumeric`. These return `bool` and
+reject bytes outside ASCII. Whitespace uses the same set as `trim_ascii`.
+`to_ascii_lowercase` and `to_ascii_uppercase` return `u8`, changing only
+ASCII letters in the opposite case. All six operations take constant time
+and allocate nothing.
+
+Every built-in integer type provides `to_text_radix(self, radix: int) -> Text`.
+It formats exactly, including `i64.min` and `u64.max`. It uses lowercase
+`a` through `z` for digits above 9 and a `-` prefix for negative signed
+values. It writes no radix prefix or padding. It allocates an owned `Text`
+in time proportional to the digit count, and traps on allocation refusal
+or a radix outside `2..=36`.
+
 ### Endian byte reads
 
 `Span[u8]` provides these read-only methods. Each takes `offset: int`
@@ -582,7 +630,7 @@ fn new() -> TextBuilder
 fn with_capacity(n: int) -> TextBuilder
 fn push_str(mut self, s: Str) -> void
 fn try_push_str(mut self, s: Str) -> void ! AllocationError
-fn as_str(self) -> Str from self
+fn str(self) -> Str from self
 fn finish(take self) -> Text
 
 impl TextSink for TextBuilder {
@@ -596,7 +644,7 @@ for at least `n` bytes and traps on a negative capacity or allocation
 refusal. `push_str` traps on refusal. `try_push_str` and `write_str`
 leave the builder unchanged when the offered fragment cannot be appended.
 A fallible formatting operation can leave earlier fragments in place.
-`as_str` borrows the current contents. `finish` transfers the buffer in
+`str` borrows the current contents. `finish` transfers the buffer in
 O(1) without allocating.
 
 `text.try_build(f: (mut TextBuilder) -> void ! AllocationError) -> Text ! AllocationError`
@@ -624,19 +672,18 @@ flush.
 ### Printing
 
 ```vero
-fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
+fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
+fn try_print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
 fn print_to[W: Write, ...T: Display](mut w: W, values: ...T) -> void ! W.Error
-fn print_or_exit[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
 ```
 
-`print` writes to stdout and `print_to` streams through `w.write_all`.
-The separator and terminator default to a space and LF. `print` and
-`print_or_exit` expose these as named parameters.
-An empty pack writes just the terminator. Arguments are prepared in written
-order and rendered left to right through `Display`. The first sink failure
-ends rendering and preserves earlier accepted output. `print_or_exit`
-writes to stdout via `print` and traps on `IoError`, terminating immediately
-without unwinding, as `assert` does.
+`print` and `try_print` write to stdout, and `print_to` streams through
+`w.write_all`. The separator and terminator default to a space and LF.
+`print` and `try_print` expose these as named parameters. An empty pack
+writes just the terminator. Arguments are prepared in written order and
+rendered left to right through `Display`. The first sink failure ends
+rendering and preserves earlier accepted output. `try_print` returns the
+error; `print` traps on it, terminating immediately without unwinding.
 
 ## `std.io`
 
@@ -732,7 +779,8 @@ Durability requires a separate operation.
 It may read ahead from the underlying file and validates
 UTF-8 line content and omits line terminators. Each `Str` borrows the
 refill buffer for its visit only. A read or validation error ends
-traversal. A `for line in mut file.lines() { ... }` therefore returns
+traversal. Like other read failures, invalid UTF-8 in `File.lines()` reports
+`IoError.Read`. A `for line in mut file.lines() { ... }` therefore returns
 `void ! IoError` for explicit propagation or recovery. Unread buffered
 bytes remain with the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
@@ -746,10 +794,19 @@ performs best-effort OS close on any remaining handle without
 suspending. Call `file.close()?` when the caller needs to observe
 close errors, including any flush error the close operation reports.
 
-- `read_file(path, max_bytes)` returns owned `Bytes`. It rejects
-  invalid paths or negative limits before opening. Exactly the limit
-  is allowed, with at most one additional byte read to detect excess.
-  Failure drops partial storage and releases the file.
+```vero
+fn read_file(path: Str, max_bytes: int = 67108864) -> Bytes ! IoError
+fn read_text(path: Str, max_bytes: int = 67108864) -> Text ! IoError
+```
+
+Both read an entire file into owned storage with a default limit of 64 MiB.
+Pass the limit positionally or as `max_bytes: limit`. Invalid paths and
+negative limits are rejected before opening. Exactly the limit is allowed,
+with at most one additional byte read to detect excess (`IoError.TooLarge`).
+`read_text` validates the complete input as UTF-8 before returning `Text`
+without copying to another byte buffer. Invalid UTF-8 returns
+`IoError.InvalidUtf8`. Failure drops partial storage and releases the file.
+
 - `stdin()`, `stdout()`, and `stderr()` access process streams.
   Dropping these handles leaves the process streams open. Hosted
   standard output carries no pending Vero buffer for automatic exit

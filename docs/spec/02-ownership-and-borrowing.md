@@ -105,6 +105,15 @@ elements. The view carries the exact backing dependency of the explicit
 view, including through a dependent return. The ordinary lifetime rules
 still apply to temporary sources.
 
+### Read text views
+
+Where a read context expects `Str`, `Text` and `TextBuilder` can supply
+it without an explicit `.str()`. This borrows the same bytes as `.str()`,
+with the same backing dependency, and does not allocate, copy bytes, or
+retain the owner. It does not infer `Str` for an unconstrained type parameter
+or satisfy a `mut` or `take` argument. A view of a locally owned value
+cannot escape that owner, even through a dependent return.
+
 <a id="origins-elision-and-variance"></a>
 <a id="unified-first-class-references"></a>
 

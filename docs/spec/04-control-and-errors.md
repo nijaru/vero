@@ -165,12 +165,34 @@ explicit `take`. Extracted views retain their backing dependencies.
 On `Ok`, `?` yields the acquired success payload.
 On `Err`, it returns the acquired error payload from the enclosing
 function, closure, or test as an outer `Err`. The enclosing return type must
-resolve to `Result[U, E]` with the same `E`. On `Some`, `?` yields the
-acquired payload. On `None`, it returns `None` directly from the enclosing
+resolve to `Result[U, E]`. If the operand's error type is `E`, it
+propagates unchanged. On `Some`, `?` yields the acquired payload. On `None`, it returns `None` directly from the enclosing
 function or closure, whose return type must resolve to `Option[U]` (`U?`).
 Propagation uses the outermost wrapper and bypasses success wrapping.
-Conversion requires explicit code. For `T ! never`, `?` extracts `T`
-in any function, closure, or test because an error payload cannot exist.
+For `T ! never`, `?` extracts `T` in any function, closure, or test
+because an error payload cannot exist.
+
+An enum can opt into wrapping a different error type with `@from`:
+
+```vero
+enum ConfigError {
+    @from File(IoError),
+    @from Number(ParseIntError),
+    Empty,
+}
+```
+
+Only a tuple variant with exactly one unnamed field may carry `@from`.
+Two marked payload types in the same enum must not be equal after
+normalization in the enum's generic scope. When `F` differs from `E` and
+is not `never`, `?` can propagate `F` to a named enum `E` if exactly one
+marked variant's payload type, after substituting the enum arguments and
+normalizing, equals `F`. The error payload moves into that variant before
+exit cleanup. Wrapping takes constant time, allocates nothing, and cannot
+trap or suspend. The checker selects it once in the generic definition;
+it never looks for a conversion on an abstract error parameter, and it
+rejects ambiguous matches after substitution. This is not a general
+conversion rule: `fail`, `return`, and `catch` do not apply it.
 
 `expr catch pat => handler` evaluates its result operand once. On `Ok` it
 yields the acquired success payload. On `Err` it cleans up abandoned operand

@@ -69,6 +69,7 @@ impl Checker<'_> {
             Cancelled,
             InvalidPath,
             Close,
+            InvalidUtf8,
         ];
         self.checked.enums.push(CheckedEnum {
             name: "IoError".into(),
@@ -87,6 +88,7 @@ impl Checker<'_> {
                 .map(|(index, tag)| {
                     assert_eq!(index, tag as usize);
                     CheckedVariant {
+                        from: false,
                         name: format!("{tag:?}"),
                         payload: VariantPayload::Unit,
                     }
@@ -166,10 +168,12 @@ impl Checker<'_> {
             generics: binder("E", vec![]),
             variants: vec![
                 CheckedVariant {
+                    from: false,
                     name: "NoProgress".into(),
                     payload: VariantPayload::Unit,
                 },
                 CheckedVariant {
+                    from: false,
                     name: "Write".into(),
                     payload: VariantPayload::Tuple(vec![Type::Param(0)]),
                 },

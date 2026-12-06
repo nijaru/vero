@@ -87,6 +87,9 @@ pub struct Builtins {
     pub utf8_error: EnumId,
     pub parse_int_error: EnumId,
     pub read_file: FnId,
+    pub read_text: FnId,
+    pub text_view: FnId,
+    pub builder_view: FnId,
     pub env_args: FnId,
     pub set_struct: StructId,
     pub display_trait: TraitId,
@@ -275,6 +278,7 @@ pub struct CheckedEnum {
 #[derive(Clone, Debug)]
 pub struct CheckedVariant {
     pub name: String,
+    pub from: bool,
     pub payload: VariantPayload,
 }
 
@@ -822,6 +826,7 @@ pub enum IoErrorTag {
     Cancelled,
     InvalidPath,
     Close,
+    InvalidUtf8,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -969,9 +974,11 @@ pub enum SetOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextOp {
     ReadFile,
+    ReadText,
+    FormatRadix,
     Validate,
     From,
-    AsStr,
+    StrView,
     Retain,
     Release,
     Compact,
@@ -1029,6 +1036,8 @@ pub enum BuiltinOp {
         visit: Option<FnId>,
     },
     SequenceContains(Option<FnId>),
+    SequenceReorder(ReorderOp),
+    Ascii(AsciiOp),
     ParseInt,
     Interpolate(Vec<FnId>),
     Arena(ArenaOp),
@@ -1061,7 +1070,7 @@ pub enum BuiltinOp {
         fallible: bool,
     },
     SplitAt,
-    AsBytes,
+    BytesView,
     ReadEndian {
         width: u8,
         little: bool,
@@ -1144,6 +1153,7 @@ pub enum ArenaOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ListOp {
     New,
+    From,
     Push,
     TryPush,
     Pop,
@@ -1157,7 +1167,7 @@ pub enum TableOp {
     TryPush,
     SwapRemove,
     Span,
-    MutSpan,
+    SpanMut,
     SplitAt,
 }
 
@@ -1169,9 +1179,27 @@ pub enum MapOp {
     Contains,
     Get,
     Project,
+    EntryOrInsert,
     Insert,
     TryInsert,
     Remove,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum ReorderOp {
+    Reverse,
+    Sort(Option<FnId>),
+    SortBy(Option<FnId>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum AsciiOp {
+    Digit,
+    Whitespace,
+    Alphabetic,
+    Alphanumeric,
+    Lowercase,
+    Uppercase,
 }
 
 #[derive(Clone, Copy, Debug)]

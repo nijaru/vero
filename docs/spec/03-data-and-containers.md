@@ -169,12 +169,12 @@ fn advance(mut p: MutTableSpan[Particle], dt: f32) {
 fn example() {
     var particles = Table[Particle].new()
     particles.push(Particle { x: 0.0, vx: 2.0 })
-    var rows = particles.mut_span()
+    var rows = particles.span_mut()
     advance(mut rows, 0.5)
 }
 ```
 
-`p.span()` returns a `TableSpan[T]` for reading and `p.mut_span()`
+`p.span()` returns a `TableSpan[T]` for reading and `p.span_mut()`
 returns an exclusive `MutTableSpan[T]`. Field projections such as
 `p.x` and `p.vx` lend the corresponding columns within the selected
 range and carry table loans. Distinct columns are known disjoint.

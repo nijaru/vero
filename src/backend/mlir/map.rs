@@ -65,7 +65,7 @@ impl<'p> Function<'_, 'p> {
         let slots = self.map_slots(key, value);
         let table = self.map_table(&map);
         let dispatch = dispatch.expect("specialized Map key operations");
-        let inserting = matches!(op, Insert | TryInsert);
+        let inserting = matches!(op, Insert | TryInsert | EntryOrInsert);
         let (lookup, incoming) = if inserting {
             // The ABI owns these arguments. Move out of the intrinsic's local
             // flags before storing or returning them (no cleanup on a trap).
@@ -120,6 +120,29 @@ impl<'p> Function<'_, 'p> {
                     })
                 },
             ),
+            EntryOrInsert => {
+                let (k, v) = incoming.unwrap();
+                self.choose(
+                    &hit,
+                    PTR,
+                    |this| {
+                        this.drop_value(&v, value);
+                        this.drop_ptr(&lookup, key);
+                        Some(this.map_slot_field(&probe.hit, &slots, VALUE))
+                    },
+                    |this| {
+                        let slot =
+                            this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant);
+                        let allocated = this.icmp("ne", &slot, &null);
+                        this.require(&allocated, span, "Map allocation refused");
+                        let field = this.map_write_entry(&slot, &slots, &hash, &k, &v);
+                        let one = this.int("i64", 1);
+                        let new_len = this.op("add", &len, &one);
+                        this.store(&len_ptr, &new_len);
+                        Some(field)
+                    },
+                )
+            }
             Insert | TryInsert => {
                 let (k, v) = incoming.unwrap();
                 let slot = self.choose(
@@ -129,19 +152,7 @@ impl<'p> Function<'_, 'p> {
                         this.map_drop_entry(&probe.hit, &slots, key, value);
                         Some(probe.hit)
                     },
-                    |this| {
-                        // Keep at least half of the table available. Tombstones
-                        // don't count as live entries and can be reused in place.
-                        let one = this.int("i64", 1);
-                        let half = this.op("lshr", &table.cap, &one);
-                        let full = this.icmp("uge", &len, &half);
-                        this.choose(
-                            &full,
-                            PTR,
-                            |this| Some(this.map_grow(&map, &table, &slots, &hash)),
-                            |_| Some(probe.vacant),
-                        )
-                    },
+                    |this| Some(this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant)),
                 )?;
                 let null = self.zero(PTR);
                 let accepted = self.icmp("ne", &slot, &null);
@@ -149,13 +160,7 @@ impl<'p> Function<'_, 'p> {
                     self.require(&accepted, span, "Map allocation refused");
                 }
                 let insert = |this: &mut Self| {
-                    let hash_ptr = this.map_slot_field(&slot, &slots, HASH);
-                    let key_ptr = this.map_slot_field(&slot, &slots, KEY);
-                    let val_ptr = this.map_slot_field(&slot, &slots, VALUE);
-                    this.store(&hash_ptr, &hash);
-                    this.store(&key_ptr, &k);
-                    this.store(&val_ptr, &v);
-                    this.map_set_state(&slot, &slots, OCCUPIED);
+                    this.map_write_entry(&slot, &slots, &hash, &k, &v);
                     let zero = this.int("i64", 0);
                     let one = this.int("i64", 1);
                     let increment = this.select(&hit, &zero, &one);
@@ -200,6 +205,47 @@ impl<'p> Function<'_, 'p> {
             }
             New | Len => unreachable!(),
         }
+    }
+
+    fn map_vacant(
+        &mut self,
+        map: &Value,
+        table: &Table,
+        slots: &layout::Layout,
+        hash: &Value,
+        len: &Value,
+        vacant: &Value,
+    ) -> Value {
+        // Keep at least half of the table available. Tombstones don't count
+        // as live entries and can be reused in place.
+        let one = self.int("i64", 1);
+        let half = self.op("lshr", &table.cap, &one);
+        let full = self.icmp("uge", len, &half);
+        self.choose(
+            &full,
+            PTR,
+            |this| Some(this.map_grow(map, table, slots, hash)),
+            |_| Some(vacant.clone()),
+        )
+        .unwrap()
+    }
+
+    fn map_write_entry(
+        &mut self,
+        slot: &Value,
+        slots: &layout::Layout,
+        hash: &Value,
+        key: &Value,
+        value: &Value,
+    ) -> Value {
+        let hash_ptr = self.map_slot_field(slot, slots, HASH);
+        let key_ptr = self.map_slot_field(slot, slots, KEY);
+        let value_ptr = self.map_slot_field(slot, slots, VALUE);
+        self.store(&hash_ptr, hash);
+        self.store(&key_ptr, key);
+        self.store(&value_ptr, value);
+        self.map_set_state(slot, slots, OCCUPIED);
+        value_ptr
     }
 
     pub(super) fn map_slots(&self, key: &Type, value: &Type) -> layout::Layout {

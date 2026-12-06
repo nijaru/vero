@@ -43,7 +43,7 @@ impl<'p> Function<'_, 'p> {
         let fields = layout::row_fields(self.module.program, row);
         let columns = self.table_columns(&table, &ir, *kind, fields);
         match op {
-            Span | MutSpan => Some(self.table_view(
+            Span | SpanMut => Some(self.table_view(
                 &self.ty(ty),
                 &len,
                 columns.iter().map(|col| col.data.clone()),

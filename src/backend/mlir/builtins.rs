@@ -84,6 +84,11 @@ impl<'p> Function<'_, 'p> {
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
+            SequenceReorder(op) => return self.sequence_reorder(*op, args),
+            Ascii(op) => {
+                let byte = self.expr(receiver)?;
+                self.ascii(*op, &byte)
+            }
             SequenceContains(equal) => {
                 return self.sequence_contains(receiver, argument(), equal.unwrap());
             }
@@ -128,7 +133,7 @@ impl<'p> Function<'_, 'p> {
                     len
                 }
             }
-            Span | SpanMut | AsBytes => self.sequence(receiver)?,
+            Span | SpanMut | BytesView => self.sequence(receiver)?,
             Convert { target, fallible } => {
                 let value = self.expr(receiver)?;
                 let wide = self.extend(&value, "i128", numeric::signed(&receiver.ty));

@@ -1,6 +1,64 @@
 use super::*;
 
 impl Body<'_, '_> {
+    pub(super) fn coerce_expr(
+        &mut self,
+        mut value: CheckedExpr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        if expected.is_some_and(|ty| self.normalize(ty) == Type::Str) {
+            value = self.borrow_str(value);
+        }
+        self.expect(value.span, &value.ty, expected)?;
+        Ok(value)
+    }
+
+    fn borrow_str(&mut self, value: CheckedExpr) -> CheckedExpr {
+        let b = self.program().builtins;
+        let function = match self.normalize(&value.ty) {
+            Type::Text => b.text_view,
+            Type::TextBuilder => b.builder_view,
+            _ => return value,
+        };
+        self.node(
+            value.span,
+            Type::Str,
+            C::Call(
+                CallTarget::Function(function, vec![]),
+                vec![CheckedArgument {
+                    parameter: 0,
+                    acquisition: Acquisition::Read,
+                    value,
+                }],
+            ),
+        )
+    }
+
+    pub(super) fn forward_text_method(&mut self, value: CheckedExpr, name: &str) -> CheckedExpr {
+        if self.normalize(&value.ty) == Type::Text
+            && matches!(
+                name,
+                "lines"
+                    | "split"
+                    | "split_once"
+                    | "trim"
+                    | "trim_ascii"
+                    | "starts_with"
+                    | "ends_with"
+                    | "contains"
+                    | "strip_prefix"
+                    | "strip_suffix"
+                    | "slice"
+                    | "try_slice"
+                    | "bytes"
+            )
+        {
+            self.borrow_str(value)
+        } else {
+            value
+        }
+    }
+
     pub(super) fn parse_integer(
         &mut self,
         target: Type,
@@ -69,7 +127,7 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<(Type, C)> {
         let b = self.program().builtins;
-        let trap = name == "print_or_exit";
+        let trap = name == "print";
         let to = name == "print_to";
         let mut values = Vec::new();
         let error = if to {

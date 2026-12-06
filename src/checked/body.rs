@@ -24,6 +24,10 @@ mod numeric;
 mod pattern;
 #[path = "body/place.rs"]
 mod place;
+#[path = "body/propagate.rs"]
+mod propagate;
+#[path = "body/reorder.rs"]
+mod reorder;
 #[path = "check/scope.rs"]
 pub(super) mod scope;
 #[path = "body/simd.rs"]

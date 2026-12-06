@@ -61,7 +61,7 @@ fn main() -> ! compute.Error {
     var particles = Table[Particle].new()
     particles.push(Particle { x: 0.0, vx: 2.0 })
     particles.push(Particle { x: 1.0, vx: 4.0 })
-    var rows = particles.mut_span()
+    var rows = particles.span_mut()
     for i in 0..rows.len() {
         rows.x[i] += rows.vx[i] * 0.5
     }

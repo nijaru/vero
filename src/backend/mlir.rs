@@ -21,6 +21,7 @@ mod numeric;
 mod pattern;
 mod place;
 mod pool;
+mod reorder;
 mod scope;
 mod set;
 mod simd;

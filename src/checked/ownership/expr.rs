@@ -394,11 +394,11 @@ impl Builder<'_> {
                                             | BuiltinOp::SpanMut
                                             | BuiltinOp::Slice { .. }
                                             | BuiltinOp::SplitAt
-                                            | BuiltinOp::AsBytes
+                                            | BuiltinOp::BytesView
                                             | BuiltinOp::Raw(RawOp::FromRawParts)
                                             | BuiltinOp::Get
                                             | BuiltinOp::Table(
-                                                TableOp::Span | TableOp::MutSpan | TableOp::SplitAt
+                                                TableOp::Span | TableOp::SpanMut | TableOp::SplitAt
                                             )
                                     )
                             }
@@ -811,7 +811,15 @@ impl Builder<'_> {
 
     fn mutate_arguments(&mut self, args: &[CheckedArgument], function: Option<FnId>) {
         for arg in args {
-            if arg.acquisition == Acquisition::Mut
+            // A writable view can move an array's dependencies between
+            // indices. Widen at acquisition, before the span can cross an
+            // interface or be stored in a view aggregate.
+            if arg.acquisition == Acquisition::MutSpan
+                && matches!(arg.value.ty, Type::Array { .. })
+                && let Some(place) = self.places.get(&arg.value.id).cloned()
+            {
+                self.writeback(place, &arg.value.ty, &[]);
+            } else if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))

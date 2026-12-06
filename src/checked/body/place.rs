@@ -266,7 +266,6 @@ impl Body<'_, '_> {
         span: Span,
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
-        self.expect(span, &ty, expected)?;
         // A PoolView field is reached through the view's pointer, not a
         // subplace of its local descriptor.
         let indirect = matches!(base.ty, Type::Pool(PoolKind::PoolView, _));
@@ -283,7 +282,7 @@ impl Body<'_, '_> {
             }
             base => C::Project(Box::new(base), projection),
         };
-        Ok(self.node(span, ty, kind))
+        self.finish_expr(span, ty, kind, expected)
     }
 
     pub(super) fn writable(&self, place: &CheckedPlace) -> Result<()> {

@@ -32,7 +32,7 @@ fn run_flow() -> void ! FlowError {
         }) catch _ => fail .Admission
 
         let val = "Zürich"
-        let checksum = crc32(val.as_bytes())
+        let checksum = crc32(val.bytes())
         cmd_tx.send(.Put {
             key: Text.from("city"),
             val: Text.from(val),
@@ -42,7 +42,7 @@ fn run_flow() -> void ! FlowError {
         cmd_tx.send(.Put {
             key: Text.from("city"),
             val: Text.from(bad_val),
-            checksum: crc32(bad_val.as_bytes()) ^ 1,
+            checksum: crc32(bad_val.bytes()) ^ 1,
         }) catch e => fail .Send(take e)
         cmd_tx.send(.Get { key: Text.from("city") }) catch e => fail .Send(take e)
         cmd_tx.send(.Get { key: Text.from("missing") }) catch e => fail .Send(take e)
@@ -66,7 +66,7 @@ fn run_flow() -> void ! FlowError {
         }
 
         worker.join()
-        assert(count == 1 and value.as_str() == val)
+        assert(count == 1 and value.str() == val)
     }
 }
 
@@ -94,7 +94,7 @@ test "deadline_cancels_blocked_send" -> void ! FlowError {
         let .Put { key, val, checksum } = take returned else {
             fail .ExpectedCancelledCommand
         }
-        assert(key.as_str() == "city" and val.as_str() == "Zürich" and checksum == 42)
+        assert(key.str() == "city" and val.str() == "Zürich" and checksum == 42)
     }
 
     let Some(.Stop) = rx.recv() catch e => fail .Receive(e)

@@ -57,11 +57,11 @@ fn main() -> ! IoError {
     var file = File.create("output.txt")?
     var buf: Array[u8, 2] = [0, 99]
     let .Err(.Read) = file.read_into(mut buf) else { assert(false); return }
-    file.write_all("abc".as_bytes())?
+    file.write_all("abc".bytes())?
     flush_output(mut file)?
     file.close()?
     file.close()?
-    let .Err(.Write) = file.write_all("!".as_bytes()) else { assert(false); return }
+    let .Err(.Write) = file.write_all("!".bytes()) else { assert(false); return }
     let .Err(.Write) = file.flush() else { assert(false); return }
     let .Err(.Read) = file.read_into(mut buf) else { assert(false); return }
     let .Err(.Read) = (for _ in mut file.lines() { assert(false) }) else { assert(false); return }
@@ -70,7 +70,7 @@ fn main() -> ! IoError {
     drop(take file)  # Must not close input even if the OS reused the descriptor.
     var empty: Array[u8, 0] = []
     assert(input.read_into(mut empty)? == 0)
-    let .Err(.Write) = input.write_all("!".as_bytes()) else { assert(false); return }
+    let .Err(.Write) = input.write_all("!".bytes()) else { assert(false); return }
     let .Err(.Write) = input.flush() else { assert(false); return }
     assert(input.read_into(mut buf)? == 2 and buf[0] == b'a' and buf[1] == b'b')
     assert(input.read_into(mut buf)? == 1 and buf[0] == b'c' and buf[1] == b'b')
@@ -268,9 +268,9 @@ impl ProgressWrite for Sink {
 }
 
 fn exercise() -> ! (ProgressError[SinkError], int) {
-    let data = "DONE".as_bytes()
+    let data = "DONE".bytes()
     var sink = Sink { mode: 0, calls: 0 }
-    assert(write_all_progress(mut sink, "".as_bytes())? == 0 and sink.calls == 0)
+    assert(write_all_progress(mut sink, "".bytes())? == 0 and sink.calls == 0)
     assert(write_all_progress(mut sink, data)? == 4 and sink.calls == 2)
     var stall = Sink { mode: 1, calls: 0 }
     let .Err((.NoProgress, 2)) = write_all_progress(mut stall, data) else { assert(false); return }
@@ -321,7 +321,7 @@ fn exact_write_progress_and_invalid_counts() {
         }
         fn main() {
             var sink = Sink {}
-            let _ = write_all_progress(mut sink, "X".as_bytes())
+            let _ = write_all_progress(mut sink, "X".bytes())
         }
     "#;
     for (count, outcome) in [("-1", "Ok(())"), ("2", "Err(.Write)")] {

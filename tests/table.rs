@@ -37,7 +37,7 @@ fn physics() {
     var particles: Particles[Particle] = Table.new()
     particles.push(Particle { x: 0.0, vx: 2.0 })
     particles.push(row: Particle { x: 1.0, vx: 4.0 })
-    var rows = particles.mut_span()
+    var rows = particles.span_mut()
     advance(mut rows)
     let x = rows.x
     let vx = rows.vx
@@ -46,7 +46,7 @@ fn physics() {
     particles.push(Particle { x: 6.0, vx: 8.0 })
     assert(v == 1.0)
 
-    var rows = particles.mut_span()
+    var rows = particles.span_mut()
     blend(mut rows.x, rows.vx)
     var (left, right) = rows.split_at(mid: 1)
     together(mut left, mut right)
@@ -71,7 +71,7 @@ fn increment[T](mut rows: MutTableSpan[Tagged[T]]) {
 fn generic_row() {
     var t: Table[Tagged[f32]] = Table.new()
     t.push(Tagged[f32] { value: 41 })
-    var rows = t.mut_span()
+    var rows = t.span_mut()
     increment(mut rows)
     assert(t.value[0] == 42)
 }
@@ -141,9 +141,9 @@ fn checker_rejects_invalid_table_rows_and_incompatible_loans() {
     let table =
         "var particles = Table[Particle].new()\nparticles.push(Particle { x: 1.0, vx: 2.0 })\n";
     for (source, message) in [
-        (format!("fn main() {{\n{table}var rows = particles.mut_span()\nlet velocities = rows.vx\nparticles.push(Particle {{ x: 0.0, vx: 0.0 }})\nassert(velocities[0] == 2.0)\n}}"), "conflicts with a live loan"),
-        (format!("fn main() {{\n{table}var rows = particles.mut_span()\nuse_columns(mut rows.x, rows.x)\n}}"), "conflicts with a live loan"),
-        (format!("fn main() {{\n{table}var rows = particles.mut_span()\nvar x: MutSpan[f32] = rows.x\nlet v = rows.x\nx[0] += v[0]\n}}"), "conflicts with a live loan"),
+        (format!("fn main() {{\n{table}var rows = particles.span_mut()\nlet velocities = rows.vx\nparticles.push(Particle {{ x: 0.0, vx: 0.0 }})\nassert(velocities[0] == 2.0)\n}}"), "conflicts with a live loan"),
+        (format!("fn main() {{\n{table}var rows = particles.span_mut()\nuse_columns(mut rows.x, rows.x)\n}}"), "conflicts with a live loan"),
+        (format!("fn main() {{\n{table}var rows = particles.span_mut()\nvar x: MutSpan[f32] = rows.x\nlet v = rows.x\nx[0] += v[0]\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = particles.span()\nrows.x[0] = 3.0\n}}"), "cannot mutate an immutable place"),
         ("struct Custom {}\nimpl Drop for Custom { fn drop(mut self) {} }\nstruct Holder { table: Table[Custom] }".into(), "cannot have custom Drop"),
         ("view struct View { x: Span[int] }\nfn nope(t: TableSpan[View]) {}".into(), "cannot carry dependent views"),
@@ -185,7 +185,7 @@ fn invalid_table_indices_trap() {
         }
         test "past end split" {
             var t = Table[Row].new()
-            var rows = t.mut_span()
+            var rows = t.span_mut()
             let _ = rows.split_at(1)
         }
     "#,

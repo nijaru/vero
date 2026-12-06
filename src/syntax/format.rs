@@ -231,6 +231,11 @@ impl<'a> Layout<'a> {
                     self.vertical(decl.span, Group::Items, true);
                     for variant in variants {
                         self.hint(variant.span.start).lines = 1;
+                        if variant.from {
+                            let attr = self.tokens[&variant.span.start].next.unwrap();
+                            let name = self.tokens[&attr].next.unwrap();
+                            self.hint(name).join = true;
+                        }
                         match &variant.payload {
                             VariantPayload::Tuple(types) => types.iter().for_each(|ty| self.ty(ty)),
                             VariantPayload::Record(fields) => self.fields(fields, false),

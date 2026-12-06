@@ -64,8 +64,7 @@ impl Body<'_, '_> {
                 self.argument(&arg.value, index, *intent, Some(ty))
             })
             .collect::<Result<_>>()?;
-        self.expect(span, &signature.result, expected)?;
-        Ok(self.node(
+        self.finish_expr(
             span,
             signature.result.clone(),
             C::Call(
@@ -77,7 +76,8 @@ impl Body<'_, '_> {
                 },
                 args,
             ),
-        ))
+            expected,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

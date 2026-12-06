@@ -856,7 +856,7 @@ fn deliver_via_some(mut sink: some ProgressWrite, data: Span[u8]) -> bool {
 
 fn main() -> ! RunError {
     # 1. Real streaming-processor short-write + interrupt retry
-    let report = "DONE".as_bytes()
+    let report = "DONE".bytes()
     var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
     deliver(mut sink, report) catch _ => fail .Delivery
     assert(sink.used == report.len())
@@ -865,7 +865,7 @@ fn main() -> ! RunError {
     }
 
     # 2. Writing to a full sink reports .Sink(.Full)
-    match deliver(mut sink, "X".as_bytes()) {
+    match deliver(mut sink, "X".bytes()) {
         Ok(()) => assert(false),
         Err(.Sink(.Full)) => {},
         Err(_) => assert(false),
@@ -873,7 +873,7 @@ fn main() -> ! RunError {
 
     # 3. Zero-progress sink reports .NoProgress
     var stall = StallSink {}
-    match deliver(mut stall, "AB".as_bytes()) {
+    match deliver(mut stall, "AB".bytes()) {
         Ok(()) => assert(false),
         Err(.NoProgress) => {},
         Err(_) => assert(false),
@@ -881,7 +881,7 @@ fn main() -> ! RunError {
 
     # 4. Second interrupt after retry reports .Sink(.Interrupted)
     var flaky = AlwaysInterruptSink { bytes: [0, 0, 0, 0], used: 0 }
-    match deliver(mut flaky, "ABC".as_bytes()) {
+    match deliver(mut flaky, "ABC".bytes()) {
         Ok(()) => assert(false),
         Err(.Sink(.Interrupted)) => assert(flaky.used == 2),
         Err(_) => assert(false),
@@ -889,15 +889,15 @@ fn main() -> ! RunError {
 
     # 5. Default trait method ProgressWrite.write_progress works natively
     var sink2 = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
-    let written = sink2.write_progress("OK".as_bytes()) catch _ => fail .Delivery
+    let written = sink2.write_progress("OK".bytes()) catch _ => fail .Delivery
     assert(written == 2)
     assert(sink2.bytes[0] == b'O' and sink2.bytes[1] == b'K')
 
     # 6. Inline some ProgressWrite bounded parameter works natively across types
     var sink3 = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
-    assert(deliver_via_some(mut sink3, "HI".as_bytes()))
+    assert(deliver_via_some(mut sink3, "HI".bytes()))
     assert(sink3.used == 2)
-    assert(not deliver_via_some(mut stall, "HI".as_bytes()))
+    assert(not deliver_via_some(mut stall, "HI".bytes()))
 }
 "#,
     );

@@ -100,6 +100,7 @@ impl Checker<'_> {
             is_order: false,
             generics: GenericParams::default(),
             variants: vec![CheckedVariant {
+                from: false,
                 name: "Refused".into(),
                 payload: VariantPayload::Unit,
             }],
@@ -120,25 +121,21 @@ impl Checker<'_> {
         let option = Type::Option(Box::new(value.clone()));
         let make =
             |name: &str, op, access: Option<ParamIntent>, ret, error: Option<Type>, project| {
+                let takes_entry = matches!(op, Insert | TryInsert | EntryOrInsert);
                 let params = access
                     .map(|intent| param(0, "self", intent, receiver.clone()))
                     .into_iter()
                     .chain((!matches!(op, New | Len)).then(|| {
-                        param(
-                            1,
-                            "key",
-                            if matches!(op, Insert | TryInsert) {
-                                Take
-                            } else {
-                                Read
-                            },
-                            key.clone(),
-                        )
+                        param(1, "key", if takes_entry { Take } else { Read }, key.clone())
                     }))
-                    .chain(
-                        matches!(op, Insert | TryInsert)
-                            .then(|| param(2, "value", Take, value.clone())),
-                    )
+                    .chain(takes_entry.then(|| {
+                        let name = if op == EntryOrInsert {
+                            "default"
+                        } else {
+                            "value"
+                        };
+                        param(2, name, Take, value.clone())
+                    }))
                     .collect::<Vec<_>>();
                 let call_ty = if project {
                     Type::CaptureAddress
@@ -156,6 +153,14 @@ impl Checker<'_> {
             make("get", Get, Some(Read), option.clone(), None, false),
             make("inspect", Project, Some(Read), Type::Void, None, true),
             make("entry", Project, Some(Mut), Type::Void, None, true),
+            make(
+                "entry_or_insert",
+                EntryOrInsert,
+                Some(Mut),
+                Type::Void,
+                None,
+                true,
+            ),
             make("insert", Insert, Some(Mut), Type::Void, None, false),
             make(
                 "try_insert",

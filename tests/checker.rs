@@ -432,7 +432,7 @@ fn main() {
     let _ = header(bytes) catch _ => (0, 0, 0)
     let text = label.slice(0..)
     assert((not false) == ready)
-    assert(text.as_bytes().len() == 2)
+    assert(text.bytes().len() == 2)
     let prefix = bytes.span().try_slice(0..=2) catch _ => return
     let byte = prefix.get(0) ?? return
     let _ = int.from(byte)

@@ -288,12 +288,12 @@ impl Body<'_, '_> {
                             // 2. Built-in method on built-in sequence/str/etc.
                             // 3. In-scope trait / declared bound method
                             let base = self.expr(base, None)?;
+                            let base = self.forward_text_method(base, name);
                             let recv_ty = self.normalize(&base.ty);
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
                                 let (ty, kind) =
                                     self.dyn_method(base, name, explicit_presence, args, span)?;
-                                self.expect(span, &ty, expected)?;
-                                return Ok(self.node(span, ty, kind));
+                                return self.finish_expr(span, ty, kind, expected);
                             }
                             let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
                                 && !self.has_box_trait_method(&base.ty, name, span)
@@ -377,7 +377,7 @@ impl Body<'_, '_> {
                     }
                     E::Name(name)
                         if binding.is_none()
-                            && matches!(name.as_str(), "print" | "print_or_exit" | "print_to") =>
+                            && matches!(name.as_str(), "print" | "try_print" | "print_to") =>
                     {
                         self.print_arguments(name, args, span)?
                     }
@@ -407,7 +407,6 @@ impl Body<'_, '_> {
                 }
             }
         };
-        self.expect(span, &ty, expected)?;
         if let C::Call(CallTarget::Function(..) | CallTarget::TraitMethod { .. }, args) = &kind {
             self.checker.check_view_storage(&ty, &self.env, span)?;
             for arg in args {
@@ -415,7 +414,7 @@ impl Body<'_, '_> {
                     .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
             }
         }
-        Ok(self.node(span, ty, kind))
+        self.finish_expr(span, ty, kind, expected)
     }
 
     fn function_call(
@@ -948,7 +947,11 @@ impl Body<'_, '_> {
         };
         let hint = if view {
             array.as_ref()
-        } else if box_target.is_some() || dyn_target.is_some() {
+        } else if box_target.is_some()
+            || dyn_target.is_some()
+            || (intent != ParamIntent::Read
+                && expected.is_some_and(|ty| self.normalize(ty) == Type::Str))
+        {
             None
         } else {
             expected

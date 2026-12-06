@@ -3,6 +3,17 @@ use super::{call::argument_intent, place::is_fallible_traversal};
 use crate::syntax::lexer::Literal;
 
 impl Body<'_, '_> {
+    pub(super) fn finish_expr(
+        &mut self,
+        span: Span,
+        ty: Type,
+        kind: C,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let value = self.node(span, ty, kind);
+        self.coerce_expr(value, expected)
+    }
+
     pub(super) fn value(
         &mut self,
         expr: &ast::Expr,
@@ -287,7 +298,9 @@ impl Body<'_, '_> {
             }
             E::Unary("mut", inner) => return self.exclusive_column(inner, expected, span),
             E::Unary("take", inner) => {
-                let e = self.expr(inner, expected)?;
+                let hint = expected.filter(|ty| self.normalize(ty) != Type::Str);
+                let e = self.expr(inner, hint)?;
+                self.expect(span, &e.ty, expected)?;
                 let mut e = self.own(e)?;
                 e.span = span;
                 return Ok(e);
@@ -378,50 +391,7 @@ impl Body<'_, '_> {
                     },
                 )
             }
-            E::Propagate(inner) => {
-                self.ensure_transfer(span)?;
-                let value = self.sum_value(inner, None)?;
-                let norm_ret = self.normalize(&self.ret);
-                let norm_err = self.err.as_ref().map(|e| self.normalize(e));
-                let (ty, failure) = match self.normalize(&value.ty) {
-                    Type::Result { ok, err } if *err == Type::Never => (*ok, None),
-                    Type::Result { ok, err } if norm_err.as_ref() == Some(&*err) => {
-                        (*ok, Some(Exit::Fail))
-                    }
-                    Type::Result { ok, err }
-                        if self.err.is_none()
-                            && matches!(&norm_ret, Type::Result { err: target, .. } if *target == err) =>
-                    {
-                        (*ok, Some(Exit::ReturnErr))
-                    }
-                    Type::Option(elem)
-                        if self.err.is_none() && matches!(norm_ret, Type::Option(_)) =>
-                    {
-                        (*elem, Some(Exit::ReturnNone))
-                    }
-                    _ => {
-                        return Err(invalid(
-                            span,
-                            "? requires an enclosing compatible Result or Option return",
-                        ));
-                    }
-                };
-                if let Some(exit) = failure
-                    && self.visit.is_some()
-                {
-                    let result = self.visit_propagation(span, ty, value, exit)?;
-                    self.expect(span, &result.ty, expected)?;
-                    return Ok(result);
-                }
-                (
-                    ty,
-                    C::Propagate {
-                        value: Box::new(value),
-                        failure,
-                        cleanup: Vec::new(),
-                    },
-                )
-            }
+            E::Propagate(inner) => return self.propagate(inner, expected, span),
             E::Catch { value, handler } => {
                 let value = self.pattern_value(value, None, true)?;
                 let Type::Result { ok, err } = self.normalize(&value.ty) else {
@@ -602,12 +572,11 @@ impl Body<'_, '_> {
             }
             _ => return Err(unsupported(span, "expression")),
         };
-        self.expect(span, &ty, expected)?;
         let resolved = self.node(span, ty, kind);
         if matches!(expr.kind, E::Unsafe(_)) {
             self.checker.checked.unsafe_blocks.insert(resolved.id);
         }
-        Ok(resolved)
+        self.coerce_expr(resolved, expected)
     }
 
     fn build_binary(
@@ -820,8 +789,7 @@ impl Body<'_, '_> {
                 let (ty, value) = self.checker.constant(decl)?;
                 (ty, C::Literal(value))
             };
-            self.expect(expr.span, &ty, expected)?;
-            return Ok(self.node(expr.span, ty, kind));
+            return self.finish_expr(expr.span, ty, kind, expected);
         }
         if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
             self.checker.prepare_const_header(id)?;

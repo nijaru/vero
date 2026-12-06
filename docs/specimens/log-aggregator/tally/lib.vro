@@ -52,7 +52,7 @@ fn level_of(line: Str) -> u8? {
     if line.is_empty() {
         return None
     }
-    let level = line.as_bytes()[0]
+    let level = line.bytes()[0]
     if level == b'E' or level == b'I' {
         return Some(level)
     }

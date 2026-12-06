@@ -460,8 +460,17 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                                 VariantPayload::Record(checked)
                             }
                         };
+                        if variant.from
+                            && !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
+                        {
+                            return Err(invalid(
+                                variant.span,
+                                "@from requires a single-payload tuple variant",
+                            ));
+                        }
                         Ok(CheckedVariant {
                             name: variant.name.clone(),
+                            from: variant.from,
                             payload,
                         })
                     })
@@ -852,6 +861,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
 
     // Pass 4c: Validate derives (now that all impls exist), supertraits, and assoc bounds.
     checker.validate_bounds = true;
+    for (&id, &entry) in &declarations {
+        if let (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) =
+            (&hir.declaration(id).kind, entry)
+        {
+            checker.validate_from_variants(index, variants)?;
+        }
+    }
     checker.validate_derives()?;
     checker.validate_zeroable_derives()?;
     checker.validate_explicit_copy()?;

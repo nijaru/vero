@@ -553,6 +553,33 @@ impl Specializer<'_> {
                             };
                             BuiltinOp::Set(*op, dispatch)
                         }
+                        crate::checked::BuiltinOp::SequenceReorder(op) => {
+                            use crate::checked::{BuiltinOp, ReorderOp};
+                            BuiltinOp::SequenceReorder(match op {
+                                ReorderOp::Reverse => ReorderOp::Reverse,
+                                ReorderOp::Sort(_) => {
+                                    let sequence = self.concrete(&args[0].value.ty, src_subst);
+                                    let cmp = self.resolve_trait_dispatch(
+                                        self.src.builtins.order_trait,
+                                        0,
+                                        sequence.element().unwrap(),
+                                        &[],
+                                        &[],
+                                        Self::request_fn,
+                                    );
+                                    ReorderOp::Sort(Some(cmp))
+                                }
+                                ReorderOp::SortBy(_) => {
+                                    let cmp = match self.expression_type(&args[1].value, src_subst)
+                                    {
+                                        Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                        Type::FnPointer(_) => None,
+                                        _ => unreachable!("checked sort comparator"),
+                                    };
+                                    ReorderOp::SortBy(cmp)
+                                }
+                            })
+                        }
                         crate::checked::BuiltinOp::SequenceContains(None) => {
                             let elem = self.concrete(&args[1].value.ty, src_subst);
                             let equal = self.resolve_trait_dispatch(

@@ -68,7 +68,7 @@ fn main() -> ! RunError {
     assert(scanned_bytes == 9)
     assert(charged == 7)
 
-    let report = "DONE".as_bytes()
+    let report = "DONE".bytes()
     var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
     deliver(mut sink, report) catch _ => fail .Delivery
     assert(sink.used == report.len())

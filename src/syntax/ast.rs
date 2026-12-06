@@ -131,6 +131,7 @@ pub struct Region {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: String,
+    pub from: bool,
     pub span: Span,
     pub payload: VariantPayload,
 }

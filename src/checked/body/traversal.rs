@@ -24,7 +24,7 @@ impl Body<'_, '_> {
         )
     }
 
-    fn slot_expr(&mut self, local: LocalId, span: Span) -> CheckedExpr {
+    pub(super) fn slot_expr(&mut self, local: LocalId, span: Span) -> CheckedExpr {
         let ty = self.locals[local.0].ty.clone();
         self.node(
             span,
@@ -46,7 +46,7 @@ impl Body<'_, '_> {
         }
     }
 
-    fn slot_pattern(&self, local: LocalId, span: Span) -> CheckedPattern {
+    pub(super) fn slot_pattern(&self, local: LocalId, span: Span) -> CheckedPattern {
         CheckedPattern {
             ty: self.locals[local.0].ty.clone(),
             span,
@@ -483,53 +483,5 @@ impl Body<'_, '_> {
             transfer(Exit::Return, Some(Box::new(control))),
         )));
         self.node(span, Type::Never, C::Block(block))
-    }
-
-    pub(super) fn visit_propagation(
-        &mut self,
-        span: Span,
-        ok: Type,
-        value: CheckedExpr,
-        exit: Exit,
-    ) -> Result<CheckedExpr> {
-        let (ok_case, err_case, err) = match self.normalize(&value.ty) {
-            Type::Result { err, .. } => (VariantId::Ok, VariantId::Err, Some(*err)),
-            Type::Option(_) => (VariantId::Some, VariantId::None, None),
-            _ => unreachable!(),
-        };
-        let ok_slot = self.local("$success", ok.clone(), false, span);
-        let ok_value = self.slot_expr(ok_slot, span);
-        let ok_value = self.own(ok_value)?;
-        let success = CheckedArm {
-            pattern: CheckedPattern {
-                ty: value.ty.clone(),
-                span,
-                kind: Pat::Variant(ok_case, vec![(0, self.slot_pattern(ok_slot, span))]),
-            },
-            guard: None,
-            body: ok_value,
-            cleanup: Vec::new(),
-        };
-        let (parts, error) = if let Some(err) = err {
-            let slot = self.local("$failure", err, false, span);
-            let error = self.slot_expr(slot, span);
-            (
-                vec![(0, self.slot_pattern(slot, span))],
-                Some(Box::new(self.own(error)?)),
-            )
-        } else {
-            (Vec::new(), None)
-        };
-        let failure = CheckedArm {
-            pattern: CheckedPattern {
-                ty: value.ty.clone(),
-                span,
-                kind: Pat::Variant(err_case, parts),
-            },
-            guard: None,
-            body: self.route_exit(span, exit, error),
-            cleanup: Vec::new(),
-        };
-        Ok(self.node(span, ok, C::Match(Box::new(value), vec![success, failure])))
     }
 }

@@ -1,0 +1,141 @@
+use super::*;
+
+type ErrorVariant = (Type, VariantId);
+
+impl Body<'_, '_> {
+    pub(super) fn propagate(
+        &mut self,
+        inner: &ast::Expr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        self.ensure_transfer(span)?;
+        let value = self.sum_value(inner, None)?;
+        let ret = self.normalize(&self.ret);
+        let enclosing_error = self
+            .err
+            .as_ref()
+            .map(|e| (self.normalize(e), Exit::Fail))
+            .or_else(|| match &ret {
+                Type::Result { err, .. } => Some(((**err).clone(), Exit::ReturnErr)),
+                _ => None,
+            });
+        let incompatible = || {
+            invalid(
+                span,
+                "? requires an enclosing compatible Result or Option return",
+            )
+        };
+        let mut conversion = None;
+        let (ty, failure) = match self.normalize(&value.ty) {
+            Type::Result { ok, err } if *err == Type::Never => (*ok, None),
+            Type::Result { ok, err } => {
+                let (target, exit) = enclosing_error.ok_or_else(incompatible)?;
+                if *err != target {
+                    conversion = Some(self.error_variant(target, &err).ok_or_else(incompatible)?);
+                }
+                (*ok, Some(exit))
+            }
+            Type::Option(elem) if self.err.is_none() && matches!(ret, Type::Option(_)) => {
+                (*elem, Some(Exit::ReturnNone))
+            }
+            _ => return Err(incompatible()),
+        };
+        if let Some(exit) = failure
+            && (self.visit.is_some() || conversion.is_some())
+        {
+            let result = self.match_propagation(span, ty, value, exit, conversion)?;
+            return self.coerce_expr(result, expected);
+        }
+        self.finish_expr(
+            span,
+            ty,
+            C::Propagate {
+                value: Box::new(value),
+                failure,
+                cleanup: Vec::new(),
+            },
+            expected,
+        )
+    }
+
+    fn error_variant(&self, target: Type, source: &Type) -> Option<ErrorVariant> {
+        let Type::Enum(id, args) = &target else {
+            return None;
+        };
+        let mut matches = self.program().enums[id.0]
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(_, variant)| {
+                variant.from
+                    && match &variant.payload {
+                        VariantPayload::Tuple(types) => {
+                            self.normalize(&types[0].substitute(args)) == *source
+                        }
+                        _ => unreachable!("validated @from variant"),
+                    }
+            });
+        let (index, _) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        let variant = VariantId::Enum(*id, index);
+        Some((target, variant))
+    }
+
+    fn match_propagation(
+        &mut self,
+        span: Span,
+        ok: Type,
+        value: CheckedExpr,
+        exit: Exit,
+        conversion: Option<ErrorVariant>,
+    ) -> Result<CheckedExpr> {
+        let (ok_case, err_case, err) = match self.normalize(&value.ty) {
+            Type::Result { err, .. } => (VariantId::Ok, VariantId::Err, Some(*err)),
+            Type::Option(_) => (VariantId::Some, VariantId::None, None),
+            _ => unreachable!(),
+        };
+        let ok_slot = self.local("$success", ok.clone(), false, span);
+        let ok_value = self.slot_expr(ok_slot, span);
+        let ok_value = self.own(ok_value)?;
+        let success = CheckedArm {
+            pattern: CheckedPattern {
+                ty: value.ty.clone(),
+                span,
+                kind: Pat::Variant(ok_case, vec![(0, self.slot_pattern(ok_slot, span))]),
+            },
+            guard: None,
+            body: ok_value,
+            cleanup: Vec::new(),
+        };
+        let (parts, error) = if let Some(err) = err {
+            let slot = self.local("$failure", err, false, span);
+            let error = self.slot_expr(slot, span);
+            let error = self.own(error)?;
+            let error = if let Some((target, variant)) = conversion {
+                self.node(span, target, C::Variant(variant, vec![(0, error)]))
+            } else {
+                error
+            };
+            (
+                vec![(0, self.slot_pattern(slot, span))],
+                Some(Box::new(error)),
+            )
+        } else {
+            (Vec::new(), None)
+        };
+        let failure = CheckedArm {
+            pattern: CheckedPattern {
+                ty: value.ty.clone(),
+                span,
+                kind: Pat::Variant(err_case, parts),
+            },
+            guard: None,
+            body: self.route_exit(span, exit, error),
+            cleanup: Vec::new(),
+        };
+        Ok(self.node(span, ok, C::Match(Box::new(value), vec![success, failure])))
+    }
+}

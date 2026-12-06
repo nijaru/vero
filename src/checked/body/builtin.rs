@@ -131,6 +131,9 @@ impl Body<'_, '_> {
                 C::Call(CallTarget::Builtin(BuiltinOp::MulAdd), values),
             )));
         }
+        if let Some(result) = self.reorder_method(base, name, args, span)? {
+            return Ok(Some(result));
+        }
         let elem = base.ty.element();
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
@@ -141,6 +144,35 @@ impl Body<'_, '_> {
                 Acquisition::Copy,
                 Some(&base.ty),
             ),
+            "to_text_radix" if base.ty.integer_bounds().is_some() => (
+                BuiltinOp::Text(TextOp::FormatRadix),
+                Type::Text,
+                Acquisition::Read,
+                Some(&Type::Int),
+            ),
+            "is_ascii_digit"
+            | "is_ascii_whitespace"
+            | "is_ascii_alphabetic"
+            | "is_ascii_alphanumeric"
+            | "to_ascii_lowercase"
+            | "to_ascii_uppercase"
+                if base.ty == Type::U8 =>
+            {
+                let op = match name {
+                    "is_ascii_digit" => AsciiOp::Digit,
+                    "is_ascii_whitespace" => AsciiOp::Whitespace,
+                    "is_ascii_alphabetic" => AsciiOp::Alphabetic,
+                    "is_ascii_alphanumeric" => AsciiOp::Alphanumeric,
+                    "to_ascii_lowercase" => AsciiOp::Lowercase,
+                    _ => AsciiOp::Uppercase,
+                };
+                let ty = if matches!(op, AsciiOp::Lowercase | AsciiOp::Uppercase) {
+                    Type::U8
+                } else {
+                    Type::Bool
+                };
+                (BuiltinOp::Ascii(op), ty, Acquisition::Read, None)
+            }
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
             "contains" if let Some(elem) = elem => {
@@ -196,8 +228,8 @@ impl Body<'_, '_> {
                 Acquisition::Copy,
                 None,
             ),
-            "as_bytes" if base.ty == Type::Str => (
-                BuiltinOp::AsBytes,
+            "bytes" if base.ty == Type::Str => (
+                BuiltinOp::BytesView,
                 Type::Span(Box::new(Type::U8)),
                 Acquisition::Read,
                 None,

@@ -61,7 +61,7 @@ impl Body<'_, '_> {
         let (op, ty, access, param) = match (kind, name) {
             (_, "len") => (Len, Type::Int, Acquisition::Read, None),
             (Owned, "span") => (Span, Type::Table(Shared, row), Acquisition::Read, None),
-            (Owned, "mut_span") => (MutSpan, Type::Table(Exclusive, row), Acquisition::Mut, None),
+            (Owned, "span_mut") => (SpanMut, Type::Table(Exclusive, row), Acquisition::Mut, None),
             (Owned, "swap_remove") => (
                 SwapRemove,
                 *row,

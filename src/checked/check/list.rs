@@ -3,12 +3,19 @@ use super::*;
 impl Checker<'_> {
     pub(super) fn register_list(&mut self) {
         use ListOp::*;
-        use ParamIntent::{Mut, Take};
+        use ParamIntent::{Mut, Read, Take};
 
         let elem = Type::Param(0);
         let list = Type::List(Box::new(elem.clone()));
         for (name, op, inputs, ret, error) in [
             ("new", New, vec![], list.clone(), None),
+            (
+                "from",
+                From,
+                vec![("items", Read, Type::Span(Box::new(elem.clone())))],
+                list.clone(),
+                None,
+            ),
             (
                 "push",
                 Push,
@@ -41,6 +48,14 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::List(op),
             );
+            if op == From {
+                self.checked.functions.last_mut().unwrap().generics.params[0]
+                    .bounds
+                    .push(TraitRef {
+                        trait_id: self.checked.builtins.copy_trait,
+                        args: vec![],
+                    });
+            }
         }
     }
 }

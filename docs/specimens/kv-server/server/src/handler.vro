@@ -17,7 +17,7 @@ struct Lookup {
 pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Command) -> Reply {
     match take cmd {
         .Put { key, val, checksum } => {
-            if crc32(val.as_str().as_bytes()) != checksum {
+            if crc32(val.bytes()) != checksum {
                 return .Failed(.InvalidFrame)
             }
             store.put(take key, take val) catch e => return .Failed(e)
@@ -26,7 +26,7 @@ pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Comman
         .Get { key } => {
             var arena = Arena.new(256)
             let request = arena.alloc(Lookup { key: take key })
-            let value = store.get(request.key.as_str()) catch e => return .Failed(e)
+            let value = store.get(request.key) catch e => return .Failed(e)
             .Value(take value)
         },
         .Stop => .Failed(.InvalidFrame),

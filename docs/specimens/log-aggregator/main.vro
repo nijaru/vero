@@ -1,7 +1,7 @@
 import .tally.{LogError, Tally, checked_total, scan}
 
 @derive(Debug)
-enum RunError { Spawn, Log(LogError) }
+enum RunError { Spawn, @from Log(LogError) }
 
 fn check_limit(count: int) -> ! LogError {
     if count > 2 { fail .InvalidCount }
@@ -49,12 +49,12 @@ fn main() -> ! RunError {
     scope jobs {
         let north_task = jobs.spawn(|| scan("north.log")) catch _ => fail .Spawn
         let south_task = jobs.spawn(|| scan("south.log")) catch _ => fail .Spawn
-        let north = north_task.join() catch e => fail .Log(e)
-        let south = south_task.join() catch e => fail .Log(e)
+        let north = north_task.join()?
+        let south = south_task.join()?
 
-        let info = checked_total(north.0, south.0) catch e => fail .Log(e)
-        let errors = checked_total(north.1, south.1) catch e => fail .Log(e)
-        print_or_exit("I", info)
-        print_or_exit("E", errors)
+        let info = checked_total(north.0, south.0)?
+        let errors = checked_total(north.1, south.1)?
+        print("I", info)
+        print("E", errors)
     }
 }

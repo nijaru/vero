@@ -113,19 +113,19 @@ fn main() {
     assert(s == "a")
     let Some((a, b)) = "abc".split_once("") else { assert(false); return }
     assert(a == "" and b == "abc")
-    let Some((a, b)) = "abc".as_bytes().split_once(b'b') else { assert(false); return }
+    let Some((a, b)) = "abc".bytes().split_once(b'b') else { assert(false); return }
     assert(a.len() == 1 and a[0] == b'a' and b.len() == 1 and b[0] == b'c')
     var count = 0
-    for part in "a,,c,".split(",") { count += 1; print_or_exit(part, end: "|") }
+    for part in "a,,c,".split(",") { count += 1; print(part, end: "|") }
     assert(count == 4)
-    for line in "é\r\nok\n".as_bytes().lines() { assert(line.len() == 2); count += 1 }
+    for line in "é\r\nok\n".bytes().lines() { assert(line.len() == 2); count += 1 }
     for line in "\nend\r".lines() { count += 1; assert(line == "" or line == "end\r") }
-    for part in "0x1x".as_bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
+    for part in "0x1x".bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
     assert(count == 11)
     var b = TextBuilder.with_capacity(64)
     b.push_str("café")
     let Ok(()) = b.try_push_str("!") else { assert(false); return }
-    assert(b.as_str() == "café!")
+    assert(b.str() == "café!")
     let text = b.finish()
     let copy = text.clone()
     let third = text.share()
@@ -133,9 +133,9 @@ fn main() {
     let Ok(bytes) = text.try_into_bytes() else { assert(false); return }
     assert(bytes.len() == 6 and bytes[0] == b'c')
     let compact = copy.compact()
-    assert(compact.as_str() == "café!")
+    assert(compact.str() == "café!")
     let str = f"{compact} {true}:{42}"
-    assert(str.as_str() == "café! true:42")
+    assert(str.str() == "café! true:42")
     let argv = args()
     assert(argv.len() == 2 and not argv.is_empty())
     let Ok(Some(program)) = argv.program() else { assert(false); return }
@@ -146,10 +146,10 @@ fn main() {
     let None = argv.get_bytes(2) else { assert(false); return }
     let Ok(Some(first)) = argv.get(0) else { assert(false); return }
     assert(first == "hello")
-    for a in argv { print_or_exit(a, end: "|") } catch _ => assert(false)
-    for a in argv.bytes() { print_or_exit(a.len(), end: "|") }
-    let Ok(()) = print() else { assert(false); return }
-    print_or_exit("a", 1, true, end: "!", sep: ":")
+    for a in argv { print(a, end: "|") } catch _ => assert(false)
+    for a in argv.bytes() { print(a.len(), end: "|") }
+    let Ok(()) = try_print() else { assert(false); return }
+    print("a", 1, true, end: "!", sep: ":")
 }
 "#,
     )
@@ -179,21 +179,21 @@ fn main() {
     another.insert(Text.from("bye"))
     assert(another == set)
     let Some(removed) = another.remove(Text.from("hi")) else { assert(false); return }
-    assert(removed.as_str() == "hi")
+    assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
     var m = Map[Text, Text].new()
     m.insert(Text.from("city"), f"Lima{4}")
-    for (k, v) in m { assert(k.as_str() == "city" and v.as_str() == "Lima4") }
-    for k in m.keys() { assert(k.as_str() == "city") }
-    for v in m.values() { assert(v.as_str() == "Lima4") }
+    for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
+    for k in m.keys() { assert(k.str() == "city") }
+    for v in m.values() { assert(v.str() == "Lima4") }
     for mut v in m.values_mut() { v = Text.from("ok") }
     m.each_entry_mut(|k, mut v| {
-        assert(k.as_str() == "city" and v.as_str() == "ok")
+        assert(k.str() == "city" and v.str() == "ok")
         v = Text.from("done")
         .Stop
     })
-    for (k, v) in take m { assert(k.as_str() == "city" and v.as_str() == "done"); break }
+    for (k, v) in take m { assert(k.str() == "city" and v.str() == "done"); break }
 }
 "#,
     )
@@ -211,27 +211,27 @@ fn consuming_traversal_destroys_each_owner_once() {
 @derive(Equal, Hash)
 struct Key { id: int }
 impl Drop for Key {
-    fn drop(mut self) { print_or_exit("key", self.id) }
+    fn drop(mut self) { print("key", self.id) }
 }
 struct Value { id: int }
 impl Drop for Value {
-    fn drop(mut self) { print_or_exit("value", self.id) }
+    fn drop(mut self) { print("value", self.id) }
 }
 fn main() {
     var set = Set[Key].new()
     set.insert(Key { id: 1 })
     set.insert(Key { id: 2 })
     for key in set { assert(key.id >= 1) }
-    print_or_exit("consume set")
+    print("consume set")
     for key in take set { assert(key.id >= 1); break }
-    print_or_exit("set drained")
+    print("set drained")
     var map = Map[Key, Value].new()
     map.insert(Key { id: 3 }, Value { id: 3 })
     map.insert(Key { id: 4 }, Value { id: 4 })
     for (key, value) in map { assert(key.id == value.id) }
-    print_or_exit("consume map")
+    print("consume map")
     for (key, value) in take map { assert(key.id == value.id); break }
-    print_or_exit("map drained")
+    print("map drained")
 }
 "#,
     )
@@ -284,10 +284,10 @@ fn main() {
     var w = Writer { seen: TextBuilder.new(), calls: 0 }
     let label = Label { number: 83 }
     let Err(.Full) = print_to(mut w, label, false, sep: ";", end: ".") else { assert(false); return }
-    assert(w.calls == 3 and w.seen.as_str() == "#83")
+    assert(w.calls == 3 and w.seen.str() == "#83")
     let rendered = f"{label}"
-    assert(rendered.as_str() == "#83")
-    print_or_exit(label)
+    assert(rendered.str() == "#83")
+    print(label)
 }
 "##).unwrap();
     assert_eq!(success(vero(root, &["run", "main.vro"])), b"#83\n");
@@ -300,7 +300,7 @@ fn dependent_views_cannot_escape() {
     for (name, source) in [
         (
             "text",
-            "fn escape() -> Str { let owner = Text.from(\"ephemeral\"); owner.as_str() }",
+            "fn escape() -> Str { let owner = Text.from(\"ephemeral\"); owner.str() }",
         ),
         (
             "bytes",
@@ -308,11 +308,11 @@ fn dependent_views_cannot_escape() {
         ),
         (
             "builder",
-            "fn escape() -> Str { var b = TextBuilder.new(); b.push_str(\"ephemeral\"); b.as_str() }",
+            "fn escape() -> Str { var b = TextBuilder.new(); b.push_str(\"ephemeral\"); b.str() }",
         ),
         (
             "split",
-            "fn escape() -> opaque Each[Str] { let t = Text.from(\",\"); \"hi,bye\".split(t.as_str()) }",
+            "fn escape() -> opaque Each[Str] { let t = Text.from(\",\"); \"hi,bye\".split(t.str()) }",
         ),
         (
             "map",

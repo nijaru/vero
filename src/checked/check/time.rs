@@ -212,6 +212,7 @@ impl Calls<'_> {
                         MapOp::Contains
                             | MapOp::Get
                             | MapOp::Project
+                            | MapOp::EntryOrInsert
                             | MapOp::Insert
                             | MapOp::TryInsert
                             | MapOp::Remove,
@@ -496,6 +497,17 @@ impl Calls<'_> {
                     }
                     CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
                         self.callable(&args[1].value, None, span)
+                    }
+                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(_))) => self
+                        .trait_call(
+                            self.program.builtins.order_trait,
+                            0,
+                            args[0].value.ty.element().unwrap(),
+                            &[],
+                            span,
+                        ),
+                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(_))) => {
+                        self.callable(&args[1].value, None, span);
                     }
                     CallTarget::Builtin(BuiltinOp::SequenceContains(_)) => self.trait_call(
                         self.program.builtins.equal_trait,

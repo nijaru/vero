@@ -35,7 +35,7 @@ impl Store for MemoryStore {
     }
 
     fn put(mut self, take key: Text, take val: Text) -> void ! StoreError {
-        check_record(key.as_str(), val.as_str())?
+        check_record(key, val)?
         self.entries.insert(take key, take val)
     }
 
@@ -56,7 +56,7 @@ test "memory_store_roundtrip" -> void ! StoreError {
     let Some(value) = store.get("city")? else {
         fail .KeyMissing
     }
-    let frame = encode_record("city", value.as_str())?
+    let frame = encode_record("city", value)?
     let (key, decoded) = decode_record(frame)?
     assert(key == "city" and decoded == "Lima")
 }

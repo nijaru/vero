@@ -240,7 +240,7 @@ those routes are available.
   traversal (`Each`/`EachTake`/`.keys()`/`.values()`/`.values_mut()`/
   `.each_entry_mut`), `Str`/`Span[u8]` zero-copy splitting, trimming, and
   predicates, `T.parse`/`T.parse_radix` (`ParseIntError`), `Display`/`TextSink`/
-  `print`/`print_or_exit`/`print_to`, `f"..."` interpolation, `std.env.args()`,
+  `print`/`try_print`/`print_to`, `f"..."` interpolation, `std.env.args()`,
   and the full [log aggregator](specimens/log-aggregator/README.md) (`check`,
   `run`, `build`, native execution, invalid-UTF-8 error path, and Gate 2
   projection cleanup) on macOS arm64.
@@ -254,6 +254,12 @@ those routes are available.
   rejection witness. Slices 1, 2, 3, 4, and 6 are now qualified natively on
   macOS arm64; Slice 5 (GPU, `portable fn`, `comptime`, and tensor placement)
   remains ahead.
+
+- The [ergonomics regressions](../tests/ergonomics.rs) exercise `@from`
+  propagation, borrowed text views, bounded file reads, the collection
+  additions, and integer formatting. They cover success and rejection paths,
+  affine cleanup, public API inspection, formatting, and a native
+  two-column sorting and distance workload.
 
 ### Tooling and incremental builds
 

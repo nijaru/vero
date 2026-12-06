@@ -114,41 +114,87 @@ unsafe extern "C" fn __vero_read_file(
     max: i64,
     out: *mut ByteList,
 ) -> i32 {
-    let path = unsafe { bytes(path, len) };
+    match read_bounded(unsafe { bytes(path, len) }, max) {
+        Ok(output) => {
+            unsafe { out.write(output.into()) };
+            0
+        }
+        Err(status) => status,
+    }
+}
+
+fn read_bounded(path: &[u8], max: i64) -> Result<Vec<u8>, i32> {
     if path.is_empty() || path.contains(&0) {
-        return 7;
-    } // InvalidPath + 1
-    let Ok(max) = usize::try_from(max) else {
-        return 1;
-    }; // Argument + 1
+        return Err(7); // InvalidPath + 1
+    }
+    let max = usize::try_from(max).map_err(|_| 1)?; // Argument + 1
     let mut file = loop {
         match File::open(OsStr::from_bytes(path)) {
             Ok(file) => break file,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return 2,
+            Err(_) => return Err(2),
         }
     };
     let mut output = Vec::new();
     let mut chunk = [0; 8192];
     loop {
-        let offered = chunk.len().min(max - output.len() + 1);
+        let remaining = max - output.len();
+        let offered = chunk.len().min(remaining.saturating_add(1));
         match file.read(&mut chunk[..offered]) {
-            Ok(0) => break,
-            Ok(n) if n > max - output.len() => return 4,
+            Ok(0) => return Ok(output),
+            Ok(n) if n > remaining => return Err(4),
             Ok(n) => {
-                if output.try_reserve(n).is_err() {
-                    return 3;
-                }
+                output.try_reserve(n).map_err(|_| 3)?;
                 output.extend_from_slice(&chunk[..n]);
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return 3,
+            Err(_) => return Err(3),
         }
     }
-    unsafe {
-        out.write(output.into());
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_read_text(
+    path: *const u8, len: usize, max: i64, out: *mut *mut Buffer,
+) -> i32 {
+    let output = match read_bounded(unsafe { bytes(path, len) }, max) {
+        Ok(output) => output,
+        Err(status) => return status,
+    };
+    if std::str::from_utf8(&output).is_err() {
+        return 9; // InvalidUtf8 + 1
     }
+    let buffer = new_buffer(output);
+    if buffer.is_null() {
+        return 3;
+    }
+    unsafe { out.write(buffer) };
     0
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_format_radix(bits: u64, radix: u64, signed: i32) -> *mut Buffer {
+    let negative = signed != 0 && (bits as i64) < 0;
+    let mut magnitude = if negative { bits.wrapping_neg() } else { bits };
+    let mut digits = [0; 65];
+    let alphabet = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = alphabet[(magnitude % radix) as usize];
+        magnitude /= radix;
+        if magnitude == 0 { break; }
+    }
+    if negative {
+        start -= 1;
+        digits[start] = b'-';
+    }
+    let mut output = Vec::new();
+    if output.try_reserve_exact(digits.len() - start).is_err() {
+        return ptr::null_mut();
+    }
+    output.extend_from_slice(&digits[start..]);
+    new_buffer(output)
 }
 
 #[unsafe(no_mangle)]

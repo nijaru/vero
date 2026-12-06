@@ -4,6 +4,7 @@ impl Checker<'_> {
     pub(super) fn register_builtins(&mut self) {
         let span = builtin_span();
         let unit_variant = |name: &str| CheckedVariant {
+            from: false,
             name: name.into(),
             payload: VariantPayload::Unit,
         };

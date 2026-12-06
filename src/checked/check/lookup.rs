@@ -6,6 +6,7 @@ impl Checker<'_> {
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
         match parts.as_slice() {
             ["io", "read_file"] => Some(Declaration::Function(b.read_file)),
+            ["io", "read_text"] => Some(Declaration::Function(b.read_text)),
             ["io", name] => io::io_declaration(name, b),
             ["text", name] => text::text_declaration(name, b),
             ["env", "Args"] => Some(Declaration::Text(TextType::Args)),

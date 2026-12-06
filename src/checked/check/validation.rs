@@ -1,6 +1,21 @@
 use super::*;
 
 impl Checker<'_> {
+    pub(super) fn validate_from_variants(&self, id: EnumId, source: &[ast::Variant]) -> Result<()> {
+        let item = &self.checked.enums[id.0];
+        let mut seen = BTreeSet::new();
+        for (source, variant) in source.iter().zip(&item.variants).filter(|(_, v)| v.from) {
+            let VariantPayload::Tuple(types) = &variant.payload else {
+                unreachable!()
+            };
+            let normalized = types[0].normalize(&self.checked, &item.generics);
+            if !seen.insert(normalized) {
+                return Err(invalid(source.span, "duplicate @from payload type"));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_trait_cycles(&self) -> Result<()> {
         for start in 0..self.checked.traits.len() {
             let mut visited = BTreeSet::new();

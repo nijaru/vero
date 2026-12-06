@@ -25,10 +25,10 @@ fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
     frame.push(record_tag)
     append_size(mut frame, key.len())
     append_size(mut frame, val.len())
-    for byte in key.as_bytes() {
+    for byte in key.bytes() {
         frame.push(byte)
     }
-    for byte in val.as_bytes() {
+    for byte in val.bytes() {
         frame.push(byte)
     }
     frame

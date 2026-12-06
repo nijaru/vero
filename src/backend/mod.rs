@@ -157,23 +157,19 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
         .filter(|o| o.status.success())
         .map(|o| o.stdout)
         .unwrap_or_default();
-    let mut hash_input = Vec::with_capacity(
-        rustc_version.len()
-            + source.len()
-            + sched_source.len()
-            + sync_source.len()
-            + text_source.len()
-            + 32,
-    );
-    hash_input.extend_from_slice(&rustc_version);
-    hash_input.push(0);
-    hash_input.extend_from_slice(source.as_bytes());
-    hash_input.push(0);
-    hash_input.extend_from_slice(sched_source.as_bytes());
-    hash_input.push(0);
-    hash_input.extend_from_slice(sync_source.as_bytes());
-    hash_input.push(0);
-    hash_input.extend_from_slice(text_source.as_bytes());
+    // Hash all runtime sources, including the hosted text and file ABI.
+    // Length-prefix each input so source boundaries are part of the key.
+    let mut hash_input = Vec::new();
+    for input in [
+        rustc_version.as_slice(),
+        source.as_bytes(),
+        sched_source.as_bytes(),
+        sync_source.as_bytes(),
+        text_source.as_bytes(),
+    ] {
+        hash_input.extend_from_slice(&(input.len() as u64).to_le_bytes());
+        hash_input.extend_from_slice(input);
+    }
     let cache_root = std::env::temp_dir().join("vero-runtime-cache");
     let cache_dir = cache_root.join(format!("v1-{}", sha256_hex16(&hash_input)));
     if let Some((directory, triple, data_layout, native_libraries)) =

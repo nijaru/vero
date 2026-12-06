@@ -568,7 +568,11 @@ fn declaration(
                         VariantPayload::Tuple(types) => json!({"kind": "tuple", "types": types.iter().map(|ty| display_with(g, ty)).collect::<Vec<_>>()}),
                         VariantPayload::Record(parts) => json!({"kind": "record", "fields": fields(g, parts)}),
                     };
-                    json!({"name": variant.name, "payload": payload})
+                    let mut case = json!({"name": variant.name, "payload": payload});
+                    if variant.from {
+                        case["attributes"] = json!(["from"]);
+                    }
+                    case
                 })
                 .collect();
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,

@@ -1,0 +1,54 @@
+use super::*;
+
+impl Body<'_, '_> {
+    pub(super) fn reorder_method(
+        &mut self,
+        base: &CheckedExpr,
+        name: &str,
+        args: &[&ast::Expr],
+        span: Span,
+    ) -> Result<Option<(Type, C)>> {
+        if !matches!(
+            base.ty,
+            Type::Array { .. } | Type::List(_) | Type::MutSpan(_)
+        ) {
+            return Ok(None);
+        }
+        let op = match name {
+            "reverse" => ReorderOp::Reverse,
+            "sort" => ReorderOp::Sort(None),
+            "sort_by" => ReorderOp::SortBy(None),
+            _ => return Ok(None),
+        };
+        self.writable_expr(base)?;
+        let elem = base.ty.element().unwrap();
+        let mut values = vec![CheckedArgument {
+            parameter: 0,
+            acquisition: Acquisition::MutSpan,
+            value: base.clone(),
+        }];
+        match (op, args) {
+            (ReorderOp::Reverse, []) => (),
+            (ReorderOp::Sort(_), []) => {
+                if !elem.is_order_in(self.program(), &self.env.generics) {
+                    return Err(invalid(span, "sort requires Order elements"));
+                }
+            }
+            (ReorderOp::SortBy(_), [comparator]) => {
+                let signature = Type::Callable(Box::new(CallableSignature {
+                    abi: CallableAbi::Native,
+                    owned: false,
+                    mode: CallableMode::Serial,
+                    params: vec![(ParamIntent::Read, elem.clone()); 2],
+                    result: Type::Enum(self.program().builtins.ordering_enum, vec![]),
+                }));
+                values.push(self.argument(comparator, 1, ParamIntent::Read, Some(&signature))?);
+            }
+            _ => return Err(invalid(span, "incorrect method arity")),
+        }
+        Ok(Some((
+            Type::Void,
+            C::Call(CallTarget::Builtin(BuiltinOp::SequenceReorder(op)), values),
+        )))
+    }
+}

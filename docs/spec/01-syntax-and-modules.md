@@ -47,7 +47,10 @@ for evaluation and allocation.
 A newline or semicolon separates statements. A newline continues a statement
 when the parser still needs part of it, such as an operand after a trailing
 operator or a closing delimiter in a parenthesized expression. A newline
-before `else` continues a `let ... else` declaration. Apostrophe-prefixed
+before `and` or `or` continues an `if`, `while`, or `requires` head, or
+an expression in parentheses. Outside such a context it does not join
+statements in a block. A newline before `else` continues a `let ... else`
+declaration. Apostrophe-prefixed
 identifiers name loop labels in declarations and labeled transfers.
 
 A final expression without a terminating semicolon gives its block that
@@ -60,7 +63,9 @@ Attributes precede the declaration's visibility modifier if present. The
 attribute set is closed. `@derive(...)` requests supported structural
 implementations, `@must_use` requires acknowledgment of a value when it
 would otherwise be discarded, and [`@repr(C)`](09-representation-and-tooling.md#foreign-interfaces)
-selects C layout for a struct. Unknown, duplicate, malformed, and misplaced
+selects C layout for a struct. [`@from`](04-control-and-errors.md#result-first-error-handling)
+precedes an eligible enum variant instead of a declaration. Unknown,
+duplicate, malformed, and misplaced
 attributes are errors.
 
 ## Operator precedence
@@ -296,8 +301,8 @@ for access and dependency rules.
 - Sharing and synchronization: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`.
 - Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,
   `SliceError`, `NumericError`, `ParseIntError`, `AllocationError`.
-- Functions: `drop`, `replace`, `swap`, `assert`, `print`, `print_to`,
-  `print_or_exit`, and the scalar helpers `min` and `max`.
+- Functions: `drop`, `replace`, `swap`, `assert`, `print`, `try_print`,
+  `print_to`, and the scalar helpers `min` and `max`.
 
 Use the prelude constructors `Some(x)`, `None`, `Ok(x)`, and `Err(e)`
 directly in expressions and patterns. Contextual `.Case` spelling is for

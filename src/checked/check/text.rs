@@ -181,6 +181,7 @@ impl Checker<'_> {
             variants: variants
                 .iter()
                 .map(|name| CheckedVariant {
+                    from: false,
                     name: (*name).into(),
                     payload: VariantPayload::Unit,
                 })
@@ -226,6 +227,15 @@ impl Checker<'_> {
             Some(Type::Enum(b.io_error_enum, vec![])),
             None,
         );
+        let read_text_file = make(
+            "read_text",
+            ReadText,
+            None,
+            &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
+            text.clone(),
+            Some(Type::Enum(b.io_error_enum, vec![])),
+            None,
+        );
         let env_args = make("args", Args, None, &[], args.clone(), None, None);
         make(
             "try_from_bytes",
@@ -245,9 +255,9 @@ impl Checker<'_> {
             None,
             None,
         );
-        make(
-            "as_str",
-            AsStr,
+        let text_view = make(
+            "str",
+            StrView,
             Some(text.clone()),
             &read_text,
             str.clone(),
@@ -327,9 +337,9 @@ impl Checker<'_> {
             Some(alloc.clone()),
             None,
         );
-        make(
-            "as_str",
-            AsStr,
+        let builder_view = make(
+            "str",
+            StrView,
             Some(builder.clone()),
             &read_builder,
             str.clone(),
@@ -454,17 +464,28 @@ impl Checker<'_> {
             );
         }
         self.checked.builtins.read_file = read_file;
+        self.checked.builtins.read_text = read_text_file;
+        self.checked.builtins.text_view = text_view;
+        self.checked.builtins.builder_view = builder_view;
+        let Type::Const(limit) = Type::const_integer(67_108_864) else {
+            unreachable!()
+        };
+        for id in [read_file, read_text_file] {
+            self.checked
+                .parameter_defaults
+                .insert(id, vec![None, Some((*limit).clone())]);
+        }
         self.checked.builtins.env_args = env_args;
         self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
         self.io_impl(text.clone(), trait_ref(b.drop_trait), vec![], text_drop);
         self.io_impl(builder, trait_ref(b.drop_trait), vec![], builder_drop);
-        for (owner, expr) in [(text, "self.as_str().len()"), (args, "self.len()")] {
+        for (owner, expr) in [(text, "self.str().len()"), (args, "self.len()")] {
             if owner == Type::Text {
                 self.text_body(
                     "len",
                     owner.clone(),
                     Type::Int,
-                    "fn body() { self.as_str().len() }",
+                    "fn body() { self.str().len() }",
                 );
             }
             self.text_body(

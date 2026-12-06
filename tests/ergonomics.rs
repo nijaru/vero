@@ -1,0 +1,518 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use vero::util::TempDir;
+
+fn fixture() -> TempDir {
+    TempDir::new(&std::env::temp_dir()).unwrap()
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn source(root: &Path, text: &str) {
+    fs::write(root.join("main.vro"), text).unwrap();
+}
+
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn failure(out: Output, diagnostic: &str) {
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(diagnostic),
+        "expected {diagnostic:?} in {stderr}"
+    );
+}
+
+#[test]
+fn from_variants_check_once_and_wrap_affine_errors() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+@derive(Debug)
+struct Detail { id: int }
+impl Drop for Detail { fn drop(mut self) { print(self.id) } }
+@derive(Debug)
+pub enum AppError[T] { @from
+    Inner(T), Empty }
+fn parse() -> int ! Detail { fail Detail { id: 71 } }
+fn success() -> int ! Detail { 2 }
+fn run() -> int ! AppError[Detail] {
+    defer print("leaving")
+    parse()?
+}
+fn explicit() -> Result[int, AppError[Detail]] { Ok(parse()?) }
+fn declared[T](take source: Result[int, T]) -> int ! AppError[T] { (take source)? }
+fn main() {
+    let Err(.Inner(d)) = run() else { assert(false); return }
+    assert(d.id == 71)
+    drop(take d)
+    let Err(.Inner(d)) = explicit() else { assert(false); return }
+    drop(take d)
+    let Err(.Inner(n)) = declared[int](Err(9)) else { assert(false); return }
+    assert(n == 9)
+    let cb = own || -> int ! AppError[Detail] { parse()? }
+    let Err(.Inner(d)) = cb() else { assert(false); return }
+    drop(take d)
+}
+test "fallible header can use from" -> ! AppError[Detail] {
+    let n = success()?
+    assert(n == 2)
+}
+"#,
+    );
+    success(vero(root, &["fmt", "main.vro"]));
+    assert!(
+        fs::read_to_string(root.join("main.vro"))
+            .unwrap()
+            .contains("@from Inner(T)")
+    );
+    success(vero(root, &["fmt", "--check", "main.vro"]));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, &["inspect", "main.vro", "--api"]))).unwrap();
+    assert!(
+        api.to_string().contains(r#""attributes":["from"]"#),
+        "{api}"
+    );
+    assert_eq!(
+        success(vero(root, &["run", "main.vro"])),
+        "leaving\n71\n71\n71\n"
+    );
+    success(vero(root, &["test", "main.vro"]));
+
+    for (program, reason) in [
+        ("enum Bad { @from Unit }", "single-payload tuple variant"),
+        (
+            "enum Bad { @from Pair(int, int) }",
+            "single-payload tuple variant",
+        ),
+        (
+            "enum Bad { @from Named { value: int } }",
+            "single-payload tuple variant",
+        ),
+        (
+            "enum Bad { @from A(Array[int, 1 + 1]), @from B(Array[int, 2]) }",
+            "duplicate @from payload type",
+        ),
+        (
+            "enum E[T, U] { @from A(T), @from B(U) }\nfn f() -> int ! int { fail 1 }\nfn g() -> int ! E[int, int] { f()? }",
+            "compatible Result",
+        ),
+        (
+            "fn f() -> int ! int { fail 1 }\nfn g[E]() -> int ! E { f()? }",
+            "compatible Result",
+        ),
+        (
+            "enum E { @from Wrap(int) }\nfn g() -> int ! E { fail 1 }",
+            "expected E",
+        ),
+    ] {
+        source(root, program);
+        failure(vero(root, &["check", "main.vro"]), reason);
+    }
+}
+
+#[test]
+fn text_coercions_and_views_keep_their_backing() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+fn borrow(text: Str) -> Str from text { text }
+fn read_owner(text: Text) -> Str from text { borrow(text) }
+fn main() {
+    let text = Text.from(" xx,é\nzz ")
+    let tuple = (Text.from("field"),)
+    let field: Str = tuple.0
+    assert(field == "field")
+    var builder = TextBuilder.new()
+    builder.push_str("xx")
+    let xs: Str = builder
+    assert(xs == "xx" and builder.str() == "xx")
+    assert(text.str() == read_owner(text))
+    assert(text.starts_with(" ") and text.ends_with(" ") and text.contains(builder))
+    assert(text.trim() == "xx,é\nzz" and text.trim_ascii() == text.trim())
+    let Some(prefix) = text.strip_prefix(" ") else { assert(false); return }
+    let Some(suffix) = text.strip_suffix(" ") else { assert(false); return }
+    assert(prefix == "xx,é\nzz " and suffix == " xx,é\nzz")
+    let Some((a, b)) = text.split_once(",") else { assert(false); return }
+    assert(a == " xx" and b == "é\nzz ")
+    var parts = 0
+    for part in text.split(",") { assert(part == a or part == b); parts += 1 }
+    for line in text.lines() { assert(not line.is_empty()); parts += 1 }
+    assert(parts == 4 and text.bytes()[0] == b' ' and a.bytes()[1] == b'x')
+    assert(text.slice(4..6) == "é")
+    let Ok(accent) = text.try_slice(4..6) else { assert(false); return }
+    let Err(_) = text.try_slice(4..5) else { assert(false); return }
+    assert(accent == "é")
+    assert(borrow(Text.from("temporary")) == "temporary")
+}
+"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    for body in [
+        "let text = Text.from(\"x\"); text",
+        "Text.from(\"x\")",
+        "let b = TextBuilder.new(); b",
+        "let text = Text.from(\"x\"); borrow(text)",
+        "let text = Text.from(\"x\"); text.trim()",
+    ] {
+        source(
+            root,
+            &format!("fn borrow(s: Str) -> Str from s {{ s }}\nfn escape() -> Str {{ {body} }}"),
+        );
+        failure(vero(root, &["check", "main.vro"]), "backing");
+    }
+    source(
+        root,
+        r#"fn main() {
+        var b = TextBuilder.new()
+        let s: Str = b
+        b.push_str("x")
+        assert(s == "")
+    }"#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "conflicts with a live loan",
+    );
+}
+
+#[test]
+fn bounded_files_and_printing() {
+    let dir = fixture();
+    let root = dir.path();
+    fs::write(root.join("valid"), "é\n").unwrap();
+    fs::write(root.join("bad"), [0xff]).unwrap();
+    let large = fs::File::create(root.join("large")).unwrap();
+    large.set_len(67_108_865).unwrap();
+    source(
+        root,
+        r#"
+import std.io.{read_file, read_text, File}
+fn main() {
+    let Ok(bytes) = read_file("valid") else { assert(false); return }
+    let Ok(bytes2) = read_file("valid", max_bytes: 3) else { assert(false); return }
+    assert(bytes.len() == 3 and bytes2[1] == 169)
+    let Err(.TooLarge) = read_file("valid", 2) else { assert(false); return }
+    let Ok(text) = read_text("valid") else { assert(false); return }
+    let Ok(named) = read_text("valid", max_bytes: 3) else { assert(false); return }
+    let Ok(positional) = read_text("valid", 3) else { assert(false); return }
+    assert(text == named and named == positional and text.str() == "é\n")
+    let Err(.TooLarge) = read_text("valid", max_bytes: 2) else { assert(false); return }
+    let Err(.InvalidUtf8) = read_text("bad") else { assert(false); return }
+    let Err(.Argument) = read_text("valid", -1) else { assert(false); return }
+    let Err(.TooLarge) = read_text("large") else { assert(false); return }
+    let Err(.TooLarge) = read_file("large") else { assert(false); return }
+    let Ok(large) = read_text("large", max_bytes: 67108865) else { assert(false); return }
+    assert(large.len() == 67108865)
+    let Ok(file) = File.create("output") else { assert(false); return }
+    var writer = take file
+    let Ok(()) = print_to(mut writer, "file") else { assert(false); return }
+    let Ok(()) = try_print("try", 1, sep: ":", end: " ") else { assert(false); return }
+    print("default")
+}
+"#,
+    );
+    assert_eq!(success(vero(root, &["run", "main.vro"])), "try:1 default\n");
+    assert_eq!(fs::read_to_string(root.join("output")).unwrap(), "file\n");
+
+    source(
+        root,
+        r#"fn main() {
+        let Err(.Write) = try_print("fallible") else { assert(false); return }
+        print("trap")
+    }"#,
+    );
+    success(vero(root, &["build", "main.vro", "-o", "printer"]));
+    let out = Command::new(root.join("printer"))
+        .stdout(Stdio::from(fs::File::open(root.join("valid")).unwrap()))
+        .output()
+        .unwrap();
+    failure(out, "stdout write failed");
+}
+
+#[test]
+fn entry_or_insert_drops_only_unstored_owners_and_yields_the_slot() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+import std.collections.Hasher
+import std.ops.Hash
+struct Key { key: int, stamp: int }
+impl Equal for Key { fn eq(self, other: Self) -> bool { self.key == other.key } }
+impl Hash for Key {
+    fn hash[H: Hasher](self, mut h: H) { print("hash", self.stamp); h.write(b"collision") }
+}
+impl Drop for Key { fn drop(mut self) { print("key", self.stamp) } }
+struct Item { value: int }
+impl Drop for Item { fn drop(mut self) { print("value", self.value) } }
+fn main() {
+    var map = Map[Key, Item].new()
+    let first = Key { key: 1, stamp: 10 }
+    let original = Item { value: 100 }
+    if let mut item = map.entry_or_insert(take first, take original) { item.value += 1 }
+    print("inserted")
+    let duplicate = Key { key: 1, stamp: 20 }
+    let unused = Item { value: 200 }
+    if let mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 }
+    assert(map.len() == 1)
+    print("updated")
+    drop(take map)
+}
+"#,
+    );
+    assert_eq!(
+        success(vero(root, &["run", "main.vro"])),
+        "hash 10\ninserted\nhash 20\nvalue 200\nkey 20\nupdated\nvalue 102\nkey 10\n"
+    );
+    source(
+        root,
+        r#"fn main() {
+        var map = Map[int, int].new()
+        if let mut n = map.entry_or_insert(1, 2) { map.insert(3, n) }
+    }"#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "conflicts with a live loan",
+    );
+}
+
+#[test]
+fn reorder_affine_elements_stably_and_copy_spans_into_lists() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+struct Cell { value: int }
+struct Item { key: int, id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn compare(a: Item, b: Item) -> Ordering { Order.cmp(a.key, b.key) }
+fn sort_generic[T: Order](mut span: MutSpan[T]) { span.sort() }
+fn main() {
+    var table = Table[Cell].new()
+    table.push(Cell { value: 5 })
+    var rows = table.span_mut()
+    rows.value[0] += 2
+    assert(table.value[0] == 7)
+
+    let sorted = List.from([1, 2, 3])
+    assert(sorted.len() == 3 and sorted[2] == 3)
+    var nums = List.from([3, 1, 2])
+    sort_generic(mut nums)
+    assert(nums[0] == 1 and nums[2] == 3)
+    var copy = List.from(nums.span())
+    copy.reverse()
+    assert(copy[0] == 3 and nums[0] == 1)
+    var small = [3, 2, 1]
+    small.reverse()
+    small.sort()
+    small.sort_by(|a, b| Order.cmp(b, a))
+    assert(small[0] == 3 and small[2] == 1)
+    var span = small.span_mut()
+    span.reverse()
+    span.sort_by(|a, b| Order.cmp(a, b))
+    assert(span[0] == 1 and span[2] == 3)
+    var empty = List[int].from([])
+    empty.sort()
+    empty.reverse()
+    assert(empty.is_empty())
+
+    var items = List[Item].new()
+    items.push(Item { key: 2, id: 10 })
+    items.push(Item { key: 1, id: 20 })
+    items.push(Item { key: 2, id: 30 })
+    items.push(Item { key: 1, id: 40 })
+    let descending = false
+    items.sort_by(|a, b| { if descending { compare(b, a) } else { compare(a, b) } })
+    assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
+    let pointer: fn(Item, Item) -> Ordering = compare
+    items.sort_by(pointer)
+    assert(items[0].id == 20 and items[3].id == 30)
+    items.reverse()
+    assert(items[0].id == 30 and items[3].id == 20)
+    print("drop")
+    drop(take items)
+}
+"#,
+    );
+    assert_eq!(
+        success(vero(root, &["run", "main.vro"])),
+        "drop\n20\n40\n10\n30\n"
+    );
+
+    source(
+        root,
+        r#"struct X { value: int }
+    impl Drop for X { fn drop(mut self) {} }
+    fn bad(items: Span[X]) { let xs = List.from(items) }"#,
+    );
+    failure(vero(root, &["check", "main.vro"]), "Copy");
+    source(
+        root,
+        r#"struct X { value: int }
+    fn bad(mut xs: List[X]) { xs.sort() }"#,
+    );
+    failure(vero(root, &["check", "main.vro"]), "sort requires Order");
+
+    // After a permutation, a slot formerly backed by static storage can
+    // hold a view of local storage, including through a span or a helper.
+    for reorder in [
+        "xs.reverse()",
+        "var s = xs.span_mut(); s.reverse()",
+        "flip(mut xs)",
+    ] {
+        source(
+            root,
+            &format!(
+                r#"
+            fn flip(mut s: MutSpan[Str]) {{ s.reverse() }}
+            fn escape() -> Str {{
+                let owner = Text.from("local")
+                var xs = ["static", owner.str()]
+                {reorder}
+                xs[0]
+            }}
+        "#
+            ),
+        );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "returned view would escape",
+        );
+    }
+    source(
+        root,
+        r#"
+        fn escape() -> Str {
+            let owner = Text.from("local")
+            var xs = [["static", owner.str()]]
+            var s = xs.span_mut()
+            s[0].reverse()
+            xs[0][0]
+        }
+    "#,
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "returned view would escape",
+    );
+}
+
+#[test]
+fn ascii_radix_and_logical_continuations() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+fn main() {
+    let yes = (b'9'.is_ascii_digit()
+        and b'Z'.is_ascii_alphabetic()
+        or false)
+    var count = 0
+    while yes
+        and count < 2 {
+        count += 1
+    }
+    if count == 2
+        and b'\n'.is_ascii_whitespace()
+        or false {
+        assert(b'A'.to_ascii_lowercase() == b'a' and b'z'.to_ascii_uppercase() == b'Z')
+    } else { assert(false) }
+    assert(b'5'.is_ascii_alphanumeric() and b'k'.is_ascii_alphanumeric())
+    assert(not b'_'.is_ascii_alphanumeric() and not 255u8.is_ascii_alphabetic())
+    assert(255u8.to_ascii_lowercase() == 255 and b'?'.to_ascii_uppercase() == b'?')
+    assert(i64.min.to_text_radix(16).str() == "-8000000000000000")
+    assert(u64.max.to_text_radix(36).str() == "3w5e11264sgsf")
+    assert(u64.max.to_text_radix(10).str() == "18446744073709551615")
+    assert(i8.min.to_text_radix(2).str() == "-10000000")
+    assert(i16.min.to_text_radix(16).str() == "-8000")
+    assert(i32.min.to_text_radix(16).str() == "-80000000")
+    assert(u8.max.to_text_radix(16).str() == "ff")
+    assert(u16.max.to_text_radix(16).str() == "ffff")
+    assert(u32.max.to_text_radix(16).str() == "ffffffff")
+    assert(0.to_text_radix(10).str() == "0" and uint.max.to_text_radix(36).str() == "3w5e11264sgsf")
+}
+"#,
+    );
+    success(vero(root, &["fmt", "main.vro"]));
+    success(vero(root, &["fmt", "--check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+    for radix in [-1, 0, 1, 37] {
+        source(
+            root,
+            &format!("fn main() {{ print(10.to_text_radix({radix})) }}"),
+        );
+        failure(vero(root, &["run", "main.vro"]), "radix must be in 2..=36");
+    }
+    source(
+        root,
+        "kernel[gpu] fn bounds(a: bool, b: bool)\nrequires a\nand b\nor false {}\n",
+    );
+    success(vero(root, &["fmt", "main.vro"]));
+    success(vero(root, &["fmt", "--check", "main.vro"]));
+    source(root, "fn main() {\nlet a = true\nand false\n}");
+    failure(vero(root, &["check", "main.vro"]), "expected");
+}
+
+#[test]
+fn modern_day_one_program_runs_natively() {
+    const DAY_ONE: &str = r#"import std.io.{read_text, IoError}
+@derive(Debug)
+enum Error { @from File(IoError), @from Number(ParseIntError), Columns }
+
+fn main() -> ! Error {
+    let input = read_text("input.txt")?
+    var left = List[int].new()
+    var right = List[int].new()
+    for line in input.lines() {
+        let Some((a, b)) = line.split_once("   ") else { fail .Columns }
+        left.push(int.parse(a)?)
+        right.push(int.parse(b)?)
+    }
+    left.sort(); right.sort()
+    var distance = 0
+    for i in 0..left.len() { distance += max(left[i], right[i]) - min(left[i], right[i]) }
+    print(distance)
+}
+"#;
+    assert_eq!(DAY_ONE.lines().count(), 18);
+    let dir = fixture();
+    let root = dir.path();
+    source(root, DAY_ONE);
+    fs::write(
+        root.join("input.txt"),
+        "3   4\n4   3\n2   5\n1   3\n3   9\n3   3\n",
+    )
+    .unwrap();
+    assert_eq!(success(vero(root, &["run", "main.vro"])), "11\n");
+    fs::write(root.join("input.txt"), "3   x\n").unwrap();
+    failure(vero(root, &["run", "main.vro"]), "Number(InvalidDigit)");
+}

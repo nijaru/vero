@@ -102,12 +102,16 @@ storage in O(1). `.compact()` explicitly compacts retained storage and
 may copy. `.try_into_bytes()` reuses storage where possible and returns
 the original text if a needed allocation is refused. `Str` is a
 zero-copy, `Copy` UTF-8 view whose validity follows its source. Text
-literals are `Str` backed by program-long storage.
+literals are `Str` backed by program-long storage. `Text` and `TextBuilder`
+lend a `Str` with `.str()` or through the
+[read coercion](02-ownership-and-borrowing.md#read-text-views). `Text`
+forwards the [slicing and other view operations](../stdlib.md#stdtext)
+to `Str` without copying, preserving the backing loan.
 
 `Bytes` is `List[u8]`. `Span[u8]` and `MutSpan[u8]` give shared and
 exclusive byte access. Validating a shared byte span yields a `Str`
-view into the same storage on success. `Str.as_bytes()` is O(1) and
-preserves that dependency. `Str.len()` returns the byte length as an
+view into the same storage on success. `.bytes()` on `Str` or `Text`
+is O(1) and preserves that dependency. `Str.len()` returns the byte length as an
 `int` and `Str.is_empty()` tests for zero bytes. Both take constant
 time. Counting scalars requires a scan.
 
@@ -140,10 +144,10 @@ the caller needs to resume after partial acceptance. Acceptance, flush,
 and durability are distinct operations. See
 [exact write progress](../stdlib.md#exact-write-progress).
 
-`Display` renders validated UTF-8 to a `TextSink`. `print_to`
-writes to a supplied sink through `Write`, and `print` selects stdout.
-Both stop at the first error and preserve earlier accepted output.
-`print_or_exit` writes to stdout via `print` and traps on `IoError`,
+`Display` renders validated UTF-8 to a `TextSink`. `print_to` writes to
+a supplied sink through `Write`, and `try_print` writes to stdout. Both
+stop at the first error and preserve earlier accepted output. `print`
+also writes to stdout but traps on `IoError` instead of returning it,
 terminating immediately without unwinding, as `assert` does. See
 [printing](../stdlib.md#printing).
 

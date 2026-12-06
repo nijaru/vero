@@ -1,4 +1,5 @@
 use super::{BinaryOp, Function, Span, Type, UnaryOp, Value, layout};
+use crate::checked::AsciiOp;
 
 pub(super) fn signed(ty: &Type) -> bool {
     matches!(ty, Type::Int | Type::I8 | Type::I16 | Type::I32 | Type::I64)
@@ -17,6 +18,49 @@ fn comparison(op: BinaryOp) -> Option<&'static str> {
 }
 
 impl Function<'_, '_> {
+    pub(super) fn ascii(&mut self, op: AsciiOp, byte: &Value) -> Value {
+        use AsciiOp::*;
+        let in_range = |this: &mut Self, low, high| {
+            let low = this.int("i8", low);
+            let high = this.int("i8", high);
+            let above = this.icmp("uge", byte, &low);
+            let below = this.icmp("ule", byte, &high);
+            this.op("and", &above, &below)
+        };
+        match op {
+            Digit => in_range(self, b'0', b'9'),
+            Whitespace => {
+                let low = in_range(self, b'\t', b'\n');
+                let high = in_range(self, b'\x0c', b'\r');
+                let controls = self.op("or", &low, &high);
+                let space = self.int("i8", b' ');
+                let space = self.icmp("eq", byte, &space);
+                self.op("or", &space, &controls)
+            }
+            Alphabetic | Alphanumeric => {
+                let upper = in_range(self, b'A', b'Z');
+                let lower = in_range(self, b'a', b'z');
+                let letter = self.op("or", &upper, &lower);
+                if matches!(op, Alphanumeric) {
+                    let digit = in_range(self, b'0', b'9');
+                    self.op("or", &letter, &digit)
+                } else {
+                    letter
+                }
+            }
+            Lowercase | Uppercase => {
+                let change = if matches!(op, Lowercase) {
+                    in_range(self, b'A', b'Z')
+                } else {
+                    in_range(self, b'a', b'z')
+                };
+                let case = self.int("i8", 0x20);
+                let flipped = self.op("xor", byte, &case);
+                self.select(&change, &flipped, byte)
+            }
+        }
+    }
+
     pub(super) fn cast(&mut self, op: &str, value: &Value, ir: &str) -> Value {
         self.value(
             ir,

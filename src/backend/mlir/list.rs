@@ -15,6 +15,9 @@ impl<'p> Function<'_, 'p> {
         if op == New {
             return Some(self.zero(layout::LIST));
         }
+        if op == From {
+            return self.list_from(&args[0].value, span);
+        }
         let receiver = self.address(&args[0].value)?;
         let elem = args[0].value.ty.element().unwrap();
         let elem_ir = self.ty(elem);
@@ -68,6 +71,41 @@ impl<'p> Function<'_, 'p> {
                 Some(this.sum(ty, VariantId::Ok, &[]))
             },
             |this| Some(this.unaccepted_item(ty, &item)),
+        )
+    }
+
+    fn list_from(&mut self, source: &'p CheckedExpr, span: Span) -> Option<Value> {
+        let view = self.sequence(source)?;
+        let (base, len) = self.view_parts(&view);
+        let elem = source.ty.element().unwrap();
+        let storage = layout::of(self.module.program, elem);
+        let zero = self.int("i64", 0);
+        let nonempty = self.icmp("ne", &len, &zero);
+        self.module.alloc_zeroed = true;
+        self.choose(
+            &nonempty,
+            layout::LIST,
+            |this| {
+                let max = this.int("i64", i64::MAX as u64 / storage.size.max(1));
+                let fits = this.icmp("ule", &len, &max);
+                this.require(&fits, span, "List allocation refused");
+                let (size, align) = this.list_bytes(&len, elem);
+                let data = this.call("__vero_alloc_zeroed", &[size, align], PTR);
+                let null = this.zero(PTR);
+                let allocated = this.icmp("ne", &data, &null);
+                this.require(&allocated, span, "List allocation refused");
+                this.counted(&len, |this, index| {
+                    let src = this.element_ptr(&base, &storage.ir, &index);
+                    let dest = this.element_ptr(&data, &storage.ir, &index);
+                    let item = this.load(&src, &storage.ir);
+                    this.store(&dest, &item);
+                });
+                let list = this.zero(layout::LIST);
+                let list = this.insert(&list, 0, &data);
+                let list = this.insert(&list, 1, &len);
+                Some(this.insert(&list, 2, &len))
+            },
+            |this| Some(this.zero(layout::LIST)),
         )
     }
 

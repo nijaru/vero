@@ -22,6 +22,7 @@ enum Layout {
     Statement,
     Delimited,
     ControlHead,
+    Condition,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,7 +35,7 @@ enum DeclScope {
 
 impl Layout {
     fn record(self) -> bool {
-        !matches!(self, Self::ControlHead)
+        !matches!(self, Self::ControlHead | Self::Condition)
     }
 }
 
@@ -293,6 +294,11 @@ impl<'a> Parser<'a> {
                 self.expect("{")?;
                 let variants = self.list("}", |p| {
                     let start = p.token().span;
+                    let from = p.eat("@");
+                    if from {
+                        p.expect("from")?;
+                        p.newline();
+                    }
                     let name = p.name()?;
                     let payload = if p.eat("(") {
                         VariantPayload::Tuple(p.list(")", Self::ty)?)
@@ -303,6 +309,7 @@ impl<'a> Parser<'a> {
                     };
                     Ok(Variant {
                         name,
+                        from,
                         span: p.span(start),
                         payload,
                     })
@@ -681,7 +688,7 @@ impl<'a> Parser<'a> {
         let predicates = self.predicates()?;
         let requires =
             if matches!(flavor, FunctionFlavor::Kernel(_)) && self.eat_after_lines("requires") {
-                Some(self.expression(Layout::ControlHead, 0)?)
+                Some(self.expression(Layout::Condition, 0)?)
             } else {
                 None
             };
@@ -1164,6 +1171,12 @@ impl<'a> Parser<'a> {
         for _ in 0..256 {
             if matches!(layout, Layout::Delimited) {
                 self.newline();
+            } else if matches!(layout, Layout::Condition) && self.token().kind == Kind::Newline {
+                let start = self.pos;
+                self.newline();
+                if !matches!(infix(self.token()), Some(("and" | "or", p)) if p >= minimum) {
+                    self.pos = start;
+                }
             }
             let postfix = match &self.token().kind {
                 Kind::Symbol("{") if layout.record() && can_construct(&left.kind) => Some("{"),
@@ -1282,7 +1295,7 @@ impl<'a> Parser<'a> {
                 Self::word(self.token()),
                 Some(")" | "]" | "}" | "," | ";" | "else" | "=>")
             )
-            || (matches!(layout, Layout::ControlHead) && self.at("{"))
+            || (!layout.record() && self.at("{"))
     }
 
     fn prefix(&mut self, layout: Layout) -> Result<Expr> {
@@ -1543,10 +1556,10 @@ impl<'a> Parser<'a> {
             self.expect("=")?;
             Ok(Condition::Let(
                 pattern,
-                self.expression(Layout::ControlHead, 0)?,
+                self.expression(Layout::Condition, 0)?,
             ))
         } else {
-            Ok(Condition::Value(self.expression(Layout::ControlHead, 0)?))
+            Ok(Condition::Value(self.expression(Layout::Condition, 0)?))
         }
     }
 
@@ -1609,7 +1622,7 @@ impl<'a> Parser<'a> {
     fn arm(&mut self, layout: Layout, allow_guard: bool) -> Result<Arm> {
         let pattern = self.pattern()?;
         let guard = if allow_guard && self.eat("if") {
-            Some(self.expression(Layout::ControlHead, 0)?)
+            Some(self.expression(Layout::Condition, 0)?)
         } else {
             None
         };

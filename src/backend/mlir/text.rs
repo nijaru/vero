@@ -14,6 +14,8 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm
   llvm.func @__vero_builder_capacity(i64) -> !llvm.ptr
   llvm.func @__vero_builder_push(!llvm.ptr, !llvm.ptr, i64) -> i32
   llvm.func @__vero_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_read_text(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_format_radix(i64, i64, i32) -> !llvm.ptr
   llvm.func @__vero_utf8(!llvm.ptr, i64) -> i32
   llvm.func @__vero_parse_int(!llvm.ptr, i64, i64, i64, i32, !llvm.ptr) -> i32
   llvm.func @__vero_env_len() -> i64
@@ -406,13 +408,36 @@ impl<'p> Function<'_, 'p> {
                 }
                 value(self)?
             }
-            ReadFile => {
+            ReadFile | ReadText => {
                 let io_path = self.expr(arg(0))?;
                 let (ptr, len) = self.view_parts(&io_path);
                 let max = self.expr(arg(1))?;
-                let slot = self.slot(layout::LIST);
-                let status = self.call("__vero_read_file", &[ptr, len, max, slot.clone()], "i32");
-                return self.text_result(ty, &status, |this| Some(this.load(&slot, layout::LIST)));
+                let (read, ir) = if op == ReadFile {
+                    ("__vero_read_file", layout::LIST)
+                } else {
+                    ("__vero_read_text", PTR)
+                };
+                let slot = self.slot(ir);
+                let status = self.call(read, &[ptr, len, max, slot.clone()], "i32");
+                return self.text_result(ty, &status, |this| Some(this.load(&slot, ir)));
+            }
+            FormatRadix => {
+                let number = self.expr(arg(0))?;
+                let radix = self.expr(arg(1))?;
+                let signed = super::numeric::signed(&arg(0).ty);
+                let bits = self.extend(&number, "i64", signed);
+                let two = self.int("i64", 2);
+                let thirty_six = self.int("i64", 36);
+                let above = self.icmp("uge", &radix, &two);
+                let below = self.icmp("ule", &radix, &thirty_six);
+                let valid = self.op("and", &above, &below);
+                self.require(&valid, span, "radix must be in 2..=36");
+                let signed = self.int("i32", i32::from(signed));
+                let buffer = self.call("__vero_format_radix", &[bits, radix, signed], PTR);
+                let null = self.zero(PTR);
+                let accepted = self.icmp("ne", &buffer, &null);
+                self.require(&accepted, span, "text allocation refused");
+                buffer
             }
             Validate => {
                 let view = self.expr(arg(0))?;
@@ -420,7 +445,7 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call("__vero_utf8", &[ptr, len], "i32");
                 return self.text_result(ty, &status, |_| Some(view));
             }
-            AsStr => {
+            StrView => {
                 let owner = self.expr(arg(0))?;
                 self.text_view(&owner)
             }
