@@ -218,9 +218,8 @@ those routes are available.
 - The full [streaming processor](specimens/streaming-processor/README.md) passes
   package `check`, `run`, and `build` followed by native execution on macOS
   arm64. The EOF loop succeeds; retaining a line and overlapping the input
-  region both reject at check time. `Bytes`/`read_file`, readiness-driven file
-  and socket I/O, and scheduler scale measurements remain ahead. The full KV
-  server specimen has not been qualified.
+  region both reject at check time. Readiness-driven file and socket I/O and
+  scheduler scale measurements remain ahead.
 - The [erasure regressions](../tests/erasure.rs) run the KV server's erased
   storage pattern across module boundaries on macOS arm64 with LLVM 23:
   associated type bindings, mutable borrowed dispatch, a list of erased boxes,
@@ -236,6 +235,25 @@ those routes are available.
   aggregate, and callback interoperability. Raw loads and stores of
   potentially view-bearing values are not implemented; construct a checked
   owner-backed span to access such storage.
+- The [text, set, and environment regressions](../tests/text_set_env.rs) qualify
+  `Text`, `TextBuilder`, `Bytes`, `std.io.read_file`, `Set[T]`, `Map[K, V]`
+  traversal (`Each`/`EachTake`/`.keys()`/`.values()`/`.values_mut()`/
+  `.each_entry_mut`), `Str`/`Span[u8]` zero-copy splitting, trimming, and
+  predicates, `T.parse`/`T.parse_radix` (`ParseIntError`), `Display`/`TextSink`/
+  `print`/`print_or_exit`/`print_to`, `f"..."` interpolation, `std.env.args()`,
+  and the full [log aggregator](specimens/log-aggregator/README.md) (`check`,
+  `run`, `build`, native execution, invalid-UTF-8 error path, and Gate 2
+  projection cleanup) on macOS arm64.
+- The [KV server qualification suite](../tests/kv_server.rs) qualifies all
+  three packages of the [KV server](specimens/kv-server/README.md) (`checksum`,
+  `storage`, and `server`) on macOS arm64 with LLVM 23 across `check`, `test`,
+  `run`, and `build` (including native execution under default workers and
+  `VERO_WORKERS=1`), verifies cancellation waking a worker parked in `recv`
+  while an outer sender stays live, and checks all three KV server README
+  rejection witnesses plus the log aggregator's Gate 2 overlapping-insert
+  rejection witness. Slices 1, 2, 3, 4, and 6 are now qualified natively on
+  macOS arm64; Slice 5 (GPU, `portable fn`, `comptime`, and tensor placement)
+  remains ahead.
 
 ### Tooling and incremental builds
 
