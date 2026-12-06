@@ -231,7 +231,7 @@ impl<'a> Layout<'a> {
                     self.vertical(decl.span, Group::Items, true);
                     for variant in variants {
                         self.hint(variant.span.start).lines = 1;
-                        if variant.from {
+                        if variant.from.is_some() {
                             let attr = self.tokens[&variant.span.start].next.unwrap();
                             let name = self.tokens[&attr].next.unwrap();
                             self.hint(name).join = true;

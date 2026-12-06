@@ -1,0 +1,54 @@
+@derive(Debug)
+pub enum StoreError { EmptyKey }
+
+pub trait Store {
+    type Error
+    fn put(mut self, key: Str, value: Str) -> ! Self.Error
+    fn get(self, key: Str) -> Text? ! Self.Error
+    fn delete(mut self, key: Str) -> bool
+    fn stats(self) -> Text
+}
+
+pub struct MemoryStore {
+    entries: Map[Text, Text],
+    writes: int,
+}
+
+impl MemoryStore {
+    pub fn new() -> MemoryStore {
+        MemoryStore { entries: Map[Text, Text].new(), writes: 0 }
+    }
+}
+
+fn stats_prefix() -> Str { "STATS" }
+
+impl Store for MemoryStore {
+    type Error = StoreError
+
+    fn put(mut self, key: Str, value: Str) -> ! StoreError {
+        if key.is_empty() { fail .EmptyKey }
+        if let mut slot = self.entries.entry_or_insert(Text.from(key), Text.from("")) {
+            slot = Text.from(value)
+        }
+        self.writes += 1
+    }
+
+    fn get(self, key: Str) -> Text? ! StoreError {
+        if let slot = self.entries.inspect(Text.from(key)) {
+            return Some(slot.share())
+        }
+        None
+    }
+
+    fn delete(mut self, key: Str) -> bool {
+        match self.entries.remove(Text.from(key)) {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    fn stats(self) -> Text {
+        let counts = List.of(self.entries.len(), self.writes)
+        f"{stats_prefix()} {counts[0]} {counts[1]}\n"
+    }
+}

@@ -47,11 +47,13 @@ fn tree(source: &str) -> Vec<String> {
     let mut lines = pretty.lines();
     let mut result = Vec::new();
     while let Some(line) = lines.next() {
-        if line.trim() == "span: Span {" {
+        result.push(line.into());
+        if matches!(line.trim(), "span: Span {" | "Span {") {
+            // Keep the field/option shape, but ignore offsets, including
+            // spans nested in optional source annotations such as @from.
             let end = format!("{}}},", &line[..line.len() - line.trim_start().len()]);
             assert!(lines.by_ref().any(|line| line == end));
-        } else {
-            result.push(line.into());
+            result.push(end);
         }
     }
     result

@@ -1,0 +1,168 @@
+import std.env.args
+import std.io.IoError
+import std.net.{SocketAddr, TcpListener, TcpStream}
+import std.sync.{Atomic, Channel, ChannelError, Mutex, RecvError, Sender}
+import std.time.{Duration, Instant, sleep}
+import store.{MemoryStore, Store, StoreError}
+import .wire.Wire
+
+@derive(Debug)
+enum RunError {
+    @from Io(IoError),
+    @from Store(StoreError),
+    @from Admission(SpawnError),
+    @from Channel(ChannelError),
+    @from Receive(RecvError),
+    Notify,
+    Protocol,
+}
+
+fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -> Text ! RunError {
+    var words = List[Text].new()
+    for word in line.split_whitespace() {
+        words.push(Text.from(word))
+        if words.len() == 4 { break }
+    }
+    let n = words.len()
+    var guard = service.lock()
+    if let mut store = guard.access() {
+        if n == 3 and words[0].str() == "PUT" {
+            store.put(words[1], words[2])?
+            return Text.from("OK\n")
+        }
+        if n == 2 and words[0].str() == "GET" {
+            let Some(value) = store.get(words[1])? else { return Text.from("MISS\n") }
+            return f"VALUE {value}\n"
+        }
+        if n == 2 and words[0].str() == "DEL" {
+            return if store.delete(words[1]) { Text.from("DELETED\n") } else { Text.from("MISS\n") }
+        }
+        if n == 1 and words[0].str() == "STATS" { return store.stats() }
+    }
+    Text.from("ERR command\n")
+}
+
+fn serve(take stream: TcpStream, service: Mutex[Box[dyn Store[Error = StoreError] + Send]]) -> ! RunError {
+    var wire = Wire.new(take stream)
+    while let Some(line) = wire.line()? {
+        if line.trim() == "QUIT" {
+            wire.send("BYE\n")?
+            return
+        }
+        let response = reply(service, line)?
+        wire.send(response)?
+    }
+}
+
+fn expect(mut wire: Wire, expected: Str) -> ! RunError {
+    let line = wire.line()? ?? fail .Protocol
+    if line.str() != expected { fail .Protocol }
+}
+
+fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], prefix: Str) -> ! RunError {
+    var wire = Wire.new(TcpStream.connect(addr)?)
+    connected.fetch_add(1);
+    while connected.load() != 8 {
+        sleep(Duration.ms(1)) catch _ => fail .Protocol
+    }
+    # Stream framing must not rely on a write matching a read. Use UTF-8,
+    # both fragmented and pipelined writes, plus an invalid command.
+    wire.send(f"PUT k{id} Zü")?
+    wire.send(f"rich{id}\nPUT k{id} café{id}\r\nGET k{id}\nDEL k{id}\nGET k{id}\nNOPE\nSTATS\n")?
+    expect(mut wire, "OK")?
+    expect(mut wire, "OK")?
+    expect(mut wire, f"VALUE café{id}")?
+    expect(mut wire, "DELETED")?
+    expect(mut wire, "MISS")?
+    expect(mut wire, "ERR command")?
+    let stats = wire.line()? ?? fail .Protocol
+    let counts = stats.strip_prefix(prefix) ?? fail .Protocol
+    let (keys, writes) = counts.split_once(" ") ?? fail .Protocol
+    let keys = int.parse(keys) catch _ => fail .Protocol
+    let writes = int.parse(writes) catch _ => fail .Protocol
+    if keys < 0 or keys > 8 or writes < 2 or writes > 16 { fail .Protocol }
+    if id < 4 {
+        wire.send("QUIT\n")?
+        expect(mut wire, "BYE")?
+    } else {
+        wire.send("PUT incomplete")?
+    }
+    done.send(id) catch _ => fail .Notify
+    # QUIT or cancellation must close the server side, including clients
+    # that deliberately leave an incomplete line in the server's buffer.
+    let None = wire.line()? else { fail .Protocol }
+}
+
+fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
+    let listener = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
+    let addr = listener.local_addr()?
+    assert(addr.port() != 0)
+    let store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
+    let service = Mutex.new(take store)
+    let connected = Atomic.new(0)
+    let cancelled = Atomic.new(0)
+    let drained = Atomic.new(0)
+    let accept_cancelled = Atomic.new(false)
+    var (done, completed) = Channel[int].bounded(2)?
+    let start = Instant.now()
+    let server_budget = if use_deadline { Duration.secs(2) } else { Duration.secs(5) }
+    scope clients(deadline: start.after(Duration.secs(8))) {
+        scope s(deadline: start.after(server_budget)) {
+            s.spawn(once || {
+                let listener = take listener
+                loop {
+                    let (stream, _) = listener.accept() catch e => {
+                        let .Cancelled = e else { assert(false); return }
+                        accept_cancelled.store(true)
+                        break
+                    }
+                    s.spawn(once || {
+                        defer { drained.fetch_add(1); }
+                        serve(take stream, service) catch e => {
+                            let .Io(.Cancelled) = e else { assert(false); return }
+                            cancelled.fetch_add(1);
+                        }
+                    }) catch _ => { assert(false); return };
+                }
+            })?;
+            # Spawn siblings in the outer scope: they must see EOF, not
+            # their own cancellation, when the server scope is cancelled.
+            for id in 0..8 {
+                let request = (addr, id, done.clone(), Text.from(prefix))
+                clients.spawn(once || {
+                    let (addr, id, notify, expected) = take request
+                    client(addr, id, notify, connected, expected) catch _ => { assert(false) }
+                })?;
+            }
+            var seen = [false; 8]
+            for _ in 0..8 {
+                let id = completed.recv()? ?? fail .Protocol
+                assert(not seen[id])
+                seen[id] = true
+            }
+            # With no more connection attempts, accept has nothing to do;
+            # the four clients that didn't QUIT are waiting for shutdown.
+            if not use_deadline {
+                sleep(Duration.ms(10)) catch _ => fail .Protocol
+                s.cancel()
+            }
+            # Otherwise normal scope exit drains until the server deadline.
+            # The clients keep their longer deadline and can still read EOF.
+        }
+        assert(accept_cancelled.load() and cancelled.load() == 4 and drained.load() == 8)
+    }
+    let guard = service.lock()
+    if let store = guard.inspect() { return store.stats() }
+    fail .Protocol
+}
+
+fn main() -> ! RunError {
+    let prefix = args().get(0) catch _ => fail .Protocol
+    let expected = prefix ?? fail .Protocol
+    # Stay under the process descriptor limit over multiple bind/drain cycles.
+    for round in 0..8 {
+        let stats = exercise(expected, round == 0)?
+        assert(stats == f"{expected}0 16\n")
+    }
+    print("eight clients, eight clean shutdowns")
+}

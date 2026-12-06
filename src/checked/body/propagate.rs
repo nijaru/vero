@@ -1,6 +1,6 @@
 use super::*;
 
-type ErrorVariant = (Type, VariantId);
+type ErrorVariant = (Type, EnumId, usize);
 
 impl Body<'_, '_> {
     pub(super) fn propagate(
@@ -32,7 +32,18 @@ impl Body<'_, '_> {
             Type::Result { ok, err } => {
                 let (target, exit) = enclosing_error.ok_or_else(incompatible)?;
                 if *err != target {
-                    conversion = Some(self.error_variant(target, &err).ok_or_else(incompatible)?);
+                    let (target, id, index) =
+                        self.error_variant(target, &err).ok_or_else(incompatible)?;
+                    // The parser ends the propagation span at the ASCII `?`.
+                    self.checker.note_from_variant(
+                        Span {
+                            start: span.end - 1,
+                            ..span
+                        },
+                        id,
+                        index,
+                    );
+                    conversion = Some((target, id, index));
                 }
                 (*ok, Some(exit))
             }
@@ -80,8 +91,8 @@ impl Body<'_, '_> {
         if matches.next().is_some() {
             return None;
         }
-        let variant = VariantId::Enum(*id, index);
-        Some((target, variant))
+        let id = *id;
+        Some((target, id, index))
     }
 
     fn match_propagation(
@@ -114,8 +125,12 @@ impl Body<'_, '_> {
             let slot = self.local("$failure", err, false, span);
             let error = self.slot_expr(slot, span);
             let error = self.own(error)?;
-            let error = if let Some((target, variant)) = conversion {
-                self.node(span, target, C::Variant(variant, vec![(0, error)]))
+            let error = if let Some((target, id, index)) = conversion {
+                self.node(
+                    span,
+                    target,
+                    C::Variant(VariantId::Enum(id, index), vec![(0, error)]),
+                )
             } else {
                 error
             };

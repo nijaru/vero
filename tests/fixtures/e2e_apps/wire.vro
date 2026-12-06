@@ -1,0 +1,41 @@
+import std.io.{IoError, Write}
+import std.net.TcpStream
+
+pub struct Wire {
+    stream: TcpStream,
+    chunk: Array[u8, 256],
+    pos: int,
+    end: int,
+}
+
+impl Wire {
+    pub fn new(take stream: TcpStream) -> Wire {
+        Wire { stream: take stream, chunk: [0; 256], pos: 0, end: 0 }
+    }
+
+    pub fn send(mut self, msg: Str) -> ! IoError {
+        self.stream.write_all(msg.bytes())?
+    }
+
+    pub fn line(mut self) -> Text? ! IoError {
+        var bytes = Bytes.new()
+        while bytes.len() < 512 {
+            if self.pos == self.end {
+                self.end = self.stream.read_into(mut self.chunk)?
+                self.pos = 0
+                if self.end == 0 {
+                    if bytes.len() != 0 { fail .Read }
+                    return None
+                }
+            }
+            let byte = self.chunk[self.pos]
+            self.pos += 1
+            if byte == b'\n' {
+                let line = Str.try_from_bytes(bytes.span()) catch _ => fail .InvalidUtf8
+                return Some(Text.from(line))
+            }
+            bytes.push(byte)
+        }
+        fail .TooLarge
+    }
+}

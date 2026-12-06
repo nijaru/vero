@@ -182,10 +182,7 @@ impl Builder<'_> {
                             super::super::gpu::GpuType::Span | super::super::gpu::GpuType::MutSpan
                         )
                     ),
-                shared_backing: matches!(
-                    expr.ty,
-                    Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _)
-                ),
+                shared_backing: loans::only_shared_backing(self.program, self.env(), &expr.ty),
                 // Locking lends a guard tied to the owner's lifetime, not
                 // a loan of the protected payload through the mutex handle.
                 lifetime_only: matches!(

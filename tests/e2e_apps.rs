@@ -1,0 +1,438 @@
+#[path = "support/lsp.rs"]
+mod lsp;
+
+use lsp::{Client, at, range, uri};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+use vero::util::TempDir;
+
+const STORE: &str = include_str!("fixtures/e2e_apps/store.vro");
+const NETKV: &str = include_str!("fixtures/e2e_apps/netkv.vro");
+const WIRE: &str = include_str!("fixtures/e2e_apps/wire.vro");
+const JSON: &str = include_str!("fixtures/e2e_apps/json_summary.vro");
+
+fn write(root: &Path, path: &str, text: &str) -> PathBuf {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .env_remove("VERO_NO_CACHE")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(out: Output) -> String {
+    assert!(
+        out.status.success() && out.stderr.is_empty(),
+        "{}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn rejection(root: &Path, target: &str) -> Value {
+    let out = vero(root, &["check", target, "--message-format", "json"]);
+    assert!(!out.status.success(), "unexpectedly accepted {target}");
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap_or_else(|_| {
+        panic!(
+            "expected diagnostic: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    assert_eq!(error["class"], "invalid_source", "{error}");
+    error
+}
+
+fn execute(command: &mut Command) -> Output {
+    let mut child = command
+        .env_remove("VERO_FAIL_SPAWN_AT")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The fixtures have bounded output. The host watchdog is independent of
+    // Vero's scheduler, including when the one worker is stuck in a syscall.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            let out = child.wait_with_output().unwrap();
+            panic!("native app timed out: {command:?}: {out:?}");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    child.wait_with_output().unwrap()
+}
+
+fn network_project(root: &Path) {
+    write(root, "store/vero.toml", "[package]\nname = 'store'\n");
+    write(
+        root,
+        "netkv/vero.toml",
+        "[package]\nname = 'netkv'\nentry = 'src'\n[dependencies.store]\npath = '../store'\n",
+    );
+    write(root, "store/src/lib.vro", STORE);
+    write(root, "netkv/src/main.vro", NETKV);
+    write(root, "netkv/src/wire/lib.vro", WIRE);
+}
+
+#[test]
+fn tcp_kv_uses_real_connections_and_invalidates_cached_dependency_code() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    network_project(root);
+    for package in ["store", "netkv"] {
+        let package = root.join(package);
+        success(vero(&package, &["fmt"]));
+        success(vero(&package, &["fmt", "--check"]));
+        success(vero(&package, &["check"]));
+    }
+
+    let app = root.join("netkv");
+    let build = |name| success(vero(&app, &["build", "-o", name]));
+    let run = |name: &str, workers, prefix| {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.current_dir(&app)
+            .args(["-c", "ulimit -n 64 && exec \"$@\"", "netkv"])
+            .arg(app.join(name))
+            .arg(prefix)
+            .env_remove("VERO_WORKERS");
+        if let Some(workers) = workers {
+            cmd.env("VERO_WORKERS", workers);
+        }
+        assert_eq!(
+            success(execute(&mut cmd)),
+            "eight clients, eight clean shutdowns\n"
+        );
+    };
+
+    build("netkv");
+    run("netkv", None, "STATS ");
+    run("netkv", Some("1"), "STATS ");
+
+    let cached = app.join(".vero-cache/v1/artifacts");
+    let artifacts = || {
+        fs::read_dir(&cached)
+            .unwrap()
+            .map(|entry| entry.unwrap().path().join("build.json"))
+            .filter(|path| path.is_file())
+            .collect::<Vec<_>>()
+    };
+    let records = artifacts();
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    fs::File::open(record)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let original = fs::read(app.join("netkv")).unwrap();
+    fs::remove_file(app.join("netkv")).unwrap();
+    build("restored");
+    assert_eq!(fs::read(app.join("restored")).unwrap(), original);
+    assert_eq!(artifacts(), records);
+    assert_eq!(
+        record.metadata().unwrap().modified().unwrap(),
+        SystemTime::UNIX_EPOCH
+    );
+
+    let lib = root.join("store/src/lib.vro");
+    let source = fs::read_to_string(&lib).unwrap();
+    let edited = source.replace("\"STATS\"", "\"COUNTS\"");
+    assert_ne!(source, edited);
+    fs::write(lib, edited).unwrap();
+    build("netkv");
+    assert_eq!(artifacts().len(), 2);
+    run("netkv", Some("1"), "COUNTS ");
+    run("restored", None, "STATS ");
+}
+
+fn token(text: &str, anchor: &str, name: &str) -> (usize, usize) {
+    let (line, row) = text
+        .lines()
+        .enumerate()
+        .find(|(_, row)| row.contains(anchor))
+        .unwrap();
+    let offset = row.find(anchor).unwrap() + anchor.find(name).unwrap();
+    (line, row[..offset].encode_utf16().count())
+}
+
+#[test]
+fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    network_project(root);
+    let main = root.join("netkv/src/main.vro");
+    let main_uri = uri(&main);
+    let store_uri = uri(&root.join("store/src/lib.vro"));
+    let wire_uri = uri(&root.join("netkv/src/wire/lib.vro"));
+    let mut lsp = Client::launch(root);
+    lsp.open(&main_uri, NETKV);
+    assert_eq!(lsp.diagnostics(&main_uri)["diagnostics"], json!([]));
+
+    let site = |anchor, name| {
+        let (line, col) = token(NETKV, anchor, name);
+        at(&main_uri, line, col)
+    };
+    let mut definition = |anchor, name, target_uri, target_src, target_anchor| {
+        let def = lsp.request("textDocument/definition", site(anchor, name));
+        let (line, col) = token(target_src, target_anchor, name);
+        assert_eq!(
+            def,
+            json!({"uri": target_uri, "range": range(line, col, col + name.len())})
+        );
+    };
+    definition(
+        "import store.{MemoryStore",
+        "MemoryStore",
+        &store_uri,
+        STORE,
+        "pub struct MemoryStore",
+    );
+    definition(
+        "MemoryStore.new()",
+        "new",
+        &store_uri,
+        STORE,
+        "pub fn new()",
+    );
+    definition(
+        "store.put(words",
+        "put",
+        &store_uri,
+        STORE,
+        "fn put(mut self",
+    );
+    definition(
+        "wire.line()?",
+        "line",
+        &wire_uri,
+        WIRE,
+        "pub fn line(mut self)",
+    );
+
+    for (anchor, name, expected) in [
+        ("listener.accept()", "accept", "may_suspend: true"),
+        ("TcpListener.bind(", "bind", "may_suspend: false"),
+        ("@from Io(IoError)", "IoError", "IoError"),
+        ("@from Io(IoError)", "from", "@from RunError.Io(IoError)"),
+        ("listener.local_addr()?", "?", "@from RunError.Io(IoError)"),
+        ("line.str() !=", "str", "from self"),
+        ("reply(service, line)", "line", "type: Str from line"),
+    ] {
+        let hover = lsp.request("textDocument/hover", site(anchor, name));
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .is_some_and(|s| s.contains(expected)),
+            "{name}: {hover}"
+        );
+    }
+
+    let conversion = lsp.request(
+        "textDocument/definition",
+        site("listener.local_addr()?", "?"),
+    );
+    let (line, col) = token(NETKV, "@from Io(IoError)", "Io(");
+    assert_eq!(
+        conversion,
+        json!({"uri": main_uri, "range": range(line, col, col + 2)})
+    );
+
+    let doc = json!({"textDocument": {"uri": main_uri}});
+    let symbols = lsp.request("textDocument/documentSymbol", doc.clone());
+    let names: Vec<_> = symbols
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "RunError", "reply", "serve", "expect", "client", "exercise", "main"
+        ]
+    );
+    let edits = lsp.request("textDocument/formatting", doc);
+    assert_eq!(edits.as_array().unwrap().len(), 1);
+    let canonical = edits[0]["newText"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(&main).unwrap(), NETKV);
+    success(vero(&root.join("netkv"), &["fmt"]));
+    assert_eq!(fs::read_to_string(&main).unwrap(), canonical);
+    fs::write(&main, NETKV).unwrap();
+
+    // Shift the dependency's declaration in an unsaved overlay and verify the
+    // consumer follows it. Then make the consumer pass the wrong argument.
+    lsp.open(&store_uri, &format!("\n{STORE}"));
+    assert_eq!(lsp.diagnostics(&store_uri)["diagnostics"], json!([]));
+    let def = lsp.request("textDocument/definition", site("MemoryStore.new()", "new"));
+    let (line, col) = token(STORE, "pub fn new()", "new");
+    assert_eq!(
+        def,
+        json!({"uri": store_uri, "range": range(line + 1, col, col + 3)})
+    );
+    let invalid = NETKV.replace("store.put(words[1], words[2])", "store.put(words[1], true)");
+    assert_ne!(NETKV, invalid);
+    lsp.change(&main_uri, 2, &invalid);
+    let params = lsp.diagnostics(&main_uri);
+    let (line, col) = token(&invalid, "store.put(words[1], true)", "true");
+    let errors = params["diagnostics"].as_array().unwrap();
+    assert_eq!(params["version"], 2);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["code"], "V1010");
+    assert_eq!(errors[0]["message"], "expected Str, found bool");
+    assert_eq!(errors[0]["range"], range(line, col, col + 4));
+    lsp.change(&main_uri, 3, NETKV);
+    let params = lsp.diagnostics(&main_uri);
+    assert_eq!(params["version"], 3);
+    assert_eq!(params["diagnostics"], json!([]));
+    assert_eq!(fs::read_to_string(main).unwrap(), NETKV);
+    assert_eq!(
+        fs::read_to_string(root.join("store/src/lib.vro")).unwrap(),
+        STORE
+    );
+    lsp.close(&store_uri);
+    lsp.finish();
+}
+
+#[test]
+fn writes_to_captured_view_slots_do_not_conflict_with_their_referents() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let file = write(
+        root,
+        "slots.vro",
+        r#"
+fn replace(input: Str) {
+    var words = [input; 2]
+    var i = 0
+    for _ in input.split_whitespace() {
+        words[0] = "first"
+        words[i] = "last"
+        i += 1
+    }
+    assert(i == 2 and words[0] == "first" and words[1] == "last")
+}
+fn main() { replace("one two") }
+"#,
+    );
+    success(vero(root, &["run", "slots.vro"]));
+
+    fs::write(
+        &file,
+        r#"
+fn bad(i: int) {
+    var words = ["first", "second"]
+    let borrowed = words.span()
+    words[i] = "overwrite"
+    print(borrowed[0])
+}
+"#,
+    )
+    .unwrap();
+    let error = rejection(root, "slots.vro");
+    assert_eq!(error["code"], "V1004", "{error}");
+    assert_eq!(error["primary"]["line"], 5);
+    assert_eq!(error["related"][0]["line"], 4);
+
+    // Fixing the descriptor/referent overlap must not make an ephemeral
+    // visit loan eligible for writeback to the captured array.
+    fs::write(
+        file,
+        r#"
+fn bad(input: Str) {
+    var words = [""; 2]
+    for word in input.split_whitespace() {
+        words[0] = word
+        break
+    }
+    print(words[0])
+}
+"#,
+    )
+    .unwrap();
+    let error = rejection(root, "slots.vro");
+    assert_eq!(error["code"], "V1005", "{error}");
+    assert_eq!(error["primary"]["line"], 5);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("view dependency"),
+        "{error}"
+    );
+}
+
+#[test]
+fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let source = write(root, "main.vro", JSON);
+    success(vero(root, &["fmt", "main.vro"]));
+    success(vero(root, &["fmt", "--check", "main.vro"]));
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["build", "main.vro", "-o", "json-summary"]));
+    write(
+        root,
+        "input data.json",
+        "{\"z\":[null,[true,false],-27,\"café\",[]],\"a\":130,\"middle\":\"𐐷\"}\n",
+    );
+    write(root, "bad.json", "{\"a\":[1,]}\n");
+    write(root, "form-feed.json", "{\u{c}}\n");
+    write(root, "overflow.json", "{\"a\":9223372036854775808}\n");
+    let run = |file| {
+        execute(
+            Command::new(root.join("json-summary"))
+                .current_dir(root)
+                .args(["--", file]),
+        )
+    };
+    assert_eq!(
+        success(run("input data.json")),
+        "keys: 3\na=130\nmiddle=\"𐐷\"\nz=[null,[true,false],-27,\"café\",[]]\n"
+    );
+    for (file, error) in [
+        ("bad.json", "Json(Syntax(8))\n"),
+        ("form-feed.json", "Json(Syntax(1))\n"),
+        ("overflow.json", "Number(Overflow)\n"),
+        ("missing.json", "File(Open)\n"),
+    ] {
+        let out = run(file);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert_eq!(out.stderr, error.as_bytes());
+    }
+
+    let mut escaping = fs::read_to_string(&source).unwrap();
+    escaping.push_str(
+        r#"
+fn leak() -> Str ! JsonError {
+    let scratch = Text.from("\"borrowed\"")
+    var pos = 0
+    return string(scratch, mut pos)?
+}
+"#,
+    );
+    fs::write(source, &escaping).unwrap();
+    let error = rejection(root, "main.vro");
+    let (line, _) = token(&escaping, "return string(scratch, mut pos)?", "string");
+    let (owner, _) = token(&escaping, "let scratch =", "scratch");
+    assert_eq!(error["code"], "V1005", "{error}");
+    assert_eq!(
+        error["message"],
+        "returned view would escape its permitted backing storage"
+    );
+    assert_eq!(error["primary"]["line"], line + 1);
+    assert_eq!(error["related"][0]["line"], owner + 1, "{error}");
+}

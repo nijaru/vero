@@ -232,6 +232,14 @@ impl Checker<'_> {
         }
     }
 
+    pub(in crate::checked) fn note_from_variant(&self, span: Span, id: EnumId, index: usize) {
+        self.references.borrow_mut().push(inspect::SourceReference {
+            span,
+            spelling: None,
+            target: inspect::SourceTarget::FromVariant(id, index),
+        });
+    }
+
     /// Collect all traits currently in scope for dot-method resolution in `file`.
     /// Note (Ch 1): A module alias alone brings none of its traits into scope.
     pub(in crate::checked) fn traits_in_scope(&self, file: FileId) -> Vec<TraitId> {

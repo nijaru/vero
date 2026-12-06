@@ -447,7 +447,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 let mut names = BTreeSet::new();
                 checker.checked.enums[index.0].variants = variants
                     .iter()
-                    .map(|variant| {
+                    .enumerate()
+                    .map(|(ordinal, variant)| {
                         if !names.insert(&variant.name) {
                             return Err(invalid(variant.span, "duplicate enum variant"));
                         }
@@ -468,17 +469,24 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                                 VariantPayload::Record(checked)
                             }
                         };
-                        if variant.from
-                            && !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
-                        {
-                            return Err(invalid(
-                                variant.span,
-                                "@from requires a single-payload tuple variant",
-                            ));
+                        if let Some(attribute) = variant.from {
+                            if !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
+                            {
+                                return Err(invalid(
+                                    variant.span,
+                                    "@from requires a single-payload tuple variant",
+                                ));
+                            }
+                            checker
+                                .checked
+                                .source_index
+                                .from_variants
+                                .insert((index, ordinal), variant.span);
+                            checker.note_from_variant(attribute, index, ordinal);
                         }
                         Ok(CheckedVariant {
                             name: variant.name.clone(),
-                            from: variant.from,
+                            from: variant.from.is_some(),
                             payload,
                         })
                     })

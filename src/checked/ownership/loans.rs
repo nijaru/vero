@@ -92,7 +92,9 @@ pub(super) fn overlaps(program: &CheckedProgram, a: &Footprint, b: &Footprint) -
 
 pub(super) fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) -> bool {
     for (index, (&left, &right)) in a.iter().zip(b).enumerate() {
-        if left != right {
+        // An unknown index can alias at this level, but later projections
+        // still matter (in particular a view slot is not its referent).
+        if !part_matches(left, right) {
             return match (left, right) {
                 (Part::Field(a), Part::Field(b)) | (Part::Column(a), Part::Column(b)) => a == b,
                 (Part::Index(Some(a)), Part::Index(Some(b))) => a == b,
@@ -116,9 +118,6 @@ pub(super) fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) ->
                 (Part::Referent, _) | (_, Part::Referent) => false,
                 _ => true,
             };
-        }
-        if matches!(left, Part::Index(None)) {
-            return true;
         }
     }
     let common = a.len().min(b.len());
@@ -186,6 +185,24 @@ pub(super) fn dereferenced(
         }
     }
     results
+}
+
+// Mutating a descriptor may replace it but cannot grant write access to
+// bytes it only lends for reading. This also holds for aggregate descriptors
+// whose view-bearing components all lend shared access.
+pub(super) fn only_shared_backing(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> bool {
+    let shared = |ty| only_shared_backing(program, generics, ty);
+    match ty {
+        Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
+        Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
+        Type::Tuple(items) => items.iter().all(shared),
+        Type::Result { ok, err } => shared(ok) && shared(err),
+        _ => !ty.may_carry_view(program, generics),
+    }
 }
 
 pub(super) fn carrier_paths(

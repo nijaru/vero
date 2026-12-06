@@ -294,11 +294,14 @@ impl<'a> Parser<'a> {
                 self.expect("{")?;
                 let variants = self.list("}", |p| {
                     let start = p.token().span;
-                    let from = p.eat("@");
-                    if from {
+                    let from = if p.eat("@") {
                         p.expect("from")?;
+                        let attribute = p.span(start);
                         p.newline();
-                    }
+                        Some(attribute)
+                    } else {
+                        None
+                    };
                     let name = p.name()?;
                     let payload = if p.eat("(") {
                         VariantPayload::Tuple(p.list(")", Self::ty)?)

@@ -1,11 +1,13 @@
 //! Source locations are recorded by resolution, not inferred by an editor.
 use super::*;
 use crate::diag::FileId;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
 pub(crate) struct SourceIndex {
     pub declarations: Vec<Declaration>,
     pub references: Vec<SourceReference>,
+    pub from_variants: BTreeMap<(EnumId, usize), Span>,
     pub inherent_impls: Vec<(Span, String)>,
     pub runtime_bodies: Vec<Span>,
 }
@@ -21,6 +23,7 @@ pub(crate) struct SourceReference {
 pub(crate) enum SourceTarget {
     Declaration(Declaration),
     TraitMethod(TraitId, usize),
+    FromVariant(EnumId, usize),
     Local(Span, String),
     Module(PathBuf),
 }
@@ -49,6 +52,10 @@ impl SourceTarget {
             Self::TraitMethod(id, i) => {
                 let method = &program.traits[id.0].methods[*i];
                 Some((&method.name, method.span))
+            }
+            Self::FromVariant(id, index) => {
+                let span = *program.source_index.from_variants.get(&(*id, *index))?;
+                Some((&program.enums[id.0].variants[*index].name, span))
             }
             Self::Local(span, name) => Some((name, *span)),
             Self::Module(path) => program
@@ -92,6 +99,17 @@ impl SourceTarget {
                     false,
                 );
                 Some(entry["methods"][index].clone())
+            }
+            Self::FromVariant(id, index) => {
+                let item = &program.enums[id.0];
+                let variant = &item.variants[*index];
+                let VariantPayload::Tuple(types) = &variant.payload else {
+                    unreachable!("validated @from variant")
+                };
+                Some(
+                    json!({"signature": format!("@from {}.{}({})", item.name, variant.name,
+                    types[0].display_in(program, &item.generics))}),
+                )
             }
             Self::Module(path) => {
                 let module = program.modules.iter().find(|m| &m.path == path)?;
