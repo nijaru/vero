@@ -321,6 +321,9 @@ impl Server {
     }
 
     fn uri(&self, source: &Source) -> String {
+        if source.bundled {
+            return path_to_uri_with_scheme(&source.path, "vero-stdlib");
+        }
         self.documents
             .get(&source.path)
             .map_or_else(|| path_to_uri(&source.path), |doc| doc.uri.clone())
@@ -682,17 +685,20 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
 }
 
 fn path_to_uri(path: &Path) -> String {
+    path_to_uri_with_scheme(path, "file")
+}
+
+fn path_to_uri_with_scheme(path: &Path, scheme: &str) -> String {
     let path = path.to_string_lossy();
     #[cfg(windows)]
     let path = path
         .strip_prefix(r"\\?\")
         .unwrap_or(&path)
         .replace('\\', "/");
-    let mut uri = String::from(if path.starts_with('/') {
-        "file://"
-    } else {
-        "file:///"
-    });
+    let mut uri = format!("{scheme}://");
+    if !path.starts_with('/') {
+        uri.push('/');
+    }
     for byte in path.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
             uri.push(char::from(byte));

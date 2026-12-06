@@ -920,30 +920,32 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
 
     for (path, module) in &hir.modules {
         let package = graph.package(&module.package);
+        let mut exports = Vec::new();
+        let mut module_exports = Vec::new();
+        for (name, binding) in checker.public_bindings(path)? {
+            match binding {
+                Binding::Declaration(id) => exports.push((name, declarations[&id])),
+                Binding::Module(path) => {
+                    let package = graph.package(&hir.modules[&path].package);
+                    module_exports.push((
+                        name,
+                        Some(package.id.clone()),
+                        package.module_identity(&path),
+                    ));
+                }
+                Binding::Standard(path) => match checker.resolve_standard(&path) {
+                    Some(decl) => exports.push((name, decl)),
+                    None => module_exports.push((name, None, path.join("."))),
+                },
+            }
+        }
         checker.checked.modules.push(CheckedModule {
             path: path.clone(),
             package_id: package.id.clone(),
             module_id: package.module_identity(path),
             files: module.files.clone(),
-            exports: checker.exports(path)?,
-            module_exports: module
-                .exports
-                .iter()
-                .filter_map(|(name, binding)| match binding {
-                    Binding::Module(path) => {
-                        let package = graph.package(&hir.modules[path].package);
-                        Some((
-                            name.clone(),
-                            Some(package.id.clone()),
-                            package.module_identity(path),
-                        ))
-                    }
-                    Binding::Standard(path) if checker.resolve_standard(path).is_none() => {
-                        Some((name.clone(), None, path.join(".")))
-                    }
-                    _ => None,
-                })
-                .collect(),
+            exports,
+            module_exports,
         });
         if graph.selected.contains(path)
             && (package.name.is_none() || package.entry.as_ref() == Some(path))

@@ -98,7 +98,7 @@ fn bundled_source_resolves_through_facades_and_preserves_cache_reuse() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_source = r#"
 import std as bundled
-pub import std.path as lexical
+pub import .inner.*
 pub fn label(p: Str) -> Str? from p { bundled.path.stem(p) }
 "#;
     let (lib, app) = pair(
@@ -113,6 +113,22 @@ fn main() -> i64 {
 }
 "#,
     );
+    write(
+        temp.path(),
+        "lib/src/inner/lib.vro",
+        "pub import std.path as lexical\n",
+    );
+    let api = vero(&temp.path().join("lib"), &["inspect", "--api"]);
+    let artifact: Value = serde_json::from_slice(&api.stdout).unwrap();
+    success(api);
+    assert!(
+        artifact["module_exports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m[0] == "lexical" && m[2] == "path")
+    );
+
     // A file in the worktree cannot override the compiler-owned module.
     #[cfg(unix)]
     write(&app, "<std>/path.vro", "not valid Vero source");
@@ -125,7 +141,7 @@ fn main() -> i64 {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
     age(&check);
     success(vero(&app, &["check"]));

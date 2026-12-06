@@ -118,7 +118,7 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn exports(&self, root: &std::path::Path) -> Result<Vec<(String, Declaration)>> {
+    pub(super) fn public_bindings(&self, root: &std::path::Path) -> Result<Vec<(String, Binding)>> {
         let mut names = BTreeSet::new();
         let mut visited = BTreeSet::new();
         let mut pending = vec![root];
@@ -144,14 +144,7 @@ impl Checker<'_> {
         let mut exports = Vec::new();
         for name in names {
             match self.hir.public_member(root, name, site) {
-                Ok(Some(Binding::Declaration(id))) => {
-                    exports.push((name.clone(), self.declarations[&id]))
-                }
-                Ok(Some(Binding::Standard(path))) => {
-                    if let Some(decl) = self.resolve_standard(&path) {
-                        exports.push((name.clone(), decl));
-                    }
-                }
+                Ok(Some(binding)) => exports.push((name.clone(), binding)),
                 // Wildcard ambiguity is diagnosed when a source use resolves it.
                 Err(error) if error.code != "V0404" => return Err(error),
                 _ => {}

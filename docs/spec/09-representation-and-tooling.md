@@ -231,10 +231,11 @@ during compilation. Each object has `schema_version` (integer `1`), `class`
 Optional `primary` is a span with `file`, `line`, `col`, `byte_start`,
 and `byte_end`. Lines and Unicode-scalar columns are one-based. Byte
 offsets are zero-based with an exclusive end. `related` is an array of
-the same spans with a `label` each, in causal or trace order. Every span's
-`file` is a canonical absolute path, and its optional `package` gives
-the canonical package name when available. Optional `hint` is a string
-suggesting a repair.
+the same spans with a `label` each, in causal or trace order. For on-disk
+sources, `file` is a canonical absolute path. Compiler-bundled sources
+use a logical path under `<std>/`, not a path on disk. The optional
+`package` gives the canonical package name when available. An optional
+`hint` suggests a repair.
 
 `vero run` finishes emitting compiler diagnostics before launching the
 child and leaves the child's stderr untouched. In JSON mode, `vero test`
