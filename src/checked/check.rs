@@ -79,15 +79,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             let span = decl.span;
             let is_pub = decl.public;
             let entry = match &decl.kind {
-                DeclKind::Struct {
-                    view,
-                    generics,
-                    regions,
-                    ..
-                } => {
-                    if !regions.is_empty() {
-                        return Err(unsupported(span, "region-bearing struct"));
-                    }
+                DeclKind::Struct { view, generics, .. } => {
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
                     let index = StructId(checker.checked.structs.len());
@@ -103,6 +95,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         is_debug: derives(decl, "Debug"),
                         generics: generic_params,
                         fields: Vec::new(),
+                        regions: Vec::new(),
                         span,
                     });
                     Declaration::Struct(index)
@@ -374,10 +367,18 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Pass 2c: Resolve struct fields and enum variants (within their own generic scopes).
     for (&id, &entry) in &declarations {
         match (&hir.declaration(id).kind, entry) {
-            (DeclKind::Struct { fields, .. }, Declaration::Struct(index)) => {
+            (
+                DeclKind::Struct {
+                    fields, regions, ..
+                },
+                Declaration::Struct(index),
+            ) => {
                 let mut env =
                     TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
-                checker.checked.structs[index.0].fields = checker.fields_in(fields, &mut env)?;
+                let fields = checker.fields_in(fields, &mut env)?;
+                let item = &mut checker.checked.structs[index.0];
+                item.regions = regions::declarations(regions, &fields)?;
+                item.fields = fields;
             }
             (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
                 let mut env =
@@ -1138,6 +1139,7 @@ impl Checker<'_> {
                     local: LocalId(0),
                     name: "self".into(),
                     intent: ParamIntent::Read,
+                    regions: Vec::new(),
                     ty: Type::Param(0),
                     span,
                 }],
@@ -1167,6 +1169,7 @@ impl Checker<'_> {
                         local: LocalId(0),
                         name: "self".into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         ty: Type::Param(0),
                         span,
                     },
@@ -1174,6 +1177,7 @@ impl Checker<'_> {
                         local: LocalId(1),
                         name: "other".into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         ty: Type::Param(0),
                         span,
                     },
@@ -1207,6 +1211,7 @@ impl Checker<'_> {
                         local: LocalId(0),
                         name: "self".into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         ty: Type::Param(0),
                         span,
                     },
@@ -1214,6 +1219,7 @@ impl Checker<'_> {
                         local: LocalId(1),
                         name: "other".into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         ty: Type::Param(0),
                         span,
                     },
@@ -1256,6 +1262,7 @@ impl Checker<'_> {
                     local: LocalId(0),
                     name: "self".into(),
                     intent: ParamIntent::Mut,
+                    regions: Vec::new(),
                     ty: Type::Param(0),
                     span,
                 }],
@@ -1297,6 +1304,7 @@ impl Checker<'_> {
                         local: LocalId(0),
                         name: "self".into(),
                         intent: ParamIntent::Mut,
+                        regions: Vec::new(),
                         ty: Type::Param(0),
                         span,
                     },
@@ -1304,6 +1312,7 @@ impl Checker<'_> {
                         local: LocalId(1),
                         name: "input".into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         ty: Type::Span(Box::new(Type::U8)),
                         span,
                     },
@@ -1348,6 +1357,7 @@ impl Checker<'_> {
                             local: LocalId(0),
                             name: "self".into(),
                             intent: ParamIntent::Mut,
+                            regions: Vec::new(),
                             ty: Type::Param(0),
                             span,
                         },
@@ -1355,6 +1365,7 @@ impl Checker<'_> {
                             local: LocalId(1),
                             name: "input".into(),
                             intent: ParamIntent::Read,
+                            regions: Vec::new(),
                             ty: Type::Span(Box::new(Type::U8)),
                             span,
                         },
@@ -1376,6 +1387,7 @@ impl Checker<'_> {
                             local: LocalId(0),
                             name: "self".into(),
                             intent: ParamIntent::Mut,
+                            regions: Vec::new(),
                             ty: Type::Param(0),
                             span,
                         },
@@ -1383,6 +1395,7 @@ impl Checker<'_> {
                             local: LocalId(1),
                             name: "bytes".into(),
                             intent: ParamIntent::Read,
+                            regions: Vec::new(),
                             ty: Type::Span(Box::new(Type::U8)),
                             span,
                         },
@@ -1425,6 +1438,7 @@ impl Checker<'_> {
                             local: LocalId(0),
                             name: "self".into(),
                             intent: receiver,
+                            regions: Vec::new(),
                             ty: Type::Param(0),
                             span,
                         },
@@ -1432,6 +1446,7 @@ impl Checker<'_> {
                             local: LocalId(1),
                             name: "visit".into(),
                             intent: ParamIntent::Read,
+                            regions: Vec::new(),
                             ty: Type::Callable(Box::new(CallableSignature {
                                 owned: false,
                                 mode: CallableMode::Serial,
@@ -1639,6 +1654,7 @@ impl Checker<'_> {
                     local: LocalId(0),
                     name: "self".into(),
                     intent: ParamIntent::Mut,
+                    regions: Vec::new(),
                     ty: Type::Param(0),
                     span,
                 },
@@ -1646,6 +1662,7 @@ impl Checker<'_> {
                     local: LocalId(1),
                     name: "bytes".into(),
                     intent: ParamIntent::Read,
+                    regions: Vec::new(),
                     ty: bytes_ty.clone(),
                     span,
                 },
@@ -3164,14 +3181,6 @@ impl Checker<'_> {
                     "an accessor requires a self receiver",
                 ));
             };
-            if receiver.accesses.len() > 1
-                || receiver.accesses.iter().any(|a| !a.regions.is_empty())
-            {
-                return Err(unsupported(
-                    receiver.span,
-                    "regional accessor receiver footprint",
-                ));
-            }
             if receiver
                 .accesses
                 .iter()
@@ -3347,6 +3356,7 @@ impl Checker<'_> {
                     local: p.local,
                     name: p.name.clone(),
                     intent: p.intent,
+                    regions: Vec::new(),
                     ty: p
                         .ty
                         .substitute_and_normalize(&self.checked, &env.generics, &sub),
@@ -3468,14 +3478,26 @@ impl Checker<'_> {
             if names.insert(p.name.as_str(), index).is_some() {
                 return Err(invalid(p.span, "duplicate parameter"));
             }
-            if p.default.is_some()
-                || p.accesses.len() > 1
-                || p.accesses.iter().any(|a| !a.regions.is_empty())
-            {
-                return Err(unsupported(p.span, "parameter defaults or region access"));
+            if p.default.is_some() {
+                return Err(unsupported(p.span, "parameter defaults"));
             }
+            let regions = regions::receiver(
+                &self.checked,
+                p,
+                receiver.as_ref(),
+                expected_trait.is_some(),
+            )?;
             let trait_param = expected_trait.map(|(ep, _, _, _)| &ep[index]);
-            let intent = if let Some(a) = p.accesses.first() {
+            let intent = if !regions.is_empty() {
+                if regions
+                    .iter()
+                    .any(|grant| grant.intent == ProjectionIntent::Mut)
+                {
+                    ParamIntent::Mut
+                } else {
+                    ParamIntent::Read
+                }
+            } else if let Some(a) = p.accesses.first() {
                 match a.intent {
                     ast::Intent::Read => ParamIntent::Read,
                     ast::Intent::Mut => ParamIntent::Mut,
@@ -3552,6 +3574,7 @@ impl Checker<'_> {
                 local: LocalId(index),
                 name: p.name.clone(),
                 intent,
+                regions,
                 ty,
                 span: p.span,
             });

@@ -3,6 +3,7 @@
 mod check;
 pub mod inspect;
 mod ownership;
+mod regions;
 mod stop;
 pub mod types;
 
@@ -145,7 +146,25 @@ pub struct CheckedStruct {
     pub is_debug: bool,
     pub generics: GenericParams,
     pub fields: Vec<CheckedField>,
+    pub regions: Vec<CheckedRegion>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckedRegion {
+    pub name: String,
+    pub fields: Vec<usize>,
+}
+
+/// Identity in the source checked program, shared by all specializations of
+/// the declaring struct. A region's field indices are unchanged by lowering.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct RegionId(pub StructId, pub usize);
+
+#[derive(Clone, Copy, Debug)]
+pub struct RegionGrant {
+    pub region: RegionId,
+    pub intent: ProjectionIntent,
 }
 
 #[derive(Clone, Debug)]
@@ -252,6 +271,8 @@ pub struct CheckedParam {
     pub local: LocalId,
     pub name: String,
     pub intent: ParamIntent,
+    /// Empty for whole-place access. `intent` still selects the receiver ABI.
+    pub regions: Vec<RegionGrant>,
     pub ty: Type,
     pub span: Span,
 }
@@ -291,8 +312,8 @@ pub struct CheckedFunction {
 }
 
 /// Public accessor contract. The receiver footprint is its first parameter
-/// (whole receiver in this slice); the yielded type is independent of the
-/// activation's void return.
+/// (whole or regional); the yielded type is independent of the activation's
+/// void return.
 #[derive(Clone, Debug)]
 pub struct CheckedAccessor {
     pub intent: ProjectionIntent,
@@ -353,6 +374,8 @@ pub struct InspectedCapture {
     pub path: Vec<LoanProjection>,
     pub intent: ParamIntent,
     pub formation: Acquisition,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub accesses: Vec<CaptureAccess>,
 }
 
 #[derive(Clone, Debug)]
@@ -489,6 +512,7 @@ pub struct CheckedLoan {
 #[serde(rename_all = "snake_case")]
 pub enum LoanProjection {
     Field(usize),
+    Region(RegionId),
     Column(usize),
     Variant(VariantId),
     Index(Option<i128>),
@@ -502,6 +526,17 @@ pub struct Capture {
     pub intent: ParamIntent,
     pub formation: Acquisition,
     pub value: CheckedExpr,
+    /// Logical borrows relative to the address stored in a scoped environment.
+    /// Empty means the ordinary whole-place formation acquisition.
+    pub accesses: Vec<CaptureAccess>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CaptureAccess {
+    pub path: Vec<LoanProjection>,
+    pub acquisition: Acquisition,
+    #[serde(skip)]
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

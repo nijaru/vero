@@ -229,6 +229,7 @@ impl<'p> Function<'_, 'p> {
             local: LocalId(0),
             name: String::new(),
             intent,
+            regions: Vec::new(),
             ty: item.clone(),
             span: source.span,
         };

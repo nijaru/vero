@@ -36,6 +36,7 @@ impl Checker<'_> {
                     local: LocalId(0),
                     name: "self".into(),
                     intent,
+                    regions: Vec::new(),
                     ty: Type::Param(0),
                     span,
                 }];
@@ -44,6 +45,7 @@ impl Checker<'_> {
                         local: LocalId(params.len()),
                         name: name.into(),
                         intent: ParamIntent::Read,
+                        regions: Vec::new(),
                         span,
                         ty: Type::Callable(Box::new(CallableSignature {
                             owned: false,

@@ -1,5 +1,6 @@
 //! Presentation of the interface and operation facts from the checked program.
 
+use super::regions;
 use super::*;
 use crate::diag::{Diagnostic, Result, SourceMap};
 use serde_json::{Value, json};
@@ -362,6 +363,9 @@ fn declaration(
                 .map(|&index| &function.params[index].name)
                 .collect();
             let format_param = |p: &CheckedParam| {
+                if !p.regions.is_empty() {
+                    return regions::receiver_text(program, p);
+                }
                 let intent = match (&p.ty, p.intent) {
                     (Type::Callable(_), _) | (_, ParamIntent::Read) => "",
                     (_, ParamIntent::Mut) => "mut ",
@@ -389,20 +393,16 @@ fn declaration(
                         .join(", ")
                 )),
             }
+            let receiver = function.params.first().filter(|p| p.name == "self");
+            let receiver_json = receiver.map(|p| regions::receiver_json(program, p));
             if let Some(accessor) = &function.accessor {
                 let intent = match accessor.intent {
                     ProjectionIntent::Read => "read",
                     ProjectionIntent::Mut => "mut",
                 };
                 let yielded = display_with(g, &accessor.ty);
-                let receiver = function.params[0].intent;
-                let receiver_keyword = if receiver == ParamIntent::Mut {
-                    "mut"
-                } else {
-                    "read"
-                };
                 let extra = &function.params[1..];
-                let mut params = vec![format!("{receiver_keyword} self")];
+                let mut params = vec![regions::receiver_text(program, receiver.unwrap())];
                 params.extend(extra.iter().map(format_param));
                 let params = params.join(", ");
                 let predicates = g
@@ -425,7 +425,7 @@ fn declaration(
                 return json!({
                     "kind": "accessor", "name": name, "public": function.is_pub || api,
                     "signature": format!("{}accessor {name}{gen_str}({params}) -> {intent} {yielded}{where_clause}", prefix(function.is_pub)),
-                    "receiver": { "intent": receiver, "footprint": "whole" },
+                    "receiver": receiver_json,
                     "params": extra.iter().map(param_json).collect::<Vec<_>>(),
                     "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty)),
                     "may_suspend": function.may_suspend,
@@ -442,6 +442,7 @@ fn declaration(
                 "kind": "function", "name": name, "public": function.is_pub || api,
                 "signature": format!("{}fn {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
                 "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
+                "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
                 "from": from, "from_params": function.from_params, "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
@@ -453,7 +454,9 @@ fn declaration(
             let gen_str = format_generics(program, &item.generics, 0);
             json!({"kind": "struct", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}{view}struct {name}{gen_str}", prefix(item.is_pub)),
-                "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug, "fields": fields(&item.generics, &item.fields)})
+                "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
+                "regions": item.regions.iter().map(|r| &r.name).collect::<Vec<_>>(),
+                "fields": fields(&item.generics, &item.fields)})
         }
         Declaration::Enum(id) => {
             let item = &program.enums[id.0];

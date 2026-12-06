@@ -2465,6 +2465,7 @@ impl Body<'_, '_> {
                 local,
                 name: p.name.clone(),
                 intent,
+                regions: Vec::new(),
                 ty,
                 span,
             });
@@ -2530,13 +2531,14 @@ impl Body<'_, '_> {
         let mut sources = Vec::new();
         let mut once_captures = Vec::new();
         let mut bindings = BTreeMap::new();
-        for (capture, (intent, site)) in ownership::captures(
+        for (capture, profile) in ownership::captures(
             child.program(),
             &child.env.generics,
             &child.locals,
             &body,
             |local| local.0 < outer_count || pending.contains(&local),
         ) {
+            let (intent, site, accesses) = profile.finish(&capture);
             let root = capture.root;
             let original = child.locals[root.0].clone();
             let ty = capture.fields.iter().fold(original.ty, |ty, index| {
@@ -2618,6 +2620,7 @@ impl Body<'_, '_> {
                 local,
                 name: original.name.clone(),
                 intent,
+                regions: Vec::new(),
                 ty: ty.clone(),
                 span: site,
             });
@@ -2625,6 +2628,7 @@ impl Body<'_, '_> {
                 original.name,
                 intent,
                 formation,
+                if owned { Vec::new() } else { accesses },
                 CheckedPlace {
                     root,
                     projections: capture
@@ -2698,13 +2702,14 @@ impl Body<'_, '_> {
         }
         let captures: Vec<_> = sources
             .into_iter()
-            .map(|(name, intent, formation, place)| {
+            .map(|(name, intent, formation, accesses, place)| {
                 let value = child.node(place.span, place.ty.clone(), C::Place(place));
                 Capture {
                     name,
                     intent,
                     formation,
                     value,
+                    accesses,
                 }
             })
             .collect();

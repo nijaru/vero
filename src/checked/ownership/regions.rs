@@ -1,0 +1,506 @@
+use super::*;
+use crate::checked::regions::{check_access, definition};
+
+pub(super) fn call_parameter<'a>(
+    program: &'a CheckedProgram,
+    target: &CallTarget,
+    parameter: usize,
+) -> Option<&'a CheckedParam> {
+    match target {
+        CallTarget::Function(id, _) => program.functions[id.0].params.get(parameter),
+        CallTarget::TraitMethod {
+            trait_id,
+            method_index,
+            ..
+        } => program.traits[trait_id.0].methods[*method_index]
+            .params
+            .get(parameter),
+        _ => None,
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn acquire_argument(
+        &mut self,
+        arg: &mut CheckedArgument,
+        borrow: bool,
+        param: Option<&CheckedParam>,
+    ) {
+        let Some(param) = param.filter(|param| param.name == "self") else {
+            self.acquire(&mut arg.value, arg.acquisition, borrow);
+            return;
+        };
+        let accesses = receiver_accesses(param, arg.value.span);
+        // A non-place expression still needs normal evaluation and temporary
+        // storage. For a place, keep only the declared loans through the call.
+        if arg.value.place().is_some() {
+            self.acquire_with(
+                &mut arg.value,
+                arg.acquisition,
+                borrow || !accesses.is_empty(),
+                &accesses,
+                true,
+            );
+        } else {
+            self.acquire(&mut arg.value, arg.acquisition, borrow);
+        }
+    }
+
+    pub(super) fn capture_writeback(&mut self, capture: &Capture) {
+        if capture.formation == Acquisition::Mut {
+            let place = self.places[&capture.value.id].clone();
+            // The scoped callback may run before its loan is released. Account
+            // for its possible writeback now, without assuming it is invoked.
+            self.writeback(place, &capture.value.ty, &capture.accesses);
+        }
+    }
+
+    pub(super) fn writeback(&mut self, place: Footprint, ty: &Type, accesses: &[CaptureAccess]) {
+        let carriers = if accesses.is_empty() {
+            carrier_paths(self.program, self.generics, ty)
+        } else {
+            accesses
+                .iter()
+                .filter(|access| access.acquisition == Acquisition::Mut)
+                .flat_map(|access| {
+                    writeback_carriers(self.program, self.generics, ty, &access.path)
+                })
+                .collect()
+        };
+        if !carriers.is_empty() {
+            let sources = accesses
+                .iter()
+                .map(|access| {
+                    let mut source = place.path.clone();
+                    source.extend_from_slice(&access.path);
+                    source
+                })
+                .collect();
+            self.emit(Event::MutateArg {
+                place,
+                carriers,
+                sources,
+            });
+        }
+    }
+}
+
+pub(super) fn receiver_accesses(param: &CheckedParam, span: Span) -> Vec<CaptureAccess> {
+    param
+        .regions
+        .iter()
+        .map(|grant| CaptureAccess {
+            path: vec![Part::Region(grant.region)],
+            span,
+            acquisition: match grant.intent {
+                ProjectionIntent::Read => Acquisition::Read,
+                ProjectionIntent::Mut => Acquisition::Mut,
+            },
+        })
+        .collect()
+}
+
+pub(super) fn access_set(out: Slot, base: Access, requested: &[CaptureAccess]) -> Event {
+    let accesses = requested
+        .iter()
+        .map(|request| {
+            let mut access = base.clone();
+            access.place.path.extend_from_slice(&request.path);
+            access.acquisition = request.acquisition;
+            access.span = request.span;
+            access.descriptor &= request.path.is_empty();
+            access.loan = true;
+            access
+        })
+        .collect();
+    Event::AccessSet { out, accesses }
+}
+
+impl Analyzer<'_> {
+    pub(super) fn apply_access_set(
+        &self,
+        node: Node,
+        state: &mut State,
+        validate: bool,
+        out: Slot,
+        accesses: &[Access],
+    ) -> Result<()> {
+        // An argument or capture can hold several loans in one pointer. All
+        // borrows in the set see the incoming state, never one another.
+        let mut combined = Dependencies::new();
+        for access in accesses {
+            debug_assert!(matches!(
+                access.acquisition,
+                Acquisition::Read | Acquisition::Mut
+            ));
+            self.apply_event(
+                node,
+                state,
+                validate,
+                &Event::Access {
+                    out,
+                    access: access.clone(),
+                    whole_receiver: false,
+                },
+            )?;
+            combined.extend(state.values.remove(&out).unwrap());
+        }
+        state.values.insert(out, combined);
+        Ok(())
+    }
+}
+
+pub(super) fn conflict_message(
+    program: &CheckedProgram,
+    actual: &Footprint,
+    active: &Footprint,
+) -> String {
+    let message = "access conflicts with a live loan";
+    active
+        .path
+        .iter()
+        .chain(&actual.path)
+        .find_map(|part| match part {
+            Part::Region(region) => Some(format!(
+                "{message} on region {}",
+                definition(program, *region).name
+            )),
+            _ => None,
+        })
+        .unwrap_or_else(|| message.into())
+}
+
+pub(super) fn check_grants(
+    program: &CheckedProgram,
+    params: &[CheckedParam],
+    graph: &[Instruction],
+) -> Result<()> {
+    let Some(receiver) = params.iter().find(|param| !param.regions.is_empty()) else {
+        return Ok(());
+    };
+    let check = |place: &Footprint, acquisition, whole_receiver, span| {
+        if place.root == receiver.local {
+            check_access(
+                program,
+                receiver,
+                &place.path,
+                acquisition,
+                whole_receiver,
+                span,
+            )?;
+        }
+        Ok(())
+    };
+    for instruction in graph {
+        match &instruction.event {
+            Event::Access {
+                access,
+                whole_receiver,
+                ..
+            } => check(
+                &access.place,
+                access.acquisition,
+                *whole_receiver,
+                access.span,
+            )?,
+            Event::AccessSet { accesses, .. } => {
+                for access in accesses {
+                    check(&access.place, access.acquisition, false, access.span)?;
+                }
+            }
+            Event::Assign { place, span, .. } => check(place, Acquisition::Mut, false, *span)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+// A mutable yield may use only the mutable portion of the receiver. Its
+// activation still holds the separate read loans until the projection ends.
+pub(super) fn alias_allows(origin: BackingOrigin, loan: &Loan, exclusive: bool) -> bool {
+    !matches!(origin, BackingOrigin::Projection(_)) || !exclusive || loan.exclusive
+}
+
+// Nominal views are normally opaque in carrier_paths. A regional writeback
+// can target only members of its mutable footprint, so keep those field paths.
+fn writeback_carriers(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    path: &[Part],
+) -> Vec<Path> {
+    let (fields, region) = match path.split_last() {
+        Some((&Part::Region(region), fields)) => (fields, Some(region)),
+        _ => (path, None),
+    };
+    let ty = fields.iter().fold(ty.clone(), |ty, part| match part {
+        Part::Field(field) => ty.project_field(program, generics, *field),
+        _ => unreachable!("a capture path contains only fields and a terminal region"),
+    });
+    let carriers = |member: Option<usize>| {
+        let (mut prefix, ty) = (fields.to_vec(), ty.clone());
+        let ty = if let Some(field) = member {
+            prefix.push(Part::Field(field));
+            ty.project_field(program, generics, field)
+        } else {
+            ty
+        };
+        carrier_paths(program, generics, &ty)
+            .into_iter()
+            .map(move |path| {
+                let mut full = prefix.clone();
+                full.extend(path);
+                full
+            })
+    };
+    match region {
+        Some(region) => definition(program, region)
+            .fields
+            .iter()
+            .flat_map(|&field| carriers(Some(field)))
+            .collect(),
+        None => carriers(None).collect(),
+    }
+}
+
+pub(super) fn writeback_source(
+    program: &CheckedProgram,
+    place: &Footprint,
+    sources: &[Path],
+    component: &[Part],
+) -> bool {
+    if sources.is_empty() {
+        starts_with(component, &place.path)
+    } else {
+        // Opaque dependencies on an ancestor may back any selected member.
+        sources
+            .iter()
+            .any(|source| paths_overlap(program, source, component))
+    }
+}
+
+pub(super) fn overlaps_member(
+    program: &CheckedProgram,
+    region: RegionId,
+    field: usize,
+    suffix: &[Part],
+) -> bool {
+    // The descriptor is a member of the region; its external backing isn't.
+    definition(program, region).fields.contains(&field) && !suffix.contains(&Part::Referent)
+}
+
+pub(super) fn projected_access(
+    program: &CheckedProgram,
+    prior: Option<&Dependencies>,
+    path: &[Part],
+) -> Dependencies {
+    let Some((&Part::Region(region), base)) = path.split_last() else {
+        return projected(prior, path);
+    };
+    let mut path = base.to_vec();
+    path.push(Part::Field(0));
+    definition(program, region)
+        .fields
+        .iter()
+        .flat_map(|&field| {
+            *path.last_mut().unwrap() = Part::Field(field);
+            projected(prior, &path)
+        })
+        .collect()
+}
+
+// Capture stable addresses, not synthetic region addresses. When one use
+// requires the address of an aggregate, other uses below it share that pointer
+// (and the same logical root in the closure body), but retain their own loans.
+pub(super) fn capture_profile(
+    graph: Vec<Instruction>,
+    is_outer: impl Fn(LocalId) -> bool,
+) -> BTreeMap<CapturePlace, CaptureProfile> {
+    let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
+    let mut record = |place: Footprint, intent, span| {
+        if !is_outer(place.root) {
+            return;
+        }
+        // Evaluate an index on invocation, not at environment formation.
+        let path: Path = place
+            .path
+            .into_iter()
+            .take_while(|part| matches!(part, Part::Field(_) | Part::Region(_)))
+            .collect();
+        let mut capture = CapturePlace {
+            root: place.root,
+            fields: path
+                .iter()
+                .map_while(|part| match part {
+                    Part::Field(i) => Some(*i),
+                    _ => None,
+                })
+                .collect(),
+        };
+        if let Some(prior) = groups.keys().find(|prior| prior.prefix_of(&capture)) {
+            capture = prior.clone();
+        }
+        let mut profile = groups.remove(&capture).unwrap_or_default();
+        groups.retain(|prior, children| {
+            if !capture.prefix_of(prior) {
+                return true;
+            }
+            for (path, &(intent, span)) in &children.uses {
+                profile.record(path.clone(), intent, span);
+            }
+            false
+        });
+        profile.record(path, intent, span);
+        groups.insert(capture, profile);
+    };
+    let intent = |acquisition| match acquisition {
+        Acquisition::Move => ParamIntent::Take,
+        Acquisition::Mut | Acquisition::MutSpan => ParamIntent::Mut,
+        _ => ParamIntent::Read,
+    };
+    for instruction in graph {
+        match instruction.event {
+            Event::Access { access, .. } => {
+                record(access.place, intent(access.acquisition), access.span)
+            }
+            Event::AccessSet { accesses, .. } => {
+                for access in accesses {
+                    record(access.place, intent(access.acquisition), access.span);
+                }
+            }
+            Event::Assign { place, span, .. } => record(place, ParamIntent::Mut, span),
+            _ => {}
+        }
+    }
+    groups
+}
+
+impl CapturePlace {
+    fn prefix_of(&self, other: &Self) -> bool {
+        self.root == other.root && other.fields.starts_with(&self.fields)
+    }
+}
+
+#[derive(Default)]
+pub(in super::super) struct CaptureProfile {
+    uses: BTreeMap<Path, (ParamIntent, Span)>,
+}
+
+impl CaptureProfile {
+    fn record(&mut self, path: Path, intent: ParamIntent, span: Span) {
+        let prior = self.uses.entry(path).or_insert((intent, span));
+        if prior.0 < intent {
+            *prior = (intent, span);
+        }
+    }
+
+    pub(in super::super) fn finish(
+        self,
+        capture: &CapturePlace,
+    ) -> (ParamIntent, Span, Vec<CaptureAccess>) {
+        let &(intent, span) = self
+            .uses
+            .values()
+            .max_by_key(|(intent, _)| *intent)
+            .unwrap();
+        // Keep the ordinary capture path for groups that don't need a regional
+        // footprint. By-value formation also always acquires actual storage.
+        let accesses = if intent != ParamIntent::Take
+            && self
+                .uses
+                .keys()
+                .any(|p| matches!(p.last(), Some(Part::Region(_))))
+        {
+            self.uses
+                .into_iter()
+                .map(|(path, (intent, span))| CaptureAccess {
+                    path: path[capture.fields.len()..].to_vec(),
+                    span,
+                    acquisition: if intent == ParamIntent::Mut {
+                        Acquisition::Mut
+                    } else {
+                        Acquisition::Read
+                    },
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        (intent, span, accesses)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regional_footprints_overlap_only_their_members_and_ancestors() {
+        let program = CheckedProgram {
+            structs: vec![CheckedStruct {
+                name: "Ledger".into(),
+                is_pub: false,
+                is_view: false,
+                is_hash: false,
+                is_copy: false,
+                is_clone: false,
+                is_equal: false,
+                is_debug: false,
+                is_order: false,
+                generics: GenericParams::default(),
+                fields: ["balance", "limit", "pending", "marker"]
+                    .into_iter()
+                    .map(|name| CheckedField {
+                        name: name.into(),
+                        is_pub: false,
+                        ty: Type::Int,
+                        span: Span {
+                            file: FileId(0),
+                            start: 0,
+                            end: 0,
+                        },
+                    })
+                    .collect(),
+                regions: vec![
+                    CheckedRegion {
+                        name: "accounting".into(),
+                        fields: vec![0, 2],
+                    },
+                    CheckedRegion {
+                        name: "policy".into(),
+                        fields: vec![1],
+                    },
+                ],
+                span: Span {
+                    file: FileId(0),
+                    start: 0,
+                    end: 0,
+                },
+            }],
+            ..CheckedProgram::default()
+        };
+        let accounting = Part::Region(RegionId(StructId(0), 0));
+        let policy = Part::Region(RegionId(StructId(0), 1));
+        let place = |path| Footprint {
+            root: LocalId(0),
+            path,
+        };
+        let nested = place(vec![Part::Field(3), accounting]);
+        for (path, expected) in [
+            (vec![], true),
+            (vec![Part::Field(3)], true),
+            (vec![Part::Field(3), accounting], true),
+            (vec![Part::Field(3), policy], false),
+            (vec![Part::Field(3), Part::Field(0), Part::Field(1)], true),
+            (vec![Part::Field(3), Part::Field(2)], true),
+            (vec![Part::Field(3), Part::Field(2), Part::Referent], false),
+            (vec![Part::Field(3), Part::Field(1)], false),
+            (vec![Part::Field(3), Part::Field(3)], false),
+            (vec![Part::Field(4), accounting], false),
+        ] {
+            let other = place(path);
+            assert_eq!(overlaps(&program, &nested, &other), expected, "{other:?}");
+            assert_eq!(overlaps(&program, &other, &nested), expected, "{other:?}");
+        }
+    }
+}

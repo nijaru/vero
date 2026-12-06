@@ -12,6 +12,7 @@ fn param(local: usize, name: &str, intent: ParamIntent, ty: Type) -> CheckedPara
         local: LocalId(local),
         name: name.into(),
         intent,
+        regions: Vec::new(),
         ty,
         span: builtin_span(),
     }

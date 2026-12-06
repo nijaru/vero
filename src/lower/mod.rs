@@ -326,6 +326,7 @@ impl Specializer<'_> {
             is_debug: s.is_debug,
             generics: GenericParams::default(),
             fields: Vec::new(),
+            regions: s.regions.clone(),
             span: s.span,
         });
         let fields = s
@@ -519,6 +520,7 @@ impl Specializer<'_> {
                     local: p.local,
                     name: p.name.clone(),
                     intent: p.intent,
+                    regions: p.regions.clone(),
                     ty: self.mono_type(&c),
                     span: p.span,
                 }
@@ -811,6 +813,7 @@ impl Specializer<'_> {
                         intent: c.intent,
                         formation: c.formation,
                         value: self.lower_expr(&c.value, src_subst),
+                        accesses: c.accesses.clone(),
                     })
                     .collect(),
             ),
@@ -1323,6 +1326,7 @@ impl Specializer<'_> {
                 local: LocalId(0),
                 name: "self".into(),
                 intent: ParamIntent::Read,
+                regions: Vec::new(),
                 ty: mono_ty.clone(),
                 span,
             },
@@ -1330,6 +1334,7 @@ impl Specializer<'_> {
                 local: LocalId(1),
                 name: "other".into(),
                 intent: ParamIntent::Read,
+                regions: Vec::new(),
                 ty: mono_ty.clone(),
                 span,
             },
@@ -1837,6 +1842,7 @@ impl Specializer<'_> {
                 local: LocalId(0),
                 name: "self".into(),
                 intent: ParamIntent::Read,
+                regions: Vec::new(),
                 ty: mono_ty.clone(),
                 span,
             },
@@ -1844,6 +1850,7 @@ impl Specializer<'_> {
                 local: LocalId(1),
                 name: "other".into(),
                 intent: ParamIntent::Read,
+                regions: Vec::new(),
                 ty: mono_ty.clone(),
                 span,
             },
@@ -2276,6 +2283,7 @@ impl Specializer<'_> {
             local: LocalId(0),
             name: "self".into(),
             intent: ParamIntent::Read,
+            regions: Vec::new(),
             ty: mono_ty.clone(),
             span,
         }];

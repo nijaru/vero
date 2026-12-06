@@ -125,6 +125,7 @@ pub struct Region {
     pub name: String,
     pub public: bool,
     pub fields: Vec<String>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

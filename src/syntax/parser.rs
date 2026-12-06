@@ -254,14 +254,17 @@ impl<'a> Parser<'a> {
                 let mut regions = Vec::new();
                 self.newline();
                 while !self.eat("}") {
+                    let start = self.token().span;
                     let public = self.eat("pub");
                     if self.eat("region") {
                         let name = self.name()?;
                         self.expect("{")?;
+                        let fields = self.list("}", Self::name)?;
                         regions.push(Region {
                             name,
                             public,
-                            fields: self.list("}", Self::name)?,
+                            fields,
+                            span: self.span(start),
                         });
                     } else {
                         fields.push(self.field(public)?);
@@ -727,7 +730,11 @@ impl<'a> Parser<'a> {
         let mut accesses = Vec::new();
         while let Some(intent) = self.intent() {
             let regions = if self.eat("(") {
-                self.list(")", Self::name)?
+                let regions = self.list(")", Self::name)?;
+                if regions.is_empty() {
+                    return Err(self.error("a regional access requires at least one region name"));
+                }
+                regions
             } else {
                 Vec::new()
             };

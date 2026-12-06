@@ -111,6 +111,7 @@ impl Checker<'_> {
                     local: LocalId(i),
                     name: name.into(),
                     intent,
+                    regions: Vec::new(),
                     ty,
                     span,
                 })

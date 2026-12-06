@@ -899,6 +899,7 @@ impl<'m, 'p> Function<'m, 'p> {
                     local: crate::checked::LocalId(index),
                     name: String::new(),
                     intent: *intent,
+                    regions: Vec::new(),
                     ty: ty.clone(),
                     span: callee.span,
                 })

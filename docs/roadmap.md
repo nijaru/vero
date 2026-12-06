@@ -189,15 +189,20 @@ those routes are available.
   `File` operations, affine cleanup, opaque `File.lines()` with the
   cross-module Gate 1 `measure` helper, and exact `write_all_progress`
   counts on macOS arm64.
+- Slice 4's [named-region regressions](../tests/regions.rs) qualify struct
+  `region` declarations, `mut(...) read(...) self` receiver footprints,
+  transitive regional checking across fields, helpers, accessors, and sibling
+  scoped closures, disjoint regional loans, and public `--api` footprints
+  without exposing private fields.
 - Slice 4's [concurrency-marker, time, and sync regressions](../tests/sync_time.rs)
   and [native refcount probes](../src/backend/sync_tests.rs) qualify structural
   `Send` and `Share` markers, transitive `may_suspend` checking (rejecting
   suspending `Drop` and exporting `may_suspend` in `vero inspect --api`),
   `std.time` (`Duration`, `Instant`, `Cancelled`, `sleep`, `sleep_until`), and
   `std.sync` (`Ordering`, `Atomic[T]`, `Shared[T]`/`Weak[T]`,
-  `Arc[T]`/`ArcWeak[T]`). Hosted tasks, regional footprints, Gate 3,
-  `Mutex`/`Channel`, `Bytes`/`read_file`, and the full streaming processor
-  remain ahead.
+  `Arc[T]`/`ArcWeak[T]`). Hosted tasks (`scope`/`spawn`/M:N fiber scheduler),
+  Gate 3, `Mutex`/`Channel`, `Bytes`/`read_file`, and the full streaming
+  processor remain ahead.
 
 ### Tooling and incremental builds
 

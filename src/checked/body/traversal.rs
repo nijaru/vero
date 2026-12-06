@@ -224,6 +224,7 @@ impl Body<'_, '_> {
                 name: child.locals[parameter.0].name.clone(),
                 ty: item.clone(),
                 intent: item_intent,
+                regions: Vec::new(),
                 span,
             };
             let mut checked = child.block(body, Some(&Type::Void), true)?;

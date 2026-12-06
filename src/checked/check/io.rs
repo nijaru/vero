@@ -36,6 +36,7 @@ fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
             local: LocalId(i),
             name: (*name).into(),
             intent: *intent,
+            regions: Vec::new(),
             ty: ty.clone(),
             span: builtin_span(),
         })

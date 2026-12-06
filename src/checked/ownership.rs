@@ -5,6 +5,8 @@ use super::*;
 use crate::diag::{Diagnostic, Result};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+mod regions;
+
 type Node = usize;
 type Path = Vec<Part>;
 
@@ -82,13 +84,12 @@ enum Event {
     },
     Access {
         out: Slot,
-        place: Footprint,
-        acquisition: Acquisition,
-        span: Span,
-        carry: bool,
-        descriptor: bool,
-        lifetime_only: bool,
-        loan: bool,
+        access: Access,
+        whole_receiver: bool,
+    },
+    AccessSet {
+        out: Slot,
+        accesses: Vec<Access>,
     },
     Assign {
         place: Footprint,
@@ -135,12 +136,26 @@ enum Event {
     MutateArg {
         place: Footprint,
         carriers: Vec<Path>,
+        /// Receiver/capture projections that may supply writeback backing.
+        /// Empty means the whole argument.
+        sources: Vec<Path>,
     },
     Exit {
         payload: Option<Slot>,
         span: Span,
     },
     Use(Vec<Slot>),
+}
+
+#[derive(Clone, Debug)]
+struct Access {
+    place: Footprint,
+    acquisition: Acquisition,
+    span: Span,
+    carry: bool,
+    descriptor: bool,
+    lifetime_only: bool,
+    loan: bool,
 }
 
 #[derive(Debug)]
@@ -203,6 +218,7 @@ pub(super) fn check(
     let entry = builder.label();
     builder.current = Some(entry);
     builder.block(block, None, Some(exit));
+    regions::check_grants(program, params, &builder.graph)?;
     let liveness = liveness(&builder.graph);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
@@ -322,72 +338,11 @@ pub(super) fn captures(
     locals: &[CheckedLocal],
     block: &CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
-) -> BTreeMap<CapturePlace, (ParamIntent, Span)> {
+) -> BTreeMap<CapturePlace, regions::CaptureProfile> {
     let no_bindings = BTreeMap::new();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
-    let mut captures: BTreeMap<CapturePlace, (ParamIntent, Span)> = BTreeMap::new();
-    for instruction in builder.graph {
-        let (place, intent, span) = match instruction.event {
-            Event::Access {
-                place,
-                acquisition,
-                span,
-                ..
-            } => (
-                place,
-                match acquisition {
-                    Acquisition::Move => ParamIntent::Take,
-                    Acquisition::Mut | Acquisition::MutSpan => ParamIntent::Mut,
-                    _ => ParamIntent::Read,
-                },
-                span,
-            ),
-            Event::Assign { place, span, .. } => (place, ParamIntent::Mut, span),
-            _ => continue,
-        };
-        if !is_outer(place.root) {
-            continue;
-        }
-        // Fields have stable addresses; indexed places are captured at the
-        // enclosing field/root so index evaluation still happens on invocation.
-        let place = CapturePlace {
-            root: place.root,
-            fields: place
-                .path
-                .iter()
-                .map_while(|part| {
-                    if let Part::Field(index) = part {
-                        Some(*index)
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-        };
-        let prefix = |a: &CapturePlace, b: &CapturePlace| {
-            a.root == b.root && b.fields.starts_with(&a.fields)
-        };
-        if let Some((_, prior)) = captures.iter_mut().find(|(key, _)| prefix(key, &place)) {
-            if prior.0 < intent {
-                *prior = (intent, span);
-            }
-        } else {
-            let mut strongest = (intent, span);
-            captures.retain(|key, prior| {
-                if prefix(&place, key) {
-                    if prior.0 > strongest.0 {
-                        strongest = *prior;
-                    }
-                    false
-                } else {
-                    true
-                }
-            });
-            captures.insert(place, strongest);
-        }
-    }
-    captures
+    regions::capture_profile(builder.graph, is_outer)
 }
 
 impl<'a> Builder<'a> {
@@ -504,6 +459,7 @@ impl<'a> Builder<'a> {
                             .collect(),
                         intent: c.intent,
                         formation: c.formation,
+                        accesses: c.accesses.clone(),
                     })
                     .collect(),
                 _ => Vec::new(),
@@ -817,6 +773,17 @@ impl<'a> Builder<'a> {
     }
 
     fn acquire(&mut self, expr: &mut CheckedExpr, acquisition: Acquisition, carry_backing: bool) {
+        self.acquire_with(expr, acquisition, carry_backing, &[], false);
+    }
+
+    fn acquire_with(
+        &mut self,
+        expr: &mut CheckedExpr,
+        acquisition: Acquisition,
+        carry_backing: bool,
+        requested: &[CaptureAccess],
+        whole_receiver: bool,
+    ) {
         let column = match &expr.kind {
             CheckedExprKind::Place(place) => place.projections.last(),
             CheckedExprKind::Project(_, projection) => Some(projection),
@@ -848,8 +815,7 @@ impl<'a> Builder<'a> {
         if let CheckedExprKind::Place(place) = &mut expr.kind {
             let footprint = self.place(place);
             self.places.insert(expr.id, footprint.clone());
-            self.emit(Event::Access {
-                out: Slot::Expr(expr.id),
+            let access = Access {
                 place: footprint,
                 acquisition,
                 span: expr.span,
@@ -868,6 +834,16 @@ impl<'a> Builder<'a> {
                 lifetime_only: expr.ty == Type::Arena && acquisition == Acquisition::Read,
                 loan: carry_backing
                     || matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan),
+            };
+            let out = Slot::Expr(expr.id);
+            self.emit(if requested.is_empty() {
+                Event::Access {
+                    out,
+                    access,
+                    whole_receiver,
+                }
+            } else {
+                regions::access_set(out, access, requested)
             });
         } else if carry_backing && matches!(expr.kind, CheckedExprKind::Project(_, _)) {
             let id = expr.id;
@@ -938,7 +914,14 @@ impl<'a> Builder<'a> {
                 let mut prepared = Vec::new();
                 for capture in captures {
                     let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
-                    self.acquire(&mut capture.value, capture.formation, by_ref);
+                    self.acquire_with(
+                        &mut capture.value,
+                        capture.formation,
+                        by_ref,
+                        &capture.accesses,
+                        false,
+                    );
+                    self.capture_writeback(capture);
                     prepared.push((
                         Slot::Expr(capture.value.id),
                         capture.formation,
@@ -1094,7 +1077,8 @@ impl<'a> Builder<'a> {
                         Acquisition::Mut => backs,
                         _ => true,
                     };
-                    self.acquire(&mut arg.value, arg.acquisition, borrow);
+                    let param = regions::call_parameter(self.program, target, arg.parameter);
+                    self.acquire_argument(arg, borrow, param);
                     let slot = Slot::Expr(arg.value.id);
                     all.push(slot);
                     if backs {
@@ -1109,7 +1093,13 @@ impl<'a> Builder<'a> {
                 }
                 self.cleanup.pop();
                 self.emit(Event::Use(all));
-                self.mutate_arguments(args);
+                self.mutate_arguments(
+                    args,
+                    match target {
+                        CallTarget::Function(id, _) => Some(*id),
+                        _ => None,
+                    },
+                );
                 if matches!(
                     target,
                     CallTarget::Builtin(BuiltinOp::SplitAt | BuiltinOp::Table(TableOp::SplitAt))
@@ -1278,6 +1268,7 @@ impl<'a> Builder<'a> {
                 self.current = Some(join);
             }
             WithProjection {
+                accessor,
                 args,
                 binding,
                 body,
@@ -1292,12 +1283,13 @@ impl<'a> Builder<'a> {
                             arg.acquisition,
                             Acquisition::Copy | Acquisition::Move | Acquisition::Mut
                         );
-                    self.acquire(&mut arg.value, arg.acquisition, borrow);
+                    let param = &self.program.functions[accessor.0].params[arg.parameter];
+                    self.acquire_argument(arg, borrow, Some(param));
                     arguments.push(Slot::Expr(arg.value.id));
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
                 self.cleanup.pop();
-                self.mutate_arguments(args);
+                self.mutate_arguments(args, Some(*accessor));
                 let source = arguments[0];
                 let yes = self.label();
                 let no = self.label();
@@ -1427,16 +1419,19 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn mutate_arguments(&mut self, args: &[CheckedArgument]) {
+    fn mutate_arguments(&mut self, args: &[CheckedArgument], function: Option<FnId>) {
         for arg in args {
             if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
-                let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
-                if !carriers.is_empty() {
-                    self.emit(Event::MutateArg { place, carriers });
-                }
+                let accesses = function.map_or_else(Vec::new, |id| {
+                    regions::receiver_accesses(
+                        &self.program.functions[id.0].params[arg.parameter],
+                        arg.value.span,
+                    )
+                });
+                self.writeback(place, &arg.value.ty, &accesses);
             }
         }
     }
@@ -1611,6 +1606,7 @@ impl Event {
         match self {
             Self::Value { out, .. }
             | Self::Access { out, .. }
+            | Self::AccessSet { out, .. }
             | Self::Split { out, .. }
             | Self::CallResult { out, .. }
             | Self::Environment { out, .. } => Some(*out),
@@ -1633,7 +1629,8 @@ impl Event {
             Self::Environment { captures, .. } => {
                 captures.iter().map(|(slot, _, _)| *slot).collect()
             }
-            Self::Access { place, .. } => vec![Slot::Local(place.root)],
+            Self::Access { access, .. } => vec![Slot::Local(access.place.root)],
+            Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
                 place,
                 value,
@@ -1749,7 +1746,16 @@ impl Analyzer<'_> {
     }
 
     fn apply(&self, node: Node, state: &mut State, validate: bool) -> Result<()> {
-        let event = &self.graph[node].event;
+        self.apply_event(node, state, validate, &self.graph[node].event)
+    }
+
+    fn apply_event(
+        &self,
+        node: Node,
+        state: &mut State,
+        validate: bool,
+        event: &Event,
+    ) -> Result<()> {
         match event {
             Event::Nop | Event::Use(_) => {}
             Event::Value { out, inputs, fixed } => {
@@ -1870,15 +1876,22 @@ impl Analyzer<'_> {
                 state.values.insert(Slot::Local(*local), values);
                 state.moved.retain(|place, _| place.root != *local);
             }
+            Event::AccessSet { out, accesses } => {
+                self.apply_access_set(node, state, validate, *out, accesses)?;
+            }
             Event::Access {
                 out,
-                place,
-                acquisition,
-                span,
-                carry,
-                descriptor,
-                lifetime_only,
-                loan,
+                access:
+                    Access {
+                        place,
+                        acquisition,
+                        span,
+                        carry,
+                        descriptor,
+                        lifetime_only,
+                        loan,
+                    },
+                ..
             } => {
                 let Slot::Expr(id) = out else { unreachable!() };
                 let id = LoanId::Argument(*id);
@@ -1887,7 +1900,7 @@ impl Analyzer<'_> {
                 let slot = Slot::Local(place.root);
                 let prior = state.values.get(&slot);
                 let mut values = if *carry {
-                    projected(prior, &place.path)
+                    regions::projected_access(self.program, prior, &place.path)
                 } else {
                     Dependencies::new()
                 };
@@ -1940,6 +1953,9 @@ impl Analyzer<'_> {
                         .at(*span));
                     }
                     for (origin, loan) in &aliases {
+                        if !regions::alias_allows(*origin, loan, exclusive) {
+                            continue;
+                        }
                         let backing = alias_backing(*origin, loan, &place.path);
                         let mut authority = loan.parents.clone();
                         authority.insert(loan.id);
@@ -2034,6 +2050,9 @@ impl Analyzer<'_> {
                         });
                     } else {
                         for (origin, parent) in aliases {
+                            if !regions::alias_allows(origin, parent, exclusive) {
+                                continue;
+                            }
                             let backing = alias_backing(origin, parent, &place.path);
                             let mut parents = parent.parents.clone();
                             parents.insert(parent.id);
@@ -2106,7 +2125,9 @@ impl Analyzer<'_> {
                             .flatten()
                             .filter(|d| d.role == DependencyRole::Alias)
                         {
-                            if let Some(parent) = &dep.loan {
+                            if let Some(parent) = &dep.loan
+                                && regions::alias_allows(dep.origin, parent, true)
+                            {
                                 let mut authority = parent.parents.clone();
                                 authority.insert(parent.id);
                                 let backing = alias_backing(dep.origin, parent, &place.path);
@@ -2298,7 +2319,11 @@ impl Analyzer<'_> {
                 }
                 state.values.insert(*out, values);
             }
-            Event::MutateArg { place, carriers } => {
+            Event::MutateArg {
+                place,
+                carriers,
+                sources,
+            } => {
                 let slot = Slot::Local(place.root);
                 let existing: Vec<Dependency> = state
                     .values
@@ -2307,7 +2332,12 @@ impl Analyzer<'_> {
                     .flatten()
                     .filter(|dep| {
                         dep.role == DependencyRole::Provenance
-                            && starts_with(&dep.component, &place.path)
+                            && regions::writeback_source(
+                                self.program,
+                                place,
+                                sources,
+                                &dep.component,
+                            )
                     })
                     .cloned()
                     .collect();
@@ -2407,7 +2437,11 @@ impl Analyzer<'_> {
     }
 
     fn ready(&self, state: &State, place: &Footprint, site: Span) -> Result<()> {
-        if let Some((_, moved)) = state.moved.iter().find(|(moved, _)| overlaps(moved, place)) {
+        if let Some((_, moved)) = state
+            .moved
+            .iter()
+            .find(|(moved, _)| overlaps(self.program, moved, place))
+        {
             let mut error = Diagnostic::invalid(
                 "V1001",
                 format!(
@@ -2440,10 +2474,10 @@ impl Analyzer<'_> {
         for active in live {
             if (exclusive || active.exclusive)
                 && !authority.contains(&active.id)
-                && overlaps(actual, &active.backing)
+                && overlaps(self.program, actual, &active.backing)
             {
-                let mut error =
-                    Diagnostic::invalid("V1004", "access conflicts with a live loan").at(site);
+                let message = regions::conflict_message(self.program, actual, &active.backing);
+                let mut error = Diagnostic::invalid("V1004", message).at(site);
                 let (file, start, end) = active.span;
                 error.related.push((
                     Span { file, start, end },
@@ -2535,15 +2569,23 @@ fn definite_prefix(path: &[Part], prefix: &[Part]) -> bool {
     path.starts_with(prefix) && !prefix.contains(&Part::Index(None))
 }
 
-fn overlaps(a: &Footprint, b: &Footprint) -> bool {
-    if a.root != b.root {
-        return false;
-    }
-    for (&left, &right) in a.path.iter().zip(&b.path) {
+fn overlaps(program: &CheckedProgram, a: &Footprint, b: &Footprint) -> bool {
+    a.root == b.root && paths_overlap(program, &a.path, &b.path)
+}
+
+fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) -> bool {
+    for (index, (&left, &right)) in a.iter().zip(b).enumerate() {
         if left != right {
             return match (left, right) {
                 (Part::Field(a), Part::Field(b)) | (Part::Column(a), Part::Column(b)) => a == b,
                 (Part::Index(Some(a)), Part::Index(Some(b))) => a == b,
+                (Part::Region(a), Part::Region(b)) => a == b,
+                (Part::Region(region), Part::Field(field)) => {
+                    regions::overlaps_member(program, region, field, &b[index + 1..])
+                }
+                (Part::Field(field), Part::Region(region)) => {
+                    regions::overlaps_member(program, region, field, &a[index + 1..])
+                }
                 (
                     Part::Split {
                         operation: a,
@@ -2562,10 +2604,10 @@ fn overlaps(a: &Footprint, b: &Footprint) -> bool {
             return true;
         }
     }
-    let common = a.path.len().min(b.path.len());
-    !a.path[common..]
+    let common = a.len().min(b.len());
+    !a[common..]
         .iter()
-        .chain(&b.path[common..])
+        .chain(&b[common..])
         .any(|part| *part == Part::Referent)
 }
 

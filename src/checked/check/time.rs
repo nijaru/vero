@@ -26,6 +26,7 @@ impl Checker<'_> {
                     ty: Type::U64,
                     span,
                 }],
+                regions: Vec::new(),
                 span,
             });
             id
