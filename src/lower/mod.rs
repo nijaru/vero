@@ -198,6 +198,7 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::Table(_, elem)
             | Type::ArenaVal(elem)
             | Type::List(elem)
+            | Type::Deque(elem)
             | Type::Box(elem)
             | Type::Range(elem)
             | Type::Option(elem)
@@ -382,6 +383,7 @@ impl Specializer<'_> {
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
+            Type::Deque(elem) => Type::Deque(Box::new(self.mono_type(elem))),
             // Bounds are compile-time identity, not stored values.
             Type::Index(_) | Type::Mask(_) => ty.clone(),
             Type::Simd(elem, n) => Type::Simd(Box::new(self.mono_type(elem)), n.clone()),

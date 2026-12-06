@@ -68,6 +68,7 @@ impl Body<'_, '_> {
                 }
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
+                | (Declaration::Deque, Type::Deque(_))
                 | (Declaration::Box, Type::Box(_))
                 | (Declaration::Arena, Type::Arena)
                 | (Declaration::File, Type::File)
@@ -124,6 +125,12 @@ impl Body<'_, '_> {
                         };
                         Type::List(Box::new(elem.clone()))
                     }
+                    Declaration::Deque => {
+                        let [elem] = args else {
+                            return Err(invalid(span, "Deque expects one type argument"));
+                        };
+                        Type::Deque(Box::new(elem.clone()))
+                    }
                     Declaration::Map => {
                         let [key, value] = args else {
                             return Err(invalid(span, "Map expects two type arguments"));
@@ -161,6 +168,7 @@ impl Body<'_, '_> {
                 owner,
                 Type::Map { .. }
                     | Type::List(_)
+                    | Type::Deque(_)
                     | Type::Box(_)
                     | Type::Arena
                     | Type::File

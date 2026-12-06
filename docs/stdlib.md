@@ -1,5 +1,28 @@
 # Clean-Slate Vero standard library
 
+## Module Map
+
+| Module | Owns | Compatibility and cross-module APIs |
+|---|---|---|
+| [`std.collections`](#stdcollections) | Containers (`List`, `Deque`, `Map`, `Set`, `Table`), spans, and traversal traits | Re-exports `Box`, `Pool`, `Id`, `PoolView`, `PoolError`, and `AllocationError` from `std.mem`. |
+| [`std.mem`](#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
+| [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
+| [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
+| [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
+| [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File`, `read_file`, and `read_text` from `std.fs`. |
+| [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
+| [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
+| [`std.env`](#stdenv) | Process arguments, environment variables, and directory discovery | Does not mutate the process environment. |
+| [`std.process`](#stdprocess) | Child command execution and process exit | Captures output as `std.text.Bytes`. |
+| [`std.net`](#stdnet) | Numeric socket addresses and TCP/UDP sockets | Uses `std.io.IoError` and writer traits. |
+| [`std.math`](#stdmath) | Scalar math and mathematical constants | Uses the built-in numeric types. |
+| [`std.sync`](#stdsync) | Shared ownership, atomics, mutexes, task scopes, and channels | Its atomic `Ordering` is distinct from `std.ops.Ordering`. |
+| [`std.time`](#stdtime) | Monotonic time, durations, and sleeps | Supplies deadlines for `std.sync` scopes. |
+| [`std.simd`](#stdsimd) | SIMD vectors, masks, and lane operations | Operates on built-in scalar lanes. |
+| [`std.compute`](#stdcompute-and-stdgpu) | Host-side compute placement, storage, and transfers | Works with kernels from `std.gpu`. |
+| [`std.gpu`](#stdcompute-and-stdgpu) | Explicit device kernels and device operations | Shares device storage and views with `std.compute`. |
+| `std.prelude` | Explicit access to prelude names | Re-exports common names; it does not own their contracts. |
+
 ## Naming and API conventions
 
 Use short names that read well with their package or receiver. Name a type
@@ -117,11 +140,13 @@ element equality required by the set.
 | Type | Contract |
 |---|---|
 | `List[T]` | Growable contiguous ownership. Length and capacity count elements. `push` adds an owner and `pop` returns the last one, if any. |
+| `Deque[T]` | Growable ring buffer with ownership at both ends. |
 | `Span[T]` | Shared dependent view over initialized elements. Copying the view keeps the same backing dependency. |
 | `MutSpan[T]` | Exclusive dependent view over initialized elements. Moving it transfers the access. |
 | `Map[K, V]` | Owns keys and values. Lookup uses `Equal` and `Hash`. Entry access yields the stored place. |
 | `Set[T]` | Owns unique elements under the same equality and hashing rules. |
-| `Box[T]` | Owns one separately allocated value, including an erased value when the interface permits it. |
+
+`std.collections` also exports [`Box[T]`](#box) and the pool types from `std.mem`.
 
 On `Array[T, N]` and `List[T]`, these operations take constant time.
 
@@ -170,7 +195,22 @@ fn new() -> List[T]
 fn push(mut self, take item: T) -> void
 fn try_push(mut self, take item: T) -> void ! (AllocationError, T)
 fn pop(mut self) -> Option[T]
+fn clear(mut self) -> void
+fn truncate(mut self, new_len: int) -> void
+fn swap_remove(mut self, index: int) -> T
+fn append(mut self, mut other: List[T]) -> void
 ```
+
+`clear` and `truncate` destroy removed elements in reverse index order
+and retain capacity. `truncate` traps for a negative length and does
+nothing when the requested length is at least the current length.
+`swap_remove` traps on an invalid index. It returns the removed owner and
+fills its slot with the last element, if different, in O(1) time.
+`append` moves all elements of `other` to the end of `self` in order, leaving
+`other` empty with its capacity unchanged. It takes linear time in the
+number of moved elements, plus relocation of `self` if it grows. It traps
+on capacity overflow or allocation refusal. The two lists must be distinct
+places and both are exclusively borrowed.
 
 `std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
 and `EachTake`. Arrays, lists, and spans implement the applicable stable
@@ -181,6 +221,84 @@ Lists, maps, and sets also implement `EachTake`. Maps and sets implement
 mutable place via an accessor, or return `Option[View] from self`
 when it produces a view. Growth or transfer that would invalidate a
 loan requires that loan to end.
+
+### Deque
+
+```vero
+fn new() -> Deque[T]
+fn len(self) -> int
+fn is_empty(self) -> bool
+fn push_front(mut self, take item: T) -> void
+fn push_back(mut self, take item: T) -> void
+fn try_push_front(mut self, take item: T) -> void ! (AllocationError, T)
+fn try_push_back(mut self, take item: T) -> void ! (AllocationError, T)
+fn pop_front(mut self) -> Option[T]
+fn pop_back(mut self) -> Option[T]
+fn front(self) -> Option[T]                        # Requires T: Copy.
+fn back(self) -> Option[T]                         # Requires T: Copy.
+accessor inspect_front(self) -> read T
+accessor inspect_back(self) -> read T
+fn clear(mut self) -> void
+```
+
+Pushes transfer ownership and take amortized O(1) time; growth moves
+all live elements in logical order without cloning or dropping them.
+The `try_` variants leave the deque unchanged and return the unaccepted
+item on refusal. The plain variants trap. Pops transfer the element
+from the corresponding end without allocating. `front` and `back`
+copy it instead; the read accessors borrow it for the body of `if let`
+and skip the body when the deque is empty. An active loan prevents
+structural changes. Queries, pops, and end access take O(1) time.
+
+`Deque[T]` implements `Each[T]`, `EachMut[T]`, and `EachTake[T]` in
+front-to-back order with no intermediate collection. Taking traversal
+transfers each visited item, destroys any unvisited suffix on `.Stop`,
+and releases the buffer. `clear` and destruction drop live items from
+back to front. `clear` keeps the buffer for reuse.
+
+### Table
+
+```vero
+fn new() -> Table[T]
+fn push(mut self, take row: T) -> void
+fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
+fn swap_remove(mut self, index: int) -> T
+fn span(self) -> TableSpan[T] from self
+fn span_mut(mut self) -> MutTableSpan[T] from self
+fn len(self) -> int
+```
+
+A table owns one contiguous column per eligible row field. The table
+and both range views provide `len(self) -> int` in rows. A visible
+field `f: F` projects to a `Span[F]` on a shared range or lends a
+`MutSpan[F]` from an exclusively accessed range, unless a shared `Span[F]`
+is requested. Distinct columns and checked disjoint row splits can be
+used concurrently. Shape changes require affected loans to end.
+
+`TableSpan[T]` provides
+
+```vero
+fn split_at(self, mid: int) -> (TableSpan[T], TableSpan[T]) from self
+```
+
+`MutTableSpan[T]` provides
+
+```vero
+fn split_at(mut self, mid: int) -> (MutTableSpan[T], MutTableSpan[T]) from self
+```
+
+Both split the current range into `0..mid` and `mid..len()` in O(1),
+trapping unless `0 <= mid <= len()`. The exclusive halves are disjoint.
+
+Growth stages all required column storage before moving existing
+fields or publishing a new row count. On refusal, `try_push` frees
+staged storage and returns the unaccepted row with the table unchanged.
+`push` traps on refusal. `swap_remove` traps unless `0 <= index < len()`.
+It transfers row `index` to the caller, moves the last row into the vacated
+index if distinct, and decrements `len` in O(1) in the number of rows.
+Growth and removal transfer relocated fields without destroying them.
+Destruction walks live rows in reverse current index order and destroys
+still-owned fields in reverse declaration order within each row.
 
 ### Reordering
 
@@ -338,7 +456,7 @@ caller-provided storage where allocation is needed.
 
 - `Text` is `Send` and `Share` on hosted targets, where its immutable
   shared buffer uses thread-safe reference counting.
-- `List[T]`, `Map[K, V]`, `Set[T]`, `Option[T]`, `Result[T, E]`,
+- `List[T]`, `Deque[T]`, `Map[K, V]`, `Set[T]`, `Option[T]`, `Result[T, E]`,
   `Table[T]`, `Pool[T]`, and `Box[T]` are `Send` when their owned
   type arguments are `Send`, using the hosted default cross-worker
   allocator where applicable. They are `Share` when those types are `Share`.
@@ -361,8 +479,13 @@ and `size_t`, respectively. See
 
 ## `std.mem`
 
-`std.mem` also exports `Box` from [`std.collections`](#stdcollections) and
-raw pointer types from [`std.ffi`](#stdffi).
+`std.mem` also exports the raw pointer types from [`std.ffi`](#stdffi).
+
+### Box
+
+`Box[T]` owns one separately allocated value, including an erased value
+when the [interface permits it](spec/06-callables-and-erasure.md).
+`std.collections.Box` names the same type.
 
 ### Raw pointer operations
 
@@ -446,51 +569,6 @@ of those traits on `T`. Removal returns the owner and invalidates the
 token. Reuse must never revive an old token. `PoolError` distinguishes
 allocation refusal from exhausted safe tokens. Both errors preserve the
 pool and return the unaccepted item.
-
-### Table
-
-```vero
-fn new() -> Table[T]
-fn push(mut self, take row: T) -> void
-fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
-fn swap_remove(mut self, index: int) -> T
-fn span(self) -> TableSpan[T] from self
-fn span_mut(mut self) -> MutTableSpan[T] from self
-fn len(self) -> int
-```
-
-A table owns one contiguous column per eligible row field. The table
-and both range views provide `len(self) -> int` in rows. A visible
-field `f: F` projects to a `Span[F]` on a shared range or lends a
-`MutSpan[F]` from an exclusively accessed range, unless a shared `Span[F]`
-is requested. Distinct columns
-and checked disjoint row splits can be used concurrently. Shape
-changes require affected loans to end.
-
-`TableSpan[T]` provides
-
-```vero
-fn split_at(self, mid: int) -> (TableSpan[T], TableSpan[T]) from self
-```
-
-`MutTableSpan[T]` provides
-
-```vero
-fn split_at(mut self, mid: int) -> (MutTableSpan[T], MutTableSpan[T]) from self
-```
-
-Both split the current range into `0..mid` and `mid..len()` in O(1),
-trapping unless `0 <= mid <= len()`. The exclusive halves are disjoint.
-
-Growth stages all required column storage before moving existing
-fields or publishing a new row count. On refusal, `try_push` frees
-staged storage and returns the unaccepted row with the table unchanged.
-`push` traps on refusal. `swap_remove` traps unless `0 <= index < len()`.
-It transfers row `index` to the caller, moves the last row into the vacated
-index if distinct, and decrements `len` in O(1). Growth and removal transfer
-relocated fields without destroying them. Destruction walks live rows in
-reverse current index order and destroys still-owned fields in reverse
-declaration order within each row.
 
 ## `std.text`
 
@@ -703,6 +781,8 @@ can report `IoError.Write` rather than terminating by signal.
 ## `std.io`
 
 ```vero
+pub enum IoError { Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close, InvalidUtf8, Timeout }
+
 pub trait Write {
     type Error
     fn write_all(mut self, input: Span[u8]) -> void ! Self.Error
@@ -760,13 +840,41 @@ with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
 the unaccepted suffix and the writer's actual state.
 
-### Files and standard streams
+### Standard streams
+
+```vero
+fn stdin() -> Stdin
+fn stdout() -> Stdout
+fn stderr() -> Stderr
+
+# Stdin methods
+fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
+fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
+```
+
+These handles refer to the existing process streams; dropping them does
+not close the descriptors. Reads and line traversal have the same
+prefix, EOF, UTF-8, and read-ahead behavior as `File`. All `Stdin` handles
+read from the same descriptor: avoid other reads while a line cursor is
+holding unread buffered input. Standard stream I/O can block the calling
+worker; it does not park a fiber or report scope cancellation.
+
+`Stdout` and `Stderr` both implement `Write` with `type Error = IoError`
+and implement `Output`. As with `print`, writes go directly to the OS
+and retry interrupts. They may report `IoError.Write` after accepting a
+prefix. `flush` succeeds without further I/O because there is no Vero
+buffer; it does not imply delivery or durability. Use a separate buffered
+writer when buffering is required.
+
+## `std.fs`
+
+### Files
 
 ```vero
 fn open(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(mut self) -> opaque EachStream[Str, IoError] from self
+fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
 
 impl Write for File {
@@ -791,12 +899,19 @@ reaches the same OS acceptance boundary as a successful `write_all`.
 Durability requires a separate operation.
 
 `lines` lends a buffered line cursor with exclusive access to the file.
-It may read ahead from the underlying file and validates
-UTF-8 line content and omits line terminators. Each `Str` borrows the
-refill buffer for its visit only. A read or validation error ends
-traversal. Like other read failures, invalid UTF-8 in `File.lines()` reports
-`IoError.Read`. A `for line in mut file.lines() { ... }` therefore returns
-`void ! IoError` for explicit propagation or recovery. Unread buffered
+It may read ahead, validates UTF-8, and omits line terminators. Each `Str`
+borrows the refill buffer for its visit only. The default limit is 64 MiB
+per line. `max_bytes` counts bytes before LF (including a CR before LF),
+or bytes through EOF for an unterminated line. A negative limit reports
+`IoError.Argument` on traversal without reading. Exactly the limit is
+allowed. If a line exceeds the limit, the cursor reads at most one byte
+beyond it and reports `IoError.TooLarge` on this and later traversals
+without reading further. It does not scan for the next line.
+
+Read failure, allocation refusal while refilling, and invalid UTF-8
+stop the current traversal with `IoError.Read`.
+A `for line in mut file.lines() { ... }` returns `void ! IoError`
+for explicit propagation or recovery. Unread buffered
 bytes remain with the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
 by read-ahead. For exact byte resumption, keep the cursor for subsequent
@@ -822,23 +937,169 @@ with at most one additional byte read to detect excess (`IoError.TooLarge`).
 without copying to another byte buffer. Invalid UTF-8 returns
 `IoError.InvalidUtf8`. Failure drops partial storage and releases the file.
 
-- `stdin()`, `stdout()`, and `stderr()` access process streams.
-  Dropping these handles leaves the process streams open. Hosted
-  standard output carries no pending Vero buffer for automatic exit
-  flushing. A buffered writer is an explicit wrapper.
-- Hosted files and sockets use asynchronous completion or nonblocking
-  readiness under a synchronous call interface. Waiting parks the
-  current fiber when the backend supports it. Interrupts are retried
-  and readiness races wait again. The call keeps the buffer protected
-  until I/O ends or cancellation has reached quiescence. A wait interrupted
-  by scope cancellation reports `IoError.Cancelled`. A completed operation
-  keeps its ordinary outcome, and progress-reporting writes still report
-  the exact accepted prefix.
+`File`, `read_file`, and `read_text` are also available through `std.io`.
+File operations are synchronous and can block the calling worker.
+
+### Filesystem operations
+
+```vero
+fn write_file(path: Str, data: Span[u8]) -> void ! IoError
+fn write_text(path: Str, text: Str) -> void ! IoError
+fn exists(path: Str) -> bool
+fn is_file(path: Str) -> bool
+fn is_dir(path: Str) -> bool
+fn create_dir(path: Str) -> void ! IoError
+fn create_dir_all(path: Str) -> void ! IoError
+fn remove_file(path: Str) -> void ! IoError
+fn remove_dir(path: Str) -> void ! IoError
+fn rename(from: Str, to: Str) -> void ! IoError
+fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
+fn file_size(path: Str) -> int ! IoError
+```
+
+`write_file` creates or truncates a file and writes the bytes; `write_text`
+writes the UTF-8 bytes unchanged. These calls are neither atomic nor
+necessarily durable. An error after opening can leave a truncated or
+partially written file. `create_dir` creates one directory; `create_dir_all`
+creates missing ancestors, succeeds for an existing directory, and may leave
+created directories on failure. `remove_dir` removes only an empty directory.
+`rename` uses the host filesystem's rename rules, including any restrictions
+on replacement or moves across filesystems.
+
+The metadata probes follow symlinks and return `false` when metadata is
+unavailable, including for invalid paths or dangling symlinks. `file_size`
+returns the size of a regular file in bytes, follows symlinks, and reports
+`IoError.TooLarge` if the size does not fit in `int`. `read_dir` returns
+owned entry names, not paths, in OS iteration order, with no `.` or `..`
+entries. The limit counts entries, not bytes. A negative limit returns
+`IoError.Argument` before opening the directory. Exactly `max_entries`
+entries are allowed, so zero succeeds only for an empty directory. One
+more entry returns `IoError.TooLarge`. A non-UTF-8 name within the limit
+returns `IoError.InvalidUtf8`. On failure, the directory is closed and
+collected names are discarded. Use `std.path.join` to join an entry name
+to the query directory.
+
+Fallible operations reject empty paths and embedded NUL as
+`IoError.InvalidPath`. Filesystem failures are categorized by operation:
+opening as `Open`, metadata and directory iteration as `Read`, writing
+and directory changes as `Write`, and an explicit close failure as `Close`.
+
+## `std.path`
+
+```vero
+fn join(base: Str, part: Str) -> Text
+fn parent(p: Str) -> Option[Str] from p
+fn file_name(p: Str) -> Option[Str] from p
+fn extension(p: Str) -> Option[Str] from p
+fn stem(p: Str) -> Option[Str] from p
+fn is_absolute(p: Str) -> bool
+```
+
+These helpers treat only `/` as a separator. They do not consult the OS,
+resolve symlinks, normalize `.` and `..`, or validate filesystem names.
+`is_absolute` tests for a leading `/`. `join` copies into owned text,
+ignoring `base` when `part` is absolute. Otherwise it inserts `/` only
+when both arguments are nonempty and `base` does not end in `/`. An
+empty argument contributes no bytes. Other separators are left intact.
+`join` does not guarantee that the result stays under `base`.
+
+The four component functions scan the path and return zero-copy views.
+They ignore trailing `/` characters. The empty path and an all-slash path
+(such as `/`) have no components. `file_name` returns the final component;
+`parent` returns the prefix before it, without trailing separators except
+for root (so `parent("/a/")` is `Some("/")`). A single relative component
+has no parent. `extension` returns the bytes after the last dot in the
+name, if that dot is not its first byte and the name is not `..`. `stem`
+returns the name without that dot and suffix, or the whole name when there
+is no extension. Thus `.gitignore` has no extension, `a.tar.gz` has stem
+`a.tar` and extension `gz`, and `a.` has an empty extension.
+
+## `std.net`
+
+These hosted APIs use numeric IPv4 and IPv6 endpoints. They do not
+resolve hostnames. `SocketAddr` has `Copy`, `Clone`, `Equal`, `Hash`,
+`Debug`, `Display`, `Send`, and `Share`. Equality distinguishes address
+family, IP, port, and IPv6 scope ID. Display includes the port and
+brackets an IPv6 address.
+
+```vero
+# SocketAddr
+fn v4(a: u8, b: u8, c: u8, d: u8, port: u16) -> SocketAddr
+fn parse(s: Str) -> SocketAddr ! IoError
+fn port(self) -> u16
+
+# TcpListener
+fn bind(addr: SocketAddr) -> TcpListener ! IoError
+fn local_addr(self) -> SocketAddr ! IoError
+fn accept(self) -> (TcpStream, SocketAddr) ! IoError
+fn close(mut self) -> void ! IoError
+
+# TcpStream
+fn connect(addr: SocketAddr) -> TcpStream ! IoError
+fn local_addr(self) -> SocketAddr ! IoError
+fn peer_addr(self) -> SocketAddr ! IoError
+fn read_into(mut self, mut buf: MutSpan[u8]) -> int ! IoError
+fn close(mut self) -> void ! IoError
+
+# UdpSocket
+fn bind(addr: SocketAddr) -> UdpSocket ! IoError
+fn local_addr(self) -> SocketAddr ! IoError
+fn send_to(self, data: Span[u8], addr: SocketAddr) -> int ! IoError
+fn recv_from(mut self, mut buf: MutSpan[u8]) -> (int, SocketAddr) ! IoError
+fn close(mut self) -> void ! IoError
+```
+
+`parse` accepts numeric `ip:port` (IPv4) or `[ip]:port` (IPv6, with an
+optional numeric scope ID) and returns `IoError.Argument` for invalid
+input. Bind with port zero to request an OS-assigned port, then use
+`local_addr` to retrieve it. `TcpListener.bind` also starts listening;
+`accept` returns an independent connected stream and its peer address.
+`TcpStream.read_into` fills only the returned prefix. Zero on a nonempty
+buffer means EOF; an empty buffer performs no read. UDP sends and receives
+one datagram per call. `recv_from` returns the number of bytes copied and
+the sender's address; bytes beyond the buffer are discarded by the OS.
+A zero count is not an EOF marker for UDP.
+
+`TcpStream` implements `Write`, `Output`, and `ProgressWrite` with
+`IoError` as its writer error:
+
+```vero
+fn write_all(mut self, input: Span[u8]) -> void ! IoError
+fn flush(mut self) -> void ! IoError
+fn write_some(mut self, input: Span[u8]) -> (int, Result[void, IoError])
+fn write_progress(mut self, bytes: Span[u8]) -> int ! IoError
+```
+
+`write_all` retries the unwritten suffix;
+`write_some` reports the accepted prefix and outcome, and `write_progress`
+is the `ProgressWrite` default. There is no Vero-side TCP write buffer:
+`flush` checks that the stream is open but does not wait for peer receipt.
+An accepted write means acceptance by the local OS, not by the peer.
+
+Sockets are affine and `Send`, not `Share`. `close` invalidates the
+handle on either outcome and succeeds on an already closed handle.
+Dropping a live socket closes it best-effort without waiting. Ordinary
+OS failures (including connection refusal) in `bind`, `connect`, or
+`accept` give `IoError.Open` and return no new socket. Address queries and
+receives report `IoError.Read`, writes and flush report `IoError.Write`,
+and an OS close error reports `IoError.Close`. Existing sockets are not
+implicitly closed on other failures.
+
+`connect`, `accept`, receives, and sends or writes can suspend. Nonblocking
+syscalls retry interrupts and park the current fiber on readiness when
+necessary; a readiness race can park it again. The runtime deregisters
+any cancelled wait before the call returns `IoError.Cancelled`. The
+syscalls are the only operations that access the buffers, and checked
+loans protect them for the whole call. A completed operation keeps its
+ordinary outcome. Cancellation does not undo accepted bytes;
+`write_some` and `write_all_progress` preserve the accepted prefix as
+specified under [exact write progress](#exact-write-progress).
 
 ## `std.env`
 
-Hosted targets provide read-only, zero-allocation access to process
-command-line arguments. Freestanding targets omit `std.env`.
+Hosted targets provide read-only access to process arguments, the
+process environment, and directory discovery. Freestanding targets
+omit `std.env`.
 
 ```vero
 fn args() -> Args
@@ -868,6 +1129,93 @@ selected argument as UTF-8 in O(arg length) without copying and returns
 order and failing on the first invalid UTF-8), while `bytes` traverses raw
 user arguments without UTF-8 validation. All `Args` operations are
 non-suspending and allocate nothing.
+
+```vero
+fn get_var(name: Str) -> Option[Text]
+fn current_dir() -> Text ! IoError
+fn temp_dir() -> Text
+```
+
+`get_var` returns an owned UTF-8 copy of the environment value, including
+an empty value. It returns `None` for an unset name, a non-UTF-8 value, or
+an empty name or one containing `=` or NUL. `current_dir` returns
+an owned path or reports `IoError.Read` for an OS failure and
+`IoError.InvalidUtf8` for a non-UTF-8 path. `temp_dir` returns the host's
+configured temporary directory, falling back to `/tmp` if the path is
+empty or not UTF-8. It neither creates the directory nor checks its
+permissions. These operations allocate for owned results.
+
+## `std.process`
+
+```vero
+# Command methods
+fn new(program: Str) -> Command
+fn arg(mut self, arg: Str) -> void
+fn output(mut self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
+
+pub struct ProcessOutput { pub status: i32, pub stdout: Bytes, pub stderr: Bytes }
+fn success(self) -> bool
+
+fn exit(code: i32) -> never
+```
+
+`Command` owns the program and copies each argument as written. It does
+not split arguments or parse a shell command line. The child inherits
+the current environment and directory. For a program without a slash,
+the OS command lookup uses `PATH`. `output` runs the command with closed
+input (the null device), drains both output streams, and waits for the
+child. It blocks the calling worker. Both output buffers own arbitrary
+bytes. `max_bytes` limits the combined length of stdout and stderr.
+Exactly the limit is allowed; one more byte returns `IoError.TooLarge`.
+A zero byte limit allows only empty output. Negative limits or timeouts
+return `IoError.Argument` before spawning.
+
+One monotonic deadline starts before spawn and covers both pipe EOFs and
+the direct child's exit. A zero timeout returns `IoError.Timeout` without
+spawning a valid command. Capture can time out even after the direct child
+exits if a descendant keeps a pipe open. On capture failure or timeout,
+the runtime closes both pipes, kills the direct child if still running,
+and reaps it. If it cannot establish that the child was reaped, it reports
+`IoError.Close` instead of the original error. It never waits for or kills
+a process group. OS spawn and cleanup can delay the return past the deadline.
+Failure returns no partial output and does not undo child side effects.
+
+An unsuccessful child exit is a successful capture: `status` holds the
+exit code, or `128 + signal` after termination by a signal. `success`
+tests for status zero. An invalid program path returns `IoError.InvalidPath`.
+A NUL in an argument invalidates the builder; subsequent `output` calls
+return `IoError.Argument`. Spawn errors report `IoError.Open`; other
+capture or wait failures report `IoError.Read`. A valid builder remains
+reusable after success or failure. Dropping it releases its configuration;
+dropping `ProcessOutput` releases any output buffers it still owns.
+`exit` terminates the entire process with the given status, without
+running Vero lexical cleanup or defers. On POSIX, the process's parent
+observes only the low eight bits of the status.
+
+## `std.math`
+
+`PI`, `E`, and `TAU` are `f64` constants for π, Euler's number, and 2π.
+The scalar operations below are available as functions (`math.sqrt(x)`)
+and as methods (`x.sqrt()`). For a call with several operands, all have
+the same type. There is no implicit conversion between float widths.
+
+| Operations | Operands and result |
+|---|---|
+| `abs(x)`, `clamp(x, lo, hi)` | `f32`, `f64`, or any built-in integer type; returns the operand type. |
+| `sqrt(x)`, `floor(x)`, `ceil(x)`, `round(x)`, `trunc(x)` | `f32` or `f64`; returns the operand type. |
+| `min(x, y)`, `max(x, y)` | `f32` or `f64`; returns the operand type. |
+| `sin(x)`, `cos(x)`, `tan(x)`, `atan2(y, x)` | `f32` or `f64`; angles are in radians. |
+| `exp(x)`, `ln(x)`, `log2(x)`, `log10(x)`, `pow(base, exponent)` | `f32` or `f64`; returns the operand type. |
+| `is_nan(x)`, `is_infinite(x)`, `is_finite(x)` | `f32` or `f64`; returns `bool`. |
+
+`round` rounds to the nearest integer, ties to even; `trunc` rounds
+toward zero. `min` and `max` propagate NaN and order `-0.0` before
+`+0.0`. `clamp` traps unless `lo <= hi`, including when a float bound
+is NaN. It returns `x` unchanged if neither bound compares outside it,
+including when `x` is NaN. Signed integer `abs` traps on the minimum
+representable value; unsigned `abs` returns its input. These operations
+do not allocate or suspend. Transcendental results can vary with the
+native math library.
 
 ## `std.sync`
 

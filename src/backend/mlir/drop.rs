@@ -27,6 +27,7 @@ impl Module<'_> {
                 | Type::Pool(PoolKind::Pool, _)
                 | Type::Box(_)
                 | Type::List(_)
+                | Type::Deque(_)
                 | Type::TaskHandle(_)
                 | Type::Arena => true,
                 Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
@@ -88,6 +89,7 @@ impl Module<'_> {
                 Type::ArenaVal(elem) => emit.drop_arena_value(&arg, elem),
                 Type::Box(elem) => emit.drop_box(&arg, elem),
                 Type::List(elem) => emit.drop_list(&arg, elem),
+                Type::Deque(elem) => emit.drop_deque(&arg, elem),
                 Type::Sync(kind, elem) => emit.drop_sync(&arg, *kind, elem),
                 Type::TaskHandle(_) => emit.drop_task(&arg),
                 Type::Struct(..)

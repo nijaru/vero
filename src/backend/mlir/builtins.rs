@@ -1,7 +1,14 @@
-use super::{BinaryOp, Function, Span, Type, Value, VariantId, indirect, numeric};
+use super::{
+    BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect, layout, numeric,
+};
 use crate::checked::{
     Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, LocalId, ParamIntent,
 };
+
+enum TraversalStorage {
+    Linear(Value),
+    Ring(Ring),
+}
 
 impl<'p> Function<'_, 'p> {
     pub(super) fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
@@ -26,9 +33,11 @@ impl<'p> Function<'_, 'p> {
             IndexTryFrom => return self.index_try_from(args, ty, span),
             IndexWiden => return self.expr(&args[0].value),
             Simd(op) => return self.simd_operation(*op, args, ty, span),
+            Math(op) => return self.math_operation(*op, args, span),
             Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
             Net(op) => return self.net_operation(*op, args, ty),
+            Hosted(op) => return self.host_operation(*op, args, ty, span),
             Print { .. } => return self.print(operation, args, span),
             DisplayScalar(write) => return self.display_scalar(write.unwrap(), args, ty),
             WriteSink(write) => return self.write_sink(write.unwrap(), args, ty),
@@ -45,6 +54,7 @@ impl<'p> Function<'_, 'p> {
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),
             List(op) => return self.list_operation(*op, args, ty, span),
+            Deque(op) => return self.deque_operation(*op, args, ty, span),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Pool(op) => return self.pool_operation(*op, args, ty),
             Table(op) => return self.table_operation(*op, args, ty, span),
@@ -61,6 +71,7 @@ impl<'p> Function<'_, 'p> {
             | IndexTryFrom
             | IndexWiden
             | Simd(_)
+            | Math(_)
             | Raw(_)
             | Print { .. }
             | Text(_)
@@ -73,9 +84,11 @@ impl<'p> Function<'_, 'p> {
             | WriteSink(_)
             | Io(_)
             | Net(_)
+            | Hosted(_)
             | Arena(_)
             | Box(_)
             | List(_)
+            | Deque(_)
             | Map(..)
             | Pool(_)
             | Table(_)
@@ -213,10 +226,15 @@ impl<'p> Function<'_, 'p> {
                 let offset = self.expr(argument())?;
                 let (ptr, len) = self.view_parts(&view);
                 let count = self.int("i64", width);
+                // Lengths are nonnegative i64s; subtracting the small fixed
+                // width cannot overflow. Never form offset + width to check it.
+                let zero = self.int("i64", 0);
+                let nonnegative = self.icmp("sge", &offset, &zero);
+                let enough = self.icmp("sge", &len, &count);
                 let last = self.op("sub", &len, &count);
-                let enough = self.icmp("uge", &len, &count);
-                let within = self.icmp("ule", &offset, &last);
-                let valid = self.op("and", &enough, &within);
+                let within = self.icmp("sle", &offset, &last);
+                let bounds = self.op("and", &enough, &within);
+                let valid = self.op("and", &nonnegative, &bounds);
                 return self.checked_builtin(
                     &valid,
                     *fallible,
@@ -243,7 +261,20 @@ impl<'p> Function<'_, 'p> {
         let mut callback = None;
         for arg in args {
             if arg.parameter == 0 {
-                sequence = Some(if let Type::Array { len, .. } = &arg.value.ty {
+                sequence = Some(if matches!(arg.value.ty, Type::Deque(_)) {
+                    let deque = if intent == ParamIntent::Take {
+                        let value = self.expr(&arg.value)?;
+                        let ptr = self.spill(&value);
+                        owner = self.own_temporary(&ptr, &arg.value.ty);
+                        value
+                    } else {
+                        let ptr = self.address(&arg.value)?;
+                        self.load(&ptr, layout::DEQUE)
+                    };
+                    let ring = self.deque_ring(&deque);
+                    let len = ring.len.clone();
+                    (TraversalStorage::Ring(ring), len)
+                } else if let Type::Array { len, .. } = &arg.value.ty {
                     let ptr = if intent == ParamIntent::Take {
                         let value = self.expr(&arg.value)?;
                         let ptr = self.spill(&value);
@@ -255,7 +286,10 @@ impl<'p> Function<'_, 'p> {
                     } else {
                         self.address(&arg.value)?
                     };
-                    (ptr, self.int("i64", len.array_length()))
+                    (
+                        TraversalStorage::Linear(ptr),
+                        self.int("i64", len.array_length()),
+                    )
                 } else {
                     let view =
                         if intent == ParamIntent::Take && matches!(arg.value.ty, Type::List(_)) {
@@ -267,7 +301,8 @@ impl<'p> Function<'_, 'p> {
                         } else {
                             self.sequence(&arg.value)?
                         };
-                    self.view_parts(&view)
+                    let (base, len) = self.view_parts(&view);
+                    (TraversalStorage::Linear(base), len)
                 });
             } else {
                 callback = Some(if visit.is_some() {
@@ -277,12 +312,15 @@ impl<'p> Function<'_, 'p> {
                 });
             }
         }
-        let (base, len) = sequence.unwrap();
+        let (storage, len) = sequence.unwrap();
         let callback = callback.unwrap();
         self.relinquish(owner);
         let source = &args.iter().find(|arg| arg.parameter == 0).unwrap().value;
         let visitor = &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
-        let item = source.ty.element().unwrap();
+        let item = match &source.ty {
+            Type::Deque(elem) => elem,
+            ty => ty.element().unwrap(),
+        };
         let ret = if let Some(id) = visit {
             &self.module.program.functions[id.0].return_ty
         } else {
@@ -306,8 +344,12 @@ impl<'p> Function<'_, 'p> {
             span: source.span,
         };
         let drop_suffix = intent == ParamIntent::Take && self.module.drop_id(item).is_some();
+        let slot_at = |this: &mut Self, index: &Value| match &storage {
+            TraversalStorage::Linear(base) => this.element_ptr(base, &ir, index),
+            TraversalStorage::Ring(ring) => this.deque_slot(ring, &ir, index),
+        };
         self.counted_until(&len, |this, index, end| {
-            let address = this.element_ptr(&base, &ir, &index);
+            let address = slot_at(this, &index);
             let value = if indirect(&param) {
                 address
             } else {
@@ -332,7 +374,7 @@ impl<'p> Function<'_, 'p> {
                 let last = this.op("sub", &len, &one);
                 this.counted(&remaining, |this, offset| {
                     let reverse = this.op("sub", &last, &offset);
-                    let slot = this.element_ptr(&base, &ir, &reverse);
+                    let slot = slot_at(this, &reverse);
                     this.drop_ptr(&slot, item);
                 });
                 this.jump(end);
@@ -343,6 +385,11 @@ impl<'p> Function<'_, 'p> {
         });
         if let Some(list) = owned_list {
             self.free_list(&list, item);
+        }
+        if intent == ParamIntent::Take
+            && let TraversalStorage::Ring(ring) = storage
+        {
+            self.free_deque(&ring, item);
         }
         let unit = self.unit();
         Some(if matches!(ty, Type::Result { .. }) {

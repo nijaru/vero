@@ -36,7 +36,7 @@ extern "C" fn __vero_env_init(argc: c_int, argv: *const *const c_char) {
     });
 }
 
-unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
+pub(super) unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
     if len == 0 {
         &[]
     } else {
@@ -46,12 +46,17 @@ unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_print_bytes(data: *const u8, len: usize) -> i32 {
+    unsafe { __vero_standard_write(1, data, len) }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_standard_write(fd: c_int, data: *const u8, len: usize) -> i32 {
     unsafe extern "C" {
         fn write(fd: c_int, data: *const c_void, len: usize) -> isize;
     }
     let mut remaining = unsafe { bytes(data, len) };
     while !remaining.is_empty() {
-        let n = unsafe { write(1, remaining.as_ptr().cast(), remaining.len()) };
+        let n = unsafe { write(fd, remaining.as_ptr().cast(), remaining.len()) };
         if n > 0 {
             remaining = &remaining[n as usize..];
         } else if n == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
@@ -84,13 +89,13 @@ fn write_number(out: &mut impl Write, bits: u64, kind: i32) -> io::Result<()> {
 }
 
 #[repr(C)]
-struct View {
+pub(super) struct View {
     data: *const u8,
     len: usize,
 }
 
 impl View {
-    fn of(bytes: &[u8]) -> Self {
+    pub(super) fn of(bytes: &[u8]) -> Self {
         Self {
             data: bytes.as_ptr(),
             len: bytes.len(),
@@ -98,22 +103,24 @@ impl View {
     }
 }
 
-// Native List[u8] ABI. Rust Vec uses the same global system allocator as Vero.
+// Native List ABI. Rust Vec uses the same global system allocator as Vero.
+// Only use this with nonzero-sized elements with Vero's layout and drop behavior.
 #[repr(C)]
-struct ByteList {
-    data: *mut u8,
+pub(super) struct NativeList<T> {
+    data: *mut T,
     len: usize,
     cap: usize,
 }
 
-impl From<Vec<u8>> for ByteList {
-    fn from(v: Vec<u8>) -> Self {
+type ByteList = NativeList<u8>;
+
+impl<T> From<Vec<T>> for NativeList<T> {
+    fn from(v: Vec<T>) -> Self {
         let mut v = ManuallyDrop::new(v);
-        Self {
-            data: v.as_mut_ptr(),
-            len: v.len(),
-            cap: v.capacity(),
-        }
+        let cap = v.capacity();
+        // An unallocated Vero list uses null, not Vec's dangling sentinel.
+        let data = if cap == 0 { ptr::null_mut() } else { v.as_mut_ptr() };
+        Self { data, len: v.len(), cap }
     }
 }
 
@@ -260,12 +267,12 @@ unsafe extern "C" fn __vero_parse_int(
     0
 }
 
-struct Buffer {
+pub(super) struct Buffer {
     refs: AtomicUsize,
     contents: Vec<u8>,
 }
 
-fn new_buffer(contents: Vec<u8>) -> *mut Buffer {
+pub(super) fn new_buffer(contents: Vec<u8>) -> *mut Buffer {
     let layout = Layout::new::<Buffer>();
     let buffer = unsafe { alloc(layout) }.cast::<Buffer>();
     if !buffer.is_null() {
@@ -298,7 +305,7 @@ unsafe extern "C" fn __vero_text_retain(buffer: *mut Buffer) -> *mut Buffer {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
+pub(super) unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
     if let Some(b) = unsafe { buffer.as_ref() } {
         if b.refs.fetch_sub(1, Ordering::Release) == 1 {
             std::sync::atomic::fence(Ordering::Acquire);

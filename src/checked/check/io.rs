@@ -10,6 +10,12 @@ pub(super) fn io_declaration(name: &str, b: Builtins) -> Option<Declaration> {
         "ProgressWrite" => Declaration::Trait(b.progress_write_trait),
         "ProgressError" => Declaration::Enum(b.progress_error_enum),
         "write_all_progress" => Declaration::Function(b.write_all_progress),
+        "Stdin" => Declaration::Struct(b.streams[0].ty),
+        "Stdout" => Declaration::Struct(b.streams[1].ty),
+        "Stderr" => Declaration::Struct(b.streams[2].ty),
+        "stdin" => Declaration::Function(b.streams[0].constructor),
+        "stdout" => Declaration::Function(b.streams[1].constructor),
+        "stderr" => Declaration::Function(b.streams[2].constructor),
         _ => return None,
     })
 }
@@ -71,6 +77,7 @@ impl Checker<'_> {
             InvalidPath,
             Close,
             InvalidUtf8,
+            Timeout,
         ];
         self.checked.enums.push(CheckedEnum {
             name: "IoError".into(),
@@ -226,15 +233,7 @@ impl Checker<'_> {
             Some(io_error.clone()),
             false,
         );
-        self.io_primitive(
-            "lines",
-            IoOp::Lines,
-            Some(File),
-            &file_receiver,
-            opaque_lines,
-            None,
-            true,
-        );
+        self.register_lines(File, IoOp::Lines, opaque_lines.clone());
         let next = self.io_primitive(
             "next_line",
             IoOp::NextLine,
@@ -291,6 +290,7 @@ impl Checker<'_> {
             false,
         );
         self.io_impl(FileLines, trait_ref(b.drop_trait), vec![], drop_lines);
+        self.register_standard_streams(opaque_lines, &io_error, &bytes);
 
         let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
             .ty
@@ -350,6 +350,118 @@ impl Checker<'_> {
         "#,
         );
         self.checked.builtins.write_all_progress = self.push_io_function(all);
+    }
+
+    fn register_standard_streams(&mut self, lines: Type, error: &Type, bytes: &Type) {
+        let b = self.checked.builtins;
+        for (index, (name, constructor)) in [
+            ("Stdin", "stdin"),
+            ("Stdout", "stdout"),
+            ("Stderr", "stderr"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = StructId(self.checked.structs.len());
+            self.checked.structs.push(CheckedStruct {
+                name: name.into(),
+                is_pub: true,
+                is_view: false,
+                repr_c: false,
+                is_hash: false,
+                is_copy: false,
+                is_clone: false,
+                is_equal: false,
+                is_order: false,
+                is_debug: false,
+                generics: GenericParams::default(),
+                fields: vec![CheckedField {
+                    name: "$stream".into(),
+                    ty: Type::Void,
+                    is_pub: false,
+                    span: builtin_span(),
+                }],
+                regions: vec![],
+                span: builtin_span(),
+            });
+            let stream = Type::Struct(id, vec![]);
+            let constructor = self.io_primitive(
+                constructor,
+                IoOp::StandardStream,
+                None,
+                &[],
+                stream.clone(),
+                None,
+                false,
+            );
+            self.checked.builtins.streams[index] = StandardStreamBuiltin {
+                ty: id,
+                constructor,
+            };
+            let receiver = [("self", Mut, stream.clone())];
+            if index == 0 {
+                self.io_primitive(
+                    "read_into",
+                    IoOp::StdinRead,
+                    Some(stream.clone()),
+                    &[
+                        ("self", Mut, stream.clone()),
+                        ("buffer", Mut, Type::MutSpan(Box::new(Type::U8))),
+                    ],
+                    Type::Int,
+                    Some(error.clone()),
+                    false,
+                );
+                self.register_lines(stream, IoOp::StdinLines, lines.clone());
+            } else {
+                let write = self.io_primitive(
+                    "write_all",
+                    IoOp::StandardWrite { stderr: index == 2 },
+                    None,
+                    &[
+                        ("self", Mut, stream.clone()),
+                        ("input", Read, bytes.clone()),
+                    ],
+                    Type::Void,
+                    Some(error.clone()),
+                    false,
+                );
+                self.io_impl(
+                    stream.clone(),
+                    trait_ref(b.write_trait),
+                    vec![("Error".into(), error.clone())],
+                    write,
+                );
+                let flush = self.io_primitive(
+                    "flush",
+                    IoOp::StandardFlush,
+                    None,
+                    &receiver,
+                    Type::Void,
+                    Some(error.clone()),
+                    false,
+                );
+                self.io_impl(stream, trait_ref(b.output_trait), vec![], flush);
+            }
+        }
+    }
+
+    fn register_lines(&mut self, owner: Type, op: IoOp, lines: Type) {
+        let id = self.io_primitive(
+            "lines",
+            op,
+            Some(owner.clone()),
+            &[("self", Mut, owner), ("max_bytes", Read, Type::Int)],
+            lines,
+            None,
+            true,
+        );
+        let Type::Const(limit) = Type::const_integer(67_108_864) else {
+            unreachable!()
+        };
+        self.checked
+            .parameter_defaults
+            .insert(id, vec![None, Some(*limit)]);
     }
 
     pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {

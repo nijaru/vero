@@ -136,16 +136,11 @@ impl Body<'_, '_> {
                     )
                     .at(span));
                 }
-                match self.lookup(expr)? {
-                    Some(Binding::Declaration(id))
-                        if matches!(
-                            self.checker.declarations[&id],
-                            Declaration::Const(_) | Declaration::Function(_)
-                        ) =>
-                    {
-                        return self.named(expr, expected);
-                    }
-                    _ => {}
+                if matches!(
+                    self.lookup_decl(expr)?,
+                    Some(Declaration::Const(_) | Declaration::Function(_) | Declaration::Math(_))
+                ) {
+                    return self.named(expr, expected);
                 }
                 if self.enum_head_expr(base)?.is_some() {
                     return self.construct_variant(expr, Vec::new(), expected);
@@ -814,20 +809,27 @@ impl Body<'_, '_> {
     }
 
     fn named(&mut self, expr: &ast::Expr, expected: Option<&Type>) -> Result<CheckedExpr> {
-        if let Some(Binding::Declaration(decl)) = self.lookup(expr)?
-            && let Declaration::Const(id) = self.checker.declarations[&decl]
-        {
-            let (ty, kind) = if let Some(constant) = self.program().consts.get(id.0) {
-                (constant.ty.clone(), C::Const(id))
-            } else {
-                let (ty, value) = self.checker.constant(decl)?;
-                (ty, C::Literal(value))
-            };
-            return self.finish_expr(expr.span, ty, kind, expected);
-        }
-        if let Some(Declaration::Function(id)) = self.lookup_decl(expr)? {
-            self.checker.prepare_const_header(id)?;
-            return self.function_value(id, vec![], expected, expr.span);
+        match self.lookup_decl(expr)? {
+            Some(Declaration::Const(id)) => {
+                let (ty, kind) = if let Some(constant) = self.program().consts.get(id.0) {
+                    (constant.ty.clone(), C::Const(id))
+                } else {
+                    let Some(Binding::Declaration(decl)) = self.lookup(expr)? else {
+                        unreachable!("unregistered source constant")
+                    };
+                    let (ty, value) = self.checker.constant(decl)?;
+                    (ty, C::Literal(value))
+                };
+                return self.finish_expr(expr.span, ty, kind, expected);
+            }
+            Some(Declaration::Function(id)) => {
+                self.checker.prepare_const_header(id)?;
+                return self.function_value(id, vec![], expected, expr.span);
+            }
+            Some(Declaration::Math(_)) => {
+                return Err(unsupported(expr.span, "builtin function values"));
+            }
+            _ => {}
         }
         if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
             return self.construct_variant(expr, Vec::new(), expected);

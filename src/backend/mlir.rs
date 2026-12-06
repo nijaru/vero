@@ -7,6 +7,7 @@ mod call;
 mod comptime;
 mod compute;
 mod debug;
+mod deque;
 mod drop;
 mod erasure;
 mod expr;
@@ -15,9 +16,11 @@ mod float;
 mod flow;
 mod gpu;
 mod hash;
+mod hosted;
 mod io;
 mod list;
 mod map;
+mod math;
 mod net;
 mod numeric;
 mod pattern;
@@ -95,6 +98,7 @@ pub(super) fn lower_with_ffi(
         uses_pool_identity: false,
         io_runtime: false,
         net_runtime: false,
+        host_runtime: false,
         gpu_runtime: false,
         gpu_dialect: super::shader::Dialect::for_target(triple),
         ffi: ffi::Foreign::default(),
@@ -180,6 +184,9 @@ pub(super) fn lower_with_ffi(
     if module.net_runtime {
         text.push_str(net::DECLARATIONS);
     }
+    if module.host_runtime {
+        text.push_str(hosted::DECLARATIONS);
+    }
     if module.gpu_runtime {
         text.push_str(gpu::RUNTIME);
     }
@@ -252,6 +259,7 @@ struct Module<'p> {
     uses_pool_identity: bool,
     io_runtime: bool,
     net_runtime: bool,
+    host_runtime: bool,
     gpu_runtime: bool,
     gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
@@ -346,6 +354,7 @@ fn read_indirect(ty: &Type) -> bool {
             | Type::Table(crate::checked::TableKind::Owned, _)
             | Type::Pool(PoolKind::Pool, _)
             | Type::List(_)
+            | Type::Deque(_)
             | Type::Box(_)
             | Type::Scope
             | Type::Arena

@@ -32,6 +32,9 @@ impl SourceTarget {
     pub fn call(call: &CallTarget) -> Option<Self> {
         match *call {
             CallTarget::Function(id, _) => Some(Self::Declaration(Declaration::Function(id))),
+            CallTarget::Builtin(BuiltinOp::Math(op)) => {
+                Some(Self::Declaration(Declaration::Math(op)))
+            }
             CallTarget::TraitMethod {
                 trait_id,
                 method_index,

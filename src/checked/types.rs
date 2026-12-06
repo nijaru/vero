@@ -40,6 +40,8 @@ pub enum Type {
     Span(Box<Type>),
     MutSpan(Box<Type>),
     Table(TableKind, Box<Type>),
+    /// Growable ring-buffer ownership queue from `std.collections`.
+    Deque(Box<Type>),
     Map {
         key: Box<Type>,
         value: Box<Type>,
@@ -321,6 +323,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
             Self::List(elem) => Self::List(Box::new(map(elem))),
+            Self::Deque(elem) => Self::Deque(Box::new(map(elem))),
             Self::Box(elem) => Self::Box(Box::new(map(elem))),
             Self::Dyn(interface) => Self::Dyn(Box::new(interface.map_types(map))),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(map(elem))),
@@ -373,6 +376,7 @@ impl Type {
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
+            Self::Deque(elem) => Self::Deque(Box::new(elem.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
             Self::List(elem) => Self::List(Box::new(elem.substitute(args))),
             Self::Box(_) | Self::Dyn(_) | Self::Index(_) | Self::Simd(..) | Self::Mask(_) => {
@@ -439,6 +443,7 @@ impl Type {
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
+            Self::Deque(elem) => Self::Deque(Box::new(elem.shift_params(offset))),
             Self::Box(_) | Self::Dyn(_) | Self::Index(_) | Self::Simd(..) | Self::Mask(_) => {
                 self.map_children(|t| t.shift_params(offset))
             }
@@ -532,6 +537,7 @@ impl Type {
             | Self::MutSpan(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
+            | Self::Deque(elem)
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem)
@@ -572,6 +578,7 @@ impl Type {
             | Self::MutSpan(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
+            | Self::Deque(elem)
             | Self::Range(elem)
             | Self::Option(elem)
             | Self::Table(_, elem)
@@ -624,6 +631,7 @@ impl Type {
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(normalize(elem))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
+            Self::Deque(elem) => Self::Deque(Box::new(normalize(elem))),
             Self::Box(_) | Self::Dyn(_) => self.map_children(normalize),
             Self::Sync(kind, elem) => Self::Sync(*kind, Box::new(normalize(elem))),
             Self::TaskHandle(result) => Self::TaskHandle(Box::new(normalize(result))),
@@ -944,6 +952,7 @@ impl Type {
             Self::FileLines => "<file line cursor>".into(),
             Self::ArenaVal(elem) => format!("ArenaVal[{}]", name(elem)),
             Self::List(elem) => format!("List[{}]", name(elem)),
+            Self::Deque(elem) => format!("Deque[{}]", name(elem)),
             Self::Box(elem) => format!("Box[{}]", name(elem)),
             Self::Dyn(interface) => {
                 let mut text = format!("dyn {}", trait_name(interface.primary.trait_id));
@@ -1190,7 +1199,7 @@ pub(crate) fn stable_traversal(
 ) -> Option<TraitRef> {
     let b = program.builtins;
     let item = match ty {
-        Type::Array { elem, .. } | Type::List(elem)
+        Type::Array { elem, .. } | Type::List(elem) | Type::Deque(elem)
             if [b.each_trait, b.each_mut_trait, b.each_take_trait].contains(&trait_id) =>
         {
             elem
@@ -1367,6 +1376,7 @@ fn implements_trait_depth(
                 | Type::Map { .. }
                 | Type::Table(..)
                 | Type::List(_)
+                | Type::Deque(_)
                 | Type::Box(_)
                 | Type::Arena
                 | Type::ArenaVal(_)
@@ -1687,6 +1697,7 @@ fn concurrency_marker(
         Type::Array { elem, .. }
         | Type::Option(elem)
         | Type::List(elem)
+        | Type::Deque(elem)
         | Type::Range(elem)
         | Type::MutSpan(elem)
         | Type::Table(TableKind::Owned | TableKind::Exclusive, elem)
@@ -1855,6 +1866,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
+        | (Type::Deque(a), Type::Deque(b))
         | (Type::Box(a), Type::Box(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_pattern(a, b, bindings),
@@ -2049,6 +2061,7 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::MutSpan(elem)
         | Type::ArenaVal(elem)
         | Type::List(elem)
+        | Type::Deque(elem)
         | Type::Range(elem)
         | Type::Option(elem)
         | Type::Table(_, elem)
@@ -2109,6 +2122,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         | (Type::MutSpan(a), Type::MutSpan(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
+        | (Type::Deque(a), Type::Deque(b))
         | (Type::Box(a), Type::Box(b))
         | (Type::Range(a), Type::Range(b))
         | (Type::Option(a), Type::Option(b)) => unify_two(&a, &b, env),

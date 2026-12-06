@@ -41,13 +41,81 @@ impl<'p> Function<'_, 'p> {
                 |this| Some(this.sum(ty, VariantId::None, &[])),
             );
         }
+        if matches!(op, Clear | Truncate) {
+            let end = if op == Truncate {
+                let end = self.expr(&args[1].value)?;
+                let valid = self.icmp("sge", &end, &zero);
+                self.require(&valid, span, "negative List truncation length");
+                let shorter = self.icmp("ult", &end, &len);
+                self.select(&shorter, &end, &len)
+            } else {
+                zero
+            };
+            self.store(&len_ptr, &end);
+            self.drop_list_suffix(&base, &len, &end, elem);
+            return Some(self.unit());
+        }
+        if op == SwapRemove {
+            let index = self.expr(&args[1].value)?;
+            let valid = self.icmp("ult", &index, &len);
+            self.require(&valid, span, "List removal index out of bounds");
+            let last = self.op("sub", &len, &one);
+            let slot = self.element_ptr(&base, &elem_ir, &index);
+            let removed = self.load(&slot, &elem_ir);
+            let swap = self.icmp("ne", &last, &index);
+            let relocate = self.label();
+            let done = self.label();
+            self.conditional(&swap, relocate, done);
+            self.begin(relocate);
+            let last_slot = self.element_ptr(&base, &elem_ir, &last);
+            let replacement = self.load(&last_slot, &elem_ir);
+            self.store(&slot, &replacement);
+            self.jump(done);
+            self.begin(done);
+            // The final slot is no longer live, including when index == last.
+            self.store(&len_ptr, &last);
+            return Some(removed);
+        }
+        if op == Append {
+            let other = self.address(&args[1].value)?;
+            let source = self.load(&other, layout::LIST);
+            let (from, count) = self.view_parts(&source);
+            // Both lengths are at most int.max, so the sum fits unsigned i64.
+            let required = self.op("add", &len, &count);
+            let capacity = self.extract(&list, 2, "i64");
+            let need_growth = self.icmp("ugt", &required, &capacity);
+            let target = self.choose(
+                &need_growth,
+                PTR,
+                |this| {
+                    let ptr = this.grow_list(&receiver, &list, &required, elem);
+                    let null = this.zero(PTR);
+                    let accepted = this.icmp("ne", &ptr, &null);
+                    this.require(&accepted, span, "List allocation refused");
+                    Some(ptr)
+                },
+                |_| Some(base.clone()),
+            )?;
+            self.counted(&count, |this, index| {
+                let source = this.element_ptr(&from, &elem_ir, &index);
+                let value = this.load(&source, &elem_ir);
+                let offset = this.op("add", &len, &index);
+                let dest = this.element_ptr(&target, &elem_ir, &offset);
+                this.store(&dest, &value);
+            });
+            let other_len = self.gep(&other, layout::LIST, "0, 1", "");
+            self.store(&other_len, &zero);
+            self.store(&len_ptr, &required);
+            return Some(self.unit());
+        }
         let item = self.expr(&args[1].value)?;
         let full_cap = self.extract(&list, 2, "i64");
+        let required = self.op("add", &len, &one);
         let full = self.icmp("eq", &len, &full_cap);
         let target = self.choose(
             &full,
             PTR,
-            |this| Some(this.grow_list(&receiver, &list, elem)),
+            |this| Some(this.grow_list(&receiver, &list, &required, elem)),
             |_| Some(base),
         )?;
         let null = self.zero(PTR);
@@ -55,8 +123,7 @@ impl<'p> Function<'_, 'p> {
         let insert = |this: &mut Self| {
             let slot = this.element_ptr(&target, &elem_ir, &len);
             this.store(&slot, &item);
-            let next = this.op("add", &len, &one);
-            this.store(&len_ptr, &next);
+            this.store(&len_ptr, &required);
         };
         if op == Push {
             self.require(&accepted, span, "List allocation refused");
@@ -116,7 +183,7 @@ impl<'p> Function<'_, 'p> {
         Some(self.view(&base, &len))
     }
 
-    fn grow_list(&mut self, receiver: &Value, old: &Value, elem: &Type) -> Value {
+    fn grow_list(&mut self, receiver: &Value, old: &Value, required: &Value, elem: &Type) -> Value {
         self.module.alloc_zeroed = true;
         let layout = layout::of(self.module.program, elem);
         let old_cap = self.extract(old, 2, "i64");
@@ -126,9 +193,13 @@ impl<'p> Function<'_, 'p> {
         let empty = self.icmp("eq", &old_cap, &zero);
         // Old capacity is at most i64::MAX, so doubling fits unsigned i64.
         let doubled = self.op("add", &old_cap, &old_cap);
-        let cap = self.select(&empty, &initial, &doubled);
+        let preferred = self.select(&empty, &initial, &doubled);
         let max = self.int("i64", i64::MAX as u64 / layout.size.max(1));
-        let fits = self.icmp("ule", &cap, &max);
+        let fits = self.icmp("ule", required, &max);
+        let oversized = self.icmp("ugt", &preferred, &max);
+        let too_small = self.icmp("ult", &preferred, required);
+        let use_required = self.op("or", &oversized, &too_small);
+        let cap = self.select(&use_required, required, &preferred);
         let null = self.zero(PTR);
         self.choose(
             &fits,
@@ -177,18 +248,24 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_dealloc", &[base, size, align], UNIT);
     }
 
-    pub(super) fn drop_list(&mut self, ptr: &Value, elem: &Type) {
-        let list = self.load(ptr, layout::LIST);
+    fn drop_list_suffix(&mut self, base: &Value, len: &Value, keep: &Value, elem: &Type) {
         if self.module.drop_id(elem).is_some() {
-            let (base, len) = self.view_parts(&list);
             let one = self.int("i64", 1);
-            let last = self.op("sub", &len, &one);
-            self.counted(&len, |this, offset| {
+            let last = self.op("sub", len, &one);
+            let count = self.op("sub", len, keep);
+            self.counted(&count, |this, offset| {
                 let index = this.op("sub", &last, &offset);
-                let slot = this.element_ptr(&base, &this.ty(elem), &index);
+                let slot = this.element_ptr(base, &this.ty(elem), &index);
                 this.drop_ptr(&slot, elem);
             });
         }
+    }
+
+    pub(super) fn drop_list(&mut self, ptr: &Value, elem: &Type) {
+        let list = self.load(ptr, layout::LIST);
+        let (base, len) = self.view_parts(&list);
+        let zero = self.int("i64", 0);
+        self.drop_list_suffix(&base, &len, &zero, elem);
         self.free_list(&list, elem);
     }
 }

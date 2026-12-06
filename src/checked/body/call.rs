@@ -41,10 +41,24 @@ impl Body<'_, '_> {
             Some(Binding::Standard(path)) => self
                 .checker
                 .resolve_standard(path)
-                .filter(|decl| matches!(decl, Declaration::Function(_))),
+                .filter(|decl| matches!(decl, Declaration::Function(_) | Declaration::Math(_))),
             _ => None,
         };
+        let positional = || {
+            args.iter()
+                .map(|arg| {
+                    if arg.name.is_some() {
+                        Err(invalid(arg.value.span, "expected a positional argument"))
+                    } else {
+                        Ok(&arg.value)
+                    }
+                })
+                .collect::<Result<Vec<_>>>()
+        };
         let (ty, kind) = match declaration {
+            Some(Declaration::Math(op)) => {
+                self.math_call(op, None, &positional()?, written.is_some(), expected, span)?
+            }
             Some(decl) => {
                 let explicit_fn_args = written
                     .map(|written| self.written_generic_args(decl, written, span))
@@ -66,17 +80,6 @@ impl Body<'_, '_> {
                 self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
             }
             _ => {
-                let positional = || {
-                    args.iter()
-                        .map(|arg| {
-                            if arg.name.is_some() {
-                                Err(invalid(arg.value.span, "expected a positional argument"))
-                            } else {
-                                Ok(&arg.value)
-                            }
-                        })
-                        .collect::<Result<Vec<_>>>()
-                };
                 match &inner_callee.kind {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
@@ -163,6 +166,7 @@ impl Body<'_, '_> {
                                 | Declaration::Enum(_)
                                 | Declaration::Map
                                 | Declaration::List
+                                | Declaration::Deque
                                 | Declaration::Box
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
@@ -208,6 +212,7 @@ impl Body<'_, '_> {
                                             decl,
                                             Declaration::Map
                                                 | Declaration::List
+                                                | Declaration::Deque
                                                 | Declaration::Box
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
@@ -390,6 +395,17 @@ impl Body<'_, '_> {
                                     &positional()?,
                                     span,
                                 )?
+                            } else if let Some(op) =
+                                MathOp::named(name).filter(|op| op.supports(&recv_ty))
+                            {
+                                self.math_call(
+                                    op,
+                                    Some(base),
+                                    &positional()?,
+                                    written.is_some(),
+                                    expected,
+                                    span,
+                                )?
                             } else if let Some(res) =
                                 self.try_builtin_method(&base, name, &positional()?, span)?
                             {
@@ -407,7 +423,7 @@ impl Body<'_, '_> {
                     }
                     E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()
-                            || matches!(binding, Some(Binding::Standard(_))))
+                            || matches!(&binding, Some(Binding::Standard(path)) if path.first().is_some_and(|m| m != "math")))
                             && matches!(name.as_str(), "assert" | "drop" | "min" | "max") =>
                     {
                         self.builtin(name, &positional()?, expected, span)?
@@ -1176,6 +1192,7 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),
         Type::List(elem) => Some(Type::List(Box::new(partial_subst(elem, solved)?))),
+        Type::Deque(elem) => Some(Type::Deque(Box::new(partial_subst(elem, solved)?))),
         Type::Box(elem) => Some(Type::Box(Box::new(partial_subst(elem, solved)?))),
         Type::Dyn(interface) => {
             let mut missing = false;

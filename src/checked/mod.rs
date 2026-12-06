@@ -5,6 +5,7 @@ mod const_eval;
 mod const_expr;
 pub(crate) mod gpu;
 pub mod inspect;
+mod math;
 mod ownership;
 mod regions;
 pub(crate) mod representation;
@@ -14,6 +15,7 @@ pub mod types;
 
 pub use check::{DynTrait, check_package};
 pub use const_expr::{ConstExpr, ConstExprKind};
+pub use math::MathOp;
 pub use types::{
     CallableAbi, CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams,
     Origin, OriginSet, ParamIntent, TraitRef, Type,
@@ -116,6 +118,14 @@ pub struct Builtins {
     pub sleep_until_fn: FnId,
     pub(crate) compute: ComputeBuiltins,
     pub(crate) net: Option<NetBuiltins>,
+    pub(crate) math_constants: math::MathConstants,
+    pub(crate) streams: [StandardStreamBuiltin; 3],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct StandardStreamBuiltin {
+    pub ty: StructId,
+    pub constructor: FnId,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -203,6 +213,7 @@ pub enum Declaration {
     Arena,
     ArenaVal,
     List,
+    Deque,
     Box,
     Map,
     Pool(PoolKind),
@@ -218,6 +229,7 @@ pub enum Declaration {
     Trait(TraitId),
     Const(ConstId),
     Function(FnId),
+    Math(MathOp),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -857,6 +869,7 @@ pub enum IoErrorTag {
     InvalidPath,
     Close,
     InvalidUtf8,
+    Timeout,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -871,6 +884,57 @@ pub enum IoOp {
     Lines,
     NextLine,
     DropLines,
+    StandardStream,
+    StdinRead,
+    StdinLines,
+    StandardWrite { stderr: bool },
+    StandardFlush,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum HostedOp {
+    WriteFile,
+    Probe(FsProbe),
+    Change(FsChange),
+    ReadDir,
+    FileSize,
+    PathJoin,
+    PathComponent(PathPart),
+    PathIsAbsolute,
+    EnvGetVar,
+    CurrentDir,
+    TempDir,
+    CommandNew,
+    CommandArg,
+    CommandOutput,
+    CommandDrop,
+    ProcessSuccess,
+    Exit,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum FsProbe {
+    Exists,
+    IsFile,
+    IsDir,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum FsChange {
+    CreateDir,
+    CreateDirAll,
+    RemoveFile,
+    RemoveDir,
+    Rename,
+}
+
+#[derive(Clone, Copy, Debug)]
+#[repr(i32)]
+pub enum PathPart {
+    Parent,
+    FileName,
+    Extension,
+    Stem,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1084,10 +1148,12 @@ pub enum BuiltinOp {
     IndexTryFrom,
     IndexWiden,
     Simd(SimdOp),
+    Math(MathOp),
     Raw(RawOp),
     Box(BoxOp),
     Io(IoOp),
     Net(NetOp),
+    Hosted(HostedOp),
     Print {
         trap: bool,
         to: bool,
@@ -1112,6 +1178,7 @@ pub enum BuiltinOp {
     Interpolate(Vec<FnId>),
     Arena(ArenaOp),
     List(ListOp),
+    Deque(DequeOp),
     Map(MapOp, Option<MapDispatch>),
     Pool(PoolOp),
     Sync(SyncOp),
@@ -1228,6 +1295,29 @@ pub enum ListOp {
     Push,
     TryPush,
     Pop,
+    Clear,
+    Truncate,
+    SwapRemove,
+    Append,
+}
+
+/// Growable ring-buffer queue operations from `std.collections`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DequeOp {
+    New,
+    Len,
+    IsEmpty,
+    PushFront,
+    PushBack,
+    TryPushFront,
+    TryPushBack,
+    PopFront,
+    PopBack,
+    Front,
+    Back,
+    InspectFront,
+    InspectBack,
+    Clear,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

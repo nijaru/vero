@@ -1,0 +1,217 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn ok(output: Output) -> Vec<u8> {
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout),
+    );
+    output.stdout
+}
+
+#[test]
+fn deque_native_wrap_growth_and_ownership() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/visits")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'queue'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/visits/visits.vro"),
+        r#"
+import std.collections.{Each, EachMut, EachTake}
+pub import std.collections.Deque as Queue
+
+pub fn checksum[S: Each[int]](source: S) -> int {
+    var result = 0
+    for x in source { result = result * 10 + x }
+    result
+}
+pub fn bump[S: EachMut[int]](mut source: S) {
+    for mut x in source { x += 1 }
+}
+pub fn take_first[S: EachTake[int]](take source: S) -> int {
+    for x in take source { return x }
+    -1
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import .visits.{Queue, checksum, bump, take_first}
+
+fn ints() {
+    var q: Queue[int] = Queue.new()
+    assert(q.is_empty() and q.len() == 0)
+    assert(q.pop_front() == None and q.pop_back() == None)
+    assert(q.front() == None and q.back() == None)
+    for i in 0..4 { q.push_back(i) }
+    assert(q.pop_front() == Some(0) and q.pop_front() == Some(1))
+    q.push_back(4)
+    q.push_back(5)
+    assert(q.front() == Some(2) and q.back() == Some(5))
+    assert(checksum(q) == 2345)
+    bump(mut q)
+    assert(checksum(q) == 3456)
+    q.try_push_back(7) catch _ => assert(false)
+    q.try_push_front(2) catch _ => assert(false)
+    assert(q.len() == 6 and q.pop_back() == Some(7))
+    assert(checksum(q) == 23456)
+    assert(take_first(take q) == 2)
+}
+
+fn texts() {
+    var q = Queue[Text].new()
+    if let item = q.inspect_front() { assert(false) }
+    for i in 0..4 { q.push_back(f"item {i}") }
+    let Some(a) = q.pop_front() else { assert(false); return }
+    let Some(b) = q.pop_front() else { assert(false); return }
+    assert(a.str() == "item 0" and b.str() == "item 1")
+    q.push_back(Text.from("item 4"))
+    q.push_back(Text.from("item 5"))
+    q.try_push_front(Text.from("first")) catch _ => assert(false)
+    if let first = q.inspect_front() {
+        if let last = q.inspect_back() {
+            let held = first.str()
+            assert(q.len() == 5 and last.str() == "item 5" and held == "first")
+        } else { assert(false) }
+    } else { assert(false) }
+    let Some(tail) = q.pop_back() else { assert(false); return }
+    assert(tail.str() == "item 5")
+    let expected = ["first", "item 2", "item 3", "item 4"]
+    var i = 0
+    for item in q { assert(item.str() == expected[i]); i += 1 }
+    assert(i == 4)
+    for mut item in q { item = Text.from("replacement") }
+    for item in q { assert(item.str() == "replacement") }
+    q.clear()
+    q.clear()
+    assert(q.len() == 0 and q.is_empty())
+    if let item = q.inspect_back() { assert(false) }
+    q.push_front(take tail)
+    let Some(left) = q.pop_front() else { assert(false); return }
+    assert(q.is_empty() and left.str() == "item 5")
+}
+
+struct Tracked { id: int, text: Text }
+impl Drop for Tracked {
+    fn drop(mut self) {
+        assert(self.text.str() == "owned")
+        print(self.id, end: ",")
+    }
+}
+fn item(id: int) -> Tracked { Tracked { id: id, text: Text.from("owned") } }
+
+fn destruction() {
+    var q = Queue[Tracked].new()
+    for i in 1..5 { q.push_back(item(i)) }
+    let Some(a) = q.pop_front() else { assert(false); return }
+    drop(take a)
+    q.push_back(item(5))
+    q.clear()
+    q.push_back(item(6))
+    q.push_front(item(7))
+    q.push_back(item(8))
+    q.push_front(item(11))
+    for owned in take q { assert(owned.id == 11); break }
+    var tail = Queue[Tracked].new()
+    tail.push_front(item(9))
+    tail.push_front(item(10))
+}
+
+fn exercise() { ints(); texts(); destruction() }
+fn main() { exercise() }
+test "deque ring and owners" { exercise() }
+"#,
+    )
+    .unwrap();
+    ok(vero(root, &["fmt", "src"]));
+    ok(vero(root, &["check"]));
+    let api = ok(vero(
+        root,
+        &["inspect", "src/visits", "--decl", "Queue", "--json"],
+    ));
+    assert!(String::from_utf8(api).unwrap().contains("Queue[T]"));
+    let expected = b"1,5,4,3,2,11,8,6,7,9,10,";
+    assert_eq!(ok(vero(root, &["run"])), expected);
+    ok(vero(root, &["test"]));
+    ok(vero(root, &["build", "-o", "queue"]));
+    assert_eq!(
+        ok(Command::new(root.join("queue")).output().unwrap()),
+        expected
+    );
+}
+
+#[test]
+fn deque_rejects_invalid_storage_and_element_access() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    for (body, diagnostic) in [
+        ("let _ = Deque[Str].new()", "V1006"),
+        (
+            "let q = Deque[Text].new(); let _ = q.front()",
+            "unknown method front",
+        ),
+        (
+            "let q = Deque[int].new(); let _ = q.span()",
+            "unknown method span",
+        ),
+        (
+            "var result = \"safe\"; { let q = Deque[Text].new(); if let item = q.inspect_front() { result = item.str() } }; assert(result == \"safe\")",
+            "V1005",
+        ),
+    ] {
+        fs::write(
+            root.join("main.vro"),
+            format!("import std.collections.Deque\nfn main() {{ {body} }}\n"),
+        )
+        .unwrap();
+        let output = vero(root, &["check", "main.vro", "--message-format", "json"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains(diagnostic),
+            "{body}\n{stderr}"
+        );
+    }
+}
+
+#[test]
+fn deque_rejects_structural_changes_during_end_loans() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    for (accessor, mutation) in [
+        ("inspect_front", "q.push_back(Text.from(\"extra\"))"),
+        ("inspect_back", "let _ = q.pop_front()"),
+        ("inspect_back", "q.clear()"),
+    ] {
+        let source = format!(
+            "import std.collections.Deque\nfn main() {{\n    var q = Deque[Text].new()\n    q.push_back(Text.from(\"held\"))\n    if let item = q.{accessor}() {{\n        let held = item.str()\n        {mutation}\n        assert(held == \"held\")\n    }}\n}}\n"
+        );
+        fs::write(root.join("main.vro"), source).unwrap();
+        let out = vero(root, &["check", "main.vro", "--message-format", "json"]);
+        assert!(!out.status.success(), "{accessor}: {mutation}");
+        let diagnostic: Value =
+            serde_json::from_slice(&out.stderr).unwrap_or_else(|err| panic!("{err}: {out:?}"));
+        assert_eq!(diagnostic["code"], "V1004", "{diagnostic}");
+        assert_eq!(diagnostic["primary"]["line"], 7, "{diagnostic}");
+        assert_eq!(diagnostic["related"][0]["line"], 6, "{diagnostic}");
+    }
+}

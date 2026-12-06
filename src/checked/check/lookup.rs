@@ -5,13 +5,15 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
         match parts.as_slice() {
-            ["io", "read_file"] => Some(Declaration::Function(b.read_file)),
-            ["io", "read_text"] => Some(Declaration::Function(b.read_text)),
+            ["fs", "File"] => Some(Declaration::File),
+            ["fs" | "io", "read_file"] => Some(Declaration::Function(b.read_file)),
+            ["fs" | "io", "read_text"] => Some(Declaration::Function(b.read_text)),
             ["io", name] => io::io_declaration(name, b),
             ["net", name] => self.resolve_net(name),
             ["text", name] => text::text_declaration(name, b),
             ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
             ["env", "args"] => Some(Declaration::Function(b.env_args)),
+            ["collections", "Deque"] => Some(Declaration::Deque),
             ["collections", name] => self.resolve_collection(name),
             ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
             ["time", name] => self.resolve_time(name),
@@ -23,6 +25,11 @@ impl Checker<'_> {
             ["Send" | "Share"] => self.resolve_sync(parts[0]),
             ["Transfer"] => Some(Declaration::Trait(b.transfer_trait)),
             ["Zeroable"] => Some(Declaration::Trait(b.zeroable_trait)),
+            ["math", name] => b
+                .math_constants
+                .resolve(name)
+                .map(Declaration::Const)
+                .or_else(|| MathOp::named(name).map(Declaration::Math)),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
             ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
@@ -42,6 +49,7 @@ impl Checker<'_> {
             ["Debug"] => Some(Declaration::Trait(b.debug_trait)),
             ["Drop"] => Some(Declaration::Trait(b.drop_trait)),
             ["prelude", name] => self.resolve_prelude(name),
+            [module, name] => self.hosted.get(*module)?.get(*name).copied(),
             _ => None,
         }
     }
@@ -53,6 +61,8 @@ impl Checker<'_> {
             "Map" => Declaration::Map,
             "Set" => Declaration::Struct(b.set_struct),
             "List" => Declaration::List,
+            "Span" => Declaration::RawSpan(false),
+            "MutSpan" => Declaration::RawSpan(true),
             "Box" => Declaration::Box,
             "Hasher" => Declaration::Trait(b.hasher_trait),
             "AllocationError" => Declaration::Enum(b.allocation_error_enum),

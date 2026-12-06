@@ -458,6 +458,7 @@ impl Checker<'_> {
             each_take_trait,
             ordering_enum,
             io_error_enum,
+            math_constants: math::MathConstants::register(&mut self.checked.consts, span),
             ..Builtins::default()
         };
         self.register_transfer_markers();
@@ -472,6 +473,7 @@ impl Checker<'_> {
         self.register_pool();
         self.register_arena();
         self.register_list();
+        self.register_deque();
         self.register_box();
         self.register_search_defaults();
     }

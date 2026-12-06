@@ -416,7 +416,7 @@ fn work() -> void ! WorkError {
   propagates and the file stays closed.
 
 [Lexical cleanup](spec/04-control-and-errors.md#deterministic-lexical-cleanup) ·
-[Files](stdlib.md#files-and-standard-streams)
+[Files](stdlib.md#stdfs)
 
 ## Arena reclamation and pool identity
 

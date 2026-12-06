@@ -42,6 +42,7 @@ pub(super) fn may_own_backing(
         Type::Sync(SyncKind::Shared | SyncKind::Arc | SyncKind::MutexGuard, _) => true,
         Type::Array { .. }
         | Type::List(_)
+        | Type::Deque(_)
         | Type::Arena
         | Type::ArenaVal(_)
         | Type::Param(_)

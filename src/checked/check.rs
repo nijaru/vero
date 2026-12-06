@@ -14,6 +14,7 @@ mod builtins;
 mod compute;
 mod constant;
 mod container;
+mod deque;
 mod ffi;
 mod gpu_affine;
 #[path = "check/gpu.rs"]
@@ -21,6 +22,7 @@ pub(super) mod gpu_decl;
 mod gpu_graph;
 mod gpu_proof;
 mod header;
+mod hosted;
 mod io;
 mod list;
 mod literal;
@@ -107,12 +109,14 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         compute_callbacks: Vec::new(),
         pending_c_signatures: Some(Vec::new()),
         references: Default::default(),
+        hosted: BTreeMap::new(),
     };
     checker.register_builtins();
     checker.register_io();
     checker.register_text();
     checker.register_presentation();
     checker.register_net();
+    checker.register_hosted();
     checker.register_set_and_map_traversals();
 
     let mut tests = Vec::new();
@@ -198,7 +202,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     Declaration::Trait(index)
                 }
                 DeclKind::Const { .. } => {
-                    let index = ConstId(checker.pending_consts.len());
+                    let index =
+                        ConstId(checker.checked.consts.len() + checker.pending_consts.len());
                     checker.pending_consts.insert(id, index);
                     Declaration::Const(index)
                 }
@@ -1263,6 +1268,7 @@ pub(super) struct Checker<'a> {
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
     compute_callbacks: Vec<compute::Callback>,
+    hosted: BTreeMap<&'static str, BTreeMap<String, Declaration>>,
     references: std::cell::RefCell<Vec<inspect::SourceReference>>,
 }
 pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {

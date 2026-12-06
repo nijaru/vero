@@ -1,5 +1,7 @@
 mod cuda;
 #[cfg(test)]
+mod deque_tests;
+#[cfg(test)]
 mod erasure_tests;
 mod gpu_abi;
 mod layout;
@@ -157,6 +159,7 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
     }
     let sources = [
         ("runtime.rs", source),
+        ("runtime_hosted.rs", include_str!("runtime_hosted.rs")),
         ("runtime_sched.rs", include_str!("runtime_sched.rs")),
         ("runtime_sync.rs", include_str!("runtime_sync.rs")),
         ("runtime_text.rs", include_str!("runtime_text.rs")),

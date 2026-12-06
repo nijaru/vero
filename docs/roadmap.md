@@ -180,6 +180,12 @@ those routes are available.
   `(AllocationError, T)`), and growable `List[T]` (`new`, `push`, `try_push`,
   `pop`, `len`, `span`, `span_mut`, indexing, and `Each`/`EachMut`/`EachTake`
   traversal).
+- [Deque regressions](../tests/deque.rs) and the
+  [allocation-refusal probe](../src/backend/deque_tests.rs) exercise wrapped
+  growth, end-access loans, and front-to-back traversal through the native
+  compiler. They verify that refusal preserves the deque and returns the
+  item, and that taking traversal frees the buffer and drops the unvisited
+  suffix exactly once on early exit.
 - [Pool, Id, and request-arena regressions](../tests/pool.rs) and
   [allocation-refusal probes](../src/backend/pool_tests.rs) qualify `Pool[T]`,
   32-bit `Id[T]` (10-bit monotonic non-recycling pool identity, 8-bit
@@ -318,6 +324,23 @@ those routes are available.
   10,000 fiber spawns/joins complete in 29.8 ms (`VERO_WORKERS=1`) /
   64.2 ms (default); bounded channels reach 8.7–11.0M messages/s; and
   loopback TCP with 16 clients reaches 86.9k–124.9k requests/s.
+
+### Hosted standard library and editors
+
+The [stdlib module map](stdlib.md#module-map) makes `std.io` the owner of
+streams and `std.fs` the owner of filesystem operations, retaining existing
+file imports through `std.io`. The [hosted library suite](../tests/stdlib_modules.rs)
+checks standard streams, closed pipes, bounded line and directory reads,
+lexical path views, environment lookups, child output limits and deadlines,
+scalar math, and affine List mutation. It also covers the existing endian
+read and Table removal contracts. [Reference libraries](../comparisons/README.md#standard-library-organization)
+inform the next API work: streaming directory traversal, lower-level process
+control, and moving pure utilities out of compiler primitives into Vero.
+
+The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
+and application fixtures and provides queries for editor syntax support.
+The Zed extension has a buildable WebAssembly adapter for the optional
+`vero lsp` server. Grammar and adapter builds do not qualify in-app behavior.
 
 ### Tooling and incremental builds
 

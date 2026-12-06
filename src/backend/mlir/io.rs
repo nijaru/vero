@@ -7,9 +7,12 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_file_open(!llvm.ptr
   llvm.func @__vero_file_flush(i64) -> i32
   llvm.func @__vero_file_close(!llvm.ptr) -> i32
   llvm.func @__vero_file_drop(!llvm.ptr)
-  llvm.func @__vero_file_lines(i64) -> !llvm.ptr
+  llvm.func @__vero_file_lines(i64, i64) -> !llvm.ptr
   llvm.func @__vero_lines_next(!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_lines_drop(!llvm.ptr)
+  llvm.func @__vero_stdin_read(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_stdin_lines(i64) -> !llvm.ptr
+  llvm.func @__vero_standard_write(i32, !llvm.ptr, i64) -> i32
 "#;
 
 impl<'p> Function<'_, 'p> {
@@ -20,10 +23,39 @@ impl<'p> Function<'_, 'p> {
         ty: &Type,
     ) -> Option<Value> {
         self.module.io_runtime = true;
-        let receiver = &args[0].value;
+        let receiver = || &args[0].value;
         match op {
+            IoOp::StandardStream => Some(self.zero(&self.ty(ty))),
+            IoOp::StdinRead => {
+                self.address(receiver())?;
+                let buffer = self.expr(&args[1].value)?;
+                let (ptr, len) = self.view_parts(&buffer);
+                let out = self.io_slot("i64");
+                let status = self.call("__vero_stdin_read", &[ptr, len, out.clone()], "i32");
+                self.io_result(ty, &status, IoErrorTag::Read, |this| {
+                    Some(this.load(&out, "i64"))
+                })
+            }
+            IoOp::StdinLines => {
+                self.address(receiver())?;
+                let limit = self.expr(&args[1].value)?;
+                Some(self.call("__vero_stdin_lines", &[limit], "!llvm.ptr"))
+            }
+            IoOp::StandardWrite { stderr } => {
+                self.address(receiver())?;
+                let buffer = self.expr(&args[1].value)?;
+                let (ptr, len) = self.view_parts(&buffer);
+                let fd = self.int("i32", if stderr { 2 } else { 1 });
+                let status = self.call("__vero_standard_write", &[fd, ptr, len], "i32");
+                self.io_result(ty, &status, IoErrorTag::Write, |_| None)
+            }
+            // Like print, standard streams write straight to the descriptor.
+            IoOp::StandardFlush => {
+                self.address(receiver())?;
+                Some(self.sum(ty, VariantId::Ok, &[]))
+            }
             IoOp::Open | IoOp::Create => {
-                let path = self.expr(receiver)?;
+                let path = self.expr(receiver())?;
                 let (ptr, len) = self.view_parts(&path);
                 let create = self.int("i32", i32::from(op == IoOp::Create));
                 let out = self.io_slot("i64");
@@ -33,7 +65,7 @@ impl<'p> Function<'_, 'p> {
                 })
             }
             IoOp::Read => {
-                let handle = self.expr(receiver)?;
+                let handle = self.expr(receiver())?;
                 let buffer = self.expr(&args[1].value)?;
                 let (ptr, len) = self.view_parts(&buffer);
                 let out = self.io_slot("i64");
@@ -43,32 +75,33 @@ impl<'p> Function<'_, 'p> {
                 })
             }
             IoOp::Write => {
-                let handle = self.expr(receiver)?;
+                let handle = self.expr(receiver())?;
                 let buffer = self.expr(&args[1].value)?;
                 let (ptr, len) = self.view_parts(&buffer);
                 let status = self.call("__vero_file_write", &[handle, ptr, len], "i32");
                 self.io_result(ty, &status, IoErrorTag::Write, |_| None)
             }
             IoOp::Flush => {
-                let handle = self.expr(receiver)?;
+                let handle = self.expr(receiver())?;
                 let status = self.call("__vero_file_flush", &[handle], "i32");
                 self.io_result(ty, &status, IoErrorTag::Write, |_| None)
             }
             IoOp::Close => {
-                let slot = self.address(receiver)?;
+                let slot = self.address(receiver())?;
                 let status = self.call("__vero_file_close", &[slot], "i32");
                 self.io_result(ty, &status, IoErrorTag::Close, |_| None)
             }
             IoOp::DropFile => {
-                let slot = self.address(receiver)?;
+                let slot = self.address(receiver())?;
                 Some(self.call("__vero_file_drop", &[slot], UNIT))
             }
             IoOp::Lines => {
-                let handle = self.expr(receiver)?;
-                Some(self.call("__vero_file_lines", &[handle], "!llvm.ptr"))
+                let handle = self.expr(receiver())?;
+                let limit = self.expr(&args[1].value)?;
+                Some(self.call("__vero_file_lines", &[handle, limit], "!llvm.ptr"))
             }
             IoOp::NextLine => {
-                let cursor = self.expr(receiver)?;
+                let cursor = self.expr(receiver())?;
                 let ptr = self.io_slot("!llvm.ptr");
                 let len = self.io_slot("i64");
                 let status = self.call(
@@ -79,24 +112,40 @@ impl<'p> Function<'_, 'p> {
                 let Type::Result { ok, .. } = ty else {
                     unreachable!()
                 };
-                self.io_result(ty, &status, IoErrorTag::Read, |this| {
-                    let len = this.load(&len, "i64");
-                    let eof = this.int("i64", -1);
-                    let present = this.icmp("ne", &len, &eof);
-                    this.choose(
-                        &present,
-                        &this.ty(ok),
-                        |this| {
-                            let ptr = this.load(&ptr, "!llvm.ptr");
-                            let line = this.view(&ptr, &len);
-                            Some(this.sum(ok, VariantId::Some, &[(0, line)]))
-                        },
-                        |this| Some(this.sum(ok, VariantId::None, &[])),
-                    )
-                })
+                self.io_outcome(
+                    ty,
+                    &status,
+                    |this| {
+                        let len = this.load(&len, "i64");
+                        let eof = this.int("i64", -1);
+                        let present = this.icmp("ne", &len, &eof);
+                        this.choose(
+                            &present,
+                            &this.ty(ok),
+                            |this| {
+                                let ptr = this.load(&ptr, "!llvm.ptr");
+                                let line = this.view(&ptr, &len);
+                                Some(this.sum(ok, VariantId::Some, &[(0, line)]))
+                            },
+                            |this| Some(this.sum(ok, VariantId::None, &[])),
+                        )
+                    },
+                    |this, err, id| {
+                        let tag = |e: IoErrorTag| VariantId::Enum(id, e as usize);
+                        let read = this.sum(err, tag(IoErrorTag::Read), &[]);
+                        let mut cause = read;
+                        for (code, kind) in [(2, IoErrorTag::TooLarge), (3, IoErrorTag::Argument)] {
+                            let code = this.int("i32", code);
+                            let is_kind = this.icmp("eq", &status, &code);
+                            let value = this.sum(err, tag(kind), &[]);
+                            cause = this.select(&is_kind, &value, &cause);
+                        }
+                        cause
+                    },
+                )
             }
             IoOp::DropLines => {
-                let cursor = self.expr(receiver)?;
+                let cursor = self.expr(receiver())?;
                 Some(self.call("__vero_lines_drop", &[cursor], UNIT))
             }
         }

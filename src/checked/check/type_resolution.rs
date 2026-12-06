@@ -440,6 +440,14 @@ impl Checker<'_> {
                             Type::Arena
                         }
                         Declaration::Box => self.box_type(args, env, span)?,
+                        Declaration::Deque => {
+                            let [elem] = self
+                                .resolve_type_args(args, env, span)?
+                                .try_into()
+                                .map_err(|_| invalid(span, "Deque expects one type argument"))?;
+                            self.check_region_item("Deque", &elem, env, span)?;
+                            Type::Deque(Box::new(elem))
+                        }
                         Declaration::List | Declaration::ArenaVal => {
                             let [elem] = self
                                 .resolve_type_args(args, env, span)?
@@ -811,6 +819,10 @@ impl Checker<'_> {
                         span,
                     )?;
                     (vec![(**elem).clone()], None)
+                }
+                Type::Deque(elem) => {
+                    self.check_region_item("Deque", &elem, env, span)?;
+                    (vec![*elem], None)
                 }
                 Type::Pool(PoolKind::Pool, elem) => {
                     self.check_pool_item(&elem, env, span)?;

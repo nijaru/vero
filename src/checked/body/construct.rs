@@ -114,6 +114,7 @@ impl Body<'_, '_> {
                     | Declaration::Trait(_)
                     | Declaration::Map
                     | Declaration::List
+                    | Declaration::Deque
                     | Declaration::Box
                     | Declaration::Arena
                     | Declaration::ArenaVal

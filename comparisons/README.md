@@ -124,6 +124,24 @@ boundaries, compare Zig's explicit resource policy, Go's concurrency model,
 and C++/CUDA's launch and completion contracts.
 [Contract analysis and primary sources](contracts.md)
 
+## Standard library organization
+
+This is an API comparison, not a benchmark or a claim of equivalent coverage.
+
+| Reference | What Vero should borrow | What Vero should keep distinct |
+|---|---|---|
+| [Go 1.26 `os`](https://pkg.go.dev/os@go1.26.0) and [`io/fs`](https://pkg.go.dev/io/fs@go1.26.0) | Small stream interfaces and a clear distinction between host files and an abstract filesystem. Errors retain the operation and path so a CLI can explain a failure. | Vero's `std.fs` is the host filesystem, not Go's `io/fs`. Keep typed failures and dependent views at its stream boundaries. |
+| [Rust 1.96 `std::fs`](https://doc.rust-lang.org/1.96.0/std/fs/) and [`read_dir`](https://doc.rust-lang.org/1.96.0/std/fs/fn.read_dir.html) | Separate streams, files, paths, and child processes. Give callers a directory cursor so they can stop before allocating a whole listing. Keep raw OS names representable on a lower-level route. | Vero's text path helpers return views with explicit backing, and its high-level filesystem calls take UTF-8 paths. Do not pretend UTF-8 covers every OS filename. |
+| [Mojo library index](https://mojolang.org/docs/std/) and [`algorithm`](https://mojolang.org/docs/std/algorithm/) | Keep reusable algorithms, SIMD, math, memory, and GPU utilities close to the host library. Write algorithms and adapters in the language when they need no compiler privilege. | Use Vero's existing scoped traversal and checked views instead of adding a second iteration or origin model. |
+| [Zig 0.15.2 `Child`](https://github.com/ziglang/zig/blob/0.15.2/lib/std/process/Child.zig) | `Child.run` makes the output cap and allocator visible. Document both the resource bound and what happens to the child on failure. | Keep a bounded hosted convenience and an explicit override rather than requiring allocator plumbing for every call. |
+
+The [Vero module map](../docs/stdlib.md) is the authority on import paths.
+The [hosted tests](../tests/stdlib_modules.rs) exercise a command that exceeds
+its combined capture cap and a listing that runs over its entry limit. A
+next step is a directory scanner that stops after the first match without
+collecting the directory, and a process API that streams output instead of
+capturing it. These are separate contracts from the bounded batch calls.
+
 ## Evidence limits
 
 Shared passes establish the recorded adapter observations. Focused probes

@@ -614,7 +614,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
             }),
         Type::ArenaVal(elem) => component(&elem),
         Type::Sync(kind, _) => !matches!(kind, SyncKind::Atomic | SyncKind::Channel),
-        Type::Arena | Type::Box(_) | Type::List(_) | Type::Map { .. } => true,
+        Type::Arena | Type::Box(_) | Type::List(_) | Type::Deque(_) | Type::Map { .. } => true,
         Type::Tuple(types) => types.iter().any(component),
         Type::Array { elem, len } => len.as_const_integer() != Some(0) && component(&elem),
         Type::Option(elem) => component(&elem),

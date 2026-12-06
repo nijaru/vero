@@ -1,0 +1,1152 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn cli(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_vero"));
+    cmd.current_dir(root);
+    cmd
+}
+
+fn success(out: Output) -> Output {
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout),
+    );
+    out
+}
+
+#[test]
+fn standard_streams_share_the_process_descriptors_without_owning_them() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(root.join("input"), b"!first\r\nsecond\n").unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.io.{stdin, stdout, stderr, Stdin, Stdout, Stderr, IoError, Output, Write}
+
+fn finish[W: Output](mut out: W) -> ! W.Error { out.flush()? }
+
+fn main() -> ! IoError {
+    var input: Stdin = stdin()
+    var empty: Array[u8, 0] = []
+    assert(input.read_into(mut empty)? == 0)
+    var one: Array[u8, 1] = [0]
+    assert(input.read_into(mut one)? == 1 and one[0] == b'!')
+    drop(take input)
+    var rest = stdin()
+    var lines = rest.lines()
+    assert(lines.find(|line| line == "first", |_| {})?)
+    var output: Stdout = stdout()
+    for line in mut lines { print_to(mut output, line)? }?
+    drop(take lines)
+    assert(rest.read_into(mut one)? == 0 and one[0] == b'!')
+    output.write_all("stdout\n".bytes())?
+    finish(mut output)?
+    drop(take output)
+    print("still open")
+    var error: Stderr = stderr()
+    print_to(mut error, "stderr")?
+    finish(mut error)?
+    drop(take error)
+    var again = stderr()
+    again.write_all("still open\n".bytes())?
+}
+"#,
+    )
+    .unwrap();
+    success(cli(root).args(["check", "main.vro"]).output().unwrap());
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+    let out = success(
+        Command::new(root.join("app"))
+            .stdin(fs::File::open(root.join("input")).unwrap())
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(out.stdout, b"second\nstdout\nstill open\n");
+    assert_eq!(out.stderr, b"stderr\nstill open\n");
+}
+
+#[test]
+fn stream_writes_propagate_closed_pipes() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.io.{stdout, stderr, Write}
+fn main() {
+    var out = stdout()
+    var err = stderr()
+    let Err(.Write) = out.write_all("out".bytes()) else { assert(false); return }
+    let Err(.Write) = err.write_all("err".bytes()) else { assert(false); return }
+}
+"#,
+    )
+    .unwrap();
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+    let (out_read, out_write) = std::io::pipe().unwrap();
+    let (err_read, err_write) = std::io::pipe().unwrap();
+    drop((out_read, err_read));
+    success(
+        Command::new(root.join("app"))
+            .stdout(out_write)
+            .stderr(err_write)
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn line_limits_bound_read_ahead_and_reject_before_reading() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(root.join("input"), b"\na\r\nbc\nlonger\nrest").unwrap();
+    fs::write(root.join("tail"), b"tail").unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.fs.File
+import std.io.{stdin, stdout, IoError, Output, Write}
+
+fn index(mut checked: int) -> int { checked += 1; 0 }
+
+fn main() -> ! IoError {
+    var input = stdin()
+    var bad = input.lines(max_bytes: -1)
+    let Err(.Argument) = bad.find(|_| true, |_| {}) else { assert(false); return }
+    drop(take bad)
+    var empty = input.lines(0)
+    assert(empty.find(|line| line.is_empty(), |_| {})?)
+    drop(take empty)
+    var lines = input.lines(2)
+    assert(lines.find(|line| line == "a", |_| {})?)
+    assert(lines.find(|line| line == "bc", |_| {})?)
+    let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
+    let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
+    drop(take lines)
+    var next: Array[u8, 1] = [0]
+    assert(input.read_into(mut next)? == 1 and next[0] == b'g')
+
+    var file = File.open("tail")?
+    var tail = file.lines(4)
+    assert(tail.find(|line| line == "tail", |_| {})?)
+    assert(not tail.find(|_| true, |_| {})?)
+
+    var checked = 0
+    var output = [stdout()]
+    output[index(mut checked)].write_all("ok".bytes())?
+    output[index(mut checked)].flush()?
+    assert(checked == 2)
+}
+"#,
+    )
+    .unwrap();
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+    let out = success(
+        Command::new(root.join("app"))
+            .current_dir(root)
+            .stdin(fs::File::open(root.join("input")).unwrap())
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(out.stdout, b"ok");
+}
+
+#[test]
+fn stdin_cursor_holds_an_exclusive_loan() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("bad.vro"),
+        r#"
+import std.io.{stdin, IoError}
+fn main() -> ! IoError {
+    var input = stdin()
+    var lines = input.lines()
+    var one: Array[u8, 1] = [0]
+    let _ = input.read_into(mut one)?
+    for _ in mut lines {}?
+}
+"#,
+    )
+    .unwrap();
+    let out = cli(dir.path()).args(["check", "bad.vro"]).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && err.contains("input.read_into(mut one)")
+            && err.contains("live loan"),
+        "{err}"
+    );
+}
+
+#[test]
+fn endian_reads_are_unaligned_checked_and_host_independent() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("bytes.vro"),
+        r#"
+fn exercise() -> ! SliceError {
+    let bytes = "_abcdefgh".bytes()
+    assert(bytes.read_u16_be(1) == 0x6162)
+    assert(bytes.read_u16_le(1) == 0x6261)
+    assert(bytes.read_u32_be(1) == 0x61626364)
+    assert(bytes.read_u32_le(1) == 0x64636261)
+    assert(bytes.read_u64_be(1) == 0x6162636465666768)
+    assert(bytes.read_u64_le(1) == 0x6867666564636261)
+    assert(bytes.try_read_u16_be(1)? == 0x6162 and bytes.try_read_u16_le(1)? == 0x6261)
+    assert(bytes.try_read_u32_be(1)? == 0x61626364 and bytes.try_read_u32_le(1)? == 0x64636261)
+    assert(bytes.try_read_u64_be(1)? == 0x6162636465666768 and bytes.try_read_u64_le(1)? == 0x6867666564636261)
+    assert(bytes.read_u16_be(7) == 0x6768 and bytes.read_u32_le(5) == 0x68676665)
+    let Err(_) = bytes.try_read_u16_be(-1) else { assert(false); return }
+    let Err(_) = bytes.try_read_u16_le(int.min) else { assert(false); return }
+    let Err(_) = bytes.try_read_u32_be(int.max) else { assert(false); return }
+    let Err(_) = bytes.try_read_u32_le(6) else { assert(false); return }
+    let Err(_) = bytes.try_read_u64_be(2) else { assert(false); return }
+    let Err(_) = "".bytes().try_read_u64_le(0) else { assert(false); return }
+}
+fn main() -> ! SliceError { exercise()? }
+test "all byte orders and widths" -> ! SliceError { exercise()? }
+"#,
+    )
+    .unwrap();
+    for route in ["check", "run", "test"] {
+        success(cli(root).args([route, "bytes.vro"]).output().unwrap());
+    }
+    fs::write(
+        root.join("bounds.vro"),
+        "test \"bad endian offset\" { let _ = \"a\".bytes().read_u64_be(int.max) }\n",
+    )
+    .unwrap();
+    let out = cli(root).args(["test", "bounds.vro"]).output().unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(report.contains("endian read out of bounds"), "{report}");
+}
+
+#[test]
+fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("lists.vro"),
+        r#"
+struct Item { id: int, label: Text }
+impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") } }
+fn item(id: int) -> Item { Item { id, label: f"item:{id}" } }
+
+fn main() {
+    var left = List.of(item(1), item(2), item(3))
+    var right = List.of(item(4), item(5), item(6))
+    left.append(mut right)
+    assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
+    left.append(mut right)
+    right.push(item(7))
+    right.clear()
+    right.clear()
+    let removed = left.swap_remove(1)
+    assert(left.len() == 5 and left[1].label.str() == "item:6")
+    assert(removed.label.str() == "item:2")
+    drop(take removed)
+    left.truncate(new_len: 3)
+    left.truncate(99)
+    assert(left.len() == 3 and left[2].id == 3)
+    left.clear()
+    assert(left.len() == 0)
+    left.push(item(8))
+    let only = left.swap_remove(0)
+    assert(only.id == 8 and left.len() == 0)
+}
+"#,
+    )
+    .unwrap();
+    let out = success(cli(root).args(["run", "lists.vro"]).output().unwrap());
+    assert_eq!(out.stdout, b"7,2,5,4,3,6,1,8,");
+
+    fs::write(
+        root.join("bad.vro"),
+        "fn main() { var list = List.of(1); list.append(mut list) }\n",
+    )
+    .unwrap();
+    let bad = cli(root).args(["check", "bad.vro"]).output().unwrap();
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        !bad.status.success() && err.contains("list.append(mut list)") && err.contains("loan"),
+        "{err}"
+    );
+
+    fs::write(
+        root.join("trap.vro"),
+        r#"
+test "negative length" { var list = List.of(1); list.truncate(int.min) }
+test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = list.swap_remove(end) }
+"#,
+    )
+    .unwrap();
+    let out = cli(root).args(["test", "trap.vro"]).output().unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(
+        report.contains("negative List truncation length")
+            && report.contains("List removal index out of bounds"),
+        "{report}"
+    );
+}
+
+#[test]
+fn swap_remove_moves_owned_table_fields_out_and_reuses_the_slot() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("table.vro"),
+        r#"
+import std.collections.Table
+
+struct Marker { id: int }
+impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") } }
+struct Row { name: Text, value: Text, marker: Marker }
+fn row(id: int, name: Str) -> Row {
+    Row { name: Text.from(name), value: f"value:{name}", marker: Marker { id } }
+}
+fn main() {
+    var rows = Table[Row].new()
+    rows.push(row(1, "first"))
+    rows.push(row(2, "middle"))
+    rows.push(row(3, "last"))
+    let removed = rows.swap_remove(index: 1)
+    assert(rows.len() == 2 and rows.name[1].str() == "last")
+    let last = rows.swap_remove(1)
+    assert(last.name.str() == "last" and last.value.str() == "value:last")
+    drop(take last)
+    rows.push(row(4, "replacement"))
+    drop(take rows)
+    assert(removed.name.str() == "middle" and removed.value.str() == "value:middle")
+}
+"#,
+    )
+    .unwrap();
+    let out = success(cli(dir.path()).args(["run", "table.vro"]).output().unwrap());
+    assert_eq!(out.stdout, b"3,4,1,2,");
+}
+
+#[test]
+fn socket_refusal_keeps_the_listener_and_close_invalidates_the_handle() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("net.vro"),
+        r#"
+import std.net.{SocketAddr, TcpListener, UdpSocket}
+import std.io.IoError
+
+fn main() -> ! IoError {
+    let addr = SocketAddr.v4(127, 0, 0, 1, 0)
+    var listener = TcpListener.bind(addr)?
+    let actual = listener.local_addr()?
+    assert(actual.port() != 0)
+    let Err(.Open) = TcpListener.bind(actual) else { assert(false); return }
+    assert(listener.local_addr()? == actual)
+    listener.close()?
+    listener.close()?
+    let Err(.Open) = listener.accept() else { assert(false); return }
+    let Err(.Read) = listener.local_addr() else { assert(false); return }
+    var receiver = UdpSocket.bind(addr)?
+    let sender = UdpSocket.bind(addr)?
+    assert(sender.send_to("abcd".bytes(), receiver.local_addr()?)? == 4)
+    var buf: Array[u8, 2] = [0; 2]
+    let (n, peer) = receiver.recv_from(mut buf)?
+    assert(n == 2 and peer == sender.local_addr()? and buf == [b'a', b'b'])
+}
+"#,
+    )
+    .unwrap();
+    success(cli(dir.path()).args(["run", "net.vro"]).output().unwrap());
+}
+
+mod hosted {
+    use serde_json::Value;
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::symlink;
+    use std::path::Path;
+    use std::process::{Command, Output};
+    use vero::util::TempDir;
+
+    fn hosted_cli(root: &Path, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_vero"));
+        cmd.current_dir(root).args(args);
+        cmd
+    }
+
+    fn hosted_success(mut cmd: Command) -> String {
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{cmd:?}\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn hosted_project(main: &str) -> TempDir {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("vero.toml"),
+            "[package]\nname = 'hosted'\nroot = '.'\nentry = 'app'\n",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("app/paths")).unwrap();
+        fs::write(
+            root.join("app/paths/lib.vro"),
+            r#"
+    pub import std.path.{parent, file_name, extension, stem}
+    pub fn final_part(p: Str) -> Option[Str] from p { file_name(p) }
+    "#,
+        )
+        .unwrap();
+        fs::write(root.join("app/main.vro"), main).unwrap();
+        dir
+    }
+
+    #[test]
+    fn hosted_filesystem_and_path_round_trip() {
+        let dir = hosted_project(
+            r#"
+    import .paths.{parent, file_name, extension, stem, final_part}
+    import std.fs
+    import std.io as legacy
+    import std.io.IoError
+    import std.path.{join, is_absolute}
+
+    fn verify_paths() {
+        assert(join(base: "a//", part: "b/../c").str() == "a//b/../c")
+        assert(join("a", "/b//").str() == "/b//")
+        assert(join("", "a").str() == "a" and join("a", "").str() == "a")
+        assert(join("", "").is_empty() and join("a", "b").str() == "a/b")
+        assert(is_absolute("//a") and not is_absolute("C:/a") and not is_absolute(""))
+        let Some(root) = parent("///a/") else { assert(false); return }
+        let Some(dir) = parent("中//é///base.tar.gz//") else { assert(false); return }
+        assert(root == "/" and dir == "中//é")
+        let None = parent("sole") else { assert(false); return }
+        let None = parent("///") else { assert(false); return }
+        let None = file_name("/") else { assert(false); return }
+        let None = stem("") else { assert(false); return }
+        let None = extension("p/..") else { assert(false); return }
+        let None = extension("p/.hidden") else { assert(false); return }
+        let Some(dot) = stem("p/..///") else { assert(false); return }
+        let Some(hidden) = stem("p/.hidden") else { assert(false); return }
+        let Some(empty) = extension("p/trailing.") else { assert(false); return }
+        let Some(ext) = extension("p/.hidden.tar///") else { assert(false); return }
+        assert(dot == ".." and hidden == ".hidden" and empty.is_empty() and ext == "tar")
+        var owner = join("é", "中.tar.gz///")
+        let Some(name) = final_part(owner) else { assert(false); return }
+        let Some(prefix) = stem(name) else { assert(false); return }
+        assert(prefix == "中.tar")
+        owner = join("after", "last-use")
+        assert(owner.str() == "after/last-use")
+    }
+
+    fn files() -> void ! IoError {
+        fs.create_dir("tree")?
+        fs.create_dir_all("tree/nested/sub")?
+        fs.create_dir_all("tree/nested/sub")?
+        let Err(.Write) = fs.create_dir("tree") else { assert(false); return }
+        let Err(.Write) = fs.remove_dir("tree") else { assert(false); return }
+        assert(fs.exists("tree/nested") and fs.is_dir("tree/nested") and not fs.is_file("tree/nested"))
+        fs.write_file("tree/nested/bytes", b"\xff\0")?
+        let raw = fs.read_file("tree/nested/bytes", max_bytes: 2)?
+        assert(raw.len() == 2 and raw[0] == 255 and raw[1] == 0)
+        let Err(.InvalidUtf8) = fs.read_text("tree/nested/bytes") else { assert(false); return }
+        let Err(.TooLarge) = fs.read_file("tree/nested/bytes", 1) else { assert(false); return }
+        let Err(.InvalidPath) = fs.write_text("\0", "ignored") else { assert(false); return }
+        let Err(.Open) = fs.write_file("no-parent/f", b"") else { assert(false); return }
+        fs.write_text("tree/nested/bytes", "éclair")?
+        fs.write_text("tree/nested/bytes", "é")?
+        let size = fs.file_size("tree/nested/bytes")?
+        assert(size == 2)
+        let Err(.Read) = fs.file_size("tree/nested") else { assert(false); return }
+        let Err(.InvalidPath) = fs.rename("tree/nested/bytes", "") else { assert(false); return }
+        fs.rename(from: "tree/nested/bytes", to: "tree/nested/名")?
+        assert(not fs.exists("tree/nested/bytes") and fs.is_file("tree/nested/名"))
+        let text = legacy.read_text("tree/nested/名", 2)?
+        let current = fs.read_text("tree/nested/名")?
+        assert(text.str() == "é" and current.str() == "é")
+        {
+            var f: legacy.File = fs.File.open("tree/nested/名")?
+            f.close()?
+        }
+        let old = legacy.read_file("tree/nested/名")?
+        assert(old.len() == 2)
+        let Err(.Argument) = fs.read_dir("missing", -1) else { assert(false); return }
+        let Err(.TooLarge) = fs.read_dir("tree/nested", max_entries: 1) else { assert(false); return }
+        let items = fs.read_dir("tree/nested", max_entries: 2)?
+        var found = 0
+        for name in items {
+            if name.str() == "名" { found += 1 }
+            if name.str() == "sub" { found += 2 }
+        }
+        assert(items.len() == 2 and found == 3)
+        fs.remove_file("tree/nested/名")?
+        let Err(.TooLarge) = fs.read_dir("tree/nested", 0) else { assert(false); return }
+        let empty = fs.read_dir("tree/nested/sub", 0)?
+        assert(empty.is_empty())
+        let default_limit = fs.read_dir("tree/nested/sub")?
+        assert(default_limit.is_empty())
+        fs.remove_dir("tree/nested/sub")?
+        fs.remove_dir("tree/nested")?
+        fs.remove_dir("tree")?
+        assert(not fs.exists("tree") and not fs.exists("") and not fs.is_dir("bad\0"))
+        assert(fs.is_file("link") and not fs.exists("dangling"))
+        let linked = fs.file_size("link")?
+        assert(linked == 3)
+        let Err(.Open) = fs.read_dir("missing") else { assert(false); return }
+    }
+
+    fn main() -> void ! IoError { verify_paths(); files()? }
+    test "filesystem round trip" -> ! IoError { verify_paths(); files()? }
+    "#,
+        );
+        let root = dir.path();
+        fs::write(root.join("target-file"), "abc").unwrap();
+        symlink("target-file", root.join("link")).unwrap();
+        symlink("missing", root.join("dangling")).unwrap();
+        for route in ["fmt", "check", "build", "run", "test"] {
+            hosted_success(hosted_cli(root, &[route, "--manifest", "vero.toml"]));
+        }
+        assert!(!root.join("tree").exists());
+        let api = hosted_success(hosted_cli(
+            root,
+            &["inspect", "app/paths", "--api", "--manifest", "vero.toml"],
+        ));
+        let api: Value = serde_json::from_str(&api).unwrap();
+        let decls = api["declarations"].as_array().unwrap();
+        for name in ["parent", "file_name", "extension", "stem", "final_part"] {
+            let decl = decls.iter().find(|d| d["name"] == name).unwrap();
+            assert!(
+                decl["signature"].as_str().unwrap().ends_with(" from p"),
+                "{decl}"
+            );
+        }
+    }
+
+    // Linux filesystems permit non-UTF-8 names. Darwin's default APFS does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn hosted_read_dir_rejects_invalid_utf8_without_publishing_names() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("entries")).unwrap();
+        fs::write(root.join("entries/valid"), "").unwrap();
+        fs::write(root.join("entries").join(OsStr::from_bytes(b"bad\xff")), "").unwrap();
+        fs::write(
+            root.join("main.vro"),
+            r#"
+    import std.fs.read_dir
+    fn main() {
+        for _ in 0..16 {
+            let Err(.InvalidUtf8) = read_dir("entries") else { assert(false); return }
+        }
+    }
+    "#,
+        )
+        .unwrap();
+        hosted_success(hosted_cli(root, &["run", "main.vro"]));
+    }
+
+    #[test]
+    fn hosted_path_components_keep_the_backing_loan() {
+        let dir = hosted_project("");
+        let root = dir.path();
+        for (source, site, cause) in [
+            (
+                r#"
+    fn bad() {
+        var owner = Text.from("a/b")
+        let Some(name) = final_part(owner) else { return }
+        owner = Text.from("moved")
+        print(name)
+    }
+    "#,
+                "owner = Text.from(\"moved\")",
+                "loan",
+            ),
+            (
+                r#"
+    fn bad() -> Option[Str] {
+        let local = Text.from("a/b")
+        final_part(local)
+    }
+    "#,
+                "final_part(local)",
+                "view",
+            ),
+        ] {
+            let source = format!("import .paths.final_part\n{source}");
+            let line = source.lines().position(|l| l.contains(site)).unwrap() + 1;
+            fs::write(root.join("app/main.vro"), source).unwrap();
+            hosted_reject(
+                hosted_cli(
+                    root,
+                    &[
+                        "check",
+                        "--manifest",
+                        "vero.toml",
+                        "--message-format",
+                        "json",
+                    ],
+                )
+                .output()
+                .unwrap(),
+                line,
+                cause,
+            );
+        }
+    }
+
+    fn hosted_reject(out: Output, line: usize, cause: &str) {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && stderr.lines().any(|record| {
+                    let d: Value = serde_json::from_str(record).unwrap();
+                    d["class"] == "invalid_source"
+                        && d["primary"]["line"] == line
+                        && d["message"].as_str().unwrap().contains(cause)
+                }),
+            "expected {cause:?} at {line}: {stderr}"
+        );
+    }
+
+    #[test]
+    fn hosted_env_and_child_process_binary_output() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.vro"),
+            r#"
+    import std.env
+    import std.env.get_var
+    import std.io.IoError
+    import std.process.{Command, ProcessOutput}
+
+    fn verify_env() -> void ! IoError {
+        let Some(cwd) = env.get_var("VERO_HOSTED_CWD") else { assert(false); return }
+        let here = env.current_dir()?
+        assert(here == cwd)
+        let Some(value) = get_var("VERO_HOSTED_VALUE") else { assert(false); return }
+        assert(value.str() == "東京")
+        let Some(empty) = env.get_var("VERO_HOSTED_EMPTY") else { assert(false); return }
+        assert(empty.is_empty())
+        let None = env.get_var("VERO_HOSTED_MISSING") else { assert(false); return }
+        let None = env.get_var("VERO_HOSTED_BINARY") else { assert(false); return }
+        let None = env.get_var("bad=name") else { assert(false); return }
+        let None = env.get_var("bad\0name") else { assert(false); return }
+        let tmp = env.temp_dir()
+        assert(tmp.str() == here.str())
+    }
+
+    fn add_args(mut cmd: Command) {
+        let flag = Text.from("-c")
+        cmd.arg(arg: flag)
+        let script = Text.from("if read x; then exit 90; fi; head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2; printf '\\377'; printf '\\376' >&2; exit 23")
+        cmd.arg(script)
+    }
+
+    fn verify_child() -> void ! IoError {
+        let program = Text.from("/bin/sh")
+        var cmd = Command.new(program)
+        drop(take program)
+        add_args(mut cmd)
+        for _ in 0..2 {
+            let result: ProcessOutput = cmd.output()?
+            assert(result.status == 23 and not result.success())
+            assert(result.stdout.len() == 131073 and result.stderr.len() == 131073)
+            assert(result.stdout[0] == 0 and result.stdout[131072] == 255)
+            assert(result.stderr[0] == 0 and result.stderr[131072] == 254)
+        }
+        drop(take cmd)
+        var printf = Command.new("/usr/bin/printf")
+        printf.arg("%s")
+        printf.arg("a b; $PWD")
+        let literal = printf.output()?
+        let out = Str.try_from_bytes(literal.stdout) catch _ => ""
+        assert(literal.success() and out == "a b; $PWD" and literal.stderr.is_empty())
+        var signalled = Command.new("/bin/sh")
+        signalled.arg("-c")
+        signalled.arg("kill -TERM $$")
+        let signal = signalled.output()?
+        assert(signal.status == 143 and not signal.success())
+        var absent = Command.new("/no-such-executable-for-vero")
+        let Err(.Open) = absent.output() else { assert(false); return }
+        var invalid = Command.new("/bin/sh\0")
+        let Err(.InvalidPath) = invalid.output() else { assert(false); return }
+        var bad_arg = Command.new("/bin/sh")
+        bad_arg.arg("nul\0")
+        let Err(.Argument) = bad_arg.output() else { assert(false); return }
+        bad_arg.arg("ok")
+        let Err(.Argument) = bad_arg.output() else { assert(false); return }
+    }
+
+    fn main() -> void ! IoError { verify_env()?; verify_child()? }
+    "#,
+        )
+        .unwrap();
+        let cwd = fs::canonicalize(root).unwrap();
+        hosted_success(hosted_cli(root, &["check", "main.vro"]));
+        let mut run = hosted_cli(root, &["run", "main.vro"]);
+        run.env("VERO_HOSTED_CWD", &cwd)
+            .env("TMPDIR", &cwd)
+            .env("VERO_HOSTED_VALUE", "東京")
+            .env("VERO_HOSTED_EMPTY", "")
+            .env("VERO_HOSTED_BINARY", OsStr::from_bytes(b"\xff"))
+            .env_remove("VERO_HOSTED_MISSING");
+        hosted_success(run);
+    }
+
+    #[test]
+    fn hosted_command_output_bounds_and_reuse() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.vro"),
+            r#"
+    import std.fs.exists
+    import std.io.IoError
+    import std.process.Command
+
+    fn main() -> void ! IoError {
+        var cmd = Command.new("/bin/sh")
+        cmd.arg("-c")
+        cmd.arg(": > spawned; printf ab; printf cd >&2")
+        let Err(.Argument) = cmd.output(max_bytes: -1) else { assert(false); return }
+        let Err(.Argument) = cmd.output(timeout_ms: -1) else { assert(false); return }
+        let Err(.Timeout) = cmd.output(timeout_ms: 0) else { assert(false); return }
+        assert(not exists("spawned"))
+        let Err(.TooLarge) = cmd.output(3) else { assert(false); return }
+        let both = cmd.output(max_bytes: 4, timeout_ms: 5000)?
+        assert(both.stdout.len() == 2 and both.stderr.len() == 2 and both.success())
+
+        var out = Command.new("/usr/bin/printf")
+        out.arg("x")
+        let Err(.TooLarge) = out.output(0) else { assert(false); return }
+        var err = Command.new("/bin/sh")
+        err.arg("-c")
+        err.arg("printf x >&2")
+        let Err(.TooLarge) = err.output(0) else { assert(false); return }
+        var empty = Command.new("/usr/bin/true")
+        let result = empty.output(0)?
+        assert(result.stdout.is_empty() and result.stderr.is_empty() and result.success())
+    }
+    "#,
+        )
+        .unwrap();
+        hosted_success(hosted_cli(root, &["run", "main.vro"]));
+    }
+
+    #[test]
+    fn hosted_command_output_deadline_covers_wait_and_inherited_pipes() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.vro"),
+            r#"
+    import std.fs.exists
+    import std.io.IoError
+    import std.process.Command
+
+    fn main() -> void ! IoError {
+        var direct = Command.new("/bin/sh")
+        direct.arg("-c")
+        direct.arg("echo $$ > direct.pid; exec sleep 6 >&- 2>&-")
+        let Err(.Timeout) = direct.output(timeout_ms: 750) else { assert(false); return }
+        assert(exists("direct.pid"))
+        var probe = Command.new("/bin/sh")
+        probe.arg("-c")
+        probe.arg("read pid < direct.pid && ! kill -0 \"$pid\" 2>/dev/null")
+        let gone = probe.output()?
+        assert(gone.success())
+
+        var parent = Command.new("/bin/sh")
+        parent.arg("-c")
+        parent.arg("(i=0; while [ ! -f release ] && [ \"$i\" -lt 120 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0")
+        let Err(.Timeout) = parent.output(timeout_ms: 750) else { assert(false); return }
+        assert(exists("parent.started") and not exists("descendant.done"))
+    }
+    "#,
+        )
+        .unwrap();
+        hosted_success(hosted_cli(root, &["build", "main.vro", "-o", "native"]));
+        let start = std::time::Instant::now();
+        let out = Command::new(root.join("native"))
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let elapsed = start.elapsed();
+        // Release the background process before asserting success (the loop
+        // also has a finite lifetime if the test or runtime fails).
+        if root.join("parent.started").exists() {
+            fs::write(root.join("release"), "").unwrap();
+            let start = std::time::Instant::now();
+            while !root.join("descendant.done").exists() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(3));
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        assert!(out.status.success(), "{out:?}");
+        assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
+    }
+
+    #[test]
+    fn hosted_exit_is_never_and_does_not_unwind() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.vro"),
+            r#"
+    import std.process.exit
+    fn stop() -> i64 { exit(code: 47) }
+    fn main() -> i64 {
+        defer print("must not run")
+        print("before exit")
+        stop()
+    }
+    "#,
+        )
+        .unwrap();
+        hosted_success(hosted_cli(root, &["check", "main.vro"]));
+        let out = hosted_cli(root, &["run", "main.vro"]).output().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(47),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout, b"before exit\n");
+    }
+}
+
+mod math {
+    use serde_json::Value;
+    use std::fs;
+    use std::path::Path;
+    use std::process::{Command, Output};
+    use vero::util::TempDir;
+
+    fn math_cli(root: &Path, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn math_ok(output: Output) -> String {
+        assert!(
+            output.status.success(),
+            "stdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn math_constants_overloads_and_native_ieee_cases() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("src/api")).unwrap();
+        fs::write(
+            root.join("vero.toml"),
+            "[package]\nname = \"math-suite\"\nentry = \"src\"\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("src/api/lib.vro"),
+            "pub import std.math.{PI as circle_pi, sqrt as root_of, is_finite as finite}\n",
+        )
+        .unwrap();
+        let source = r#"
+    import std.math as m
+    import std.math.{TAU, E, clamp as bounded}
+    import std.env.args
+    import .api.{circle_pi, root_of, finite}
+
+    const LOCAL_PI: f64 = circle_pi
+    const TURN: f64 = TAU
+    const DOUBLED = LOCAL_PI + m.PI
+
+    fn next(mut step: int, expected: int, value: f64) -> f64 {
+        assert(step == expected)
+        step += 1
+        value
+    }
+
+    fn main() {
+        assert(LOCAL_PI.to_bits() == 0x4009_21fb_5444_2d18)
+        assert(E.to_bits() == 0x4005_bf0a_8b14_5769)
+        assert(TURN.to_bits() == 0x4019_21fb_5444_2d18 and TURN == DOUBLED)
+        let square_root: f32 = root_of(4.0)
+        assert(square_root == 2.0f32)
+        assert(finite(root_of(81.0)) and root_of(81.0) == 9.0)
+        assert(bounded(0, 1, 2i16) == 1i16)
+        assert(m.min(1.5, 2.5f32) == 1.5f32)
+        assert((i32.min + 1).abs() == i32.max)
+        assert(m.abs(-12i8) == 12i8 and m.abs(-16) == 16)
+        assert(u64.max.abs() == u64.max)
+        assert((99u64).clamp(11, 41) == 41u64)
+        assert(bounded(9i16, 1, 10) == 9i16)
+        assert((-5i64).clamp(0, 4) == 0i64 and 3.clamp(2, 2) == 2)
+        var step = 0
+        assert(m.clamp(next(mut step, 0, 4.0), next(mut step, 1, 2.0), next(mut step, 2, 3.0)) == 3.0)
+        assert(next(mut step, 3, 1.5).clamp(next(mut step, 4, 1.0), next(mut step, 5, 2.0)) == 1.5)
+        let n = args().len()
+        assert(n == 1 and step == 6)
+        verify_f32(f32.round_from(n))
+        verify_f64(f64.round_from(n))
+    }
+    "#;
+        let checks = r#"
+    fn verify_FLOAT(unit: FLOAT) {
+        let z = unit - 1.0
+        let nz = -z
+        let inf = unit / z
+        let nan = z / z
+        let sub = FLOAT.from_bits(1)
+        assert(nan.is_nan() and m.is_nan(nan) and not nan.is_finite() and not nan.is_infinite())
+        assert(inf.is_infinite() and m.is_infinite(-inf) and not inf.is_finite() and not inf.is_nan())
+        assert(m.is_finite(z) and nz.is_finite() and sub.is_finite() and not sub.is_nan())
+        assert(m.abs(-unit) == unit and (-inf).abs() == inf and nz.abs().to_bits() == 0)
+        assert((-sub).abs().to_bits() == 1)
+        assert(m.sqrt(unit * 9.0) == 3.0 and inf.sqrt() == inf and (-unit).sqrt().is_nan())
+        assert(nz.sqrt().to_bits() == nz.to_bits())
+        assert((unit + 0.25).floor() == 1.0 and m.floor(-unit - 0.25) == -2.0)
+        assert((unit + 0.25).ceil() == 2.0 and m.ceil(-unit - 0.25) == -1.0)
+        assert((-unit - 0.75).trunc() == -1.0 and m.trunc(inf) == inf)
+        assert((-unit * 0.25).ceil().to_bits() == nz.to_bits())
+        assert((-unit * 0.25).trunc().to_bits() == nz.to_bits())
+        assert(m.floor(nz).to_bits() == nz.to_bits())
+        assert(m.round(2.5 * unit) == 2.0 and (unit + 0.5).round() == 2.0)
+        assert((-unit - 1.5).round() == -2.0 and (-unit - 2.5).round() == -4.0)
+        assert((-unit * 0.5).round().to_bits() == nz.to_bits() and (0.75 * unit).round() == 1.0)
+        assert(LIMIT_MINUS_HALF.round() == LIMIT and m.round(LIMIT + 1.0) == LIMIT + 1.0)
+        assert(nan.round().is_nan() and (-inf).round() == -inf)
+        assert(unit.min(inf) == 1.0 and m.max(unit, -inf) == 1.0)
+        assert(m.min(nan, unit).is_nan() and unit.min(nan).is_nan())
+        assert(m.max(unit, nan).is_nan() and nan.max(unit).is_nan())
+        assert(m.min(z, nz).to_bits() == nz.to_bits() and nz.min(z).to_bits() == nz.to_bits())
+        assert(m.max(z, nz).to_bits() == 0 and nz.max(z).to_bits() == 0)
+        assert(m.clamp(-inf, -1.0, 1.0) == -1.0 and inf.clamp(-1.0, 1.0) == 1.0)
+        assert((unit * 2.0).clamp(4.0, 4.0) == 4.0 and unit.clamp(-inf, inf) == 1.0)
+        assert(m.clamp(nan, 1.0, 1.0).is_nan() and nz.clamp(z, 1.0).to_bits() == nz.to_bits())
+        assert((m.sin(unit * 0.5) - 0.4794255386).abs() < 0.000001)
+        assert((unit.cos() - 0.5403023059).abs() < 0.000001)
+        assert(((unit * 0.25).tan() - 0.2553419212).abs() < 0.000001)
+        assert(inf.sin().is_nan() and m.cos(-inf).is_nan() and inf.tan().is_nan())
+        assert(m.sin(nz).to_bits() == nz.to_bits() and m.tan(nz).to_bits() == nz.to_bits())
+        assert((m.atan2(unit, -unit) - 2.3561944902).abs() < 0.000001)
+        assert((nz.atan2(-unit) + 3.1415926536).abs() < 0.000001)
+        assert((m.exp(unit) - 2.7182818285).abs() < 0.000001 and (-inf).exp() == 0.0)
+        assert((m.ln(unit * 2.0) - 0.6931471806).abs() < 0.000001)
+        assert((unit * 8.0).log2() == 3.0 and m.log10(unit * 100.0) == 2.0)
+        assert(z.ln() == -inf and (-unit).log2().is_nan() and inf.log10() == inf)
+        assert(m.pow(2.0 * unit, 3.0) == 8.0 and (-unit * 2.0).pow(3.0) == -8.0)
+        assert(m.pow(-unit, 0.5).is_nan() and nan.pow(0.0) == unit)
+    }
+    "#;
+        let mut source = source.to_owned();
+        for (width, limit, midpoint) in [
+            ("f32", "8388608.0f32", "8388607.5f32"),
+            ("f64", "4503599627370496.0f64", "4503599627370495.5f64"),
+        ] {
+            source.push_str(
+                &checks
+                    .replace("FLOAT", width)
+                    .replace("LIMIT_MINUS_HALF", midpoint)
+                    .replace("LIMIT", limit),
+            );
+        }
+        fs::write(root.join("src/main.vro"), source).unwrap();
+        math_ok(math_cli(root, &["fmt", "src"]));
+        math_ok(math_cli(root, &["fmt", "src", "--check"]));
+        math_ok(math_cli(root, &["check", "--manifest", "vero.toml"]));
+        let api = math_ok(math_cli(root, &["inspect", "src/api", "--api"]));
+        assert!(api.contains("pub const circle_pi: f64"), "{api}");
+        assert!(api.contains("pub fn root_of(x: f32) -> f32"), "{api}");
+        assert!(api.contains("pub fn root_of(x: f64) -> f64"), "{api}");
+        assert!(api.contains("pub fn finite(x: f64) -> bool"), "{api}");
+        math_ok(math_cli(root, &["run", "--", "unit"]));
+        math_ok(math_cli(root, &["build", "-o", "math-native"]));
+        math_ok(
+            Command::new(root.join("math-native"))
+                .current_dir(root)
+                .arg("unit")
+                .output()
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn math_checks_exact_scalar_types_and_arity() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        for (body, message, site) in [
+            (
+                "fn main() { let _ = m.sqrt(4) }",
+                "requires f32 or f64",
+                "4",
+            ),
+            (
+                "fn main() { let _ = m.abs(true) }",
+                "requires integer, f32 or f64",
+                "true",
+            ),
+            (
+                "fn main() { let _ = m.min(1.0f32, 2.0f64) }",
+                "expected f32",
+                "2.0f64",
+            ),
+            (
+                "fn main() { let _ = m.clamp(1u64, 1u64, 2i64) }",
+                "expected u64",
+                "2i64",
+            ),
+            (
+                "fn main() { let _ = m.clamp(1.0, 2.0) }",
+                "requires 3 operands",
+                "m.clamp(1.0, 2.0)",
+            ),
+            (
+                "fn main() { let _ = (1.0).atan2() }",
+                "requires 2 operands",
+                "(1.0).atan2()",
+            ),
+            (
+                "fn main() { let _ = m.sin[f32](1.0) }",
+                "do not take type arguments",
+                "m.sin[f32](1.0)",
+            ),
+            (
+                "fn main() { let _ = m.sin(x: 1.0) }",
+                "expected a positional argument",
+                "1.0",
+            ),
+            ("const X = m.log2(2.0)", "not const fn calls", "m.log2(2.0)"),
+            (
+                "fn root[T](x: T) -> T { m.sqrt(x) }\nfn main() { let _ = root[f32](4.0) }",
+                "requires f32 or f64",
+                "x",
+            ),
+            (
+                "portable fn f(x: f64) -> f64 { x.sin() }",
+                "not a checked nontrapping portable operation",
+                "x.sin()",
+            ),
+        ] {
+            let source = format!("import std.math as m\n{body}\n");
+            fs::write(root.join("bad.vro"), &source).unwrap();
+            let out = math_cli(root, &["check", "bad.vro", "--message-format", "json"]);
+            assert!(!out.status.success(), "unexpected success for {body}");
+            let stderr = String::from_utf8(out.stderr).unwrap();
+            let diag: Value = serde_json::from_str(stderr.trim()).unwrap();
+            assert_eq!(diag["class"], "invalid_source", "{stderr}");
+            assert!(
+                diag["message"].as_str().unwrap().contains(message),
+                "{stderr}"
+            );
+            let start = diag["primary"]["byte_start"].as_u64().unwrap() as usize;
+            let end = diag["primary"]["byte_end"].as_u64().unwrap() as usize;
+            assert_eq!(&source[start..end], site, "{stderr}");
+        }
+    }
+
+    #[test]
+    fn math_checked_bounds_and_signed_abs_trap() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("bounds.vro"),
+            r#"
+    import std.math.{abs, clamp}
+    test "signed min" { let _ = abs(i8.min) }
+    test "signed min 64" { let _ = i64.min.abs() }
+    test "integer inverted bounds" { let _ = (0u32).clamp(2, 1) }
+    test "float inverted bounds" { let _ = clamp(0.0, 2.0, 1.0) }
+    test "nan lower bound even when value is nan" {
+        let nan = f64.from_bits(0x7ff8_0000_0000_0000)
+        let _ = nan.clamp(nan, 1.0)
+    }
+    test "nan upper bound" {
+        let _ = clamp(1.0f32, 0.0, f32.from_bits(0x7fc0_0000))
+    }
+    test "valid equal bounds" { assert(clamp(0.0, 2.0, 2.0) == 2.0) }
+    "#,
+        )
+        .unwrap();
+        let out = math_cli(root, &["test", "bounds.vro", "--message-format", "json"]);
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let mut count = 0;
+        for event in stdout
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        {
+            if event["event"] == "summary" {
+                assert_eq!(event["passed"], 1);
+                assert_eq!(event["trapped"], 6);
+                count += 1;
+            } else {
+                let id: Vec<String> = serde_json::from_str(event["id"].as_str().unwrap()).unwrap();
+                if id[2] == "valid equal bounds" {
+                    assert_eq!(event["status"], "pass");
+                } else {
+                    assert_eq!(event["status"], "trap");
+                    let expected = if id[2].starts_with("signed min") {
+                        "integer overflow"
+                    } else {
+                        "invalid clamp bounds"
+                    };
+                    assert!(
+                        event["error"].as_str().unwrap().contains(expected),
+                        "{event}"
+                    );
+                }
+                count += 1;
+            }
+        }
+        assert_eq!(count, 8);
+    }
+}

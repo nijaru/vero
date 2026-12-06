@@ -445,6 +445,39 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::Math(op) => {
+            let empty = GenericParams::default();
+            let overloads: Vec<_> = [
+                Type::F32,
+                Type::F64,
+                Type::Int,
+                Type::UInt,
+                Type::I8,
+                Type::I16,
+                Type::I32,
+                Type::I64,
+                Type::U8,
+                Type::U16,
+                Type::U32,
+                Type::U64,
+            ]
+            .into_iter()
+            .filter(|ty| op.supports(ty))
+            .map(|ty| {
+                let operand = display_with(&empty, &ty);
+                let result = display_with(&empty, &op.result(ty));
+                let params = op
+                    .parameters()
+                    .iter()
+                    .map(|p| format!("{p}: {operand}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("pub fn {name}({params}) -> {result}")
+            })
+            .collect();
+            json!({"kind": "function", "name": name, "public": true, "may_suspend": false,
+                "signature": overloads.join("\n"), "overloads": overloads})
+        }
         Declaration::Index | Declaration::Simd | Declaration::Mask => {
             let generics = if matches!(decl, Declaration::Simd) {
                 "[T: SimdLane, const N: int]"
@@ -471,7 +504,11 @@ fn declaration(
                 "signature": format!("pub struct {name}[T]"),
                 "view": kind != TableKind::Owned, "copy": kind == TableKind::Shared, "fields": []})
         }
-        Declaration::Arena | Declaration::ArenaVal | Declaration::List | Declaration::Box => {
+        Declaration::Arena
+        | Declaration::ArenaVal
+        | Declaration::List
+        | Declaration::Deque
+        | Declaration::Box => {
             let generic = if matches!(decl, Declaration::Arena) {
                 ""
             } else {

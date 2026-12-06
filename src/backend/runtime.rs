@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release, SeqCst};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering, fence};
 use std::time::Instant;
 
+mod runtime_hosted;
 mod runtime_net;
 mod runtime_sched;
 mod runtime_sync;
@@ -440,7 +441,7 @@ pub unsafe extern "C" fn __vero_debug_finish(out: *mut Vec<u8>, test: i32) {
 }
 
 mod file_io {
-    use std::ffi::{OsStr, c_int};
+    use std::ffi::{OsStr, c_int, c_void};
     use std::fs::File;
     use std::io::{self, Read, Write};
     use std::mem::ManuallyDrop;
@@ -450,12 +451,13 @@ mod file_io {
 
     unsafe extern "C" {
         fn close(fd: c_int) -> c_int;
+        fn read(fd: c_int, buf: *mut c_void, len: usize) -> isize;
     }
 
     // A File slot owns a descriptor: 0 is closed, +(fd+1) is readable,
     // -(fd+1) is writable. C helpers return 0 on success, 1 on I/O failure
     // (or 2 for invalid path on open). Out parameters are valid on success only.
-    fn retry<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    pub(super) fn retry<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
         loop {
             match call() {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
@@ -505,6 +507,31 @@ mod file_io {
         }
     }
 
+    #[derive(Clone, Copy)]
+    enum Input {
+        File(i64),
+        Stdin,
+    }
+
+    impl Input {
+        fn read(self, buf: &mut [u8]) -> io::Result<usize> {
+            match self {
+                Self::File(handle) if handle > 0 => {
+                    // SAFETY: the exclusive checked loan keeps the handle live.
+                    let mut file = unsafe { borrow_file(handle) };
+                    retry(|| file.read(buf))
+                }
+                Self::File(_) => Err(io::ErrorKind::InvalidInput.into()),
+                Self::Stdin => retry(|| {
+                    // Use the raw process fd, not Rust's buffered stdin: direct
+                    // reads and the explicit line cursor share one position.
+                    let n = unsafe { read(0, buf.as_mut_ptr().cast(), buf.len()) };
+                    usize::try_from(n).map_err(|_| io::Error::last_os_error())
+                }),
+            }
+        }
+    }
+
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_file_read(
         handle: i64,
@@ -515,13 +542,21 @@ mod file_io {
         if handle <= 0 {
             return 1;
         }
+        unsafe { read_into(Input::File(handle), buf, len, out) }
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __vero_stdin_read(buf: *mut u8, len: usize, out: &mut i64) -> i32 {
+        unsafe { read_into(Input::Stdin, buf, len, out) }
+    }
+
+    unsafe fn read_into(input: Input, buf: *mut u8, len: usize, out: &mut i64) -> i32 {
         if len == 0 {
             *out = 0;
             return 0;
         }
-        let mut file = unsafe { borrow_file(handle) };
         let buf = unsafe { slice::from_raw_parts_mut(buf, len) };
-        match retry(|| file.read(buf)) {
+        match input.read(buf) {
             Ok(n) => {
                 *out = n as i64;
                 0
@@ -553,9 +588,13 @@ mod file_io {
     #[unsafe(no_mangle)]
     unsafe extern "C" fn __vero_file_close(handle: &mut i64) -> i32 {
         let handle = std::mem::take(handle);
-        // Never retry close: the kernel may already have released the fd, and
-        // a retry could close a descriptor now owned by a different operation.
-        i32::from(handle != 0 && unsafe { close(fd(handle)) } != 0)
+        i32::from(handle != 0 && !unsafe { close_fd(fd(handle)) })
+    }
+
+    // Takes ownership. Never retry close: the kernel may already have released
+    // the fd, and a retry could close another operation's descriptor.
+    pub(super) unsafe fn close_fd(fd: RawFd) -> bool {
+        unsafe { close(fd) == 0 }
     }
 
     #[unsafe(no_mangle)]
@@ -563,25 +602,32 @@ mod file_io {
         let _ = unsafe { __vero_file_close(handle) };
     }
 
-    fn line_text(bytes: &[u8]) -> io::Result<&str> {
-        std::str::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidData.into())
+    #[derive(Clone, Copy)]
+    #[repr(i32)]
+    enum LineError {
+        Read = 1,
+        TooLarge = 2,
+        Argument = 3,
+    }
+
+    fn line_text(bytes: &[u8]) -> Result<&str, LineError> {
+        std::str::from_utf8(bytes).map_err(|_| LineError::Read)
     }
 
     const REFILL: usize = 4096;
 
     struct LineCursor {
-        // Borrowed descriptor, protected by the language's `from self` loan.
-        handle: i64,
+        // For files, `from self` prevents closing the borrowed descriptor.
+        input: Input,
+        limit: Result<usize, LineError>,
         bytes: Vec<u8>,
         start: usize,
         eof: bool,
     }
 
     impl LineCursor {
-        fn next_line(&mut self) -> io::Result<Option<&str>> {
-            if self.handle <= 0 {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
+        fn next_line(&mut self) -> Result<Option<&str>, LineError> {
+            let limit = self.limit?;
             let mut scan = self.start;
             loop {
                 if let Some(i) = self.bytes[scan..].iter().position(|&b| b == b'\n') {
@@ -590,6 +636,11 @@ mod file_io {
                     self.start = newline + 1;
                     let line = &self.bytes[start..newline];
                     return Ok(Some(line_text(line.strip_suffix(b"\r").unwrap_or(line))?));
+                }
+                let pending = self.bytes.len() - self.start;
+                if pending > limit {
+                    self.limit = Err(LineError::TooLarge);
+                    return Err(LineError::TooLarge);
                 }
                 if self.eof {
                     if self.start == self.bytes.len() {
@@ -608,20 +659,31 @@ mod file_io {
                     self.start = 0;
                 }
                 scan = self.bytes.len();
-                self.bytes.resize(scan + REFILL, 0);
-                let mut file = unsafe { borrow_file(self.handle) };
-                let result = retry(|| file.read(&mut self.bytes[scan..]));
+                let refill = (limit - pending).saturating_add(1).min(REFILL);
+                self.bytes.try_reserve(refill).map_err(|_| LineError::Read)?;
+                self.bytes.resize(scan + refill, 0);
+                let result = self.input.read(&mut self.bytes[scan..]);
                 self.bytes
                     .truncate(scan + result.as_ref().copied().unwrap_or(0));
-                self.eof = result? == 0;
+                self.eof = result.map_err(|_| LineError::Read)? == 0;
             }
         }
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_file_lines(handle: i64) -> *mut LineCursor {
+    unsafe extern "C" fn __vero_file_lines(handle: i64, max_bytes: i64) -> *mut LineCursor {
+        lines(Input::File(handle), max_bytes)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_stdin_lines(max_bytes: i64) -> *mut LineCursor {
+        lines(Input::Stdin, max_bytes)
+    }
+
+    fn lines(input: Input, max_bytes: i64) -> *mut LineCursor {
         Box::into_raw(Box::new(LineCursor {
-            handle,
+            input,
+            limit: usize::try_from(max_bytes).map_err(|_| LineError::Argument),
             bytes: Vec::new(),
             start: 0,
             eof: false,
@@ -644,7 +706,7 @@ mod file_io {
                 *len = -1;
                 0
             }
-            Err(_) => 1,
+            Err(error) => error as i32,
         }
     }
 

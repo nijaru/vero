@@ -21,6 +21,8 @@ mod flow;
 #[path = "body/gpu.rs"]
 mod gpu;
 pub(super) use gpu::gpu_admission;
+#[path = "body/math.rs"]
+mod math;
 #[path = "body/method.rs"]
 mod method;
 #[path = "body/numeric.rs"]
