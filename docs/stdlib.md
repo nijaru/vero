@@ -697,6 +697,8 @@ writes just the terminator. Arguments are prepared in written order and
 rendered left to right through `Display`. The first sink failure ends
 rendering and preserves earlier accepted output. `try_print` returns the
 error; `print` traps on it, terminating immediately without unwinding.
+Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
+can report `IoError.Write` rather than terminating by signal.
 
 ## `std.io`
 

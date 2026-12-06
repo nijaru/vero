@@ -58,6 +58,29 @@ fn log_aggregator_and_storage_specimens() {
 }
 
 #[test]
+fn try_print_reports_closed_stdout_instead_of_receiving_sigpipe() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+fn main() {
+    let Err(.Write) = try_print("closed pipe") else { assert(false); return }
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["build", "main.vro", "-o", "printer"]));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(root.join("printer"))
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
 fn text_bytes_and_real_args() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

@@ -20,6 +20,16 @@ static ARGS: OnceLock<Args> = OnceLock::new();
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_env_init(argc: c_int, argv: *const *const c_char) {
+    unsafe extern "C" {
+        fn signal(sig: c_int, handler: *mut c_void) -> *mut c_void;
+    }
+    // The generated C entry point does not run Rust's startup code. On
+    // macOS and Linux use SIG_IGN for SIGPIPE so write can report EPIPE.
+    const SIGPIPE: c_int = 13;
+    let sig_ign = ptr::without_provenance_mut(1);
+    if unsafe { signal(SIGPIPE, sig_ign) }.addr() == usize::MAX {
+        std::process::abort();
+    }
     let _ = ARGS.set(Args {
         count: argc.max(0) as usize,
         argv,
