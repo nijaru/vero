@@ -21,6 +21,7 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),
@@ -35,8 +36,8 @@ impl<'p> Function<'_, 'p> {
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
-            Io(_) | Arena(_) | Box(_) | List(_) | Map(..) | Pool(_) | Table(_) | Sync(_)
-            | Time(_) => {
+            Raw(_) | Io(_) | Arena(_) | Box(_) | List(_) | Map(..) | Pool(_) | Table(_)
+            | Sync(_) | Time(_) => {
                 unreachable!()
             }
             ScopeCancel => return self.scope_query(receiver, false),

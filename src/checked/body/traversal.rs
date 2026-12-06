@@ -171,6 +171,7 @@ impl Body<'_, '_> {
                 next_loop: self.next_loop,
                 next_defer: 0,
                 in_defer: self.in_defer,
+                in_unsafe: self.in_unsafe,
                 accessor: None,
                 yield_sites: BTreeMap::new(),
                 receiver_projections: BTreeSet::new(),

@@ -13,6 +13,7 @@ impl Checker<'_> {
                 name: name.into(),
                 is_pub: true,
                 is_view: false,
+                repr_c: false,
                 is_hash: false,
                 is_copy: true,
                 is_clone: true,
@@ -142,7 +143,7 @@ pub(super) fn check_suspension(program: &mut CheckedProgram) -> Result<()> {
             program,
             env: &f.generics,
             edges: vec![],
-            suspends: None,
+            suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
         };
         scan.block(&f.body);
         for (callee, span) in scan.edges {

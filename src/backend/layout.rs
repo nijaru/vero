@@ -58,6 +58,7 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
     match ty {
         Type::Void | Type::Never => Layout::new(UNIT, 0, 1),
         Type::FnPointer(_)
+        | Type::RawPtr(..)
         | Type::CaptureAddress
         | Type::FileLines
         | Type::Scope
@@ -133,7 +134,8 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
                 ),
             ])
         }
-        Type::Param(_)
+        Type::CVoid
+        | Type::Param(_)
         | Type::AssocProj { .. }
         | Type::Callable(_)
         | Type::Closure(_)

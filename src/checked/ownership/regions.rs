@@ -446,6 +446,7 @@ mod tests {
                 name: "Ledger".into(),
                 is_pub: false,
                 is_view: false,
+                repr_c: false,
                 is_hash: false,
                 is_copy: false,
                 is_clone: false,

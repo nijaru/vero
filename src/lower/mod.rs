@@ -10,9 +10,9 @@ use crate::checked::{
     CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
     CheckedField, CheckedFunction, CheckedLocal, CheckedLoopHead, CheckedParam, CheckedPattern,
     CheckedPatternKind, CheckedPlace, CheckedProgram, CheckedStmt, CheckedStruct, CheckedTest,
-    CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, GenericParams, LoanProjection, LocalId,
-    LoopId, OriginSet, ParamIntent, PoolKind, Projection, StructId, TraitId, Type, VariantId,
-    VariantPayload,
+    CheckedVariant, Constant, EnumId, Exit, ExprId, FnId, FunctionBoundary, GenericParams,
+    LoanProjection, LocalId, LoopId, OriginSet, ParamIntent, PoolKind, Projection, StructId,
+    TraitId, Type, VariantId, VariantPayload,
 };
 use crate::diag::{DiagClass, Diagnostic, FileId, Result, Span};
 use std::collections::BTreeMap;
@@ -86,15 +86,16 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
     // Seed roots: entry point, all tests, and public non-generic library functions.
     if let Some(entry) = program.entry {
         spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
-    } else {
-        for (i, f) in program.functions.iter().enumerate() {
-            if !f.is_builtin
+    }
+    for (i, f) in program.functions.iter().enumerate() {
+        if f.boundary == FunctionBoundary::CExport
+            || (program.entry.is_none()
+                && !f.is_builtin
                 && f.generics.params.is_empty()
                 && f.is_pub
-                && f.params.iter().all(|p| !matches!(p.ty, Type::Callable(_)))
-            {
-                spec.request_fn(FnId(i), Vec::new());
-            }
+                && f.params.iter().all(|p| !matches!(p.ty, Type::Callable(_))))
+        {
+            spec.request_fn(FnId(i), Vec::new());
         }
     }
 
@@ -160,7 +161,8 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::Option(elem)
             | Type::Pool(_, elem)
             | Type::Sync(_, elem)
-            | Type::TaskHandle(elem) => pending.push(elem),
+            | Type::TaskHandle(elem)
+            | Type::RawPtr(_, elem) => pending.push(elem),
             Type::Dyn(interface) => pending.extend(interface.types()),
             Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
@@ -253,6 +255,10 @@ impl Specializer<'_> {
                     })
                     .collect(),
             ),
+            // An address has no stored pointee. In particular, a pointer must
+            // not instantiate a potentially unbounded chain of nominal layouts.
+            Type::RawPtr(m, _) => Type::RawPtr(*m, Box::new(Type::CVoid)),
+            Type::CVoid => Type::CVoid,
             Type::FnPointer(signature) => {
                 Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
             }
@@ -331,6 +337,7 @@ impl Specializer<'_> {
             name: s.name.clone(),
             is_pub: s.is_pub,
             is_view: s.is_view,
+            repr_c: s.repr_c,
             is_copy: s.is_copy,
             is_clone: s.is_clone,
             is_equal: s.is_equal,
@@ -589,6 +596,7 @@ impl Specializer<'_> {
             from_params: f.from_params.clone(),
             locals,
             body,
+            boundary: f.boundary,
             may_suspend: f.may_suspend,
             once_captures: f.once_captures.clone(),
             span: f.span,
@@ -1019,6 +1027,12 @@ impl Specializer<'_> {
                             };
                             BuiltinOp::Map(*op, dispatch)
                         }
+                        crate::checked::BuiltinOp::Raw(crate::checked::RawOp::Offset(elem)) => {
+                            let concrete = self.concrete(elem, src_subst);
+                            crate::checked::BuiltinOp::Raw(crate::checked::RawOp::Offset(
+                                self.mono_type(&concrete),
+                            ))
+                        }
                         crate::checked::BuiltinOp::Convert { target, fallible } => {
                             let c = self.concrete(target, src_subst);
                             crate::checked::BuiltinOp::Convert {
@@ -1331,6 +1345,7 @@ impl Specializer<'_> {
             | Type::U16
             | Type::U32
             | Type::U64
+            | Type::RawPtr(..)
             | Type::Str => self.synth_node(
                 Type::Bool,
                 CheckedExprKind::Binary(BinaryOp::Eq, Box::new(lhs), Box::new(rhs)),
@@ -1423,6 +1438,7 @@ impl Specializer<'_> {
                 cleanup: Vec::new(),
                 exit: Some(Exit::Return),
             },
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures: Vec::new(),
             span,
@@ -1445,6 +1461,7 @@ impl Specializer<'_> {
             | Type::U32
             | Type::U64
             | Type::Str
+            | Type::RawPtr(..)
             | Type::Pool(PoolKind::Id, _) => {
                 let a = self.synth_local_place(LocalId(0), mono_ty.clone());
                 let b = self.synth_local_place(LocalId(1), mono_ty.clone());
@@ -1940,6 +1957,7 @@ impl Specializer<'_> {
                 cleanup: Vec::new(),
                 exit: Some(Exit::Return),
             },
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures: Vec::new(),
             span,
@@ -1961,6 +1979,7 @@ impl Specializer<'_> {
             | Type::U16
             | Type::U32
             | Type::U64
+            | Type::RawPtr(..)
             | Type::Str => {
                 let a1 = self.synth_local_place(LocalId(0), mono_ty.clone());
                 let b1 = self.synth_local_place(LocalId(1), mono_ty.clone());
@@ -2297,6 +2316,7 @@ impl Specializer<'_> {
             | Type::U64
             | Type::F32
             | Type::F64
+            | Type::RawPtr(..)
             | Type::Str
             | Type::Span(_)
             | Type::NumericError
@@ -2364,6 +2384,7 @@ impl Specializer<'_> {
                 cleanup: Vec::new(),
                 exit: Some(Exit::Return),
             },
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures: Vec::new(),
             span,

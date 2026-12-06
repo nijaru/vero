@@ -1130,6 +1130,7 @@ impl<'a> Builder<'a> {
                                             | BuiltinOp::Slice { .. }
                                             | BuiltinOp::SplitAt
                                             | BuiltinOp::AsBytes
+                                            | BuiltinOp::Raw(RawOp::FromRawParts)
                                             | BuiltinOp::Get
                                             | BuiltinOp::Table(
                                                 TableOp::Span | TableOp::MutSpan | TableOp::SplitAt
@@ -1160,19 +1161,38 @@ impl<'a> Builder<'a> {
                 }
                 self.cleanup.pop();
                 self.emit(Event::Use(all));
-                self.mutate_arguments(
-                    args,
-                    match target {
-                        CallTarget::Function(id, _) => Some(*id),
-                        _ => None,
-                    },
-                );
+                // Raw intrinsics may borrow a descriptor or an owner, but do
+                // not write back through those checked borrows.
+                if !matches!(target, CallTarget::Builtin(BuiltinOp::Raw(_))) {
+                    self.mutate_arguments(
+                        args,
+                        match target {
+                            CallTarget::Function(id, _) => Some(*id),
+                            _ => None,
+                        },
+                    );
+                }
                 if matches!(
                     target,
                     CallTarget::Builtin(BuiltinOp::SplitAt | BuiltinOp::Table(TableOp::SplitAt))
                 ) && let Some((source, _)) = deps.first().cloned()
                 {
                     self.emit(Event::Split { out, source, id });
+                } else if matches!(
+                    target,
+                    CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromStaticRawParts))
+                ) {
+                    self.emit(Event::Value {
+                        out,
+                        inputs: vec![],
+                        fixed: [Dependency {
+                            origin: BackingOrigin::Known(Origin::Static),
+                            loan: None,
+                            component: vec![],
+                            role: DependencyRole::Provenance,
+                        }]
+                        .into(),
+                    });
                 } else {
                     self.emit(Event::CallResult {
                         out,

@@ -190,6 +190,13 @@ impl Function<'_, '_> {
                 self.debug_items(out, &ptr, &len, elem);
             }
             Type::Range(_) => unreachable!("range does not implement Debug"),
+            Type::RawPtr(..) => {
+                self.append(out, "ptr(");
+                let address = self.cast("ptrtoint", value, "i64");
+                let unsigned = self.int("i32", 0);
+                self.call("__vero_debug_u64", &[out.clone(), address, unsigned], UNIT);
+                self.append(out, ")");
+            }
             _ => {
                 let signed = numeric::signed(ty);
                 let value = self.extend(value, "i64", signed);

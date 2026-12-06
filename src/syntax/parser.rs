@@ -1188,6 +1188,10 @@ impl<'a> Parser<'a> {
                                 self.bump();
                                 digits.clone()
                             }
+                            Kind::Keyword("read") => {
+                                self.bump();
+                                "read".into()
+                            }
                             _ => self.name()?,
                         };
                         ExprKind::Field(Box::new(left), name)

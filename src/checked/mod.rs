@@ -9,8 +9,8 @@ pub mod types;
 
 pub use check::{DynTrait, check_package};
 pub use types::{
-    CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams, Origin, OriginSet,
-    ParamIntent, TraitRef, Type,
+    CallableAbi, CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams,
+    Origin, OriginSet, ParamIntent, TraitRef, Type,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -123,6 +123,10 @@ pub struct CheckedModule {
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
     File,
+    RawPtr(bool),
+    RawSpan(bool),
+    CVoid,
+    CInteger(CInteger),
     Arena,
     ArenaVal,
     List,
@@ -145,6 +149,7 @@ pub struct CheckedStruct {
     pub name: String,
     pub is_pub: bool,
     pub is_view: bool,
+    pub repr_c: bool,
     pub is_hash: bool,
     pub is_copy: bool,
     pub is_clone: bool,
@@ -294,6 +299,25 @@ pub struct CheckedOpaque {
     pub span: Span,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum FunctionBoundary {
+    #[default]
+    Safe,
+    Unsafe,
+    CImport,
+    CExport,
+}
+
+impl FunctionBoundary {
+    pub fn abi(self) -> CallableAbi {
+        match self {
+            Self::Safe => CallableAbi::Native,
+            Self::Unsafe => CallableAbi::Unsafe,
+            Self::CImport | Self::CExport => CallableAbi::C,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CheckedFunction {
     pub name: String,
@@ -312,6 +336,7 @@ pub struct CheckedFunction {
     pub from_params: Vec<usize>,
     pub locals: Vec<CheckedLocal>,
     pub body: CheckedBlock,
+    pub boundary: FunctionBoundary,
     pub may_suspend: bool,
     /// Captures consumed by a once invocation even when the body only reads or mutates them.
     pub once_captures: Vec<LocalId>,
@@ -812,8 +837,33 @@ pub enum TimeOp {
     SleepUntil,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum CInteger {
+    Char,
+    Int,
+    UInt,
+    Long,
+    ULong,
+    Size,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RawOp {
+    Null,
+    IsNull,
+    Cast,
+    SpanAddress,
+    Read,
+    WriteInit,
+    WriteReplace,
+    Offset(Type),
+    FromRawParts,
+    FromStaticRawParts,
+}
+
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Raw(RawOp),
     Box(BoxOp),
     Io(IoOp),
     Arena(ArenaOp),

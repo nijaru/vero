@@ -60,6 +60,8 @@ pub enum Type {
     SliceError,
     Callable(Box<CallableSignature>),
     FnPointer(Box<CallableSignature>),
+    RawPtr(bool, Box<Type>),
+    CVoid,
     Closure(Box<ClosureShape>),
     /// A compiler-internal address, used for captures and intrinsic projections.
     CaptureAddress,
@@ -80,8 +82,27 @@ pub enum CallableMode {
     Once,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub enum CallableAbi {
+    #[default]
+    Native,
+    Unsafe,
+    C,
+}
+
+impl CallableAbi {
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Native => "fn",
+            Self::Unsafe => "unsafe fn",
+            Self::C => "extern \"C\" fn",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct CallableSignature {
+    pub abi: CallableAbi,
     pub owned: bool,
     pub mode: CallableMode,
     pub params: Vec<(ParamIntent, Type)>,
@@ -91,6 +112,7 @@ pub struct CallableSignature {
 impl CallableSignature {
     pub fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
         Self {
+            abi: self.abi,
             owned: self.owned,
             mode: self.mode,
             params: self
@@ -103,7 +125,8 @@ impl CallableSignature {
     }
 
     pub fn accepts(&self, source: &Self) -> bool {
-        (!self.owned || source.owned)
+        self.abi == source.abi
+            && (!self.owned || source.owned)
             && source.mode <= self.mode
             && self.params == source.params
             && self.result == source.result
@@ -251,6 +274,7 @@ impl Type {
                 len: *len,
             },
             Self::Span(elem) => Self::Span(Box::new(map(elem))),
+            Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(map(elem))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
@@ -304,6 +328,7 @@ impl Type {
                 len: *len,
             },
             Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
+            Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
@@ -362,6 +387,7 @@ impl Type {
                 len: *len,
             },
             Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
+            Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.shift_params(offset))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
@@ -447,7 +473,8 @@ impl Type {
             | Self::Table(_, elem)
             | Self::Pool(_, elem)
             | Self::Sync(_, elem)
-            | Self::TaskHandle(elem) => elem.contains_param(idx),
+            | Self::TaskHandle(elem)
+            | Self::RawPtr(_, elem) => elem.contains_param(idx),
             Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
@@ -480,7 +507,8 @@ impl Type {
             | Self::Table(_, elem)
             | Self::Pool(_, elem)
             | Self::Sync(_, elem)
-            | Self::TaskHandle(elem) => elem.has_generic(),
+            | Self::TaskHandle(elem)
+            | Self::RawPtr(_, elem) => elem.has_generic(),
             Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
@@ -519,6 +547,7 @@ impl Type {
             Self::Option(elem) => {
                 Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
+            Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(normalize(elem))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(normalize(elem))),
             Self::List(elem) => Self::List(Box::new(normalize(elem))),
             Self::Box(_) | Self::Dyn(_) => self.map_children(normalize),
@@ -783,7 +812,7 @@ impl Type {
             }
             Self::Callable(sig) | Self::FnPointer(sig) => {
                 let mode = if matches!(self, Self::FnPointer(_)) {
-                    "fn"
+                    sig.abi.prefix()
                 } else {
                     match sig.mode {
                         CallableMode::Serial => "",
@@ -818,6 +847,10 @@ impl Type {
                 name(&Self::Callable(Box::new(shape.signature.clone())))
             ),
             Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
+            Self::RawPtr(m, elem) => {
+                format!("{}[{}]", if *m { "MutPtr" } else { "Ptr" }, name(elem))
+            }
+            Self::CVoid => "CVoid".into(),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
             Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
@@ -1131,6 +1164,21 @@ fn implements_trait_depth(
     }
     if matches!(ty, Type::FnPointer(_)) {
         return target.trait_id == b.copy_trait && target.args.is_empty();
+    }
+    if matches!(ty, Type::RawPtr(..)) {
+        return target.args.is_empty()
+            && [
+                b.copy_trait,
+                b.clone_trait,
+                b.equal_trait,
+                b.order_trait,
+                b.hash_trait,
+                b.debug_trait,
+            ]
+            .contains(&target.trait_id);
+    }
+    if ty == Type::CVoid {
+        return false;
     }
     if stable_traversal(program, &ty, target.trait_id).as_ref() == Some(&target) {
         return true;
@@ -1635,7 +1683,7 @@ fn check_impl_bounds(
 /// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
 pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
     match (pattern, target) {
-        (Type::Param(_), Type::Dyn(_)) => false,
+        (Type::Param(_), Type::Dyn(_) | Type::CVoid) => false,
         (Type::Param(idx), target) => {
             if *idx >= bindings.len() {
                 return pattern == target;
@@ -1668,6 +1716,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
                 err: err_b,
             },
         ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
+        (Type::RawPtr(ma, a), Type::RawPtr(mb, b)) => ma == mb && unify_pattern(a, b, bindings),
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
         (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_pattern(a, b, bindings),
@@ -1771,7 +1820,8 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::Table(_, elem)
         | Type::Pool(_, elem)
         | Type::Sync(_, elem)
-        | Type::TaskHandle(elem) => occurs(var, &elem, env),
+        | Type::TaskHandle(elem)
+        | Type::RawPtr(_, elem) => occurs(var, &elem, env),
         Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
@@ -1791,6 +1841,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         return true;
     }
     match (a, b) {
+        (Type::Param(_), Type::CVoid) | (Type::CVoid, Type::Param(_)) => false,
         (Type::Param(i), other) if i < env.len() => {
             if occurs(i, &other, env) {
                 return false;
@@ -1818,6 +1869,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {
             unify_two(&oa, &ob, env) && unify_two(&ea, &eb, env)
         }
+        (Type::RawPtr(ma, a), Type::RawPtr(mb, b)) => ma == mb && unify_two(&a, &b, env),
         (Type::Table(ka, a), Type::Table(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Pool(ka, a), Type::Pool(kb, b)) => ka == kb && unify_two(&a, &b, env),
         (Type::Sync(ka, a), Type::Sync(kb, b)) => ka == kb && unify_two(&a, &b, env),

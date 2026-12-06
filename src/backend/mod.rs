@@ -173,10 +173,22 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
     })
 }
 
-/// Build in the caller's private staging directory; installation is its owner.
+#[cfg(test)]
 fn compile_mlir(
     runtime: &Runtime,
     mlir: &str,
+    libraries: &[String],
+    directory: &Path,
+    library: bool,
+) -> Result<PathBuf, String> {
+    compile_with_ffi(runtime, mlir, "", libraries, directory, library)
+}
+
+/// Build in the caller's private staging directory; installation is its owner.
+fn compile_with_ffi(
+    runtime: &Runtime,
+    mlir: &str,
+    foreign_adapters: &str,
     libraries: &[String],
     directory: &Path,
     library: bool,
@@ -213,6 +225,31 @@ fn compile_mlir(
             .arg(&translated),
         "MLIR LLVM translator",
     )?;
+    let adapters = if foreign_adapters.is_empty() {
+        None
+    } else {
+        let source = directory.join("ffi.c");
+        let object = directory.join("ffi.o");
+        write(&source, foreign_adapters)?;
+        execute(
+            tools
+                .command("clang")
+                .args([
+                    "-std=c11",
+                    "-O2",
+                    "-fno-builtin",
+                    "-fvisibility=hidden",
+                    "-c",
+                    "-target",
+                ])
+                .arg(&runtime.triple)
+                .arg(&source)
+                .arg("-o")
+                .arg(&object),
+            "C ABI adapter compiler",
+        )?;
+        Some(object)
+    };
     if library {
         let object = directory.join("program.o");
         execute(
@@ -234,7 +271,8 @@ fn compile_mlir(
                 .command("llvm-ar")
                 .arg("rcs")
                 .arg(&archive)
-                .arg(&object),
+                .arg(&object)
+                .args(adapters),
             "native archiver",
         )?;
         return Ok(archive);
@@ -264,6 +302,7 @@ fn compile_mlir(
             .arg("-target")
             .arg(&runtime.triple)
             .arg(&optimized)
+            .args(adapters)
             .arg(&runtime_archive)
             .args(runtime.native_libraries.split_ascii_whitespace())
             .args(libraries.iter().map(|name| format!("-l{name}")))
@@ -421,14 +460,22 @@ fn native(
         mlir::Entry::Library => mlir::Entry::Library,
         mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
     };
-    let text = mlir::lower(
+    let (text, foreign_adapters) = mlir::lower_with_ffi(
         &mono,
         sources,
         mono_entry,
         runtime.triple(),
         runtime.data_layout(),
     )?;
-    compile_mlir(&runtime, &text, libraries, directory, library).map_err(native_error)
+    compile_with_ffi(
+        &runtime,
+        &text,
+        &foreign_adapters,
+        libraries,
+        directory,
+        library,
+    )
+    .map_err(native_error)
 }
 
 pub fn emit_mlir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {

@@ -360,6 +360,7 @@ impl Checker<'_> {
             f.return_ty.clone(),
             f.result_header_err.clone(),
             None,
+            false,
             decl.body.as_ref().unwrap(),
         )
         .unwrap_or_else(|err| panic!("invalid builtin {}: {err:?}", f.name));
@@ -494,6 +495,7 @@ fn io_function(
         from_params: vec![],
         locals: vec![],
         body: empty_block(span),
+        boundary: FunctionBoundary::Safe,
         may_suspend: false,
         once_captures: vec![],
         span,

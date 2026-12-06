@@ -140,6 +140,7 @@ impl Checker<'_> {
                 cleanup: vec![],
                 exit: Some(Exit::Return),
             },
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures: vec![],
             span,

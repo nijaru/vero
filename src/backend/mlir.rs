@@ -5,6 +5,7 @@ mod builtins;
 mod debug;
 mod drop;
 mod erasure;
+mod ffi;
 mod hash;
 mod io;
 mod list;
@@ -45,6 +46,16 @@ pub(super) fn lower(
     triple: &str,
     data_layout: &str,
 ) -> Result<String> {
+    lower_with_ffi(native, sources, entry, triple, data_layout).map(|(mlir, _)| mlir)
+}
+
+pub(super) fn lower_with_ffi(
+    native: &NativeProgram,
+    sources: &SourceMap,
+    entry: Entry<'_>,
+    triple: &str,
+    data_layout: &str,
+) -> Result<(String, String)> {
     let program = &native.checked;
     let mut module = Module {
         program,
@@ -68,8 +79,15 @@ pub(super) fn lower(
         time_runtime: false,
         uses_pool_identity: false,
         io_runtime: false,
+        ffi: ffi::Foreign::default(),
     };
     for (index, function) in program.functions.iter().enumerate() {
+        use crate::checked::FunctionBoundary;
+        match function.boundary {
+            FunctionBoundary::CImport => continue,
+            FunctionBoundary::CExport => module.export_c(FnId(index)),
+            _ => {}
+        }
         if function.accessor.is_some() {
             continue; // Activated inline at a checked projection site, never called by ABI.
         }
@@ -175,9 +193,12 @@ pub(super) fn lower(
         }
         writeln!(text, "\") : !llvm.array<{} x i8>", bytes.len()).unwrap();
     }
+    for declaration in module.ffi.declarations.values() {
+        text.push_str(declaration);
+    }
     text.push_str(&module.functions);
     text.push_str("}\n");
-    Ok(text)
+    Ok((text, module.ffi.c_source()))
 }
 
 struct Module<'p> {
@@ -202,6 +223,7 @@ struct Module<'p> {
     time_runtime: bool,
     uses_pool_identity: bool,
     io_runtime: bool,
+    ffi: ffi::Foreign,
 }
 
 #[derive(Clone)]
@@ -851,6 +873,9 @@ impl<'m, 'p> Function<'m, 'p> {
         expected: &Type,
     ) -> Option<Value> {
         let callee = &self.module.program.functions[id.0];
+        if callee.boundary.abi() == crate::checked::CallableAbi::C {
+            return self.c_function_call(id, args);
+        }
         let (args, owners) = self.prepare_arguments(&callee.params, args)?;
         for owner in owners {
             self.relinquish(owner);
@@ -916,6 +941,9 @@ impl<'m, 'p> Function<'m, 'p> {
             result
         } else {
             let pointer = self.expr(callee)?;
+            if signature.abi == crate::checked::CallableAbi::C {
+                return self.c_pointer_call(pointer, signature, args);
+            }
             let params: Vec<_> = signature
                 .params
                 .iter()
@@ -1451,10 +1479,7 @@ impl<'p> Function<'_, 'p> {
             Expr::Call(target @ CallTarget::Callable { .. }, args) => {
                 return self.callable_call(target, args);
             }
-            Expr::FunctionAddress(id, _) => self.value(
-                "!llvm.ptr",
-                format_args!("llvm.mlir.addressof @vero_fn_{} : !llvm.ptr", id.0),
-            ),
+            Expr::FunctionAddress(id, _) => self.function_address(*id),
             Expr::Closure(captures) => {
                 let mut env = self.zero(&ir);
                 let mut owners = Vec::new();

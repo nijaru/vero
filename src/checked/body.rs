@@ -1,5 +1,7 @@
 #[path = "check/erasure.rs"]
 pub(super) mod erasure;
+#[path = "check/ffi/body.rs"]
+mod ffi;
 #[path = "check/scope.rs"]
 pub(super) mod scope;
 #[path = "body/table.rs"]
@@ -25,6 +27,7 @@ pub(super) fn check(
     ret: Type,
     err: Option<Type>,
     accessor: Option<(FnId, CheckedAccessor)>,
+    in_unsafe: bool,
     source: &ast::Block,
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
     let mut body = Body {
@@ -47,6 +50,7 @@ pub(super) fn check(
         next_loop: 0,
         next_defer: 0,
         in_defer: false,
+        in_unsafe,
         accessor,
         yield_sites: BTreeMap::new(),
         receiver_projections: BTreeSet::new(),
@@ -234,6 +238,7 @@ struct Body<'a, 'h> {
     next_loop: usize,
     next_defer: usize,
     in_defer: bool,
+    in_unsafe: bool,
     accessor: Option<(FnId, CheckedAccessor)>,
     yield_sites: BTreeMap<ExprId, Span>,
     receiver_projections: BTreeSet<LocalId>,
@@ -1087,6 +1092,7 @@ impl Body<'_, '_> {
                 }
                 (*ok, C::Catch(Box::new(value), Box::new(handler)))
             }
+            E::Unsafe(b) => self.unsafe_block(b, expected)?,
             E::Block(b) => {
                 let b = self.block(b, expected, true)?;
                 (b.ty.clone(), C::Block(b))
@@ -1841,10 +1847,17 @@ fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
 }
 
 impl Body<'_, '_> {
-    fn resolve_explicit_type_args(&mut self, args: &[ast::TypeArgument]) -> Result<Vec<Type>> {
+    fn resolve_explicit_type_args(
+        &mut self,
+        args: &[ast::TypeArgument],
+        pointee: bool,
+    ) -> Result<Vec<Type>> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
             match arg {
+                ast::TypeArgument::Type(ty) if pointee => {
+                    out.push(self.checker.raw_pointee(ty, &mut self.env)?)
+                }
                 ast::TypeArgument::Type(ty) => out.push(self.ty(ty)?),
                 _ => {
                     return Err(invalid(
@@ -1861,11 +1874,15 @@ impl Body<'_, '_> {
         Ok(out)
     }
 
-    fn resolve_expr_type_args(&mut self, args: &[ast::Expr]) -> Result<Vec<Type>> {
+    fn resolve_expr_type_args(&mut self, args: &[ast::Expr], pointee: bool) -> Result<Vec<Type>> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
             let ast_ty = expr_to_ast_type(arg)?;
-            out.push(self.ty(&ast_ty)?);
+            out.push(if pointee {
+                self.checker.raw_pointee(&ast_ty, &mut self.env)?
+            } else {
+                self.ty(&ast_ty)?
+            });
         }
         Ok(out)
     }
@@ -1902,24 +1919,25 @@ impl Body<'_, '_> {
                     | Declaration::Table(_)
                     | Declaration::Pool(_)
                     | Declaration::Sync(_)
+                    | Declaration::RawPtr(_)
+                    | Declaration::RawSpan(_)
+                    | Declaration::CInteger(_)
             )
         };
         match &expr.kind {
             E::Specialize(inner, raw_args) => {
                 if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
-                    let mut args = Vec::with_capacity(raw_args.len());
-                    for a in raw_args {
-                        match a {
-                            ast::TypeArgument::Type(ty) => args.push(self.ty(ty)?),
-                            _ => return Err(invalid(expr.span, "expected a type argument")),
-                        }
-                    }
+                    let args = self.resolve_explicit_type_args(
+                        raw_args,
+                        matches!(decl, Declaration::RawPtr(_)),
+                    )?;
                     return Ok(Some((decl, Some(args))));
                 }
             }
             E::Index(inner, raw_args) => {
                 if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
-                    let args = self.resolve_expr_type_args(raw_args)?;
+                    let args = self
+                        .resolve_expr_type_args(raw_args, matches!(decl, Declaration::RawPtr(_)))?;
                     return Ok(Some((decl, Some(args))));
                 }
             }
@@ -2002,7 +2020,7 @@ impl Body<'_, '_> {
                     "function value would erase a return backing dependency",
                 ));
             }
-            let signature = function_value_signature(f);
+            let signature = super::ffi::function_signature(f);
             let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
                 (
                     Type::Closure(Box::new(ClosureShape {
@@ -2397,6 +2415,7 @@ impl Body<'_, '_> {
         let signature = self
             .callable_signature(&callee.ty)
             .ok_or_else(|| invalid(callee.span, "value is not callable"))?;
+        self.require_callable_unsafe(signature.abi, span)?;
         if args.len() != signature.params.len() {
             return Err(invalid(span, "incorrect number of callable arguments"));
         }
@@ -2484,6 +2503,7 @@ impl Body<'_, '_> {
             next_loop: 0,
             next_defer: 0,
             in_defer: false,
+            in_unsafe: self.in_unsafe,
             accessor: None,
             yield_sites: BTreeMap::new(),
             receiver_projections: BTreeSet::new(),
@@ -2582,6 +2602,7 @@ impl Body<'_, '_> {
             ));
         }
         let signature = CallableSignature {
+            abi: CallableAbi::Native,
             owned,
             mode,
             params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
@@ -2785,6 +2806,7 @@ impl Body<'_, '_> {
             from_params: returned.into_iter().collect(),
             locals: std::mem::take(&mut child.locals),
             body,
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures,
             span: body_span,
@@ -2836,7 +2858,7 @@ impl Body<'_, '_> {
         if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
             || matches!(
                 callee.kind,
-                E::Group(_) | E::Closure { .. } | E::Call(..) | E::Block(_)
+                E::Group(_) | E::Closure { .. } | E::Call(..) | E::Block(_) | E::Unsafe(_)
             )
         {
             let callee = self.expr(callee, None)?;
@@ -2845,7 +2867,7 @@ impl Body<'_, '_> {
         // Peel off optional explicit specialization on the callee: `f[int](x)` or `x.m[int](y)`
         let (inner_callee, explicit_fn_args) = match &callee.kind {
             E::Specialize(inner, raw_args) => {
-                let types = self.resolve_explicit_type_args(raw_args)?;
+                let types = self.resolve_explicit_type_args(raw_args, ffi::is_cast(inner))?;
                 (inner.as_ref(), Some(types))
             }
             E::Index(inner, raw_args) => {
@@ -2855,7 +2877,7 @@ impl Body<'_, '_> {
                     _ => self.lookup_decl(inner)?.is_some(),
                 };
                 if is_type_spec {
-                    let types = self.resolve_expr_type_args(raw_args)?;
+                    let types = self.resolve_expr_type_args(raw_args, ffi::is_cast(inner))?;
                     (inner.as_ref(), Some(types))
                 } else {
                     (callee, None)
@@ -2875,6 +2897,7 @@ impl Body<'_, '_> {
         };
         let (ty, kind) = match declaration {
             Some(decl) => {
+                ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
                 let Declaration::Function(id) = decl else {
                     return Err(invalid(callee.span, "declaration is not a function"));
                 };
@@ -2895,6 +2918,7 @@ impl Body<'_, '_> {
                 match &inner_callee.kind {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
+                            ffi::reject_void_argument(explicit_fn_args.as_deref(), span)?;
                             match decl {
                                 Declaration::Trait(trait_id) => {
                                     // Qualified trait method call: `Trait.method(x, ...)`
@@ -2922,6 +2946,17 @@ impl Body<'_, '_> {
                                         format!("{} has no such associated function", kind.name()),
                                     ));
                                 }
+                                Declaration::RawPtr(_)
+                                | Declaration::RawSpan(_)
+                                | Declaration::CInteger(_) => self.ffi_associated(
+                                    decl,
+                                    head_type_args,
+                                    name,
+                                    explicit_fn_args.as_deref(),
+                                    args,
+                                    expected,
+                                    span,
+                                )?,
                                 Declaration::Struct(_)
                                 | Declaration::Enum(_)
                                 | Declaration::Map
@@ -3053,6 +3088,21 @@ impl Body<'_, '_> {
                                 span,
                             )? {
                                 res
+                            } else if let Some(res) = self.raw_method(
+                                &base,
+                                name,
+                                explicit_fn_args.as_deref(),
+                                args,
+                                expected,
+                                span,
+                            )? {
+                                res
+                            } else if let Ok((index, ty @ Type::FnPointer(_))) =
+                                self.field(&base.ty, name, span)
+                            {
+                                let callee =
+                                    self.project(base, Projection::Field(index), ty, span, None)?;
+                                return self.invoke(callee, args, expected, span);
                             } else if let Some(res) =
                                 self.try_builtin_method(&base, name, &positional()?, span)?
                             {
@@ -3709,6 +3759,7 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
+        self.require_callable_unsafe(self.program().functions[id.0].boundary.abi(), span)?;
         if self.program().functions[id.0].accessor.is_some() {
             return Err(invalid(
                 span,
@@ -3976,7 +4027,7 @@ impl Body<'_, '_> {
                 _ => {
                     let hint = match self.lookup_decl(inner)? {
                         Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(
-                            function_value_signature(&self.program().functions[id.0]),
+                            super::ffi::function_signature(&self.program().functions[id.0]),
                         ))),
                         _ => None,
                     };
@@ -4432,15 +4483,6 @@ impl Body<'_, '_> {
     }
 }
 
-fn function_value_signature(f: &CheckedFunction) -> CallableSignature {
-    CallableSignature {
-        owned: false,
-        mode: CallableMode::Serial,
-        params: f.params.iter().map(|p| (p.intent, p.ty.clone())).collect(),
-        result: f.call_type(),
-    }
-}
-
 fn callable_signature(ty: &Type) -> Option<&CallableSignature> {
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => Some(sig),
@@ -4460,6 +4502,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => {
             let signature = Box::new(CallableSignature {
+                abi: sig.abi,
                 owned: sig.owned,
                 mode: sig.mode,
                 params: sig
@@ -4480,6 +4523,7 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
             elem: Box::new(partial_subst(elem, solved)?),
             len: *len,
         }),
+        Type::RawPtr(m, elem) => Some(Type::RawPtr(*m, Box::new(partial_subst(elem, solved)?))),
         Type::Span(elem) => Some(Type::Span(Box::new(partial_subst(elem, solved)?))),
         Type::MutSpan(elem) => Some(Type::MutSpan(Box::new(partial_subst(elem, solved)?))),
         Type::Table(kind, row) => Some(Type::Table(*kind, Box::new(partial_subst(row, solved)?))),

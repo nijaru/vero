@@ -63,6 +63,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         pending_maps: Vec::new(),
         pending_dyn: Vec::new(),
         pending_tables: Vec::new(),
+        pending_c_signatures: Some(Vec::new()),
     };
     checker.register_builtins();
     checker.register_io();
@@ -89,6 +90,10 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         name,
                         is_pub,
                         is_view: *view,
+                        repr_c: decl
+                            .attributes
+                            .iter()
+                            .any(|a| matches!(a, ast::Attribute::ReprC)),
                         is_hash: derives(decl, "Hash"),
                         is_copy: derives(decl, "Copy"),
                         is_clone: derives(decl, "Clone"),
@@ -428,6 +433,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
 
     // Pass 3: Validate nominal layouts & views, evaluate constants.
     checker.validate_nominal_layouts()?;
+    for (signature, span) in checker.pending_c_signatures.take().unwrap() {
+        ffi::validate_signature(&checker.checked, &signature, span)?;
+    }
     for &id in checker.pending_consts.clone().keys() {
         let (ty, value) = checker.constant(id)?;
         let decl = hir.declaration(id);
@@ -820,7 +828,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 .and_then(|id| declarations.get(id))
         {
             let f = &checker.checked.functions[id.0];
-            if !f.generics.params.is_empty()
+            if f.boundary != FunctionBoundary::Safe
+                || !f.generics.params.is_empty()
                 || !f.params.is_empty()
                 || !matches!(f.return_ty, Type::Void | Type::I64)
             {
@@ -835,12 +844,15 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    ffi::validate_symbols(&checker.checked)?;
     checker.check_search_defaults()?;
     for pending in functions {
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
+        let Some(source) = &f.body else { continue };
         let signature = &checker.checked.functions[pending.id.0];
+        let in_unsafe = signature.boundary == FunctionBoundary::Unsafe;
         let generics = signature.generics.clone();
         let params = signature.params.clone();
         let from = signature.from_params.clone();
@@ -863,7 +875,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             ret,
             err,
             accessor,
-            f.body.as_ref().unwrap(),
+            in_unsafe,
+            source,
         )?;
         checker.checked.functions[pending.id.0].locals = locals;
         checker.checked.functions[pending.id.0].body = body;
@@ -892,6 +905,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             ret,
             err,
             None,
+            false,
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[default.id.0].locals = locals;
@@ -917,6 +931,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             ret,
             err.clone(),
             None,
+            false,
             body,
         )?;
         let module = &hir.files[&id.file].module;
@@ -1061,12 +1076,14 @@ pub(super) struct Checker<'a> {
     pub(super) next_expr: usize,
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
+    pending_c_signatures: Option<Vec<(CallableSignature, Span)>>,
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
 }
 mod arena;
 mod container;
+mod ffi;
 mod io;
 mod list;
 mod map;
@@ -1461,6 +1478,7 @@ impl Checker<'_> {
                             intent: ParamIntent::Read,
                             regions: Vec::new(),
                             ty: Type::Callable(Box::new(CallableSignature {
+                                abi: CallableAbi::Native,
                                 owned: false,
                                 mode: CallableMode::Serial,
                                 params: vec![(item, Type::Param(1))],
@@ -1724,6 +1742,7 @@ impl Checker<'_> {
                 cleanup: Vec::new(),
                 exit: Some(Exit::ReturnOk),
             },
+            boundary: FunctionBoundary::Safe,
             may_suspend: false,
             once_captures: Vec::new(),
             span,
@@ -1749,7 +1768,10 @@ impl Checker<'_> {
             ["mem", "AllocationError"] | ["AllocationError"] => {
                 Some(Declaration::Enum(b.allocation_error_enum))
             }
-            ["mem", name] => pool::pool_declaration(name, b),
+            ["ffi", name] => ffi::ffi_declaration(name),
+            ["mem", name] => {
+                ffi::pointer_declaration(name).or_else(|| pool::pool_declaration(name, b))
+            }
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
             ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
             ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
@@ -1783,6 +1805,8 @@ impl Checker<'_> {
         }
         let b = self.checked.builtins;
         match name {
+            "Span" => Some(Declaration::RawSpan(false)),
+            "MutSpan" => Some(Declaration::RawSpan(true)),
             "Control" => Some(Declaration::Enum(b.control_enum)),
             "Ordering" => Some(Declaration::Enum(b.ordering_enum)),
             "Copy" => Some(Declaration::Trait(b.copy_trait)),
@@ -2120,8 +2144,13 @@ impl Checker<'_> {
             unreachable!()
         };
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
+        let abi = match *mode {
+            Some("unsafe fn") => CallableAbi::Unsafe,
+            Some("extern C fn") => CallableAbi::C,
+            _ => CallableAbi::Native,
+        };
         let mode = match *mode {
-            None | Some("fn" | "own") => CallableMode::Serial,
+            None | Some("fn" | "unsafe fn" | "extern C fn" | "own") => CallableMode::Serial,
             Some("mut" | "own mut") => CallableMode::Mut,
             Some("once" | "own once") => CallableMode::Once,
             _ => {
@@ -2132,8 +2161,9 @@ impl Checker<'_> {
             }
         };
         let saved = std::mem::replace(&mut env.allow_some, false);
-        let signature = (|| {
+        let signature: Result<_> = (|| {
             Ok(CallableSignature {
+                abi,
                 owned,
                 mode,
                 params: parameters
@@ -2144,7 +2174,15 @@ impl Checker<'_> {
             })
         })();
         env.allow_some = saved;
-        signature
+        let signature = signature?;
+        if abi == CallableAbi::C {
+            if let Some(pending) = &mut self.pending_c_signatures {
+                pending.push((signature.clone(), ty.span));
+            } else {
+                ffi::validate_signature(&self.checked, &signature, ty.span)?;
+            }
+        }
+        Ok(signature)
     }
 
     pub(super) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
@@ -2153,7 +2191,8 @@ impl Checker<'_> {
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
             TypeKind::Callable {
-                mode: Some("fn"), ..
+                mode: Some("fn" | "unsafe fn" | "extern C fn"),
+                ..
             } => Type::FnPointer(Box::new(self.callable_signature(ty, env)?)),
             TypeKind::Callable { .. } => {
                 return Err(unsupported(
@@ -2296,6 +2335,10 @@ impl Checker<'_> {
                 let args = &end.arguments;
                 if let Some(decl) = decl {
                     match decl {
+                        Declaration::RawPtr(_)
+                        | Declaration::RawSpan(_)
+                        | Declaration::CVoid
+                        | Declaration::CInteger(_) => self.ffi_type(decl, args, env, span)?,
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
                         Declaration::Arena => {
                             if !args.is_empty() {
@@ -3188,6 +3231,7 @@ impl Checker<'_> {
             from_params: Vec::new(),
             locals: Vec::new(),
             body: empty_block(decl.span),
+            boundary: ffi::boundary(decl),
             may_suspend: false,
             once_captures: Vec::new(),
             span: decl.span,
@@ -3200,7 +3244,14 @@ impl Checker<'_> {
             unreachable!()
         };
         let is_accessor = f.flavor == ast::FunctionFlavor::Accessor;
-        if !is_accessor && !matches!(f.flavor, ast::FunctionFlavor::Normal) {
+        if !is_accessor
+            && !matches!(
+                f.flavor,
+                ast::FunctionFlavor::Normal
+                    | ast::FunctionFlavor::Unsafe
+                    | ast::FunctionFlavor::ExternC
+            )
+        {
             return Err(unsupported(pending.decl.span, "function flavor"));
         }
         if is_accessor {
@@ -3236,6 +3287,9 @@ impl Checker<'_> {
                     "accessor from or requires clauses",
                 ));
             }
+        }
+        if f.flavor == ast::FunctionFlavor::ExternC {
+            ffi::validate_header(f, pending.self_ty.is_some(), pending.decl.span)?;
         }
         let mut env =
             TypeEnv::from_generics(pending.impl_generics.clone(), pending.self_ty.clone());
@@ -3477,13 +3531,18 @@ impl Checker<'_> {
         } else {
             (None, ret)
         };
-        let checked = &mut self.checked.functions[pending.id.0];
+        let id = pending.id.0;
+        let checked = &mut self.checked.functions[id];
         checked.accessor = accessor;
         checked.generics = env.generics;
         checked.params = params;
         checked.return_ty = ret;
         checked.result_header_err = err;
         checked.from_params = from;
+        if checked.boundary.abi() == CallableAbi::C {
+            let signature = ffi::function_signature(checked);
+            ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
+        }
         Ok(())
     }
 
@@ -4017,7 +4076,10 @@ pub(super) fn expect_in(
     if let Some(expected) = expected {
         let actual_n = actual.normalize(program, generics);
         let expected_n = expected.normalize(program, generics);
-        if actual_n != expected_n && actual_n != Type::Never {
+        if actual_n != expected_n
+            && actual_n != Type::Never
+            && !ffi::widens_safety(&expected_n, &actual_n)
+        {
             let mut error = invalid(
                 span,
                 format!(

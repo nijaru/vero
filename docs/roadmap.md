@@ -227,8 +227,15 @@ those routes are available.
   and moving a `+ Send` box into a scoped task. The
   [native allocation probe](../src/backend/erasure_tests.rs) checks refusal
   returns the unaccepted owner, each allocation is freed once, and zero-sized
-  payloads are destroyed without allocation. This does not run the full KV
-  server or its C checksum wrapper.
+  payloads are destroyed without allocation.
+- The [FFI regressions](../tests/ffi.rs) qualify the KV server's
+  [checksum package](specimens/kv-server/checksum/src/lib.vro) on macOS arm64:
+  package `check`, `test`, and static-library `build`, plus a native build of
+  a dependent executable that links zlib. Separate tests exercise checked
+  raw-span loans, unsafe call diagnostics, the public interface, and C scalar,
+  aggregate, and callback interoperability. Raw loads and stores of
+  potentially view-bearing values are not implemented; construct a checked
+  owner-backed span to access such storage.
 
 ### Tooling and incremental builds
 

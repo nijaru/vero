@@ -314,6 +314,12 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::RawPtr(_)
+        | Declaration::RawSpan(_)
+        | Declaration::CVoid
+        | Declaration::CInteger(_) => {
+            json!({"kind": "type", "name": name, "public": true, "signature": format!("pub type {name}")})
+        }
         Declaration::File => json!({"kind": "struct", "name": name, "public": true,
             "signature": format!("pub struct {name}"), "view": false, "copy": false, "fields": []}),
         Declaration::Table(kind) => {
@@ -444,7 +450,9 @@ fn declaration(
                 .join(", ");
             json!({
                 "kind": "function", "name": name, "public": function.is_pub || api,
-                "signature": format!("{}fn {name}{gen_str}({params}) -> {result}", prefix(function.is_pub)),
+                "signature": format!("{}{} {name}{gen_str}({params}) -> {result}", prefix(function.is_pub), function.boundary.abi().prefix()),
+                "unsafe": function.boundary != FunctionBoundary::Safe,
+                "abi": if function.boundary.abi() == CallableAbi::C { "C" } else { "native" },
                 "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
@@ -457,7 +465,8 @@ fn declaration(
             let view = if item.is_view { "view " } else { "" };
             let gen_str = format_generics(program, &item.generics, 0);
             json!({"kind": "struct", "name": name, "public": item.is_pub || api,
-                "signature": format!("{}{view}struct {name}{gen_str}", prefix(item.is_pub)),
+                "signature": format!("{}{}{view}struct {name}{gen_str}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub)),
+                "repr_c": item.repr_c,
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
                 "regions": item.regions.iter().map(|r| &r.name).collect::<Vec<_>>(),
                 "fields": fields(&item.generics, &item.fields)})
