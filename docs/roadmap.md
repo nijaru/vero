@@ -359,6 +359,12 @@ in a Debian 13 container on Fedora 44. The Linux run did not enable GPU
 hardware cases. The separate Lavapipe execution above qualifies the
 transpose specimen on the software Vulkan route.
 
+The streaming checkpoint `bbf0e1c` reported 306 passes on macOS arm64 and
+308 in the same Linux x86-64 container route, with hardware GPU cases off
+on Linux. Focused frontend, incremental/LSP, directory, and process checks
+also passed on Linux at `7c123c5`, which fixes checked inspection of module
+aliases exposed through wildcard re-exports.
+
 ### Tooling and incremental builds
 
 Qualify `vero test` process isolation and `vero fmt --check` alongside
