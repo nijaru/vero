@@ -358,7 +358,7 @@ fn capture(
         events: POLLIN,
         revents: 0,
     });
-    let mut pipes: [&mut dyn Read; 2] = [&mut stdout, &mut stderr];
+    let pipes: [&mut dyn Read; 2] = [&mut stdout, &mut stderr];
     let mut buffers = [Vec::new(), Vec::new()];
     let mut chunk = [0; 8192];
     let mut open = pipes.len();

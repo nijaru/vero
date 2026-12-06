@@ -27,7 +27,6 @@ impl<'p> Function<'_, 'p> {
         match op {
             IoOp::StandardStream => Some(self.zero(&self.ty(ty))),
             IoOp::StdinRead => {
-                self.address(receiver())?;
                 let buffer = self.expr(&args[1].value)?;
                 let (ptr, len) = self.view_parts(&buffer);
                 let out = self.io_slot("i64");
@@ -37,12 +36,10 @@ impl<'p> Function<'_, 'p> {
                 })
             }
             IoOp::StdinLines => {
-                self.address(receiver())?;
                 let limit = self.expr(&args[1].value)?;
                 Some(self.call("__vero_stdin_lines", &[limit], "!llvm.ptr"))
             }
             IoOp::StandardWrite { stderr } => {
-                self.address(receiver())?;
                 let buffer = self.expr(&args[1].value)?;
                 let (ptr, len) = self.view_parts(&buffer);
                 let fd = self.int("i32", if stderr { 2 } else { 1 });
@@ -50,10 +47,7 @@ impl<'p> Function<'_, 'p> {
                 self.io_result(ty, &status, IoErrorTag::Write, |_| None)
             }
             // Like print, standard streams write straight to the descriptor.
-            IoOp::StandardFlush => {
-                self.address(receiver())?;
-                Some(self.sum(ty, VariantId::Ok, &[]))
-            }
+            IoOp::StandardFlush => Some(self.sum(ty, VariantId::Ok, &[])),
             IoOp::Open | IoOp::Create => {
                 let path = self.expr(receiver())?;
                 let (ptr, len) = self.view_parts(&path);
