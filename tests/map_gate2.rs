@@ -1,0 +1,434 @@
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(output: Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const HELPER: &str = r#"import std.collections.Hasher
+import std.ops.Hash
+
+@derive(Equal, Hash)
+pub enum Derived { Empty, Number(int), Data { code: int, active: bool } }
+
+pub struct Key { pub code: int, pub stamp: int }
+impl Equal for Key { fn eq(self, other: Self) -> bool { self.code == other.code } }
+impl Hash for Key {
+    fn hash[H: Hasher](self, mut hasher: H) { hasher.write(b"all keys collide") }
+}
+
+@derive(Debug)
+pub enum CountError { Refused(int, int) }
+
+pub fn check_total(n: int) -> void ! CountError {
+    if n == 2 { fail .Refused(n, n + 90) }
+}
+
+fn record_attempt(mut trace: int) { trace = trace * 10 + 7 }
+fn record_total(mut trace: int, n: int) { trace = trace * 10 + n }
+
+# Carry the observer explicitly: Vero has no mutable globals.
+pub fn update_derived(mut map: Map[Derived, int], k: Derived, mut trace: int) -> void ! CountError {
+    defer record_attempt(mut trace)
+    if let mut v = map.entry(k) {
+        defer record_total(mut trace, v)
+        v += 1
+        check_total(v)?
+    }
+}
+
+pub fn update_custom(mut map: Map[Key, int], k: Key, mut trace: int) -> void ! CountError {
+    defer record_attempt(mut trace)
+    if let mut v = map.entry(k) {
+        defer record_total(mut trace, v)
+        v += 1
+        check_total(v)?
+    }
+}
+
+pub struct Slot { enabled: bool, value: int }
+fn record_release(mut n: int) { n = n * 10 + 5 }
+impl Slot {
+    pub fn new(enabled: bool) -> Slot { Slot { enabled: enabled, value: 1 } }
+    pub accessor entry(mut self) -> mut int {
+        if self.enabled {
+            defer record_release(mut self.value)
+            yield mut self.value
+        }
+    }
+    pub fn attempt(mut self) { record_attempt(mut self.value) }
+    pub fn total(self) -> int { self.value }
+}
+
+pub struct Index { counts: Map[int, int] }
+impl Index {
+    pub fn new() -> Index {
+        var counts = Map[int, int].new()
+        counts.insert(0, 1)
+        Index { counts: take counts }
+    }
+    pub accessor entry(mut self, key: int) -> mut int {
+        if let mut v = self.counts.entry(key) {
+            defer record_release(mut v)
+            yield mut v
+        }
+    }
+    pub fn attempt(mut self) {
+        if let mut v = self.counts.entry(0) { record_attempt(mut v) }
+    }
+    pub fn total(self) -> int { self.counts.get(0) ?? 0 }
+}
+"#;
+
+// Also compile the literal witness, without the explicit trace parameter. The
+// traced version above checks the observer's ordering from the caller.
+const EXACT_UPDATE: &str = r#"
+fn record_attempt() {}
+fn record_total(v: int) { assert(v == 2) }
+pub fn update(mut map: Map[Key, int], k: Key) -> void ! CountError {
+    defer record_attempt()
+    if let mut v = map.entry(k) {
+        defer record_total(v)
+        v += 1
+        check_total(v)?
+    }
+}
+"#;
+
+const CALLER: &str = r#"import .helper.{Derived, Key, CountError, check_total, update_derived, update_custom, Slot, Index}
+import .exact_derived.update as exact_derived
+import .exact_custom.update as exact_custom
+import std.collections.Map as Table
+
+fn update_slot(mut slot: Slot) -> void ! CountError {
+    defer slot.attempt()
+    if let mut v = slot.entry() {
+        defer { v = v * 10 + 3 }
+        v += 1
+        check_total(v)?
+    }
+}
+
+fn update_index(mut index: Index, key: int) -> void ! CountError {
+    defer index.attempt()
+    if let mut v = index.entry(key) {
+        defer { v = v * 10 + 3 }
+        v += 1
+        check_total(v)?
+    }
+}
+
+fn tombstones() {
+    var table = Map[u8, int].new()
+    # FNV has an odd multiplier, so these keys visit every home slot in
+    # the initial eight-slot allocation. Leave no empty terminator.
+    for i in 0..8 {
+        let key = u8.from(i)
+        table.insert(key, i)
+        assert(table.remove(key) == Some(i))
+    }
+    assert(not table.contains(8u8) and table.get(8u8) == None)
+    assert(table.remove(8u8) == None)
+    if let v = table.inspect(8u8) { assert(false) }
+    if let mut v = table.entry(8u8) { assert(false) }
+    table.insert(8u8, 42)
+    assert(table.len() == 1 and table.get(8u8) == Some(42))
+}
+
+fn exercise() {
+    tombstones()
+    var derived: Table[Derived, int] = Table.new()
+    let key = Derived.Data { active: true, code: 4 }
+    derived.insert(Derived.Data { code: 4, active: true }, 1)
+    var trace = 0
+    var caught = false
+    update_derived(mut derived, key, mut trace) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92)
+        assert(derived.get(key) == Some(2))
+        assert(trace == 27)
+        caught = true
+    }
+    assert(caught)
+    trace = 0
+    update_derived(mut derived, Derived.Empty, mut trace) catch _ => { assert(false) }
+    assert(trace == 7 and derived.len() == 1)
+    trace = 0
+    update_derived(mut derived, key, mut trace) catch _ => { assert(false) }
+    assert(trace == 37 and derived.get(key) == Some(3))
+
+    var colliding = Table[Key, int].new()
+    for i in 0..128 { colliding.insert(Key { code: i, stamp: i }, i) }
+    for i in 0..128 {
+        assert(colliding.contains(Key { code: i, stamp: -1 }))
+        assert(colliding.get(Key { code: i, stamp: -1 }) == Some(i))
+    }
+    for i in 0..64 { assert(colliding.remove(Key { code: i * 2, stamp: 0 }) == Some(i * 2)) }
+    for i in 0..64 { assert(not colliding.contains(Key { code: i * 2, stamp: 0 })) }
+    for i in 128..260 { colliding.insert(Key { code: i, stamp: 0 }, 1) }
+    assert(colliding.len() == 196)
+    trace = 0
+    caught = false
+    let hit = Key { code: 1, stamp: 999 }
+    update_custom(mut colliding, hit, mut trace) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92)
+        assert(trace == 27 and colliding.get(hit) == Some(2))
+        caught = true
+    }
+    assert(caught)
+    trace = 0
+    update_custom(mut colliding, Key { code: 0, stamp: 999 }, mut trace) catch _ => { assert(false) }
+    assert(trace == 7)
+
+    for i in 0..4 {
+        defer { assert(colliding.len() == 196) }
+        if let mut v = colliding.entry(hit) {
+            defer { v += 10 }
+            v += 1
+            if i == 0 { continue }
+            break
+        }
+        assert(false)
+    }
+    assert(colliding.get(hit) == Some(24))
+
+    var enabled = Slot.new(true)
+    caught = false
+    update_slot(mut enabled) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92)
+        assert(enabled.total() == 2357)
+        caught = true
+    }
+    assert(caught)
+    var disabled = Slot.new(false)
+    update_slot(mut disabled) catch _ => { assert(false) }
+    assert(disabled.total() == 17)
+
+    var index = Index.new()
+    caught = false
+    update_index(mut index, 0) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92 and index.total() == 2357)
+        caught = true
+    }
+    assert(caught)
+    update_index(mut index, 1) catch _ => { assert(false) }
+    assert(index.total() == 23577)
+
+    derived.insert(Derived.Data { code: 4, active: true }, 1)
+    colliding.insert(Key { code: 1, stamp: 0 }, 1)
+    caught = false
+    exact_derived(mut derived, key) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92 and derived.get(key) == Some(2))
+        caught = true
+    }
+    assert(caught)
+    caught = false
+    exact_custom(mut colliding, hit) catch .Refused(total, saved) => {
+        assert(total == 2 and saved == 92 and colliding.get(hit) == Some(2))
+        caught = true
+    }
+    assert(caught)
+}
+
+fn main() { exercise(); hash_bytes(); ownership(false) }
+"#;
+
+const HASH_BYTES: &str = r#"import std.collections.Hasher
+
+struct Bytes { count: int, digest: int }
+impl Hasher for Bytes {
+    fn write(mut self, bytes: Span[u8]) {
+        for i in 0..bytes.len() {
+            self.count += 1
+            self.digest = self.digest * 7 + int.from(bytes[i])
+        }
+    }
+}
+
+@derive(Equal, Hash)
+struct Product[T] { first: T, second: u8 }
+@derive(Equal, Hash)
+enum Variant { Empty, Single(Product[u8]), Record { left: u8, right: u8 } }
+
+fn feed[T: Hash, H: Hasher](value: T, mut dest: H) { value.hash(mut dest) }
+fn hash_bytes() {
+    var bytes = Bytes { count: 0, digest: 0 }
+    feed((true, [2u8, 3u8]), mut bytes)
+    assert(bytes.count == 3 and bytes.digest == 66)
+    bytes = Bytes { count: 0, digest: 0 }
+    feed(Variant.Single(Product { second: 6u8, first: 5u8 }), mut bytes)
+    assert(bytes.count == 6 and bytes.digest == 16848)
+    bytes = Bytes { count: 0, digest: 0 }
+    feed(Variant.Record { right: 6u8, left: 5u8 }, mut bytes)
+    assert(bytes.count == 6 and bytes.digest == 33655)
+    bytes = Bytes { count: 0, digest: 0 }
+    feed("AZ", mut bytes)
+    assert(bytes.count == 2 and bytes.digest == 545)
+    bytes = Bytes { count: 0, digest: 0 }
+    feed((0i8, 0i16, 0i32, 0i64, 0u8, 0u16, 0u32, 0u64, 0, 0uint), mut bytes)
+    assert(bytes.count == 46 and bytes.digest == 0)
+}
+"#;
+
+const OWNERS: &str = include_str!("fixtures/map_owners.vro");
+
+#[test]
+fn gate_two_through_check_run_build_and_test() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'map_gate2'\nentry = 'src'\n",
+    );
+    write(root, "src/helper/helper.vro", HELPER);
+    write(
+        root,
+        "src/exact_derived/update.vro",
+        &format!("import ..helper.{{Derived as Key, CountError, check_total}}\n{EXACT_UPDATE}"),
+    );
+    write(
+        root,
+        "src/exact_custom/update.vro",
+        &format!("import ..helper.{{Key, CountError, check_total}}\n{EXACT_UPDATE}"),
+    );
+    write(root, "src/main.vro", CALLER);
+    write(root, "src/hash.vro", HASH_BYTES);
+    write(root, "src/owners.vro", OWNERS);
+    write(
+        root,
+        "src/map_test.vro",
+        "test \"gate two\" { exercise(); hash_bytes(); ownership(false) }\n",
+    );
+    success(vero(root, &["check"]));
+    let (line, col) = CALLER
+        .lines()
+        .enumerate()
+        .find_map(|(line, text)| text.find(".entry(hit)").map(|col| (line + 1, col + 1)))
+        .unwrap();
+    let operation: Value = serde_json::from_str(&success(vero(
+        root,
+        &[
+            "inspect",
+            "src/main.vro",
+            "--at",
+            &format!("{line}:{col}"),
+            "--json",
+        ],
+    )))
+    .unwrap();
+    assert_eq!(operation["call"], "entry");
+    assert_eq!(operation["arguments"], serde_json::json!(["mut", "read"]));
+    assert_eq!(
+        operation["type_arguments"],
+        serde_json::json!(["Key", "int"])
+    );
+    success(vero(root, &["run"]));
+    success(vero(root, &["build", "-o", "map-app"]));
+    success(Command::new(root.join("map-app")).output().unwrap());
+    let report = success(vero(root, &["test", "--message-format", "json"]));
+    assert!(
+        report
+            .lines()
+            .any(|line| serde_json::from_str::<Value>(line).unwrap()["status"] == "pass"),
+        "{report}"
+    );
+}
+
+#[test]
+fn checker_rejects_map_loan_and_storage_violations() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let reject = |source: &str, site: &str, message: &str| {
+        write(root, "bad.vro", source);
+        let out = vero(root, &["check", "bad.vro", "--message-format", "json"]);
+        assert!(!out.status.success(), "accepted: {source}");
+        let diagnostic: Value =
+            serde_json::from_slice(&out.stderr).unwrap_or_else(|_| panic!("{out:?}"));
+        let line = source.lines().position(|line| line.contains(site)).unwrap() + 1;
+        assert_eq!(diagnostic["primary"]["line"], line, "{diagnostic}");
+        assert!(
+            diagnostic["message"].as_str().unwrap().contains(message),
+            "{diagnostic}"
+        );
+    };
+    for (binding, op, effect) in [
+        ("mut v", "entry", "map.insert(2, 3)"),
+        ("mut v", "entry", "map.remove(2)"),
+        ("v", "inspect", "map.remove(2)"),
+    ] {
+        reject(
+            &format!(
+                "fn bad(mut map: Map[int, int]) {{\n    if let {binding} = map.{op}(1) {{\n        assert(v == 1)\n        {effect}\n        assert(true)\n    }}\n}}"
+            ),
+            effect,
+            "conflicts with a live loan",
+        );
+    }
+    for (intent, accessor) in [("mut ", "entry"), ("", "inspect")] {
+        reject(
+            &format!(
+                "fn bad({intent}map: Map[int, Array[u8, 1]]) -> Span[u8] from map {{\n    if let {intent}v = map.{accessor}(1) {{\n        return v.span()\n    }}\n    b\"\"\n}}"
+            ),
+            "return v.span()",
+            "yielded place would escape",
+        );
+    }
+    reject(
+        "struct Affine { a: int }\nfn bad(map: Map[int, Affine]) {\n    map.get(0)\n}",
+        "map.get",
+        "does not implement Copy",
+    );
+    reject(
+        "fn bad() {\n    let m = Map[int, Span[u8]].new()\n}",
+        "let m",
+        "Map cannot store a dependent view",
+    );
+    reject(
+        "struct Bad {\n    m: Map[int, (int, Span[u8])]\n}",
+        "m: Map",
+        "Map cannot store a dependent view",
+    );
+    reject(
+        "fn bad(map: Map[Str, int]) {}",
+        "fn bad",
+        "Map cannot store a dependent view",
+    );
+    reject(
+        "@derive(Equal)\nstruct Key { n: int }\nfn bad(map: Map[Key, int]) {}",
+        "fn bad",
+        "does not implement Hash",
+    );
+    reject(
+        "@derive(Hash)\nstruct Key { n: int }",
+        "@derive(Hash)",
+        "deriving Hash requires Equal",
+    );
+    reject(
+        "@derive(Equal)\nstruct Inner { n: int }\n@derive(Equal, Hash)\nstruct Key { n: Inner }",
+        "@derive(Equal, Hash)",
+        "deriving Hash requires Hash and Equal components",
+    );
+}

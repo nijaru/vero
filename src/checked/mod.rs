@@ -42,6 +42,9 @@ pub struct Builtins {
     pub copy_trait: TraitId,
     pub clone_trait: TraitId,
     pub equal_trait: TraitId,
+    pub hash_trait: TraitId,
+    pub hasher_trait: TraitId,
+    pub allocation_error_enum: EnumId,
     pub order_trait: TraitId,
     pub debug_trait: TraitId,
     pub drop_trait: TraitId,
@@ -85,6 +88,7 @@ pub struct CheckedModule {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
+    Map,
     Struct(StructId),
     Enum(EnumId),
     Trait(TraitId),
@@ -97,6 +101,7 @@ pub struct CheckedStruct {
     pub name: String,
     pub is_pub: bool,
     pub is_view: bool,
+    pub is_hash: bool,
     pub is_copy: bool,
     pub is_clone: bool,
     pub is_equal: bool,
@@ -120,6 +125,7 @@ pub struct CheckedEnum {
     pub name: String,
     pub is_pub: bool,
     pub is_builtin: bool,
+    pub is_hash: bool,
     pub is_copy: bool,
     pub is_clone: bool,
     pub is_equal: bool,
@@ -337,6 +343,8 @@ pub enum CheckedStmt {
     },
     Defer(DeferId, CheckedExpr),
     Yield(CheckedExpr),
+    /// Built-in accessors can lend a checked nullable native place.
+    YieldIfPresent(CheckedExpr),
     Expression(CheckedExpr),
 }
 
@@ -556,6 +564,9 @@ pub enum CallTarget {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Map(MapOp, Option<MapDispatch>),
+    Hash(HashPlan),
+    HasherWrite,
     Traverse {
         intent: ParamIntent,
         visit: Option<FnId>,
@@ -585,7 +596,36 @@ pub enum BuiltinOp {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MapOp {
+    New,
+    Len,
+    Contains,
+    Get,
+    Project,
+    Insert,
+    TryInsert,
+    Remove,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MapDispatch {
+    pub hash: FnId,
+    pub equal: FnId,
+}
+
+#[derive(Clone, Debug)]
+pub enum HashPlan {
+    Leaf(FnId),
+    Fields(Vec<FnId>),
+    Sum {
+        tag_writer: FnId,
+        variants: Vec<Vec<FnId>>,
+    },
+    Array(FnId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinaryOp {
     Add,
     Sub,

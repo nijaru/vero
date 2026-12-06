@@ -161,7 +161,7 @@ impl YieldShape {
     fn block(&mut self, block: &CheckedBlock, mut site: Option<Span>) -> Result<Option<Span>> {
         for stmt in &block.statements {
             match stmt {
-                CheckedStmt::Yield(value) => {
+                CheckedStmt::Yield(value) | CheckedStmt::YieldIfPresent(value) => {
                     self.unvisited.remove(&value.id);
                     if let Some(first) = site {
                         let mut error =
@@ -1777,7 +1777,7 @@ impl Body<'_, '_> {
     }
 
     /// Parse a nominal head expression such as `Foo`, `Foo[int]`, `Self`, or `mod.Foo[int]`.
-    /// Returns `(Declaration, Option<explicit_type_args>)` when it names a Struct, Enum, or Trait.
+    /// Returns the declaration and written type arguments for a type or trait head.
     fn type_head_expr(
         &mut self,
         expr: &ast::Expr,
@@ -1793,14 +1793,18 @@ impl Body<'_, '_> {
                 _ => None,
             });
         }
+        let is_type_head = |decl| {
+            matches!(
+                decl,
+                Declaration::Struct(_)
+                    | Declaration::Enum(_)
+                    | Declaration::Trait(_)
+                    | Declaration::Map
+            )
+        };
         match &expr.kind {
             E::Specialize(inner, raw_args) => {
-                if let Some(decl) = self.lookup_decl(inner)?
-                    && matches!(
-                        decl,
-                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
-                    )
-                {
+                if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
                     let mut args = Vec::with_capacity(raw_args.len());
                     for a in raw_args {
                         match a {
@@ -1812,23 +1816,13 @@ impl Body<'_, '_> {
                 }
             }
             E::Index(inner, raw_args) => {
-                if let Some(decl) = self.lookup_decl(inner)?
-                    && matches!(
-                        decl,
-                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
-                    )
-                {
+                if let Some(decl) = self.lookup_decl(inner)?.filter(|&decl| is_type_head(decl)) {
                     let args = self.resolve_expr_type_args(raw_args)?;
                     return Ok(Some((decl, Some(args))));
                 }
             }
             _ => {
-                if let Some(decl) = self.lookup_decl(expr)?
-                    && matches!(
-                        decl,
-                        Declaration::Struct(_) | Declaration::Enum(_) | Declaration::Trait(_)
-                    )
-                {
+                if let Some(decl) = self.lookup_decl(expr)?.filter(|&decl| is_type_head(decl)) {
                     return Ok(Some((decl, None)));
                 }
             }
@@ -2760,7 +2754,9 @@ impl Body<'_, '_> {
                                         span,
                                     )?
                                 }
-                                Declaration::Struct(_) | Declaration::Enum(_) => {
+                                Declaration::Struct(_)
+                                | Declaration::Enum(_)
+                                | Declaration::Map => {
                                     // Associated inherent function or enum variant constructor
                                     if let Some((fn_id, impl_subst)) = self.find_inherent_assoc(
                                         decl,
@@ -2778,6 +2774,12 @@ impl Body<'_, '_> {
                                             span,
                                         )?
                                     } else {
+                                        if matches!(decl, Declaration::Map) {
+                                            return Err(invalid(
+                                                span,
+                                                "Map has no such associated function",
+                                            ));
+                                        }
                                         let mut expr = self.construct_variant(
                                             inner_callee,
                                             positional()?,
@@ -2890,6 +2892,12 @@ impl Body<'_, '_> {
             let matches_owner = match (decl, owner) {
                 (Declaration::Struct(a), Type::Struct(b, _)) => a == *b,
                 (Declaration::Enum(a), Type::Enum(b, _)) => a == *b,
+                (Declaration::Map, Type::Map { .. }) => {
+                    if f.params.first().is_some_and(|p| p.name == "self") {
+                        continue;
+                    }
+                    true
+                }
                 _ => false,
             };
             if !matches_owner {
@@ -2900,6 +2908,12 @@ impl Body<'_, '_> {
                 let target = match decl {
                     Declaration::Struct(id) => Type::Struct(id, args.to_vec()),
                     Declaration::Enum(id) => Type::Enum(id, args.to_vec()),
+                    Declaration::Map => {
+                        let [key, value] = args else {
+                            return Err(invalid(span, "Map expects two type arguments"));
+                        };
+                        Type::map(key.clone(), value.clone())
+                    }
                     _ => unreachable!(),
                 };
                 if !unify_pattern(owner, &target, &mut bindings) {
@@ -2927,6 +2941,9 @@ impl Body<'_, '_> {
             let Some(owner) = &f.inherent_on else {
                 continue;
             };
+            if matches!(owner, Type::Map { .. }) && f.params.is_empty() {
+                continue;
+            }
             let mut bindings = vec![None; f.impl_generic_count];
             if !unify_pattern(owner, ty, &mut bindings) {
                 continue;
@@ -4144,6 +4161,10 @@ fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> {
                 .map(|t| partial_subst(t, solved))
                 .collect::<Option<_>>()?,
         )),
+        Type::Map { key, value } => Some(Type::Map {
+            key: Box::new(partial_subst(key, solved)?),
+            value: Box::new(partial_subst(value, solved)?),
+        }),
         Type::AssocProj {
             base,
             trait_ref,

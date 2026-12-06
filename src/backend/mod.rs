@@ -1,6 +1,8 @@
 //! Native toolchain lifecycle for MLIR produced by checked-program lowering.
 
 mod layout;
+#[cfg(test)]
+mod map_tests;
 mod mlir;
 
 use crate::checked::CheckedProgram;

@@ -565,12 +565,12 @@ impl<'a> Builder<'a> {
                 CheckedStmt::Defer(id, expr) => self
                     .current_scope()
                     .push(Cleanup::Defer(*id, Box::new(expr.clone()))),
-                CheckedStmt::Yield(expr) | CheckedStmt::Expression(expr) => {
-                    self.full_expression(|this| {
-                        this.expr(expr);
-                        this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
-                    })
-                }
+                CheckedStmt::Yield(expr)
+                | CheckedStmt::YieldIfPresent(expr)
+                | CheckedStmt::Expression(expr) => self.full_expression(|this| {
+                    this.expr(expr);
+                    this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                }),
             }
         }
         let tail = block.tail.as_mut().map(|expr| {
@@ -2549,9 +2549,9 @@ fn annotate_block(
                     annotate_part(part, exprs, defers);
                 }
             }
-            CheckedStmt::Expression(expr) | CheckedStmt::Yield(expr) => {
-                annotate(expr, exprs, defers)
-            }
+            CheckedStmt::Expression(expr)
+            | CheckedStmt::Yield(expr)
+            | CheckedStmt::YieldIfPresent(expr) => annotate(expr, exprs, defers),
             CheckedStmt::Defer(id, expr) => {
                 if let Some(checked) = defers.get(id) {
                     expr.clone_from(checked);

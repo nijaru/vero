@@ -3,6 +3,8 @@
 mod builtins;
 mod debug;
 mod drop;
+mod hash;
+mod map;
 mod numeric;
 
 use super::layout::{self, RANGE, UNIT, VIEW};
@@ -44,6 +46,7 @@ pub(super) fn lower(
         globals: BTreeMap::new(),
         functions: String::new(),
         oversized: Cell::new(false),
+        map_alloc: false,
     };
     for (index, function) in program.functions.iter().enumerate() {
         if function.accessor.is_some() {
@@ -53,7 +56,8 @@ pub(super) fn lower(
         let mut emitter = Function::new(&mut module, ret);
         emitter.locals(&function.locals, &function.params, &function.once_captures);
         emitter.block(&function.body);
-        let linkage = if function.is_pub && matches!(entry, Entry::Library) {
+        let linkage = if function.is_pub && !function.is_builtin && matches!(entry, Entry::Library)
+        {
             ""
         } else {
             "internal "
@@ -85,6 +89,8 @@ pub(super) fn lower(
   llvm.func @__vero_test_index() -> i64
   llvm.func @__vero_compare_bytes(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_str_boundary(!llvm.ptr, i64, i64) -> i32
+  llvm.func @__vero_dealloc(!llvm.ptr, i64, i64)
+  llvm.func @__vero_hash_write(!llvm.ptr, !llvm.ptr, i64)
   llvm.func @__vero_debug_new() -> !llvm.ptr
   llvm.func @__vero_debug_append(!llvm.ptr, !llvm.ptr, i64)
   llvm.func @__vero_debug_str(!llvm.ptr, !llvm.ptr, i64)
@@ -93,6 +99,9 @@ pub(super) fn lower(
   llvm.func @__vero_debug_finish(!llvm.ptr, i32)
 "#,
     );
+    if module.map_alloc {
+        text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
+    }
     let mut globals = module.globals.into_iter().collect::<Vec<_>>();
     globals.sort_unstable_by_key(|(_, index)| *index);
     for (bytes, index) in globals {
@@ -121,6 +130,7 @@ struct Module<'p> {
     globals: BTreeMap<Vec<u8>, usize>,
     functions: String,
     oversized: Cell<bool>,
+    map_alloc: bool,
 }
 
 #[derive(Clone)]
@@ -202,6 +212,7 @@ fn indirect(param: &CheckedParam) -> bool {
                     | Type::Enum(..)
                     | Type::Option(_)
                     | Type::Result { .. }
+                    | Type::Map { .. }
             ))
 }
 
@@ -491,9 +502,14 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn trap(&mut self, span: Span, message: &str) {
-        let source = self.module.sources.get(span.file);
-        let (line, col) = source.position(span.start);
-        let (file, file_len) = self.bytes(source.path.as_os_str().as_encoded_bytes());
+        let (path, line, col) = if span.file.0 == u32::MAX {
+            (b"<builtin>".as_slice(), 0, 0)
+        } else {
+            let source = self.module.sources.get(span.file);
+            let (line, col) = source.position(span.start);
+            (source.path.as_os_str().as_encoded_bytes(), line, col)
+        };
+        let (file, file_len) = self.bytes(path);
         let (msg, msg_len) = self.bytes(message.as_bytes());
         let line = self.int("i64", line);
         let col = self.int("i64", col);
@@ -955,23 +971,19 @@ impl<'p> Function<'_, 'p> {
                     unreachable!("checked yield must lend a direct place");
                 };
                 let address = self.full_expression(|this| this.place(place))?;
-                let resume = self.label();
-                let suspension = self.frame.suspension.as_mut().unwrap();
-                let (body, binding_ptr, selector) = (
-                    suspension.body,
-                    suspension.binding_ptr.clone(),
-                    suspension.site_selector.clone(),
-                );
-                let site = suspension.sites.len();
-                suspension.sites.push(resume);
-                let site = self.int("i64", site);
-                self.store(&selector, &site);
-                self.store(&binding_ptr, &address);
-                self.jump(body);
-                // The body is emitted next; its ordinary exits reach this
-                // continuation. Trapping exits deliberately have no edge here.
-                self.incoming.insert(resume);
-                self.begin(resume);
+                self.yield_address(&address);
+            }
+            CheckedStmt::YieldIfPresent(expr) => {
+                let address = self.full_expression(|this| this.expr(expr))?;
+                let null = self.zero("!llvm.ptr");
+                let hit = self.icmp("ne", &address, &null);
+                let lend = self.label();
+                let done = self.label();
+                self.conditional(&hit, lend, done);
+                self.begin(lend);
+                self.yield_address(&address);
+                self.jump(done);
+                self.begin(done);
             }
             CheckedStmt::Expression(expr) => {
                 let value = self.expr(expr)?;
@@ -982,6 +994,25 @@ impl<'p> Function<'_, 'p> {
             }
         }
         Some(())
+    }
+
+    fn yield_address(&mut self, address: &Value) {
+        let resume = self.label();
+        let suspension = self.frame.suspension.as_mut().unwrap();
+        let (body, binding_ptr, selector) = (
+            suspension.body,
+            suspension.binding_ptr.clone(),
+            suspension.site_selector.clone(),
+        );
+        let site = suspension.sites.len();
+        suspension.sites.push(resume);
+        let site = self.int("i64", site);
+        self.store(&selector, &site);
+        self.store(&binding_ptr, address);
+        self.jump(body);
+        // Ordinary caller exits reach this continuation; traps have no edge.
+        self.incoming.insert(resume);
+        self.begin(resume);
     }
 
     fn with_projection(

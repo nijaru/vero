@@ -20,6 +20,7 @@ impl Module<'_> {
         }
         let needs_drop = self.drop_hooks.contains_key(ty)
             || match ty {
+                Type::Map { .. } => true,
                 Type::Struct(id, _) => self.program.structs[id.0]
                     .fields
                     .iter()
@@ -61,6 +62,7 @@ impl Module<'_> {
             }
             // The hook can replace its receiver, including changing an enum's tag.
             match &ty {
+                Type::Map { key, value } => emit.drop_map(&arg, key, value),
                 Type::Struct(..) | Type::Tuple(_) => {
                     let count = match &ty {
                         Type::Struct(id, _) => emit.module.program.structs[id.0].fields.len(),

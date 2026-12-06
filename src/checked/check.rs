@@ -59,6 +59,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         next_expr: 0,
         accessor_calls: BTreeMap::new(),
         validate_bounds: false,
+        pending_maps: Vec::new(),
     };
     checker.register_builtins();
 
@@ -92,6 +93,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         name,
                         is_pub,
                         is_view: *view,
+                        is_hash: derives(decl, "Hash"),
                         is_copy: derives(decl, "Copy"),
                         is_clone: derives(decl, "Clone"),
                         is_equal: derives(decl, "Equal"),
@@ -111,6 +113,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         name,
                         is_pub,
                         is_builtin: false,
+                        is_hash: derives(decl, "Hash"),
                         is_copy: derives(decl, "Copy"),
                         is_clone: derives(decl, "Clone"),
                         is_equal: derives(decl, "Equal"),
@@ -552,6 +555,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             let derived = (trait_id == b.copy_trait && s.is_copy)
                 || (trait_id == b.clone_trait && s.is_clone)
                 || (trait_id == b.equal_trait && s.is_equal)
+                || (trait_id == b.hash_trait && s.is_hash)
                 || (trait_id == b.order_trait && s.is_order)
                 || (trait_id == b.debug_trait && s.is_debug);
             if derived {
@@ -569,6 +573,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             let derived = (trait_id == b.copy_trait && e.is_copy)
                 || (trait_id == b.clone_trait && e.is_clone)
                 || (trait_id == b.equal_trait && e.is_equal)
+                || (trait_id == b.hash_trait && e.is_hash)
                 || (trait_id == b.order_trait && e.is_order)
                 || (trait_id == b.debug_trait && e.is_debug);
             if derived {
@@ -757,6 +762,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.validate_derives()?;
     checker.validate_explicit_copy()?;
     checker.validate_impl_supertraits_and_assocs()?;
+    for (key, value, generics, span) in std::mem::take(&mut checker.pending_maps) {
+        checker.check_map_arguments(&key, &value, &generics, span)?;
+    }
 
     // Pass 5: Resolve function & impl method headers.
     for pending in &functions {
@@ -969,7 +977,7 @@ fn validate_derive_names(decl: &ast::Decl) -> Result<()> {
             for marker in markers {
                 if !matches!(
                     marker.as_str(),
-                    "Copy" | "Clone" | "Equal" | "Order" | "Debug"
+                    "Copy" | "Clone" | "Equal" | "Hash" | "Order" | "Debug"
                 ) {
                     return Err(unsupported(decl.span, &format!("@derive({marker})")));
                 }
@@ -1020,8 +1028,9 @@ pub(super) struct Checker<'a> {
     pub(super) next_expr: usize,
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
+    pending_maps: Vec<(Type, Type, GenericParams, Span)>,
 }
-
+mod map;
 impl Checker<'_> {
     fn register_builtins(&mut self) {
         let span = builtin_span();
@@ -1036,6 +1045,7 @@ impl Checker<'_> {
             name: "Control".into(),
             is_pub: true,
             is_builtin: true,
+            is_hash: false,
             is_copy: true,
             is_clone: true,
             is_equal: true,
@@ -1051,6 +1061,7 @@ impl Checker<'_> {
             name: "Ordering".into(),
             is_pub: true,
             is_builtin: true,
+            is_hash: false,
             is_copy: true,
             is_clone: true,
             is_equal: true,
@@ -1070,6 +1081,7 @@ impl Checker<'_> {
             name: "IoError".into(),
             is_pub: true,
             is_builtin: true,
+            is_hash: false,
             is_copy: true,
             is_clone: true,
             is_equal: true,
@@ -1437,10 +1449,14 @@ impl Checker<'_> {
         let each_mut_trait = traversal("EachMut", "each_mut", Mut, Mut);
         let each_take_trait = traversal("EachTake", "each_take", Take, Take);
 
+        let (hash_trait, hasher_trait, allocation_error_enum) = self.register_hash(equal_trait);
         self.checked.builtins = Builtins {
             copy_trait,
             clone_trait,
             equal_trait,
+            hash_trait,
+            hasher_trait,
+            allocation_error_enum,
             order_trait,
             debug_trait,
             drop_trait,
@@ -1454,6 +1470,7 @@ impl Checker<'_> {
             ordering_enum,
             io_error_enum,
         };
+        self.register_map();
         self.register_search_defaults();
     }
 
@@ -1675,6 +1692,10 @@ impl Checker<'_> {
             ["collections", name] => self.resolve_collection(name),
             ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
             ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
+            ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
+            ["mem", "AllocationError"] | ["AllocationError"] => {
+                Some(Declaration::Enum(b.allocation_error_enum))
+            }
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
             ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
             ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
@@ -1689,6 +1710,9 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         Some(match name {
             "Control" => Declaration::Enum(b.control_enum),
+            "Map" => Declaration::Map,
+            "Hasher" => Declaration::Trait(b.hasher_trait),
+            "AllocationError" => Declaration::Enum(b.allocation_error_enum),
             "Each" => Declaration::Trait(b.each_trait),
             "EachStream" => Declaration::Trait(b.each_stream_trait),
             "EachMut" => Declaration::Trait(b.each_mut_trait),
@@ -1705,9 +1729,11 @@ impl Checker<'_> {
             "Copy" => Some(Declaration::Trait(b.copy_trait)),
             "Clone" => Some(Declaration::Trait(b.clone_trait)),
             "Equal" => Some(Declaration::Trait(b.equal_trait)),
+            "Hash" => Some(Declaration::Trait(b.hash_trait)),
             "Order" => Some(Declaration::Trait(b.order_trait)),
             "Debug" => Some(Declaration::Trait(b.debug_trait)),
             "Drop" => Some(Declaration::Trait(b.drop_trait)),
+            "Hasher" => None,
             _ => self.resolve_collection(name),
         }
     }
@@ -2191,6 +2217,24 @@ impl Checker<'_> {
                 let args = &end.arguments;
                 if let Some(decl) = decl {
                     match decl {
+                        Declaration::Map => {
+                            let [key, value] = self
+                                .resolve_type_args(args, env, span)?
+                                .try_into()
+                                .map_err(|_| invalid(span, "Map expects two type arguments"))?;
+                            if self.validate_bounds {
+                                self.check_map_arguments(&key, &value, &env.generics, span)?;
+                            } else {
+                                // Key implementations may be declared later in this package.
+                                self.pending_maps.push((
+                                    key.clone(),
+                                    value.clone(),
+                                    env.generics.clone(),
+                                    span,
+                                ));
+                            }
+                            Type::map(key, value)
+                        }
                         Declaration::Struct(id) => {
                             let expected_arity = self.checked.structs[id.0].generics.params.len();
                             if args.len() != expected_arity {
@@ -2396,6 +2440,12 @@ impl Checker<'_> {
                 .at(span));
             }
             let (children, restriction): (Vec<Type>, _) = match ty {
+                Type::Map { key, value } => {
+                    if self.validate_bounds {
+                        self.check_map_arguments(&key, &value, &env.generics, span)?;
+                    }
+                    (vec![*key, *value], None)
+                }
                 Type::Struct(id, args) => {
                     let s = &program.structs[id.0];
                     (
@@ -2541,6 +2591,7 @@ impl Checker<'_> {
                     Type::Array { elem, .. } | Type::Option(elem) => fields.push(elem),
                     Type::Tuple(items) => fields.extend(items),
                     Type::Result { ok, err } => fields.extend([ok.as_ref(), err.as_ref()]),
+                    Type::Map { key, value } => fields.extend([key.as_ref(), value.as_ref()]),
                     _ => {}
                 }
             }
@@ -2646,7 +2697,7 @@ impl Checker<'_> {
             Ok(())
         };
 
-        for s in &program.structs {
+        for (sid, s) in program.structs.iter().enumerate() {
             if s.is_order && !s.is_equal {
                 return Err(invalid(s.span, "deriving Order requires Equal"));
             }
@@ -2678,6 +2729,20 @@ impl Checker<'_> {
                     s.span,
                 )?;
             }
+            if s.is_hash {
+                check_derive(
+                    &s.generics,
+                    &fields,
+                    b.hash_trait,
+                    "deriving Hash requires Hash and Equal components",
+                    s.span,
+                )?;
+                self.check_hash_supertrait(
+                    Declaration::Struct(StructId(sid)),
+                    &s.generics,
+                    s.span,
+                )?;
+            }
             if s.is_order {
                 check_derive(
                     &s.generics,
@@ -2697,7 +2762,7 @@ impl Checker<'_> {
                 )?;
             }
         }
-        for e in &program.enums {
+        for (eid, e) in program.enums.iter().enumerate() {
             if e.is_builtin {
                 continue;
             }
@@ -2735,6 +2800,16 @@ impl Checker<'_> {
                     "deriving Equal requires Equal components",
                     e.span,
                 )?;
+            }
+            if e.is_hash {
+                check_derive(
+                    &e.generics,
+                    &fields,
+                    b.hash_trait,
+                    "deriving Hash requires Hash and Equal components",
+                    e.span,
+                )?;
+                self.check_hash_supertrait(Declaration::Enum(EnumId(eid)), &e.generics, e.span)?;
             }
             if e.is_order {
                 check_derive(
@@ -3601,6 +3676,7 @@ impl Checker<'_> {
             b.copy_trait,
             b.clone_trait,
             b.equal_trait,
+            b.hash_trait,
             b.order_trait,
             b.debug_trait,
             b.drop_trait,

@@ -357,12 +357,12 @@ impl Protocol<'_> {
                     })
                 })
             }
-            CheckedStmt::Expression(expr) | CheckedStmt::Yield(expr) => {
-                self.then(self.expr(expr, state)?, |s, v| {
-                    self.discard(&s, v, expr.span)?;
-                    Ok(Self::value(s, Value::Unknown))
-                })
-            }
+            CheckedStmt::Expression(expr)
+            | CheckedStmt::Yield(expr)
+            | CheckedStmt::YieldIfPresent(expr) => self.then(self.expr(expr, state)?, |s, v| {
+                self.discard(&s, v, expr.span)?;
+                Ok(Self::value(s, Value::Unknown))
+            }),
             CheckedStmt::Defer(..) => unreachable!(),
         }
     }

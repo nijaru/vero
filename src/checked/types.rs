@@ -29,6 +29,12 @@ pub enum Type {
     },
     Span(Box<Type>),
     MutSpan(Box<Type>),
+    Map {
+        key: Box<Type>,
+        value: Box<Type>,
+    },
+    /// Private native accumulator used when specializing Map's Hash calls.
+    NativeHasher,
     Range(Box<Type>),
     Option(Box<Type>),
     Result {
@@ -50,7 +56,7 @@ pub enum Type {
     Callable(Box<CallableSignature>),
     FnPointer(Box<CallableSignature>),
     Closure(Box<ClosureShape>),
-    /// A reference field inside a specialized, non-escaping environment.
+    /// A compiler-internal address, used for captures and intrinsic projections.
     CaptureAddress,
 }
 
@@ -236,6 +242,10 @@ impl Type {
             Self::Range(elem) => Self::Range(Box::new(map(elem))),
             Self::Option(elem) => Self::Option(Box::new(map(elem))),
             Self::Result { ok, err } => Self::result(map(ok), map(err)),
+            Self::Map { key, value } => Self::Map {
+                key: Box::new(map(key)),
+                value: Box::new(map(value)),
+            },
             Self::AssocProj {
                 base,
                 trait_ref,
@@ -276,6 +286,7 @@ impl Type {
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
             Self::Range(elem) => Self::Range(Box::new(elem.substitute(args))),
             Self::Option(elem) => Self::Option(Box::new(elem.substitute(args))),
+            Self::Map { key, value } => Self::map(key.substitute(args), value.substitute(args)),
             Self::Result { ok, err } => Self::Result {
                 ok: Box::new(ok.substitute(args)),
                 err: Box::new(err.substitute(args)),
@@ -326,6 +337,9 @@ impl Type {
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
             Self::Range(elem) => Self::Range(Box::new(elem.shift_params(offset))),
             Self::Option(elem) => Self::Option(Box::new(elem.shift_params(offset))),
+            Self::Map { key, value } => {
+                Self::map(key.shift_params(offset), value.shift_params(offset))
+            }
             Self::Result { ok, err } => Self::Result {
                 ok: Box::new(ok.shift_params(offset)),
                 err: Box::new(err.shift_params(offset)),
@@ -374,6 +388,7 @@ impl Type {
             | Self::MutSpan(elem)
             | Self::Range(elem)
             | Self::Option(elem) => elem.contains_param(idx),
+            Self::Map { key, value } => key.contains_param(idx) || value.contains_param(idx),
             Self::Result { ok, err } => ok.contains_param(idx) || err.contains_param(idx),
             Self::Tuple(types)
             | Self::Struct(_, types)
@@ -398,6 +413,7 @@ impl Type {
             | Self::MutSpan(elem)
             | Self::Range(elem)
             | Self::Option(elem) => elem.has_generic(),
+            Self::Map { key, value } => key.has_generic() || value.has_generic(),
             Self::Result { ok, err } => ok.has_generic() || err.has_generic(),
             Self::Tuple(types)
             | Self::Struct(_, types)
@@ -435,6 +451,7 @@ impl Type {
             Self::Option(elem) => {
                 Self::Option(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
+            Self::Map { key, value } => Self::map(normalize(key), normalize(value)),
             Self::Result { ok, err } => Self::Result {
                 ok: Box::new(ok.normalize_depth(program, env, depth + 1)),
                 err: Box::new(err.normalize_depth(program, env, depth + 1)),
@@ -702,6 +719,8 @@ impl Type {
             Self::Array { elem, len } => format!("Array[{}, {len}]", name(elem)),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
+            Self::Map { key, value } => format!("Map[{}, {}]", name(key), name(value)),
+            Self::NativeHasher => "<native hasher>".into(),
             Self::Range(elem) => format!("Range[{}]", name(elem)),
             Self::Option(elem) => format!("Option[{}]", name(elem)),
             Self::Result { ok, err } => format!("Result[{}, {}]", name(ok), name(err)),
@@ -792,6 +811,13 @@ impl Type {
         match self {
             Self::Array { elem, .. } | Self::Span(elem) | Self::MutSpan(elem) => Some(elem),
             _ => None,
+        }
+    }
+
+    pub fn map(key: Self, value: Self) -> Self {
+        Self::Map {
+            key: Box::new(key),
+            value: Box::new(value),
         }
     }
 }
@@ -930,6 +956,9 @@ fn implements_trait_depth(
 
     // 2. Built-in / structural / derived implementations for core traits.
     let b = program.builtins;
+    if ty == Type::NativeHasher {
+        return target.trait_id == b.hasher_trait && target.args.is_empty();
+    }
     if matches!(ty, Type::Callable(_) | Type::Closure(_)) {
         return false;
     }
@@ -939,7 +968,7 @@ fn implements_trait_depth(
     if stable_traversal(program, &ty, target.trait_id).as_ref() == Some(&target) {
         return true;
     }
-    if target.args.is_empty() {
+    if target.args.is_empty() && !matches!(ty, Type::Map { .. }) {
         if target.trait_id == b.copy_trait {
             let builtin_copy = match &ty {
                 Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
@@ -1060,6 +1089,38 @@ fn implements_trait_depth(
                 _ => true,
             };
             if builtin_eq {
+                return true;
+            }
+        } else if target.trait_id == b.hash_trait {
+            let hash = |ty: &Type| implements_trait_depth(program, env, ty, &target, depth + 1);
+            let structural = match &ty {
+                Type::Bool | Type::Str => true,
+                t if t.integer_bounds().is_some() => true,
+                Type::Struct(id, args) => {
+                    let s = &program.structs[id.0];
+                    s.is_hash && s.fields.iter().all(|f| hash(&f.ty.substitute(args)))
+                }
+                Type::Enum(id, args) => {
+                    let e = &program.enums[id.0];
+                    e.is_hash && enum_payload_types(e, args).iter().all(hash)
+                }
+                Type::Array { elem, .. } | Type::Option(elem) => hash(elem),
+                Type::Result { ok, err } => hash(ok) && hash(err),
+                Type::Tuple(fields) => fields.iter().all(hash),
+                _ => false,
+            };
+            if structural
+                && implements_trait_depth(
+                    program,
+                    env,
+                    &ty,
+                    &TraitRef {
+                        trait_id: b.equal_trait,
+                        args: vec![],
+                    },
+                    depth + 1,
+                )
+            {
                 return true;
             }
         } else if target.trait_id == b.order_trait {
@@ -1276,6 +1337,9 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
                 err: err_b,
             },
         ) => unify_pattern(ok_a, ok_b, bindings) && unify_pattern(err_a, err_b, bindings),
+        (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
+            unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
+        }
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
             a.iter().zip(b).all(|(x, y)| unify_pattern(x, y, bindings))
         }
@@ -1358,6 +1422,7 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         | Type::MutSpan(elem)
         | Type::Range(elem)
         | Type::Option(elem) => occurs(var, &elem, env),
+        Type::Map { key, value } => occurs(var, &key, env) || occurs(var, &value, env),
         Type::Result { ok, err } => occurs(var, &ok, env) || occurs(var, &err, env),
         Type::Tuple(items) | Type::Struct(_, items) | Type::Enum(_, items) => {
             items.iter().any(|t| occurs(var, t, env))
@@ -1399,6 +1464,9 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         | (Type::Option(a), Type::Option(b)) => unify_two(&a, &b, env),
         (Type::Result { ok: oa, err: ea }, Type::Result { ok: ob, err: eb }) => {
             unify_two(&oa, &ob, env) && unify_two(&ea, &eb, env)
+        }
+        (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
+            unify_two(&a, &b, env) && unify_two(&av, &bv, env)
         }
         (Type::Tuple(a), Type::Tuple(b)) if a.len() == b.len() => {
             a.iter().zip(&b).all(|(x, y)| unify_two(x, y, env))

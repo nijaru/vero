@@ -152,10 +152,20 @@ those routes are available.
   abstraction in `vero inspect --api`, and unboxed direct-call MLIR with full
   `Drop` glue) alongside default `Each` and `EachStream` `.find` and `.find_map`
   helpers.
-- Gate 1 is qualified natively on macOS arm64. Gate 2 still needs dynamic
-  `Map.entry` (`Map[K, V]` with `Equal`/`Hash` lookup); erased callables,
-  regional footprints, `File.lines()`, and `Scope` tasks remain ahead for later
-  gates and the full streaming processor.
+- [Gate 2 Map and hashing regressions](../tests/map_gate2.rs) and
+  [allocation-refusal probes](../src/backend/map_tests.rs) qualify
+  `std.collections.Hasher`, `std.ops.Hash` (built-in scalars, `Str`, tuples,
+  arrays, and `@derive(Hash)`), `AllocationError`, and dynamic `Map[K, V]`
+  (`new`, `len`, `contains`, `get`, `insert`, `try_insert`, `remove`,
+  `accessor inspect`, `accessor entry`, and monomorphic `Drop` glue). Native
+  runs verify the exact Gate 2 `Map.entry` early-`?` witness with derived and
+  colliding custom `Hash` keys, tombstone saturation, injected allocation
+  refusal preserving unaccepted `(AllocationError, K, V)` owners, and exact
+  single-free ownership traces with direct `Hash`/`Equal` specialization.
+- Slice 2 (Gates 1 and 2) is qualified natively on macOS arm64. Slice 3
+  (`Arena`/`ArenaVal`, `Pool`/`Id`, `Table`) and Slice 4 (hosted tasks,
+  regional footprints, Gate 3, `File.lines()`, and the full streaming
+  processor) are ahead.
 
 ### Tooling and incremental builds
 

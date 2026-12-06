@@ -1,6 +1,33 @@
 // Linked into native Vero output. Generated calls pass live buffers of the stated length.
 
+use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::io::Write;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __vero_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
+    Layout::from_size_align(size, align).map_or(std::ptr::null_mut(), |layout| {
+        // Use the fallible allocation primitive, not the OOM handler.
+        unsafe { alloc_zeroed(layout) }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __vero_dealloc(ptr: *mut u8, size: usize, align: usize) {
+    if !ptr.is_null() {
+        unsafe { dealloc(ptr, Layout::from_size_align_unchecked(size, align)) };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __vero_hash_write(state: *mut u64, ptr: *const u8, len: usize) {
+    let state = unsafe { &mut *state };
+    for &byte in unsafe { bytes(ptr, len) } {
+        *state = (*state ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+}
 
 unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     if len == 0 {

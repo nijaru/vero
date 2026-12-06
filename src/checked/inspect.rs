@@ -300,6 +300,17 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::Map => {
+            let constructor = program
+                .functions
+                .iter()
+                .find(|f| f.name == "new" && matches!(f.inherent_on, Some(Type::Map { .. })))
+                .expect("registered Map constructor");
+            let generics = format_generics(program, &constructor.generics, 0);
+            json!({"kind": "struct", "name": name, "public": true,
+                "signature": format!("pub struct {name}{generics}"),
+                "view": false, "copy": false, "fields": []})
+        }
         Declaration::Function(id) => {
             let function = &program.functions[id.0];
             let g = &function.generics;

@@ -25,7 +25,7 @@ struct FnJob {
     depth: usize,
     requested_at: Option<Span>,
 }
-
+mod hash;
 pub struct NativeProgram {
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
@@ -53,6 +53,8 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
         enum_map: BTreeMap::new(),
         fn_map: BTreeMap::new(),
         derive_eq_map: BTreeMap::new(),
+        derive_hash_map: BTreeMap::new(),
+        native_hasher_write: None,
         derive_cmp_map: BTreeMap::new(),
         derive_clone_map: BTreeMap::new(),
         functions: Vec::new(),
@@ -145,6 +147,7 @@ fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool
             | Type::MutSpan(elem)
             | Type::Range(elem)
             | Type::Option(elem) => pending.push(elem),
+            Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
             Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
             Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
             Type::Callable(sig) | Type::FnPointer(sig) => {
@@ -178,6 +181,8 @@ struct Specializer<'a> {
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
     fn_map: BTreeMap<FunctionInstance, FnId>,
     derive_eq_map: BTreeMap<Type, FnId>,
+    derive_hash_map: BTreeMap<(Type, Type), FnId>,
+    native_hasher_write: Option<FnId>,
     derive_cmp_map: BTreeMap<Type, FnId>,
     derive_clone_map: BTreeMap<Type, FnId>,
     // Requests reserve stable IDs before their signatures or bodies are lowered.
@@ -234,7 +239,7 @@ impl Specializer<'_> {
             Type::FnPointer(signature) => {
                 Type::FnPointer(Box::new(signature.map_types(|t| self.mono_type(t))))
             }
-            Type::CaptureAddress => Type::CaptureAddress,
+            Type::CaptureAddress | Type::NativeHasher => ty.clone(),
             Type::Callable(_) => {
                 unreachable!("abstract callable must specialize to a checked shape")
             }
@@ -265,6 +270,7 @@ impl Specializer<'_> {
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),
             Type::Result { ok, err } => Type::result(self.mono_type(ok), self.mono_type(err)),
+            Type::Map { key, value } => Type::map(self.mono_type(key), self.mono_type(value)),
             Type::Tuple(types) => Type::Tuple(types.iter().map(|t| self.mono_type(t)).collect()),
             Type::Struct(id, args) => {
                 let mono_id = self.mono_struct(*id, args);
@@ -295,6 +301,7 @@ impl Specializer<'_> {
             is_copy: s.is_copy,
             is_clone: s.is_clone,
             is_equal: s.is_equal,
+            is_hash: s.is_hash,
             is_order: s.is_order,
             is_debug: s.is_debug,
             generics: GenericParams::default(),
@@ -337,6 +344,7 @@ impl Specializer<'_> {
             is_copy: e.is_copy,
             is_clone: e.is_clone,
             is_equal: e.is_equal,
+            is_hash: e.is_hash,
             is_order: e.is_order,
             is_debug: e.is_debug,
             generics: GenericParams::default(),
@@ -597,6 +605,9 @@ impl Specializer<'_> {
                 CheckedStmt::Expression(self.lower_expr(expr, src_subst))
             }
             CheckedStmt::Yield(place) => CheckedStmt::Yield(self.lower_expr(place, src_subst)),
+            CheckedStmt::YieldIfPresent(place) => {
+                CheckedStmt::YieldIfPresent(self.lower_expr(place, src_subst))
+            }
         }
     }
 
@@ -926,6 +937,16 @@ impl Specializer<'_> {
                         }
                     }
                     CallTarget::Builtin(op) => CallTarget::Builtin(match op {
+                        crate::checked::BuiltinOp::Map(op, None) => {
+                            use crate::checked::{BuiltinOp, MapOp};
+                            let dispatch = if matches!(op, MapOp::New | MapOp::Len) {
+                                None
+                            } else {
+                                let key = self.concrete(&args[1].value.ty, src_subst);
+                                Some(self.map_dispatch(&key))
+                            };
+                            BuiltinOp::Map(*op, dispatch)
+                        }
                         crate::checked::BuiltinOp::Convert { target, fallible } => {
                             let c = self.concrete(target, src_subst);
                             crate::checked::BuiltinOp::Convert {
@@ -1135,6 +1156,12 @@ impl Specializer<'_> {
         }
         if trait_id == b.clone_trait && method_index == 0 {
             return self.request_derive_clone(concrete_recv);
+        }
+        if trait_id == b.hash_trait && method_index == 0 {
+            return self.request_derive_hash(concrete_recv, &concrete_fn_args[0]);
+        }
+        if trait_id == b.hasher_trait && *concrete_recv == Type::NativeHasher {
+            return self.request_native_hasher_write();
         }
 
         unreachable!(

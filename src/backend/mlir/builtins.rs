@@ -19,9 +19,15 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         use BuiltinOp::*;
+        if let Map(op, dispatch) = operation {
+            return self.map_operation(*op, *dispatch, args, ty, span);
+        }
         let receiver = &args[0].value;
         let argument = || &args[1].value;
         let value = match operation {
+            Map(..) => unreachable!(),
+            Hash(plan) => return self.hash(plan, args),
+            HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
             Assert => {
                 let valid = self.expr(receiver)?;
