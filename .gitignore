@@ -1,7 +1,7 @@
 # Compiler/build output and local caches
 /target/
 /a.out
-/.vero-*/
+.vero-*/
 __pycache__/
 *.py[codz]
 

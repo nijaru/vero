@@ -281,6 +281,31 @@ those routes are available.
   `Map.entry_or_insert`, `List.of`/`Map.of`/`Set.of`, O(n log n) stable
   sorting, `swap`, `split_whitespace`, integer/byte range `match` patterns,
   `from (a, b)` and `<=` writeback dependencies, and `Table.span_mut()`.
+- The [GPU compute regressions](../tests/gpu_compute.rs) qualify generic
+  `kernel[gpu] fn` specialization and real Metal GPU execution of
+  `std.compute.accelerators()`, `map_reduce` (`.FixedTree` bit-for-bit IEEE
+  754 match against CPU including `f32` subnormals, plus `.WrappingSum`),
+  `map_to_host`, `histogram_u8`, and the unchanged `physics-table`
+  accelerator loop on macOS arm64 (Apple M3 Max). An NVIDIA CUDA C emitter
+  and dynamic `dlopen` Driver API / NVRTC runtime (`src/backend/cuda.rs`,
+  `src/backend/runtime_cuda.rs`) compile cleanly on Fedora 44 x86-64 and
+  produce SM89 PTX via NVRTC 13.3; live RTX 4090 execution awaits a free
+  device and Linux MLIR tools (`mlir-opt`/`mlir-translate`).
+- The [networking regressions](../tests/net_io.rs) qualify fiber-parking
+  readiness I/O on `kqueue` (macOS) and `epoll` (Linux) with `std.net`
+  (`SocketAddr`, `TcpListener`, `TcpStream`, `UdpSocket`), `ProgressWrite`
+  exact byte counts, and scope/deadline cancellation waking parked `accept`,
+  `read_into`, and partial writes under both default workers and
+  `VERO_WORKERS=1`.
+- The [incremental cache and LSP regressions](../tests/incremental_lsp.rs)
+  qualify versioned public-interface summary caching (derived from the
+  authoritative `CheckedProgram`, reusing caller `vero check` on private
+  dependency body edits while invalidating on public API changes and
+  rebuilding native output on body changes) and the stdio JSON-RPC
+  `vero lsp` server (`hover`, `definition`, `documentSymbol`, `formatting`,
+  live UTF-16 diagnostics, and unsaved multi-file overlays). On macOS arm64
+  with a release build (`LLVM 23`), `kv-server` `vero check` drops from
+  694 ms cold to 8.2 ms warm.
 
 ### Tooling and incremental builds
 
